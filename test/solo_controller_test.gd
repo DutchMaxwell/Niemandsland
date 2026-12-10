@@ -1359,11 +1359,12 @@ func test_pull_stragglers_restores_coherency_without_moving_the_advanced_models(
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	var models: Array = unit.get_alive_models()
+	var chain := 9.0   # the GF book's chain
 	var cfg: Array = [Vector3(0, 0, 0), Vector3(r * 2.8, 0, 0), Vector3(0, 0, 0.30)]   # model2 marooned 0.30 m away
-	assert_bool(solo._config_coherent_world(models, cfg, CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES)).is_false()
-	var ok: bool = solo._pull_stragglers_coherent_world(models, cfg, [], CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES)
+	assert_bool(solo._config_coherent_world(models, cfg, chain)).is_false()
+	var ok: bool = solo._pull_stragglers_coherent_world(models, cfg, [], chain)
 	assert_bool(ok).is_true()
-	assert_bool(solo._config_coherent_world(models, cfg, CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES)).is_true()
+	assert_bool(solo._config_coherent_world(models, cfg, chain)).is_true()
 	# The two advanced models did NOT retreat (minimal repair — the under-move fix).
 	assert_float((cfg[0] as Vector3).distance_to(Vector3(0, 0, 0))).is_less(0.01)
 	assert_float((cfg[1] as Vector3).distance_to(Vector3(r * 2.8, 0, 0))).is_less(0.01)
@@ -2517,7 +2518,7 @@ func test_wall_clamp_partial_revert_keeps_a_coherent_gate_result() -> void:
 	var models: Array = ai.get_alive_models()
 	var start: Array = [Vector3(-0.02, 0, -0.06), Vector3(-0.02, 0, -0.02), Vector3(-0.02, 0, 0.02)]
 	var planned: Array = [Vector3(0.20, 0, -0.06), Vector3(0.20, 0, -0.02), Vector3(0.07, 0, 0.02)]
-	var chain: float = CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES
+	var chain := 9.0   # the GF book's chain
 	assert_bool(solo._config_coherent_world(models, planned, chain)).is_false()   # the plan itself is torn
 	var gated: Array = solo._finalize_placement(ai, models, start, planned, false, null, [])
 	assert_bool(solo._config_coherent_world(models, gated, chain)).is_true()

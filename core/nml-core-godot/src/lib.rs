@@ -1466,7 +1466,8 @@ impl NmlCore {
     }
 
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
-    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias"}`. GF v3.6 Ambush: "May be set aside before deployment".
+    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias", "rapid"}`. GF v3.6 Ambush: "May be set aside before
+    /// deployment"; `rapid` = Rapid Ambush ("including the first" round).
     #[func]
     fn reserve_claim(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
@@ -1477,6 +1478,7 @@ impl NmlCore {
         d.set("alias", &GString::from(&c.alias));
         d.set("counts_as", &GString::from(&c.counts_as));
         d.set("infiltrate_alias", c.infiltrate_alias);
+        d.set("rapid", c.rapid);
         d
     }
 
@@ -1492,6 +1494,22 @@ impl NmlCore {
         d.set("ring_m", r.ring_m);
         d.set("repel_m", r.repel_m);
         d.set("beacon_m", r.beacon_m);
+        d
+    }
+
+    /// How the deployment doors treat the unit `profile` (the table's profile dictionary; `deployment::deploy_unit_kind`):
+    /// `{"ignores_terrain"` (Strider / Flying), `"vanguard"`, `"place_in_in"` (the Vanguard entry's reach, 9" default),
+    /// `"skirmish"` (book chain at or under 6")`}`. The rule is the core's; this only converts.
+    #[func]
+    fn deploy_unit_kind(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let k = nml_core::deployment::deploy_unit_kind(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("ignores_terrain", k.ignores_terrain);
+        d.set("vanguard", k.vanguard);
+        d.set("place_in_in", k.place_in_in);
+        d.set("skirmish", k.skirmish);
         d
     }
 

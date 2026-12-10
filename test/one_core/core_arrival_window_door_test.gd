@@ -21,7 +21,7 @@ func _table_now(gu: GameUnit, round_number: int) -> bool:
 	var due := int(gu.unit_properties.get("ambush_return_round", 0))
 	if due > 0:
 		return round_number == due
-	return round_number >= (1 if SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH) else 2)
+	return round_number >= (1 if SoloController.unit_carries_rule(gu, "Rapid Ambush") else 2)
 
 
 func test_the_door_answers_the_window_of_one_row() -> void:
