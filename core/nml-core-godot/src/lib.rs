@@ -1979,7 +1979,7 @@ impl NmlCore {
     }
 
     /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
-    /// ai_neg_z, ai_slot, human_slot, w_m, d_m, depth_m}`. Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
+    /// ai_neg_z, ai_slot, human_slot, w_m, d_m}` (`depth_m` optional, default the core's 12" strip). Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
     /// "marker_owners": [-Z owner, +Z owner]` (owned-marker missions) `| []}`; `{}` + `last_error()` on a bad query.
     #[func]
     fn deploy_side_setup(&mut self, query_json: GString) -> VarDictionary {
@@ -2005,8 +2005,10 @@ impl NmlCore {
     }
 
     /// Which AI units the transport fill may use and which deploy as their own drop (`deployment::fill_candidates`,
-    /// `deployment::own_drops`): `units_json` = `[[alive, attached, riding, capacity], ...]` in list order. Returns
-    /// `{"fill", "drops"}` (row indices); empty dictionary + `last_error()` on a malformed query.
+    /// `deployment::own_drops`), which of the player's units the Scout stage holds back (`deployment::scouts_set_aside`)
+    /// and which units of a side deploy in the main stage (`deployment::main_stage_units`): `units_json` = `[[alive,
+    /// attached, riding, capacity, scout, reserved], ...]` in list order. Returns `{"fill", "drops", "scouts_aside",
+    /// "main"}` (row indices); empty dictionary + `last_error()` on a malformed query.
     #[func]
     fn deploy_side_units(&mut self, units_json: GString) -> VarDictionary {
         self.deploy_call("deploy_side_units", || deploycall::side_units(&units_json.to_string()))

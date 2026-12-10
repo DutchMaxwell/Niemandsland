@@ -38,7 +38,7 @@ func show_fan_for(unit: GameUnit, overlay: Node, ranges_in: Array, table_bounds:
 	# would be fiction — the truthful read is "strong yellow: every weapon bites here; pale: only the
 	# long guns reach". `ranges_in` = the unit's distinct positive weapon ranges (caller-provided);
 	# capped to the palette size by keeping longest/middle/shortest.
-	# Every emitter is the shooting gate's own cylinder (main._solo_true_los_callable): the unit's LARGEST base
+	# Every emitter is the shooting gate's own cylinder (the core's `NmlSight.sighted`): the unit's LARGEST base
 	# radius and TALLEST sight height, standing where the model really stands (node y — a container roof lifts it).
 	var base_r := 0.0
 	for m in unit.get_alive_models():
