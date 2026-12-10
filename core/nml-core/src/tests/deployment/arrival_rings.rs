@@ -63,6 +63,8 @@ fn repel_ambushers_projects_twelve_inches_where_the_book_fields_it() {
     let r = rings("gf", "robot_legions", &["Repel Ambushers"], &[]);
     assert_eq!((r.ring_m, r.repel_m), (AMBUSH_MIN_ENEMY_DIST_M, 12.0 * IN2M));
     assert_eq!(rings("aof", "ratmen", &["Repel Ambushers"], &[]).repel_m, 12.0 * IN2M);
+    // AoF Dwarves field no Repel Ambushers entry (and the aof map no common one): the unit projects nothing.
+    assert_eq!(rings("aof", "dwarves", &["Repel Ambushers"], &[]).repel_m, 0.0);
 }
 
 #[test]

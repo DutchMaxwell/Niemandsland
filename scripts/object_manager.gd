@@ -4923,12 +4923,12 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 
 
 ## One-core P3 step 65a (O1/O2): a re-form (rows, arrow) or a group turn moves models, so each model it moved of a unit
-## whose core activation is open (flag on) gets the drop a drag gets: selection_dropped with a straight trail from where
+## whose core activation is open gets the drop a drag gets: selection_dropped with a straight trail from where
 ## the tool found it (chalk, ledger, take-back, moved_round, log line), which step 32's reset and the allowance check
-## read. Every other unit, and every unit with the flag off, leaves no drop, as today. `from[i]` = `objects[i]` before.
+## read. Every other unit leaves no drop, as today. `from[i]` = `objects[i]` before.
 func _formation_drop(objects: Array, from: Array) -> void:
 	var main := get_node_or_null("/root/Main")
-	if not CoreActivation.enabled() or main == null or not main.has_method("core_drag_blocked"):
+	if main == null or not main.has_method("core_drag_blocked"):
 		return
 	var drop_id: int = Time.get_ticks_msec()
 	var moves: Array = []

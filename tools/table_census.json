@@ -67,11 +67,9 @@
       "scripts/main.gd:_solo_warn_ambush_proximity",
       "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN",
       "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M",
-      "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON",
       "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
       "scripts/solo/solo_controller.gd:_mission_arrival",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
-      "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw",
       "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
       "scripts/solo/solo_controller.gd:beacon_points",
       "scripts/solo/solo_controller.gd:human_reserve_units",
@@ -91,7 +89,6 @@
       "scripts/solo/solo_controller.gd:reinforcement_copy_rules",
       "scripts/solo/solo_controller.gd:reinforcement_edge_m",
       "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m",
-      "scripts/solo/solo_controller.gd:reinforcement_refusal",
       "scripts/solo/solo_controller.gd:reinforcement_shape"
     ],
     "deploy_placement": [
@@ -334,7 +331,6 @@
         "scripts/main.gd:_solo_log_target_refusal": "writes the refusal text the target check decided to the battle log",
         "scripts/main.gd:_solo_los_refusal_detail": "names the first blocker on the closest model lane for a refusal already decided; diagnosis text only",
         "scripts/main.gd:_solo_target_refusal": "refusal text for the player: builds the wording from the core's verdict and the table's own measure, decides nothing",
-        "scripts/solo/core_activation.gd:say_old_flow_target": "one battle-log line on the old flow (NML_ONE_CORE_ACTIVATION=0), decides nothing",
         "scripts/solo/core_activation.gd:shoot_verdict": "asks the core door volley_shots and returns its answer, decides nothing",
         "scripts/solo/core_activation.gd:_target_refused": "builds the core's refusal answer (a warning and a dict), decides nothing"
       }
@@ -530,7 +526,10 @@
         "scripts/solo/solo_controller.gd:_finish_reserve_arrival": "applies the core door arrive_one's answer: moves the models to its positions, books the footprint, clears the reserve flag and writes the arrival stamps (MP latch)",
         "scripts/solo/solo_controller.gd:_repel_ambush_note": "builds the Repel Ambushers log line from the rings the core door arrival_rings gave the enemy entries; decides nothing",
         "scripts/solo/solo_controller.gd:last_arrival_note": "holds the arrival log line other functions wrote; decides nothing",
-        "scripts/solo/solo_controller.gd:scouts_set_aside": "asks the core door deploy_side_units which of a side's units the Scout stage holds back and maps its indices back to units; decides nothing"
+        "scripts/solo/solo_controller.gd:scouts_set_aside": "asks the core door deploy_side_units which of a side's units the Scout stage holds back and maps its indices back to units; decides nothing",
+        "scripts/solo/solo_controller.gd:_ambush_redeploy_query": "packs the unit's profile, its living heroes' rules and its state flags for the core doors may_ambush_redeploy and ambush_redeploy_return_round; decides nothing",
+        "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": "applies the answer of the core door ambush_redeploy_return_round: the spent use, the reserve flag and the return round (synced), the AI arrival list, the decision record; decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_refusal": "asks the core door reinforcement_refusal and words its reason for the battle log and the toast; decides nothing"
       }
     }
   },
@@ -930,9 +929,6 @@
     ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
-    ],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON": [
-      "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH": [
       "@deploy_arrival",

@@ -88,6 +88,39 @@ fn ambush_redeploy_needs_the_rule_on_every_model_and_an_unspent_use() {
     );
 }
 
+/// D7 (D4): the withdrawal returns "at the beginning of the next round" and only when the rule may be used now.
+#[test]
+fn an_ambush_redeploy_withdrawal_returns_next_round() {
+    use crate::deployment::ambush_redeploy_return_round as due;
+    const R: &str = "Ambush Re-Deployment";
+    let unit = profile("gf", "elven_jesters", &[R], &[], &[]);
+    assert_eq!(due(&unit, true, false, false, false, 2), 3, "round 2 -> back at the start of round 3");
+    assert_eq!(due(&unit, true, true, false, false, 2), 0, "once per game: no second withdrawal");
+    assert_eq!(due(&unit, true, false, true, false, 2), 0, "already off the table");
+    assert_eq!(due(&profile("gf", "elven_jesters", &[R], &[], &[&["Hero"]]), true, false, false, false, 4), 0);
+}
+
+/// D7 (D4): the Reinforcement judge. Army books 3.6: "When a unit where all models have this rule is Shaken or fully
+/// destroyed, you may remove it from the table as destroyed and place a new copy of it [...] this rule doesn't apply to
+/// the new copy of the unit."
+#[test]
+fn the_reinforcement_judge_names_the_first_unmet_condition() {
+    use crate::deployment::{reinforcement_refusal as judge, ReinforcementRefusal as R};
+    let v = |r: &[&str]| r.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+    let (rule, plain) = (v(&["Reinforcement"]), v(&["Fearless"]));
+    assert_eq!(judge(&rule, &[], false, false, true, false), None, "a Shaken carrier may");
+    assert_eq!(judge(&rule, &[], false, false, false, true), None, "a destroyed carrier may");
+    assert_eq!(judge(&rule, &[], false, false, false, false), Some(R::NotShakenNorDestroyed));
+    assert_eq!(judge(&plain, &[], false, false, true, false), Some(R::NoRule));
+    assert_eq!(judge(&v(&["Reinforcement Aura"]), &[], false, false, true, false), Some(R::NoRule), "exact name only");
+    assert_eq!(judge(&v(&[" Reinforcement "]), &[], false, false, true, false), None, "a padded line is the rule");
+    assert_eq!(judge(&rule, &[rule.clone(), plain.clone()], false, false, true, false), Some(R::HeroLacks(1)));
+    assert_eq!(judge(&rule, std::slice::from_ref(&rule), false, false, true, false), None, "a joined hero with the rule");
+    assert_eq!(judge(&rule, &[], true, true, true, false), Some(R::OnTheWay), "its copy is due: named before spent");
+    assert_eq!(judge(&rule, &[], false, true, true, false), Some(R::Spent));
+    assert_eq!(judge(&plain, std::slice::from_ref(&plain), true, true, false, false), Some(R::NoRule), "the rule is checked first");
+}
+
 /// The golden of the twin sweep (`test/one_core/reserve_claim_twin_test.gd`, 5,744 cases, 0 differences against the
 /// table's five GDScript claim twins): every rule name every unit of every GF and AoF army book carries
 /// (`test/fixtures/book_rule_carriers_v36.json`), under every system of the family. These are exactly the names that

@@ -1471,6 +1471,44 @@ impl NmlCore {
         nml_core::deployment::may_ambush_redeploy(&crate::plain::profile_of(&profile), alive, used, in_reserve, attached)
     }
 
+    /// D7 (D4) — the round an Ambush Re-Deployment withdrawal of `profile` in round `round` returns in; 0 = it may not
+    /// withdraw now (`deployment::ambush_redeploy_return_round`).
+    #[func]
+    fn ambush_redeploy_return_round(&self, profile: VarDictionary, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64) -> i64 {
+        nml_core::deployment::ambush_redeploy_return_round(&crate::plain::profile_of(&profile), alive, used, in_reserve, attached, round)
+    }
+
+    /// D7 (D4) — the Reinforcement judge (`deployment::reinforcement_refusal`). `own` = the unit's rule lines, `heroes` = one
+    /// rule-line array per joined hero; a line is a String or a `{name}` Dictionary. Answers `{reason, hero}`: reason ""
+    /// (the rule may fire), "no_rule", "hero_lacks" (hero = the index into `heroes`), "on_the_way", "spent" or "not_shaken".
+    #[func]
+    fn reinforcement_refusal(&self, own: VarArray, heroes: VarArray, due: bool, spent: bool, shaken: bool, destroyed: bool) -> VarDictionary {
+        use nml_core::deployment::ReinforcementRefusal as R;
+        let lines = |a: &VarArray| -> Vec<String> {
+            a.iter_shared()
+                .map(|v| match v.try_to::<VarDictionary>() {
+                    Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
+                    Err(_) => v.to_string(),
+                })
+                .collect()
+        };
+        let heroes: Vec<Vec<String>> =
+            heroes.iter_shared().map(|h| lines(&h.try_to::<VarArray>().unwrap_or_default())).collect();
+        let answer = nml_core::deployment::reinforcement_refusal(&lines(&own), &heroes, due, spent, shaken, destroyed);
+        let (reason, hero) = match answer {
+            None => ("", -1),
+            Some(R::NoRule) => ("no_rule", -1),
+            Some(R::HeroLacks(i)) => ("hero_lacks", i as i64),
+            Some(R::OnTheWay) => ("on_the_way", -1),
+            Some(R::Spent) => ("spent", -1),
+            Some(R::NotShakenNorDestroyed) => ("not_shaken", -1),
+        };
+        let mut d = VarDictionary::new();
+        d.set("reason", &GString::from(reason));
+        d.set("hero", hero);
+        d
+    }
+
     /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
     /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
     #[func]

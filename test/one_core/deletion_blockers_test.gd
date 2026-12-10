@@ -1198,6 +1198,20 @@ func test_no_table_code_judges_the_arrival_warning() -> void:
 	assert_bool(place.contains("distance_to(")).override_failure_message("the AI landing measures the beacon itself").is_false()
 
 
+## D7 (D4): the human Reinforcement judge and the Ambush Re-Deployment return round are the rules core's
+## (`NmlCore.reinforcement_refusal`, `NmlCore.ambush_redeploy_return_round`). RED: put the table's own checks back.
+func test_no_table_code_judges_reinforcement_or_the_redeploy_return() -> void:
+	var sc := _source(CONTROLLER)
+	var judge := _span(sc, "static func reinforcement_refusal(")
+	assert_bool(judge.contains(".reinforcement_refusal(")).override_failure_message("the judge does not ask the core").is_true()
+	for gone in ["has_exact_rule(", "reinforcement_chain(", "not unit.is_shaken"]:
+		assert_bool(judge.contains(gone)).override_failure_message("the table judges itself: %s" % gone).is_false()
+	var withdraw := _span(sc, "func ambush_redeploy_withdraw(")
+	assert_bool(withdraw.contains("\"ambush_redeploy_return_round\"")) \
+		.override_failure_message("the withdrawal does not ask the core").is_true()
+	assert_bool(withdraw.contains("round_no + 1")).override_failure_message("the table dates the return itself").is_false()
+
+
 ## D7 (M4/M5) drop: the table's thin ring and beacon wrappers forwarded one key of the core's answer; their readers ask
 ## `arrival_rings_of` / `beacon_reads_of` (or `_solo_beacon_reads_of`) directly. RED: bring a wrapper back.
 func test_the_arrival_ring_wrappers_are_gone() -> void:
@@ -1216,3 +1230,10 @@ func test_the_unread_arrival_ring_constants_are_gone() -> void:
 	for gone in ["INFILTRATE_MIN_ENEMY_DIST_M", "REPEL_AMBUSHERS_DIST_IN", "BEACON_EPS_M", "func beacon_radius_m(",
 			"const RULE_AMBUSH :=", "RULE_AMBUSH_REDEPLOY"]:
 		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+
+
+## D7 drop: the Ambush Beacon rule-name constant lost its last reader with the table's beacon radius reader; the beacon
+## circle is the core's (`arrival_rings_of` / `beacon_reads_of`). RED: bring the constant back.
+func test_the_ambush_beacon_rule_constant_is_gone() -> void:
+	assert_bool(_source(CONTROLLER).contains("RULE_AMBUSH_BEACON")) \
+		.override_failure_message("solo_controller.gd still holds RULE_AMBUSH_BEACON").is_false()

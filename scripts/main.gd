@@ -10031,8 +10031,7 @@ func _solo_log_target_refusal(target: GameUnit, verdict: String) -> void:
 
 ## "" when the target is attackable, else the human-readable reason. Shooting validity is PER MODEL
 ## (GF v3.5.1 p.8): the target is valid when at least ONE of the attacker's models has range + LOS.
-## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict); the table maths below runs only under
-## NML_ONE_CORE_ACTIVATION=0, the documented old flow.
+## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict).
 func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) -> String:
 	if SoloController.combined_alive(attacker) <= 0:
 		return "attacker destroyed"
@@ -10053,48 +10052,7 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
 			gap = info["gap_in"]
 		return "not in melee range (%.1f\" — move into base contact)" % gap
-	if CoreActivation.enabled():
-		return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
-	CoreActivation.say_old_flow_target(self)
-	# B11 (test game 2): the refusal message measures base-EDGE to base-edge between the NEAREST
-	# model pair — the same figure the ruler shows (the old unit-centre distance disagreed with the
-	# player's own measurement by both base radii, ~5" on large bases).
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target)
-	if dist == INF:
-		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
-	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker)) + SoloController.shooting_range_bonus(attacker)
-	if rng_in <= 0:
-		return "no ranged weapons"
-	# Aircraft (-12") and Ranged Shrouding (-6" min 6") shorten the reach against THIS target — the
-	# validity message names the shrunk figure AND the rule that shrank it (B11: no hidden penalty).
-	var raw_rng: int = rng_in
-	rng_in = int(SoloController.effective_shoot_reach_in(float(rng_in), target))
-	# #182 — Indirect (GF v3.5.1: "May target enemies that are not in line of sight as if
-	# in line of sight"): a unit with an Indirect ranged weapon waives the LOS test here;
-	# the range gate (incl. Aircraft/Shrouding shrink) stays fully in force. Mirrors the
-	# AI's unit-level legality gate, so both sides judge targets identically.
-	# The weapon-indirect term is the entry's ignores_los param (dead-parameter fold, twin of
-	# #1006); spell/mark grants stay unconditional — they are not weapon Indirect.
-	var indirect: bool = (SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
-		and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker))) \
-		or SoloController.granted_indirect_of(attacker) \
-		or _solo_target_grants_indirect(target)   # wave 6 — the Indirect Mark's once-grant on the target
-	if rng_in <= 0 or _solo_sighted_count(attacker, target, rng_in, indirect) <= 0:
-		if dist > float(rng_in):
-			var why := ""
-			if rng_in < raw_rng:
-				var causes: PackedStringArray = []
-				if SoloController.target_range_penalty_in(target) > 0.0:
-					causes.append("Aircraft -12\"")
-				var shroud := SoloController.ranged_shroud_spec(target)
-				if not shroud.is_empty():
-					causes.append(str(shroud["name"]))
-				why = " — %s" % ", ".join(causes)
-			return "out of range (%.1f\" edge to edge > %d\"%s)" % [dist, rng_in, why]
-		var hold_note: String = " (Indirect needs Hold: the unit moved this round)" if SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
-			and not SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)) else ""
-		return "no model has line of sight" + hold_note + _solo_los_refusal_detail(attacker, target)
-	return ""
+	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
 
 ## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
