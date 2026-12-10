@@ -285,7 +285,8 @@ pub struct ActBands {
 /// inches its pick took (0.0: the range half or no pick). Melee Shrouding: army books 3.6.1 (`EPOCH_110_EDITION_361`)
 /// drop it for a target that moved in its own activation this round when every shrouding row it carries says so. The
 /// Rapid Charge grant counts any attackers-side record on the target (a Mark's scope "melee" or a spell debuff's none, World
-/// of Pain / Running Shock), the table's reading; `sim::rapid_charge_mark_bonus_in` still asks for scope "melee".
+/// of Pain / Running Shock), the table's reading. DEFECT core-rapid-charge-scope: `sim::rapid_charge_mark_bonus_in` still asks for
+/// scope "melee"; once the core counts the scope-less grant this read collapses to it.
 #[allow(clippy::too_many_arguments)]
 pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: usize, bounding_in: f64, feat: [f64; 2], vr_in: f64,
     seams: Seams, terrain: &Terrain) -> ActBands {
