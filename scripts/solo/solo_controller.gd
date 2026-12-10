@@ -888,7 +888,7 @@ func activation_payoff(unit: GameUnit) -> float:
 	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
 	var advance := float(bands.get("advance", 6))
 	var rush := float(bands.get("rush", 12))
-	var shoot_range := AiArchetype.max_range_inches(weapons) + shooting_range_bonus(unit)
+	var shoot_range := AiArchetype.max_range_inches(weapons) + CoreActivation.range_bonus_in(self, unit)
 	var centre := unit_centre(unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(unit, AiShooting.profiles_in_range(weapons, 0.0)), unit)
 	var us := AiEv.ctx_for(unit, false, 0)
@@ -898,7 +898,7 @@ func activation_payoff(unit: GameUnit) -> float:
 			continue
 		if enemy.has_method("is_attached") and enemy.is_attached():
 			continue
-		var dist := MoveIntent.distance_inches(centre, unit_centre(enemy)) - target_range_penalty_in(enemy)
+		var dist := MoveIntent.distance_inches(centre, unit_centre(enemy)) - CoreActivation.aircraft_cut_in(self, enemy)
 		# DENIAL weighting (ladder round 1 lesson: raw best-payoff-first measured ~0 vs the official
 		# pick): the REAL value of choosing the activation order is tempo — hit targets that have NOT
 		# acted yet (a kill denies their activation outright), and FINISH damaged units (a dead unit
@@ -1295,7 +1295,7 @@ func _no_shot_reason(unit: GameUnit, base_range: int) -> String:
 		if hu.has_method("is_attached") and hu.is_attached():
 			continue
 		standing += 1
-		var reach: int = int(effective_shoot_reach_in(float(base_range), hu))
+		var reach: int = int(CoreActivation.reach_vs(self, float(base_range), hu))
 		var d := shoot_reach_gap_in(unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
 		nearest = minf(nearest, d)
 		if reach > 0 and d <= float(reach) and not _has_los(unit, hu):
@@ -1339,7 +1339,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 			continue
 		if hu.has_method("is_attached") and hu.is_attached():
 			continue
-		var reach: int = int(effective_shoot_reach_in(float(base_range), hu))   # Aircraft -12" + Ranged Shrouding
+		var reach: int = int(CoreActivation.reach_vs(self, float(base_range), hu))   # Aircraft -12" + Ranged Shrouding
 		if reach <= 0:
 			continue
 		var d := shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
@@ -1417,7 +1417,7 @@ func nearest_human_unit(ai_unit: GameUnit) -> GameUnit:
 				# range gates inside shoot_ev see the effective reach (system-scoped; 0 otherwise).
 				td["ev"] = AiEv.shoot_ev(AiEv.stamp_sergeant(
 					filter_limited(ai_unit, AiShooting.profiles_in_range(our_weapons, 0.0)), ai_unit), us, them,
-					float(td["d"]) + target_range_penalty_in(hu))
+					float(td["d"]) + CoreActivation.aircraft_cut_in(self, hu))
 			else:
 				td["ev"] = AiEv.charge_score(our_melee, us,
 					AiEv.stamp_sergeant(filter_limited(hu, AiShooting.melee_profiles(_unit_weapons(hu))), hu), them,
@@ -1805,7 +1805,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# working range once, here.
 	var target_is_aircraft := is_aircraft(target_unit)
 	if shoot_range > 0:
-		shoot_range = int(effective_shoot_reach_in(float(shoot_range), target_unit))
+		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit))
 	# The archetype's "better than" (Solo & Co-Op v3.5.0 p.1) is filled with the EV metric in the REAL
 	# game (AiEv.classify — Furious/Thrust/Impact weigh the melee side); the sim keeps the frozen
 	# AiArchetype.classify heuristic, so its fairness oracle is untouched.
@@ -1840,7 +1840,7 @@ func _act(unit: GameUnit) -> Dictionary:
 		if vr_unlocks and vr_charge_better:
 			charge_reach += vr_charge_in
 		elif shoot_range > 0:
-			shoot_range = int(effective_shoot_reach_in(
+			shoot_range = int(CoreActivation.reach_vs(self,
 				float(_gate_reach_in(unit)) + vr_range_in, target_unit))
 			if not vr_unlocks:
 				record_decision({"kind": "target", "unit": unit.get_name(),
@@ -2668,7 +2668,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		var retgt: GameUnit = null if source == "player" else best_shoot_target_now(unit, action == AiDecision.Action.HOLD)
 		if retgt != null:
 			report["can_shoot"] = true
-			_note_nearest_model_reach(report, unit, retgt, effective_shoot_reach_in(float(shoot_range_in), retgt))
+			_note_nearest_model_reach(report, unit, retgt, CoreActivation.reach_vs(self, float(shoot_range_in), retgt))
 			_note_chain_reach(report, unit, retgt)
 			record_decision({"kind": "target", "unit": unit.get_name(),
 				"rule": "Post-move retarget: an Advance/Hold may always shoot — the decided target is out of range/LOS, so fire on the best reachable enemy instead (Bug 27/28)",
@@ -2755,7 +2755,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 		var rushes := verb == AiDecision.Action.RUSH
 		return ActIntent.make(unit, verb, null, point, rush if rushes else advance, false, {"to_objective": true,
 			"source": "player", "why": "player intent: rushes to a point" if rushes else "player intent: advances to a point"})
-	var shoot_range_in := effective_shoot_reach_in(float(_gate_reach_in(unit)), target)
+	var shoot_range_in := CoreActivation.reach_vs(self, float(_gate_reach_in(unit)), target)
 	var enemy_dist_in := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target))
 	var quick_shot: bool = (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
 		or AiSpell.granted_rules_of(unit, target).has("Quick Shot")
@@ -2933,9 +2933,9 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	if target_unit == null:
 		return report
 	report["target"] = target_unit
-	var shoot_range := AiArchetype.max_range_inches(weapons) + shooting_range_bonus(unit)
+	var shoot_range := AiArchetype.max_range_inches(weapons) + CoreActivation.range_bonus_in(self, unit)
 	if shoot_range > 0:
-		shoot_range = int(effective_shoot_reach_in(float(shoot_range), target_unit))   # Aircraft + Shrouding
+		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit))   # Aircraft + Shrouding
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target_unit))
 	report["dist_in"] = d2
 	report["shoot"] = shoot_range > 0
@@ -3284,7 +3284,7 @@ func _living_member_weapons(gm: GameUnit) -> Array:
 ## so a joined hero's own Increased Shooting Range lifts the gate for his gun and never for the host's.
 func _gate_reach_in(unit: GameUnit) -> int:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return AiArchetype.max_range_inches(_unit_weapons(unit)) + shooting_range_bonus(unit)
+		return AiArchetype.max_range_inches(_unit_weapons(unit)) + CoreActivation.range_bonus_in(self, unit)
 	var best := 0
 	var members: Array = [unit]
 	if unit.has_method("get_attached_heroes"):
@@ -3292,7 +3292,7 @@ func _gate_reach_in(unit: GameUnit) -> int:
 	for mem in members:
 		var own_in := AiArchetype.max_range_inches(_living_member_weapons(mem as GameUnit))
 		if own_in > 0:
-			best = maxi(best, own_in + shooting_range_bonus(mem as GameUnit))
+			best = maxi(best, own_in + CoreActivation.range_bonus_in(self, mem as GameUnit))
 	return best
 
 
@@ -3301,7 +3301,7 @@ func _gate_reach_in(unit: GameUnit) -> int:
 func _note_chain_reach(report: Dictionary, unit: GameUnit, target: GameUnit) -> void:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or target == null:
 		return
-	var own_in := int(effective_shoot_reach_in(float(AiArchetype.max_range_inches(_unit_weapons(unit)) + shooting_range_bonus(unit)), target))
+	var own_in := int(CoreActivation.shoot_reach(self, unit, target, float(AiArchetype.max_range_inches(_unit_weapons(unit))), true)["reach_in"])
 	var gap_in := shoot_reach_gap_in(unit, target, MoveIntent.distance_inches(unit_centre(unit), unit_centre(target)))
 	if gap_in > float(own_in):
 		_rule_note(report, "%s: Hero — the joined hero's gun reaches %s (%.1f\" away, the unit's own guns reach %d\")" % [
@@ -3602,7 +3602,7 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 	var ring_in: float = maxf(range_in - FLANK_RANGE_SLACK_IN, minf(range_in, 6.0))
 	var us := AiEv.ctx_for(unit, false, 0)
 	var them := AiEv.ctx_for(target, majority_in_cover(target), counter_models_of(target), _held_now(target))
-	var ring_ev := AiEv.shoot_ev(profiles, us, them, ring_in + target_range_penalty_in(target))
+	var ring_ev := AiEv.shoot_ev(profiles, us, them, ring_in + CoreActivation.aircraft_cut_in(self, target))
 	if ring_ev <= 0.0:
 		return none
 	var base_ang := approach.angle()
@@ -4226,7 +4226,7 @@ func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 		var gu := other as GameUnit
 		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
 			continue
-		var rng := AiArchetype.max_range_inches(_unit_weapons(gu)) + shooting_range_bonus(gu)
+		var rng := AiArchetype.max_range_inches(_unit_weapons(gu)) + CoreActivation.range_bonus_in(self, gu)
 		if rng <= 0:
 			continue
 		if MoveIntent.distance_inches(unit_centre(gu), unit_centre(unit)) <= float(rng) \
@@ -4350,7 +4350,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 	# Attacker channel: OUR ranged volley (Sergeant-stamped, expended-Limited filtered) + context.
 	var our_profiles: Array = AiEv.stamp_sergeant(filter_limited(unit, AiShooting.profiles_in_range(weapons, 0.0)), unit)
 	var our_ctx: Dictionary = AiEv.ctx_for(unit, false, 0)
-	var base_range_in: float = float(AiArchetype.max_range_inches(weapons)) + shooting_range_bonus(unit)
+	var base_range_in: float = float(AiArchetype.max_range_inches(weapons)) + CoreActivation.range_bonus_in(self, unit)
 
 	# Target + threat lists — every LIVE enemy of THIS unit's side (side-agnostic: both-AI arena defenders
 	# target their own enemies). Aircraft are unshootable-for-free targets but valid firing targets.
@@ -4367,7 +4367,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 				continue
 			var gc := unit_centre(gu)
 			var g2 := Vector2(gc.x, gc.z)
-			var pen: float = target_range_penalty_in(gu) if is_aircraft(gu) else 0.0
+			var pen: float = CoreActivation.aircraft_cut_in(self, gu) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
 				"def_ctx": AiEv.ctx_for(gu, majority_in_cover(gu), counter_models_of(gu)),
 				"range_penalty_in": pen})
@@ -7957,7 +7957,7 @@ func delayed_action_reach_in(gu: GameUnit) -> float:
 	if gu == null:
 		return 0.0
 	var bands: Dictionary = move_bands_for_unit(gu, movement_range)
-	var shoot := float(AiArchetype.max_range_inches(_unit_weapons(gu)) + shooting_range_bonus(gu))
+	var shoot := float(AiArchetype.max_range_inches(_unit_weapons(gu)) + CoreActivation.range_bonus_in(self, gu))
 	return maxf(float(bands.get("rush", 12)), shoot)
 
 
@@ -9876,32 +9876,49 @@ static func unit_carries_rule(gu: GameUnit, rule_name: String) -> bool:
 # MAINTAINER RULING: "distance restrictions" is PLURAL — inside the circle EVERY enemy distance
 # restriction falls away, the base 9" (3" Infiltrate) arrival ring AND an enemy's Repel Ambushers
 # 12". The waiver is keyed to the beacon MODEL, not to its unit.
-## A beacon this close to a spot that did NOT get the waiver is still NAMED (rules-must-log: a
-## silently unapplied rule reads exactly like a broken one).
-const AMBUSH_BEACON_NOTICE_IN := 12.0
 
 
-## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}].
-## A carrier still held in Ambush reserve, or riding inside a transport, projects nothing — it is not
-## on the table and the rule measures from the model. NOTE: an upgrade is recorded per UNIT (item
-## grants carry no model index), so every model of a carrier projects the circle; for the usual
-## single-model beacon carrier that is exact, for a squad it is the honest over-approximation.
+## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}], as the rules core
+## projects it (`arrival_projection_of`). NOTE: an upgrade is recorded per UNIT (item grants carry no model index), so
+## every model of a carrier projects the circle; for the usual single-model beacon carrier that is exact.
 func beacon_points(slot: int) -> Array:
-	var out: Array = []
+	return arrival_projection_of(slot)["beacons"]
+
+
+## D7 (M4) — what `slot`'s units project onto an Ambush arrival, asked of the rules core (`NmlCore.arrival_projection`):
+## {enemies: [{pos, min_dist_m, pad_m}] (the per-model rings an arrival of the OTHER side keeps), enemy_units:
+## [GameUnit] (the units casting them), beacons: [{pos, radius_m, unit (name)}] (the Ambush Beacon circles a FRIENDLY
+## arrival may use)}. The table packs each unit's state, its alive models and its arrival rings; the core decides who
+## casts what.
+func arrival_projection_of(slot: int) -> Dictionary:
+	var out := {"enemies": [], "enemy_units": [], "beacons": []}
 	if army_manager == null:
 		return out
-	for u in army_manager.get_game_units_for_player(slot):
+	var units: Array = army_manager.get_game_units_for_player(slot)
+	var packed: Array = []
+	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
-			continue
-		var r := float(arrival_rings_of(gu)["beacon_m"])   # 0 = no Ambush Beacon
-		if r <= 0.0 or army_manager.transport_of(gu) != null:
-			continue
-		for m in gu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi != null and mi.node != null and is_instance_valid(mi.node):
-				var p := mi.node.global_position
-				out.append({"pos": Vector2(p.x, p.z), "radius_m": r, "unit": gu.get_name()})
+		var models: Array = []
+		var rings := {}
+		if gu != null:
+			for m in gu.get_alive_models():
+				var mi := m as ModelInstance
+				if mi != null and mi.node != null and is_instance_valid(mi.node):
+					models.append([Vector2(mi.node.global_position.x, mi.node.global_position.z), model_base_radius_m(mi)])
+			rings = arrival_rings_of(gu)
+		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": unit_in_reserve(gu),
+			"embarked": gu != null and army_manager.transport_of(gu) != null, "repel_m": float(rings.get("repel_m", 0.0)),
+			"beacon_m": float(rings.get("beacon_m", 0.0)), "models": models})
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	var got: Dictionary = _claim_core.arrival_projection(packed)
+	out["enemies"] = got["enemies"]
+	for i in (got["enemy_units"] as PackedInt64Array):
+		(out["enemy_units"] as Array).append(units[i])
+	for b in got["beacons"]:
+		var bd := b as Dictionary
+		(out["beacons"] as Array).append({"pos": bd["pos"], "radius_m": bd["radius_m"],
+			"unit": (units[int(bd["unit"])] as GameUnit).get_name()})
 	return out
 
 
@@ -9919,7 +9936,8 @@ static func beacon_reads_of(models: PackedVector2Array, beacons: Array) -> Dicti
 	for k in ["cover", "nearest"]:
 		var r: Dictionary = got[k]
 		out[k] = {} if r.is_empty() else {"name": str((beacons[int(r["beacon"])] as Dictionary).get("unit", "beacon")),
-			"dist_in": float(r["dist_in"]), "radius_in": float(r["radius_in"]), "covered": bool(r["covered"])}
+			"dist_in": float(r["dist_in"]), "radius_in": float(r["radius_in"]), "covered": bool(r["covered"]),
+			"notice": bool(r["notice"])}
 	return out
 
 
@@ -10265,7 +10283,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 		last_arrival_note = repel_note if last_arrival_note.is_empty() else last_arrival_note + " · " + repel_note
 	var min_in: int = roundi(float(arrival_rings_of(unit)["ring_m"]) / INCHES_TO_METERS)
 	var near: Dictionary = beacon_reads_of(PackedVector2Array([spot]), beacons)["nearest"]
-	if not near.is_empty() and not bool(near["covered"]) and float(near["dist_in"]) <= AMBUSH_BEACON_NOTICE_IN:
+	if not near.is_empty() and bool(near["notice"]):
 		last_arrival_note = "Ambush Beacon: not used — %s landed %.1f\" from %s (the waiver needs %d\" or less)" % [
 			unit.get_name(), float(near["dist_in"]), str(near["name"]), int(round(float(near["radius_in"])))]
 	record_decision({"kind": "deploy", "unit": unit.get_name(),

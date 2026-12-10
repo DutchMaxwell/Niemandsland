@@ -235,7 +235,7 @@ func _run() -> void:
 					var solo_ctl: Node = main.get("solo_controller")
 					var fan_ranges: Array = []
 					if solo_ctl != null:
-						var bonus_in: int = SoloController.shooting_range_bonus(u)
+						var bonus_in: int = CoreActivation.range_bonus_in(solo_ctl as SoloController, u)
 						for wpn in solo_ctl._unit_weapons(u):
 							var r_in: int = AiArchetype.max_range_inches([wpn]) + bonus_in
 							if r_in > bonus_in and not fan_ranges.has(r_in):

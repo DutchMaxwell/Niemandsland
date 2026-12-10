@@ -103,6 +103,14 @@ existing deployment parity suites green with zero script errors.
   Ambush Beacon circle are untouched. Epoch 132 (`EPOCH_132_INFILTRATE_AURA_RING`); below it the old reading replays.
   Proof: `core/nml-core/src/tests/deployment/arrival_rings.rs`, `test/one_core/core_arrival_rings_door_test.gd` (the
   registry sweep at 131 has no diff, at 132 exactly the two gf Dwarf Guilds Infiltrate Aura cases move).
+- [x] 9.3 refactor(deploy): who casts an Ambush arrival ring or a beacon circle is the core's
+  (`NmlCore.arrival_projection`, `deployment::arrival_projection`): a destroyed unit or one held in Ambush reserve casts
+  nothing, every other model rings with its base radius and its unit's Repel Ambushers; an Ambush Beacon carrier on the
+  table and outside a transport projects its circle. The human arrival warning's beacon waiver and the 12" beacon
+  notice are the core's too (`NmlCore.arrival_warning`, `beacon_reads`' notice). Rule: GF Advanced 3.6 p.13 Ambush
+  "over 9" away from enemy units"; army books 3.6 Repel Ambushers, Ambush Beacon. Parity (an embarked unit's
+  tray-parked models still ring, as before; scheduled). Proof: `core/nml-core/src/tests/deployment/arrival_rings.rs`,
+  `test/one_core/core_arrival_projection_door_test.gd` (frozen table builders, state sweep), identity games.
 
 ## 10. The deployment stream moves into the core (no outcome changes)
 
