@@ -514,7 +514,7 @@
         "scripts/solo/solo_controller.gd:eligible_units_for": "lists one side's units that is_eligible accepts; the eligibility rule is is_eligible's; decides nothing",
         "scripts/solo/solo_controller.gd:pending_replies_at_round_start": "AI pump bookkeeping: one reply owed iff the core's first turn is the AI's; decides nothing",
         "scripts/solo/solo_controller.gd:reset_round_claims": "clears the AI's per-round claims ledger (overkill claims, marker runners, sidestep budget) at a round start; AI bookkeeping, decides no rule",
-        "scripts/solo/solo_controller.gd:round_start_beats": "asks the core door round_start_beats for the round-start beat order and leaves out the mobile marker for the both-AI table (its known drift, fixed on its own); decides nothing",
+        "scripts/solo/solo_controller.gd:round_start_beats": "asks the core door round_start_beats for the round-start beat order; decides nothing",
         "scripts/two_human_turn.gd:_count": "reads one side's eligible-unit count from the caller's Dictionary (0 when absent): packing for the core doors first_turn / next_on_turn; decides nothing",
         "scripts/two_human_turn.gd:after_activation": "records the activation and takes the next side on turn from the core door next_on_turn (round::next_on_turn); a report from the side not on turn changes nothing (the can_activate token check); decides nothing",
         "scripts/two_human_turn.gd:can_activate": "token equality with the side on turn the core named (first_turn / next_on_turn); decides nothing",
