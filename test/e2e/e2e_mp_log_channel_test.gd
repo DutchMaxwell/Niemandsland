@@ -363,7 +363,7 @@ func _carrier(unit_name: String, count: int, pid: int = 1) -> GameUnit:
 ## without await drops gdUnit's -d run into an interactive debug prompt that never returns.
 func _drive_placement_ghost(u: GameUnit) -> void:
 	var trect: Rect2 = _main._table_rect()
-	var margin_m: float = SoloController.REINFORCEMENT_EDGE_IN * OPRArmyManager.INCHES_TO_METERS
+	var margin_m: float = float(SoloController.reinforcement_zone_of(u)["edge_m"])
 	var radii: Array = []
 	for i in u.models.size():
 		radii.append(_main._reinforcement_model_radius(u, i))
@@ -507,12 +507,11 @@ func test_the_copy_loses_the_rule_line_travels(timeout := 120000) -> void:
 
 
 ## The crowded strip from e2e_reinforcement_test.gd:391, made selectable: every legal spot in the 12"
-## band blanketed with standing enemies. Fully closed produces "no free spot"; leaving one small
-## window open produces the forfeit line instead. That test accepts either outcome — a red proof has
-## to pick one, so the window is the switch.
+## band blanketed with standing enemies. Fully closed leaves no spot at all; leaving one small window
+## open leaves room for part of the unit only. Both lose the return (RULING 08.12.b); the window is the switch.
 func _blanket_edge_strip(window: Rect2 = Rect2()) -> void:
 	var trect: Rect2 = _main._table_rect()
-	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * OPRArmyManager.INCHES_TO_METERS
+	var margin: float = 9.0 * OPRArmyManager.INCHES_TO_METERS   # army books 3.6.1: "fully within 9\" of any table edge"
 	var step: float = 0.9 * OPRArmyManager.INCHES_TO_METERS
 	var wall: Array = []
 	var x: float = trect.position.x
@@ -532,34 +531,58 @@ func _blanket_edge_strip(window: Rect2 = Rect2()) -> void:
 		(m as ModelInstance).wounds_current = 1
 
 
-## Nowhere legal to stand. The promise is KEPT for a later round rather than swallowed — but on the
-## opponent's screen the due round simply passes with nothing happening and no reason given.
-func test_the_no_free_spot_line_travels(timeout := 120000) -> void:
+## One seam each for the table rectangle and the copy's landing, shared by the whole-copy cases below.
+func _table() -> Rect2:
+	return _main._table_rect()
+
+
+func _arrive(u: GameUnit, round_no: int, spots: Array = []) -> void:
+	await _main._reinforcement_arrive_one(u, round_no, spots)
+
+
+## Nowhere legal to stand at the one moment the book names ("at the beginning of the next round"): the return
+## is LOST (RULING 08.12.b), not kept for a later round, and the reason reaches the opponent's screen.
+func test_no_free_spot_loses_the_return_and_the_line_travels(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 3)
+	u.unit_properties["reinforcement_due_round"] = 3
 	_blanket_edge_strip()
 	await _main._reinforcement_arrive_one(u, 3)
-	assert_int(_logged_containing("no free spot fully within 9\"")) \
-		.override_failure_message("fixture check: the strip must be fully blocked:\n%s" % _log_text()) \
-		.is_equal(1)
-	assert_int(_sent_containing("no free spot fully within 9\"")) \
-		.override_failure_message("the due round passed silently on the opponent's screen (sent: %s)" % str(_sent_lines())) \
-		.is_equal(1)
+	assert_int(_logged_containing("so the return is lost")) \
+		.override_failure_message("the promise was kept for a later round:\n%s" % _log_text()).is_equal(1)
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise kept its date").is_equal(-1)
+	assert_int(_sent_containing("so the return is lost")) \
+		.override_failure_message("the lost return stayed local (sent: %s)" % str(_sent_lines())).is_equal(1)
+	await E2EBoot.settle(get_tree())
+
+
+## A placement answer that holds only part of the unit (an owner's machine or a door answer short of models) places
+## nothing: "a new copy of it" is the whole unit (RULING 08.12.b) - no short copy, no forfeit line, the return is lost.
+func test_a_short_placement_answer_loses_the_return(timeout := 120000) -> void:
+	var u := _carrier("Clan Rats", 4)
+	u.unit_properties["reinforcement_due_round"] = 3
+	var inch: float = OPRArmyManager.INCHES_TO_METERS
+	var corner: Vector2 = _table().position
+	await _arrive(u, 3, [corner + Vector2(2.0, 2.0) * inch, corner + Vector2(4.0, 2.0) * inch])
+	assert_int(_logged_containing("returns with")).override_failure_message("a short copy was placed:\n%s" % _log_text()).is_equal(0)
+	assert_int(_logged_containing("forfeited")).is_equal(0)
+	assert_int(_logged_containing("so the return is lost")).override_failure_message("no lost line:\n%s" % _log_text()).is_equal(1)
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise kept its date").is_equal(-1)
 	await E2EBoot.settle(get_tree())
 
 
 ## A copy is the WHOLE unit (RULING 08.12.b): a window that holds only part of it places nothing - no short copy,
-## no forfeit line - and the "no free spot" answer travels to the opponent.
+## no forfeit line - and the lost return travels to the opponent.
 func test_a_window_too_small_for_the_whole_copy_places_nothing(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 4)
 	var inch: float = OPRArmyManager.INCHES_TO_METERS
-	var trect: Rect2 = _main._table_rect()
+	var trect: Rect2 = _table()
 	# A slot, not a square. Two 25 mm bases need ~1.3" between centres and the same to the wall, so a
 	# 1.6" square holds nothing at all (measured: it produced "no free spot"). 4.0" × 2.6" leaves one
 	# row with room for one or two models — never the whole four.
 	_blanket_edge_strip(Rect2(trect.position, Vector2(4.0 * inch, 2.6 * inch)))
-	await _main._reinforcement_arrive_one(u, 3)
+	await _arrive(u, 3)
 	assert_int(_logged_containing("forfeited")).override_failure_message("a short copy was placed:\n%s" % _log_text()).is_equal(0)
-	assert_int(_sent_containing("no free spot")) \
+	assert_int(_sent_containing("so the return is lost")) \
 		.override_failure_message("the refusal did not travel (sent: %s)" % str(_sent_lines())).is_equal(1)
 	await E2EBoot.settle(get_tree())
 

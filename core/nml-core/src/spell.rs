@@ -84,11 +84,14 @@ pub fn cast_success_chance_vs(
     boost_tokens: i64,
     interference_tokens: i64,
 ) -> f64 {
-    success_chance(
-        (CAST_BASE_TARGET - casting_net - boost_tokens.max(0) * CASTER_BOOST_PER_TOKEN
-            + interference_tokens.max(0))
-        .clamp(2, 6),
-    )
+    success_chance(cast_target(CAST_BASE_TARGET - casting_net, boost_tokens, interference_tokens))
+}
+
+/// `AiSpell.cast_target`: the cast roll target from a caster's base target, one step easier per boost token and one
+/// harder per interference token (negative counts read 0), clamped to [2, 6]: a natural 1 always fails and a natural 6
+/// always succeeds, so no number of tokens makes a cast certain or hopeless.
+pub fn cast_target(base_target: i64, boost_tokens: i64, interference_tokens: i64) -> i64 {
+    (base_target - boost_tokens.max(0) * CASTER_BOOST_PER_TOKEN + interference_tokens.max(0)).clamp(2, 6)
 }
 
 /// `AiSpell.plan_boost` ai_spell.gd:328-339, ported as-is (the caster side

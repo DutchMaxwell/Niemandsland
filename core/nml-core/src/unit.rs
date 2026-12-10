@@ -8794,6 +8794,226 @@ impl StaticsCache {
     }
 }
 
+// ------------------------------------------------------------ the AI estimate's unit facts (AiEv.ctx_for) --
+
+/// One member of a joined unit as the table's estimate reads it (`AiEv.ctx_for`): the host or one attached hero, its
+/// rules, item grants, system, faction and OPR weapons in `p`, its living model count in `alive`.
+#[derive(Debug, Clone)]
+pub struct TableMember {
+    pub p: Profile,
+    pub alive: i64,
+}
+
+/// The rule facts of a live unit the table's estimate context carries (`AiEv.ctx_for`'s keys of the same names), read
+/// the table's way: the quantifiers count the LIVING host models and each living joined hero as one model at the call.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TableUnitFacts {
+    pub melee_evasion: bool,
+    pub fortified: bool,
+    pub fortified_over_in: f64,
+    /// Guarded OR Versatile Defense's consistently-played def-half (both: +1 Defense when shot or charged from afar).
+    pub guarded: bool,
+    pub shielded: bool,
+    pub brace_models: i64,
+    pub parry_dice: i64,
+    pub parry_carrier_dice: i64,
+    pub regen_target: i64,
+    pub regen_target_spell: i64,
+    pub aircraft_hit_penalty: i64,
+}
+
+/// `RulesRegistry.unit_rules_of_primitive` with the entry's params and the carried rating: own rules then item grants,
+/// one hit per base name, in that order.
+fn table_hits(reg: &mut Registries, p: &Profile, primitive: &str) -> Vec<(String, serde_json::Value, i64)> {
+    let map = reg.rules_for(&p.game_system);
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for raw in p.special_rules.iter().chain(p.item_grants.iter()) {
+        let n = base_rule_name(raw);
+        if n.is_empty() || seen.contains(&n) {
+            continue;
+        }
+        seen.push(n.clone());
+        if let Some(e) = map.lookup(&p.faction_folder, &n).filter(|e| e.primitive.as_deref() == Some(primitive)) {
+            out.push((n, e.params.clone(), rule_rating(raw, 0)));
+        }
+    }
+    out
+}
+
+/// `int(params.get(key, ...))`: a number truncates, a string reads its leading integer the GDScript way ("X" is 0).
+fn table_param_i(params: &serde_json::Value, key: &str) -> Option<i64> {
+    match params.get(key)? {
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            let (sign, rest) = match t.strip_prefix('-') { Some(r) => (-1, r), None => (1, t.strip_prefix('+').unwrap_or(t)) };
+            Some(sign * rest.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<i64>().unwrap_or(0))
+        }
+        v => v.as_f64().map(|f| f as i64),
+    }
+}
+
+/// `AiEv.rule_on_all_models`: every LIVING member carries `rule` (a dead host or hero neither withholds nor grants it).
+fn table_on_all(host: &TableMember, heroes: &[TableMember], rule: &str) -> bool {
+    let mut found = false;
+    for m in std::iter::once(host).chain(heroes.iter()) {
+        if m.alive > 0 {
+            found = true;
+            if !has_special_rule(&m.p.special_rules, rule) {
+                return false;
+            }
+        }
+    }
+    found
+}
+
+/// `AiEv.rule_on_most_models`: a strict majority of the living models, each living hero one model.
+fn table_on_most(host: &TableMember, heroes: &[TableMember], rule: &str) -> bool {
+    let alive = host.alive;
+    let mut with = if has_special_rule(&host.p.special_rules, rule) { alive } else { 0 };
+    let mut total = alive;
+    for h in heroes.iter().filter(|h| h.alive > 0) {
+        total += 1;
+        if has_special_rule(&h.p.special_rules, rule) {
+            with += 1;
+        }
+    }
+    most_models_of(with, total)
+}
+
+/// `AiEv.regen_family_on` / `rule_on_defence_family` / `guarded_family_on` / `most_models_family_on`: most models for
+/// the family's names from `EPOCH_73_V36`, else every model.
+fn table_family_on(host: &TableMember, heroes: &[TableMember], family: &[&str], rule: &str, rules_epoch: u32) -> bool {
+    if rule_on(rules_epoch, EPOCH_73_V36) && family.contains(&rule) {
+        table_on_most(host, heroes, rule)
+    } else {
+        table_on_all(host, heroes, rule)
+    }
+}
+
+/// `AiEv._regen_target`: the best wound-ignore target of the unit (0 = none), at the spell threshold when `from_spell`.
+fn table_regen_target(reg: &mut Registries, host: &TableMember, heroes: &[TableMember], from_spell: bool, rules_epoch: u32) -> i64 {
+    let p = &host.p;
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    let regen = if v36 {
+        table_family_on(host, heroes, REGEN_MOST_MODELS, "Regeneration", rules_epoch)
+    } else {
+        has_special_rule(&p.special_rules, "Regeneration")
+    };
+    let fold = |best: i64, t: i64| if best == 0 { t } else { best.min(t) };
+    let mut best = 0;
+    if regen || has_special_rule(&p.special_rules, "Medical Training") {
+        best = unit_param_i(reg, p, "Regeneration", "ignore_target", REGENERATION_TARGET);
+    }
+    if table_family_on(host, heroes, REGEN_MOST_MODELS, "Self-Repair", rules_epoch) {
+        best = fold(best, unit_param_i(reg, p, "Self-Repair", "ignore_target", SELF_REPAIR_TARGET));
+    }
+    let key = if from_spell { "ignore_target_spell" } else { "ignore_target" };
+    for res in ["Resistance", "Spell Resistance"] {
+        if (res == "Resistance" || v36) && table_family_on(host, heroes, REGEN_MOST_MODELS, res, rules_epoch) {
+            best = fold(best, unit_param_i(reg, p, res, key, if from_spell { 2 } else { 6 }));
+        }
+    }
+    for (name, params, _) in table_hits(reg, p, "Regeneration") {
+        if ["Regeneration", "Self-Repair", "Resistance"].contains(&name.as_str()) {
+            continue;
+        }
+        if params.get("all_models").and_then(|v| v.as_bool()) == Some(true)
+            && !table_family_on(host, heroes, REGEN_MOST_MODELS, &name, rules_epoch) {
+            continue;
+        }
+        let v36_key = from_spell && v36 && ["Warding", "Knightborn", "Angelic Blessing"].contains(&name.as_str());
+        let target = if v36_key {
+            table_param_i(&params, "ignore_target_spell_v36").unwrap_or(2)
+        } else {
+            table_param_i(&params, key).or_else(|| table_param_i(&params, "ignore_target")).unwrap_or(0)
+        };
+        if target > 0 && (best == 0 || target < best) {
+            best = target;
+        }
+    }
+    best
+}
+
+/// The table estimate's unit facts (`AiEv.ctx_for`): `host` and its attached `heroes` (dead ones included; the
+/// quantifiers skip them), `fatigued` the host's state, at `rules_epoch`. Each field mirrors the table helper that
+/// computed it: `melee_evasion_on`, `rule_on_defence_family`, `_fortified_over_in`, `guarded_family_on`, `_brace_cut`,
+/// `_parry_dice`, `_parry_carrier_dice`, `_regen_target`, `aircraft_hit_penalty`.
+pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[TableMember], fatigued: bool, rules_epoch: u32) -> TableUnitFacts {
+    reg.set_rules_epoch(rules_epoch);
+    let p = &host.p;
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    let defence = |rule: &str| table_family_on(host, heroes, &MOST_MODELS_DEFENCE, rule, rules_epoch);
+    // melee_evasion_on: the plain family, then (not Fatigued) every other entry on the primitive (Dodge).
+    let mut melee_evasion = table_family_on(host, heroes, &MOST_MODELS_MOR06, "Melee Evasion", rules_epoch);
+    if !melee_evasion && !fatigued {
+        melee_evasion = table_hits(reg, p, "Melee Evasion").into_iter().any(|(name, params, _)| {
+            if params.get("most_models").and_then(|v| v.as_bool()) == Some(true) {
+                v36 && table_on_most(host, heroes, &name)
+            } else {
+                table_on_all(host, heroes, &name)
+            }
+        });
+    }
+    // _fortified_over_in: the lowest `over_in` of a Fortified-primitive alias the unit holds (-1 = none).
+    let mut fortified_over_in = -1.0;
+    for (name, params, _) in table_hits(reg, p, "Fortified") {
+        if name == "Fortified" || !defence(&name) {
+            continue;
+        }
+        let t = params.get("over_in").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        if fortified_over_in < 0.0 || t < fortified_over_in {
+            fortified_over_in = t;
+        }
+    }
+    // _brace_cut: the single best Brace(X) of the living members (a Brace weapon, else a unit rule on the primitive).
+    let mut brace_models = 0;
+    if v36 {
+        for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
+            if let Some(w) = m.p.weapons.iter().find(|w| weapon_has(w, "Brace")) {
+                brace_models = brace_models.max(weapon_rating(w, "Brace").max(1));
+            }
+            if let Some((_, params, rating)) = table_hits(reg, &m.p, "Brace").into_iter().next() {
+                brace_models = brace_models.max(table_param_i(&params, "rating").unwrap_or(0).max(rating).max(1));
+            }
+        }
+    }
+    // _parry_dice / _parry_carrier_dice: the unit rule's X, else the best melee Parry weapon; the carriers' dice.
+    let parry_rated = unit_rule_active(reg, p, "Parry") && unit_rating(&p.special_rules, "Parry") > 0;
+    let melee_parry = || p.weapons.iter().filter(|w| w.range <= 0.0);
+    let parry_dice = if !v36 {
+        0
+    } else if parry_rated {
+        unit_rating(&p.special_rules, "Parry")
+    } else {
+        melee_parry().filter(|w| weapon_has(w, "Parry")).map(|w| weapon_rating(w, "Parry").max(1)).max().unwrap_or(0)
+    };
+    let parry_carrier_dice = if !rule_on(rules_epoch, EPOCH_75_TABLE_FIXES) || parry_rated {
+        0
+    } else {
+        melee_parry().map(|w| weapon_rating(w, "Parry") * w.count.max(1)).sum()
+    };
+    let aircraft_hit_penalty = if v36 && unit_rule_active(reg, p, "Aircraft") {
+        unit_param_i(reg, p, "Aircraft", "target_hit_penalty", 0)
+    } else {
+        0
+    };
+    TableUnitFacts {
+        melee_evasion,
+        fortified: defence("Fortified"),
+        fortified_over_in,
+        guarded: table_family_on(host, heroes, &MOST_MODELS_GUARDED, "Guarded", rules_epoch)
+            || table_family_on(host, heroes, &MOST_MODELS_GUARDED, "Versatile Defense", rules_epoch),
+        shielded: defence("Shielded"),
+        brace_models,
+        parry_dice,
+        parry_carrier_dice,
+        regen_target: table_regen_target(reg, host, heroes, false, rules_epoch),
+        regen_target_spell: table_regen_target(reg, host, heroes, true, rules_epoch),
+        aircraft_hit_penalty,
+    }
+}
+
 #[cfg(test)]
 #[path = "tests/unit/mod.rs"]
 mod tests;
