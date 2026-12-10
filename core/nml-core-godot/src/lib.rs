@@ -1984,6 +1984,87 @@ impl NmlCore {
         nml_core::combat::at_or_below_half(alive, total)
     }
 
+    // The AI estimate's to-hit side and reach, asked of the core the same way.
+
+    /// A to-hit target under a net roll modifier, bounded to 2..6 (`combat::modified_hit_target`); `roll_mod` 0 reads a
+    /// running sum (a save too) the way the player sees it.
+    #[func]
+    fn combat_modified_hit_target(&self, base_target: i64, roll_mod: i64) -> i64 {
+        nml_core::combat::modified_hit_target(base_target, roll_mod)
+    }
+
+    /// The net to-hit modifier of a shot (`combat::shooting_hit_modifier`, its arguments in its order).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_shooting_hit_modifier(
+        &self,
+        dist_in: f64,
+        attacker_artillery: bool,
+        target_stealth: bool,
+        target_artillery: bool,
+        target_evasive: bool,
+        shot_hit_bonus: i64,
+        shot_hit_bonus_over9: i64,
+        stealth_alias_penalty: i64,
+        stealth_alias_over_in: f64,
+        artillery_shooter_hit_bonus: i64,
+        artillery_target_hit_penalty: i64,
+    ) -> i64 {
+        nml_core::combat::shooting_hit_modifier(
+            dist_in,
+            attacker_artillery,
+            target_stealth,
+            target_artillery,
+            target_evasive,
+            shot_hit_bonus,
+            shot_hit_bonus_over9,
+            stealth_alias_penalty,
+            stealth_alias_over_in,
+            artillery_shooter_hit_bonus,
+            artillery_target_hit_penalty,
+        )
+    }
+
+    /// The net to-hit modifier of a melee strike (`combat::melee_hit_modifier`, its arguments in its order).
+    #[func]
+    fn combat_melee_hit_modifier(
+        &self,
+        target_evasive: bool,
+        target_melee_evasion: bool,
+        stealth_alias_penalty: i64,
+        stealth_alias_over_in: f64,
+        stealth_alias_applies_charged: bool,
+        charge_from_in: f64,
+    ) -> i64 {
+        nml_core::combat::melee_hit_modifier(
+            target_evasive,
+            target_melee_evasion,
+            stealth_alias_penalty,
+            stealth_alias_over_in,
+            stealth_alias_applies_charged,
+            charge_from_in,
+        )
+    }
+
+    /// A charging Thrust weapon's to-hit target (`combat::thrust_to_hit`), unclamped: the summed reading.
+    #[func]
+    fn combat_thrust_to_hit(&self, quality: i64, is_charging: bool) -> i64 {
+        nml_core::combat::thrust_to_hit(quality, is_charging, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Whether a weapon with `rules` ignores the target's positive Defense modifiers at `rules_epoch` (`dice::pierce_ignores_of`).
+    #[func]
+    fn combat_pierce_ignores(&self, rules: PackedStringArray, rules_epoch: i64) -> bool {
+        let rules: Vec<String> = rules.as_slice().iter().map(GString::to_string).collect();
+        nml_core::dice::pierce_ignores_of(&rules, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// A reach after a Shrouding-family cut, never below `floor_in` and never lengthened (`combat::shrouded_reach`).
+    #[func]
+    fn combat_shrouded_reach(&self, reach_in: f64, penalty_in: f64, floor_in: f64) -> f64 {
+        nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
+    }
+
     #[func]
     fn live_handles(&self) -> i64 {
         self.slab.iter().filter(|s| s.is_some()).count() as i64

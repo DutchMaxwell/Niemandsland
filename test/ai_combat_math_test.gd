@@ -17,53 +17,6 @@ func test_rending_ap_bonus_is_plus_four() -> void:
 	assert_int(AiCombatMath.RENDING_AP_BONUS).is_equal(4)
 
 
-func test_thrust_to_hit_improves_by_one_when_charging() -> void:
-	# Thrust (GF/AoF v3.5.1 p.14): +1 to hit on a charge (a lower needed face); unchanged otherwise.
-	assert_int(AiCombatMath.thrust_to_hit(4, true)).is_equal(3)
-	assert_int(AiCombatMath.thrust_to_hit(4, false)).is_equal(4)
-	# D21: NOT clamped here — the to-hit modifiers are one sum, clamped once by modified_hit_target.
-	assert_int(AiCombatMath.thrust_to_hit(2, true)).is_equal(1)
-	# Q2 Thrust charge vs Evasive: 2 - 1 + 1 = 2+ (the old per-step floor said 3+).
-	assert_int(AiCombatMath.modified_hit_target(AiCombatMath.thrust_to_hit(2, true), AiCombatMath.melee_hit_modifier(true))).is_equal(2)
-
-
-func test_modified_hit_target_applies_roll_modifiers_bounded() -> void:
-	# A +1 to-hit roll bonus lowers the needed face; a −1 raises it.
-	assert_int(AiCombatMath.modified_hit_target(4, 1)).is_equal(3)
-	assert_int(AiCombatMath.modified_hit_target(4, -1)).is_equal(5)
-	assert_int(AiCombatMath.modified_hit_target(4, 0)).is_equal(4)
-	# Bounded to [2, 6]: a natural 1 always fails, a natural 6 always succeeds (core p.1 "Modifiers").
-	assert_int(AiCombatMath.modified_hit_target(2, 3)).is_equal(2)
-	assert_int(AiCombatMath.modified_hit_target(5, -2)).is_equal(6)
-
-
-func test_shooting_hit_modifier_over_nine_inches_rules() -> void:
-	# Stealth (p.14): −1 to hit only when shot from OVER 9" (exactly 9" is not over).
-	assert_int(AiCombatMath.shooting_hit_modifier(12.0, false, true, false, false)).is_equal(-1)
-	assert_int(AiCombatMath.shooting_hit_modifier(9.0, false, true, false, false)).is_equal(0)
-	# Artillery target (p.13): −2 to hit from over 9".
-	assert_int(AiCombatMath.shooting_hit_modifier(12.0, false, false, true, false)).is_equal(-2)
-	assert_int(AiCombatMath.shooting_hit_modifier(6.0, false, false, true, false)).is_equal(0)
-	# Artillery shooter (p.13): +1 to hit at over 9".
-	assert_int(AiCombatMath.shooting_hit_modifier(12.0, true, false, false, false)).is_equal(1)
-	assert_int(AiCombatMath.shooting_hit_modifier(8.0, true, false, false, false)).is_equal(0)
-
-
-func test_shooting_hit_modifier_evasive_any_range_and_stacking() -> void:
-	# Evasive (army-book rule): −1 to hit at ANY range.
-	assert_int(AiCombatMath.shooting_hit_modifier(3.0, false, false, false, true)).is_equal(-1)
-	assert_int(AiCombatMath.shooting_hit_modifier(20.0, false, false, false, true)).is_equal(-1)
-	# Different rules stack (core "Rules Priority & Stacking"): Artillery +1, Stealth −1, Evasive −1 → −1.
-	assert_int(AiCombatMath.shooting_hit_modifier(12.0, true, true, false, true)).is_equal(-1)
-	# No rules → no modifier.
-	assert_int(AiCombatMath.shooting_hit_modifier(12.0, false, false, false, false)).is_equal(0)
-
-
-func test_melee_hit_modifier_only_evasive_applies() -> void:
-	assert_int(AiCombatMath.melee_hit_modifier(true)).is_equal(-1)
-	assert_int(AiCombatMath.melee_hit_modifier(false)).is_equal(0)
-
-
 func test_impact_total_dice_counter_reduction() -> void:
 	# The rulebook example (p.13 Counter): Impact(3), one charging model, one Counter model → 2 rolls.
 	assert_int(AiCombatMath.impact_total_dice(3, 1, 1)).is_equal(2)
@@ -155,28 +108,16 @@ func test_point_blank_piercing_ranged_within_boundary() -> void:
 	assert_int(AiCombatMath.conditional_ap_bonus({"ap_bonus": 1, "condition": "ranged_within"}, 1, 4, false, 6.0, false)).is_equal(0)
 
 
-func test_shrouded_reach_penalty_and_floor() -> void:
-	# Ranged Shrouding: -6" to a min of 6" — 24" -> 18", 9" -> 6" (floored), and a reach already at or
-	# below the floor is untouched (the rule shortens, it never lengthens a 6"-or-less weapon).
-	assert_float(AiCombatMath.shrouded_reach(24.0, 6.0, 6.0)).is_equal_approx(18.0, 0.001)
-	assert_float(AiCombatMath.shrouded_reach(9.0, 6.0, 6.0)).is_equal_approx(6.0, 0.001)
-	assert_float(AiCombatMath.shrouded_reach(6.0, 6.0, 6.0)).is_equal_approx(6.0, 0.001)
-	assert_float(AiCombatMath.shrouded_reach(4.0, 6.0, 6.0)).is_equal_approx(4.0, 0.001)
-	# Melee Shrouding: -3" to a min of 6" — 12" charge -> 9", 8" -> 6" (floored).
-	assert_float(AiCombatMath.shrouded_reach(12.0, 3.0, 6.0)).is_equal_approx(9.0, 0.001)
-	assert_float(AiCombatMath.shrouded_reach(8.0, 3.0, 6.0)).is_equal_approx(6.0, 0.001)
-
-
 ## Field-test finding 9: Reliable (GF/AoF v3.5.1 p.14, "shoots at Quality 2+") must set the base Quality on
 ## the MELEE strike path exactly as it does when shooting — a Reliable strike hits on 2+, and the roll can
 ## still be modified on top (Thrust on a charge). Pins the composition the strike phase now uses.
 func test_reliable_sets_melee_to_hit_to_two_plus() -> void:
 	# A Quality-5 model with a Reliable melee weapon strikes at 2+ (not 5+).
 	var q_reliable := AiCombatMath.reliable_quality(5, true)
-	assert_int(AiCombatMath.modified_hit_target(AiCombatMath.thrust_to_hit(q_reliable, false), 0)).is_equal(2)
+	assert_int(AiEv.core.combat_modified_hit_target(AiEv.core.combat_thrust_to_hit(q_reliable, false), 0)).is_equal(2)
 	# Without Reliable the same weapon still needs 5+.
 	var q_plain := AiCombatMath.reliable_quality(5, false)
-	assert_int(AiCombatMath.modified_hit_target(AiCombatMath.thrust_to_hit(q_plain, false), 0)).is_equal(5)
+	assert_int(AiEv.core.combat_modified_hit_target(AiEv.core.combat_thrust_to_hit(q_plain, false), 0)).is_equal(5)
 
 
 # === Wave-5 primitives (registry-derived params; semantics verified against the official rulebook PDFs) ===
@@ -205,15 +146,6 @@ func test_conditional_ap_bonus_target_property_rules() -> void:
 	assert_int(AiCombatMath.conditional_ap_bonus(pierce, 9, 2, false)).is_equal(0)    # not charging -> none
 	# No params / no bonus -> inert (the byte-identical fallback when the map is absent).
 	assert_int(AiCombatMath.conditional_ap_bonus({}, 9, 2, true)).is_equal(0)
-
-
-func test_melee_hit_modifier_evasive_or_melee_evasion() -> void:
-	# Both Evasive (any range) and the melee-only Melee Evasion cost a melee attacker -1 to hit; they do
-	# not stack with each other, and neither -> 0.
-	assert_int(AiCombatMath.melee_hit_modifier(true, false)).is_equal(-1)   # Evasive
-	assert_int(AiCombatMath.melee_hit_modifier(false, true)).is_equal(-1)   # Melee Evasion
-	assert_int(AiCombatMath.melee_hit_modifier(true, true)).is_equal(-1)    # no stacking
-	assert_int(AiCombatMath.melee_hit_modifier(false, false)).is_equal(0)   # neither
 
 
 ## #314 — the to-hit breakdown must print whenever ANY rule spoke, even at NET 0:

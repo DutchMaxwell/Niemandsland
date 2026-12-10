@@ -625,8 +625,8 @@
   "planner_tags": {
     "scripts/solo/ai_combat_math.gd": {
       "table_dead": "hit_mod_worth_logging",
-      "table_live": "battleborn_recovers cond_met conditional_ap_bonus deadly_multiplier deadly_regen_dealt melee_hit_modifier modified_hit_target pierce_ignores reliable_quality shooting_hit_modifier shown_target thrust_to_hit",
-      "tree": "impact_total_dice shrouded_reach"
+      "table_live": "battleborn_recovers cond_met conditional_ap_bonus deadly_multiplier deadly_regen_dealt reliable_quality",
+      "tree": "impact_total_dice"
     },
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "most_models_family_on most_models_of rule_on_all_models rule_on_most_models unit_rating",
