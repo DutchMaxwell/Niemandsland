@@ -185,6 +185,10 @@ pub struct NmlCore {
     /// packed file). Used by `set_game_header` when no `NML_BRAIN_ONNX` is set.
     #[cfg(feature = "onnx-tract")]
     onnx_shipped: Option<(Vec<u8>, Option<String>)>,
+    /// The reach board (`reach_board_adopt`): a copy of one capture's state kept OUTSIDE the handle slab, so the
+    /// AI's many shooting-reach reads share one board without holding a live handle (`live_handles` never counts it)
+    /// and it dies with this object.
+    reach_board: Option<(nml_core::state::State, Rc<Vec<UnitStatic>>)>,
 }
 
 #[godot_api]
@@ -575,6 +579,42 @@ impl NmlCore {
         let ask = movecall::Ask { unit: &unit, kind, dest, target: &target, band_in, fast, guard,
             rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), player };
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
+    }
+
+    /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
+    /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
+    /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",
+    /// "shroud"}` or `{"ok": false, "reason"}`. Reads only.
+    #[func]
+    fn shoot_reach(&mut self, h: i64, shooter: GString, target: GString, range_in: f64, with_bonus: bool, rules_epoch: i64)
+        -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let slot = self.slab[i].as_ref().unwrap();
+        reach_dict(&slot.statics, &slot.cap.state, &shooter, &target, range_in, with_bonus, rules_epoch)
+    }
+
+    /// Keeps a copy of handle `h`'s state as the reach board (replacing the last one); false on an unknown handle.
+    /// The caller still owns and releases `h`.
+    #[func]
+    fn reach_board_adopt(&mut self, h: i64) -> bool {
+        let Some(i) = self.index(h) else { return false };
+        let slot = self.slab[i].as_ref().unwrap();
+        self.reach_board = Some((slot.cap.state.clone(), Rc::clone(&slot.statics)));
+        true
+    }
+
+    /// Drops the reach board.
+    #[func]
+    fn reach_board_clear(&mut self) {
+        self.reach_board = None;
+    }
+
+    /// `shoot_reach` on the reach board; `{"ok": false, "reason": "no reach board"}` without one.
+    #[func]
+    fn shoot_reach_board(&mut self, shooter: GString, target: GString, range_in: f64, with_bonus: bool, rules_epoch: i64)
+        -> VarDictionary {
+        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
+        reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
@@ -1383,6 +1423,15 @@ impl NmlCore {
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let p = crate::plain::profile_of(&profile);
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
+    }
+
+    /// DOOR-R: the Royal Legion family's range bonus of the unit `profile` (the table's profile dictionary;
+    /// `nml_core::unit::royal_legion_range_in`), for a unit read with no board. The board's live bonus is `shoot_reach`.
+    #[func]
+    fn royal_legion_range_in(&mut self, profile: VarDictionary, rules_epoch: i64) -> f64 {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        nml_core::unit::royal_legion_range_in(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32)
     }
 
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
@@ -3217,6 +3266,24 @@ fn step_seams(base: Seams) -> Seams {
 /// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
 fn cast_base(v: &Variant) -> i64 {
     if v.is_nil() { nml_core::spell::CAST_BASE_TARGET } else { plain::int(v) }
+}
+
+/// `NmlCore.shoot_reach`'s answer on one board: unit keys resolved through the roster ("" = none).
+fn reach_dict(statics: &[UnitStatic], st: &nml_core::state::State, shooter: &GString, target: &GString, range_in: f64,
+    with_bonus: bool, rules_epoch: i64) -> VarDictionary {
+    let key = |k: &GString| if k.is_empty() { Ok(None) } else { st.roster.index.get(&k.to_string()).copied().map(Some).ok_or(k.to_string()) };
+    let (si, ti) = match (key(shooter), key(target)) {
+        (Ok(si), Ok(ti)) => (si, ti),
+        (Err(k), _) | (_, Err(k)) => return actcall::not_ok(&format!("unknown unit {k}")),
+    };
+    let r = nml_core::sim::shoot_reach(statics, st, si, ti, range_in, with_bonus, u32::try_from(rules_epoch).unwrap_or(0));
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("bonus_in", r.bonus_in);
+    d.set("reach_in", r.reach_in);
+    d.set("aircraft_cut_in", r.aircraft_cut_in);
+    d.set("shroud", r.shroud);
+    d
 }
 
 #[cfg(test)]

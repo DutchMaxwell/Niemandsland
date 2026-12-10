@@ -4967,7 +4967,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		var weapons: Array = []
 		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
 			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		var range_bonus: int = SoloController.shooting_range_bonus(member)   # Royal Legion +4" (wave 4)
+		var range_bonus: int = CoreActivation.range_bonus_in(solo_controller, member)   # Royal Legion +4" (wave 4)
 		var member_profiles: Array = []
 		for w in weapons:
 			var base_range: int = int(w.range_value) if (w is Object and w.get("range_value") != null) else 0
@@ -5239,7 +5239,7 @@ func _solo_log_limited_spent(member: GameUnit, prof: Dictionary) -> void:
 func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Dictionary, target: GameUnit,
 		granted_indirect: bool, moved: bool = false) -> Dictionary:
 	var pairs: Array = []
-	var reach_in: int = int(SoloController.effective_shoot_reach_in(float(shot["reach"]), target))
+	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
 	var waive_los: bool = (bool(profile.get("indirect", false)) and SoloController.indirect_ignores_los(member, not moved)) \
 		or granted_indirect or _solo_target_grants_indirect(target)   # GH #325
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
@@ -5288,8 +5288,8 @@ func _vfx_player_volley(member: GameUnit, target: GameUnit, profile: Dictionary,
 	if member == null:
 		return
 	var pairs: Array = []
-	_solo_sighted_count(member, target, int(SoloController.effective_shoot_reach_in(float(profile.get("range", 0))
-		+ float(SoloController.shooting_range_bonus(member)), target)), los_waived, pairs, false, null, true)
+	_solo_sighted_count(member, target, int(CoreActivation.shoot_reach(solo_controller, member, target, float(profile.get("range", 0)),
+		true)["reach_in"]), los_waived, pairs, false, null, true)
 	_vfx_volley(member, target, profile, pairs.slice(0, maxi(int(profile.get("count", 1)), 1)), los_waived)
 
 
@@ -5302,7 +5302,7 @@ func _solo_unit_flags() -> Dictionary:
 		var u := opr_army_manager.game_units[uid] as GameUnit
 		var live: Array = u.get_alive_models()
 		flags[uid] = [u.get_alive_count(), u.is_shaken, live, live.map(func(m: Variant) -> int: return (m as ModelInstance).wounds_current),
-			SoloController.shooting_range_bonus(u), AiActRecorder.granted_names(_solo_spell_mods.get(u.get_instance_id(), []))]
+			CoreActivation.boardless_range_bonus_in(u), AiActRecorder.granted_names(_solo_spell_mods.get(u.get_instance_id(), []))]
 	return flags
 
 
@@ -6061,7 +6061,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# Targeting an Aircraft costs -12" of range (GF v3.5.1, system-scoped) and Ranged Shrouding
 		# -6" floored at 6" — per CANDIDATE, so a ground target stays reachable while the aircraft
 		# or shrouded unit next to it may not be.
-		var eff_range: int = int(SoloController.effective_shoot_reach_in(max_range, hu))
+		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
 				and SoloController.indirect_ignores_los(attacker, held)) or _solo_target_grants_indirect(hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
@@ -6086,7 +6086,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# the shared AiEv/AiCombatMath math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
 		# An aircraft candidate's -12" folds into the EV distance so its range gates see the effective reach.
 		evs.append(AiEv.profile_ev(profile, att_ctx, AiEv.ctx_for(hu, in_cover, 0, _solo_unit_held(hu)),
-			dist + SoloController.target_range_penalty_in(hu), false) if not profile.is_empty() else 0.0)
+			dist + CoreActivation.aircraft_cut_in(solo_controller, hu), false) if not profile.is_empty() else 0.0)
 	var idx: int = AiTargeting.best_index(cands, overlay)
 	if idx < 0:
 		return null
@@ -7683,7 +7683,7 @@ func _solo_ask_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, 
 func _solo_show_fan_for_unit(fan_unit: GameUnit) -> void:
 	if sight_fan_controller == null or fan_unit == null or _solo_batch or table == null:
 		return
-	var bonus_in: int = SoloController.shooting_range_bonus(fan_unit)
+	var bonus_in: int = CoreActivation.range_bonus_in(solo_controller, fan_unit)
 	var fan_ranges: Array = []
 	for wpn in _solo_all_weapons(fan_unit):
 		var r_in: int = AiArchetype.max_range_inches([wpn]) + bonus_in
@@ -8875,7 +8875,7 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	_solo_target_mode = {"unit": unit, "melee": melee}
 	if not melee and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
 		var weapons: Array = _solo_all_weapons(unit)
-		var rng_in: int = AiArchetype.max_range_inches(weapons) + SoloController.shooting_range_bonus(unit)   # Royal Legion +4"
+		var rng_in: int = AiArchetype.max_range_inches(weapons) + CoreActivation.range_bonus_in(solo_controller, unit)   # Royal Legion +4"
 		if rng_in > 0:
 			range_ring_controller.show_spell_preview(_solo_unit_nodes(unit), rng_in)
 	if battle_log != null:
@@ -10105,11 +10105,12 @@ func _solo_reach_note(attacker: GameUnit, hovered: GameUnit) -> String:
 	if attacker == null or hovered == null:
 		return ""
 	var raw_reach: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
-	var eff_reach: int = int(SoloController.effective_shoot_reach_in(float(raw_reach), hovered))
+	var reach := CoreActivation.shoot_reach(solo_controller, null, hovered, float(raw_reach))
+	var eff_reach: int = int(reach["reach_in"])
 	if eff_reach >= raw_reach:
 		return ""
 	return " · reach %d\" (%s)" % [eff_reach,
-		("Aircraft -12\"" if SoloController.target_range_penalty_in(hovered) > 0.0 else str(SoloController.ranged_shroud_spec(hovered).get("name", "Ranged Shrouding")))]
+		("Aircraft -12\"" if float(reach["aircraft_cut_in"]) > 0.0 else str(reach["shroud"]))]
 
 
 ## The unit centre the LOS line endpoints hang off. A plain human-vs-human room has no

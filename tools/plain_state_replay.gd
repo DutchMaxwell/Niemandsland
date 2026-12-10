@@ -73,7 +73,7 @@ static func _stand_in_unit(p_static: Dictionary, dyn: Dictionary = {}) -> GameUn
 		if d_adv != 0 or d_rush != 0:
 			u.unit_properties["spell_move_mod"] = {"advance": d_adv, "rush": d_rush}
 	if p.has("shooting_range_bonus"):
-		var nat_range := SoloController.shooting_range_bonus(u)
+		var nat_range := CoreActivation.boardless_range_bonus_in(u)
 		if int(p["shooting_range_bonus"]) != nat_range:
 			u.unit_properties["spell_range_mod"] = int(u.unit_properties.get("spell_range_mod", 0)) \
 				+ int(p["shooting_range_bonus"]) - nat_range

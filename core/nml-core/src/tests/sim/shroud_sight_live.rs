@@ -83,3 +83,23 @@ fn the_volley_cut_follows_the_same_gate() {
         assert_eq!(cut_out_of_reach(&statics, &st, 0, 2, seams, |_| 22.0), cut, "moved {moved} epoch {epoch}");
     }
 }
+
+/// DOOR-R: `shoot_reach` answers the reach the volley's own gate measures - the same `sight_def` live gates (moved this
+/// round, epoch 124 byte-exact), the Aircraft cut before the shrouding, and the shooter's Royal Legion bonus from 73.
+#[test]
+fn the_reach_door_reads_the_volley_gate() {
+    for (moved, epoch, reach, shroud) in [(true, EPOCH_125_SHROUD_SIGHT_LIVE, 24.0, ""),
+        (false, EPOCH_125_SHROUD_SIGHT_LIVE, 20.0, "Ranged Shrouding"), (true, EPOCH_124_SHRED_STACKS, 20.0, "Ranged Shrouding")] {
+        let (st, statics) = shrouded_line(moved);
+        let r = shoot_reach(&statics, &st, Some(0), Some(2), 24.0, false, epoch);
+        assert_eq!((r.reach_in, r.shroud, r.aircraft_cut_in, r.bonus_in), (reach, shroud, 0.0, 0.0), "moved {moved} epoch {epoch}");
+    }
+    let (mut st, mut statics) = shrouded_line(false);
+    st.aircraft[2] = true;
+    statics[0].royal_legion_range_in = 4.0;
+    let r = shoot_reach(&statics, &st, Some(0), Some(2), 28.0, false, EPOCH_125_SHROUD_SIGHT_LIVE);
+    assert_eq!((r.reach_in, r.aircraft_cut_in, r.bonus_in), (12.0, 12.0, 4.0), "28 - 12 = 16, shrouded -4 = 12");
+    assert_eq!(shoot_reach(&statics, &st, Some(0), Some(2), 17.0, true, EPOCH_125_SHROUD_SIGHT_LIVE).reach_in, 6.0, "17 + 4 - 12 = 9, -4 floored at 6");
+    let r = shoot_reach(&statics, &st, Some(0), None, 13.5, true, crate::acts::EPOCH_73_V36 - 1);
+    assert_eq!((r.reach_in, r.bonus_in, r.shroud), (13.5, 0.0, ""), "no target: the range as given; below 73 no bonus");
+}
