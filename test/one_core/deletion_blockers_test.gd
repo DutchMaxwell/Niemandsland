@@ -727,6 +727,20 @@ func test_the_table_reach_cap_is_gone() -> void:
 		assert_str(_span(src, fn)).contains("CoreActivation.reach_capped(")
 
 
+## movement lane PR-4: how many D3 a Bounding-family placement rolls is the core's parse (`NmlCore.bounding_dice`,
+## `unit::bounding_dice_count`). RED: bring `bounding_dice_count(` back, or drop the door.
+func test_the_table_bounding_dice_parse_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "static func bounding_dice_count(")).override_failure_message(
+		"bounding_dice_count still in solo_controller.gd").is_empty()
+	for fn in ["func _act(", "static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
+		assert_str(_span(src, fn)).override_failure_message("%s does not ask the core" % fn).contains(
+			"CoreActivation.bounding_dice(")
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("bounding_dice")).override_failure_message(
+		"NmlCore.bounding_dice is missing").is_true()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:

@@ -124,14 +124,16 @@ func _bonus_of(parts: Array) -> int:
 
 # === 1. Retaliate — hits_per_wound, per chain member ==========================================
 
-## The pure seam: how many D3 a Bounding-family placement rolls. `dice_count` (GF/GFF) and the
-## "NdM" shape in `place_die` (AoF) are both DATA; an entry that names neither keeps the single die.
+## The pure seam: how many D3 a Bounding-family placement rolls, the core's parse (`NmlCore.bounding_dice`).
+## `dice_count` (GF/GFF) and the "NdM" shape in `place_die` (AoF) are both DATA; an entry that names neither
+## keeps the single die.
 func test_bounding_dice_count_reads_both_registry_shapes() -> void:
-	assert_int(SoloController.bounding_dice_count({"dice_count": 2})).is_equal(2)
-	assert_int(SoloController.bounding_dice_count({"place_die": "2d3"})).is_equal(2)
-	assert_int(SoloController.bounding_dice_count({"place_d3_plus": 1})).is_equal(1)
-	assert_int(SoloController.bounding_dice_count({})).is_equal(1)
-	assert_int(SoloController.bounding_dice_count({"dice_count": 0})).is_equal(1)
+	assert_int(CoreActivation.bounding_dice({"dice_count": 2})).is_equal(2)
+	assert_int(CoreActivation.bounding_dice({"place_die": "2d3"})).is_equal(2)
+	assert_int(CoreActivation.bounding_dice({"place_die": "2D3"})).is_equal(2)
+	assert_int(CoreActivation.bounding_dice({"place_d3_plus": 1})).is_equal(1)
+	assert_int(CoreActivation.bounding_dice({})).is_equal(1)
+	assert_int(CoreActivation.bounding_dice({"dice_count": 0})).is_equal(1)
 	# The emitted maps really do carry the v3.5.3 upgrade — in both encodings.
 	assert_int(int(RulesRegistry.param("gf", "elven_jesters", "Enhanced Rapid Blink", "dice_count", 0))).is_equal(2)
 	assert_str(str(RulesRegistry.param("aof", "deep_sea_elves", "Enhanced Wave-Step", "place_die", ""))).is_equal("2d3")
