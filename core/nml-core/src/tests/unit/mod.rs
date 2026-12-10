@@ -905,8 +905,9 @@
     fn the_boardless_range_read_is_the_static_stamp() {
         let header = read_act_header(ROYAL_LEGION_HEADER).expect("header");
         for epoch in [5, crate::acts::CURRENT_RULES_EPOCH] {
-            for (name, p) in &header.profiles {
+            for p in &header.profiles.list {
                 let mut reg = Registries::new(&repo_root());
+                let name = &p.unit_id;
                 assert_eq!(royal_legion_range_in(&mut reg, p, epoch), royal_legion_halves(name, epoch).0, "{name} at {epoch}");
             }
         }
