@@ -44,11 +44,11 @@ func _probe_book() -> void:
 
 
 func test_def_5_6_pays_only_against_a_5_plus_or_6_plus_target_at_epoch_73() -> void:
-	assert_int(AiCombatMath.conditional_ap_bonus(DEF_5_6, 1, 5, false)).is_equal(1)
-	assert_int(AiCombatMath.conditional_ap_bonus(DEF_5_6, 1, 6, false)).is_equal(1)
-	assert_int(AiCombatMath.conditional_ap_bonus(DEF_5_6, 1, 5, false, 0.0, true)) \
+	assert_int(AiEv.core.combat_conditional_ap_bonus(DEF_5_6, 1, 5, false, -1.0, false, {})).is_equal(1)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(DEF_5_6, 1, 6, false, -1.0, false, {})).is_equal(1)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(DEF_5_6, 1, 5, false, 0.0, true, {})) \
 		.override_failure_message("a target property: it pays in melee too").is_equal(1)
-	assert_int(AiCombatMath.conditional_ap_bonus(DEF_5_6, 1, 4, false)).is_equal(0)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(DEF_5_6, 1, 4, false, -1.0, false, {})).is_equal(0)
 
 
 func test_over_half_range_raises_the_ev_only_beyond_half_the_weapon_range_at_epoch_73() -> void:
@@ -66,16 +66,16 @@ func test_over_half_range_raises_the_ev_only_beyond_half_the_weapon_range_at_epo
 ## Control: every condition that exists before the hook answers exactly as before.
 func test_existing_conditions_answer_unchanged_at_epoch_72() -> void:
 	var tough := {"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3}
-	assert_int(AiCombatMath.conditional_ap_bonus(tough, 3, 4, false)).is_equal(2)
-	assert_int(AiCombatMath.conditional_ap_bonus(tough, 2, 4, false)).is_equal(0)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(tough, 3, 4, false, -1.0, false, {})).is_equal(2)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(tough, 2, 4, false, -1.0, false, {})).is_equal(0)
 	var armor := {"ap_bonus": 2, "condition": "vs_armor", "threshold": 3}
-	assert_int(AiCombatMath.conditional_ap_bonus(armor, 1, 3, false)).is_equal(2)
-	assert_int(AiCombatMath.conditional_ap_bonus(armor, 1, 5, false)).is_equal(0)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(armor, 1, 3, false, -1.0, false, {})).is_equal(2)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(armor, 1, 5, false, -1.0, false, {})).is_equal(0)
 	var far := {"ap_bonus": 2, "condition": "ranged_over", "over_in": 9.0}
-	assert_int(AiCombatMath.conditional_ap_bonus(far, 1, 5, false, 12.0, false)).is_equal(2)
-	assert_int(AiCombatMath.conditional_ap_bonus(far, 1, 5, false, 6.0, false)).is_equal(0)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(far, 1, 5, false, 12.0, false, {})).is_equal(2)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(far, 1, 5, false, 6.0, false, {})).is_equal(0)
 	var near := {"ap_bonus": 2, "condition": "ranged_within", "within_in": 12.0}
-	assert_int(AiCombatMath.conditional_ap_bonus(near, 1, 5, false, 12.0, false)).is_equal(2)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(near, 1, 5, false, 12.0, false, {})).is_equal(2)
 	var charge := {"ap_bonus": 2, "condition": "on_charge"}
-	assert_int(AiCombatMath.conditional_ap_bonus(charge, 1, 5, true, 0.0, true)).is_equal(2)
-	assert_int(AiCombatMath.conditional_ap_bonus(charge, 1, 5, false, 0.0, true)).is_equal(0)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(charge, 1, 5, true, 0.0, true, {})).is_equal(2)
+	assert_int(AiEv.core.combat_conditional_ap_bonus(charge, 1, 5, false, 0.0, true, {})).is_equal(0)
