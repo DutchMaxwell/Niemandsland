@@ -7443,25 +7443,15 @@ func state_digest() -> String:
 
 
 ## Official ROLL-OFF procedure (core rules): each player rolls a die, the higher result wins, and tied
-## results are rolled again until someone wins. Returns the winning player slot (1 or 2). `roller` is an
-## optional Callable() -> int producing one die result per call (tests script it); the default draws d6s
-## from the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
+## results are rolled again until someone wins. Returns the winning player slot (1 or 2). The rules core
+## draws the d6s on the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
-## winner through as `first_opener`. A defensive cap guards against a degenerate roller that ties forever.
-func roll_off(roller: Callable = Callable()) -> int:
-	if not roller.is_valid():
-		var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
-		for pair: Array in r["attempts"]:
-			_record_roll_off(int(pair[0]), int(pair[1]))
-		return int(r["winner"])
-	const ROLL_OFF_CAP := 100
-	for _attempt in range(ROLL_OFF_CAP):
-		var d1: int = int(roller.call())
-		var d2: int = int(roller.call())
-		_record_roll_off(d1, d2)
-		if d1 != d2:
-			return 1 if d1 > d2 else 2
-	return 1   # unreachable with fair dice; deterministic fallback for a broken scripted roller
+## winner through as `first_opener`.
+func roll_off() -> int:
+	var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+	for pair: Array in r["attempts"]:
+		_record_roll_off(int(pair[0]), int(pair[1]))
+	return int(r["winner"])
 
 
 func _record_roll_off(d1: int, d2: int) -> void:
