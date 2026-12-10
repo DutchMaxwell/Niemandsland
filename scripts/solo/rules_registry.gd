@@ -320,7 +320,7 @@ static func fortified_aura_dead_bearer(defender: GameUnit, source_rule: String) 
 	return aura_name
 
 
-## The unit's own rule list holds `rule` by EXACT name, rating stripped (`AiEv.has_exact_rule`'s reading; a prefix match would let "Fortified Growth" pass for "Fortified").
+## The unit's own rule list holds `rule` by EXACT name, rating stripped (the core's rules_has_exact reading; a prefix match would let "Fortified Growth" pass for "Fortified").
 static func _has_exact_rule(unit: GameUnit, rule: String) -> bool:
 	for r in unit.get_special_rules():
 		if base_rule_name(str((r as Dictionary).get("name", "")) if r is Dictionary else str(r)) == rule:

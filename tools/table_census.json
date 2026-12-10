@@ -134,16 +134,9 @@
       "scripts/solo/ai_combat_math.gd",
       "scripts/solo/ai_ev.gd:aura_granted_rules",
       "scripts/solo/ai_ev.gd:aura_granted_rule",
-      "scripts/solo/ai_ev.gd:rule_on_all_models",
-      "scripts/solo/ai_ev.gd:rule_on_most_models",
-      "scripts/solo/ai_ev.gd:most_models_of",
-      "scripts/solo/ai_ev.gd:most_models_family_on",
-      "scripts/solo/ai_ev.gd:has_exact_rule",
-      "scripts/solo/ai_ev.gd:facet_applies",
       "scripts/solo/ai_ev.gd:lacerate_only",
       "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias",
       "scripts/solo/ai_ev.gd:_stamp_map_cover_regen",
-      "scripts/solo/ai_ev.gd:unit_rating",
       "scripts/solo/ai_ev.gd:brace_unit_rule",
       "scripts/solo/ai_ev.gd:_parry_cancels",
       "scripts/solo/ai_ev.gd:_below_half_live",
@@ -161,8 +154,7 @@
       "scripts/solo/ai_ev.gd:SIX_P",
       "scripts/solo/ai_ev.gd:versatile_enabled",
       "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER",
-      "scripts/solo/ai_ev.gd:REGENERATION_TARGET",
-      "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06"
+      "scripts/solo/ai_ev.gd:REGENERATION_TARGET"
     ],
     "move_executor": [],
     "move_tree": [
@@ -1274,9 +1266,6 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06": [
-      "@planner_shared"
-    ],
     "scripts/solo/ai_spell.gd:cast_target": [
       "@planner",
       "scripts/interference_dialog.gd:format_preview",
@@ -1334,46 +1323,6 @@
       "@planner_shared",
       "scripts/main.gd:_log_aura_grants"
     ],
-    "scripts/solo/ai_ev.gd:rule_on_all_models": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_rule_on_all_models",
-      "scripts/solo/act_recorder.gd:_melee_shroud_params",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
-      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:rule_on_most_models": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_rule_on_most_models",
-      "scripts/solo/solo_controller.gd:morale_bonus_named_of",
-      "scripts/solo/solo_controller.gd:valiant_bonus_of",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:most_models_of": [
-      "@planner_shared"
-    ],
-    "scripts/solo/ai_ev.gd:most_models_family_on": [
-      "@planner_shared",
-      "scripts/solo/act_recorder.gd:_melee_shroud_params",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
-      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:has_exact_rule": [
-      "@hit_save_shared",
-      "@planner_shared",
-      "scripts/main.gd:_solo_unpredictable_rule",
-      "scripts/main.gd:_solo_versatile_no_gate",
-      "scripts/solo/solo_controller.gd:_hit_and_run_pick",
-      "scripts/solo/solo_controller.gd:reinforcement_offered",
-      "scripts/solo/solo_controller.gd:reinforcement_refusal",
-      "scripts/solo/ai_ev.gd:stamp_sergeant"
-    ],
-    "scripts/solo/ai_ev.gd:facet_applies": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_shred_facet_name",
-      "scripts/solo/ai_ev.gd:stamp_sergeant"
-    ],
     "scripts/solo/ai_ev.gd:lacerate_only": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev",
@@ -1386,16 +1335,6 @@
     "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:stamp_sergeant"
-    ],
-    "scripts/solo/ai_ev.gd:unit_rating": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_aura_hero_for_morale",
-      "scripts/main.gd:_solo_unit_rating",
-      "scripts/solo/battle_sim.gd:_stamp_hero_aura",
-      "scripts/solo/battle_sim.gd:_unit_profile",
-      "scripts/solo/battle_sim.gd:unit_profile_dyn",
-      "scripts/solo/solo_controller.gd:_overlay_descriptor",
-      "scripts/solo/ai_ev.gd:ctx_for"
     ],
     "scripts/solo/ai_ev.gd:brace_unit_rule": [
       "@planner_shared",
@@ -1929,10 +1868,10 @@
       "tree": "impact_total_dice"
     },
     "scripts/solo/ai_ev.gd": {
-      "erlkoenig": "most_models_family_on most_models_of rule_on_all_models rule_on_most_models unit_rating",
+      "erlkoenig": "",
       "live_helper": "aura_granted_rule aura_granted_rules",
       "table_dead": "",
-      "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance brace_unit_rule ctx_for facet_applies has_exact_rule lacerate_only over_in_gate profile_ev stamp_sergeant takedown_rule_for_profile versatile_best_mode",
+      "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance brace_unit_rule ctx_for lacerate_only over_in_gate profile_ev rules_view stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {

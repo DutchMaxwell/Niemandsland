@@ -57,7 +57,7 @@ func test_epoch_73_grants_the_rated_rule_to_every_member() -> void:
 			"%s did not receive 'Ravage(+1)': %s" % [gu.unit_properties.get("name", "?"), rules]).is_true()
 		assert_bool(rules.has("Ravage")).override_failure_message(
 			"%s kept the unrated 'Ravage': %s" % [gu.unit_properties.get("name", "?"), rules]).is_false()
-		assert_int(AiEv.unit_rating(gu, "Ravage")).override_failure_message(
+		assert_int(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(gu, false), "Ravage")).override_failure_message(
 			"%s reads no rating on Ravage" % gu.unit_properties.get("name", "?")).is_equal(1)
 	AiActRecorder.rules_epoch = epoch0
 
@@ -74,5 +74,5 @@ func test_epoch_72_keeps_the_bare_grant() -> void:
 			"%s lost the bare 'Ravage' below the epoch: %s" % [gu.unit_properties.get("name", "?"), rules]).is_true()
 		assert_bool(rules.has("Ravage(+1)")).override_failure_message(
 			"%s gained the rating below the epoch: %s" % [gu.unit_properties.get("name", "?"), rules]).is_false()
-		assert_int(AiEv.unit_rating(gu, "Ravage")).is_equal(0)
+		assert_int(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(gu, false), "Ravage")).is_equal(0)
 	AiActRecorder.rules_epoch = epoch0

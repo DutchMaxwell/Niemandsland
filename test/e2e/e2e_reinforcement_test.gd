@@ -332,7 +332,7 @@ func test_the_returning_copy_really_loses_the_rule() -> void:
 	var copy: GameUnit = _copy_of(u)
 	assert_object(copy).is_not_null()
 	# Gone from the live rule list AND from the profile the unit card reads — not a hidden flag.
-	assert_bool(SoloController.has_exact_rule(copy, "Reinforcement")).is_false() \
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(copy, false), "Reinforcement")).is_false() \
 		.override_failure_message("the copy still has Reinforcement — it could reinforce for ever")
 	assert_array(copy.unit_properties["special_rules"]).not_contains(["Reinforcement"])
 	var src := copy.source_data as OPRApiClient.OPRUnit
