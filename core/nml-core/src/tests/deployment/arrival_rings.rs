@@ -134,3 +134,56 @@ fn a_gf_infiltrate_aura_carrier_keeps_three_inches_from_epoch_132() {
     assert_eq!(at(&["Infiltrate Aura", "Infiltrate"], &[], &[], BELOW).ring_m, 3.0 * IN2M);
     assert_eq!(rings("gf", "dwarf_guilds", &["Infiltrate Aura"], &[]).ring_m, 3.0 * IN2M, "the live epoch is 132 or later");
 }
+
+/// D7 (M4) — the arrival field of one side. GF v3.6 p.13 Ambush "over 9" away from enemy units": a destroyed unit or
+/// one held in Ambush reserve casts nothing; every other unit rings each model (pad = base radius, Repel Ambushers as
+/// its min distance). Ambush Beacon "within 6" of this model": only an alive carrier on the table, not in a transport.
+#[test]
+fn only_units_standing_on_the_table_project_rings_and_beacons() {
+    use crate::deployment::{arrival_projection, ArrivalBeacon, ArrivalEnemy, FieldUnit};
+    let six = 6.0 * IN2M;
+    let twelve = 12.0 * IN2M;
+    let unit = |alive: bool, reserve: bool, embarked: bool, repel_m: f64, beacon_m: f64, x: f64| FieldUnit {
+        alive, reserve, embarked, repel_m, beacon_m, models: vec![((x, 0.0), 0.0125), ((x, 0.1), 0.02)],
+    };
+    let units = [
+        unit(true, false, false, 0.0, 0.0, 0.0),     // 0: plain, rings
+        unit(false, false, false, 0.0, six, 1.0),    // 1: destroyed: nothing
+        unit(true, true, false, twelve, six, 2.0),   // 2: in reserve: nothing
+        unit(true, false, false, twelve, six, 3.0),  // 3: Repel + beacon on the table: both
+        unit(true, false, true, 0.0, six, 4.0),      // 4: embarked beacon: ring (KNOWN DEVIATION, parity), no circle
+    ];
+    let f = arrival_projection(&units);
+    assert_eq!(f.enemy_units, vec![0, 3, 4]);
+    assert_eq!(f.enemies.len(), 6);
+    assert_eq!(f.enemies[0], ArrivalEnemy { pos: (0.0, 0.0), min_dist_m: 0.0, pad_m: 0.0125 });
+    assert_eq!(f.enemies[3], ArrivalEnemy { pos: (3.0, 0.1), min_dist_m: twelve, pad_m: 0.02 });
+    assert_eq!(f.beacons, vec![
+        (ArrivalBeacon { pos: (3.0, 0.0), radius_m: six }, 3),
+        (ArrivalBeacon { pos: (3.0, 0.1), radius_m: six }, 3),
+    ]);
+    assert_eq!(arrival_projection(&[]).enemies, vec![]);
+}
+
+/// D7 (M5) — the human arrival warning: the worst breach, waived inside a friendly beacon (Ambush Beacon: "may ignore
+/// distance restrictions from enemies if they are deployed within 6" of this model"); no breach = no line at all.
+#[test]
+fn a_beacon_waives_the_breach_and_no_breach_says_nothing() {
+    use crate::deployment::{arrival_warning, ArrivalBreach};
+    let breach = ArrivalBreach { gap_in: 10.0, ring_in: 12.0, repel: true };
+    assert_eq!(arrival_warning(9.0, &[(10.0, 12.0)], false).map(|w| (w.breach, w.waived)), Some((breach, false)));
+    assert_eq!(arrival_warning(9.0, &[(10.0, 12.0)], true).map(|w| (w.breach, w.waived)), Some((breach, true)));
+    assert_eq!(arrival_warning(9.0, &[(9.5, 0.0)], true), None);
+}
+
+/// A beacon that did not cover the arrival is named when it stood within 12" (`AMBUSH_BEACON_NOTICE_IN`).
+#[test]
+fn an_unused_beacon_within_twelve_inches_is_noticed() {
+    use crate::deployment::{beacon_reads, ArrivalBeacon, AMBUSH_BEACON_NOTICE_IN};
+    let beacons = [ArrivalBeacon { pos: (0.0, 0.0), radius_m: 6.0 * IN2M }];
+    let near = |x_in: f64| beacon_reads(&[(x_in * IN2M, 0.0)], &beacons).1.expect("nearest");
+    assert!(!near(5.0).notice && near(5.0).covered, "covered is not a notice");
+    assert!(near(11.0).notice && !near(11.0).covered);
+    assert!(near(AMBUSH_BEACON_NOTICE_IN - 1e-6).notice);
+    assert!(!near(12.5).notice);
+}

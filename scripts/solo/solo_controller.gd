@@ -9872,32 +9872,49 @@ static func unit_carries_rule(gu: GameUnit, rule_name: String) -> bool:
 # MAINTAINER RULING: "distance restrictions" is PLURAL — inside the circle EVERY enemy distance
 # restriction falls away, the base 9" (3" Infiltrate) arrival ring AND an enemy's Repel Ambushers
 # 12". The waiver is keyed to the beacon MODEL, not to its unit.
-## A beacon this close to a spot that did NOT get the waiver is still NAMED (rules-must-log: a
-## silently unapplied rule reads exactly like a broken one).
-const AMBUSH_BEACON_NOTICE_IN := 12.0
 
 
-## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}].
-## A carrier still held in Ambush reserve, or riding inside a transport, projects nothing — it is not
-## on the table and the rule measures from the model. NOTE: an upgrade is recorded per UNIT (item
-## grants carry no model index), so every model of a carrier projects the circle; for the usual
-## single-model beacon carrier that is exact, for a squad it is the honest over-approximation.
+## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}], as the rules core
+## projects it (`arrival_projection_of`). NOTE: an upgrade is recorded per UNIT (item grants carry no model index), so
+## every model of a carrier projects the circle; for the usual single-model beacon carrier that is exact.
 func beacon_points(slot: int) -> Array:
-	var out: Array = []
+	return arrival_projection_of(slot)["beacons"]
+
+
+## D7 (M4) — what `slot`'s units project onto an Ambush arrival, asked of the rules core (`NmlCore.arrival_projection`):
+## {enemies: [{pos, min_dist_m, pad_m}] (the per-model rings an arrival of the OTHER side keeps), enemy_units:
+## [GameUnit] (the units casting them), beacons: [{pos, radius_m, unit (name)}] (the Ambush Beacon circles a FRIENDLY
+## arrival may use)}. The table packs each unit's state, its alive models and its arrival rings; the core decides who
+## casts what.
+func arrival_projection_of(slot: int) -> Dictionary:
+	var out := {"enemies": [], "enemy_units": [], "beacons": []}
 	if army_manager == null:
 		return out
-	for u in army_manager.get_game_units_for_player(slot):
+	var units: Array = army_manager.get_game_units_for_player(slot)
+	var packed: Array = []
+	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
-			continue
-		var r := float(arrival_rings_of(gu)["beacon_m"])   # 0 = no Ambush Beacon
-		if r <= 0.0 or army_manager.transport_of(gu) != null:
-			continue
-		for m in gu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi != null and mi.node != null and is_instance_valid(mi.node):
-				var p := mi.node.global_position
-				out.append({"pos": Vector2(p.x, p.z), "radius_m": r, "unit": gu.get_name()})
+		var models: Array = []
+		var rings := {}
+		if gu != null:
+			for m in gu.get_alive_models():
+				var mi := m as ModelInstance
+				if mi != null and mi.node != null and is_instance_valid(mi.node):
+					models.append([Vector2(mi.node.global_position.x, mi.node.global_position.z), model_base_radius_m(mi)])
+			rings = arrival_rings_of(gu)
+		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": unit_in_reserve(gu),
+			"embarked": gu != null and army_manager.transport_of(gu) != null, "repel_m": float(rings.get("repel_m", 0.0)),
+			"beacon_m": float(rings.get("beacon_m", 0.0)), "models": models})
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	var got: Dictionary = _claim_core.arrival_projection(packed)
+	out["enemies"] = got["enemies"]
+	for i in (got["enemy_units"] as PackedInt64Array):
+		(out["enemy_units"] as Array).append(units[i])
+	for b in got["beacons"]:
+		var bd := b as Dictionary
+		(out["beacons"] as Array).append({"pos": bd["pos"], "radius_m": bd["radius_m"],
+			"unit": (units[int(bd["unit"])] as GameUnit).get_name()})
 	return out
 
 
@@ -9915,7 +9932,8 @@ static func beacon_reads_of(models: PackedVector2Array, beacons: Array) -> Dicti
 	for k in ["cover", "nearest"]:
 		var r: Dictionary = got[k]
 		out[k] = {} if r.is_empty() else {"name": str((beacons[int(r["beacon"])] as Dictionary).get("unit", "beacon")),
-			"dist_in": float(r["dist_in"]), "radius_in": float(r["radius_in"]), "covered": bool(r["covered"])}
+			"dist_in": float(r["dist_in"]), "radius_in": float(r["radius_in"]), "covered": bool(r["covered"]),
+			"notice": bool(r["notice"])}
 	return out
 
 
@@ -10244,7 +10262,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 		last_arrival_note = repel_note if last_arrival_note.is_empty() else last_arrival_note + " · " + repel_note
 	var min_in: int = roundi(float(arrival_rings_of(unit)["ring_m"]) / INCHES_TO_METERS)
 	var near: Dictionary = beacon_reads_of(PackedVector2Array([spot]), beacons)["nearest"]
-	if not near.is_empty() and not bool(near["covered"]) and float(near["dist_in"]) <= AMBUSH_BEACON_NOTICE_IN:
+	if not near.is_empty() and bool(near["notice"]):
 		last_arrival_note = "Ambush Beacon: not used — %s landed %.1f\" from %s (the waiver needs %d\" or less)" % [
 			unit.get_name(), float(near["dist_in"]), str(near["name"]), int(round(float(near["radius_in"])))]
 	record_decision({"kind": "deploy", "unit": unit.get_name(),
