@@ -9721,13 +9721,8 @@ const INFILTRATE_MIN_ENEMY_DIST_M := 0.0762   # Bug 26 (army-book Infiltrate, AP
                                               # from enemy units" — 3" (not 9") arrival ring.
 
 
-## Per-unit Ambush-arrival no-go radius from enemies: 3" for Infiltrate, 9" for plain Ambush (Bug 26).
-## NML-937: the 3" is DATA now — v3.5.3's "may be deployed anywhere over 3\" away from enemy units"
-## rides the registry's `min_enemy_dist_in`, so a book that ever moves the ring moves it here too.
-## The constant stays as the fallback, which keeps a missing map byte-identical to the shipped 3".
-## Infiltrate-family ALIASES (Surprise Attack, "grants": "Infiltrate" in the maps) count too — and
-## an alias entry's own `min_enemy_dist_in` wins (aofr Surprise Attack: 1").
-## D7 (M4): the rules core answers (`arrival_rings_of`).
+## Per-unit Ambush-arrival no-go radius from enemies (metres): Infiltrate and its aliases 3" (registry), plain Ambush
+## 9". D7 (M4): the rules core answers (`arrival_rings_of`).
 func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
 	return AMBUSH_MIN_ENEMY_DIST_M if unit == null else float(arrival_rings_of(unit)["ring_m"])
 
