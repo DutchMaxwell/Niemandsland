@@ -1154,10 +1154,18 @@ func test_no_table_code_judges_the_arrival_warning() -> void:
 	assert_bool(cover.contains("distance_to(")).override_failure_message("beacon_cover measures itself").is_false()
 
 
-## Code Red d4 PR 1 (planner family): the spell records a role reads are the core's (`NmlCore.spell_mods_for`,
-## `mods::table_matches`); AiSpell.mods_for keeps its signature and asks. RED: put the table's role match back.
+## Code Red d4 (planner family): the spell record reads and the cast numbers are the core's (`NmlCore.spell_mods_for`,
+## `spell_bridge_flag`, `spell_grants_vs`, `spell_grant_source`, `spell_granted_rules`, `spell_cast_target`,
+## `spell_cast_success_chance`, `spell_plan_interference`); AiSpell keeps the signatures and asks. RED: put a twin back.
 func test_the_spell_record_role_filter_is_the_cores() -> void:
-	var body := _span(_source("res://scripts/solo/ai_spell.gd"), "static func mods_for(")
-	assert_bool(body.contains("AiEv.core.spell_mods_for(")).override_failure_message("mods_for must ask the core").is_true()
-	for gone in ["match role", "\"attacker_own\":", "\"grant_vs\":", "HIT_SOURCE_MELEE"]:
-		assert_bool(body.contains(gone)).override_failure_message("mods_for still holds %s" % gone).is_false()
+	var src := _source("res://scripts/solo/ai_spell.gd")
+	for pair in [["mods_for", "spell_mods_for"], ["bridge_flag_for", "spell_bridge_flag"],
+			["attacker_grant_source", "spell_grant_source"], ["attacker_grants_from_target", "spell_grants_vs"],
+			["granted_rules_of", "spell_granted_rules"], ["cast_target", "spell_cast_target"],
+			["cast_success_chance", "spell_cast_success_chance"], ["plan_interference", "spell_plan_interference"]]:
+		var body := _span(src, "static func %s(" % pair[0])
+		assert_bool(body.contains("AiEv.core.%s(" % pair[1])).override_failure_message("%s must ask the core" % pair[0]).is_true()
+		for gone in ["match role", "for rd in", "for base in", "clampi(", "while inter <"]:
+			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
+	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
+		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()

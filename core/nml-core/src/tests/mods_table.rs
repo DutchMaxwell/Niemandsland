@@ -1,5 +1,6 @@
-//! `table_matches`, the table's `AiSpell.mods_for` reading (the door `spell_mods_for`), against `matches`, the core's
+//! The table readers behind the spell doors: `table_matches` (`AiSpell.mods_for`, door `spell_mods_for`) against `matches`, the core's
 //! recorded reading: equal where the table record can say the same thing, apart on the three arms the doc names.
+//! Also the grant readers (`bridge_flag`, `table_grants_vs`, `table_grant_source`, `table_granted_rules`) and `spell::cast_target`.
 use super::*;
 
 fn rec(scope: &str, attackers: bool) -> TableMod {
@@ -126,4 +127,21 @@ fn granted_rules_read_own_then_target_scoped_cut_and_deduped() {
     assert_eq!(table_granted_rules(&own, &target, true), ["Quick Shot", "Furious", "Slayer", "Indirect"]);
     assert_eq!(table_granted_rules(&own, &target, false), ["Quick Shot", "Bane", "Slayer"]);
     assert!(table_granted_rules(&[], &[], true).is_empty());
+}
+
+#[test]
+fn the_cast_target_is_the_tables_fold_and_the_core_chance_reads_it() {
+    use crate::spell::{cast_success_chance_vs, cast_target, CAST_BASE_TARGET};
+    assert_eq!(cast_target(4, 0, 0), 4);
+    assert_eq!(cast_target(4, 1, 0), 3);
+    assert_eq!(cast_target(4, 0, 1), 5);
+    assert_eq!(cast_target(4, 9, 0), 2, "a natural 1 always fails");
+    assert_eq!(cast_target(4, 0, 9), 6, "a natural 6 always succeeds");
+    assert_eq!(cast_target(4, -3, -3), 4, "negative token counts read 0");
+    for base in 1..=7 {
+        for (b, i) in [(0, 0), (1, 0), (0, 2), (2, 1), (5, 5)] {
+            let net = CAST_BASE_TARGET - base;
+            assert_eq!(cast_success_chance_vs(net, b, i), crate::combat::success_chance(cast_target(base, b, i)), "{base} {b} {i}");
+        }
+    }
 }
