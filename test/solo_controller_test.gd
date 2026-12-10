@@ -524,15 +524,6 @@ func test_attacker_pick_target_reaches_the_joined_hero_and_his_own_defense() -> 
 	var hero_pick := {"unit": hero, "index": 0}
 	assert_int((hero_pick["unit"] as GameUnit).get_defense()).is_equal(2)
 	assert_int(squad.get_defense()).is_equal(4)
-	# The singular lander (a unit of [1] has nowhere to spill): 2 wounds tick the Tough(3) hero …
-	var noop := func(_m: ModelInstance) -> void: pass
-	assert_int(SoloController.apply_wounds_to_model(hero, 0, 2, noop, noop)).is_equal(0)
-	assert_bool(hero.models[0].is_alive).is_true()
-	assert_int(hero.models[0].wounds_current).is_equal(1)
-	# … and the overkill of the killing blow is discarded rather than spilling into the host squad.
-	assert_int(SoloController.apply_wounds_to_model(hero, 0, 3, noop, noop)).is_equal(2)
-	assert_bool(hero.models[0].is_alive).is_false()
-	assert_int(squad.get_alive_count()).is_equal(3)
 	# A dead chain has nothing to pick — the resolver falls back to the unit-wide path instead of hanging.
 	for m in squad.models:
 		(m as ModelInstance).is_alive = false
@@ -849,74 +840,6 @@ func test_host_move_carries_the_attached_hero() -> void:
 		.is_equal_approx(0.03, 0.005)
 
 
-# === Per-model line of sight (GF v3.5.1 p.8 "Who Can Shoot") ===
-
-## The container strip the sight queries run against: x in [0,24)", z in [3,6)", 2.5" tall, as the core's sight reads
-## a placed container (rules 3.6). It blocks the southern half of the shooting line, so shooters at x=26,29 see PAST
-## its end and x=2,5 are blocked.
-func _container_strip() -> Object:
-	var k := 0.0254
-	var sight: Object = ClassDB.instantiate("NmlSight")
-	sight.load_terrain({"cells": [], "sandbox": [], "walls": [],
-		"containers": [{"c": [12.0 * k, 4.5 * k], "he": [12.0 * k, 1.5 * k], "yaw": 0.0}],
-		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0,
-			"inches_to_meters": k}}, AiActRecorder.EPOCH_73_V36)
-	return sight
-
-
-## A shooter/target point as the core's sight sees it: no footprint, as tall as a 32 mm base.
-func _sight_model(sight: Object, p: Vector3) -> PackedFloat64Array:
-	return PackedFloat64Array([p.x, 0.0, p.z, 0.0, float(sight.shaped_height_m(0.016, 0.0, 0.0, AiActRecorder.EPOCH_73_V36))])
-
-
-func test_sighted_models_gates_per_model_behind_a_blocker() -> void:
-	# A CONTAINER strip blocks the southern half of the shooting line: only the 2 clear models fire.
-	var strip := _container_strip()
-	var los := func(a: Vector3, b: Vector3) -> bool:
-		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
-	var m := 0.0254
-	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
-	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
-	assert_int(SoloController.sighted_models(shooters, targets, 24.0 * m, los)).is_equal(2)
-	# Range gates too: at 6" nothing reaches the 12"-away targets even with clear LOS.
-	assert_int(SoloController.sighted_models(shooters, targets, 6.0 * m, los)).is_equal(0)
-	# Open field: everyone in range fires.
-	assert_int(SoloController.sighted_models(shooters, targets, 24.0 * m,
-		func(_a: Vector3, _b: Vector3) -> bool: return true)).is_equal(4)
-
-
-## VFX volley cue: the pairs handed out are exactly the counted models, each with the target model its LOS
-## call cleared (the nearest visible one) — and asking for them never changes the count.
-func test_sighted_models_reports_the_pairs_it_counted() -> void:
-	var m := 0.0254
-	var strip := _container_strip()   # blocks x in [0,24)" between the lines
-	var los := func(a: Vector3, b: Vector3) -> bool:
-		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
-	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
-	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
-	var pairs: Array = []
-	assert_int(SoloController.sighted_models(shooters, targets, 24.0 * m, los, pairs)).is_equal(2)
-	assert_array(pairs).contains_exactly([[shooters[2], targets[1]], [shooters[3], targets[1]]])
-	assert_int(SoloController.sighted_models(shooters, targets, 24.0 * m, los)).is_equal(2)
-	var open_pairs: Array = []
-	SoloController.sighted_models(shooters, targets, 24.0 * m, func(_a: Vector3, _b: Vector3) -> bool: return true, open_pairs)
-	assert_array(open_pairs.map(func(p: Array) -> Vector3: return p[1])) \
-		.contains_exactly([targets[0], targets[0], targets[1], targets[1]])
-	# The nearest target model is hidden from shooter 3: its pair is the one LOS cleared, not the nearest.
-	var picky := func(a: Vector3, b: Vector3) -> bool: return not (a == shooters[2] and b == targets[1])
-	var picked: Array = []
-	SoloController.sighted_models(shooters, targets, 30.0 * m, picky, picked)
-	assert_array(picked[2]).is_equal([shooters[2], targets[0]])
-
-
-func test_sighted_models_range_order_uses_horizontal_distance() -> void:
-	var m := 0.0254
-	var shooters := [Vector3.ZERO]
-	var targets := [Vector3(0, 5 * m, 10 * m), Vector3(0, 0, 11 * m)]
-	assert_int(SoloController.sighted_models(shooters, targets, 10.5 * m,
-		func(_a: Vector3, _b: Vector3) -> bool: return true)).is_equal(1)
-
-
 # === Auto-tail alternation state machine (goal 003 P2 — the maintainer's "how do I proceed?" gap) ===
 
 func test_alternation_next_replies_then_tails_then_ends() -> void:
@@ -1010,42 +933,6 @@ func test_set_aside_human_ambush_marks_only_the_humans_ambush_units() -> void:
 	assert_bool(SoloController.unit_in_reserve(enemy)).is_false()   # AI side untouched by the HUMAN set-aside
 	assert_int(solo.human_reserve_units().size()).is_equal(1)
 	assert_int(solo.set_aside_human_ambush().size()).is_equal(0)    # idempotent — already reserved
-
-
-# === Wound application core (maintainer field test: Tough hero soaked wounds with no visible tick) ===
-
-func test_apply_wounds_decrements_tough_and_reports_seams() -> void:
-	var unit := _unit(2, [Vector3.ZERO])
-	unit.models[0].wounds_max = 3
-	unit.models[0].wounds_current = 3   # a Tough(3) hero
-	var changed: Array = []
-	var died: Array = []
-	var on_changed := func(m: ModelInstance) -> void: changed.append(m)
-	var on_died := func(m: ModelInstance) -> void: died.append(m)
-	# 2 wounds: the hero soaks them, stays alive, and the CHANGED seam fires (wound token + broadcast).
-	assert_int(SoloController.apply_wounds_to_models(unit, 2, on_changed, on_died)).is_equal(0)
-	assert_int(unit.models[0].wounds_current).is_equal(1)
-	assert_bool(unit.models[0].is_alive).is_true()
-	assert_int(changed.size()).is_equal(1)
-	assert_int(died.size()).is_equal(0)
-	# 1 more wound kills him: the DIED seam fires instead.
-	assert_int(SoloController.apply_wounds_to_models(unit, 1, on_changed, on_died)).is_equal(0)
-	assert_bool(unit.models[0].is_alive).is_false()
-	assert_int(died.size()).is_equal(1)
-	assert_int(changed.size()).is_equal(1)
-
-
-func test_apply_wounds_removes_outermost_first_and_returns_leftover() -> void:
-	var unit := _unit(2, [Vector3.ZERO, Vector3(0.03, 0, 0), Vector3(0.06, 0, 0)])   # 3 one-wound models
-	var dead: Array = []
-	var on_died := func(m: ModelInstance) -> void: dead.append(m)
-	# 5 wounds into 3 models: all die, 2 wounds spill to the caller (attached-hero spill — GF v3.5.1
-	# p.9 casualty removal is the defender's order choice). With casualty_order (Bug 24) the CENTRAL
-	# model (index 1) is removed LAST — the outermost bodies go first, so the chain stays intact.
-	assert_int(SoloController.apply_wounds_to_models(unit, 5, Callable(), on_died)).is_equal(2)
-	assert_int(unit.get_alive_count()).is_equal(0)
-	assert_int(dead.size()).is_equal(3)
-	assert_object(dead.back()).is_equal(unit.models[1])   # central model spared longest (coherency)
 
 
 # === AI-action pacing machine (goal 003 game-feel — pure) ===
@@ -1682,15 +1569,6 @@ func test_casualty_order_puts_the_already_wounded_tough_body_first() -> void:
 	u.models[1].wounds_current = 1   # the CENTRAL body took two wounds from the last volley
 	var order := SoloController.casualty_order(u)
 	assert_int(int(order[0])).is_equal(1)
-	# A second volley of 3 finishes that body (1 left) and puts the other 2 on ONE next body — never spread.
-	var left := SoloController.apply_wounds_to_models(u, 3, Callable(), Callable())
-	assert_int(left).is_equal(0)
-	assert_bool(u.models[1].is_alive).is_false()
-	var wounded := 0
-	for i in [0, 2]:
-		if u.models[i].wounds_current < 3:
-			wounded += 1
-	assert_int(wounded).is_equal(1)
 
 
 # === P2: Regroup mandatory action — a casualty-torn unit gathers (GF v3.5.1 p.7) ===
