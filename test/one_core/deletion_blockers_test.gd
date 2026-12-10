@@ -1120,7 +1120,7 @@ func test_the_reinforcement_round_start_asks_the_core() -> void:
 	var mn := _source("res://scripts/main.gd")
 	assert_bool(_span(mn, "func _reinforcement_round_start(").contains("\"reinforcement_round_start\"")) \
 		.override_failure_message("the beat does not ask the core").is_true()
-	for fn in ["func _solo_round_start(", "func _solo_both_ai_round_start("]:
+	for fn in ["func _solo_round_start("]:   # the both-AI round start runs _solo_round_start too (one-core-beats 11.1)
 		var body := _span(mn, fn)
 		assert_bool(body.contains("_reinforcement_round_start(")).override_failure_message("%s skips the door" % fn).is_true()
 		assert_bool(body.contains("_reinforcement_arrivals(") or body.contains("_solo_reinforcement_ai_offers(")) \
@@ -1479,3 +1479,19 @@ func test_the_table_reach_maths_is_gone() -> void:
 		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
 	assert_bool(_source("res://scripts/solo/rules_registry.gd").contains("func best_primitive_param(")) \
 		.override_failure_message("rules_registry.gd still holds best_primitive_param").is_false()
+
+
+## one-core-beats 11.1: the order of the round-start beats is the rules core's (`NmlCore.round_start_beats`); both the solo
+## and the both-AI round start run `_solo_round_start`, which takes its beats from the door. RED: the both-AI copy of the
+## sequence back, or a beat call in `_solo_round_start` outside the core's list.
+func test_the_round_start_beat_order_asks_the_core() -> void:
+	assert_bool((ClassDB.instantiate("NmlCore") as Object).has_method("round_start_beats")) \
+		.override_failure_message("the core has no round_start_beats door").is_true()
+	var mn := _source("res://scripts/main.gd")
+	assert_bool(mn.contains("func _solo_both_ai_round_start(")).override_failure_message("the both-AI copy of the round start is back").is_false()
+	var body := _span(mn, "func _solo_round_start(")
+	assert_bool(body.contains("SoloController.round_start_beats(")).override_failure_message("the round start does not ask the core").is_true()
+	assert_bool(_span(mn, "func _solo_run_both_ai_game(").contains("_solo_round_start(")) \
+		.override_failure_message("the both-AI game does not run the one round start").is_true()
+	var ctl := _span(_source(CONTROLLER), "static func round_start_beats(")
+	assert_bool(ctl.contains("\"round_start_beats\"")).override_failure_message("the controller does not ask the core door").is_true()

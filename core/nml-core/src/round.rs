@@ -196,6 +196,21 @@ pub fn first_turn(finished_first: i64, has_first: bool, has_other: bool) -> i64 
     if has_first || has_other { round_opener(finished_first, has_first, has_other) } else { 0 }
 }
 
+/// The beats at the start of every round after the first, in the order the table runs them (the round-1 opening is its
+/// own path). The book fixes one step of it: Reinforcement places its copy "at the beginning of the next round after
+/// Ambushers have been deployed" (army book, Reinforcement, 3.5.3). The rest happen "at the beginning of each round"
+/// (Growth, Battleborn / Steadfast, the VIP Escort marker, Ambush "at the start of any round after the first"); GF / AoF
+/// Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which should be
+/// done first, if all the rules affect only one player, then that player may decide the order." This is the order the
+/// table has always run (growth markers, the mobile marker, Shaken recovery, Ambush arrivals, Reinforcement); one source
+/// for every seat that runs a round start.
+pub const ROUND_START_BEATS: [&str; 5] = ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"];
+
+/// The round-start beat order (`ROUND_START_BEATS`), asked by the table through the `round_start_beats` door.
+pub fn round_start_beats() -> &'static [&'static str] {
+    &ROUND_START_BEATS
+}
+
 /// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
 /// count): whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does.
 pub fn final_round(round: i64, rounds_total: i64) -> bool {
@@ -306,7 +321,7 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, RoundWords};
+    use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, RoundWords};
     use crate::state::{Objective, State};
     use crate::unit::UnitStatic;
     use crate::IN2M;
@@ -409,6 +424,13 @@ mod tests {
         assert_eq!(first_turn(1, false, true), 2, "a wiped opener yields the first turn");
         assert_eq!(first_turn(2, false, true), 1);
         assert_eq!(first_turn(1, false, false), 0, "neither side has a unit: nobody is on turn");
+    }
+
+    #[test]
+    fn the_round_start_beats_run_in_one_order_with_reinforcement_after_ambush() {
+        assert_eq!(round_start_beats(), ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"]);
+        let at = |b: &str| round_start_beats().iter().position(|x| *x == b).unwrap();
+        assert!(at("ambush") < at("reinforcement"), "a Reinforcement copy is placed after Ambushers have been deployed");
     }
 
     #[test]

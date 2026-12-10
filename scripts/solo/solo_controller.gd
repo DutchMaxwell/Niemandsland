@@ -7760,6 +7760,16 @@ static func pending_replies_at_round_start(ai_opens: bool) -> int:
 	return 1 if ai_opens else 0
 
 
+## The beats of a round start after the first, in the order the rules core names (`NmlCore.round_start_beats`). The
+## both-AI round start has never walked the mobile marker (a known drift, its own fix): it skips that one beat.
+static func round_start_beats(both_ai: bool) -> Array:
+	var out: Array = []
+	for beat in (ClassDB.instantiate("NmlCore") as Object).call("round_start_beats"):
+		if not (both_ai and str(beat) == "mobile_marker"):
+			out.append(str(beat))
+	return out
+
+
 # === PRIMITIVE "Pass Turn" + its first user, Delayed Action ====================================
 #
 # THE PRIMITIVE. "Pass Turn" is the missing step in the alternation: the side whose turn it is

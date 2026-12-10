@@ -2277,7 +2277,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		var round_no: int = opr_army_manager.current_round
 		var _prof_rd_t0 := PhaseTimer.start()   # NML-1072: round-transition bookkeeping
 		if round_no >= 2:
-			await _solo_both_ai_round_start(round_no)
+			await _solo_round_start(round_no)   # the one round start, in the core's beat order
 		PhaseTimer.mark("round", _prof_rd_t0)
 		var last_side: int = await _solo_run_both_ai_round(opener)
 		# The side that did NOT take the last activation opens the next round (GF/AoF v3.5.1 round-opener rule;
@@ -2413,27 +2413,6 @@ func _solo_side_has_eligible(slot: int) -> bool:
 	solo_controller.ai_slot = prev_ai
 	solo_controller.human_slot = prev_human
 	return has
-
-
-## Both-AI round-start bookkeeping (round ≥2): Battleborn Shaken-recovery for every side, then Ambush
-## reserve arrivals for each AI side (the arrival's >9" check reads the OTHER side as the enemy).
-## Rapid Ambush carriers already came in during round 1 (_solo_both_ai_rapid_round_one) — the arrival
-## gate keeps every other reserve waiting for round 2, so this pass is unchanged for them.
-func _solo_both_ai_round_start(round_number: int) -> void:
-	# NML-1003 (audit 10.08.): this path had DRIFTED from the canonical
-	# single-AI round start — the overkill ledger, marker runners and the
-	# sidestep budget were never reset, growth never ticked, Reinforcement
-	# copies never returned. Keep this list in lockstep with _solo_round_start.
-	if solo_controller != null:
-		solo_controller.reset_round_claims()
-	_solo_growth_round_start()
-	await _solo_battleborn_recovery()
-	if round_number >= 2:
-		for slot in [1, 2]:
-			_solo_set_active_side(slot)
-			# The alternator degrades to AI-only arrivals here (the "human" slot is AI → no prompts).
-			await _solo_alternate_ambush_arrivals(round_number)
-	await _reinforcement_round_start(round_number)
 
 
 ## G4R6 R22 (EPOCH_73_V36): a per-round Growth rule places its marker at the start of EACH round the unit is on the
@@ -10619,27 +10598,32 @@ func _on_solo_round_advanced(_round_number: int) -> void:
 	# the activation pump.
 
 
-## The solo ROUND-START sequence (GF/AoF v3.5.1 p.13), run at the start of every new round BEFORE any
-## activation and AWAITED by _solo_end_round: the AI's Battleborn Shaken-recovery (wave 4), then — from round 2
-## — Ambush reserve arrivals (AI, paced) and the human's reserve deployment prompt. Sequencing it here (rather
-## than off the round_advanced signal) is finding 4: reserves are on the table and the prompt resolved before
-## the opener activates, and a just-arrived reserve is counted in this round's alternation.
+## The ROUND-START sequence of every round after the first, for a table with an AI seat (solo and both-AI), run BEFORE
+## any activation and AWAITED by its caller (finding 4: reserves are on the table and the prompt resolved before the
+## opener activates). The rules core names the beat order (`round_start_beats`); the table runs each beat. The callers
+## run it after advance_round, so the round is >= 2 (Ambush: "at the start of any round after the first").
 func _solo_round_start(round_number: int) -> void:
-	if solo_ai_slots.is_empty():
+	if solo_ai_slots.is_empty() and not _solo_both_ai:
 		return
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
-	_solo_growth_round_start()   # coverage wave: per-round growth markers tick before anyone acts
-	_solo_mobile_marker_round_start()
-	await _solo_battleborn_recovery()
-	# Ambush arrivals happen at the start of ANY round after the first (GF/AoF v3.5.1 p.13), so a unit
-	# with no clear spot in round 2 gets another chance later. B12: players ALTERNATE placing them.
-	await _solo_alternate_ambush_arrivals(round_number)   # its only caller runs it after advance_round: round >= 2
-	# Reinforcement copies land AFTER the Ambushers, exactly as the rule orders it ("at the beginning
-	# of the next round AFTER Ambushers have been deployed"). Awaited like the ambush beat, so every
-	# arrival is on the table before _solo_end_round takes its one-shot eligibility read.
-	# ...and only then do NACHTMAHR's carriers step off the table this round (the core's withdraw half).
-	await _reinforcement_round_start(round_number)
+	for beat in SoloController.round_start_beats(_solo_both_ai):
+		match str(beat):
+			"growth":
+				_solo_growth_round_start()
+			"mobile_marker":
+				_solo_mobile_marker_round_start()
+			"recovery":
+				await _solo_battleborn_recovery()
+			"ambush":   # B12: players alternate; both-AI asks each AI side in turn (no prompts)
+				for slot in ([1, 2] if _solo_both_ai else [0]):
+					if slot != 0:
+						_solo_set_active_side(slot)
+					await _solo_alternate_ambush_arrivals(round_number)
+			"reinforcement":   # the core's arrivals, losses and AI withdrawals
+				await _reinforcement_round_start(round_number)
+			_:
+				push_error("round start: the rules core named an unknown beat '%s'" % beat)
 
 
 # === Reinforcement (army-book v3.5.3) ==========================================================

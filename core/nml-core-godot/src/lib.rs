@@ -754,6 +754,13 @@ impl NmlCore {
         nml_core::round::first_turn(finished_first, has_first, has_other)
     }
 
+    /// The order of the beats at the start of every round after the first (`round::round_start_beats`): "growth",
+    /// "mobile_marker", "recovery", "ambush", "reinforcement". The table runs each beat in this order.
+    #[func]
+    fn round_start_beats(&self) -> PackedStringArray {
+        nml_core::round::round_start_beats().iter().map(|b| GString::from(*b)).collect()
+    }
+
     /// Whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does (`round::final_round`).
     #[func]
     fn final_round(&self, round: i64, rounds_total: i64) -> bool {
