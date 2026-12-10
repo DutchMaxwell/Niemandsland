@@ -813,14 +813,15 @@ def test_check_is_red_on_an_ai_layer_function_called_from_counted_rule_code(tmp_
 
 
 def test_the_real_tree_body_cannot_be_declared_ai_layer(tmp_path):
-    """The planted fault on the real sources: the decision-tree body rolls a die, so moving it to ai_layer is red."""
+    """The planted fault on the real sources: the decision-tree body still holds the controller's dice stream (it hands
+    it to the core's Bounding roll), so moving it to ai_layer is red. The token list is the guard's to name."""
     act = "scripts/solo/solo_controller.gd:_act"
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     manifest["groups"]["move_tree"].remove(act)
     manifest["ai_layer"][act] = "claims to be a choice"
     (tmp_path / "m.json").write_text(json.dumps(manifest))
     res = run(REPO, "--manifest", str(tmp_path / "m.json"), "--txt", str(tmp_path / "t.txt"), "--check")
-    assert res.returncode == 1 and f"ai_layer {act} holds a dice or random token (_draw_traced)" in res.stdout
+    assert res.returncode == 1 and f"ai_layer {act} holds a dice or random token (" in res.stdout
 
 
 # --- the dice guard follows calls (by name, transitively) ---------------------------------------------------------
