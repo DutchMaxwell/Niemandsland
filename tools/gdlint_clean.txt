@@ -184,7 +184,6 @@ test/table_surface_paths_test.gd
 test/table_world_landscape_test.gd
 test/terrain_overlay_models_mode_tiles_test.gd
 test/token_library_test.gd
-test/turn_manager_test.gd
 test/two_human_turn_test.gd
 test/ui_feedback_test.gd
 test/ui_polish_test.gd
