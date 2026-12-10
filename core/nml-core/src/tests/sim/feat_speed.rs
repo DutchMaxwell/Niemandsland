@@ -239,6 +239,8 @@ use crate::io;
 
 
     // ------------- EPOCH_130_SPEED_FEAT_FAMILY: one feat per unit, the spend is the player's choice -------------
+// The epoch below the bump is pinned by its frozen constant, so a renumber moves the old leg with it.
+use crate::acts::{EPOCH_128_DEPLOY_COHERENCY_HEIGHT as BELOW, EPOCH_130_SPEED_FEAT_FAMILY as FAMILY};
 
     // GFF / AoFS army books 3.6.1: "Speed Feat Aura: This model's unit and up to 2 friendly units picked before the start of
     // the game get Speed Feat." (GF / AoF: "This model and its unit get Speed Feat.") The aura hands the unit THE Speed Feat.
@@ -303,10 +305,10 @@ use crate::io;
                  crate::sim::speed_feat_open(&statics, &st, 0, epoch).map(|s| s.name.clone()))
             };
             let open = Some("Speed Feat".to_string());
-            assert_eq!(at(130, &[], 3), (8.0, open.clone()), "{system}/{faction}: unspent, the endgame Advance rides +2\"");
-            assert_eq!(at(130, &["Speed Feat Aura"], 3), (6.0, None), "{system}/{faction}: the aura's spend is the unit's one feat");
-            assert_eq!(at(129, &["Speed Feat Aura"], 3), (8.0, open.clone()), "{system}/{faction}: below 130 the latch reads the feat's name only");
-            assert_eq!(at(130, &[], 1), (6.0, open), "{system}/{faction}: round 1, no flat band; the door offers the feat");
+            assert_eq!(at(FAMILY, &[], 3), (8.0, open.clone()), "{system}/{faction}: unspent, the endgame Advance rides +2\"");
+            assert_eq!(at(FAMILY, &["Speed Feat Aura"], 3), (6.0, None), "{system}/{faction}: the aura's spend is the unit's one feat");
+            assert_eq!(at(BELOW, &["Speed Feat Aura"], 3), (8.0, open.clone()), "{system}/{faction}: below 130 the latch reads the feat's name only");
+            assert_eq!(at(FAMILY, &[], 1), (6.0, open), "{system}/{faction}: round 1, no flat band; the door offers the feat");
         }
     }
 
@@ -315,19 +317,19 @@ use crate::io;
     /// printed 6" and stamps no latch, and the door still offers the feat. RED without the seat gate: 8.0 and a stamped latch.
     #[test]
     fn a_human_seat_gets_no_endgame_auto_spend_from_130() {
-        let (st, statics) = feat_line(130);
+        let (st, statics) = feat_line(FAMILY);
         let p = st.player[0];
-        let human = Seams { rules_epoch: 130, human_seats: 1u32 << p, ..Seams::default() };
-        let other_human = Seams { rules_epoch: 130, human_seats: 1u32 << (p + 1), ..Seams::default() };
+        let human = Seams { rules_epoch: FAMILY, human_seats: 1u32 << p, ..Seams::default() };
+        let other_human = Seams { rules_epoch: FAMILY, human_seats: 1u32 << (p + 1), ..Seams::default() };
         assert_eq!(advance_band(&st, &statics, human), 6.0, "the human seat's endgame band is the printed 6\"");
         assert_eq!(advance_band(&st, &statics, other_human), 8.0, "the AI seat keeps the auto-spend");
-        let (st129, statics129) = feat_line(129);
-        assert_eq!(advance_band(&st129, &statics129, Seams { rules_epoch: 129, ..human }), 8.0, "below 130 every seat keeps it");
+        let (st129, statics129) = feat_line(BELOW);
+        assert_eq!(advance_band(&st129, &statics129, Seams { rules_epoch: BELOW, ..human }), 8.0, "below 130 every seat keeps it");
         let terrain = Terrain::default();
         let (next, _) = resolve_stochastic_tray_on_board(&statics, &st, &advance_to(9.0), &terrain, human,
             &mut GodotRng::new(0), &mut Tray::seeded(7)).unwrap();
         assert!(next.feats_used[0].is_empty(), "no auto-spend stamps the human's latch: {:?}", next.feats_used[0]);
         let x = next.positions[0][0][0];
         assert!((x - 6.0 * IN2M).abs() < 1e-6, "the human's endgame Advance clamps at 6\": {x}");
-        assert!(crate::sim::speed_feat_open(&statics, &st, 0, 130).is_some(), "the door still offers the human's feat");
+        assert!(crate::sim::speed_feat_open(&statics, &st, 0, FAMILY).is_some(), "the door still offers the human's feat");
     }

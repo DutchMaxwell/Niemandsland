@@ -3342,12 +3342,26 @@ func _online_side_has_reserve(slot: int) -> bool:
 	return int(_arrival_ask(opr_army_manager.current_round, slot, 0, {slot: _arrival_held_of(slot)}, {}).get("slot", 0)) == slot
 
 
+## The online round-1 Rapid Ambush beat (army books 3.6: "may be deployed at the start of any round, including the
+## first"), the host's twin of `_hotseat_rapid_ambush_round_one`: at the game-start flip the host sets both sides'
+## off-table Ambush units aside (a guest may have pressed Start) and runs the round-1 handshake. Once per game.
+func _online_rapid_ambush_round_one() -> void:
+	if _solo_rapid_round_one_done or opr_army_manager == null or opr_army_manager.current_round != 1:
+		return
+	_ensure_solo_controller()
+	if solo_controller == null:
+		return
+	_solo_rapid_round_one_done = true
+	_set_aside_offtable_ambush()
+	await _online_ambush_arrivals(1, _hotseat_side_on_turn())
+
+
 ## 3.4b: the host drives the round-start Ambush for each side, opener first. A side with no reserve is
 ## skipped at once; otherwise the owner is asked and the host waits with a bound (labelled auto-skip).
 func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 	if not _online_turn_room() or not _turn_is_host():
 		return
-	if round_number < 2:
+	if round_number < 1:   # round 1: only Rapid Ambush is ready (the core door's arrival window)
 		return
 	for slot in [opener, 3 - opener]:
 		if not _online_side_has_reserve(slot):
@@ -3631,7 +3645,7 @@ func _core_door_defect(gu: GameUnit, door: String) -> bool:
 	push_error("%s: %s has no open activation - a window door let it through" % [door, gu.get_name()])
 	return true
 
-## (Re)build the SoloController for the currently designated AI slot (setup wires TurnManager once).
+## (Re)build the SoloController for the currently designated AI slot.
 ## `geometry`: build it on a table without an AI seat in any automation level, for the rules core's board only (the
 ## Reinforcement round start of a manual hot-seat or online table); with no AI seat no NACHTMAHR turn can follow.
 func _ensure_solo_controller(geometry := false) -> void:
@@ -13824,7 +13838,7 @@ func _on_battle_log_dead(node, dead: bool) -> void:
 
 ## Pooled regiment wounds (single seam in apply_regiment_wounds — covers radial, card and remote edits).
 func _on_battle_log_regiment_wounds(unit_name: String, delta: int, remaining: int, pool: int) -> void:
-	if battle_log == null:
+	if battle_log == null or _core_said_losses:   # a core landing said its wounds line (`CoreActivation._land_regiment`)
 		return
 	if delta > 0:
 		battle_log.on_wounds(unit_name, delta, remaining, pool)
@@ -17538,16 +17552,18 @@ static func _tray_names(units: Array, cap: int = 6) -> String:
 ## in _solo_deploy_begin_side; the Start-Game path never ran it, which is exactly why the AI charged the
 ## player's Ambush units at their TRAY coordinates. Deliberately NOT set_aside_human_ambush(): that has
 ## no on-table test and would pull back Ambush units he had already deployed ("MAY be set aside").
-## Solo only — the round-2 arrival prompt is a solo feature, so a flag nobody clears would strand the
-## unit in multiplayer. #1719: without an AI seat only a hotseat Automatic table asks for arrivals
-## (both sides, `_hotseat_ambush_arrivals`), so there BOTH human armies are set aside.
+## #1719: without an AI seat a hotseat Automatic table asks for arrivals (both sides, `_hotseat_ambush_arrivals`), so
+## there BOTH human armies are set aside. Online (maintainer ruling 12.10., plan 3.4b option a: Ambush online in turn
+## order, host-driven) the HOST sets both sides aside and the reserve flag rides the visibility message to the guest;
+## a guest never sets aside on its own. Any other multiplayer table keeps no flag (nobody would clear it).
 func _set_aside_offtable_ambush() -> void:
 	if opr_army_manager == null or table == null:
 		return
-	if network_manager != null and network_manager.is_multiplayer_active():
+	var online: bool = _online_turn_room() and _turn_is_host()
+	if network_manager != null and network_manager.is_multiplayer_active() and not online:
 		return
 	var seated: bool = not solo_ai_slots.is_empty()
-	if not seated and not _solo_hotseat_automatic():
+	if not seated and not _solo_hotseat_automatic() and not online:
 		return
 	if solo_controller == null and seated:
 		return
@@ -17562,6 +17578,8 @@ func _set_aside_offtable_ambush() -> void:
 		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
 			continue
 		gu.unit_properties["ambush_reserve"] = true
+		if online:
+			network_manager.broadcast_unit_visible(gu, true)   # the guest's copy carries the same reserve flag
 		var slot := unit_owner_slot(gu.unit_properties)
 		by_slot[slot] = (by_slot.get(slot, []) as Array) + [gu]
 	if battle_log == null:
@@ -17785,6 +17803,8 @@ func _on_game_phase_changed(phase: int) -> void:
 	if phase == OPRArmyManager.GamePhase.PLAYING and solo_ai_slots.is_empty() \
 			and (network_manager == null or not network_manager.is_multiplayer_active()):
 		_hotseat_rapid_ambush_round_one()
+	elif phase == OPRArmyManager.GamePhase.PLAYING and _online_turn_room() and _turn_is_host():
+		_online_rapid_ambush_round_one()
 
 ## AIG-G2: one battle-log line per granted aura effect, in deployment order. Several units of the same name with the same
 ## grant (a list with four identical Heroes) share ONE line with their count, so the log never repeats a line word for word.

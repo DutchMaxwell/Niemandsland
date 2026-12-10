@@ -19,3 +19,13 @@ static func prompt_text(main: Node) -> String:
 ## "None this round - keep waiting": closes the prompt and releases the placement lock.
 static func keep_waiting(main: Node) -> void:
 	main._solo_deploy_ui_btn2.pressed.emit()
+
+
+## The host's set-aside of off-table Ambush units (online: both sides, the flag synced to the guest).
+static func set_aside_offtable_ambush(main: Node) -> void:
+	main._set_aside_offtable_ambush()
+
+
+## The host's round-start Ambush handshake for an online room, `opener` first.
+static func online_ambush_arrivals(main: Node, round_number: int, opener: int) -> void:
+	await main._online_ambush_arrivals(round_number, opener)
