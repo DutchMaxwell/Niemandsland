@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 ## RED on main: the table counted itself (`sighted_models` over the view's `has_los`), so the view's answer never came back.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Sight := preload("res://test/support/sight_facade.gd")
 const INCH := 0.0254
 
 
@@ -58,7 +59,7 @@ func test_the_count_is_the_cores_answer_over_where_the_models_stand() -> void:
 	var c := _chains(12.0)
 	var view := RecordingView.new()
 	var pairs: Array = []
-	var n: int = _main._solo_sighted_count(c["host"], c["target"], 24, false, pairs, false, view, true)
+	var n: int = Sight.sighted_count(_main, c["host"], c["target"], 24, false, pairs, false, view, true)
 	assert_int(n).override_failure_message("the table counted itself (%d), it did not ask the core" % n).is_equal(5)
 	assert_array(pairs).is_equal([[Vector3(1.0, 2.0, 3.0), Vector3(4.0, 5.0, 6.0)]])
 	assert_int(view.asked.size()).is_equal(1)
@@ -71,16 +72,16 @@ func test_the_count_is_the_cores_answer_over_where_the_models_stand() -> void:
 	assert_int(target.size()).is_equal(8)
 	assert_float(target[2]).is_equal_approx(12.0 * INCH, 1e-6)
 	assert_array(q.slice(2, 7)).is_equal([24.0, false, true, false, false])
-	assert_array(Array(q[7])).is_equal(_main._solo_los_chain_ids(c["target"]))
+	assert_array(Array(q[7])).is_equal(Sight.chain_ids(_main, c["target"]))
 	assert_int(q[8]).is_equal(AiActRecorder.rules_epoch)
 
 
 ## Fixture control (green on main too): the real board, no blockers in the line - the reach gates base edge to base edge.
 func test_the_real_board_counts_by_reach_and_names_the_pair() -> void:
 	var c := _chains(12.0)
-	assert_int(_main._solo_sighted_count(c["host"], c["target"], 10)).is_equal(0)
+	assert_int(Sight.sighted_count(_main, c["host"], c["target"], 10)).is_equal(0)
 	var pairs: Array = []
-	assert_int(_main._solo_sighted_count(c["host"], c["target"], 12, false, pairs)).is_equal(2)
+	assert_int(Sight.sighted_count(_main, c["host"], c["target"], 12, false, pairs)).is_equal(2)
 	assert_int(pairs.size()).is_equal(2)
 	assert_vector((pairs[0] as Array)[1] as Vector3).is_equal_approx(Vector3(0.0, 0.0, 12.0 * INCH), Vector3.ONE * 1e-6)
-	assert_int(_main._solo_sighted_count(c["host"], c["target"], 12, true, null, true)).is_equal(1)
+	assert_int(Sight.sighted_count(_main, c["host"], c["target"], 12, true, null, true)).is_equal(1)
