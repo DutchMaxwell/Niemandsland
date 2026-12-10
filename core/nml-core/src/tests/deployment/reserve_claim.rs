@@ -115,10 +115,10 @@ fn the_reinforcement_judge_names_the_first_unmet_condition() {
     assert_eq!(judge(&v(&["Reinforcement Aura"]), &[], false, false, true, false), Some(R::NoRule), "exact name only");
     assert_eq!(judge(&v(&[" Reinforcement "]), &[], false, false, true, false), None, "a padded line is the rule");
     assert_eq!(judge(&rule, &[rule.clone(), plain.clone()], false, false, true, false), Some(R::HeroLacks(1)));
-    assert_eq!(judge(&rule, &[rule.clone()], false, false, true, false), None, "a joined hero with the rule");
+    assert_eq!(judge(&rule, std::slice::from_ref(&rule), false, false, true, false), None, "a joined hero with the rule");
     assert_eq!(judge(&rule, &[], true, true, true, false), Some(R::OnTheWay), "its copy is due: named before spent");
     assert_eq!(judge(&rule, &[], false, true, true, false), Some(R::Spent));
-    assert_eq!(judge(&plain, &[plain.clone()], true, true, false, false), Some(R::NoRule), "the rule is checked first");
+    assert_eq!(judge(&plain, std::slice::from_ref(&plain), true, true, false, false), Some(R::NoRule), "the rule is checked first");
 }
 
 /// The golden of the twin sweep (`test/one_core/reserve_claim_twin_test.gd`, 5,744 cases, 0 differences against the
