@@ -10832,18 +10832,6 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var round_no: int = opr_army_manager.current_round
 	var was_shaken: bool = unit.is_shaken
 
-	# A joined hero is his own GameUnit. The rule removes THE UNIT and returns a copy of THE UNIT, so
-	# the hero is detached and stays standing rather than being deleted along with his hosts.
-	for h in unit.get_attached_heroes().duplicate():
-		var hero := h as GameUnit
-		if hero == null:
-			continue
-		EquipmentDistributor.detach_hero(hero)
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: %s is detached — %s leaves the table without him" % [
-					hero.get_name(), unit.get_name()], ai)
-
 	var wounds: int = 0
 	for m in unit.get_alive_models():
 		wounds += maxi((m as ModelInstance).wounds_current, 1)
