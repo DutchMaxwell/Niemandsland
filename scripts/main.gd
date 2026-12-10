@@ -10828,11 +10828,10 @@ func solo_begin_reinforcement(unit: GameUnit) -> void:
 	await _reinforcement_sacrifice(unit)
 
 
-## "You may remove it from the table as destroyed." The whole unit leaves at once, as the core's withdraw
-## empties it (`withdraw_as_destroyed`): no casualty is picked, so every living model is zeroed and goes
-## through the removal seam manual play uses (tray parking, MP broadcast) in its own slot order, and the
-## unit is stamped with the round its copy is due. The stamp rides in unit_properties, so a save taken
-## between the sacrifice and the arrival carries the promise with it — no separate pending-queue schema.
+## "You may remove it from the table as destroyed." The whole unit leaves at once, as the core's withdraw empties it
+## (`withdraw_as_destroyed`): no casualty is picked, every living model is zeroed and goes through the removal seam
+## manual play uses (tray parking, MP broadcast) in slot order. The due-round stamp rides in unit_properties, so a
+## save taken between the sacrifice and the arrival carries the promise — no separate pending-queue schema.
 func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var ai: bool = _solo_is_ai_unit(unit)
 	var pid: int = int(unit.unit_properties.get("player_id", 0))
@@ -10843,8 +10842,7 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	for m in unit.get_alive_models():
 		(m as ModelInstance).apply_damage(maxi((m as ModelInstance).wounds_current, 1))
 		removed.append(m)
-	if not removed.is_empty():
-		await _solo_remove_dead_models(unit, removed, pid)
+	await _solo_remove_dead_models(unit, removed, pid)   # an empty list parks nothing and logs nothing
 	# The unit left the table: its Shaken/Fatigue state goes with it (the copy arrives fresh).
 	unit.is_shaken = false
 	unit.is_fatigued = false
