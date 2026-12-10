@@ -62,7 +62,7 @@ func _deploy() -> Array:
 	_main._solo_mission_id = "reserve_fixture"
 	_main._solo_deploy_fsm = {"phase": "side", "winner_is_ai": true, "human_turn": false, "human_out": false,
 		"objectives": [], "blocked_normal": Callable(), "blocked_flying": Callable(), "seed": 5,
-		"w": 1.8288, "d": 1.2192, "depth": 0.3048, "human_placed": {}, "outcome": []}
+		"w": 1.8288, "d": 1.2192, "human_placed": {}, "outcome": []}
 	await _main._solo_deploy_begin_side(true)
 	for m in (hu[0] as GameUnit).models:   # the human's one phase unit, inside the frame
 		(m as ModelInstance).node.global_position = Vector3(0.0, 0.0, -20.0 * INCH)

@@ -256,11 +256,8 @@
     "wounds": [
       "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
-      "scripts/main.gd:_solo_wound_models",
       "scripts/main.gd:_solo_unit_wounds_now",
-      "scripts/main.gd:_solo_activation_self_wounds",
-      "scripts/solo/solo_controller.gd:apply_wounds_to_models",
-      "scripts/solo/solo_controller.gd:chain_casualty_order"
+      "scripts/main.gd:_solo_activation_self_wounds"
     ],
     "morale": [
       "scripts/main.gd:_solo_apply_morale_outcome",
@@ -280,6 +277,7 @@
   },
   "ai_layer": {
     "scripts/solo/mission_catalog.gd:vip_start": "The AI defender's default VIP spot (also the human's when he skips the pick): its own edge's centre line, 3 inches in, one legal spot inside the book's 6-inch edge band; a choice, not a rule outcome",
+    "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
     "scripts/solo/solo_controller.gd:_deploy_footprint_radius": "The deployment grid's footprint radius, read only by the AI's movement and teleport choices for lane clearance (_act, _aircraft_heading, _objective_fire_anchor, _flank_goal, _solve_position, teleport_decision); decides nothing a rule decides",
     "scripts/solo/ai_ev.gd:profile_ev": "Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.",
     "scripts/solo/ai_ev.gd:ctx_for": "Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.",
@@ -309,7 +307,6 @@
     "scripts/solo/ai_spell.gd:SIX_P": "The chance of a six for the AI's damage estimate; read by spell_damage_ev only (it rolls nothing).",
     "scripts/solo/ai_spell.gd:GRANT_FACETS": "Maps granted rule names to the stat the AI's estimate credits; read by grant_facet only.",
     "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.",
-    "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
     "scripts/main.gd:_solo_stamp_unit_shred": "Marks an AI volley profile `shred` when a unit-level rule of the Shred family covers its reach; the mark is read only by the AI's value estimate (AiEv.profile_ev via _solo_pick_overlay_target); called only by the AI volley's shot list (_run_ai_shooting); the rules core builds Shred itself (unit.rs build_for) when it rolls, and no dice path reads the mark.",
     "scripts/main.gd:_solo_shred_facet_applies": "Whether a unit-level Shred-family rule covers a profile's reach; called only by _solo_stamp_unit_shred (AI value mark).",
     "scripts/main.gd:_solo_shred_facet_name": "Names the unit-level Shred-family rule that covers a profile's reach; called only by _solo_shred_facet_applies (AI value mark).",
@@ -343,6 +340,11 @@
         "deploy_dead"
       ],
       "adapters": {
+        "scripts/deployment_roll_off.gd:_host_roll": "the online/hotseat host's roll: hands a fresh minted seed to the core door roll_off_seeded (through from_seed) and relays the core's dice and winner to every table; decides nothing",
+        "scripts/deployment_roll_off.gd:_init": "wires the command channel, the host test and the apply Callables of the roll-off relay; decides nothing",
+        "scripts/deployment_roll_off.gd:_pairs": "reshapes the core door's flat dice list into pairs; decides nothing",
+        "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
+        "scripts/main.gd:_solo_deploy_roll_off": "carries out the core door roll_off_seeded's answer (through from_seed): shows the dice, logs, and routes the core's winner to the AI's side and role pick or to the player's prompt; decides nothing",
         "scripts/deployment_roll_off.gd:on_command": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/deployment_roll_off.gd:press": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/deployment_roll_off.gd:reset": "relays the roll-off between host and guest; the dice come from the core door roll_off",
@@ -482,6 +484,7 @@
         "scripts/solo/solo_controller.gd:deploy_set_gates": "stores a phase's gates for the query of the core door deploy_place; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_set_zone": "stores a phase's zone, its catalog shape and the edge that faces the table centre for the query of the core door deploy_place",
         "scripts/solo/solo_controller.gd:deploy_side_resolve": "maps the player's keep or swap pick to the AI's edge and the drawn zone colours; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_side_setup": "asks the core door deploy_side_setup for the side's strip and the owned-marker missions' -Z / +Z owners and writes the owners into mission_markers; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_take_queue": "hands over the units left in the AI's queue once the phases are past, so the table sets aside the count the core door deploy_turn reserved",
         "scripts/solo/solo_controller.gd:nearest_enemy_gap_in": "measures a landed unit's gap to the nearest enemy for the Ambush Beacon log line and the decision record; the core door arrive_one placed it",
         "scripts/solo/solo_controller.gd:roles_assign": "maps the roll-off winner's role pick to the attacker and defender slots; decides nothing",
@@ -506,18 +509,9 @@
         "scripts/solo/solo_controller.gd:may_arrive_this_round": "returns the core door arrival_window's answer for this round; decides nothing",
         "scripts/solo/solo_controller.gd:ambush_reserve_ready": "counts the AI side's living held units the core door arrival_window lets in this round (the gate for an empty beat and the held-back log line); decides nothing",
         "scripts/solo/solo_controller.gd:human_reserve_ready": "counts the human side's held units the core door arrival_window lets in this round (the stay-in-reserve log line); decides nothing",
-        "scripts/solo/solo_controller.gd:_ambush_redeploy_query": "packs the unit's profile, its living heroes' rules and its state flags for the core doors may_ambush_redeploy and ambush_redeploy_return_round; decides nothing",
-        "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": "applies the answer of the core door ambush_redeploy_return_round: the spent use, the reserve flag and the return round (synced), the AI arrival list, the decision record; decides nothing",
-        "scripts/solo/solo_controller.gd:reinforcement_refusal": "asks the core door reinforcement_refusal and words its reason for the battle log and the toast; decides nothing",
-        "scripts/deployment_roll_off.gd:_host_roll": "the online/hotseat host's roll: hands a fresh minted seed to the core door roll_off_seeded (through from_seed) and relays the core's dice and winner to every table; decides nothing",
-        "scripts/deployment_roll_off.gd:_init": "wires the command channel, the host test and the apply Callables of the roll-off relay; decides nothing",
-        "scripts/deployment_roll_off.gd:_pairs": "reshapes the core door's flat dice list into pairs; decides nothing",
-        "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
-        "scripts/main.gd:_solo_deploy_roll_off": "carries out the core door roll_off_seeded's answer (through from_seed): shows the dice, logs, and routes the core's winner to the AI's side and role pick or to the player's prompt; decides nothing",
         "scripts/solo/solo_controller.gd:arrival_rings_of": "packs the unit's profile for the core door arrival_rings and returns its answer; decides nothing",
         "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing",
-        "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each AI unit's state facts (alive, joined to a host, riding, cargo capacity) into the rows of the core door deploy_side_units, which decides who fills a transport and who deploys as a drop; decides nothing",
-        "scripts/solo/solo_controller.gd:deploy_side_setup": "asks the core door deploy_side_setup for the side's strip and the owned-marker missions' -Z / +Z owners and writes the owners into mission_markers; decides nothing",
+        "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each unit's state facts (alive, joined to a host, riding, cargo capacity, Scout, held in reserve) into the rows of the core door deploy_side_units, which decides who fills a transport, who deploys as a drop and who waits for the Scout stage; decides nothing",
         "scripts/main.gd:_solo_ambush_human_turn": "the human's Ambush hand-over prompt: table lock, panel, the placed-unit read, the mission gates of the counted _solo_reserve_arrival_violation as a toast, the placement stamps and log lines; the round's order and the ready units come from the core door arrival_turn",
         "scripts/main.gd:_solo_log_ambush_variant_lines": "writes the arrival's variant log lines (Beacon note, Rapid Ambush round 1, alias claim of the core door reserve_claim, cargo aboard); decides nothing",
         "scripts/main.gd:_online_ambush_owner_turn": "the owner's side of the online Ambush handshake: asks the core door arrival_turn for its ready units, runs the human prompt, tells the host it is done",
@@ -526,7 +520,11 @@
         "scripts/main.gd:_solo_try_ambush_redeploy": "the Ambush Re-Deployment offer at the end of an activation: eligibility is the core door ambush_redeploy_allowed, the AI's may is the ai_layer pick, the human is asked; decides nothing",
         "scripts/solo/solo_controller.gd:_finish_reserve_arrival": "applies the core door arrive_one's answer: moves the models to its positions, books the footprint, clears the reserve flag and writes the arrival stamps (MP latch)",
         "scripts/solo/solo_controller.gd:_repel_ambush_note": "builds the Repel Ambushers log line from the rings the core door arrival_rings gave the enemy entries; decides nothing",
-        "scripts/solo/solo_controller.gd:last_arrival_note": "holds the arrival log line other functions wrote; decides nothing"
+        "scripts/solo/solo_controller.gd:last_arrival_note": "holds the arrival log line other functions wrote; decides nothing",
+        "scripts/solo/solo_controller.gd:scouts_set_aside": "asks the core door deploy_side_units which of a side's units the Scout stage holds back and maps its indices back to units; decides nothing",
+        "scripts/solo/solo_controller.gd:_ambush_redeploy_query": "packs the unit's profile, its living heroes' rules and its state flags for the core doors may_ambush_redeploy and ambush_redeploy_return_round; decides nothing",
+        "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": "applies the answer of the core door ambush_redeploy_return_round: the spent use, the reserve flag and the return round (synced), the AI arrival list, the decision record; decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_refusal": "asks the core door reinforcement_refusal and words its reason for the battle log and the toast; decides nothing"
       }
     }
   },
@@ -662,6 +660,9 @@
     ],
     "scripts/main.gd:_solo_nearest_model_gap_in": [
       "scripts/main.gd:_solo_shoot_gap_in"
+    ],
+    "scripts/deployment_roll_off.gd:mint_seed": [
+      "scripts/deployment_roll_off.gd:_host_roll"
     ],
     "scripts/deployment_roll_off.gd:_init": [
       "scripts/core_self_heal.gd:run",
@@ -1248,7 +1249,8 @@
       "tools/position_parity.gd:<file>",
       "scripts/main.gd:_solo_deploy_newly_placed_human",
       "scripts/solo/solo_controller.gd:bases_of_slot",
-      "scripts/solo/solo_controller.gd:_repel_ambush_note"
+      "scripts/solo/solo_controller.gd:_repel_ambush_note",
+      "scripts/solo/solo_controller.gd:_deploy_side_rows"
     ],
     "scripts/solo/solo_controller.gd:vanguard_notes": [
       "@deploy_sequence"
@@ -1748,9 +1750,6 @@
       "scripts/solo/core_activation.gd:human_shoot_split",
       "scripts/solo/core_activation.gd:run_ai"
     ],
-    "scripts/main.gd:_solo_wound_models": [
-      "scripts/main.gd:_reinforcement_sacrifice"
-    ],
     "scripts/main.gd:solo_spend_speed_feat": [
       "scripts/radial_menu_controller.gd:_solo_spend_speed_feat"
     ],
@@ -1782,15 +1781,8 @@
     "scripts/solo/solo_controller.gd:_shroud_gone": [
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
     ],
-    "scripts/solo/solo_controller.gd:apply_wounds_to_models": [
-      "scripts/main.gd:_solo_wound_models"
-    ],
     "scripts/solo/solo_controller.gd:bounding_worst_reach_in": [
       "scripts/movement_range_controller.gd:_with_bounding"
-    ],
-    "scripts/solo/solo_controller.gd:chain_casualty_order": [
-      "scripts/solo/solo_controller.gd:apply_wounds_to_models",
-      "scripts/solo/solo_controller.gd:deadly_pick"
     ],
     "scripts/solo/solo_controller.gd:charge_from_in": [
       "scripts/solo/solo_controller.gd:execute_intent",
@@ -1933,9 +1925,6 @@
     ],
     "scripts/two_human_turn.gd:start_round": [
       "scripts/main.gd:_hotseat_start_round"
-    ],
-    "scripts/deployment_roll_off.gd:mint_seed": [
-      "scripts/deployment_roll_off.gd:_host_roll"
     ],
     "scripts/solo/rules_registry.gd:best_primitive_param": [
       "scripts/solo/solo_controller.gd:shooting_range_bonus"
