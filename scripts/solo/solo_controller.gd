@@ -1728,46 +1728,20 @@ func _act(unit: GameUnit) -> Dictionary:
 		rush += musician_in
 	# Read the permanent charge band before applying activation bonuses.
 	var charge_reach := float(bands.get("charge", bands.get("rush", 12))) + musician_in
-	# Bounding (grill round 2 cut C — "when this unit is activated, you may place all models … anywhere
-	# fully within D3+1\" of their position"): valued as a move-band bonus on the WHOLE plan, so the EV
-	# solver, the decision tree and the executor all see the longer reach (documented simplification:
-	# the placement's terrain-ignoring facet is not modelled). The D3 rolls on the controller's seeded
-	# RNG — the placement precedes any tray-visible action — and lands in the decision record.
-	var bounding_rule := ""
-	var bounding_plus := 1
-	var bounding_dice := 1
-	if RulesRegistry.unit_rule_active(unit, "Bounding"):
-		bounding_rule = "Bounding"
-		bounding_plus = int(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
-		bounding_dice = CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
-			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))
-	else:
-		# Coverage wave: DATA aliases (Wolfborn, Rapid Blink — "place all models within D3\"", the
-		# +0 form) via the generic primitive layer. NML-937: a unit that carries BOTH the base rule
-		# and its boosted upgrade (Rapid Blink + Rapid Blink Boost, Wave-Step + Wave-Step Boost) must
-		# use the UPGRADE — the first alias in rule order used to win, which could pick the weaker
-		# leg — so the family is scanned for the longest placement (dice ×2 average, plus the flat).
-		var best_reach := -1.0
-		for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
-			var ed := e as Dictionary
-			if str(ed["name"]) == "Bounding":
-				continue
-			var sp: Dictionary = ed.get("params", {})
-			var d := CoreActivation.bounding_dice(sp)
-			var p := int(sp.get("place_d3_plus", 0))
-			var reach := float(d) * 2.0 + float(p)
-			if reach > best_reach:
-				best_reach = reach
-				bounding_rule = str(ed["name"])
-				bounding_plus = p
-				bounding_dice = d
-	if not bounding_rule.is_empty():
-		var bounding_in := float(bounding_plus)
-		var bounding_faces: Array = []
-		for _d in bounding_dice:
-			var bounding_face := _draw_traced(1, 3, "bounding_d3")
-			bounding_faces.append(bounding_face)
-			bounding_in += float(bounding_face)
+	# Bounding (army books 3.6: "When this unit is activated, you may move all models with this rule in it by up to
+	# D3+1\""; Wolfborn / Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): valued as a move-band bonus on the WHOLE
+	# plan, so the EV solver, the decision tree and the executor all see the longer reach. Which member moves the unit and
+	# its dice are the core's (`NmlCore.bounding_roll`), rolled on the controller's seeded stream; the records stay here.
+	var bounding := CoreActivation.bounding_roll(unit, _rng)
+	if not bounding.is_empty():
+		var bounding_rule := str(bounding["rule"])
+		var bounding_dice := int(bounding["dice"])
+		var bounding_plus := int(bounding["plus"])
+		var bounding_in := float(bounding["inches"])
+		var bounding_faces: Array = Array(bounding["faces"])
+		if _rng_trace_enabled:
+			for face in bounding_faces:
+				record_decision({"kind": "rng", "tag": "bounding_d3", "value": int(face), "lo": 1, "hi": 3})
 		advance += bounding_in
 		rush += bounding_in
 		charge_reach += bounding_in
@@ -1970,20 +1944,17 @@ func _act(unit: GameUnit) -> Dictionary:
 	# Immobile / Artillery (GF/AoF v3.5.1 p.13): "may only use Hold actions" — the tree's move is overridden
 	# to HOLD unconditionally; the unit still shoots when a target is in range (Artillery solo overlay p.57:
 	# "If they are in range of enemies, they always use Hold and shoot"; can_shoot re-gates on range + LOS).
-	if forces_hold(unit.get_special_rules()) and hold_only_param(unit):
-		action = AiDecision.Action.HOLD
-		do_shoot = shoot_range > 0
-		action_why = "%s hold-only" % hold_only_rule(unit.get_special_rules())
 	# Rules 3.6 (SHO-16) Cumbersome: Rush, Charge and every other move but a plain Advance are closed;
 	# a chosen Advance keeps its move and loses the shot. Holding stays open (it may shoot from here).
-	if cumbersome_active(unit) and action != AiDecision.Action.HOLD:
-		if action == AiDecision.Action.ADVANCE:
-			do_shoot = false
-			action_why = "Cumbersome: %s advances but fires nothing" % unit.get_name()
-		else:
-			action = AiDecision.Action.HOLD
-			do_shoot = shoot_range > 0
-			action_why = "Cumbersome: %s's move is cut to Hold" % unit.get_name()
+	var gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true)
+	var gated_by := str(gate["rule"])
+	if not gated_by.is_empty():
+		action = int(gate["action"])
+		do_shoot = bool(gate["shoot"])
+		action_why = "%s hold-only" % gated_by
+	if gated_by == "Cumbersome":
+		action_why = ("Cumbersome: %s advances but fires nothing" if action == AiDecision.Action.ADVANCE
+			else "Cumbersome: %s's move is cut to Hold") % unit.get_name()
 		_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 		cumb_named = true
 	# COMMANDER RANGED DISCIPLINE (AI plausibility Stage 4, Part B): a ranged-line unit with a clean shot is
@@ -2049,24 +2020,21 @@ func _act(unit: GameUnit) -> Dictionary:
 		# NML-1020 (parity-workflow bycatch): the hook just adopted a plan OVER the
 		# tree's Immobile/Artillery override — the book allows Hold ONLY (p.13 /
 		# solo p.57). Re-gate here: the shot survives, the move dies loudly.
-		if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and action != AiDecision.Action.HOLD:
-			action = AiDecision.Action.HOLD
-			do_shoot = shoot_range > 0
-			solver_used = false
-			var held_by := hold_only_rule(unit.get_special_rules())
-			action_why = "%s hold-only (re-gated over the adopted plan)" % held_by
-			_rule_note(report, "%s: the adopted plan wanted to MOVE an %s unit — re-gated to Hold (%s)" % [unit.get_name(), held_by, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
 		# Rules 3.6 (SHO-16) Cumbersome: the adopted plan obeys the same Hold-or-plain-Advance limit,
 		# and its advance carries no volley. The move survives, the illegal leg dies loudly.
-		if cumbersome_active(unit) and action != AiDecision.Action.HOLD:
-			if action == AiDecision.Action.ADVANCE:
-				do_shoot = false
-				action_why = "Cumbersome: adopted plan's advance carries no shot"
-			else:
-				action = AiDecision.Action.HOLD
-				do_shoot = shoot_range > 0
-				solver_used = false
-				action_why = "Cumbersome: adopted plan re-gated to Hold"
+		var plan_gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true) \
+			if action != AiDecision.Action.HOLD else {"rule": ""}
+		var held_by := str(plan_gate["rule"])
+		if not held_by.is_empty():
+			action = int(plan_gate["action"])
+			do_shoot = bool(plan_gate["shoot"])
+			solver_used = solver_used and action != AiDecision.Action.HOLD
+		if not held_by.is_empty() and held_by != "Cumbersome":
+			action_why = "%s hold-only (re-gated over the adopted plan)" % held_by
+			_rule_note(report, "%s: the adopted plan wanted to MOVE an %s unit — re-gated to Hold (%s)" % [unit.get_name(), held_by, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
+		elif held_by == "Cumbersome":
+			action_why = "Cumbersome: adopted plan's advance carries no shot" if action == AiDecision.Action.ADVANCE \
+				else "Cumbersome: adopted plan re-gated to Hold"
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 			cumb_named = true
 		# NML-1026 (body F2): the adopted plan may carry a CHARGE the tree's own
@@ -2151,8 +2119,8 @@ func _act(unit: GameUnit) -> Dictionary:
 	# rush demote above rewrite the action AFTER the tree/plan gates, so settle it once more. A
 	# Cumbersome unit ends on HOLD or a plain ADVANCE, never a volley after moving; the rule line
 	# is emitted once per activation (the earlier gates may already have named it).
-	var settled := cumbersome_settle(unit, action, do_shoot, shoot_range)
-	if bool(settled["changed"]):
+	var settled := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, false)
+	if int(settled["action"]) != action or bool(settled["shoot"]) != do_shoot:
 		action = int(settled["action"])
 		do_shoot = bool(settled["shoot"])
 		report["action"] = action
@@ -7293,18 +7261,6 @@ static func forces_hold(unit_rules: Array) -> bool:
 ## `cumbersome_at` (menu.rs) and of main.gd's helper.
 static func cumbersome_active(unit: GameUnit) -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and RulesRegistry.unit_rule_active(unit, "Cumbersome")
-
-
-## Rules 3.6 (SHO-16) SETTLED action: the last word after every hook that can rewrite the tree's
-## action (the position solver, the flank doctrine, the rush demote). A Cumbersome unit ends on
-## HOLD or a plain ADVANCE, never a volley after moving. `changed` says whether this read altered
-## the action or the shot, so `_act` emits the rule line once per activation.
-func cumbersome_settle(unit: GameUnit, action: int, do_shoot: bool, shoot_range: float) -> Dictionary:
-	if not cumbersome_active(unit) or action == AiDecision.Action.HOLD:
-		return {"action": action, "shoot": do_shoot, "changed": false}
-	if action == AiDecision.Action.ADVANCE:
-		return {"action": action, "shoot": false, "changed": do_shoot}
-	return {"action": AiDecision.Action.HOLD, "shoot": shoot_range > 0.0, "changed": true}
 
 
 ## The rule name that keeps a unit to Hold actions at the live rules epoch, or "" — the name the

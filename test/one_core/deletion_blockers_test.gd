@@ -800,12 +800,74 @@ func test_the_table_bounding_dice_parse_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_dice_count(")).override_failure_message(
 		"bounding_dice_count still in solo_controller.gd").is_empty()
-	for fn in ["func _act(", "static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
+	for fn in ["static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
 		assert_str(_span(src, fn)).override_failure_message("%s does not ask the core" % fn).contains(
 			"CoreActivation.bounding_dice(")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_dice")).override_failure_message(
 		"NmlCore.bounding_dice is missing").is_true()
+
+
+## The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's action in `_act` ask the core
+## (`NmlCore.action_gate`) at all three sites (the tree's pick, the adopted plan, the settled action); the table's own
+## reads of those rules and its settle helper are gone from `_act`.
+func test_the_ai_action_limits_are_the_cores() -> void:
+	var src := _source(CONTROLLER)
+	var act := _span(src, "func _act(")
+	assert_int(act.count("CoreActivation.action_gate(")).override_failure_message(
+		"_act must ask the core at the tree pick, the adopted plan and the settled action").is_equal(3)
+	for gone in ["forces_hold(", "hold_only_param(", "hold_only_rule(", "cumbersome_active(", "cumbersome_settle("]:
+		assert_str(act).override_failure_message("%s is still in _act" % gone).not_contains(gone)
+	assert_str(_span(src, "func cumbersome_settle(")).override_failure_message("cumbersome_settle is still there").is_empty()
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("action_gate")).override_failure_message(
+		"NmlCore.action_gate is missing").is_true()
+	if core == null or not core.has_method("action_gate"):
+		return
+	var v36 := AiActRecorder.EPOCH_73_V36
+	var prof := func(rules: Array) -> Dictionary:
+		return {"special_rules": rules, "item_grants": [], "game_system": "gf", "faction_folder": ""}
+	var held: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, false, true, true)
+	assert_array([int(held["action"]), bool(held["shoot"]), str(held["rule"])]).is_equal(
+		[AiDecision.Action.HOLD, true, "Immobile"])
+	var adv: Dictionary = core.call("action_gate", prof.call(["Cumbersome"]), v36, AiDecision.Action.ADVANCE, true, true, true)
+	assert_array([int(adv["action"]), bool(adv["shoot"]), str(adv["rule"])]).is_equal(
+		[AiDecision.Action.ADVANCE, false, "Cumbersome"])
+	var free: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, true, true, false)
+	assert_str(str(free["rule"])).override_failure_message("without with_hold only Cumbersome is asked").is_empty()
+
+
+## The AI's Bounding roll in `_act` asks the core (`NmlCore.bounding_roll`): the core picks the family member (Enhanced
+## Wave-Step's 2D3 over Wave-Step's D3) and draws one D3 per die on the caller's stream, handing back the state the
+## table's own per-die draws would have left. The table's member scan and its die loop are gone from `_act`.
+func test_the_ai_bounding_roll_is_the_cores() -> void:
+	var act := _span(_source(CONTROLLER), "func _act(")
+	assert_str(act).override_failure_message("_act does not ask the core for its Bounding roll").contains(
+		"CoreActivation.bounding_roll(")
+	for gone in ["unit_rules_of_primitive(unit, \"Bounding\")", "_draw_traced(1, 3, \"bounding_d3\")"]:
+		assert_str(act).override_failure_message("%s is still in _act" % gone).not_contains(gone)
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("bounding_roll")).override_failure_message(
+		"NmlCore.bounding_roll is missing").is_true()
+	if core == null or not core.has_method("bounding_roll"):
+		return
+	var profile := {"special_rules": ["Wave-Step", "Enhanced Wave-Step"], "item_grants": [], "game_system": "aof",
+		"faction_folder": "deep_sea_elves"}
+	for rng_seed in [7, 27, 1234]:
+		var table := RandomNumberGenerator.new()
+		table.seed = rng_seed
+		var want := [table.randi_range(1, 3), table.randi_range(1, 3)]
+		var stream := RandomNumberGenerator.new()
+		stream.seed = rng_seed
+		var d: Dictionary = core.call("bounding_roll", profile, AiActRecorder.rules_epoch, stream.state)
+		assert_str(str(d.get("rule", ""))).is_equal("Enhanced Wave-Step")
+		assert_int(int(d.get("dice", 0))).is_equal(2)
+		assert_array(Array(d.get("faces", []))).is_equal(want)
+		assert_float(float(d.get("inches", -1.0))).is_equal(float(int(d.get("plus", 0)) + want[0] + want[1]))
+		assert_int(int(d.get("state", 0))).override_failure_message("seed %d: the stream must end where the table's did" % rng_seed).is_equal(table.state)
+	assert_bool((core.call("bounding_roll", {"special_rules": ["Fearless"], "item_grants": [], "game_system": "aof",
+		"faction_folder": "deep_sea_elves"}, AiActRecorder.rules_epoch, 1) as Dictionary).is_empty()).override_failure_message(
+		"a unit without the family rolls nothing").is_true()
 
 
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
