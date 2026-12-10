@@ -54,8 +54,6 @@ fn the_infiltrate_alias_set_is_the_registrys() {
     assert_eq!(rings("gf", "elven_jesters", &[], &["Infiltrating Precision Strike"]).ring_m, 3.0 * IN2M);
     assert_eq!(rings("gff", "dwarf_guilds", &["Infiltrate Aura"], &[]).ring_m, 3.0 * IN2M);
     assert_eq!(rings("gff", "dwarf_guilds", &[], &["Infiltrate Aura"]).ring_m, 3.0 * IN2M);
-    // The gf map fields no Infiltrate Aura entry: the plain ring (the import's aura pass grants Infiltrate itself).
-    assert_eq!(rings("gf", "dwarf_guilds", &["Infiltrate Aura"], &[]).ring_m, AMBUSH_MIN_ENEMY_DIST_M);
     assert_ne!(INFILTRATE_MIN_ENEMY_DIST_IN * IN2M, 3.0 * IN2M, "the fallback is measurably not a bare 3.0");
     assert_eq!(rings("gf", "alien_hives", &["Surprise Attack"], &[]).ring_m, INFILTRATE_MIN_ENEMY_DIST_IN * IN2M);
 }
@@ -65,6 +63,8 @@ fn repel_ambushers_projects_twelve_inches_where_the_book_fields_it() {
     let r = rings("gf", "robot_legions", &["Repel Ambushers"], &[]);
     assert_eq!((r.ring_m, r.repel_m), (AMBUSH_MIN_ENEMY_DIST_M, 12.0 * IN2M));
     assert_eq!(rings("aof", "ratmen", &["Repel Ambushers"], &[]).repel_m, 12.0 * IN2M);
+    // AoF Dwarves field no Repel Ambushers entry (and the aof map no common one): the unit projects nothing.
+    assert_eq!(rings("aof", "dwarves", &["Repel Ambushers"], &[]).repel_m, 0.0);
 }
 
 #[test]
@@ -105,4 +105,32 @@ fn a_model_within_six_inches_of_a_beacon_covers_the_unit() {
     let near = near.expect("nearest");
     assert!(!near.covered && (near.dist_in - 0.5 / IN2M).abs() < 1e-4, "{near:?}");
     assert_eq!(beacon_reads(&[(0.0, 0.0)], &[]), (None, None));
+}
+
+/// EPOCH 132 (lead ruling, gf Infiltrate Aura): GF Dwarf Guilds 3.5.3 army book, Infiltrate Aura "This model and its unit
+/// get Infiltrate"; Infiltrate "may be deployed anywhere over 3" away from enemy units". The gf map fields the aura as an
+/// Aura Channel granting Infiltrate: from 132 the own ring reads that grant (own, item-granted or a joined hero's), 3".
+#[test]
+fn a_gf_infiltrate_aura_carrier_keeps_three_inches_from_epoch_132() {
+    use crate::acts::{EPOCH_131_REGIMENT_BACK_ROW as BELOW, EPOCH_132_INFILTRATE_AURA_RING as AURA};
+    let at = |rules: &[&str], grants: &[&str], hero: &[&str], epoch: u32| {
+        let mut p = profile("gf", "dwarf_guilds", rules, grants);
+        if !hero.is_empty() {
+            p.attached_hero_rules = vec![hero.iter().map(|r| r.to_string()).collect()];
+        }
+        arrival_rings(&mut Registries::new(&repo_root()), &p, epoch)
+    };
+    for (rules, grants, hero) in [(&["Infiltrate Aura"][..], &[][..], &[][..]), (&[], &["Infiltrate Aura"], &[]),
+        (&["Ambush"], &[], &["Infiltrate Aura"])]
+    {
+        assert_eq!(at(rules, grants, hero, AURA).ring_m, 3.0 * IN2M, "{rules:?} {grants:?} {hero:?}: Infiltrate's 3\"");
+        assert_eq!(at(rules, grants, hero, BELOW).ring_m, AMBUSH_MIN_ENEMY_DIST_M, "below 132 the plain 9\" replays");
+    }
+    // The aura moves the own ring only: no Repel Ambushers, no beacon; an Ambush Aura keeps Ambush's 9".
+    assert_eq!(at(&["Infiltrate Aura"], &[], &[], AURA), ArrivalRings { ring_m: 3.0 * IN2M, repel_m: 0.0, beacon_m: 0.0 });
+    let ambush_aura = arrival_rings(&mut Registries::new(&repo_root()), &profile("gf", "robot_legions", &["Ambush Aura"], &[]), AURA);
+    assert_eq!(ambush_aura.ring_m, AMBUSH_MIN_ENEMY_DIST_M);
+    // A carrier the import already handed Infiltrate reads the same 3" on both legs.
+    assert_eq!(at(&["Infiltrate Aura", "Infiltrate"], &[], &[], BELOW).ring_m, 3.0 * IN2M);
+    assert_eq!(rings("gf", "dwarf_guilds", &["Infiltrate Aura"], &[]).ring_m, 3.0 * IN2M, "the live epoch is 132 or later");
 }

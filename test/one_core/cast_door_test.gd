@@ -107,7 +107,7 @@ func after_test() -> void:
 ## `_solo_ai_casts` (the probe), `_solo_ai_core_call`; "sub" = the same seams for an activation the one call does not take
 ## (`opts.charge`: a Charge; `opts.rules`: the caster's rules, e.g. a pre-attack beat), whose casts go through the casts-alone call
 ## (`run_casts`, one-core-cast K1). `opts.dangerous` = a Dangerous block under the caster (the test the body owes; the core's when it
-## takes the activation). Returns what the door did and what the table now holds.
+## takes the activation); `opts.no_roller` = no dice roller for the casts only. Returns what the door did and what the table now holds.
 func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	var shoot: bool = bool(opts.get("shoot", false))
 	var spec: Dictionary = MYSTIC.merged({"faction_folder": str(opts["faction"])}, true) if opts.has("faction") else MYSTIC
@@ -172,7 +172,7 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		assert_bool(ran).override_failure_message("the door refused the cast activation").is_true()
 		_main.solo_controller._core_node_ready().release(h)
 	else:
-		_main._solo_core_ai_h = 0 if bool(opts.get("no_board", false)) else h   # the switch off: the body captures no board, so it never asks the one call
+		_main._solo_core_ai_h = 0 if bool(opts.get("no_board", false)) else h   # no board: the body captured none, so it never asks the one call
 		if dangerous > 0:
 			report["dangerous_dice"] = dangerous
 		var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
@@ -181,7 +181,11 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 			report["core_dangerous"] = dangerous   # the body's deferral: the core's one call pays it
 		elif dangerous > 0:
 			await CoreActivation.run_dangerous(_main, caster, dangerous)
+		var roller = _main.dice_roller_control
+		if bool(opts.get("no_roller", false)):
+			_main.dice_roller_control = null   # the casts' guard holds the list (`no_roller`); the Dangerous test above was rolled
 		await _main._solo_ai_casts(caster, report, takes)
+		_main.dice_roller_control = roller
 		await _main._solo_ai_core_call(caster, report, foe if shoot else null, shots)
 		out_marked = report.has("cast_door")
 		SoloHarness.release_ai_board(_main, h)   # a recapture (`table_paid`) replaced the body's board: both go
@@ -424,23 +428,21 @@ func test_a_caster_that_dies_to_its_dangerous_test_leaves_the_cast_leg_tail(time
 	assert_bool(seen).override_failure_message("fixture: no seed killed the caster in its Dangerous test").is_true()
 
 
-## Round 3 (R3-3): the same tail on a HELD list (the master door off, the guard's own reason): the Tough caster loses a wound to
+## Round 3 (R3-3): the same tail on a HELD list (no dice roller for the casts, the guard's own reason): the Tough caster loses a wound to
 ## the Dangerous test the table rolled, the list is held, and the tail still refreshes the discs and writes the `pre` block
 ## with that loss. PLANT: drop the tail from `_hold_casts` -> no pre line, the disc keeps the old count.
 func test_a_held_cast_list_leaves_the_cast_leg_tail(timeout := 300000) -> void:
 	var seen := false
-	CoreActivation._env = 0
 	for s in range(0, 24):
 		var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
-		var door := await _run(PSYCHIC_BLAST, s, "sub", {"no_board": true, "dangerous": true, "caster_tough": 3})
+		var door := await _run(PSYCHIC_BLAST, s, "sub", {"no_board": true, "dangerous": true, "caster_tough": 3, "no_roller": true})
 		var left := int(((door["caster_wounds"] as Array)[0] as Dictionary)["wounds"])
 		if left <= 0 or left >= 3:
 			continue   # unhurt or dead: not the case under test
 		seen = true
-		_assert_held(door, held_before, "switch_off", "the master door is off")
+		_assert_held(door, held_before, "no_roller", "no tray")
 		_assert_tail(door, left)
 		break
-	CoreActivation._env = 1
 	assert_bool(seen).override_failure_message("fixture: no seed wounded the caster without killing it").is_true()
 
 
@@ -484,17 +486,8 @@ func _assert_tail(door: Dictionary, wounds_left: int) -> void:
 
 ## R-RULES F1: a planned burst of casts that fails the casts-alone call's opening guard must not vanish: the door holds the
 ## list with one line naming the reason, counts it as `held_cast`, throws no cast die and leaves the planner's spend standing.
-## The guard's three reasons are reachable from the switches: the master door off, the wound-allocation choice off for a
-## damage cast whose owner picks casualties, and no dice roller. RED before F1: the guard returned false with nothing written.
-func test_a_cast_list_that_fails_the_guard_is_held_switch_off() -> void:
-	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
-	CoreActivation._env = 0
-	_main._solo_core_ai_h = 0
-	var door := await _run(TERROR_SEEKER, 0, "sub", {"no_board": true})
-	CoreActivation._env = 1
-	_assert_held(door, held_before, "switch_off", "the master door is off")
-
-
+## The guard's two reasons are reachable from the switches: the wound-allocation choice off for a damage cast whose owner
+## picks casualties, and no dice roller. RED before F1: the guard returned false with nothing written.
 func test_a_damage_cast_with_the_wound_allocation_choice_off_is_held() -> void:
 	# The chooser only matters for a PLAYER's unit, so P2 is the player here and the foe is a Tough unit; the cast is passed
 	# to `run_casts` itself, the guard under test.

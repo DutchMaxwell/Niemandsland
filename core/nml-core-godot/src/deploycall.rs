@@ -84,6 +84,17 @@ pub fn window(row_json: &str, round: i64) -> Result<VarDictionary, String> {
     Ok(d)
 }
 
+/// P-4 — one side's deployment setup (`deployment::side_zone`, `side_marker_owners`): `query_json` = a
+/// `SideSetupQuery`. Returns `{"zone": [x, z, w, h] metres, "marker_owners": [-Z owner, +Z owner] | []}`.
+pub fn side_setup(query_json: &str) -> Result<VarDictionary, String> {
+    let q = parse::<deployment::SideSetupQuery>(query_json)?;
+    let mut d = VarDictionary::new();
+    d.set("zone", &deployment::side_zone(&q).into_iter().collect::<PackedFloat64Array>());
+    d.set("marker_owners", &deployment::side_marker_owners(&q).map_or(vec![], |o| o.to_vec()).into_iter()
+        .collect::<PackedInt64Array>());
+    Ok(d)
+}
+
 /// The side's draw phase after the fill (`split_into_groups`, `assign_sections`, `placement_order`) on the stream
 /// at `state`: `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list
 /// order. Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..] (unit indices in deploy order), "state"}`.

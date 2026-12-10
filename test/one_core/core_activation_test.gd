@@ -88,9 +88,23 @@ func test_enabled_is_true_by_default() -> void:
 	assert_bool(_enabled_with_env("")).override_failure_message("the one-core flag must be ON when the variable is unset").is_true()
 
 
-func test_the_kill_switch_turns_the_one_core_path_off() -> void:
-	assert_bool(_enabled_with_env("0")).override_failure_message("NML_ONE_CORE_ACTIVATION=0 must restore the old path").is_false()
-	assert_bool(_enabled_with_env("off")).is_false()
+## Code Red (maintainer 10.12.2026): the kill switch is retired. Set to "0" or "off" it changes nothing - the rules core
+## still takes a table with an AI seat - and the game says so once, not on every read.
+func test_the_retired_kill_switch_keeps_the_core_path() -> void:
+	CoreActivation.retired_switch_notes = 0
+	assert_bool(_enabled_with_env("0")).override_failure_message("NML_ONE_CORE_ACTIVATION=0 must not turn the core off").is_true()
+	assert_bool(_enabled_with_env("off")).is_true()
+	assert_int(CoreActivation.retired_switch_notes).override_failure_message("the ignored switch is said once").is_equal(1)
+	var gu := _unit(1, "Rifles")
+	_main.solo_ai_slots = {2: true}
+	var saved := OS.get_environment("NML_ONE_CORE_ACTIVATION")
+	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
+	CoreActivation._env = -1
+	var applies := CoreActivation.applies(_main)
+	var lifecycle := CoreActivation.is_lifecycle_unit(_main, gu)
+	OS.set_environment("NML_ONE_CORE_ACTIVATION", saved)
+	assert_bool(applies).override_failure_message("the core still takes the AI table").is_true()
+	assert_bool(lifecycle).override_failure_message("the unit still activates through the core").is_true()
 
 
 func test_an_explicit_one_keeps_the_flag_on() -> void:

@@ -8,7 +8,7 @@
 
 use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
-    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT,
+    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_132_INFILTRATE_AURA_RING,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -187,6 +187,41 @@ pub fn deploy_order(winner: i64) -> [i64; 2] {
     } else {
         [2, 1]
     }
+}
+
+/// The missions whose two markers belong one to each side, each in its owner's deployment zone
+/// (`missions.json` `markers.owned`: Sabotage, Demolition). Their markers come `[-Z, +Z]`
+/// ([`crate::objectives::marker_positions`], the style's zone `"1"` then `"2"`).
+pub const OWNED_MARKER_MISSIONS: [&str; 2] = ["sabotage", "demolition"];
+
+/// One side's deployment setup after the roll-off winner picked the edges (`_solo_deploy_begin_side`,
+/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot, the
+/// table and the zone depth in metres.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct SideSetupQuery {
+    pub mission: String,
+    pub ai_neg_z: bool,
+    pub ai_slot: i64,
+    pub human_slot: i64,
+    pub w_m: f64,
+    pub d_m: f64,
+    pub depth_m: f64,
+}
+
+/// The side's strip `[x, z, w, h]` in metres: the full table width, `depth_m` deep at its long edge
+/// (-Z or +Z), the table centred on the origin.
+pub fn side_zone(q: &SideSetupQuery) -> [f64; 4] {
+    let zmin = if q.ai_neg_z { -q.d_m / 2.0 } else { q.d_m / 2.0 - q.depth_m };
+    [-q.w_m / 2.0, zmin, q.w_m, q.depth_m]
+}
+
+/// Who owns the `[-Z, +Z]` markers of an owned-marker mission: the player who deploys at that edge,
+/// as chosen at the roll-off (not the slot order). `None` for every other mission.
+pub fn side_marker_owners(q: &SideSetupQuery) -> Option<[i64; 2]> {
+    if !OWNED_MARKER_MISSIONS.contains(&q.mission.as_str()) {
+        return None;
+    }
+    Some(if q.ai_neg_z { [q.ai_slot, q.human_slot] } else { [q.human_slot, q.ai_slot] })
 }
 
 // ---- the per-side deploy stream's draw phases (NML-1152 step 3). `deploy_begin`
@@ -4027,8 +4062,7 @@ fn repair_once_toward_forward(
 
 /// `AMBUSH_MIN_ENEMY_DIST_M` (solo_controller.gd:9606) — the plain Ambush
 /// arrival ring, 9" ("arrivals deploy MORE THAN 9" from enemy units"). The
-/// caller picks between this and `UnitStatic::infiltrate_min_enemy_dist_in`
-/// exactly as `_reserve_min_enemy_dist_m` (:9617-9621) does.
+/// Infiltrate ring replaces it for an infiltrator (`arrival_rings`).
 pub const AMBUSH_MIN_ENEMY_DIST_M: f64 = 0.2286;
 /// `AMBUSH_BEACON_RADIUS_IN` (:9766) — a beacon MODEL's waiver circle, 6",
 /// registry-tuned per carrier (`beacon_radius_m`, :9775-9777) which is why the
@@ -4734,6 +4768,56 @@ pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, i
         && p.attached_hero_rules.iter().all(|h| carries(h.as_slice()))
 }
 
+/// D7 (D4) — the round an Ambush Re-Deployment withdrawal returns in, or 0 when the unit may not use the rule now
+/// (`may_ambush_redeploy`). Army books 3.6: "Once per game, when a unit where all models have this rule ends its
+/// activation, you may immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of
+/// the next round": `round + 1`. The withdrawal itself spends the once-per-game use.
+pub fn ambush_redeploy_return_round(
+    p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64,
+) -> i64 {
+    if may_ambush_redeploy(p, alive, used, in_reserve, attached) { round + 1 } else { 0 }
+}
+
+/// D7 (D4) — why a unit may not use Reinforcement now (the table words each reason, `SoloController.reinforcement_refusal`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum ReinforcementRefusal {
+    /// The unit has no "Reinforcement" rule line.
+    NoRule,
+    /// The joined hero at this index (into the heroes handed in) lacks it: "a unit where all models have this rule".
+    HeroLacks(usize),
+    /// The unit already left the table: its copy is due.
+    OnTheWay,
+    /// The unit already used the rule.
+    Spent,
+    /// "is Shaken or fully destroyed" is not met.
+    NotShakenNorDestroyed,
+}
+
+/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: "When a unit
+/// where all models have this rule is Shaken or fully destroyed, you may remove it from the table as destroyed and place a
+/// new copy of it [...] this rule doesn't apply to the new copy of the unit." `own` = the unit's rule lines, `heroes` =
+/// each joined hero's rule lines (a joined hero is one of the unit's models); the name must match exactly ("Reinforcement
+/// Aura" is not the rule). `due` = its copy is already on the way, `spent` = the use is gone. The first failing check
+/// is the reason; `None` = the rule may fire.
+pub fn reinforcement_refusal(
+    own: &[String], heroes: &[Vec<String>], due: bool, spent: bool, shaken: bool, destroyed: bool,
+) -> Option<ReinforcementRefusal> {
+    let carries = |rules: &[String]| rules.iter().any(|r| r.trim() == "Reinforcement");
+    if !carries(own) {
+        Some(ReinforcementRefusal::NoRule)
+    } else if let Some(h) = heroes.iter().position(|h| !carries(h)) {
+        Some(ReinforcementRefusal::HeroLacks(h))
+    } else if due {
+        Some(ReinforcementRefusal::OnTheWay)
+    } else if spent {
+        Some(ReinforcementRefusal::Spent)
+    } else if !shaken && !destroyed {
+        Some(ReinforcementRefusal::NotShakenNorDestroyed)
+    } else {
+        None
+    }
+}
+
 /// D7 (M4) — the three arrival rings of one unit, in metres (the table's unit).
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
 pub struct ArrivalRings {
@@ -4753,24 +4837,40 @@ pub struct ArrivalRings {
 /// - Own ring: Infiltrate's when the unit carries Infiltrate itself or an alias that claims the family on the Infiltrate
 ///   primitive (`reserve_claim`; Surprise Attack "Counts as having Infiltrate"), then the LARGEST `min_enemy_dist_in`
 ///   over its rules riding that primitive (3" when none carries one, Regiments' Surprise Attack its own 1"); else 9".
+///   From `EPOCH_132_INFILTRATE_AURA_RING` the unit's Aura Channel grants count as carried (GF Dwarf Guilds Infiltrate
+///   Aura: "This model and its unit get Infiltrate").
 /// - Repel Ambushers: where the book fields it, its `min_dist_in` (12" when the entry carries none).
 /// - Ambush Beacon: its `beacon_in` (6" when the book does not field it).
 pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> ArrivalRings {
     use crate::rules::{base_rule_name, has_special_rule};
     use crate::unit::{INFILTRATE_MIN_ENEMY_DIST_IN, REPEL_AMBUSHERS_DIST_IN};
     reg.set_rules_epoch(rules_epoch);
-    let infiltrator =has_special_rule(&p.special_rules, "Infiltrate") || reserve_claim(reg, p, rules_epoch).infiltrate_alias;
-    let mut names: Vec<String> = Vec::new();
-    for raw in p.special_rules.iter().chain(p.item_grants.iter()) {
-        let n = base_rule_name(raw);
-        if !n.is_empty() && !names.contains(&n) {
-            names.push(n);
+    // The own ring's reading: from 132 the Aura Channel grants join the unit's rules (the import's aura pass, in the core).
+    let mut own = std::borrow::Cow::Borrowed(p);
+    if rule_on(rules_epoch, EPOCH_132_INFILTRATE_AURA_RING) {
+        for (_, base) in crate::unit::aura_channel_hits(reg, p) {
+            if !has_special_rule(&own.special_rules, &base) {
+                own.to_mut().special_rules.push(base);
+            }
         }
     }
+    let infiltrator =
+        has_special_rule(&own.special_rules, "Infiltrate") || reserve_claim(reg, &own, rules_epoch).infiltrate_alias;
+    let names_of = |q: &crate::state::Profile| {
+        let mut names: Vec<String> = Vec::new();
+        for raw in q.special_rules.iter().chain(q.item_grants.iter()) {
+            let n = base_rule_name(raw);
+            if !n.is_empty() && !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        names
+    };
+    let (names, own_names) = (names_of(p), names_of(&own));
     let map = reg.rules_for(&p.game_system);
     let entry = |n: &str| map.lookup(&p.faction_folder, n);
     let ring_m = if infiltrator {
-        let best = names.iter()
+        let best = own_names.iter()
             .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
             .filter_map(|e| e.params.get("min_enemy_dist_in").and_then(serde_json::Value::as_f64))
             .fold(None, |b: Option<f64>, v| Some(b.map_or(v, |b| b.max(v))));

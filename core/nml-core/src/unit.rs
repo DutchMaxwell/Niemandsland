@@ -1817,35 +1817,20 @@ pub struct UnitStatic {
     /// Wave 4 — the reach of `Coordinate`'s hand-off in inches, off the
     /// registry entry (`SoloController.coordinate_range_of`,
     /// solo_controller.gd:803-806, `params.range_in`, 12" in both shipped
-    /// books). `0.0` means "not a carrier", the `infiltrate_min_enemy_dist_in`
-    /// shape below — one field instead of a bool beside a range, because a
-    /// carrier without a reach cannot hand off anything.
+    /// books). `0.0` means "not a carrier" — one field instead of a bool
+    /// beside a range, because a carrier without a reach cannot hand off
+    /// anything.
     pub coordinate_range_in: f64,
     /// Wave 4 follow-up — `RulesRegistry.unit_rule_active(gu, "Vengeance")`
     /// (main.gd:5891): the carrier flag `sim::vengeance_on_kill` counts the
     /// dead unit's START size from. Read at build time like every
     /// `unit_rule_active` stamp, so the kill seam needs no registry of its own.
     pub vengeance_active: bool,
-    /// Ambush arrival S2 — `SoloController._reserve_min_enemy_dist_m`
-    /// (solo_controller.gd:9617-9621): the ring an ARRIVING ambusher must keep
-    /// from every enemy model. `0.0` means "not an infiltrator", i.e. the plain
-    /// 9" `AMBUSH_MIN_ENEMY_DIST_M` path (`:9606`) the caller owns.
-    ///
-    /// The gate is the PLAIN rule name `"Infiltrate"`
-    /// (`GameUnit.has_special_rule`, `:9618`), NOT the registry's
-    /// `unit_rule_active` — a faction whose map fields no `Infiltrate` entry
-    /// still arrives at the fallback ring, and the twin copies that. The value
-    /// is `RulesRegistry.unit_param(unit, "Infiltrate", "min_enemy_dist_in",
-    /// …)` (`:9620`), so a book that moves the ring moves it here too. The
-    /// Surprise Attack alias (#761) rides this field too, gated on the FROZEN
-    /// `EPOCH_7_TABLE_RULES` and reading the ALIAS entry's own ring first
-    /// (`best_primitive_param` reading) — see the stamp arm.
-    pub infiltrate_min_enemy_dist_in: f64,
     /// Rules 3.6 (`EPOCH_73_V36`, row MEL-IPS) — carries "Infiltrating Precision Strike": its melee strikes
     /// hit one better in the round it arrived (`sim::strike_phase` reads `ambush_arrived_round`). The name
     /// also rides the Infiltrate ring above. False below epoch 73 and for every non-carrier.
     pub infiltrating_precision_strike: bool,
-    /// Ambush family (rules-wave2-ambush) — the four registry names that ride
+    /// Ambush family (rules-wave2-ambush) — three registry names that ride
     /// the "Ambush" primitive, each read at its OWN literal with the entry's
     /// own params (`ambush_family_of`). Every field is its zero-value when the
     /// unit carries no such name or the record predates `rules_epoch` 4.
@@ -1870,18 +1855,6 @@ pub struct UnitStatic {
     /// `deployment.rs:2382`, which is the Ambush VARIANT's doc — the plain
     /// name had no core presence at all before this read.
     pub re_deployment_max_units: i64,
-    /// Ambush arrival S2 — `SoloController.repel_ambush_dist_m`
-    /// (solo_controller.gd:9724-9727): the ring THIS unit projects onto enemy
-    /// ambushers arriving near it, `0.0` without the rule. A defender's rule —
-    /// nothing about the carrier changes; it only enlarges the arriving unit's
-    /// no-go radius, and the `max` against the arriver's own ring is why 12"
-    /// beats even the 3" Infiltrate concession.
-    ///
-    /// Here the gate IS `RulesRegistry.unit_rule_active(enemy,
-    /// "Repel Ambushers")` (`:9725`), the opposite of the field above: a
-    /// faction whose map fields no entry projects nothing at all. Value from
-    /// `min_dist_in` (`:9727`), `12.0` in all 21 shipped GF+AoF entries.
-    pub repel_ambushers_dist_in: f64,
     /// Block B2b — every "Utility Buff" entry this unit carries, params and
     /// all, in the table's own loop order (`utility_buffs_of`).
     pub utility_buffs: Vec<UtilityBuff>,
@@ -1904,7 +1877,7 @@ pub struct UnitStatic {
 /// ("Shred in Melee", "Surge Mark", "Rending in Melee Aura" are not plain
 /// Shred / Surge / Rending).
 fn weapon_has(w: &Weapon, rule: &str) -> bool {
-    w.rules.iter().any(|r| rule_name_matches(r, rule))
+    rules_have(&w.rules, rule)
 }
 
 /// NML-002 Strafing: the weapon attacks only through the move-through trigger.
@@ -1923,8 +1896,13 @@ pub(crate) fn strafing_rule_name<'a>(profiles: impl IntoIterator<Item = &'a Shoo
 /// `AiShooting._rating_of` ai_shooting.gd:176-182 — no max(0) here, unlike the
 /// unit-level `AiEv.unit_rating`.
 fn weapon_rating(w: &Weapon, rule_name: &str) -> i64 {
+    rules_rating(&w.rules, rule_name)
+}
+
+/// `AiShooting._rating_of` for the Godot door: X of a "Name(X)" rule in a weapon rule list, 0 when absent.
+pub fn rules_rating(rules: &[String], rule_name: &str) -> i64 {
     let prefix = format!("{rule_name}(");
-    for r in &w.rules {
+    for r in rules {
         let s = r.trim();
         if s.starts_with(&prefix) && s.ends_with(')') {
             let inner: String = s[prefix.len()..s.len() - 1].chars().filter(|c| *c != '+').collect();
@@ -2881,7 +2859,7 @@ fn aura_channel_trace_rule(unit: &str, rule: &str, detail: &str) {
 /// expansion BY CONSTRUCTION (the base is appended only when absent), so a
 /// corpus recorded with the expansion on replays byte-exact — and the fold's
 /// own effect is observable exactly where that rewrite did not run.
-fn aura_channel_hits(reg: &mut Registries, p: &Profile) -> Vec<(String, String)> {
+pub(crate) fn aura_channel_hits(reg: &mut Registries, p: &Profile) -> Vec<(String, String)> {
     let map = reg.rules_for(&p.game_system);
     let mut out: Vec<(String, String)> = Vec::new();
     let mut raws: Vec<&String> = p.special_rules.iter().collect();
@@ -5672,7 +5650,7 @@ pub struct SurpriseAttackSpec {
 
 /// The Surprise Attack stamp (wave-5, rules-surprise-attack): read BY NAME off
 /// the unit's own rule list, gated on the FROZEN `EPOCH_7_TABLE_RULES`; the
-/// alias arm is the `infiltrate_min_enemy_dist_in` gate in `stamp_profile`.
+/// alias's arrival ring is `deployment::arrival_rings`.
 fn surprise_attack_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<SurpriseAttackSpec> {
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         return None;
@@ -6253,7 +6231,7 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
     out
 }
 
-/// The Ambush family's own stamp (rules-wave2-ambush, 2026-09-04): the four
+/// The Ambush family's own stamp (rules-wave2-ambush, 2026-09-04): three
 /// registry names that ride the "Ambush" primitive, each read at its OWN
 /// literal — never a `rules_of_primitive` loop, the #489 trusted-whole trap
 /// (an untracked primitive's token alone over-credits every name under it).
@@ -6270,10 +6248,6 @@ pub struct AmbushFamily {
     /// via Ambush (GF v3.5.3 rule text; the registry fields no AP param, the
     /// fixed +1 is the table's own hardcode shape — the Shred precedent).
     pub deploy_round_ap: i64,
-    /// "Ambush Beacon": the carrier's waiver-circle radius in inches
-    /// (`beacon_in`, the table's `beacon_radius_m` :9775-9777), the registry
-    /// 6" fallback when the entry carries no value. 0.0 = no beacon rule.
-    pub beacon_radius_in: f64,
     /// "Rapid Ambush": the round the carrier may first arrive from
     /// (`arrive_from_round`), the table's `ambush_earliest_round` :9832-9835
     /// hardcode as fallback. 0 = no Rapid Ambush (plain Ambush "round 2", the
@@ -6403,7 +6377,6 @@ fn ambush_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ambu
     }
     for n in [
         "Ambushing Piercing Shot",
-        "Ambush Beacon",
         "Rapid Ambush",
         "Ambush Re-Deployment",
     ] {
@@ -6417,10 +6390,6 @@ fn ambush_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ambu
             "Ambushing Piercing Shot" => {
                 f.counts_as_ambush = e.param_s("counts_as") == "Ambush";
                 f.deploy_round_ap = 1;
-            }
-            "Ambush Beacon" => {
-                f.beacon_radius_in =
-                    e.param_f("beacon_in", crate::deployment::AMBUSH_BEACON_RADIUS_IN);
             }
             "Rapid Ambush" => {
                 f.arrive_from_round = e.param_i("arrive_from_round", 1).max(0);
@@ -7197,6 +7166,65 @@ pub(crate) fn strafing_profiles(weapons: &[Weapon]) -> Vec<ShootProfile> {
         raw.push(base_profile(w, attacks, w.range as i64));
     }
     raw
+}
+
+/// Which weapon list the table asks for: `AiShooting.profiles_in_range` (weapons reaching `dist_in`), `melee_profiles`
+/// or `strafing_profiles`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TableList {
+    Ranged { dist_in: f64 },
+    Melee,
+    Strafing,
+}
+
+/// The table's weapon profiles (the Godot profile door): the core's own lists above (`profiles_in_range`,
+/// `melee_profiles_at`, `strafing_profiles`, built by `base_profile`), each with the index of its first weapon. Two
+/// readings are the table's: Imprecise counts from `EPOCH_73_V36` (the core gates it where it reads it), and two
+/// weapons merge only with the same attacks per copy (Bash (A2) x1 and Bash (A1) x2 stay apart: the table's strike
+/// scaler reads attacks / count per profile). The strafing list never merges.
+pub fn table_profiles(weapons: &[Weapon], list: TableList, rules_epoch: u32) -> Vec<(usize, ShootProfile)> {
+    let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
+    let mut raw: Vec<(usize, ShootProfile)> = Vec::new();
+    for (i, w) in weapons.iter().enumerate() {
+        let rng = w.range as i64;
+        let attacks = w.attacks.max(0) * w.count.max(1);
+        let copy = list == TableList::Melee && v36 && rng > 0 && weapon_has(w, "Assault");
+        let keep = attacks > 0 && match list {
+            TableList::Ranged { dist_in } => rng > 0 && (rng as f64) >= dist_in && !weapon_strafes(w),
+            TableList::Melee => !(v36 && weapon_strafes(w)) && (rng <= 0 || copy),
+            TableList::Strafing => weapon_strafes(w),
+        };
+        if !keep {
+            continue;
+        }
+        let mut p = base_profile(w, attacks, if list == TableList::Melee { 0 } else { rng });
+        p.imprecise &= v36;
+        if copy {
+            p.printed_range = rng;
+        }
+        raw.push((i, p));
+    }
+    if list == TableList::Strafing {
+        return raw;
+    }
+    let mut out: Vec<(usize, ShootProfile, i64)> = Vec::with_capacity(raw.len());
+    for (i, p) in raw {
+        let per_copy = p.attacks / p.count.max(1);
+        if !(p.limited || p.takedown) {
+            if let Some(t) = out.iter_mut().find(|(_, t, pc)| *pc == per_copy && t.merges_with(&p)) {
+                t.1.attacks += p.attacks;
+                t.1.count += p.count;
+                continue;
+            }
+        }
+        out.push((i, p, per_copy));
+    }
+    out.into_iter().map(|(i, p, _)| (i, p)).collect()
+}
+
+/// `AiShooting._has_rule` for the Godot door: a weapon rule list carries `rule` (exact name or its parametrised form).
+pub fn rules_have(rules: &[String], rule: &str) -> bool {
+    rules.iter().any(|r| rule_name_matches(r, rule))
 }
 
 /// The Bane family's WIDENED save re-roll window, stamped off ONE named Boost
@@ -8593,38 +8621,8 @@ impl UnitStatic {
                 0.0
             },
             vengeance_active: unit_rule_active(reg, p, "Vengeance"),
-            infiltrate_min_enemy_dist_in: if has_special_rule(&p.special_rules, "Infiltrate") {
-                unit_param_f(reg, p, "Infiltrate", "min_enemy_dist_in", INFILTRATE_MIN_ENEMY_DIST_IN)
-            } else if rule_on(rules_epoch, EPOCH_7_TABLE_RULES)
-                && has_special_rule(&p.special_rules, "Surprise Attack")
-            {
-                // #761's alias arm, the review-810 reading: the table resolves
-                // the alias via `best_primitive_param` — the alias entry's OWN
-                // `min_enemy_dist_in` wins (aofr Surprise Attack: 1"), the
-                // Infiltrate param (fallback 3") only when the entry carries
-                // none. Gated on the FROZEN `EPOCH_7_TABLE_RULES` like the
-                // burst arm: a record below 7 keeps ring 0.0 and replays
-                // byte-exact.
-                let infiltrate_ring =
-                    unit_param_f(reg, p, "Infiltrate", "min_enemy_dist_in", INFILTRATE_MIN_ENEMY_DIST_IN);
-                unit_param_f(reg, p, "Surprise Attack", "min_enemy_dist_in", infiltrate_ring)
-            } else if rule_on(rules_epoch, crate::acts::EPOCH_73_V36)
-                && has_special_rule(&p.special_rules, "Infiltrating Precision Strike")
-            {
-                // Rules 3.6: counts as Infiltrate, Surprise Attack's alias shape; its own entry's ring wins.
-                let infiltrate_ring =
-                    unit_param_f(reg, p, "Infiltrate", "min_enemy_dist_in", INFILTRATE_MIN_ENEMY_DIST_IN);
-                unit_param_f(reg, p, "Infiltrating Precision Strike", "min_enemy_dist_in", infiltrate_ring)
-            } else {
-                0.0
-            },
             infiltrating_precision_strike: rule_on(rules_epoch, crate::acts::EPOCH_73_V36)
                 && has_special_rule(&p.special_rules, "Infiltrating Precision Strike"),
-            repel_ambushers_dist_in: if unit_rule_active(reg, p, "Repel Ambushers") {
-                unit_param_f(reg, p, "Repel Ambushers", "min_dist_in", REPEL_AMBUSHERS_DIST_IN)
-            } else {
-                0.0
-            },
             ambush_family: ambush_family_of(reg, p, rules_epoch),
             reinforcement: reinforcement_of(reg, p, rules_epoch),
             spawn: spawn_of(reg, p, rules_epoch),
