@@ -233,6 +233,9 @@ func test_an_embarked_ambush_unit_at_start_stays_cargo(timeout := 120000) -> voi
 	amb.unit_properties["special_rules"] = ["Ambush"]
 	assert_bool(_main.opr_army_manager.set_unit_embarked(riders, truck, true)) \
 		.override_failure_message("the fixture must embark, or this passes vacuously").is_true()
+	# A real army parks embarked models in its tray's slots; this constructed army has no tray, so park them there.
+	for m in riders.models:
+		(m as ModelInstance).node.global_position = ON_TRAY + Vector3(0.0, 0.0, 0.1)
 
 	_main._on_start_game_pressed()
 
