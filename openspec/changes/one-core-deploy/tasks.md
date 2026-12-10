@@ -120,3 +120,10 @@ existing deployment parity suites green with zero script errors.
   enemy bases the Scout gap counts (`deploy_break` takes `enemy_facts`, `deployment::scout_gap_foes`) are the core's;
   the table's band rectangle `SoloController.scout_extended_zone` is deleted. No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/scout_band.rs`, `test/one_core/core_deploy_place_door_test.gd`, identity games.
+- [x] 10.7 refactor(deploy): how the deployment doors treat a unit is the core's (`NmlCore.deploy_unit_kind`,
+  `deployment::deploy_unit_kind`): Strider / Flying (ignores terrain), Vanguard by name where the book fields it or by
+  any rule on the Vanguard primitive (own or item-granted), the Vanguard entry's `place_in`, and a book chain of 6" or
+  less (skirmish). `SoloController.deploy_spot` and `deploy_finish` pack its answer for `deploy_place` /
+  `deploy_settle` and read no rule name, registry entry or book chain themselves. No outcome changes. Proof:
+  `core/nml-core/src/tests/deployment/deploy_unit_kind.rs`, `test/one_core/core_deploy_unit_kind_door_test.gd`
+  (registry and in-repo list sweep against the frozen table reading), identity games.
