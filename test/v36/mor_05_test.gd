@@ -67,9 +67,13 @@ func _squad_with_plain_hero(rules: Array, models: int, faction: String = "") -> 
 	return squad
 
 
-func _inject_gf_map(faction: String, entries: Dictionary) -> void:
-	RulesRegistry.reset_cache()
-	RulesRegistry._cache["gf"] = {"factions": {faction: entries}, "common": {}}
+## A Warden squad from the shipped map (aofr eternal_wardens: Warden = Fortified, incoming_ap_reduction 1, over_in 9):
+## the table and the rules core both read the shipped files, so the alias reaches both sides.
+func _warden_squad_with_plain_hero(models: int) -> GameUnit:
+	var squad := _squad_with_plain_hero(["Warden"], models, "eternal_wardens")
+	for u in [squad, squad.unit_properties["attached_heroes"][0]]:
+		(u as GameUnit).unit_properties["game_system"] = "aofr"
+	return squad
 
 
 func _set_epoch(epoch: int) -> void:
@@ -100,19 +104,15 @@ func test_ev_a_lone_fortified_model_and_a_plain_hero_are_an_exact_half_at_epoch_
 
 
 func test_ev_warden_alias_keeps_its_over_9_gate_with_a_plain_joined_hero_at_epoch_73() -> void:
-	_inject_gf_map("test_wardens", {"Warden": {"primitive": "Fortified", "rated": false,
-		"params": {"incoming_ap_reduction": 1, "over_in": 9}}})
 	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var ctx := AiEv.ctx_for(_squad_with_plain_hero(["Warden"], 5, "test_wardens"))
+	var ctx := AiEv.ctx_for(_warden_squad_with_plain_hero(5))
 	assert_float(float(ctx["fortified_over_in"])) \
 		.override_failure_message("five of six models carry Warden: the alias stays on").is_equal(9.0)
 
 
 func test_ev_warden_alias_is_off_with_a_plain_joined_hero_at_epoch_72() -> void:
-	_inject_gf_map("test_wardens", {"Warden": {"primitive": "Fortified", "rated": false,
-		"params": {"incoming_ap_reduction": 1, "over_in": 9}}})
 	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
-	var ctx := AiEv.ctx_for(_squad_with_plain_hero(["Warden"], 5, "test_wardens"))
+	var ctx := AiEv.ctx_for(_warden_squad_with_plain_hero(5))
 	assert_float(float(ctx["fortified_over_in"])) \
 		.override_failure_message("the old reading: one plain hero strips the alias").is_equal(-1.0)
 
