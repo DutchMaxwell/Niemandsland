@@ -1034,6 +1034,15 @@ pub const EPOCH_127_ROTATED_GRID_CELLS: u32 = 127;
 ///   is ignored, same page) links at 3" edge to edge. The "cannot fit at the top" condition is not modelled: any pair at
 ///   a different elevation links at 3", as the table's `CoherencyChecker` reads it.
 pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
+/// EPOCH 129 (No Retreat rolls for the whole unit in an activation; 128 is taken by another change): `CURRENT_RULES_EPOCH`
+/// is bumped to 129 and the recorder mirror (`act_recorder.gd`) stamps 129 in the same change. Records stamped 128 or below
+/// replay byte-exact.
+/// - No Retreat (army books 3.6.1): "roll as many dice as the number of wounds it would take to fully destroy it, and for
+///   each result of 1-3 the unit takes one wound"; a joined Hero "count[s] as part of that unit" (GF/AoF Advanced Rulebook
+///   3.6.0, Hero). A test inside an activation (`sim::tray_morale_for`) rolled only the host's wounds and landed them on the
+///   host; from 129 it rolls the host's and its joined heroes' wounds (`morale_wounds_left`, as the morale doors always did)
+///   and lands them host first, heroes last (`land_pool_wounds`, Tough: "Heroes must be assigned wounds last").
+pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
 /// EPOCH 130 (the Speed Feat family): `CURRENT_RULES_EPOCH` is bumped to 130 and the recorder mirror (`act_recorder.gd`)
 /// stamps 130 in the same change (129 is assigned to the No Retreat fix). Records stamped 128 or below replay byte-exact.
 /// - Speed Feat: "Once per game, when this unit moves, you may use this rule so that all models with this rule in it move

@@ -283,3 +283,29 @@ use super::*;
         st.aircraft[2] = true;
         assert_eq!(clauses(&st, 12.0, 8.0), ChargeClauses { aircraft: true, ..none }, "an Aircraft cannot be charged");
     }
+
+    /// NML-1038, the move-to-point cap (`gate::reach_capped`, `NmlCore.reach_capped`): the corridor runs to the point
+    /// itself, not to a contact point - forest only under the far end (x 9..12") caps a 10" move to that spot, while the
+    /// charge cap on the same pair (gap 8", contact point at 8") lets the charge through. Within 6" and for Strider / Flying
+    /// it never caps.
+    #[test]
+    fn the_reach_cap_probes_to_the_point_itself() {
+        let (mut st, _) = carried_pair("ogres", &[], 8.0, 4);
+        let t = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+            cells: (12..=18).map(|cz| [18.0, cz as f64, crate::terrain::FOREST as f64]).collect(),
+            cell_params: crate::terrain::CellParams {
+                table_size_feet: [6.0, 4.0],
+                grid_rotation_degrees: 0.0,
+                grid_size_inches: 3.0,
+                inches_to_meters: IN2M,
+            },
+            ..Default::default()
+        });
+        let (a, b) = (crate::geom::centre(&st.positions[0]), crate::geom::centre(&st.positions[2]));
+        assert!(crate::gate::reach_capped(&st, &t, 0, 10.0, a, b), "every corridor ends in the forest");
+        assert!(!crate::gate::difficult_capped(&st, &t, 0, 8.0, a, b, crate::acts::CURRENT_RULES_EPOCH, true),
+            "the charge cap probes to the contact point");
+        assert!(!crate::gate::reach_capped(&st, &t, 0, 5.0, a, b), "within 6\"");
+        st.charge_no_difficult[0] = true;
+        assert!(!crate::gate::reach_capped(&st, &t, 0, 10.0, a, b), "Strider / Flying");
+    }

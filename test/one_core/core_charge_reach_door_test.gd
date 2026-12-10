@@ -218,6 +218,36 @@ func test_core_charge_gate_door_judges_each_clause() -> void:
 	assert_str(str(r["reason"])).is_not_empty()
 
 
+## The move-to-point difficult cap (`NmlCore.reach_capped`, GF / AoF 3.6 Difficult Terrain: over 6" with every corridor
+## through difficult ground the move is held to 6"; Strider / Flying exempt). RED on main: the door is missing.
+func test_core_reach_capped_door_judges_the_move_to_point_cap() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_object(core).override_failure_message("NmlCore extension is not loaded").is_not_null()
+	assert_bool(core.has_method("reach_capped")).override_failure_message("NmlCore.reach_capped is missing").is_true()
+	var epoch := AiActRecorder.rules_epoch
+	var forest_cells: Array = []
+	for gx in 24:
+		for gz in 24:
+			forest_cells.append([gx, gz, TerrainRules.TerrainType.FOREST])
+	var ask := func(st: Dictionary, terrain: Dictionary, dist_in: float) -> bool:
+		var profiles := {"u0": st["units"]["u0"]["profile"], "u1": st["units"]["u1"]["profile"]}
+		assert_bool(core.set_game_header({"profiles": profiles, "terrain": terrain, "knobs": {"rules_epoch": epoch}})).is_true()
+		var h: int = core.capture_plain(st)
+		var r: Dictionary = core.reach_capped(h, "u0", dist_in, Vector3.ZERO, Vector3(dist_in * IN2M, 0, 0))
+		core.release(h)
+		assert_bool(bool(r.get("ok", false))).override_failure_message(str(r)).is_true()
+		return bool(r["capped"])
+	assert_bool(ask.call(_board_state(20.0), _terrain([], forest_cells), 8.0)).is_true()
+	assert_bool(ask.call(_board_state(20.0), _terrain([], forest_cells), 5.0)).override_failure_message("within 6\"").is_false()
+	assert_bool(ask.call(_board_state(20.0), _terrain(), 8.0)).override_failure_message("open ground").is_false()
+	var strider := _board_state(20.0)
+	strider["units"]["u0"]["charge_no_difficult"] = true
+	assert_bool(ask.call(strider, _terrain([], forest_cells), 8.0)).override_failure_message("Strider").is_false()
+	var h0: int = core.capture_plain(_board_state(20.0))
+	assert_bool(bool((core.reach_capped(h0, "nobody", 8.0, Vector3.ZERO, Vector3.ONE) as Dictionary).get("ok", true))).is_false()
+	core.release(h0)
+
+
 func test_charge_gate_follows_core_over_table_in_both_directions() -> void:
 	# Direction A: clean 4" lane (table probe would accept) where the core refuses with band 6.0".
 	var attacker := _unit(2, "Raiders", [Vector3.ZERO])

@@ -240,7 +240,7 @@ use crate::io;
 
     // ------------- EPOCH_130_SPEED_FEAT_FAMILY: one feat per unit, the spend is the player's choice -------------
 // The epoch below the bump is pinned by its frozen constant, so a renumber moves the old leg with it.
-use crate::acts::{EPOCH_128_DEPLOY_COHERENCY_HEIGHT as BELOW, EPOCH_130_SPEED_FEAT_FAMILY as FAMILY};
+use crate::acts::{EPOCH_129_NO_RETREAT_UNIT as BELOW, EPOCH_130_SPEED_FEAT_FAMILY as FAMILY};
 
     // GFF / AoFS army books 3.6.1: "Speed Feat Aura: This model's unit and up to 2 friendly units picked before the start of
     // the game get Speed Feat." (GF / AoF: "This model and its unit get Speed Feat.") The aura hands the unit THE Speed Feat.
