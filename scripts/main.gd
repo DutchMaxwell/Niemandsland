@@ -7699,7 +7699,7 @@ func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int) -> St
 	if target == null or target.get_alive_models_with_attached().size() != options.size():
 		return ""
 	var picks: Array = []
-	await _solo_prompt_wound_allocation(target, wounds, int(target.unit_properties.get("player_id", 1)), "", picks)
+	await _solo_prompt_wound_allocation(target, wounds, picks)
 	return ",".join(picks.map(func(i: Variant) -> String: return str(options[int(i)])))
 
 
@@ -8720,11 +8720,7 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 				_solo_drop_carried(unit, "shaken")
 			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
-		"routed":
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
-			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows
-	return outcome == "passed"
+	return outcome == "passed"   # a rout is the door's: it landed the routed chain and said the line
 
 
 func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
@@ -11573,84 +11569,6 @@ func _solo_reset_all_fatigue() -> void:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
 
 
-## Apply shooting wounds through the EXISTING flows so parking, battle log and MP sync keep working:
-## regiments take pooled wounds; loose units lose whole models back-rank-first (defender-optimal
-## default), Tough models absorb wounds before dying.
-## `pips` = VFX #1 result marks over the struck models; a rout wipe passes false (a rout is no wound).
-func _solo_apply_wounds(target: GameUnit, wounds: int, pips: bool = true, taken_before: int = 0) -> void:
-	if wounds <= 0 or opr_army_manager == null:
-		return
-	_solo_mark_regen_grant_used(target)
-	if opr_army_manager.regiments.has(target.unit_id):
-		var reg = opr_army_manager.regiments[target.unit_id]
-		if reg != null:
-			var alive := target.get_alive_models()
-			var remaining_pool := 0
-			for model in alive:
-				remaining_pool += int((model as ModelInstance).wounds_current)
-			var final_wounds: int = reg.wounds_taken + wounds
-			var vfx_eye := _vfx_unit_eye(target)   # VFX #1: taken before the casualties leave the ranks
-			if not alive.is_empty() and wounds >= remaining_pool and _solo_combined_alive(target) == alive.size() \
-					and not _solo_split_rules(target).is_empty():
-				if alive.size() > 1:
-					opr_army_manager.apply_regiment_wounds(reg, reg.wounds_taken + remaining_pool - 1)
-				await _solo_split_from_last_model(target, target.get_alive_models()[0] as ModelInstance)
-			opr_army_manager.apply_regiment_wounds(reg, final_wounds)
-			# VFX #1: a pooled regiment has no per-model allocation (casualties come off the back and the ranks
-			# close), so its losses sit over the unit: ticks for the wounds that landed, crosses for the models lost.
-			if pips and vfx_eye != Vector3.INF:
-				var stuff := int(ModelStuff.stuff_of(target))
-				_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.WOUND), "at": vfx_eye, "n": mini(wounds, remaining_pool),
-					"m": stuff, "b": vfx_eye - Vector3.UP * (_solo_unit_los_height_m(target) + 0.03)})
-				if alive.size() > target.get_alive_count():
-					_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.KILL), "at": vfx_eye + Vector3.UP * 0.016,
-						"n": alive.size() - target.get_alive_count(), "m": stuff,
-						"b": vfx_eye - Vector3.UP * (_solo_unit_los_height_m(target) + 0.03)})
-			return
-	var pid: int = int(target.unit_properties.get("player_id", 1))
-	var requested := wounds
-	# #172 (grilled): the OWNER allocates their own losses when the choice matters — LMB
-	# assigns one wound per click, RMB (or the strip button) auto-allocates the rest via
-	# the defender-optimal casualty order. Clicked picks are applied inside the prompt;
-	# what comes back is the auto-allocate remainder. The AI's own allocation is the
-	# UNCHANGED casualty_order (it already protects special weapons/heroes).
-	if _solo_wound_choice_matters(target, wounds):
-		wounds = await _solo_prompt_wound_allocation(target, wounds, pid)
-	var remaining := 0
-	var deferred_deaths: Array = []
-	if wounds > 0:
-		remaining = await _solo_wound_models(target, wounds, pid, deferred_deaths, pips)
-	# A joined hero is part of the unit and takes wounds LAST (defender-optimal, field-test lock).
-	if remaining > 0 and target.has_method("get_attached_heroes"):
-		for h in target.get_attached_heroes():
-			if remaining <= 0:
-				break
-			if h != null:
-				remaining = await _solo_wound_models(h, remaining, pid, deferred_deaths, pips)
-	if battle_log != null:
-		# Combined alive AND combined total: with a joined hero both numbers must count the same pool
-		# (the old own-models total printed impossible "(4/3)" shapes once the hero soaked the spill).
-		# Log the wounds that actually LANDED, not the requested amount — the rout wipe passes an overkill
-		# figure and printed "takes 120 wounds" (Windows playtest bug 6); spill past the pool is no wound.
-		# `taken_before` carries the wounds the SAME event already dealt through another landing (Deadly /
-		# Takedown land per model BEFORE the pooled volley), so the line counts the event's whole state change.
-		var landed: int = maxi(0, requested - maxi(remaining, 0)) + maxi(taken_before, 0)
-		# NML-1091: a unit that IS one multi-wound model has no model counter to print — "(1/1)" stood
-		# there unchanged from full health to the last wound. Its own remaining wounds are the figure
-		# the reader needs. Read off the model (wounds_max > 1 = what Tough(N) grants) rather than the
-		# rule text, so the printed numbers always come from the same place; every other unit — more
-		# than one model, or a joined hero in the pool — keeps the model counter unchanged.
-		var alone: bool = target.models.size() == 1 and SoloController.combined_total(target) == 1
-		var lone: ModelInstance = target.models[0] if alone else null
-		if lone != null and int(lone.wounds_max) > 1:
-			battle_log.on_wounds(target.get_name(), landed, maxi(int(lone.wounds_current), 0), int(lone.wounds_max), true)
-		else:
-			battle_log.on_wounds(target.get_name(), landed, _solo_combined_alive(target), SoloController.combined_total(target))
-	for casualty in deferred_deaths:
-		await _solo_remove_dead_models(casualty["unit"], casualty["models"], pid)
-	_solo_hero_carries_on(target)
-
-
 ## #172 — does the owner get an allocation choice? Grilled gates: interactive solo HUMAN
 ## unit only (never the AI's, never batch/harness, never both-AI, never MP co-op where the
 ## peer cannot drive the click), never a regiment pool (no per-model identity), never an
@@ -11684,20 +11602,16 @@ func _solo_wound_choice_matters(target: GameUnit, wounds: int) -> bool:
 	return has_tough or loadouts.size() > 1
 
 
-## #172 — the owner clicks their wounds onto their own models: LMB on a model of the
-## joined chain = 1 wound there (applied immediately through the same visible seams as
-## the auto path), RMB or the strip button = auto-allocate the rest. Returns the count
-## left for the auto path (0 when every wound was clicked). `label` prefixes the prompt.
-## P4.D-24 `collect` (an Array): the core lands the wounds. A click wounds nothing - it appends the model's place among
-## the target's living models and previews a pip on this screen; the strip/right-click ends the list. `wounds` 0 = unknown.
-func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, label: String = "",
-		collect: Variant = null) -> int:
+## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
+## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds. A click wounds nothing - it appends the
+## model's place among the target's living models to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
+func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
 	var chain: Array = _solo_joined_chain(target)
 	_solo_model_pick = {"unit": target, "chain": chain, "recommended": {}, "outcome": []}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
 	var shown := {}   # collect mode: model -> wounds previewed on it
-	var open := collect is Array and wounds <= 0
+	var open := wounds <= 0
 	var left := wounds
 	if open:
 		for m in target.get_alive_models_with_attached():
@@ -11705,10 +11619,10 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, labe
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
-			label, target.get_name(), count.call(wounds)], false)
+			"%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
+			target.get_name(), count.call(wounds)], false)
 	_solo_deploy_ui_show(
-		"%sAllocate %s to %s — click a model per wound." % [label, count.call(wounds), target.get_name()],
+		"Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
 		"Auto-allocate the rest",
 		func() -> void: skipped.append(true))
 	while left > 0:
@@ -11734,71 +11648,29 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, labe
 		# any of the unit's OWN models still stand. Re-checked on every click (never cached), so a
 		# host destroyed by an earlier click in this same batch opens the hero up immediately.
 		var host_standing: bool = target.get_alive_models().any(func(m: ModelInstance) -> bool:
-			return int(m.wounds_current) - int(shown.get(m, 0)) > 0) if collect is Array else not SoloController.wound_pick_eligible(target, pu)
+			return int(m.wounds_current) - int(shown.get(m, 0)) > 0)
 		if pu != target and host_standing:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT,
 					"%s is part of %s — its own models take wounds first (%s)" % [
 					pu.get_name(), target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], false)
 			continue
-		if collect is Array:
-			# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
-			var at := target.get_alive_models_with_attached().find(mi)
-			if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
-				continue
-			shown[mi] = int(shown.get(mi, 0)) + 1
-			(collect as Array).append(at)
-			_vfx_pip(ResultPips.Kind.KILL if int(mi.wounds_current) - int(shown[mi]) <= 0 else ResultPips.Kind.WOUND, mi, 1, true)
-		else:
-			await _solo_apply_picked_wound(pu, mi, pid)
+		# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
+		var at := target.get_alive_models_with_attached().find(mi)
+		if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
+			continue
+		shown[mi] = int(shown.get(mi, 0)) + 1
+		collect.append(at)
+		_vfx_pip(ResultPips.Kind.KILL if int(mi.wounds_current) - int(shown[mi]) <= 0 else ResultPips.Kind.WOUND, mi, 1, true)
 		left -= 1
 		if left > 0:
 			_solo_deploy_ui_show(
-				"%sAllocate %s to %s — click a model per wound." % [label, count.call(left), target.get_name()],
+				"Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 				"Auto-allocate the rest",
 				func() -> void: skipped.append(true))
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
 	return left
-
-
-## #172 — apply ONE clicked wound through the SAME visible seams as the auto path: the
-## wound token + MP wound broadcast on a surviving Tough model, tray-parking + broadcast
-## on death (the allocation DECISION is host-local; the RESULT syncs as always).
-func _solo_apply_picked_wound(unit: GameUnit, mi: ModelInstance, pid: int) -> void:
-	var died := mi.apply_damage(1)
-	_vfx_pip(ResultPips.Kind.KILL if died else ResultPips.Kind.WOUND, mi, 1)
-	if died:
-		var died_models: Array[ModelInstance] = [mi]
-		await _solo_remove_dead_models(unit, died_models, pid)
-		return
-	elif radial_menu_controller != null:
-		radial_menu_controller._update_wound_marker(mi)
-	if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-		network_manager.broadcast_model_wounds(mi)
-
-
-## When a unit's own models are all dead but a joined hero survives, the hero carries the UNIT's
-## state onward (p.14 example: the hero keeps testing as the unit): Shaken/Fatigued transfer to the
-## hero (his suppressed marker becomes visible via the marker refresh) and the rule is logged.
-func _solo_hero_carries_on(target: GameUnit) -> void:
-	if target == null or target.get_alive_count() > 0 or not target.has_method("get_attached_heroes"):
-		return
-	for h in target.get_attached_heroes():
-		var hu := h as GameUnit
-		if hu == null or hu.get_alive_count() <= 0:
-			continue
-		# Flags are already mirrored; the refresh un-suppresses the hero's own marker now that the
-		# host fields no models.
-		if radial_menu_controller != null:
-			if hu.is_shaken:
-				radial_menu_controller._update_shaken_markers(hu)
-			if hu.is_fatigued:
-				radial_menu_controller._update_fatigued_markers(hu)
-		if (hu.is_shaken or hu.is_fatigued) and battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s fights on alone — carries the unit's %s (%s)" % [hu.get_name(),
-				("Shaken + Fatigue" if hu.is_shaken and hu.is_fatigued else ("Shaken" if hu.is_shaken else "Fatigue")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(hu))], true)
 
 
 ## Apply up to `wounds` to a unit's models back-rank-first (Tough absorbs before dying); returns the

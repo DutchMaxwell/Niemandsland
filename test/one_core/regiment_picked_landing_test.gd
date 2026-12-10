@@ -72,7 +72,7 @@ func test_a_picked_front_model_dies_in_its_place_and_a_later_pooled_wound_takes_
 	await _land([_pick_landing(gu, 0, 0)])
 	assert_array(_wounds(gu)).override_failure_message("the picked front model dies: %s" % [_wounds(gu)]).is_equal([0, 1, 1, 1, 1])
 	assert_int((rr[1] as Regiment).wounds_taken).override_failure_message("the counter counts it").is_equal(1)
-	await SoloHarness.pooled_wounds(_main, gu, 1)
+	SoloHarness.pooled_wounds(_main, gu, 1)
 	assert_array(_wounds(gu)).override_failure_message("then the back row, nobody revives: %s" % [_wounds(gu)]) \
 		.is_equal([0, 1, 1, 1, 0])
 	RosterSweep.free_units(_main, [gu])
@@ -83,7 +83,7 @@ func test_a_picked_tough_champion_keeps_its_own_wounds() -> void:
 	var gu: GameUnit = rr[0]
 	await _land([_pick_landing(gu, 0, 1)])
 	assert_array(_wounds(gu)).override_failure_message("the picked champion keeps 1 of 3: %s" % [_wounds(gu)]).is_equal([1, 3, 3, 3])
-	await SoloHarness.pooled_wounds(_main, gu, 4)
+	SoloHarness.pooled_wounds(_main, gu, 4)
 	assert_array(_wounds(gu)).override_failure_message("pooled wounds still take the back row: %s" % [_wounds(gu)]) \
 		.is_equal([1, 3, 2, 0])
 	RosterSweep.free_units(_main, [gu])

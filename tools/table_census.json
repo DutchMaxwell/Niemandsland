@@ -255,15 +255,12 @@
       "scripts/solo/solo_controller.gd:model_in_cover"
     ],
     "wounds": [
-      "scripts/main.gd:_solo_apply_wounds",
       "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
-      "scripts/main.gd:_solo_apply_picked_wound",
       "scripts/main.gd:_solo_wound_models",
       "scripts/main.gd:_solo_unit_wounds_now",
       "scripts/main.gd:_solo_activation_self_wounds",
       "scripts/solo/solo_controller.gd:apply_wounds_to_models",
-      "scripts/solo/solo_controller.gd:wound_pick_eligible",
       "scripts/solo/solo_controller.gd:chain_casualty_order"
     ],
     "morale": [
@@ -1640,14 +1637,6 @@
       "scripts/main.gd:_solo_core_morale_test",
       "scripts/solo/core_activation.gd:_step_effect"
     ],
-    "scripts/main.gd:_solo_apply_picked_wound": [
-      "scripts/main.gd:_solo_prompt_wound_allocation"
-    ],
-    "scripts/main.gd:_solo_apply_wounds": [
-      "scripts/main.gd:_solo_apply_morale_outcome",
-      "scripts/main.gd:_solo_core_morale_test",
-      "scripts/solo/core_activation.gd:_step_effect"
-    ],
     "scripts/main.gd:_solo_armor_rating": [
       "scripts/main.gd:_solo_armored_defense",
       "scripts/main.gd:_solo_log_armor"
@@ -1702,7 +1691,6 @@
       "scripts/main.gd:_solo_majority_in_cover"
     ],
     "scripts/main.gd:_solo_prompt_wound_allocation": [
-      "scripts/main.gd:_solo_apply_wounds",
       "scripts/main.gd:_solo_pick_wound_slots"
     ],
     "scripts/main.gd:_solo_round_start": [
@@ -1731,7 +1719,6 @@
       "scripts/main.gd:_solo_show_game_summary"
     ],
     "scripts/main.gd:_solo_unit_los_height_m": [
-      "scripts/main.gd:_solo_apply_wounds",
       "scripts/main.gd:_solo_has_los",
       "scripts/main.gd:_solo_los_refusal_detail",
       "scripts/main.gd:_solo_true_los_callable",
@@ -1754,14 +1741,12 @@
       "scripts/solo/core_activation.gd:run_ai_charge"
     ],
     "scripts/main.gd:_solo_wound_choice_matters": [
-      "scripts/main.gd:_solo_apply_wounds",
       "scripts/solo/core_activation.gd:_cast_wound_chooser",
       "scripts/solo/core_activation.gd:human_shoot_split",
       "scripts/solo/core_activation.gd:run_ai"
     ],
     "scripts/main.gd:_solo_wound_models": [
-      "scripts/main.gd:_reinforcement_sacrifice",
-      "scripts/main.gd:_solo_apply_wounds"
+      "scripts/main.gd:_reinforcement_sacrifice"
     ],
     "scripts/main.gd:solo_spend_speed_feat": [
       "scripts/radial_menu_controller.gd:_solo_spend_speed_feat"
@@ -1932,9 +1917,6 @@
       "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
       "scripts/solo/solo_controller.gd:striking_models",
       "scripts/solo/solo_controller.gd:striking_models_for"
-    ],
-    "scripts/solo/solo_controller.gd:wound_pick_eligible": [
-      "scripts/main.gd:_solo_prompt_wound_allocation"
     ],
     "scripts/two_human_turn.gd:after_activation": [
       "scripts/main.gd:hotseat_record_activation"
