@@ -24,8 +24,6 @@
       "scripts/main.gd:_solo_phase_zone_violation",
       "scripts/main.gd:_solo_run_redeployment",
       "scripts/solo/solo_controller.gd:deploy_begin",
-      "scripts/solo/solo_controller.gd:deploy_finish",
-      "scripts/solo/solo_controller.gd:deploy_spot",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases"
     ],
     "deploy_arrival": [
@@ -518,7 +516,10 @@
         "scripts/solo/solo_controller.gd:scout_band_in": "returns the band_in answer of the core door scout_band (the epoch's Scout band); decides nothing",
         "scripts/solo/solo_controller.gd:scout_gap_in": "returns the gap_in answer of the core door scout_band (the epoch's Scout gap, 0 = none); decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_place_id": "lands the core door deploy_place's answer for one queued AI unit: its models, the zone the finish holds it to (contain / contain_shaped, none = erased), the Vanguard note when the core says so, the decision log; fail closed on a refusal; decides nothing",
-        "scripts/main.gd:table_deploy_break": "packs a hand-placed unit's bases and every enemy base with its unit's [scout, reserved, off_table] facts for the core door deploy_break (the core keeps the bases the Scout gap counts and judges zone, edge and gap) and words its answer; decides nothing"
+        "scripts/main.gd:table_deploy_break": "packs a hand-placed unit's bases and every enemy base with its unit's [scout, reserved, off_table] facts for the core door deploy_break (the core keeps the bases the Scout gap counts and judges zone, edge and gap) and words its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_spot": "packs one AI unit's deploy_place query (its base rows, the side's zone, section and gates, the discs placed so far, the enemy's bases, the objectives) with the core door deploy_unit_kind's flags (ignores_terrain, vanguard, place_in_in, skirmish) and carries the core's disc list on; a guest returns (host authority, OD-D2) and a refusal fails closed and is logged; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing"
       }
     }
   },
@@ -1223,6 +1224,7 @@
       "scripts/solo/solo_controller.gd:bases_of_slot",
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
       "scripts/solo/solo_controller.gd:caster_conduit",
+      "scripts/solo/solo_controller.gd:deploy_finish",
       "scripts/solo/solo_controller.gd:ebr_relay_has_hero",
       "scripts/solo/solo_controller.gd:face_nearest_enemy",
       "scripts/solo/solo_controller.gd:human_cargo_pending",
