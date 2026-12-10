@@ -86,7 +86,7 @@ func test_a_hotseat_next_round_loses_the_return_in_a_full_strip(timeout := 12000
 	var due := SoloController.reinforcement_due_round(u)
 	assert_int(due).override_failure_message("no promise was made").is_equal(2)
 	var trect: Rect2 = ArrivalFacade.table_rect(_main)
-	var margin: float = SoloController.reinforcement_edge_m(u)
+	var margin: float = float(SoloController.reinforcement_zone_of(u)["edge_m"])
 	var wall: Array = []
 	var x: float = trect.position.x
 	while x <= trect.end.x:

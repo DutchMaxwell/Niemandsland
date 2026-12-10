@@ -127,4 +127,4 @@ func test_a_fatigued_unit_with_brace_in_melee_takes_nothing_and_logs_its_name(ti
 func test_the_ai_estimate_counts_brace_in_melee() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var defender := _unit(1, "Defender", 1.0, 2, [], ["Brace in Melee"], 4)
-	assert_int(AiEv._brace_cut(defender)).is_equal(1)
+	assert_int(int(AiEv.ctx_for(defender)["brace_models"])).is_equal(1)

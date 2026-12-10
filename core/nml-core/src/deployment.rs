@@ -3121,6 +3121,44 @@ pub fn scout_extended_zone_at(zone: &Rect, forward_y: f64, rules_epoch: u32) -> 
     }
 }
 
+/// UX-13 (`EPOCH_73_V36`): the Scout gap in inches to enemy units that are not
+/// Scouts - 9" from the rules 3.6 epoch on, none below it (`deploy_break`'s limit).
+pub fn scout_gap_in(rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, EPOCH_73_V36) { 9.0 } else { 0.0 }
+}
+
+/// The zone the deployment finish (`deploy_settle`) holds a freshly placed AI
+/// unit to: none for a Vanguard unit the placement pushed ahead (it may stand
+/// outside its zone), the epoch's Scout band zone for a Scout (a rectangle, no
+/// catalog shape), else the side's zone under its catalog shape. Returns
+/// `(rect, shaped)`. In f32 like the table's `Rect2`: the band grows from the
+/// zone edge nearer the table centre.
+pub fn placed_containment(zone: [f32; 4], scout: bool, pushed: bool, rules_epoch: u32) -> Option<([f32; 4], bool)> {
+    if pushed {
+        return None;
+    }
+    if !scout {
+        return Some((zone, true));
+    }
+    let (y, h) = (zone[1], zone[3]);
+    let end = y + h;
+    let forward = f64::from(if f64::from(y).abs() < f64::from(end).abs() { y } else { end });
+    let ext = (scout_band_in(rules_epoch) * 0.0254) as f32;
+    if (forward - f64::from(end)).abs() < (forward - f64::from(y)).abs() {
+        Some(([zone[0], y, zone[2], h + ext], false))
+    } else {
+        Some(([zone[0], y - ext, zone[2], h + ext], false))
+    }
+}
+
+/// The enemy bases the Scout gap is measured to ("over 9" away from non-Scout
+/// enemy units", GF / AoF 3.6): a base of a Scout unit, of a unit in reserve or
+/// of a unit off the table does not count. `facts[k]` = `[scout, reserved,
+/// off_table]` of base k's unit; returns the kept indices.
+pub fn scout_gap_foes(facts: &[[bool; 3]]) -> Vec<usize> {
+    facts.iter().enumerate().filter(|(_, f)| !f.iter().any(|&b| b)).map(|(k, _)| k).collect()
+}
+
 /// `SeparationResolver` constants (separation_resolver.gd:46-59).
 const RESOLVE_EPSILON_IN: f64 = 0.01;
 const MAX_OVERLAP_ITERATIONS: usize = 24;
@@ -4611,7 +4649,7 @@ pub enum DeployBreak {
 /// `enemies` are the placed enemy bases that are not Scouts. A Scout is not held to a style's zones, as on the table.
 pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], area: &DeployArea, rules_epoch: u32) -> Option<DeployBreak> {
     if scout && rule_on(rules_epoch, EPOCH_73_V36) {
-        let limit_in = 9.0;
+        let limit_in = scout_gap_in(rules_epoch);
         let mut best: Option<(f64, usize)> = None;
         for m in unit {
             for (k, e) in enemies.iter().enumerate() {
@@ -4848,6 +4886,42 @@ pub fn reinforcement_refusal(
     } else {
         None
     }
+}
+
+/// D7-R12/R10 — where and when a Reinforcement copy may land, in metres (the table's unit).
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct ReinforcementZone {
+    /// The band the copy stands FULLY within, measured from any table edge: the registry's `within_in`
+    /// (`UnitStatic.reinforcement`); 0 = not a carrier.
+    pub edge_m: f64,
+    /// The ring the copy keeps from every enemy base: 0 below `EPOCH_73_V36` (3.5 named none), the Ambush 9" from it.
+    pub ring_m: f64,
+    /// The round the copy arrives in (`withdraw_as_destroyed` writes the same date).
+    pub arrival_round: i64,
+}
+
+/// D7-R12/R10 — the Reinforcement landing zone of the unit `stat` removed in `round`. Army books 3.6.1: "At the beginning
+/// of the next round [...] you may place a new copy of it fully within 9" of any table edge, over 9" away from enemy
+/// units." The round-start arrival (`rollout::reinforcement_arrivals`) reads the same answer.
+pub fn reinforcement_zone(stat: &crate::unit::UnitStatic, round: i64, rules_epoch: u32) -> ReinforcementZone {
+    ReinforcementZone {
+        edge_m: stat.reinforcement.within_in * crate::IN2M,
+        ring_m: if rule_on(rules_epoch, EPOCH_73_V36) { AMBUSH_MIN_ENEMY_DIST_M } else { 0.0 },
+        arrival_round: round + 1,
+    }
+}
+
+/// Whether a Reinforcement copy for which `placed` of its `size` models found a spot arrives or is lost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReinforcementPlace {
+    Arrive,
+    Lost,
+}
+
+/// D7-R8 (RULING 08.12.b) — "a new copy of it" is the WHOLE unit at the one moment the rule names: any placement short of
+/// every model (declined, no room, or only part of the unit) loses the return; never a short copy, never a later date.
+pub fn reinforcement_place_outcome(placed: usize, size: usize) -> ReinforcementPlace {
+    if placed < size { ReinforcementPlace::Lost } else { ReinforcementPlace::Arrive }
 }
 
 /// D7 (M4) — the three arrival rings of one unit, in metres (the table's unit).
