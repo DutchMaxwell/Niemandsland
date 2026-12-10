@@ -69,7 +69,7 @@ func _zone() -> Rect2:
 	return Rect2(Vector2(-0.61, -0.61), Vector2(1.22, 1.22))
 
 
-## Enemy no-go entries exactly as _solo_ambush_enemy_positions builds them (per model, edge-true).
+## Enemy no-go entries exactly as SoloController.arrival_projection_of builds them (per model, edge-true).
 func _enemy_entries(enemy: GameUnit, repel: bool = false) -> Array:
 	var out: Array = []
 	for m in enemy.get_alive_models():
