@@ -1945,6 +1945,14 @@ impl NmlCore {
         self.deploy_fill(capacities, needs, state)
     }
 
+    /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
+    /// ai_neg_z, ai_slot, human_slot, w_m, d_m, depth_m}`. Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
+    /// "marker_owners": [-Z owner, +Z owner]` (owned-marker missions) `| []}`; `{}` + `last_error()` on a bad query.
+    #[func]
+    fn deploy_side_setup(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("deploy_side_setup", || deploycall::side_setup(&query_json.to_string()))
+    }
+
     /// D6: whose deployment turn it is at this hand-over (`deployment::deploy_next`). `query_json` = a `TurnState`:
     /// `first`, `stage`, `last` (slot or null), `phases` ([[side 0|1, share]]), `phase_i`, `phase_done`, `main_total`,
     /// `main_placed`, `scouts_total`, `scouts_placed`, `out`, `scouts_out`, `reserve` ([slot 1, slot 2] each). Returns
