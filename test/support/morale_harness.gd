@@ -36,7 +36,9 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": main._solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not CoreActivation.hero_morale_probes(main, unit, []).is_empty(),
+		"land": not main.opr_army_manager.regiments.has(unit.unit_id), "human_owner": not CoreActivation.morale_wound_probes(main, unit).is_empty(),
 	}
+	var start_models: Array = CoreActivation._start_models(main) if bool(opts["land"]) else []   # as `CoreActivation._step_effect`
 	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 	var supplied: Array = []
 	var printed := 0
@@ -47,14 +49,17 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
 			var text := str(line["text"]).replace("{cite}", cite)
-			if str(line.get("rule", "")) == "banner" or text.contains("is already Shaken"):
+			if str(line.get("rule", "")) in ["banner", "wound_alloc"] or text.contains("is already Shaken"):
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null:
 				main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, lines.size())
 		if str(r.get("step", "")) == "need_choice":
 			var id := str(r["id"])
-			var opt: String = await main._owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id))
+			var opt: String = await main._owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id), int(r.get("wounds", 0)))
+			if id.begins_with("wound_alloc:"):
+				opts["morale_alloc"] = opt if CoreActivation.answer_fits(id, r.get("options", []), opt) else "auto"
+				continue
 			var use_hero: bool = (opt != "unit")
 			unit.unit_properties["hero_tests_morale"] = use_hero
 			opts["use_hero"] = use_hero
@@ -80,9 +85,13 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 	if str(r.get("step", "")) != "done":
 		push_error("one core: morale step refused (%s)" % r)
 		return false
-	if int(r.get("self_wounds", 0)) > 0:
+	if bool(opts["land"]):   # the door landed the self-wounds / the rout on the chain and said the outcome line
+		await CoreActivation.land_step(main, unit, r.get("landings", []), start_models, {})
+	elif int(r.get("self_wounds", 0)) > 0:
 		await main._solo_apply_wounds(unit, int(r["self_wounds"]))
-	return await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))
+	if bool(opts["land"]) and str(r.get("outcome", "")) == "routed":
+		return false   # the door's landing took the routed chain off the table, as `CoreActivation._step_effect`
+	return await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)), bool(opts["land"]))
 
 
 static func set_spell_mods(main: Node, unit: GameUnit, mods: Array) -> void:

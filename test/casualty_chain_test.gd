@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 ## after a failing one.
 
 const INCH := 0.0254  # metres per inch
+const FrozenLinkTable := preload("res://test/one_core/frozen_link_table.gd")
 
 
 func _row(xs_in: Array, pid: int = 1) -> GameUnit:
@@ -215,9 +216,9 @@ func test_hairs_over_one_inch_do_not_break_the_property_either() -> void:
 				m.properties["weapons"] = [{"name": "Rifle"}] if rng.randi_range(0, 1) == 1 else []
 				u.models.append(m)
 			var slack := CoherencyChecker.MEASURING_SLACK_INCHES
-			assert_bool(CoherencyChecker.LinkTable.new(u.get_alive_models_with_attached(), slack).coherent_without({}, 9.0)).is_true()
+			assert_bool(FrozenLinkTable.new(u.get_alive_models_with_attached(), slack).coherent_without({}, 9.0)).is_true()
 			SoloController.apply_wounds_to_models(u, wounds, Callable(), Callable())
-			var still := CoherencyChecker.LinkTable.new(u.get_alive_models_with_attached(), slack).coherent_without({}, 9.0)
+			var still := FrozenLinkTable.new(u.get_alive_models_with_attached(), slack).coherent_without({}, 9.0)
 			assert_bool(still).override_failure_message("case %d: %d bodies, %d casualties tore the chain (within slack)" % [_case, n, wounds]).is_true()
 			if not still:
 				return

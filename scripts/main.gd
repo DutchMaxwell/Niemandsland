@@ -8703,10 +8703,10 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
+func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:   # core_said: the door said the line
 	match outcome:
 		"passed":
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s passes morale" % unit.get_name())
 		"shaken":
 			if not already_shaken and radial_menu_controller != null:
@@ -8714,7 +8714,7 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 					radial_menu_controller.card_toggle_shaken(unit)   # state + marker + MP broadcast
 				_solo_mirror_shaken(unit)   # the joined hero shares the unit's state (p.14), no 2nd token
 				_solo_drop_carried(unit, "shaken")
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
 		"routed":
 			if battle_log != null:
@@ -11309,11 +11309,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 			var gu := u as GameUnit
 			if gu == null or gu.get_alive_count() <= 0:
 				continue
-			rows.append({"key": str(gu.get_instance_id()),
-				"rapid": SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH),
-				"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
-				"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
-					if bool(gu.unit_properties.get("mission_reserve", false)) else null})
+			rows.append(SoloController.held_reserve_row(gu))
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
