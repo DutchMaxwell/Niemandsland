@@ -1123,3 +1123,32 @@ func test_the_deploy_blocked_tests_are_gone() -> void:
 		var src := _source(path)
 		for gone in ["make_blocked_tests(", "probe_hits"]:
 			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
+
+
+## D7 (M4): the Ambush arrival rings are the rules core's. The own ring, Repel Ambushers and the beacon circle ask
+## `NmlCore.arrival_rings` through `arrival_rings_of` (one registry reading, the Infiltrate alias set included).
+## RED: put the registry ring reading (`best_primitive_param`, `unit_rule_active`, `beacon_radius_m`) back into the table.
+func test_no_table_code_decides_the_arrival_rings() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	assert_bool(_span(sc, "static func arrival_rings_of(").contains(".arrival_rings(")) \
+		.override_failure_message("arrival_rings_of does not ask the core").is_true()
+	for pair: Array in [[_span(sc, "func _reserve_min_enemy_dist_m("), "best_primitive_param("],
+			[_span(sc, "static func repel_ambush_dist_m("), "unit_rule_active("], [_span(sc, "func beacon_points("), "beacon_radius_m("]]:
+		var body: String = pair[0]
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("arrival_rings_of(")).override_failure_message("%s does not ask the core" % body.get_slice("\n", 1)).is_true()
+		assert_bool(body.contains(pair[1])).override_failure_message("the table decides itself: %s" % pair[1]).is_false()
+
+
+## D7 (M5): the human arrival warning is judged by the rules core: the breach by `NmlCore.arrival_breach`, the Ambush
+## Beacon cover and nearest beacon by `NmlCore.beacon_reads`. RED: put the shortfall loop or a distance_to read back.
+func test_no_table_code_judges_the_arrival_warning() -> void:
+	var mn := _source("res://scripts/main.gd")
+	var warn := _span(mn, "func _solo_warn_ambush_proximity(")
+	assert_bool(warn.contains("\"arrival_breach\"")).override_failure_message("the warning does not ask the core").is_true()
+	assert_bool(warn.contains("need - gap")).override_failure_message("the warning judges the shortfall itself").is_false()
+	assert_bool(_span(mn, "func _solo_beacon_reads_of(").contains("beacon_reads_of(")) \
+		.override_failure_message("the beacon reads do not ask the core").is_true()
+	var cover := _span(_source("res://scripts/solo/solo_controller.gd"), "static func beacon_cover(")
+	assert_bool(cover.contains("beacon_reads_of(")).override_failure_message("beacon_cover does not ask the core").is_true()
+	assert_bool(cover.contains("distance_to(")).override_failure_message("beacon_cover measures itself").is_false()
