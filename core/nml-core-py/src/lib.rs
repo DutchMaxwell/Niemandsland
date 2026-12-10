@@ -1228,6 +1228,21 @@ impl Core {
         to_py(py, &Value::Object(out))
     }
 
+    /// D7-R12/R10 — every header unit's Reinforcement landing zone for a removal in `round`, by unit id
+    /// (`deployment::reinforcement_zone`, the table's `NmlCore.reinforcement_zone`): `edge_m` (0 = not a carrier),
+    /// `ring_m`, `arrival_round`.
+    fn reinforcement_zones(&mut self, py: Python<'_>, round: i64) -> PyResult<Py<PyAny>> {
+        let profiles = self.profiles.as_ref().ok_or_else(Core::no_header)?;
+        let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
+        let mut out = Map::new();
+        for p in &profiles.base().list {
+            let us = UnitStatic::build_for(reg, p, self.knobs.rules_epoch);
+            let z = deployment::reinforcement_zone(&us, round, self.knobs.rules_epoch);
+            out.insert(p.unit_id.clone(), serde_json::to_value(z).map_err(|e| PyValueError::new_err(e.to_string()))?);
+        }
+        to_py(py, &Value::Object(out))
+    }
+
     /// `SpellsRegistry.spells_for_unit` spells_registry.gd:62-63 — every
     /// header unit's spell BOOK, by unit id, as the `range_in` of each entry in
     /// book order. The registry keys on (system, faction) alone, so this is NOT
@@ -3017,6 +3032,16 @@ fn place_arrived_models(py: Python<'_>, spot: (f64, f64), n: usize, footprint: V
     to_py(py, &Value::Array(ms.iter().map(|m| Value::Array(vec![m.0.into(), m.1.into()])).collect()))
 }
 
+/// D7-R8 — `deployment::reinforcement_place_outcome`: `"arrive"` when every one of the copy's `size` models was placed,
+/// else `"lost"` (the whole copy or nothing; the table's `NmlCore.reinforcement_place_outcome`).
+#[pyfunction]
+fn reinforcement_place_outcome(placed: usize, size: usize) -> &'static str {
+    match deployment::reinforcement_place_outcome(placed, size) {
+        deployment::ReinforcementPlace::Arrive => "arrive",
+        deployment::ReinforcementPlace::Lost => "lost",
+    }
+}
+
 /// The RULEBOOK's alternating deployment for BOTH sides in one call
 /// (`deployment::deploy_interleaved`, GF v3.5.1 p.6): the roll-off winner
 /// places ONE unit, the opponent places one, alternating until every unit is
@@ -3253,6 +3278,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arrive_one, m)?)?;
     m.add_function(wrap_pyfunction!(place_models, m)?)?;
     m.add_function(wrap_pyfunction!(place_arrived_models, m)?)?;
+    m.add_function(wrap_pyfunction!(reinforcement_place_outcome, m)?)?;
     // NML-1140 step 5: the doctrine's choice next to the random-legal layout,
     // plus `objectives::is_legal` so a gate re-checks through the same rule.
     m.add_function(wrap_pyfunction!(doctrine_place, m)?)?;

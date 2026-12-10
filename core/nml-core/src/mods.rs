@@ -13,7 +13,7 @@
 use std::rc::Rc;
 
 use crate::acts::{rule_on, EPOCH_11_SOLO_GRANT_READS, EPOCH_27_TERRAIN_DEBUFF};
-use crate::rules::base_rule_is;
+use crate::rules::{base_rule_is, base_rule_name};
 use crate::state::State;
 
 /// One `_solo_record_spell_mod` record (main.gd:3649-3670), reduced to the
@@ -122,6 +122,123 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
         // Mirrors `AiSpell.mods_for`'s "range" arm (ai_spell.gd:496-498): no `attackers` filter, scope-filtered above.
         Role::Range => r.range_in != 0,
     }
+}
+
+/// One TABLE spell record (`main._solo_spell_rec`, the `spell_records` dictionaries) as `AiSpell`'s readers read it:
+/// each knob through GDScript's `int()`, `spell` the record's name, `attackers` = `beneficiary == "attackers"`.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TableMod {
+    pub hit_mod: i64,
+    pub def_mod: i64,
+    pub casting_mod: i64,
+    pub morale_mod: i64,
+    pub range_in: i64,
+    pub advance_in: i64,
+    pub rush_in: i64,
+    pub spell: String,
+    pub grants_rule: String,
+    pub scope: String,
+    pub attackers: bool,
+}
+
+/// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
+pub fn table_role(name: &str) -> Option<Role> {
+    Some(match name {
+        "attacker_own" => Role::AttackerOwn,
+        "vs_target" => Role::VsTarget,
+        "defense" => Role::Defense,
+        "casting" => Role::Casting,
+        "morale" => Role::Morale,
+        "range" => Role::Range,
+        "speed" => Role::Speed,
+        "grant" => Role::Grant,
+        "grant_vs" => Role::GrantVs,
+        _ => return None,
+    })
+}
+
+/// `AiSpell.mods_for`, one record, read the TABLE's way (the AI estimate and the table's record spends ask it).
+/// `matches` above is the core's own recorded reading and stays as it is; the two differ on three arms. Defense:
+/// `def_mod` alone (the table's record writer folds a Defense Debuff's `defense_mod` into `def_mod`). Speed: the
+/// record's own `advance_in`/`rush_in` (a table row's `LiveMod::move_mod` is zero by design). `spell` (the read
+/// serves a spell hit): a "melee"- or "shooting"-scoped record stays out whatever `melee` says, since a spell hit
+/// is neither. `Role::Ap` has no table role and reads nothing.
+pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool {
+    let scope = r.scope.as_str();
+    let out = scope == "charging"
+        || if spell { scope == "melee" || scope == "shooting" } else { (scope == "melee" && !melee) || (scope == "shooting" && melee) };
+    if out {
+        return false;
+    }
+    match role {
+        Role::AttackerOwn => !r.attackers && r.hit_mod != 0,
+        Role::VsTarget => r.attackers && r.hit_mod != 0,
+        Role::Defense => !r.attackers && r.def_mod != 0,
+        Role::Casting => r.casting_mod != 0,
+        Role::Morale => r.morale_mod != 0,
+        Role::Range => r.range_in != 0,
+        Role::Speed => r.advance_in != 0 || r.rush_in != 0,
+        Role::Grant => !r.attackers && !r.grants_rule.is_empty(),
+        Role::GrantVs => r.attackers && !r.grants_rule.is_empty(),
+        Role::Ap => false,
+    }
+}
+
+/// `AiSpell.BRIDGE_FLAGS`: a granted rule -> the attack-profile flag the table's shooter seam sets for it. Only rules
+/// whose flag is read after target commitment (the extra-hit pass, the save-wound path, the negative-modifier clamp).
+pub const BRIDGE_FLAGS: [(&str, &str); 8] = [
+    ("Relentless", "relentless"),
+    ("Furious", "furious"),
+    ("Rending", "rending"),
+    ("Surge", "surge"),
+    ("Bane", "bane"),
+    ("Shred", "shred"),
+    ("Unstoppable", "unstoppable"),
+    ("Indirect", "indirect"),
+];
+
+/// `AiSpell.bridge_flag_for`: the profile flag of a granted rule, "" when it is not bridgeable. A scope suffix
+/// ("Bane in Melee", "Indirect when Shooting") names the same rule.
+pub fn bridge_flag(grant: &str) -> &'static str {
+    let g = grant.trim();
+    let named = |b: &str| g == b || g.strip_prefix(b).is_some_and(|t| t.starts_with(" in ") || t.starts_with(" when "));
+    BRIDGE_FLAGS.iter().find(|(b, _)| !g.is_empty() && named(b)).map_or("", |(_, f)| f)
+}
+
+/// `AiSpell.attacker_grants_from_target`: the rules a target's records hand whoever attacks it (beneficiary
+/// "attackers", a non-empty `grants_rule`), in placement order, scope-blind.
+pub fn table_grants_vs(records: &[TableMod]) -> Vec<&str> {
+    records.iter().filter(|r| r.attackers && !r.grants_rule.is_empty()).map(|r| r.grants_rule.as_str()).collect()
+}
+
+/// `AiSpell.attacker_grant_source`: the name of the first attackers-side record that grants `rule` (case-insensitive),
+/// "" when none does.
+pub fn table_grant_source<'a>(records: &'a [TableMod], rule: &str) -> &'a str {
+    let needle = rule.to_lowercase();
+    let hit = records.iter().find(|r| !rule.is_empty() && r.attackers && r.grants_rule.to_lowercase() == needle);
+    hit.map_or("", |r| r.spell.as_str())
+}
+
+/// `AiSpell.granted_rules_of`: the rules an attacker's next attack carries from spell grants: its own records
+/// (beneficiary not "attackers") and its target's attackers-side records, scoped by `shooting` ("melee" records stay
+/// out of a volley, "shooting" ones out of melee), as base names (rating and " when " / " in " suffix cut), deduped,
+/// in placement order.
+pub fn table_granted_rules(own: &[TableMod], target: &[TableMod], shooting: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (records, attackers) in [(own, false), (target, true)] {
+        for r in records.iter().filter(|r| r.attackers == attackers) {
+            if (r.scope == "shooting" && !shooting) || (r.scope == "melee" && shooting) {
+                continue;
+            }
+            let base = base_rule_name(&r.grants_rule);
+            let cut = base.find(" when ").or_else(|| base.find(" in ")).unwrap_or(base.len());
+            let base = &base[..cut];
+            if !base.is_empty() && !out.iter().any(|o| o == base) {
+                out.push(base.to_string());
+            }
+        }
+    }
+    out
 }
 
 /// DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
@@ -427,3 +544,7 @@ pub fn spend_once_except(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/mods_table.rs"]
+mod table_tests;

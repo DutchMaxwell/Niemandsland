@@ -4515,11 +4515,22 @@ func _solo_phase_zone_violation(gu: GameUnit) -> String:
 		return ""
 	var phases: Array = _solo_deploy_fsm["phases"]
 	var zone := _solo_phase_zone(phases[int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
-	var c := solo_controller.unit_centre(gu)
-	if SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]),
-			_deploy_board_in()), Vector2(c.x, c.z)):
+	# The phase zone is judged like every deployment zone, by the core (`NmlCore.deploy_break`, area "style"): every
+	# base fully within it, so no base hangs out of the zone ("placing one unit each within 12\" of their table edge").
+	var bases: Array = []
+	for m in gu.get_alive_models_with_attached():
+		var base := _judged_base(m as ModelInstance)
+		if not base.is_empty():
+			bases.append(base)
+	var q := {"unit": bases, "scout": false, "enemies": [], "epoch": AiActRecorder.rules_epoch, "area": "style",
+		"zones": DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in())}
+	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
+	if str(why.get("kind", "")) != "outside_zone":
 		return ""
-	return "must be placed inside the marked zone"
+	if battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL, "Deployment: %s is refused - a unit deploys with every base fully inside its phase's zone (%s)" % [
+			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], true)
+	return "must be placed fully inside the marked zone"
 
 
 ## UX-12: how far ahead of its zone a scout may stand, in the scout-phase texts — the epoch's band from
@@ -10680,7 +10691,8 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 		radial_menu_controller._update_shaken_markers(unit)
 		radial_menu_controller._update_fatigued_markers(unit)
 
-	var due: int = SoloController.reinforcement_arrival_round(round_no)
+	var zone := SoloController.reinforcement_zone_of(unit, round_no)
+	var due: int = int(zone["arrival_round"])
 	# MP: the closing machine brings the copy back, and it is not always the sacrificer's machine, so the promise rides the wire
 	_sync_unit_property(unit, "reinforcement_due_round", due)
 	if battle_log != null:
@@ -10688,7 +10700,7 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 		var trigger: String = " while Shaken" if was_shaken else " (it was already destroyed)"
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Reinforcement: %s is removed from the table as destroyed%s — a fresh copy arrives %s at the start of round %d" % [
-				unit.get_name(), trigger, SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(unit)), due], ai)
+				unit.get_name(), trigger, SoloController.reinforcement_zone_text(zone), due], ai)
 
 
 ## The Reinforcement beat of a round start, after the Ambushers, decided by the rules core (rules epoch 121).
@@ -10743,7 +10755,7 @@ func _reinforcement_lost(original: GameUnit, round_number: int) -> void:
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Reinforcement: %s does not return - no copy was placed %s at the start of round %d, so the return is lost" % [
-				original.get_name(), SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(original)),
+				original.get_name(), SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original)),
 				round_number], _solo_is_ai_unit(original))
 
 
@@ -10773,12 +10785,11 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 	var radii: Array = []
 	for i in range(profile_unit.size):
 		radii.append(_reinforcement_model_radius(original, i))
-	var band_m: float = SoloController.reinforcement_edge_m(original)
-	var zone_text: String = SoloController.reinforcement_zone_text(band_m)
+	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original))
 	var spots: Array = await _reinforcement_pick_spots(original, radii, ai, door_spots)
-	if spots.size() < profile_unit.size:
-		# "You may place a new copy of it" at the beginning of the next round: the WHOLE unit at that one moment.
-		# Declined, no room or only part placed -> the return is lost, out loud (never a short copy, never kept).
+	# The core judges the placement (`NmlCore.reinforcement_place_outcome`): the WHOLE copy at its one moment, else the
+	# return is lost, out loud (declined, no room or only part placed; never a short copy, never kept).
+	if SoloController.reinforcement_place_outcome(spots.size(), profile_unit.size) == "lost":
 		_reinforcement_lost(original, round_number)
 		return
 	# The copy is its own unit from here on: it must not be mistaken for the original by anything
@@ -10835,7 +10846,7 @@ func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool, door_
 	var trect: Rect2 = _table_rect()
 	if trect.size == Vector2.ZERO:
 		return []
-	var margin_m: float = SoloController.reinforcement_edge_m(original)
+	var margin_m: float = float(SoloController.reinforcement_zone_of(original)["edge_m"])
 	var blockers: Array = _reinforcement_blockers(original)
 	var prefer: Vector3 = _reinforcement_prefer_point(original, trect)
 	var edge := {"zone": trect, "zone_kind": "edge_strip", "band_m": margin_m, "objectives": [Vector2(prefer.x, prefer.z)],
@@ -10888,7 +10899,7 @@ func _reinforcement_blockers(original: GameUnit) -> Array:
 			continue
 		var ring: float = 0.0
 		if original != null and int(gu.unit_properties.get("player_id", 0)) != int(original.unit_properties.get("player_id", 0)):
-			ring = SoloController.reinforcement_enemy_ring_m()
+			ring = float(SoloController.reinforcement_zone_of(original)["ring_m"])
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi.node != null and is_instance_valid(mi.node) and not bool(mi.node.get_meta("embarked", false)):
@@ -10930,7 +10941,7 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Reinforcement: place %s %s — R rotates, Esc declines (the copy does not return)" % [
-				original.get_name(), SoloController.reinforcement_zone_text(margin_m)], false)
+				original.get_name(), SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original))], false)
 	while not state["done"] and is_inside_tree():
 		await get_tree().process_frame
 	return chosen   # empty = declined: "you MAY place a new copy" (RULING 08.12.b)
@@ -17196,16 +17207,18 @@ func table_deploy_break(gu: GameUnit) -> String:
 		neg_z = _solo_human_zone_is_neg_z()
 	var scout := SoloController.unit_has_scout(gu)
 	var enemies: Array = []
+	var facts: Array = []   # per base: [scout, reserved, off_table] of its unit; the core keeps the bases the Scout gap counts
 	var foes: Array = []   # the enemy unit of each base in `enemies`
 	for e in opr_army_manager.get_game_units_for_player(3 - slot):
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
-				or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
+		if eu == null:
 			continue
+		var row := [SoloController.unit_has_scout(eu), SoloController.unit_in_reserve(eu), _unit_is_off_table(eu, _table_rect())]
 		for m in eu.get_alive_models():
 			var base := _judged_base(m as ModelInstance)
 			if not base.is_empty():
 				enemies.append(base)
+				facts.append(row)
 				foes.append(eu)
 	var unit_bases: Array = []
 	for m in gu.get_alive_models_with_attached():
@@ -17214,7 +17227,7 @@ func table_deploy_break(gu: GameUnit) -> String:
 			unit_bases.append(base)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
 	var q := {"unit": unit_bases,
-		"scout": scout, "enemies": enemies, "epoch": AiActRecorder.rules_epoch,
+		"scout": scout, "enemies": enemies, "enemy_facts": facts, "epoch": AiActRecorder.rules_epoch,
 		"area": "custom" if kind == 2 else ("style" if kind == 3 else "edge"),   # terrain_overlay DeploymentType CUSTOM / STYLE
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
 		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 else []}

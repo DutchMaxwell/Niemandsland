@@ -52,6 +52,7 @@
     mod deploy_large;
     mod reinforcement;
     mod reinforcement_whole_copy;
+    mod reinforcement_zone;
     mod spawn;
     mod tier_board;
     mod v36_ux;
@@ -61,6 +62,7 @@
     mod zone_layout;
     mod skirmish_a_setup;
     mod deploy_judge;
+    mod scout_band;
     mod gate_break;
     mod turn_order;
     mod arrival_turn;
