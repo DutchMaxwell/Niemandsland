@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## enemy and marker. The phase fixture reuses the D7a e2e's shape.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 const INCH := 0.0254
 const TRAY := Vector3(5.0, 0.0, 0.0)
 
@@ -100,3 +101,67 @@ func test_the_reserve_dice_are_one_roll_per_side_and_only_a_winner_may_arrive() 
 			var tail := text.substr(text.find(line))
 			tail = tail.substr(0, tail.find("\n"))
 			assert_bool(tail.contains("arrives this round")).is_equal(wins)
+
+
+## D7-M witness: the table's mission reserve judge as it stood before the door (main.gd _solo_reserve_arrival_violation,
+## frozen verbatim but for the facade seams), the twin the door replaced.
+func _frozen_violation(placed: Array) -> String:
+	var solo_controller: SoloController = _main.solo_controller
+	var cfg := ReserveFacade.reserve_cfg(_main)
+	for g in placed:
+		var gu := g as GameUnit
+		if cfg.is_empty() or gu == null or not bool(gu.unit_properties.get("mission_reserve", false)):
+			continue
+		var c := solo_controller.unit_centre(gu)
+		if not SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, ReserveFacade.deploy_board_in(_main)), Vector2(c.x, c.z)):
+			return "%s must arrive inside the marked zone — move it, then ✓" % gu.get_name()
+		var models: Array = []
+		for m in gu.get_alive_models():
+			var mi := m as ModelInstance
+			if mi != null and mi.node != null:
+				models.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z),
+					"radius": solo_controller.model_base_radius_m(mi)})
+		var markers: Array = []
+		if _main.terrain_overlay != null:
+			for o in _main.terrain_overlay.get_objectives():
+				markers.append(Vector2(o.x, o.z))
+		var why := SoloController.gate_violation((cfg.get("gates", {}) as Dictionary), models,
+			solo_controller.bases_of_slot(solo_controller.ai_slot), [], markers)
+		if not why.is_empty():
+			return "%s %s — move it, then ✓" % [gu.get_name(), why]
+	return ""
+
+
+## D7-M door witness: every placement of a held human reserve (alone, and behind a unit that is no mission reserve) on a
+## 2" grid over the whole table, with the fixture's gates (12"/12") and with none, gets the frozen table's answer from
+## the core door mission_reserve_judge (zone by the centre, then the gates; KNOWN DEVIATIONS Q2/Q3 kept).
+func test_the_mission_reserve_judge_door_matches_the_frozen_table_judge() -> void:
+	var both: Array = await _deploy()
+	var hu: Array = both[1]
+	var held: Array = hu.filter(func(u: GameUnit) -> bool: return bool(u.unit_properties.get("mission_reserve", false)))
+	var res := held[0] as GameUnit
+	var plain := hu[0] as GameUnit
+	var reserves: Dictionary = MissionCatalog._catalog()["reserve_fixture"]["reserves"]
+	var counts := {}
+	var n := 0
+	for gates in [reserves["gates"], {}]:
+		reserves["gates"] = gates
+		for xi in range(-19, 20):
+			for zi in range(-13, 14):
+				var p := Vector3(float(xi) * 2.0 * INCH, 0.0, float(zi) * 2.0 * INCH)
+				for m in res.models:
+					(m as ModelInstance).node.global_position = p
+				for placed in [[res], [plain, res]]:
+					var want := _frozen_violation(placed)
+					var got := ReserveFacade.reserve_arrival_violation(_main, placed)
+					n += 1
+					var key := "zone" if want.contains("marked zone") else "enemy" if want.contains("enemy") \
+						else "marker" if want.contains("objective") else "fine" if want.is_empty() else want
+					counts[key] = int(counts.get(key, 0)) + 1
+					assert_str(got).override_failure_message("at %s (%s): door '%s' vs table '%s'" % [p / INCH, gates, got, want]) \
+						.is_equal(want)
+	print("MISSION JUDGE SWEEP cases=%d %s" % [n, JSON.stringify(counts)])
+	# the centre marker's 12" gate lies inside the band's own boundary on this table (the zone answers first there); the
+	# marker gate itself is pinned by the core's own cases (mission_reserve.rs)
+	for key in ["zone", "enemy", "fine"]:
+		assert_bool(counts.has(key)).override_failure_message("the sweep must reach '%s'" % key).is_true()

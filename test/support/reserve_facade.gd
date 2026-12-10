@@ -29,3 +29,17 @@ static func set_aside_offtable_ambush(main: Node) -> void:
 ## The host's round-start Ambush handshake for an online room, `opener` first.
 static func online_ambush_arrivals(main: Node, round_number: int, opener: int) -> void:
 	await main._online_ambush_arrivals(round_number, opener)
+
+
+## D7-M: the human mission reserve judge (main.gd adapter, core door mission_reserve_judge): the refusal text, "" = fine.
+static func reserve_arrival_violation(main: Node, placed: Array) -> String:
+	return main._solo_reserve_arrival_violation(placed)
+
+
+## The catalog reserves entry of the running roles mission ({} = none) and the board size the zones are cut for.
+static func reserve_cfg(main: Node) -> Dictionary:
+	return main._solo_reserve_cfg()
+
+
+static func deploy_board_in(main: Node) -> Vector2:
+	return main._deploy_board_in()
