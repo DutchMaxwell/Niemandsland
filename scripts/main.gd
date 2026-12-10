@@ -3857,26 +3857,25 @@ func _on_solo_deploy_pressed() -> void:
 
 
 ## The player pressed "Roll off": both dice land in the tray, the result goes to the battle log, and the winner
-## picks a side as before. The dice come off the same seeded stream as always (seed + 7), so who wins is unchanged.
+## picks a side as before. The core rolls on the stream it seeds from seed + 7 (same dice) and names the winner.
 func _solo_deploy_roll_off() -> void:
 	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff":
 		return   # a second press, or no guided deployment waiting
 	_solo_deploy_fsm["phase"] = "rolling"
 	_solo_deploy_ui_hide()
 	var seed_value := int(_solo_deploy_fsm["seed"])
-	var ro := RandomNumberGenerator.new()
-	ro.seed = seed_value + 7
-	var r := DeploymentRollOff.roll(ro)
+	var r := DeploymentRollOff.from_seed(seed_value + 7)
 	var you_roll: int = r["a"]
 	var ai_roll: int = r["b"]
+	var winner_is_ai := int(r["winner"]) == 2   # "b" is NACHTMAHR's die
 	await _roll_off_show(you_roll, ai_roll, r["ties"], "you", "NACHTMAHR")
 	_solo_deploy_fsm["phase"] = "side"
-	_solo_deploy_fsm["winner_is_ai"] = ai_roll > you_roll
+	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Deployment roll-off: you %d — NACHTMAHR %d. The winner picks a table edge and deploys first (%s) [seed %d]" % [
 			you_roll, ai_roll, OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
-	if ai_roll > you_roll:
+	if winner_is_ai:
 		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural
 		# setup; objectives sit centre-line, so the edges are near-symmetric) and deploys first.
 		# NACHTMAHR won: it leaves the player his own drawn zone and takes the opposite one.
@@ -4998,7 +4997,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 				"reach": base_range + range_bonus, "profile": prof})
 		# Wave 5 Sergeant (model-level): the member's FIRST firing profile carries the bearer's share.
 		AiEv.stamp_sergeant(member_profiles, member)
-		AiEv.stamp_conditional_ap(member_profiles, member)   # value Shatter/Tear/Melee Slayer/Disintegrate AP
+		# Conditional AP (Shatter/Tear/Slayer/Disintegrate/...): the core stamps the member's specs, the estimate prices them.
+		CoreActivation.rules_core().combat_cond_ap_stamp(BattleSim._unit_profile(member), member_profiles, AiActRecorder.rules_epoch)
 		# Growth markers belong to the carrier and enrich the carrier's OWN attacks (lead ruling 18.11.; the core
 		# folds them the same way: core/nml-core/src/sim.rs:4403 growth_bonus_of into core/nml-core/src/dice.rs:1715 ap).
 		# The human/melee path already does this per member (scripts/main.gd:6979); without it the AI volley body
@@ -19133,36 +19133,6 @@ func _solo_target_grants_indirect(target: GameUnit) -> bool:
 		if base == "Indirect":
 			return true
 	return false
-
-
-## Spend every Piercing-Tag marker on the target for +AP(markers) on THIS volley (the AI spends all
-## at once — markers are a shared resource and the first big volley is the best use). Returns bonus.
-## D42 (a): "Piercing Target" (army-book v3.5.3, no removal clause) STANDS while the target lives —
-## the pool is read but never zeroed; the rest of the family still spends whole on first use.
-## Rules 3.6 (EPOCH_73_V36): every attack spends exactly ONE token for +1 AP, a stack or a spread alike.
-func _solo_spend_piercing_tag(target: GameUnit) -> int:
-	if target == null:
-		return 0
-	var markers := int(target.unit_properties.get("piercing_tag_markers", 0))
-	if markers <= 0:
-		return 0
-	if str(target.unit_properties.get("piercing_tag_source", "")) == "Piercing Target":
-		var v36: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-		var flat: int = 1 if v36 else markers
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"Piercing Target: +AP(%d) stands while %s lives%s" % [flat, target.get_name(), " (+1 (Target))" if v36 else ""], true)
-		return flat
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:   # rules 3.6: ONE token per attack, +1
-		_sync_unit_property(target, "piercing_tag_markers", markers - 1)
-		_log_rule_event(BattleLog.Category.COMBAT,
-			"Piercing Tag: one token spent — +1 AP on this volley (%d left)" % (markers - 1), true)
-		return 1
-	_sync_unit_property(target, "piercing_tag_markers", 0)
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.COMBAT,
-			"Piercing Tag: %d marker%s spent — +AP(%d) on this volley" % [markers, ("" if markers == 1 else "s"), markers], true)
-	return markers
 
 
 ## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.

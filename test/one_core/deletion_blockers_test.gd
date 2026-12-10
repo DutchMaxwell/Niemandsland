@@ -113,24 +113,33 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 
 ## P4.D-13b retired the TARGET side of the non-OPR clause: both core doors ask `is_plain_target` (C-19: the human door its
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
-## one-core-deploy/roll-off: no table code draws roll-off dice. The two table roll-offs (the deployment roll-off of solo,
-## hotseat and online, the arena's `SoloController.roll_off`) ask the rules core through `DeploymentRollOff.core_roll`,
-## which has no absent-core branch and no scripted-roller copy of the rule. The objective layout's roll-off is drawn
-## inside the core's `objectives::generate` (door `NmlCore.objectives_generate`).
-## RED: put a `randi_range(1, 6)` back into either, drop its `core_roll(` call, give `roll`/`core_roll` a fallback, or
-## give `roll_off` a `roller` that compares dice itself again.
+## one-core-deploy/roll-off: no table code draws roll-off dice. The guided and the online/hotseat roll-off hand a seed
+## to `DeploymentRollOff.from_seed` (door `NmlCore.roll_off_seeded`, the core seeds the stream and names the winner);
+## the arena's `SoloController.roll_off` asks `DeploymentRollOff.core_roll` on its game stream; neither has an
+## absent-core branch, and the roll-off file holds no generator of its own (P-1: the online host mints a seed, no
+## `randomize()`) and the arena keeps no scripted-roller copy. The objective layout's roll-off is drawn inside the
+## core's `objectives::generate` (door `NmlCore.objectives_generate`).
+## RED: put a `randi_range(1, 6)` or a generator back, compare the dice again instead of reading the core's winner, drop
+## the door call, give `from_seed`/`core_roll` a fallback, or give `roll_off` a `roller` that compares dice itself.
 func test_no_table_code_draws_roll_off_dice() -> void:
-	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func roll("],
-			["res://scripts/solo/solo_controller.gd", "func roll_off("]]:
+	var roll_off_file := _source("res://scripts/deployment_roll_off.gd")
+	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func from_seed(", ".call(\"roll_off_seeded\""],
+			["res://scripts/deployment_roll_off.gd", "func _host_roll(", "from_seed("],
+			["res://scripts/main.gd", "func _solo_deploy_roll_off(", "DeploymentRollOff.from_seed("],
+			["res://scripts/solo/solo_controller.gd", "func roll_off(", "core_roll("]]:
 		var body := _span(_source(site[0]), site[1])
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
-		assert_bool(body.contains("core_roll(")).override_failure_message("%s does not ask the core" % site[1]).is_true()
+		assert_bool(body.contains(site[2])).override_failure_message("%s does not ask the core" % site[1]).is_true()
+		assert_bool(body.contains("RandomNumberGenerator.new()") or body.contains("is_empty()")) \
+			.override_failure_message("%s keeps a generator or a fallback of its own" % site[1]).is_false()
+		assert_bool(body.contains("\"a\"] > r[\"b\"]") or body.contains("ai_roll > you_roll")) \
+			.override_failure_message("%s compares the dice instead of reading the core's winner" % site[1]).is_false()
 		assert_bool(body.contains("roller.call(") or body.contains("roller: Callable")) \
 			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
-	assert_bool(_span(_source("res://scripts/deployment_roll_off.gd"), "static func roll(").contains("is_empty()")) \
-		.override_failure_message("DeploymentRollOff.roll keeps an empty-pairs fallback").is_false()
-	var helper := _span(_source("res://scripts/deployment_roll_off.gd"), "static func core_roll(")
+	assert_bool(roll_off_file.contains("RandomNumberGenerator.new()") or roll_off_file.contains("randomize()")) \
+		.override_failure_message("deployment_roll_off.gd holds a generator of its own").is_false()
+	var helper := _span(roll_off_file, "static func core_roll(")
 	assert_bool(helper.contains("randi_range(")).override_failure_message("core_roll draws its own dice").is_false()
 	assert_bool(helper.contains("class_exists(") or helper.contains("== null")) \
 		.override_failure_message("core_roll keeps an absent-core branch").is_false()
@@ -152,6 +161,11 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_begin does not ask the core for its draws").is_true()
 	assert_bool(begin.contains("RandomNumberGenerator")).override_failure_message(
 		"deploy_begin holds a generator of its own (P-2: the core seeds the side's stream)").is_false()
+	assert_bool(begin.contains("\"deploy_side_units\"")).override_failure_message(
+		"deploy_begin does not ask the core who fills a transport and who drops (P-3)").is_true()
+	for needle: String in ["is_attached()", "transport_of(", "get_alive_count()"]:
+		assert_bool(begin.contains(needle)).override_failure_message(
+			"deploy_begin filters its drop list itself: %s" % needle).is_false()
 	assert_bool(place.contains("deploy_spot(")).override_failure_message("_deploy_place_id does not ask the core").is_true()
 	assert_bool(_span(src, "func deploy_spot(").contains(".call(\"deploy_place\"")).override_failure_message(
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
@@ -678,6 +692,16 @@ func test_the_save_side_combat_math_twins_are_gone() -> void:
 			"static func melee_hit_modifier(", "static func thrust_to_hit(", "static func pierce_ignores(",
 			"static func shrouded_reach("]:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+
+
+## Code Red d1 PR 3 (planner family): the AI estimate's conditional AP is the core's stamp and the core's bonus
+## (`combat_cond_ap_stamp`, `combat_conditional_ap_bonus`, `combat_cond_met`). RED: put a twin back.
+func test_the_conditional_ap_twins_are_gone() -> void:
+	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	for gone in ["static func conditional_ap_bonus(", "static func cond_met("]:
+		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+	assert_str(_span(_source("res://scripts/solo/ai_ev.gd"), "static func stamp_conditional_ap(")) \
+		.override_failure_message("stamp_conditional_ap still in ai_ev.gd").is_empty()
 
 
 ## wounds lane PR-A: the AI volley's write-only stamps are gone (`_surge_alias`, `_surge_closest`, `_shred_own`,

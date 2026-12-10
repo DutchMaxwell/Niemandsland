@@ -1044,7 +1044,7 @@ pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
 ///   and lands them host first, heroes last (`land_pool_wounds`, Tough: "Heroes must be assigned wounds last").
 pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
 /// EPOCH 130 (the Speed Feat family): `CURRENT_RULES_EPOCH` is bumped to 130 and the recorder mirror (`act_recorder.gd`)
-/// stamps 130 in the same change (129 is assigned to the No Retreat fix). Records stamped 128 or below replay byte-exact.
+/// stamps 130 in the same change (129 is assigned to the No Retreat fix). Records stamped 129 or below replay byte-exact.
 /// - Speed Feat: "Once per game, when this unit moves, you may use this rule so that all models with this rule in it move
 ///   +2" when using Advance actions and +4" when using Rush/Charge actions." Speed Feat Aura (GF / AoF): "This model and its
 ///   unit get Speed Feat."; (GFF / AoFS): "This model's unit and up to 2 friendly units picked before the start of the game
@@ -1056,7 +1056,7 @@ pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
 ///   feat is spent through `NmlCore.speed_feat_spend`. AI seats and the search keep the auto-spend.
 pub const EPOCH_130_SPEED_FEAT_FAMILY: u32 = 130;
 /// EPOCH 131 (an AoF:R regiment loses its back row first; 129 and 130 are assigned to other changes): `CURRENT_RULES_EPOCH`
-/// is bumped to 131 and the recorder mirror (`act_recorder.gd`) stamps 131 in the same change. Records stamped 128 or below
+/// is bumped to 131 and the recorder mirror (`act_recorder.gd`) stamps 131 in the same change. Records stamped 130 or below
 /// replay byte-exact.
 /// - AoF: Regiments Advanced Rules 3.5.1 p.9, Remove Casualties: "For each wound that the unit has taken, the defending
 ///   player must remove one model as a casualty from the back row." The table forms a regiment for every `aofr` unit and

@@ -77,12 +77,13 @@ func _weapon(rule: String) -> Dictionary:
 	return {"name": "Blade", "range_value": 0, "attacks": 8, "count": 1, "special_rules": [rule]}
 
 
-## The live stamp chain the table uses: weapon -> profile -> Sergeant -> conditional AP.
+## The live stamp chain the table uses: weapon -> profile -> Sergeant -> the core's conditional-AP stamp.
 func _stamped(faction: String, rule: String, epoch: int = AiActRecorder.EPOCH_73_V36) -> Dictionary:
 	AiActRecorder.rules_epoch = epoch
 	var unit := _unit(faction)
 	var profiles := AiEv.stamp_sergeant(AiShooting.melee_profiles([_weapon(rule)]), unit)
-	return (AiEv.stamp_conditional_ap(profiles, unit)[0] as Dictionary).duplicate()
+	AiEv.core.combat_cond_ap_stamp(BattleSim._unit_profile(unit), profiles, epoch)
+	return (profiles[0] as Dictionary).duplicate()
 
 
 func test_the_3_6_books_carry_the_new_rows() -> void:
