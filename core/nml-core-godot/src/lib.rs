@@ -2130,10 +2130,12 @@ impl NmlCore {
 
     /// The profiles of `weapons`: `list` 0 = the ranged weapons reaching `dist_in`, 1 = melee, 2 = strafing. Each is the
     /// table's profile dictionary (`name`, `attacks`, `count`, `ap`, the rule flags and ratings, `range`, `rules`, and
-    /// `printed_range` on an Assault weapon's melee copy); `rules` is the first weapon's own rule array.
+    /// `printed_range` on an Assault weapon's melee copy); `rules` is the first weapon's own rule array. `weapons` is any
+    /// array, typed or not (a unit's `Array[OPRWeapon]` arrives typed).
     #[func]
-    fn weapon_profiles(&self, weapons: VarArray, list: i64, dist_in: f64, rules_epoch: i64) -> VarArray {
-        let src: Vec<(nml_core::state::Weapon, Variant)> = weapons.iter_shared().map(|w| weapon_of(&w)).collect();
+    fn weapon_profiles(&self, weapons: Variant, list: i64, dist_in: f64, rules_epoch: i64) -> VarArray {
+        let src: Vec<(nml_core::state::Weapon, Variant)> =
+            plain::any_array(&weapons).iter_shared().map(|w| weapon_of(&w)).collect();
         let plain: Vec<nml_core::state::Weapon> = src.iter().map(|(w, _)| w.clone()).collect();
         let list = match list {
             0 => nml_core::unit::TableList::Ranged { dist_in },

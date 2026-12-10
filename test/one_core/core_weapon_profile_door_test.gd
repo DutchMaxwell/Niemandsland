@@ -136,3 +136,19 @@ func test_the_rule_readers() -> void:
 	assert_bool(AiShooting._has_rule({"special_rules": ["Brace(2)"]}, "Brace")).is_true()
 	assert_int(AiShooting._rating_of({"special_rules": ["Brace(2)"]}, "Brace")).is_equal(2)
 	assert_bool(AiShooting._has_rule({}, "Brace")).is_false()
+
+
+func test_a_units_typed_weapon_array_reads_like_an_untyped_one() -> void:
+	var r1: Array[String] = ["AP(1)", "Assault"]
+	var r2: Array[String] = ["Rending"]
+	var r3: Array[String] = ["Strafing"]
+	var typed: Array[OPRApiClient.OPRWeapon] = [_obj("Rifle", 18, 2, 2, r1), _obj("Blade", 0, 1, 1, r2),
+		_obj("Wing", 6, 2, 1, r3)]
+	var plain: Array = [typed[0], typed[1], typed[2]]
+	var got := AiShooting.profiles_in_range(typed, 0.0)
+	assert_int(got.size()).is_equal(1)
+	assert_str(var_to_str(got)).is_equal(var_to_str(AiShooting.profiles_in_range(plain, 0.0)))
+	assert_str(var_to_str(AiShooting.melee_profiles(typed))).is_equal(var_to_str(AiShooting.melee_profiles(plain)))
+	assert_str(var_to_str(AiShooting.strafing_profiles(typed))).is_equal(
+		var_to_str(AiShooting.strafing_profiles(plain)))
+	assert_int(AiShooting.strafing_profiles(typed).size()).is_equal(1)
