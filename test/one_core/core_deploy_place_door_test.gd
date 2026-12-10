@@ -123,12 +123,72 @@ func test_the_seeded_fill_door_draws_the_old_table_stream() -> void:
 ## a joined hero and a destroyed unit are neither; a transport stays a fill candidate even while riding; cargo already
 ## riding is no candidate and no drop. RED before the door existed.
 func test_the_side_units_door_picks_the_fill_and_the_drops() -> void:
-	var rows := [[true, false, false, 0], [true, true, false, 0], [false, false, false, 0], [true, false, false, 6],
-		[true, false, true, 0], [true, false, true, 4]]
+	var rows := [[true, false, false, 0, true, false], [true, true, false, 0, true, false], [false, false, false, 0, true, false],
+		[true, false, false, 6, false, false], [true, false, true, 0, true, true], [true, false, true, 4, true, false]]
 	var got: Dictionary = _core().call("deploy_side_units", JSON.stringify(rows))
 	assert_array(Array(got.get("fill", []))).is_equal([0, 3, 5])
 	assert_array(Array(got.get("drops", []))).is_equal([0, 3])
+	assert_array(Array(got.get("scouts_aside", []))).is_equal([0, 5])
+	assert_array(Array(got.get("main", []))).is_equal([3])
 	assert_dict(_core().call("deploy_side_units", "[[true]]")).is_empty()   # fail closed on a malformed row
+
+
+## P-4 Scout set-aside: the player's units the Scout stage holds back are the core's (`deploy_side_units`
+## "scouts_aside"), the same units the table's old filter named: alive, Scout (own or granted), not joined to a host,
+## not set aside in reserve. RED before the door read the Scout and reserve facts.
+func test_the_player_scouts_set_aside_are_the_old_table_filter() -> void:
+	var scout := _unit(1, "Rangers", [Vector3(1, 0, -2)], {"special_rules": ["Scout"]})
+	var granted := _unit(1, "Pathfinders", [Vector3(1.3, 0, -2)], {"item_grants": {"cloak": ["Scout"]}})
+	var plain := _unit(1, "Line", [Vector3(1.6, 0, -2)])
+	var dead := _unit(1, "Fallen", [Vector3(1.9, 0, -2)], {"special_rules": ["Scout"]})
+	(dead.models[0] as ModelInstance).is_alive = false
+	var held := _unit(1, "Hidden", [Vector3(2.2, 0, -2)], {"special_rules": ["Scout", "Ambush"], "ambush_reserve": true})
+	var host := _unit(1, "Host", [Vector3(2.5, 0, -2)])
+	var hero := _unit(1, "Scout Captain", [Vector3(2.8, 0, -2)], {"special_rules": ["Scout"]})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var side := [scout, granted, plain, dead, held, host, hero]
+	var old: Array = []
+	for gu: GameUnit in side:
+		if gu.get_alive_count() > 0 and SoloController.unit_has_scout(gu) and not (gu.has_method("is_attached") \
+				and gu.is_attached()) and not SoloController.unit_in_reserve(gu):
+			old.append(gu.unit_id)
+	var solo := _solo(side)
+	assert_bool(solo.has_method("scouts_set_aside")).override_failure_message(
+		"SoloController has no scouts_set_aside: the core does not name the Scouts the Scout stage holds back").is_true()
+	if not solo.has_method("scouts_set_aside"):
+		return
+	assert_array(solo.scouts_set_aside(side).map(func(u: GameUnit) -> String: return u.unit_id)).is_equal(old)
+	assert_array(old).is_equal(["Rangers", "Pathfinders"])
+
+
+## The main stage: which units of a side deploy before the Scouts and count for the turn order is the core's
+## (`deploy_side_units` "main"), the same units the table's old filter in `_deployed_count` / `_solo_human_main_units`
+## named: alive, not joined to a host, not a Scout, not set aside in reserve. RED before the door answered "main".
+func test_the_main_stage_units_are_the_old_table_filter() -> void:
+	var line := _unit(1, "Line", [Vector3(1, 0, -2)])
+	var scout := _unit(1, "Rangers", [Vector3(1.3, 0, -2)], {"special_rules": ["Scout"]})
+	var dead := _unit(1, "Fallen", [Vector3(1.6, 0, -2)])
+	(dead.models[0] as ModelInstance).is_alive = false
+	var held := _unit(1, "Hidden", [Vector3(1.9, 0, -2)], {"special_rules": ["Ambush"], "ambush_reserve": true})
+	var host := _unit(1, "Host", [Vector3(2.2, 0, -2)])
+	var hero := _unit(1, "Captain", [Vector3(2.5, 0, -2)])
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var side := [line, scout, dead, held, host, hero]
+	var old: Array = []
+	for gu: GameUnit in side:
+		if gu.get_alive_count() > 0 and not gu.is_attached() and not SoloController.unit_has_scout(gu) \
+				and not SoloController.unit_in_reserve(gu):
+			old.append(gu.unit_id)
+	var solo := _solo(side)
+	assert_bool(solo.has_method("main_stage_units")).override_failure_message(
+		"SoloController has no main_stage_units: the core does not name a side's main-stage units").is_true()
+	if not solo.has_method("main_stage_units"):
+		return
+	var got: Array = solo.call("main_stage_units", solo.army_manager, side)
+	assert_array(got.map(func(u: GameUnit) -> String: return u.unit_id)).is_equal(old)
+	assert_array(old).is_equal(["Line", "Host"])
 
 
 ## P-3 witness: through deploy_begin a joined hero and a destroyed unit never become a drop of their own.
@@ -246,9 +306,63 @@ func test_the_side_setup_door_answers_the_old_table_strip_and_owners() -> void:
 					assert_array(Array(got["marker_owners"])).override_failure_message(case).is_equal(want)
 	assert_int(owned).override_failure_message("no owned-marker mission in the catalog: the owners are untested").is_greater(0)
 	SoloController.mission_reset("sabotage", {}, SoloController.marker_metadata({"owned": true, "destructible": true}))
-	var setup := SoloController.deploy_side_setup("sabotage", false, 1, 2, 1.8288, 1.2192, 12.0 * IN2M)
+	var setup := SoloController.deploy_side_setup("sabotage", false, 1, 2, 1.8288, 1.2192)   # the core's 12" strip
 	assert_array(SoloController.mission_markers.map(func(m: Dictionary) -> int: return int(m["owned_by"]))).is_equal([2, 1])
 	assert_array(Array(setup["zone"])).is_equal([-0.9144, 1.2192 / 2.0 - 12.0 * IN2M, 1.8288, 12.0 * IN2M])
 	SoloController.mission_reset("end", {})
 	assert_dict(core.call("deploy_side_setup", "{\"mission\": \"sabotage\"}")).is_empty()
 	assert_str(str(core.call("last_error"))).contains("malformed")
+
+
+## The Scout band and gap are the core's (NmlCore.scout_band); the table keeps no epoch copy of them.
+func test_the_scout_band_and_gap_are_the_cores() -> void:
+	var core := _core()
+	assert_bool(core.has_method("scout_band")).override_failure_message("NmlCore has no scout_band: the table keeps its own band").is_true()
+	if not core.has_method("scout_band"):
+		return
+	var v36: Dictionary = core.call("scout_band", AiActRecorder.EPOCH_73_V36)
+	var v35: Dictionary = core.call("scout_band", AiActRecorder.EPOCH_72_PLAYTEST_RULES)
+	assert_array([float(v36["band_in"]), float(v36["gap_in"]), float(v35["band_in"]), float(v35["gap_in"])]).is_equal([9.0, 9.0, 12.0, 0.0])
+
+
+## deploy_place names the zone the finish holds the placed unit to: the side's zone (under its catalog shape) for a
+## main-stage unit, the Scout band toward the table centre (no shape) for a Scout. The table lands it as it comes.
+func test_the_core_names_the_zone_a_placed_unit_is_held_to() -> void:
+	var epoch0: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var answers: Array = []
+	for scout in [false, true]:
+		var q := {"unit": {"key": "U", "models": [[false, 32, 32, 1]], "scout": scout, "ignores_terrain": false,
+				"vanguard": false, "place_in_in": 9.0, "regiment": false, "skirmish": false, "facing_rad": 0.0},
+			"section": 1, "zone": [ZONE.position.x, ZONE.position.y, ZONE.size.x, ZONE.size.y], "zones": [], "gates": {},
+			"occupied": [], "friends": [], "enemy": [], "objectives": [[0.0, -0.3]], "table_ft": [6.0, 4.0],
+			"rules_epoch": AiActRecorder.rules_epoch}
+		answers.append(_core().call("deploy_place", JSON.stringify(q, "", false, true), null))
+	AiActRecorder.rules_epoch = epoch0
+	for a in answers:
+		assert_bool((a as Dictionary).has("contain")).override_failure_message("deploy_place names no containment zone").is_true()
+	if not (answers[0] as Dictionary).has("contain"):
+		return
+	var main: PackedFloat64Array = answers[0]["contain"]
+	var band: PackedFloat64Array = answers[1]["contain"]
+	assert_array(Array(main)).is_equal([ZONE.position.x, ZONE.position.y, ZONE.size.x, ZONE.size.y])
+	assert_bool(bool(answers[0]["contain_shaped"])).is_true()
+	# -Z zone: the band grows from the far edge toward the centre, as the table's Rect2 did (f32).
+	var want := Rect2(ZONE.position, ZONE.size + Vector2(0.0, 9.0 * IN2M))
+	assert_array(Array(band)).is_equal([want.position.x, want.position.y, want.size.x, want.size.y])
+	assert_bool(bool(answers[1]["contain_shaped"])).is_false()
+
+
+## deploy_break measures the Scout gap to placed enemy units that are not Scouts: the table hands every enemy base
+## with its unit's [scout, reserved, off_table] facts and the core leaves the others out (index into the full list).
+func test_the_core_leaves_scout_enemies_out_of_the_scout_gap() -> void:
+	var b := func(x_in: float, z_in: float) -> Array: return [x_in * IN2M, z_in * IN2M, 0.016, false, 0.0, 0.0, 0.0]
+	var q := {"unit": [b.call(0.0, -10.0)], "scout": true, "enemies": [b.call(0.0, -6.0), b.call(0.0, -4.0)],
+		"enemy_facts": [[true, false, false], [false, false, false]], "epoch": AiActRecorder.EPOCH_73_V36,
+		"area": "edge", "board_d_in": 48.0, "neg_z": true, "zones": []}
+	var why: Dictionary = _core().call("deploy_break", JSON.stringify(q))
+	assert_str(str(why.get("kind", ""))).is_equal("scout_gap")
+	assert_int(int(why.get("enemy", -1))).override_failure_message("the Scout enemy 4in away was measured: %s" % why).is_equal(1)
+	q["enemy_facts"] = [[true, false, false], [false, true, false]]
+	assert_str(str((_core().call("deploy_break", JSON.stringify(q)) as Dictionary).get("kind", ""))) \
+		.override_failure_message("a Scout and a reserve unit do not count for the gap").is_equal("")

@@ -1,0 +1,147 @@
+//! The table readers behind the spell doors: `table_matches` (`AiSpell.mods_for`, door `spell_mods_for`) against `matches`, the core's
+//! recorded reading: equal where the table record can say the same thing, apart on the three arms the doc names.
+//! Also the grant readers (`bridge_flag`, `table_grants_vs`, `table_grant_source`, `table_granted_rules`) and `spell::cast_target`.
+use super::*;
+
+fn rec(scope: &str, attackers: bool) -> TableMod {
+    TableMod { scope: scope.into(), attackers, ..Default::default() }
+}
+
+fn live(r: &TableMod) -> LiveMod {
+    LiveMod {
+        hit_mod: r.hit_mod,
+        casting_mod: r.casting_mod,
+        morale_mod: r.morale_mod,
+        ap_mod: 0,
+        def_mod: r.def_mod,
+        defense_mod: 0,
+        move_mod: 0,
+        range_in: r.range_in,
+        grants_rule: Rc::from(r.grants_rule.as_str()),
+        scope: Rc::from(r.scope.as_str()),
+        attackers: r.attackers,
+        once: true,
+        game: false,
+        name: Rc::from("x"),
+    }
+}
+
+const ROLES: [&str; 9] = ["attacker_own", "vs_target", "defense", "casting", "morale", "range", "speed", "grant", "grant_vs"];
+
+#[test]
+fn the_table_reading_equals_the_core_reading_off_its_three_arms() {
+    let mut n = 0;
+    for scope in ["", "melee", "shooting", "charging", "attacking"] {
+        for attackers in [false, true] {
+            for knob in 0..7 {
+                let mut r = rec(scope, attackers);
+                match knob {
+                    0 => r.hit_mod = -1,
+                    1 => r.def_mod = 1,
+                    2 => r.casting_mod = 2,
+                    3 => r.morale_mod = 1,
+                    4 => r.range_in = 6,
+                    5 => r.grants_rule = "Furious".into(),
+                    _ => {}
+                }
+                for name in ROLES.iter().filter(|n| **n != "speed") {
+                    let role = table_role(name).expect("a table role");
+                    for melee in [false, true] {
+                        assert_eq!(table_matches(&r, role, melee, false), matches(&live(&r), role, melee), "{scope} {attackers} {knob} {name} {melee}");
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(n, 5 * 2 * 7 * 8 * 2);
+}
+
+#[test]
+fn defense_reads_def_mod_alone_and_speed_the_records_own_inches() {
+    let mut r = rec("", false);
+    assert!(!table_matches(&r, Role::Defense, false, false), "a table record without def_mod is no defense record");
+    r.def_mod = -1;
+    assert!(table_matches(&r, Role::Defense, false, false));
+    let mut s = rec("", true);
+    s.rush_in = -4;
+    assert!(table_matches(&s, Role::Speed, false, false), "speed reads rush_in, whoever benefits");
+    s.rush_in = 0;
+    s.advance_in = 2;
+    assert!(table_matches(&s, Role::Speed, true, false));
+    assert!(!matches(&live(&s), Role::Speed, false), "the core's own Speed arm reads move_mod, zero on a table row");
+    assert!(!table_matches(&r, Role::Ap, false, false), "the table has no ap role");
+}
+
+#[test]
+fn a_spell_hit_drops_every_attack_scoped_record_whatever_melee_says() {
+    for melee in [false, true] {
+        for (scope, kept) in [("", true), ("melee", false), ("shooting", false), ("charging", false), ("attacking", true)] {
+            let mut r = rec(scope, false);
+            r.def_mod = 1;
+            assert_eq!(table_matches(&r, Role::Defense, melee, true), kept, "{scope} {melee}");
+        }
+    }
+}
+
+#[test]
+fn the_roles_are_the_tables_strings() {
+    for name in ROLES {
+        assert!(table_role(name).is_some(), "{name}");
+    }
+    for name in ["ap", "Defense", "", "attacking"] {
+        assert!(table_role(name).is_none(), "{name}");
+    }
+}
+
+fn grant(spell: &str, rule: &str, scope: &str, attackers: bool) -> TableMod {
+    TableMod { spell: spell.into(), grants_rule: rule.into(), scope: scope.into(), attackers, ..Default::default() }
+}
+
+#[test]
+fn a_bridge_flag_is_named_by_the_rule_or_its_scoped_name() {
+    for (g, f) in [("Bane", "bane"), (" Bane in Melee ", "bane"), ("Indirect when Shooting", "indirect"), ("Unstoppable", "unstoppable")] {
+        assert_eq!(bridge_flag(g), f, "{g}");
+    }
+    for g in ["", "  ", "Banes", "Bane(1)", "Quick Shot", "Indirect Aura", "bane", "Rending Boost"] {
+        assert_eq!(bridge_flag(g), "", "{g}");
+    }
+}
+
+#[test]
+fn the_attackers_side_grants_and_their_source() {
+    let rs = [grant("Own", "Furious", "", false), grant("Mark", "Relentless", "shooting", true), grant("Hex", "", "", true),
+        grant("Veil", "Slayer", "melee", true), grant("Mark 2", "relentless", "", true)];
+    assert_eq!(table_grants_vs(&rs), ["Relentless", "Slayer", "relentless"], "scope-blind, placement order");
+    assert_eq!(table_grant_source(&rs, "RELENTLESS"), "Mark", "the first one, case-insensitive");
+    assert_eq!(table_grant_source(&rs, "Furious"), "", "an own record is no attackers-side grant");
+    assert_eq!(table_grant_source(&rs, ""), "");
+}
+
+#[test]
+fn granted_rules_read_own_then_target_scoped_cut_and_deduped() {
+    let own = [grant("a", "Quick Shot", "", false), grant("b", "Bane in Melee", "melee", false), grant("c", "Mark Me", "", true),
+        grant("d", "Furious (spell)", "shooting", false)];
+    let target = [grant("e", "Slayer", "", true), grant("f", "Quick Shot", "", true), grant("g", "Indirect when Shooting", "shooting", true),
+        grant("h", "Fear", "", false), grant("i", "", "", true)];
+    assert_eq!(table_granted_rules(&own, &target, true), ["Quick Shot", "Furious", "Slayer", "Indirect"]);
+    assert_eq!(table_granted_rules(&own, &target, false), ["Quick Shot", "Bane", "Slayer"]);
+    assert!(table_granted_rules(&[], &[], true).is_empty());
+}
+
+#[test]
+fn the_cast_target_is_the_tables_fold_and_the_core_chance_reads_it() {
+    use crate::spell::{cast_success_chance_vs, cast_target, CAST_BASE_TARGET};
+    assert_eq!(cast_target(4, 0, 0), 4);
+    assert_eq!(cast_target(4, 1, 0), 3);
+    assert_eq!(cast_target(4, 0, 1), 5);
+    assert_eq!(cast_target(4, 9, 0), 2, "a natural 1 always fails");
+    assert_eq!(cast_target(4, 0, 9), 6, "a natural 6 always succeeds");
+    assert_eq!(cast_target(4, -3, -3), 4, "negative token counts read 0");
+    for base in 1..=7 {
+        for (b, i) in [(0, 0), (1, 0), (0, 2), (2, 1), (5, 5)] {
+            let net = CAST_BASE_TARGET - base;
+            assert_eq!(cast_success_chance_vs(net, b, i), crate::combat::success_chance(cast_target(base, b, i)), "{base} {b} {i}");
+        }
+    }
+}

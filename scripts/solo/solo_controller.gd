@@ -91,13 +91,13 @@ static func marker_metadata(spec: Dictionary) -> Array:
 
 
 ## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
-## long edge (`zone`, [x, z, w, h] metres) and who owns the -Z / +Z marker of an owned-marker mission, written into
+## long edge (`zone`, [x, z, w, h] metres, the core's 12" deep) and who owns the -Z / +Z marker of an owned-marker mission, written into
 ## `mission_markers` here. Returns the answer; {} (pushed) when the core refuses: no strip, so the side queues nothing.
-static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float,
-		depth: float) -> Dictionary:
+static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float) \
+		-> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var setup: Dictionary = core.call("deploy_side_setup", JSON.stringify({"mission": mission, "ai_neg_z": ai_neg_z,
-		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d, "depth_m": depth}, "", false, true))
+		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d}, "", false, true))
 	if setup.is_empty():
 		push_error("NmlCore.deploy_side_setup refused: %s" % str(core.call("last_error")))
 		return {}
@@ -5984,43 +5984,32 @@ static func has_exact_rule(unit: GameUnit, rule_name: String) -> bool:
 #    being tracked as an invisible "already used" flag.
 
 const REINFORCEMENT_RULE := "Reinforcement"
-## The landing strip: the copy must stand FULLY within this many inches of some table edge. The map's
-## `within_in` rules (3.6: 9"); this is only the fallback for a missing map.
-const REINFORCEMENT_EDGE_IN := 9.0
 
 
-## The landing strip's depth for `unit` in metres, read from the map's `within_in`.
-static func reinforcement_edge_m(unit: GameUnit) -> float:
-	return float(RulesRegistry.unit_param(unit, REINFORCEMENT_RULE, "within_in", REINFORCEMENT_EDGE_IN)) * INCHES_TO_METERS
+## D7-R12/R10 — the Reinforcement landing zone of `unit` (the ORIGINAL, never the rule-stripped copy) removed in
+## `round_no`, asked of the rules core (`NmlCore.reinforcement_zone`): `edge_m` (the band from any table edge, 0 = not a
+## carrier), `ring_m` (kept from every enemy base), `arrival_round`.
+static func reinforcement_zone_of(unit: GameUnit, round_no: int = 0) -> Dictionary:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.reinforcement_zone(BattleSim._unit_profile(unit), round_no, AiActRecorder.rules_epoch)
 
 
-## The no-go ring around every enemy model for a returning copy, in metres: 0 below rules epoch 73
-## (3.5 named no enemy distance), the Ambush ring (9") from 73 (3.6).
-static func reinforcement_enemy_ring_m() -> float:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return AMBUSH_MIN_ENEMY_DIST_M
-	return 0.0
+## D7-R8 — "arrive" when every one of the copy's `size` models was placed, else "lost": the core's whole-copy judge
+## (`NmlCore.reinforcement_place_outcome`, RULING 08.12.b).
+static func reinforcement_place_outcome(placed: int, size: int) -> String:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.reinforcement_place_outcome(placed, size)
 
 
 ## Where the copy may land, in the battle log's words (the book's own "fully"): `fully within 9" of a table edge`, plus
-## ` and over 9" from every enemy` once the ring applies.
-static func reinforcement_zone_text(band_m: float) -> String:
-	var text := "fully within %d\" of a table edge" % roundi(band_m / INCHES_TO_METERS)
-	if reinforcement_enemy_ring_m() > 0.0:
-		text += " and over %d\" from every enemy" % roundi(reinforcement_enemy_ring_m() / INCHES_TO_METERS)
+## ` and over 9" from every enemy` once the ring applies. `zone` is the core's answer (`reinforcement_zone_of`).
+static func reinforcement_zone_text(zone: Dictionary) -> String:
+	var text := "fully within %d\" of a table edge" % roundi(float(zone["edge_m"]) / INCHES_TO_METERS)
+	if float(zone["ring_m"]) > 0.0:
+		text += " and over %d\" from every enemy" % roundi(float(zone["ring_m"]) / INCHES_TO_METERS)
 	return text
-
-## The chain that must ALL carry the rule: the unit plus every attached hero.
-static func reinforcement_chain(unit: GameUnit) -> Array:
-	if unit == null:
-		return []
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			if h is GameUnit:
-				chain.append(h)
-	return chain
-
 
 ## Whether the rule is present on the unit at all — the gate for SHOWING the radial entry. A carrier
 ## that cannot use it right now still shows the entry and is refused with a reason (#224 transparency:
@@ -6059,11 +6048,6 @@ static func reinforcement_refusal(unit: GameUnit) -> String:
 		"not_shaken":
 			return "%s is neither Shaken nor destroyed" % unit.get_name()
 	return ""
-
-
-## The round the copy of a unit sacrificed in `round_no` arrives in: "the beginning of the NEXT round".
-static func reinforcement_arrival_round(round_no: int) -> int:
-	return round_no + 1
 
 
 ## The round `unit` is waiting for its copy in, or -1 when it is not waiting.
@@ -7794,43 +7778,6 @@ static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_
 	return copies if any_loadout else -1
 
 
-## OPR "Who Can Shoot" (GF Advanced Rules v3.5.1 p.8): "All models in a unit with line of sight to the
-## target, and that have a weapon that is within range of it, may fire at it." — shooting is PER MODEL:
-## count the shooter models that have BOTH range and LOS to at least one target model (the rulebook's
-## Dynasty Warriors example: 3 of 5 in range+LOS → 3 attacks). `los` is injected (terrain_overlay in the
-## game, a TerrainRules grid in tests) so this stays pure. Nearest-target-model first + early-out keeps
-## the check cheap; range gates before the LOS call (the expensive half).
-## `pairs_out` (optional, VFX volley cue): receives [shooter_pos, target_pos] for every model that counted —
-## the very pair whose LOS call said yes, so a tracer follows the segment the rule tested. The count never changes.
-## `first_hit` (step 2.3a, the drag's yes/no): stop at the first model that counts (1 or 0, same verdict).
-static func sighted_models(shooter_positions: Array, target_positions: Array, range_m: float, los: Callable,
-		pairs_out = null, first_hit := false) -> int:
-	if shooter_positions.is_empty() or target_positions.is_empty():
-		return 0
-	var range2 := range_m * range_m
-	var n := 0
-	for s in shooter_positions:
-		var sp := s as Vector3
-		# Nearest target model first: it is the most likely to be visible AND the cheapest to confirm.
-		var order: Array = target_positions.duplicate()
-		order.sort_custom(func(a, b) -> bool:
-			var da := Vector2(a.x - sp.x, a.z - sp.z).length_squared()
-			var db := Vector2(b.x - sp.x, b.z - sp.z).length_squared()
-			return da < db)
-		for t in order:
-			var tp := t as Vector3
-			if Vector2(tp.x - sp.x, tp.z - sp.z).length_squared() > range2:
-				break   # sorted by distance — everything after is farther still
-			if not los.is_valid() or bool(los.call(sp, tp)):
-				n += 1
-				if pairs_out != null:
-					(pairs_out as Array).append([sp, tp])
-				break
-		if first_hit and n > 0:
-			return n
-	return n
-
-
 ## The alternating-activation pump's next step (pure state machine — goal 003 P2 + the auto-tail fix).
 ## OPR alternation: each human activation is answered by ONE AI activation (REPLY, queued in `pending`);
 ## once the human side is exhausted the AI plays out its remaining units AUTOMATICALLY (TAIL — the rule's
@@ -8181,40 +8128,6 @@ static func casualty_order(unit: GameUnit) -> Array:
 	return alive
 
 
-## `casualty_order` with the survivors' chain kept (GF/AoF v3.5.1 p.8 "keeping unit coherency in mind", p.7 the 1"
-## chain + 9" spread). Greedy, one removal at a time: a wounded Tough body is still finished first (p.14 — no choice);
-## otherwise the first body in the value order whose removal leaves the survivors (joined heroes included) coherent
-## goes; when no removal can (the unit is already torn) the value order stands. "Coherent" allows the tape slack
-## (MEASURING_SLACK_INCHES): the AI places bodies exactly on 1.000", so a 1.003" hair must not read as already torn
-## (arena seed 2 replay: it switched the rule off and four casualties stranded the survivors). `max_picks` = how many leading picks
-## the caller can use (the wounds to land; 1 for a Deadly pick), the tail keeps the value order.
-## Measured 26.09.: 5 of 8 coherency violations after an AI move were casualty removal tearing the chain.
-## The core decides (`NmlCore.casualty_chain_order`, casualty::chain_order_over, the AI's own casualty pick); this packs the
-## group's bases and the value order and maps the slots back. Pinned by the shared fixture's `chains` (casualty_order.json).
-static func chain_casualty_order(unit: GameUnit, max_picks: int = -1) -> Array:
-	var order: Array = casualty_order(unit)
-	if order.size() <= 2:
-		return order   # one body left is coherent whichever goes
-	var host: GameUnit = unit
-	if unit.get_attached_to() is GameUnit:
-		host = unit.get_attached_to() as GameUnit   # a joined hero's losses are judged against the host's chain
-	var group: Array[ModelInstance] = host.get_alive_models_with_attached()
-	var q := {"bases": [], "order": [], "forced": [], "max_chain_in": RulesRegistry.book_chain_in(host), "max_picks": max_picks}
-	for m in group:
-		if SeparationChecker.shape_for_model(m) == null:
-			return order   # a node is gone (headless / mid-teardown) — nothing to measure
-		q["bases"].append(CoherencyChecker._base_row(m))
-	for i in order:
-		var m := unit.models[int(i)] as ModelInstance
-		q["order"].append(group.find(m))
-		if int(m.wounds_max) > 1 and int(m.wounds_current) < int(m.wounds_max):
-			q["forced"].append(group.find(m))   # a wounded Tough body is finished first (p.14, no choice)
-	var out: Array = []
-	for slot in (ClassDB.instantiate("NmlCore") as Object).call("casualty_chain_order", JSON.stringify(q, "", false, true)):
-		out.append(order[(q["order"] as Array).find(slot)])
-	return out
-
-
 ## Bug 25 (Takedown, GF v3.5.1 p.14): the ATTACKER's pick — the most valuable alive model in the
 ## target (hero-grade loadout > special weapon > elevated Tough). The exact inverse of casualty_order's
 ## defender-optimal ranking: highest rank first. -1 when the unit has no alive model. Attached heroes
@@ -8242,85 +8155,6 @@ static func attacker_pick_target(unit: GameUnit) -> Dictionary:
 	# would be NEW behaviour and needs its own A/B before it may replace this.
 	var idx := attacker_pick_model(unit)
 	return {} if idx < 0 else {"unit": unit, "index": idx}
-
-
-## Apply `wounds` to ONE model index (Takedown "resolved as a unit of [1]"): the model soaks its Tough
-## then dies; overflow does NOT spill to the unit (a unit of [1] has nowhere to spill). Returns the
-## unspent wounds (always ≥ 0 for a single model — the caller discards Takedown overkill).
-static func apply_wounds_to_model(unit: GameUnit, idx: int, wounds: int, on_changed: Callable, on_died: Callable) -> int:
-	if idx < 0 or idx >= unit.models.size():
-		return wounds
-	var m: ModelInstance = unit.models[idx]
-	if m == null or not m.is_alive:
-		return wounds
-	var remaining := wounds
-	var died := false
-	while remaining > 0 and m.is_alive:
-		died = m.apply_damage(1)
-		remaining -= 1
-	if died and on_died.is_valid():
-		on_died.call(m)
-	elif on_changed.is_valid():
-		on_changed.call(m)
-	return remaining
-
-
-## D17 (Q8, GF v3.5.1 p.13 Deadly + p.15 Tough) — where the NEXT Deadly wound lands: {"unit": GameUnit, "index": int,
-## "forced": bool}, {} once nothing in the joined chain is alive. The unit's own models come first and a joined hero
-## only when none of them is alive (p.15 "heroes must be assigned wounds last, even if already wounded"). Inside
-## the unit `casualty_order` ranks the models: an already-wounded Tough model first, most wounds taken first
-## ("continue to put wounds on the tough model with most wounds … until it is killed"), then the defender-optimal
-## removal order. `forced` = that first model is a wounded Tough one — the wound MUST go there, nobody chooses;
-## otherwise a FRESH model is about to be hit and the DEFENDER picks (a human clicks, the AI takes this order).
-static func deadly_pick(unit: GameUnit) -> Dictionary:
-	if unit == null:
-		return {}
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		chain.append_array(unit.get_attached_heroes())
-	for member in chain:
-		var gu := member as GameUnit
-		if gu == null or gu.get_alive_count() <= 0:
-			continue
-		var idx := int(chain_casualty_order(gu, 1)[0])
-		var m: ModelInstance = gu.models[idx]
-		return {"unit": gu, "index": idx, "forced": int(m.wounds_max) > 1 and int(m.wounds_current) < int(m.wounds_max)}
-	return {}
-
-
-## ONE Deadly(X) wound on `victim` (p.13): X wounds capped at what the model has left — the excess is lost, no
-## carry-over. Returns the wounds actually dealt.
-static func apply_deadly_hit(victim: ModelInstance, deadly_x: int, on_changed: Callable, on_died: Callable) -> int:
-	var absorb: int = mini(maxi(1, deadly_x), int(victim.wounds_current))
-	var died := false
-	for _d in range(absorb):
-		died = victim.apply_damage(1)
-	if died and on_died.is_valid():
-		on_died.call(victim)
-	elif on_changed.is_valid():
-		on_changed.call(victim)
-	return absorb
-
-
-static func apply_wounds_to_models(unit: GameUnit, wounds: int, on_changed: Callable, on_died: Callable) -> int:
-	var remaining := wounds
-	for i in chain_casualty_order(unit, wounds):
-		if remaining <= 0:
-			break
-		var m: ModelInstance = unit.models[i]
-		if m == null or not m.is_alive:
-			continue
-		var touched := false
-		var died := false
-		while remaining > 0 and m.is_alive:
-			died = m.apply_damage(1)
-			touched = true
-			remaining -= 1
-		if died and on_died.is_valid():
-			on_died.call(m)
-		elif touched and on_changed.is_valid():
-			on_changed.call(m)
-	return remaining
 
 
 ## What the P8 targeting mode does with one input event (pure, testable — the event→action resolution).
@@ -9111,7 +8945,7 @@ func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, block
 ## alternating turn); deploy_remaining() drains the queue (the one-click fallback and the fill-up
 ## when the human is out of units). Same rng draw order as the old all-at-once deploy_army, so a
 ## fixed seed still produces byte-identical placements.
-var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y"}
+var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed"}
 # D6a — Attack & Defend distance gates for the AI's main placements: {"min_from_enemy_in",
 # "max_from_friend_in", "min_from_marker_in"} in inches (a missing key = no such gate). {} = today's path.
 var _deploy_gates := {}
@@ -9136,7 +8970,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# joined hero deploys with its host, cargo rides its transport, a destroyed unit stays off.
 	var side: Array = army_manager.get_game_units_for_player(ai_slot)
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(army_manager, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
 		return 0
@@ -9162,7 +8996,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),
 				"why": "transport fill at deployment", "data": {}})
 	var all_units: Array = []   # the core's own drops, asked again now that the cargo rides (#230)
-	for i in (core.call("deploy_side_units", _deploy_side_rows(side)) as Dictionary).get("drops", []):
+	for i in (core.call("deploy_side_units", _deploy_side_rows(army_manager, side)) as Dictionary).get("drops", []):
 		all_units.append(side[i])
 	if all_units.is_empty():
 		return 0
@@ -9204,9 +9038,6 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_shapes[zk] = _deploy_zone_shapes_of[zk]
 	_deploy_zone_shapes_of = kept_shapes
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
-	# Forward-edge doctrine: the zone edge toward the table centre — every metre behind it is
-	# first-turn movement given away (the core's forward-edge term).
-	var forward_y: float = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
 	# B9 Scout (GF v3.5.1, PDF-verified): scouts deploy in their OWN phase after all other units
 	# ("After all other units are deployed … fully within 12\" of their deployment zone") — so they
 	# get a SEPARATE queue the caller drains via deploy_next_scout() once the main phase is done.
@@ -9229,40 +9060,55 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		scout_ids[int(id)] = true
 	_deploy_alt = {"zone": zone, "queue": main_queue, "scout_queue": scout_queue,
 		"all_units": all_units, "section_of": section_of, "occupied": [], "deployed": 0,
-		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids}
+		"seed": seed_value, "scout_ids": scout_ids}
 	_deploy_alt["main_total"] = main_queue.size()
 	return main_queue.size() + scout_queue.size()
 
 
-## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
-## in list order. State facts only; the core decides who fills and who drops.
-func _deploy_side_rows(side: Array) -> String:
+## A side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity, scout, reserved]` row per
+## game unit in list order (`unit_in_reserve`, `am`'s transport facts). State facts only; static for the hotseat path.
+static func _deploy_side_rows(am: OPRArmyManager, side: Array) -> String:
 	var rows: Array = []
 	for u in side:
 		var gu := u as GameUnit
-		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
-			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
-			army_manager.transport_capacity(gu)])
+		rows.append([false, false, false, 0, false, false] if gu == null else [gu.get_alive_count() > 0,
+			gu.has_method("is_attached") and gu.is_attached(), am.transport_of(gu) != null,
+			am.transport_capacity(gu), unit_has_scout(gu), unit_in_reserve(gu)])
 	return JSON.stringify(rows)
+
+
+## The units of `side` the Scout stage holds back (the core's `deploy_side_units` "scouts_aside"), in list order;
+## [] (pushed) when the core refuses.
+func scouts_set_aside(side: Array) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(army_manager, side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	return Array(picked["scouts_aside"]).map(func(i: int) -> GameUnit: return side[i])
+
+
+## The units of `side` that deploy in the main stage and count for the turn order (the core's `deploy_side_units`
+## "main"), in list order; [] (pushed) when the core refuses. Static: hotseat asks it without a solo controller.
+static func main_stage_units(am: OPRArmyManager, side: Array) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(am, side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	return Array(picked["main"]).map(func(i: int) -> GameUnit: return side[i])
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below
 ## it. One selector for the AI's band, its log line and the human's scout-phase texts (deployment.rs twin).
 static func scout_band_in() -> float:
-	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 12.0
+	return float(((ClassDB.instantiate("NmlCore") as Object).call("scout_band", AiActRecorder.rules_epoch) as Dictionary)["band_in"])
 
 
-## UX-13 (EPOCH_73_V36): the 9" Scout gap to enemy units that are not Scouts (deployment.rs).
+## UX-13 (EPOCH_73_V36): the Scout gap to enemy units that are not Scouts, in inches (0 = none), the core's
+## `NmlCore.scout_band` answer.
 static func scout_gap_in() -> float:
-	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0
-
-
-## B9: the deployment zone extended toward the table centre by the Scout band (scout_band_in).
-static func scout_extended_zone(zone: Rect2, forward_y: float) -> Rect2:
-	var ext := scout_band_in() * INCHES_TO_METERS
-	if absf(forward_y - zone.end.y) < absf(forward_y - zone.position.y):
-		return Rect2(zone.position, zone.size + Vector2(0.0, ext))
-	return Rect2(zone.position - Vector2(0.0, ext), zone.size + Vector2(0.0, ext))
+	return float(((ClassDB.instantiate("NmlCore") as Object).call("scout_band", AiActRecorder.rules_epoch) as Dictionary)["gap_in"])
 
 
 ## No AI without its tick (#1719): forget the AI side's deployment queues, its paced Ambush list and
@@ -9337,7 +9183,6 @@ func deploy_prioritise_by_points() -> Array:
 func deploy_set_zone(zone: Rect2, zone_shapes: Array = []) -> void:
 	_deploy_alt["zone"] = zone
 	_deploy_zone_shapes = zone_shapes
-	_deploy_alt["forward_y"] = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
 
 
 ## A phase's own distance gates for the AI's next placements (D7d); {} = none.
@@ -9365,8 +9210,6 @@ func deploy_next_scout() -> GameUnit:
 
 
 func _deploy_place_id(id: int) -> GameUnit:
-	var zone: Rect2 = _deploy_alt["zone"]
-	var forward_y: float = float(_deploy_alt.get("forward_y", INF))
 	var unit: GameUnit = (_deploy_alt["all_units"] as Array)[id]
 	var section: int = int((_deploy_alt["section_of"] as Dictionary).get(id, 2))
 	var is_scout: bool = (_deploy_alt.get("scout_ids", {}) as Dictionary).has(id)
@@ -9376,14 +9219,17 @@ func _deploy_place_id(id: int) -> GameUnit:
 	var spot: Vector2 = res["spot"]
 	_land_core_models(unit, spot, res["models"])
 	(_deploy_alt.get_or_add("placed", []) as Array).append(unit)
-	# containment for the cleanup (Bug 8): the side zone, a scout's band; a Vanguard placement may leave it
-	_deploy_zone_of[unit] = scout_extended_zone(zone, forward_y) if is_scout else zone
-	_deploy_zone_shapes_of[unit] = [] if is_scout else _deploy_zone_shapes   # the catalog shape it was placed under
-	if bool(res["pushed"]):
+	# containment for the cleanup (Bug 8), the core's answer: the side zone (under its catalog shape), a Scout's
+	# band, or none for a Vanguard unit it pushed ahead
+	var contain: PackedFloat64Array = res["contain"]
+	if contain.is_empty():
 		_deploy_zone_of.erase(unit)
 		_deploy_zone_shapes_of.erase(unit)
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_16_FREE_PLACEMENT:
-			vanguard_notes.append(_vanguard_note(unit))
+	else:
+		_deploy_zone_of[unit] = Rect2(contain[0], contain[1], contain[2], contain[3])
+		_deploy_zone_shapes_of[unit] = _deploy_zone_shapes if bool(res["contain_shaped"]) else []
+	if bool(res["vanguard_note"]):
+		vanguard_notes.append(_vanguard_note(unit))
 	for e in res["events"]:
 		var ev := e as Dictionary
 		record_decision({"kind": "deploy", "unit": unit.get_name(), "unit_id": id, "rule": str(ev["rule"]),
@@ -9744,9 +9590,6 @@ static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
 		if hero != null and hero.get_alive_count() > 0 and RulesRegistry.unit_rule_active(hero, "Re-Deployment"):
 			return hero
 	return null
-
-
-const AMBUSH_MIN_ENEMY_DIST_M := 0.2286   # OPR: Ambush arrivals deploy MORE THAN 9" from enemy units
 
 
 ## D7 (M4) — the unit's three arrival rings in metres, asked of the rules core (`NmlCore.arrival_rings`, read off the

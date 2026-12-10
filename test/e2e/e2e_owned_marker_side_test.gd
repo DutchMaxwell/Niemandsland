@@ -15,7 +15,7 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	_main.terrain_overlay.set_deployment_colors_flipped(false)
 	_main._solo_deploy_fsm = {"phase": "side", "winner_is_ai": false,
-		"w": 1.8, "d": 1.2, "depth": 0.3048, "objectives": [], "seed": 17}
+		"w": 1.8, "d": 1.2, "objectives": [], "seed": 17}
 
 
 func after_test() -> void:
