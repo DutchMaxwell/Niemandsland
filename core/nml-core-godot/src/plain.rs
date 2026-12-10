@@ -307,6 +307,12 @@ pub fn profile_of(d: &VarDictionary) -> Profile {
     }
 }
 
+/// One member of the AI estimate's unit view (`AiEv._facts_member`): the profile keys `profile_of` reads plus `alive`,
+/// the member's living model count.
+pub fn table_member(d: &VarDictionary) -> nml_core::unit::TableMember {
+    nml_core::unit::TableMember { p: profile_of(d), alive: dint(d, "alive", 0) }
+}
+
 /// NML-1073 M2-5b — this activation's DYNAMIC profile reading per unit, in the
 /// state's own key order (= roster order).
 ///

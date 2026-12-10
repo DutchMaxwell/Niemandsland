@@ -1288,3 +1288,15 @@ func test_no_table_code_keeps_the_scout_band_or_the_scout_gap_filter() -> void:
 	var brk := _span(_source("res://scripts/main.gd"), "func table_deploy_break(")
 	assert_bool(brk.contains("\"enemy_facts\"")).override_failure_message("table_deploy_break does not hand the enemy facts").is_true()
 	assert_bool(brk.contains("or SoloController.unit_has_scout(eu)")).override_failure_message("table_deploy_break filters the Scout enemies itself").is_false()
+
+
+## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
+## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
+func test_the_estimate_unit_facts_are_the_cores() -> void:
+	var src := _source("res://scripts/solo/ai_ev.gd")
+	assert_bool(_span(src, "static func ctx_for(").contains("core.ev_unit_facts(")).override_failure_message("ctx_for must ask the core").is_true()
+	for gone in ["static func regen_family_on(", "static func rule_on_defence_family(", "static func guarded_family_on(",
+			"static func melee_evasion_on(", "static func _brace_cut(", "static func _parry_dice(", "static func _parry_carrier_dice(",
+			"static func aircraft_hit_penalty(", "static func _fortified_over_in(", "static func _regen_target(",
+			"const REGEN_MOST_MODELS", "const MOST_MODELS_DEFENCE", "const MOST_MODELS_GUARDED", "const SELF_REPAIR_TARGET"]:
+		assert_bool(src.contains(gone)).override_failure_message("ai_ev.gd still holds %s" % gone).is_false()
