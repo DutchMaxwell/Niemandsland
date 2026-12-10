@@ -1588,7 +1588,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
                            tray: &[([f32; 2], f64)]| {
             let st = deployment::settle_units(specs, sd, zone);
             let mut units: Vec<deployment::SettleUnit> = st.iter().map(|p| p.1.clone()).collect();
-            deployment::deploy_finish_all(&mut units, board, walls, tray);
+            deployment::deploy_finish_all(&mut units, board, walls, tray, nml_core::acts::EPOCH_126_DEPLOY_CARGO_ABOARD);
             for (i, (pi, _)) in st.iter().enumerate() {
                 sd.placements[*pi].models = units[i].models.iter().map(|m| (m[0] as f64, m[1] as f64)).collect();
             }
@@ -1616,7 +1616,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
         let mut all: Vec<deployment::SettleUnit> = st1.iter().map(|p| p.1.clone()).collect();
         let n1 = all.len();
         all.extend(st2.iter().map(|p| p.1.clone()));
-        deployment::deploy_finish_all(&mut all, board, walls, &tray_second);
+        deployment::deploy_finish_all(&mut all, board, walls, &tray_second, nml_core::acts::EPOCH_126_DEPLOY_CARGO_ABOARD);
         for (i, (pi, _)) in st1.iter().enumerate() {
             sd1.placements[*pi].models = all[i].models.iter().map(|m| (m[0] as f64, m[1] as f64)).collect();
         }

@@ -277,27 +277,27 @@ func test_rule_detection_is_exact_and_rapid_ambush_is_the_only_alias() -> void:
 		.is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush")).is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, SoloController.RULE_AMBUSH_BEACON)).is_true()
-	assert_bool(SoloController.unit_has_ambush(beacon)) \
+	assert_bool(bool(SoloController.reserve_claim_of(beacon)["reserve"])) \
 		.override_failure_message("a beacon carrier deploys NORMALLY — it must never be set aside") \
 		.is_false()
 
 	var redeploy := _unit(2, [Vector3.ZERO])
 	redeploy.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
-	assert_bool(SoloController.unit_has_ambush(redeploy)) \
+	assert_bool(bool(SoloController.reserve_claim_of(redeploy)["reserve"])) \
 		.override_failure_message("Re-Deployment carriers deploy normally and leave LATER") \
 		.is_false()
 
 	# Rapid Ambush "counts as having Ambush" — the one true alias, item-granted included.
 	var rapid := _unit(2, [Vector3.ZERO])
 	rapid.unit_properties["special_rules"] = ["Rapid Ambush"]
-	assert_bool(SoloController.unit_has_ambush(rapid)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(rapid)["reserve"])).is_true()
 	var granted := _unit(2, [Vector3.ZERO])
 	granted.unit_properties["item_grants"] = {"Teleport Relay": ["Rapid Ambush"]}
-	assert_bool(SoloController.unit_has_ambush(granted)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(granted)["reserve"])).is_true()
 	# Ratings are stripped, plain Ambush still counts.
 	var plain := _unit(2, [Vector3.ZERO])
 	plain.unit_properties["special_rules"] = ["Ambush", "Tough(3)"]
-	assert_bool(SoloController.unit_has_ambush(plain)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(plain)["reserve"])).is_true()
 
 
 ## Surprise Attack (table PR): the book rule is stamped under the Infiltrate primitive in the SHIPPED
@@ -309,7 +309,7 @@ func test_surprise_attack_carrier_is_a_reserve_on_the_data_ring() -> void:
 	sa.unit_properties["special_rules"] = ["Surprise Attack"]
 	sa.unit_properties["game_system"] = "gf"
 	sa.unit_properties["faction_folder"] = "alien_hives"
-	assert_bool(SoloController.unit_has_ambush(sa)) \
+	assert_bool(bool(SoloController.reserve_claim_of(sa)["reserve"])) \
 		.override_failure_message("Surprise Attack counts as having Infiltrate — the carrier is a reserve") \
 		.is_true()
 	var solo: SoloController = auto_free(SoloController.new())
@@ -390,26 +390,26 @@ func test_arrival_round_gate_reads_rapid_ambush_and_the_return_date() -> void:
 func test_ambush_redeployment_needs_the_rule_on_every_model_and_once_per_game() -> void:
 	var jesters := _unit(2, [Vector3.ZERO, Vector3(0.05, 0, 0)])
 	jesters.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
-	assert_bool(SoloController.unit_all_models_ambush_redeploy(jesters)).is_true()
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
 
 	var hero := _unit(2, [Vector3(0.1, 0, 0)])
 	hero.unit_properties["special_rules"] = ["Hero"]
 	jesters.unit_properties["attached_heroes"] = [hero]
-	assert_bool(SoloController.unit_all_models_ambush_redeploy(jesters)) \
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)) \
 		.override_failure_message("a joined hero WITHOUT the rule breaks the 'all models' quantifier") \
 		.is_false()
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 	# The same hero WITH the rule re-opens it.
 	hero.unit_properties["special_rules"] = ["Hero", "Ambush Re-Deployment"]
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
 
 	# Once per game, and never while already off the table.
 	jesters.unit_properties["ambush_redeploy_used"] = true
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 	jesters.unit_properties["ambush_redeploy_used"] = false
 	jesters.unit_properties["ambush_reserve"] = true
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 
 
 ## The AI's documented withdraw heuristic: leave when under pressure, never off a held marker.
@@ -851,26 +851,29 @@ func test_host_move_carries_the_attached_hero() -> void:
 
 # === Per-model line of sight (GF v3.5.1 p.8 "Who Can Shoot") ===
 
-## The container strip the sight queries run against: x in [0,24)", z in [3,6)", 2.5" tall. It blocks the
-## southern half of the shooting line, so shooters at x=26,29 see PAST its end and x=2,5 are blocked.
-func _container_strip() -> Array:
-	var k := VolumetricLos.INCHES_TO_METERS
-	return [{"kind": "box", "c": Vector2(12.0, 4.5) * k, "he": Vector2(12.0, 1.5) * k, "yaw": 0.0,
-		"y0": 0.0, "y1": TerrainRules.volume_height_inches(TerrainRules.TerrainType.CONTAINER) * k,
-		"solid": true}]
+## The container strip the sight queries run against: x in [0,24)", z in [3,6)", 2.5" tall, as the core's sight reads
+## a placed container (rules 3.6). It blocks the southern half of the shooting line, so shooters at x=26,29 see PAST
+## its end and x=2,5 are blocked.
+func _container_strip() -> Object:
+	var k := 0.0254
+	var sight: Object = ClassDB.instantiate("NmlSight")
+	sight.load_terrain({"cells": [], "sandbox": [], "walls": [],
+		"containers": [{"c": [12.0 * k, 4.5 * k], "he": [12.0 * k, 1.5 * k], "yaw": 0.0}],
+		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0,
+			"inches_to_meters": k}}, AiActRecorder.EPOCH_73_V36)
+	return sight
 
 
-## A shooter/target point as the volumetric sight truth sees it: no footprint, eye at the 32 mm base height.
-func _sight_model(p: Vector3) -> Dictionary:
-	return {"c": Vector2(p.x, p.z), "r": 0.0, "y0": 0.0,
-		"y1": VolumetricLos.height_in_for_base_mm(32.0) * VolumetricLos.INCHES_TO_METERS}
+## A shooter/target point as the core's sight sees it: no footprint, as tall as a 32 mm base.
+func _sight_model(sight: Object, p: Vector3) -> PackedFloat64Array:
+	return PackedFloat64Array([p.x, 0.0, p.z, 0.0, float(sight.shaped_height_m(0.016, 0.0, 0.0, AiActRecorder.EPOCH_73_V36))])
 
 
 func test_sighted_models_gates_per_model_behind_a_blocker() -> void:
 	# A CONTAINER strip blocks the southern half of the shooting line: only the 2 clear models fire.
 	var strip := _container_strip()
 	var los := func(a: Vector3, b: Vector3) -> bool:
-		return VolumetricLos.has_los(_sight_model(a), _sight_model(b), strip)
+		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
 	var m := 0.0254
 	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
 	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
@@ -888,7 +891,7 @@ func test_sighted_models_reports_the_pairs_it_counted() -> void:
 	var m := 0.0254
 	var strip := _container_strip()   # blocks x in [0,24)" between the lines
 	var los := func(a: Vector3, b: Vector3) -> bool:
-		return VolumetricLos.has_los(_sight_model(a), _sight_model(b), strip)
+		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
 	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
 	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
 	var pairs: Array = []
@@ -1071,16 +1074,6 @@ func test_attention_beat_is_named_and_fast_ai_compresses_it() -> void:
 
 # === Blast(X) + Reliable (GF v3.5.1) ===
 
-func test_blast_hits_match_the_rulebook_example() -> void:
-	# "2 Attacks and Blast(3) scores two hits against a unit with 2 models. Each hit is multiplied by 2,
-	# so the target takes a total of 4 hits."
-	assert_int(AiCombatMath.blast_hits(2, 3, 2)).is_equal(4)
-	assert_int(AiCombatMath.blast_hits(2, 3, 10)).is_equal(6)   # full ×3 against a big unit
-	assert_int(AiCombatMath.blast_hits(2, 3, 1)).is_equal(2)    # capped at 1 model → ×1
-	assert_int(AiCombatMath.blast_hits(0, 3, 5)).is_equal(0)
-	assert_int(AiCombatMath.blast_hits(4, 0, 5)).is_equal(4)    # no Blast → unchanged
-
-
 func test_reliable_shoots_at_quality_2() -> void:
 	assert_int(AiCombatMath.reliable_quality(4, true)).is_equal(2)
 	assert_int(AiCombatMath.reliable_quality(4, false)).is_equal(4)
@@ -1261,9 +1254,9 @@ func test_route_reports_difficult_and_dangerous_independently() -> void:
 	assert_bool(solo._path_crosses_terrain(a, b, TerrainRules.PathCheck.DANGEROUS)).is_true()
 
 
-## Field-test finding 5: melee contact is measured base-to-base (not unit centre), and the charge snap pulls
-## the whole unit into clean base contact preserving formation (coherency).
-func test_nearest_melee_gap_and_charge_snap() -> void:
+## Field-test finding 5: melee contact is measured base-to-base (not unit centre). The charge snap into contact
+## is the core move door's (`NmlCore.unit_move` snap_in; core/nml-core-godot/src/movecall.rs).
+func test_nearest_melee_gap_is_base_to_base() -> void:
 	var att := _unit(2, [Vector3(0, 0, 0), Vector3(-0.05, 0, 0)])   # two round bases (r≈0.016 m)
 	var foe := _unit(1, [Vector3(0.05, 0, 0)])                       # ~0.018 m edge gap (~0.7") from the front model
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
@@ -1273,15 +1266,6 @@ func test_nearest_melee_gap_and_charge_snap() -> void:
 	solo.setup(army, null, null, 1, 2)
 	var gap := solo.nearest_melee_gap_in(att, foe)
 	assert_float(gap).is_between(0.5, 1.0)                           # within melee-engage tolerance, not touching
-	var back_before := att.models[1].node.global_position.x         # the rear model, for the coherency check
-	var snapped := solo.snap_charge(att, foe)
-	assert_float(snapped).is_greater(0.0)
-	# After the snap the nearest models are in clean contact (~0 gap) and the enemy did not move.
-	assert_float(solo.nearest_melee_gap_in(att, foe)).is_less(0.06)
-	assert_float(foe.models[0].node.global_position.x).is_equal_approx(0.05, 0.0001)
-	# The rear model translated by the SAME delta (rigid = coherency preserved).
-	var delta := att.models[0].node.global_position.x - 0.0
-	assert_float(att.models[1].node.global_position.x).is_equal_approx(back_before + delta, 0.0005)
 
 
 # === Round opener: the side that finished FIRST opens the next round (finding 7) ===
@@ -1913,21 +1897,7 @@ func test_rule_notes_carry_traversal_on_move() -> void:
 
 # === Testspiel-Welle 3 (2026-07-22) ===
 
-## Der Charge-Snap ist BEWEGUNG: das Restbudget = Budget minus längster Einzelmodell-Bogen.
-func test_last_move_remaining_in_uses_longest_model_arc() -> void:
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.last_move_budget_in = 6.0
-	var m := 0.0254
-	solo.last_move_paths = [
-		{"path": [Vector3.ZERO, Vector3(2.0 * m, 0, 0)]},                       # 2" Bogen
-		{"path": [Vector3.ZERO, Vector3(3.0 * m, 0, 0), Vector3(3.0 * m, 0, 2.5 * m)]},  # 5.5" Bogen
-	]
-	assert_float(solo.last_move_remaining_in()).is_equal_approx(0.5, 0.01)
-	solo.last_move_paths = []
-	assert_float(solo.last_move_remaining_in()).is_equal_approx(6.0, 0.01)
-
-
+## A charge with no travel does not keep the previous activation's move budget (the core close-in reads it).
 func test_no_move_activation_clears_previous_charge_snap_budget() -> void:
 	var human := _unit(1, [Vector3.ZERO])
 	var ai := _unit(2, [Vector3(0.5, 0, 0)])
@@ -1944,7 +1914,7 @@ func test_no_move_activation_clears_previous_charge_snap_budget() -> void:
 	ai.models[0].node.global_position = Vector3(0.032, 0, 0)
 	var second := solo._act(ai)
 	assert_int(int(second["action"])).is_equal(AiDecision.Action.CHARGE)
-	assert_float(solo.last_move_remaining_in()).is_equal_approx(0.0, 0.001)
+	assert_float(solo.last_move_budget_in).is_equal_approx(0.0, 0.001)
 
 
 ## Kanten-bewusster Difficult-Trigger: Pfadzentrum läuft AN der Zone vorbei, die Basenkante ragt hinein.
@@ -1976,53 +1946,50 @@ func test_spell_candidates_respects_caster_perspective() -> void:
 	assert_int(ai_enemies.size()).is_equal(2)
 
 
-## Gate-Refinement (2026-07-22): das Charge-Deklarations-Gate probt kanten-bewusst — ein Korridor,
-## dessen Mittellinie frei ist, dessen Basenbreite aber Difficult streift, zählt als gekappt.
+## Gate refinement (2026-07-22): the charge declaration gate probes edge-aware - a corridor whose centre line is
+## clear but whose base width grazes difficult ground counts as capped. The rules core judges it
+## (`CoreActivation.charge_gate`); the board is cell-aligned (3" cells), so the table and the core read the same ground.
 func test_charge_cap_gate_is_edge_aware() -> void:
-	var human := _unit(1, [Vector3(0, 0, 0)])
-	var ai := _unit(2, [Vector3(0.5, 0, 0)])
+	var zc := -0.5 * 0.0254   # both centres 0.5" below the cell seam z = 0: the 0.63" base edge reaches into the row above
+	var human := _unit(1, [Vector3(0, 0, zc)])
+	var ai := _unit(2, [Vector3(0.5, 0, zc)])
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {human.unit_id: human, ai.unit_id: ai}
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	var m := 0.0254
-	# Difficult-Band quer über ALLE Korridore (x 0.1..0.4 überspannt Mitte + beide 4"-Offsets),
-	# aber nur als schmaler Kanten-Streifen bei z >= -0.005 (Korridor-Mittellinien bei z=0 sind... )
-	# — einfacher: Wald überall außer einem schmalen z-Fenster, das die Mittellinie passiert, die
-	# Basenkante (0.5" Radius) aber nicht.
+	# Forest across x 3..15" everywhere but the free row z -3..0" the centre line runs in (both 4" doglegs cross it).
 	solo.terrain_type_at = func(p) -> int:
-		var v := p as Vector3
-		if v.x < 0.05 or v.x > 0.45:
-			return TerrainRules.TerrainType.NONE
-		# freies Fenster: |z| < 0.006 m (~0.24") — Mittellinien frei, 0.5"-Kante streift.
-		return TerrainRules.TerrainType.NONE if absf(v.z) < 0.006 else TerrainRules.TerrainType.FOREST
-	var from := Vector3(0.0, 0, 0)
-	var to := Vector3(0.5, 0, 0)
-	# Gap 19.7" > 6"-Cap; Modelle haben Default-Basenradius (~0.5").
-	assert_bool(solo._charge_capped_by_difficult(ai, from, to, 19.7)).is_true()
+		var x := (p as Vector3).x / 0.0254
+		var z := (p as Vector3).z / 0.0254
+		return TerrainRules.TerrainType.FOREST if x >= 3.0 and x < 15.0 and (z >= 0.0 or z < -3.0) \
+			else TerrainRules.TerrainType.NONE
+	var from := solo.unit_centre(ai)
+	var to := solo.unit_centre(human)
+	assert_bool(solo._path_crosses_terrain(from, to, TerrainRules.PathCheck.DIFFICULT)).override_failure_message(
+		"premise: the centre line itself is clear").is_false()
+	var gap := solo.nearest_melee_gap_in(ai, human)   # ~18.4" > the 6" cap
+	assert_bool(bool(CoreActivation.charge_gate(solo, ai, human, 24.0, gap)["difficult"])).is_true()
 
 
-## G4-T8: the cap gate probes to the CONTACT point, not the target's centre. The target stands 7.76" away
-## (centre to centre) with forest under its own base only; the charger's whole leg of ~6.5" is open ground.
+## G4-T8: the cap gate probes to the CONTACT point, not the target's centre. The target stands 9" away
+## (centre to centre) with forest under its own base only; the charger's whole leg of ~7.7" is open ground.
 ## The old probe ran to the target's centre, hit that forest and capped every charge from beyond 6".
 func _cap_to_contact_scene(epoch: int) -> Dictionary:
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = epoch
 	var charger := _unit(2, [Vector3(0.0, 0, 0)])
-	var target := _unit(1, [Vector3(7.76 * 0.0254, 0, 0)])
+	var target := _unit(1, [Vector3(9.0 * 0.0254, 0, 0)])
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {charger.unit_id: charger, target.unit_id: target}
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	solo.terrain_type_at = func(p) -> int:   # forest only under the target's base, from 0.2" before its centre
-		return TerrainRules.TerrainType.FOREST if (p as Vector3).x >= (7.56 * 0.0254) else TerrainRules.TerrainType.NONE
+	solo.terrain_type_at = func(p) -> int:   # forest from the cell seam x = 9" on: under the target's base only
+		return TerrainRules.TerrainType.FOREST if (p as Vector3).x >= (9.0 * 0.0254) else TerrainRules.TerrainType.NONE
 	var gap: float = solo.nearest_melee_gap_in(charger, target)
-	var from := Vector3(0.0, 0, 0)
-	var to := Vector3(7.76 * 0.0254, 0, 0)
 	var out := {"gap": gap,
-		"capped": solo._charge_capped_by_difficult(charger, from, to, gap)}
+		"capped": bool(CoreActivation.charge_gate(solo, charger, target, 12.0, gap)["difficult"])}
 	AiActRecorder.rules_epoch = epoch0
 	return out
 
@@ -2165,13 +2132,13 @@ func test_unit_has_ambush_covers_item_granted_rule() -> void:
 	# was never set aside, so the round-2 prompt had nothing to ask about.
 	var direct := _unit(1, [Vector3.ZERO])
 	direct.unit_properties["special_rules"] = ["Ambush"]
-	assert_bool(SoloController.unit_has_ambush(direct)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(direct)["reserve"])).is_true()
 	var granted := _unit(1, [Vector3.ZERO])
 	granted.unit_properties["special_rules"] = ["Tough(3)"]
 	granted.unit_properties["item_grants"] = {"Drop Pod": ["Ambush"]}
-	assert_bool(SoloController.unit_has_ambush(granted)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(granted)["reserve"])).is_true()
 	var plain := _unit(1, [Vector3.ZERO])
-	assert_bool(SoloController.unit_has_ambush(plain)).is_false()
+	assert_bool(bool(SoloController.reserve_claim_of(plain)["reserve"])).is_false()
 
 
 func test_scout_extended_zone_grows_toward_table_centre_at_epoch_72() -> void:

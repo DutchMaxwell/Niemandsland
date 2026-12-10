@@ -3142,7 +3142,7 @@ fn deploy_finish(
     let finish = |specs: &[UnitSpec], sd: &mut SideDeploy, zone: &Rect, tray: &[([f32; 2], f64)]| {
         let st = deployment::settle_units_at(specs, sd, zone, rules_epoch);
         let mut units: Vec<SettleUnit> = st.iter().map(|p| p.1.clone()).collect();
-        deployment::deploy_finish_all(&mut units, &board.inner, walls, tray);
+        deployment::deploy_finish_all(&mut units, &board.inner, walls, tray, rules_epoch);
         write_back(&st, 0, &units, sd);
     };
     // FIRST finish: the first deployer's units alone; tray rows: own
@@ -3165,7 +3165,7 @@ fn deploy_finish(
     let n1 = all.len();
     all.extend(st2.iter().map(|p| p.1.clone()));
     let tray_second: Vec<([f32; 2], f64)> = t1.iter().copied().chain(t2.iter().copied()).collect();
-    deployment::deploy_finish_all(&mut all, &board.inner, walls, &tray_second);
+    deployment::deploy_finish_all(&mut all, &board.inner, walls, &tray_second, rules_epoch);
     write_back(&st1, 0, &all, &mut sd1);
     write_back(&st2, n1, &all, &mut sd2);
     let mut out = Map::new();

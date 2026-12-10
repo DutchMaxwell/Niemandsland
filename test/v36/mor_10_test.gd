@@ -145,20 +145,21 @@ func test_the_ai_unit_takes_the_hero_quality_without_a_choice() -> void:
 	assert_int(_quality(t)).is_equal(3)
 
 
-## The once-per-unit `hero_morale` choice is offered for a unit an aura Hero helps, the same way it is for a joined
-## Hero, and no longer once the unit has its answer.
+## The once-per-unit `hero_morale` choice is probed for a human unit until the unit has its answer, and the core asks it
+## for a unit an aura Hero helps, the same way it does for a joined Hero.
 func test_the_hero_choice_is_offered_for_a_unit_near_an_aura_hero() -> void:
 	var t := _table(5.0)
 	var squad := t["squad"] as GameUnit
 	assert_array(CoreActivation.hero_morale_probes(t["main"], squad, [])).is_equal(["hero_morale:%s" % squad.unit_id])
+	assert_bool(MoraleHarness.core_asks_hero_choice(t["main"], squad)).override_failure_message("5\" from a Tough(9) Hero: the core asks").is_true()
 	squad.unit_properties["hero_tests_morale"] = true
 	assert_array(CoreActivation.hero_morale_probes(t["main"], squad, [])).is_empty()
 
 
-## Control: no Hero near, no choice to make.
+## Control: no Hero near, no choice to make - the probe goes out unseen and the core does not ask it.
 func test_no_hero_choice_is_offered_for_a_unit_far_from_the_aura_hero() -> void:
 	var t := _table(7.0)
-	assert_array(CoreActivation.hero_morale_probes(t["main"], t["squad"], [])).is_empty()
+	assert_bool(MoraleHarness.core_asks_hero_choice(t["main"], t["squad"])).override_failure_message("7\" away: no Hero lends, no question").is_false()
 
 
 ## rules-must-log (RED on origin/main): the applied aura names the Hero and the unit.

@@ -62,10 +62,14 @@
     mod skirmish_a_setup;
     mod deploy_judge;
     mod gate_break;
+    mod turn_order;
+    mod arrival_turn;
     mod mission_reserve;
     mod settle_verdicts;
+    mod reserve_claim;
     mod place_no_stack;
     mod cargo_aboard;
+    mod coherency_height;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle
     /// zone clamps its bounding square against (the driver's own read,
