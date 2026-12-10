@@ -52,12 +52,10 @@
       "scripts/main.gd:_solo_alternate_ambush_arrivals",
       "scripts/main.gd:_solo_ambush_enemy_positions",
       "scripts/main.gd:_solo_ambush_redeploy_execute",
-      "scripts/main.gd:_solo_beacon_cover_of",
       "scripts/main.gd:_solo_beacon_reads_of",
       "scripts/main.gd:_solo_begin_rapid_ambush_round_one",
       "scripts/main.gd:_solo_mission_reserve_rolls",
       "scripts/main.gd:_solo_mission_reserves_set_aside",
-      "scripts/main.gd:_solo_nearest_beacon_of",
       "scripts/main.gd:_solo_rapid_ambush_round_one",
       "scripts/main.gd:_solo_rapid_round_one_done",
       "scripts/main.gd:_solo_recycle_reserves_lost",
@@ -68,28 +66,18 @@
       "scripts/main.gd:_solo_stamp_rule_unit_arrival",
       "scripts/main.gd:_solo_warn_ambush_proximity",
       "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN",
-      "scripts/solo/solo_controller.gd:AMBUSH_BEACON_RADIUS_IN",
       "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M",
-      "scripts/solo/solo_controller.gd:BEACON_EPS_M",
-      "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M",
-      "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN",
-      "scripts/solo/solo_controller.gd:RULE_AMBUSH",
       "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON",
-      "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY",
       "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
       "scripts/solo/solo_controller.gd:_mission_arrival",
-      "scripts/solo/solo_controller.gd:_reserve_min_enemy_dist_m",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
       "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw",
       "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
-      "scripts/solo/solo_controller.gd:beacon_cover",
       "scripts/solo/solo_controller.gd:beacon_points",
-      "scripts/solo/solo_controller.gd:beacon_radius_m",
       "scripts/solo/solo_controller.gd:human_reserve_units",
       "scripts/solo/solo_controller.gd:mission_arrival_rolls",
       "scripts/solo/solo_controller.gd:mission_arrival_set",
       "scripts/solo/solo_controller.gd:mission_reserve_set",
-      "scripts/solo/solo_controller.gd:repel_ambush_dist_m",
       "scripts/solo/solo_controller.gd:set_aside_human_ambush",
       "scripts/solo/solo_controller.gd:unit_in_reserve"
     ],
@@ -771,9 +759,6 @@
     "scripts/main.gd:_solo_apply_mission_if_chosen": [
       "@deploy_sequence"
     ],
-    "scripts/main.gd:_solo_beacon_cover_of": [
-      "@deploy_arrival"
-    ],
     "scripts/main.gd:_solo_beacon_reads_of": [
       "@deploy_arrival"
     ],
@@ -839,9 +824,6 @@
     "scripts/main.gd:_solo_mission_reserves_set_aside": [
       "@deploy_sequence",
       "scripts/main.gd:_solo_deploy_follow"
-    ],
-    "scripts/main.gd:_solo_nearest_beacon_of": [
-      "@deploy_arrival"
     ],
     "scripts/main.gd:_solo_phase_gates": [
       "@deploy_sequence"
@@ -930,15 +912,9 @@
     "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN": [
       "@deploy_arrival"
     ],
-    "scripts/solo/solo_controller.gd:AMBUSH_BEACON_RADIUS_IN": [
-      "@deploy_arrival"
-    ],
     "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M": [
       "@deploy_arrival",
       "@deploy_reinforcement"
-    ],
-    "scripts/solo/solo_controller.gd:BEACON_EPS_M": [
-      "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:DEPLOY_COLS": [
       "@deploy_placement",
@@ -948,25 +924,13 @@
       "@deploy_placement",
       "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
     ],
-    "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M": [
-      "@deploy_arrival"
-    ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN": [
       "@deploy_reinforcement"
     ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
     ],
-    "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN": [
-      "@deploy_arrival"
-    ],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH": [
-      "@deploy_arrival"
-    ],
     "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON": [
-      "@deploy_arrival"
-    ],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY": [
       "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH": [
@@ -1032,11 +996,6 @@
       "@deploy_placement",
       "@deploy_sequence"
     ],
-    "scripts/solo/solo_controller.gd:_reserve_min_enemy_dist_m": [
-      "@deploy_arrival",
-      "scripts/main.gd:_solo_ambush_arrival_text",
-      "tools/ambush_arrival_dump.gd:_run_case"
-    ],
     "scripts/solo/solo_controller.gd:_try_place_reserve_unit": [
       "@deploy_arrival"
     ],
@@ -1053,15 +1012,9 @@
       "@deploy_sequence",
       "scripts/main.gd:_solo_human_gate_violation"
     ],
-    "scripts/solo/solo_controller.gd:beacon_cover": [
-      "@deploy_arrival"
-    ],
     "scripts/solo/solo_controller.gd:beacon_points": [
       "@deploy_arrival",
       "scripts/main.gd:_solo_ambush_human_turn"
-    ],
-    "scripts/solo/solo_controller.gd:beacon_radius_m": [
-      "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:deploy_army": [
       "tools/arena_match.gd:_deploy_side"
@@ -1207,11 +1160,6 @@
     ],
     "scripts/solo/solo_controller.gd:reinforcement_shape": [
       "scripts/main.gd:_reinforcement_human_ghost"
-    ],
-    "scripts/solo/solo_controller.gd:repel_ambush_dist_m": [
-      "@deploy_arrival",
-      "tools/ambush_arrival_dump.gd:_run_case",
-      "scripts/solo/solo_controller.gd:_repel_ambush_note"
     ],
     "scripts/solo/solo_controller.gd:roles_ai_pick": [
       "@deploy_sequence"

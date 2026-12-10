@@ -9136,7 +9136,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	for i in range(all_units.size()):
 		var u: GameUnit = all_units[i]
 		# Infiltrate (Bug 26) "counts as having Ambush" → same reserve/round-2 arrival as Ambush, only its
-		# arrival ring is 3" not 9" (handled per-unit at arrival via _reserve_min_enemy_dist_m).
+		# arrival ring is 3" not 9" (handled per-unit at arrival via arrival_rings_of).
 		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
 		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
 		# its transport's reserve and arrives inside it (the core's drop list never holds it).
@@ -9702,15 +9702,6 @@ static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
 
 
 const AMBUSH_MIN_ENEMY_DIST_M := 0.2286   # OPR: Ambush arrivals deploy MORE THAN 9" from enemy units
-const INFILTRATE_MIN_ENEMY_DIST_M := 0.0762   # Bug 26 (army-book Infiltrate, API-verified): "Counts as
-                                              # having Ambush, but may be deployed anywhere over 3" away
-                                              # from enemy units" — 3" (not 9") arrival ring.
-
-
-## Per-unit Ambush-arrival no-go radius from enemies (metres): Infiltrate and its aliases 3" (registry), plain Ambush
-## 9". D7 (M4): the rules core answers (`arrival_rings_of`).
-func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
-	return AMBUSH_MIN_ENEMY_DIST_M if unit == null else float(arrival_rings_of(unit)["ring_m"])
 
 
 ## D7 (M4) — the unit's three arrival rings in metres, asked of the rules core (`NmlCore.arrival_rings`, read off the
@@ -9952,25 +9943,15 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met"}
 
 
-## Repel Ambushers (army-book, grill round 2 cut B — official text: "Enemy units using Ambush must be
-## set up over 12\" away from this model's unit."): the arrival no-go radius (metres) an ENEMY unit
-## projects onto arriving Ambushers — 0 for a unit without the rule. Registry-tuned distance.
-const REPEL_AMBUSHERS_DIST_IN := 12.0
-static func repel_ambush_dist_m(enemy: GameUnit) -> float:
-	return 0.0 if enemy == null else float(arrival_rings_of(enemy)["repel_m"])
-
-
 # === Ambush variants, wave 1 (army-book rules, GF 3.5.2 / registry-tuned) ======================
 #
 # EXACT rule names everywhere below. GameUnit.has_special_rule matches by PREFIX, and both
 # "Ambush Beacon" and "Ambush Re-Deployment" begin with "Ambush" — so the prefix reader answered
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
-const RULE_AMBUSH := "Ambush"
 const RULE_INFILTRATE := "Infiltrate"
 const RULE_AMBUSH_BEACON := "Ambush Beacon"
 const RULE_RAPID_AMBUSH := "Rapid Ambush"
-const RULE_AMBUSH_REDEPLOY := "Ambush Re-Deployment"
 
 
 ## Whether `gu` carries EXACTLY `rule_name` — on its own rule line or through an item/upgrade grant.
@@ -9996,17 +9977,9 @@ static func unit_carries_rule(gu: GameUnit, rule_name: String) -> bool:
 # MAINTAINER RULING: "distance restrictions" is PLURAL — inside the circle EVERY enemy distance
 # restriction falls away, the base 9" (3" Infiltrate) arrival ring AND an enemy's Repel Ambushers
 # 12". The waiver is keyed to the beacon MODEL, not to its unit.
-const AMBUSH_BEACON_RADIUS_IN := 6.0
 ## A beacon this close to a spot that did NOT get the waiver is still NAMED (rules-must-log: a
 ## silently unapplied rule reads exactly like a broken one).
 const AMBUSH_BEACON_NOTICE_IN := 12.0
-const BEACON_EPS_M := 0.0005   # 0.5 mm ruler tolerance so "within 6\"" is not lost to float noise
-
-
-## Waiver radius (metres) a beacon carrier projects — registry-tuned (params carry beacon_in = 6).
-static func beacon_radius_m(carrier: GameUnit) -> float:
-	return float(RulesRegistry.unit_param(carrier, RULE_AMBUSH_BEACON, "beacon_in",
-		AMBUSH_BEACON_RADIUS_IN)) * INCHES_TO_METERS
 
 
 ## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}].
@@ -10031,12 +10004,6 @@ func beacon_points(slot: int) -> Array:
 				var p := mi.node.global_position
 				out.append({"pos": Vector2(p.x, p.z), "radius_m": r, "unit": gu.get_name()})
 	return out
-
-
-## The NEAREST beacon to `pos` — {name, dist_in, radius_in, covered}; {} when there is none.
-## `covered` is the waiver itself: the position lies within that beacon's radius. D7 (M5): the rules core answers.
-static func beacon_cover(pos: Vector2, beacons: Array) -> Dictionary:
-	return beacon_reads_of(PackedVector2Array([pos]), beacons)["nearest"]
 
 
 ## D7 (M5) — the Ambush Beacon reads of an arriving unit's model positions against `beacons` (beacon_points entries),
@@ -10329,7 +10296,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var mission_land: bool = bool(unit.unit_properties.get("mission_reserve", false)) and not _mission_arrival.is_empty()
 	var active_beacons: Array = [] if mission_land else beacons   # a mission reserve has no beacon waiver
 	var own_ring_m: float = float(_mission_arrival.get("min_from_enemy_in", 0.0)) * INCHES_TO_METERS \
-		if mission_land else _reserve_min_enemy_dist_m(unit)
+		if mission_land else float(arrival_rings_of(unit)["ring_m"])
 	var min_marker_m: float = float(_mission_arrival.get("min_from_marker_in", 0.0)) * INCHES_TO_METERS \
 		if mission_land else 0.0
 	var query := {
@@ -10362,7 +10329,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions)
 	if beacon_idx >= 0 and beacon_idx < active_beacons.size():
 		var bd := active_beacons[beacon_idx] as Dictionary
-		var brad := float(bd.get("radius_m", AMBUSH_BEACON_RADIUS_IN * INCHES_TO_METERS))
+		var brad := float(bd["radius_m"])
 		var gap_in := nearest_enemy_gap_in(spot, enemy_positions)
 		last_arrival_note = "Ambush Beacon: %s lands %s from the enemy — distance restrictions waived (within %d\" of %s)" % [
 			unit.get_name(), ("%.1f\"" % gap_in if gap_in < INF else "clear"),
@@ -10376,8 +10343,8 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var repel_note := _repel_ambush_note(unit, enemy_positions)
 	if not repel_note.is_empty():
 		last_arrival_note = repel_note if last_arrival_note.is_empty() else last_arrival_note + " · " + repel_note
-	var min_in: int = roundi(_reserve_min_enemy_dist_m(unit) / INCHES_TO_METERS)
-	var near := beacon_cover(spot, beacons)
+	var min_in: int = roundi(float(arrival_rings_of(unit)["ring_m"]) / INCHES_TO_METERS)
+	var near: Dictionary = beacon_reads_of(PackedVector2Array([spot]), beacons)["nearest"]
 	if not near.is_empty() and not bool(near["covered"]) and float(near["dist_in"]) <= AMBUSH_BEACON_NOTICE_IN:
 		last_arrival_note = "Ambush Beacon: not used — %s landed %.1f\" from %s (the waiver needs %d\" or less)" % [
 			unit.get_name(), float(near["dist_in"]), str(near["name"]), int(round(float(near["radius_in"])))]
@@ -10402,7 +10369,7 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 	for u in army_manager.get_all_game_units():
 		var gu := u as GameUnit
 		if gu != null and gu != unit and gu.get_alive_count() > 0 and not unit_in_reserve(gu) \
-				and int(gu.unit_properties.get("player_id", 0)) != my_pid and repel_ambush_dist_m(gu) > 0.0:
+				and int(gu.unit_properties.get("player_id", 0)) != my_pid and float(arrival_rings_of(gu)["repel_m"]) > 0.0:
 			carriers.append(gu.get_name())
 	if carriers.is_empty():
 		return ""

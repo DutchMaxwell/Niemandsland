@@ -350,7 +350,7 @@ SHIPPED_PLANNED = {
     # Ambush variants, wave 1 (2026-07-31). All three already carry mechanic.primitive "Ambush"
     # plus their own params in the registry ({beacon_in}, {arrive_from_round}, {re_reserve,
     # uses_per_game}) — only the "planned" status kept nulling them. The resolvers ship with this
-    # wave (SoloController.beacon_cover / may_arrive_this_round / ambush_redeploy_withdraw).
+    # wave (SoloController.beacon_reads_of / may_arrive_this_round / ambush_redeploy_withdraw).
     "Ambush Beacon",
     "Rapid Ambush",
     "Ambush Re-Deployment",
