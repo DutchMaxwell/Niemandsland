@@ -147,7 +147,7 @@ func test_the_aura_spelling_reaches_18_through_the_expansion() -> void:
 ## gf alien_hives: the hero carries the base rule itself; his 12" gun reaches 18", the host's stays 12".
 func test_a_joined_hero_carrying_the_rule_lifts_the_gate_to_18_at_73() -> void:
 	var pair := _host_and_hero(["Increased Shooting Range"])
-	assert_int(SoloController.shooting_range_bonus(pair[1])).is_equal(6)
+	assert_int(CoreActivation.boardless_range_bonus_in(pair[1])).is_equal(6)
 	assert_int(_main.solo_controller._gate_reach_in(pair[0])) \
 		.override_failure_message("the hero's own +6\" never reached the gate (host-only bonus read)").is_equal(18)
 
@@ -160,9 +160,9 @@ func test_ratmen_grenadiers_with_getrie_reach_18_at_73() -> void:
 	var host: GameUnit = units["Grenadiers"]
 	var hero: GameUnit = units["Getrie Veikasip"]
 	assert_array(host.get_attached_heroes()).override_failure_message("fixture: Getrie is not joined").contains([hero])
-	assert_int(SoloController.shooting_range_bonus(hero)) \
+	assert_int(CoreActivation.boardless_range_bonus_in(hero)) \
 		.override_failure_message("Getrie's own Increased Shooting Range was not read").is_equal(6)
-	assert_int(SoloController.shooting_range_bonus(host)) \
+	assert_int(CoreActivation.boardless_range_bonus_in(host)) \
 		.override_failure_message("the hero's rule is not the host's (host rules: %s, hero rules: %s)" % [
 			str(host.get_special_rules()), str(hero.get_special_rules())]).is_equal(0)
 	assert_int(_main.solo_controller._gate_reach_in(host)) \

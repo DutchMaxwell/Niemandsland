@@ -643,8 +643,6 @@ func test_unit_rules_of_primitive_resolves_data_aliases() -> void:
 	assert_int(int(((regen[0] as Dictionary)["params"] as Dictionary)["ignore_target"])).is_equal(6)
 	var banner := RulesRegistry.unit_rules_of_primitive(u, "Banner")
 	assert_int(banner.size()).is_equal(1)  # item-granted counts
-	assert_int(int(RulesRegistry.best_primitive_param(u, "Regeneration", "ignore_target", 5))).is_equal(6)
-	assert_int(int(RulesRegistry.best_primitive_param(u, "Ravage", "wound_target", 6))).is_equal(6)  # absent family → fallback
 	RulesRegistry.reset_cache()
 
 
@@ -721,7 +719,6 @@ func test_shot_modifier_and_stealth_alias_entries_resolve() -> void:
 	var u := GameUnit.new()
 	u.unit_properties = {"game_system": "gf", "faction_folder": "testfac",
 		"special_rules": ["Bad Shot", "Machine-Fog"]}
-	assert_int(int(RulesRegistry.best_primitive_param(u, "Shot Modifier", "hit_bonus", 0))).is_equal(-1)
 	var st := RulesRegistry.unit_rules_of_primitive(u, "Stealth")
 	assert_int(st.size()).is_equal(1)
 	assert_bool(bool(((st[0] as Dictionary)["params"] as Dictionary).get("applies_charged", false))).is_true()

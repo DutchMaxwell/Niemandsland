@@ -1196,3 +1196,15 @@ func test_the_unread_arrival_ring_constants_are_gone() -> void:
 	for gone in ["INFILTRATE_MIN_ENEMY_DIST_M", "REPEL_AMBUSHERS_DIST_IN", "BEACON_EPS_M", "func beacon_radius_m(",
 			"const RULE_AMBUSH :=", "RULE_AMBUSH_REDEPLOY"]:
 		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+
+
+## DROP-R: the AI, the previews, the recorder and the tools read the shooting reach from the core (`NmlCore.shoot_reach`,
+## `NmlCore.royal_legion_range_in` through `CoreActivation`), so the table's reach maths is deleted. RED: bring one back.
+func test_the_table_reach_maths_is_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["func effective_shoot_reach_in(", "func ranged_shroud_reach_in(", "func ranged_shroud_spec(",
+			"func target_range_penalty_in(", "func shooting_range_bonus(", "const ROYAL_LEGION_RANGE_BONUS_IN",
+			"const AIRCRAFT_TARGET_RANGE_PENALTY_IN"]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	assert_bool(_source("res://scripts/solo/rules_registry.gd").contains("func best_primitive_param(")) \
+		.override_failure_message("rules_registry.gd still holds best_primitive_param").is_false()

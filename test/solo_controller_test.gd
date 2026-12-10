@@ -572,17 +572,18 @@ func test_takedown_all_models_rules_answer_for_the_picked_models_own_unit() -> v
 ## via move_bands_for_props in the movement-range suite.
 func test_royal_legion_shooting_range_bonus() -> void:
 	var u := _unit(2, [Vector3(0, 0, 0)])
-	assert_int(SoloController.shooting_range_bonus(u)).is_equal(0)   # plain unit
-	u.unit_properties["special_rules"] = ["Royal Legion", "Tough(3)"]
-	assert_int(SoloController.shooting_range_bonus(u)).is_equal(4)
-	assert_int(SoloController.shooting_range_bonus(null)).is_equal(0)
+	assert_int(CoreActivation.boardless_range_bonus_in(u)).is_equal(0)   # plain unit
+	# The core reads the rule from the army book that defines it (Mummified Undead).
+	u.unit_properties.merge({"special_rules": ["Royal Legion", "Tough(3)"], "game_system": "aof",
+		"faction_folder": "mummified_undead"}, true)
+	assert_int(CoreActivation.boardless_range_bonus_in(u)).is_equal(4)
 	# NML-006: der Zauber-Reichweiten-Stempel addiert sich auf JEDEN Konsumenten dieser einen Quelle.
 	u.unit_properties["spell_range_mod"] = 6
-	assert_int(SoloController.shooting_range_bonus(u)).is_equal(10)   # Royal Legion 4 + Spruch 6
+	assert_int(CoreActivation.boardless_range_bonus_in(u)).is_equal(10)   # Royal Legion 4 + Spruch 6
 	u.unit_properties["special_rules"] = []
-	assert_int(SoloController.shooting_range_bonus(u)).is_equal(6)    # Stempel allein
+	assert_int(CoreActivation.boardless_range_bonus_in(u)).is_equal(6)    # Stempel allein
 	u.unit_properties.erase("spell_range_mod")
-	assert_int(SoloController.shooting_range_bonus(u)).is_equal(0)
+	assert_int(CoreActivation.boardless_range_bonus_in(u)).is_equal(0)
 
 
 ## NML-009 — Gate-Chord-Basen-Clamp (Leiter g51003, EXAKTE Capture-Geometrie in Metern): der Charger
@@ -1719,23 +1720,15 @@ func test_torn_unit_regroups_at_activation_start() -> void:
 	assert_bool(solo.unit_coherent_now(ai)).is_true()
 
 
-## Shrouding family (quick-win wave): the registry-aware reach seams. Ranged Shrouding trims a
-## shooter's working reach -6" (min 6"); Melee Shrouding trims the charge band -3" (min 6");
-## a plain target leaves both untouched, and effective_shoot_reach_in composes with Aircraft (flat).
+## Shrouding family (quick-win wave): the registry-aware charge seam. Melee Shrouding trims the charge band -3" (min 6");
+## a plain target leaves it untouched. The ranged half is the core's (`NmlCore.shoot_reach`, core_shoot_reach_door_test).
 func test_shroud_reach_seams() -> void:
 	var plain := _unit(1, [Vector3.ZERO])
-	var rs := _unit(1, [Vector3.ZERO])
-	rs.unit_properties["special_rules"] = ["Ranged Shrouding"]
 	var ms := _unit(1, [Vector3.ZERO])
 	ms.unit_properties["special_rules"] = ["Melee Shrouding"]
-	assert_float(SoloController.ranged_shroud_reach_in(24.0, plain)).is_equal_approx(24.0, 0.001)
-	assert_float(SoloController.ranged_shroud_reach_in(24.0, rs)).is_equal_approx(18.0, 0.001)
-	assert_float(SoloController.ranged_shroud_reach_in(9.0, rs)).is_equal_approx(6.0, 0.001)
 	assert_float(SoloController.melee_shroud_charge_in(12.0, plain)).is_equal_approx(12.0, 0.001)
 	assert_float(SoloController.melee_shroud_charge_in(12.0, ms)).is_equal_approx(9.0, 0.001)
 	assert_float(SoloController.melee_shroud_charge_in(8.0, ms)).is_equal_approx(6.0, 0.001)
-	assert_float(SoloController.effective_shoot_reach_in(24.0, rs)).is_equal_approx(18.0, 0.001)
-	assert_float(SoloController.effective_shoot_reach_in(24.0, plain)).is_equal_approx(24.0, 0.001)
 
 
 ## Vanguard (wahl-wave follow-up): after deploying, the unit is pushed up to 9" toward the table

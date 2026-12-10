@@ -39,12 +39,25 @@ func _unit(system: String, faction: String, rules: Array, grants: Array) -> Game
 	return u
 
 
+## FROZEN copy of `RulesRegistry.best_primitive_param` (deleted with the table's reach maths): the largest numeric value of
+## `key` across the unit's rules of `primitive`, `fallback` when none carries it.
+static func _best_param(unit: GameUnit, primitive: String, key: String, fallback: Variant) -> Variant:
+	var best: Variant = null
+	for e in RulesRegistry.unit_rules_of_primitive(unit, primitive):
+		var v: Variant = ((e as Dictionary).get("params", {}) as Dictionary).get(key)
+		if v == null:
+			continue
+		if best == null or ((v is float or v is int) and float(v) > float(best)):
+			best = v
+	return best if best != null else fallback
+
+
 ## FROZEN copies of the table's three readers (solo_controller.gd `_reserve_min_enemy_dist_m`, `repel_ambush_dist_m`,
 ## `beacon_points`' `unit_carries_rule` + `beacon_radius_m`; origin/main b2457a8ed), metres: the witness outlives the door.
 static func _table(gu: GameUnit) -> Array:
 	var ring := 0.2286
 	if gu.has_special_rule("Infiltrate") or bool(SoloController.reserve_claim_of(gu)["infiltrate_alias"]):
-		ring = float(RulesRegistry.best_primitive_param(gu, "Infiltrate", "min_enemy_dist_in", 0.0762 / IN)) * IN
+		ring = float(_best_param(gu, "Infiltrate", "min_enemy_dist_in", 0.0762 / IN)) * IN
 	var repel := 0.0
 	if RulesRegistry.unit_rule_active(gu, "Repel Ambushers"):
 		repel = float(RulesRegistry.unit_param(gu, "Repel Ambushers", "min_dist_in", 12.0)) * IN

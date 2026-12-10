@@ -238,7 +238,6 @@ const TARGET_RECORD_CAND_CAP := 8
 ## and enemies targeting the aircraft get the range penalty. The solo-AI section fixes the AI's aircraft
 ## move at exactly 30".
 const AIRCRAFT_MOVE_IN := 30.0
-const AIRCRAFT_TARGET_RANGE_PENALTY_IN := 12.0
 ## Compass headings sampled when no enemy-directed aircraft lane is legal/scoring (evenly spread, fixed
 ## order ⇒ deterministic tie behaviour).
 const AIRCRAFT_HEADINGS := 16
@@ -5490,28 +5489,6 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 	return MovementRangeController.move_bands_for_props(unit.unit_properties)
 
 
-## Shooting-range bonus (inches) a unit's special rules grant its ranged weapons — the wave-4 army-book
-## "Royal Legion" (Mummified Undead; official Army Forge text: "This model gets +4" range when shooting and
-## moves +2" when using Charge actions." — the +2" Charge flows through move_bands_for_props). Applied to
-## the AI's shoot decision + reach AND the human's target validity/preview, so both directions honour it.
-## Static + pure (unit-testable). Wave 5: the inch value is DATA (RulesRegistry "Royal Legion"
-## .range_bonus_in for the unit's system/faction); this constant is the byte-identical fallback.
-const ROYAL_LEGION_RANGE_BONUS_IN := 4
-static func shooting_range_bonus(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	# NML-006: active spell tokens with '+X" shooting range' (once) are stamped into unit_properties
-	# as "spell_range_mod" by the solo layer — read here so every consumer (AI reach/plan, human
-	# target validity, the sight fan's ring) honours them through this ONE bonus source.
-	var spell_in := int(unit.unit_properties.get("spell_range_mod", 0))
-	if unit.has_special_rule("Royal Legion"):
-		return spell_in + int(RulesRegistry.unit_param(unit, "Royal Legion", "range_bonus_in", ROYAL_LEGION_RANGE_BONUS_IN))
-	# Coverage wave: DATA aliases of the family (Lustbound — "+4\" range when shooting and +2\" when
-	# using Charge actions") via the generic primitive layer; the charge half rides the move bands.
-	var alias_in := int(RulesRegistry.best_primitive_param(unit, "Royal Legion", "range_bonus_in", 0))
-	return spell_in + alias_in
-
-
 ## Musician move-action bonus (inches) for a unit (wave 5, system-scoped): +1" on move actions when the
 ## unit carries Musician AND its book fields the rule (RulesRegistry gate — the GFF/AoFS picked-units
 ## variant still grants the bearer's own move; the pick facet is manual). 0.0 otherwise.
@@ -5760,43 +5737,6 @@ static func flies_through_units(unit: GameUnit) -> bool:
 	return unit != null and unit.has_special_rule("Flying") and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_75_TABLE_FIXES
 
 
-## Range penalty (inches) a shooter suffers when targeting `target` — the Aircraft rule reduces every
-## enemy's range against it (system-scoped data; 0 for anything that is not an aircraft).
-static func target_range_penalty_in(target: GameUnit) -> float:
-	if not is_aircraft(target):
-		return 0.0
-	return float(RulesRegistry.unit_param(target, "Aircraft", "target_range_penalty_in", AIRCRAFT_TARGET_RANGE_PENALTY_IN))
-
-
-static func ranged_shroud_spec(target: GameUnit) -> Dictionary:
-	if target == null:
-		return {}
-	if AiEv.most_models_family_on(target, "Ranged Shrouding"):
-		return {"name": "Ranged Shrouding",
-			"range_penalty_in": RulesRegistry.unit_param(target, "Ranged Shrouding", "range_penalty_in", AiCombatMath.SHROUD_RANGE_PENALTY_IN),
-			"floor_in": RulesRegistry.unit_param(target, "Ranged Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)}
-	for e in RulesRegistry.unit_rules_of_primitive(target, "Ranged Shrouding"):
-		var name := str((e as Dictionary).get("name", ""))
-		if name == "Ranged Shrouding" or not AiEv.rule_on_all_models(target, name):
-			continue
-		var params: Dictionary = (e as Dictionary).get("params", {})
-		return {"name": name,
-			"range_penalty_in": params.get("range_penalty_in", AiCombatMath.SHROUD_RANGE_PENALTY_IN),
-			"floor_in": params.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN)}
-	return {}
-
-
-## Ranged Shrouding (army-book: "-6\" range to a min. of 6\" when trying to shoot units where all models
-## have this rule"): the working reach against `target` — untouched when the rule is absent. Registry-
-## tuned penalty/floor; the aura-granted form is expanded at import (aura wave), so the plain rule check
-## sees it too.
-static func ranged_shroud_reach_in(reach_in: float, target: GameUnit) -> float:
-	var spec := ranged_shroud_spec(target)
-	if spec.is_empty():
-		return reach_in
-	return CoreActivation.rules_core().combat_shrouded_reach(reach_in, float(spec["range_penalty_in"]), float(spec["floor_in"]))
-
-
 ## #845 option (b) — the ONE-charge reach bonus a friendly unit gets against a TARGET carrying an
 ## attackers-side "Rapid Charge" grant (the Mark's record on the marked enemy): the granting rule's
 ## own registry `rush_mod` for the CHARGER's book, never a literal 4. 0.0 when the target carries
@@ -5851,12 +5791,6 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
 				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
 	return rush_in
-
-
-## The effective shooting reach against `target`: the Aircraft target penalty (flat -12") and Ranged
-## Shrouding (-6" floored at 6") folded into ONE seam, so every range gate measures the same reach.
-static func effective_shoot_reach_in(reach_in: float, target: GameUnit) -> float:
-	return ranged_shroud_reach_in(maxf(reach_in - target_range_penalty_in(target), 0.0), target)
 
 
 ## The AI's fixed aircraft move length (inches) — the solo-AI section pins aircraft at a straight 30"
