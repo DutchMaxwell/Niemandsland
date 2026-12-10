@@ -3988,8 +3988,7 @@ fn repair_once_toward_forward(
 
 /// `AMBUSH_MIN_ENEMY_DIST_M` (solo_controller.gd:9606) — the plain Ambush
 /// arrival ring, 9" ("arrivals deploy MORE THAN 9" from enemy units"). The
-/// caller picks between this and `UnitStatic::infiltrate_min_enemy_dist_in`
-/// exactly as `_reserve_min_enemy_dist_m` (:9617-9621) does.
+/// Infiltrate ring replaces it for an infiltrator (`arrival_rings`).
 pub const AMBUSH_MIN_ENEMY_DIST_M: f64 = 0.2286;
 /// `AMBUSH_BEACON_RADIUS_IN` (:9766) — a beacon MODEL's waiver circle, 6",
 /// registry-tuned per carrier (`beacon_radius_m`, :9775-9777) which is why the

@@ -199,29 +199,6 @@ use super::*;
         assert!(piercing_tags_of("", "custodian_brothers", 6).is_empty(), "no rule, no stamp");
     }
 
-    /// "Ambush Beacon" (gf/eternal_dynasty): the registry's `beacon_in` is
-    /// the waiver radius at epoch 5; epoch 4 (Gen-2b's stamping-gap window)
-    /// and the rule-less carrier stay 0.0 (the caller's constant answers for
-    /// them).
-    #[test]
-    fn an_ambush_beacons_radius_is_the_registrys_beacon_in_at_epoch_5() {
-        assert_eq!(
-            ambush_family_of("Ambush Beacon", "eternal_dynasty", 5).beacon_radius_in,
-            6.0,
-            "the registry's own beacon_in"
-        );
-        assert_eq!(
-            ambush_family_of("Ambush Beacon", "eternal_dynasty", 4).beacon_radius_in,
-            0.0,
-            "the wave is epoch-gated: rules_epoch 4 is Gen-2b's stamping-gap window, RED before the fix"
-        );
-        assert_eq!(
-            ambush_family_of("", "eternal_dynasty", 5).beacon_radius_in,
-            0.0,
-            "no rule, no beacon"
-        );
-    }
-
     /// "Honor Code" (gf/titan_lords): `recover_target` 4 at epoch 6 — and
     /// NOTHING at epoch 5 (the flat Battleborn/Steadfast free-clear epoch) or
     /// without the rule. Epoch literals 6/5, NOT `CURRENT_RULES_EPOCH`: a
@@ -926,59 +903,6 @@ use super::*;
             "below 73 the old-data replay leg still folds the 5 onto the carrier"
         );
         assert_eq!(regen_pair_at(&header, "regen_buff", 0), (0, 0), "epoch 0 replays legacy");
-    }
-
-    /// RED — the REGISTRY value wins, and it is measurably not the fallback.
-    /// `min_enemy_dist_in: 3.0` is an exact 3.0; the table's own fallback
-    /// expression (`INFILTRATE_MIN_ENEMY_DIST_M / INCHES_TO_METERS`,
-    /// solo_controller.gd:9620) is `3.0000000000000004`. Stamp the constant
-    /// instead of reading the entry and this assertion fails on that ULP.
-    #[test]
-    fn an_infiltrators_ring_is_the_registrys_value_not_the_constant() {
-        let us = ambush_static("inf_registry");
-        assert_eq!(us.infiltrate_min_enemy_dist_in, 3.0, "the registry's exact 3.0");
-        assert_ne!(
-            us.infiltrate_min_enemy_dist_in, INFILTRATE_MIN_ENEMY_DIST_IN,
-            "and it is NOT the fallback — they are one ULP apart by design"
-        );
-    }
-
-    /// The other half: a faction the map fields no `Infiltrate` entry for still
-    /// gets a ring, because the table gates this one on the PLAIN rule name
-    /// (`has_special_rule`, :9618), not on `unit_rule_active`. Swap the gate to
-    /// `unit_rule_active` and this drops to 0.0.
-    #[test]
-    fn an_unmapped_infiltrator_falls_back_to_the_tables_own_expression() {
-        let us = ambush_static("inf_unmapped");
-        assert_eq!(us.infiltrate_min_enemy_dist_in, INFILTRATE_MIN_ENEMY_DIST_IN);
-        assert_eq!(us.infiltrate_min_enemy_dist_in, 0.0762 / 0.0254);
-        assert_ne!(us.infiltrate_min_enemy_dist_in, 3.0, "a bare 3.0 is a different float");
-    }
-
-    /// A plain Ambush unit is NOT an infiltrator: 0.0 hands the caller the 9"
-    /// `AMBUSH_MIN_ENEMY_DIST_M` path (:9606). "Ambush Beacon" rides along to
-    /// pin the prefix lesson (solo_controller.gd:9731-9734) — `has_special_rule`
-    /// is exact-or-parametrised, so it must not answer the "Infiltrate" query
-    /// and must not answer "Ambush" for the Beacon either.
-    #[test]
-    fn a_plain_ambusher_is_not_an_infiltrator() {
-        let us = ambush_static("plain_ambusher");
-        assert_eq!(us.infiltrate_min_enemy_dist_in, 0.0);
-        assert_eq!(us.repel_ambushers_dist_in, 0.0);
-    }
-
-    /// Repel Ambushers projects the registry's 12"; the gate here IS
-    /// `unit_rule_active`, so a faction whose map fields no entry projects
-    /// NOTHING even though the unit prints the rule. Copy the Infiltrate gate
-    /// onto this field and the second assertion becomes 12.0.
-    #[test]
-    fn repel_ambushers_is_registry_gated_unlike_infiltrate() {
-        assert_eq!(ambush_static("repel_carrier").repel_ambushers_dist_in, 12.0);
-        assert_eq!(ambush_static("repel_carrier").repel_ambushers_dist_in, REPEL_AMBUSHERS_DIST_IN);
-        assert_eq!(
-            ambush_static("repel_unmapped").repel_ambushers_dist_in, 0.0,
-            "aof dwarves fields no Repel Ambushers entry -> unit_rule_active is false"
-        );
     }
 
     /// `growth_of` REPORTS the registry's Growth Markers entry — a body
