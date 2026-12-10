@@ -1914,24 +1914,26 @@ func solo_begin_pass(unit: GameUnit) -> void:
 
 
 ## D22 (NML-984): YOUR half of the Speed Feat family (NACHTMAHR's is its endgame spend in
-## solo_controller.gd). The radial entry spends it for this activation: the shared once-per-game
-## flag (synced — the other table's wheel must not offer it again), the bonus as a round-long speed
-## record (its spell_move_mod stamp feeds the move bands and travels, NML-929), the AI's own log
-## words, and any shown move rings are rebuilt at once.
+## solo_controller.gd). The radial entry spends it for this activation. The core answers whether the unit's ONE feat is
+## still open and for how much (`NmlCore.speed_feat_spend`, EPOCH_130_SPEED_FEAT_FAMILY: a Speed Feat Aura hands the unit
+## that feat, never a second one); the table writes the shared once-per-game flag (synced — the other table's wheel must
+## not offer it again), the bonus as a round-long speed record (its spell_move_mod stamp feeds the move bands and travels,
+## NML-929), the AI's own log words, and rebuilds any shown move rings at once.
 func solo_spend_speed_feat(unit: GameUnit) -> void:
-	var feats := SoloController.unspent_speed_feats(unit)
-	if unit == null or feats.is_empty() or _solo_is_ai_unit(unit):
+	if unit == null or _solo_is_ai_unit(unit):
 		return
-	var n := str((feats[0] as Dictionary)["name"])
+	var feat := CoreActivation.speed_feat_spend(solo_controller, unit)
+	if not bool(feat.get("open", false)):
+		return
+	var n := str(feat["name"])
 	if unit.is_activated:
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s has already activated this round — the feat stays unspent" % [n, unit.get_name()])
 		return
 	if core_door_refused(unit):   # one-core P3 step 64: the feat is spent INSIDE an activation (steps 37, 67 journal it)
 		return
-	var sp: Dictionary = (feats[0] as Dictionary).get("params", {})
-	var adv := int(sp.get("advance_mod", 2))
-	var rush := int(sp.get("rush_mod", 2))
+	var adv := int(feat["advance_mod"])
+	var rush := int(feat["rush_mod"])
 	_sync_unit_property(unit, SoloController.speed_feat_flag(n), true)
 	_solo_record_spell_mod(unit, n, {"modifier": {"advance_in": adv, "rush_in": rush}, "duration": "round", "quiet": true})
 	_log_rule_event(BattleLog.Category.MOVEMENT,
@@ -1942,6 +1944,11 @@ func solo_spend_speed_feat(unit: GameUnit) -> void:
 			if node != null and movement_range_controller.is_active(node):
 				movement_range_controller.clear(node)
 				movement_range_controller.toggle([node])
+
+
+## The radial's Speed Feat entry: a human unit whose one feat the core still holds open (`NmlCore.speed_feat_spend`).
+func solo_speed_feat_open(unit: GameUnit) -> bool:
+	return unit != null and not _solo_is_ai_unit(unit) and bool(CoreActivation.speed_feat_spend(solo_controller, unit).get("open", false))
 
 
 ## Drive the alternation state machine until it waits for the human or the round ends. TAIL activations
@@ -4774,12 +4781,17 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 
 
 ## D6 hand-over: the core names whose deployment turn it is now (`NmlCore.deploy_turn`; `last` = the slot that just
-## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the start gate is checked
-## and round 1 begins (the roll-off winner takes the first turn, p.7).
+## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the tail runs.
 func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
+	_solo_deploy_done_tail()
+
+
+## The deployment's DONE tail (the core said DONE): the start gate is checked and round 1 begins (the roll-off winner
+## takes the first turn, p.7).
+func _solo_deploy_done_tail() -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	if phase != "done":
 		# "No units left" / "✓ Done" is an ASSERTION, not a fact: _solo_deploy_human_out sets human_out
@@ -6378,7 +6390,7 @@ func _solo_unit_rating(unit: GameUnit, rule_name: String) -> int:
 # === NML-937: Retaliate, per carrier and per wound (v3.5.3) ===================================
 
 ## A weapon profile with Thrust's charge AP bonus folded in (GF/AoF v3.5.1 p.14: "+1 to hit rolls and
-## AP(+1) in melee" when charging). The +1 to-hit is applied by the caller via AiCombatMath.thrust_to_hit;
+## AP(+1) in melee" when charging). The +1 to-hit is applied by the caller via the core's combat_thrust_to_hit;
 ## this folds AP(+1). Returns the profile unchanged when the weapon lacks Thrust or the unit is not
 ## charging, and never mutates the input.
 func _solo_thrust_profile(profile: Dictionary, charging: bool) -> Dictionary:
@@ -7773,7 +7785,7 @@ func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: Strin
 func _solo_ask_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, hits: int, defense: int, ap: int) -> void:
 	var defender_lbl: String = _roller_label(target)
 	if not _solo_auto_saves:
-		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.shown_target(int(CoreActivation.rules_core().combat_save_target(defense, ap)))]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
+		var ap_note: String = (" (AP %d → save on %d+)" % [ap, int(CoreActivation.rules_core().combat_modified_hit_target(CoreActivation.rules_core().combat_save_target(defense, ap), 0))]) if ap > 0 else " (save on %d+)" % int(CoreActivation.rules_core().combat_modified_hit_target(defense, 0))
 		# Saves are not optional — one clear action, no cancel button. UI audit 2026-07-24: ESC used to
 		# lock the board here (the MOST frequent solo prompt); on the card ESC answers too, and either
 		# way we roll.
@@ -7829,11 +7841,11 @@ func _solo_log_save_threshold(defender: GameUnit, defense: int, ap: int) -> void
 ## unit test; thresholds within 2..6 keep the old format byte-identical.
 static func save_threshold_text(defense: int, ap: int) -> String:
 	var target: int = defense + ap
-	var shown: int = AiCombatMath.shown_target(defense)
+	var shown: int = CoreActivation.rules_core().combat_modified_hit_target(defense, 0)
 	if ap > 0 and target > 6:
 		return "6 only (Def %d+, AP %d — a natural 6 always saves)" % [shown, ap]
 	if ap > 0:
-		return "%d+ (Def %d+, AP %d)" % [AiCombatMath.shown_target(target), shown, ap]
+		return "%d+ (Def %d+, AP %d)" % [int(CoreActivation.rules_core().combat_modified_hit_target(target, 0)), shown, ap]
 	return "%d+" % shown
 
 

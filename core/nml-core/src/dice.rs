@@ -167,7 +167,8 @@ impl Tray {
         (0..n).map(|_| self.rng.randi_range(1, 6) as u8).collect()
     }
 
-    /// A roll whose faces cannot change which weapon a volley fires (the Precision Spotter's 4+: its markers only move hit rolls).
+    /// A roll whose faces cannot change which weapon a volley fires (the Precision and Piercing Spotters' 4+: their markers only
+    /// move hit rolls or AP).
     /// Starved, it still asks for its faces (`NeedRoll`), but the volley_shots record (`note_shot`) stays exact through it.
     pub fn roll_aside(&mut self, count: usize) -> Vec<u8> {
         if let Some(f) = self.feed.as_mut() {
@@ -1417,7 +1418,12 @@ fn shred_faces(faces: &[u8], reroll: &[u8], low: i64, target: i64) -> i64 {
 
 /// Rules 3.6 (SHO-14) — `Pierce`: the save ignores POSITIVE Defense modifiers; Armor and negatives stay.
 pub(crate) fn pierce_ignores(p: &ShootProfile, epoch_ctx: &Ctx) -> bool {
-    rule_on(epoch_ctx.rules_epoch, EPOCH_73_V36) && p.rules.iter().any(|r| r.trim() == "Pierce")
+    pierce_ignores_of(&p.rules, epoch_ctx.rules_epoch)
+}
+
+/// `pierce_ignores` on a bare rule list at `rules_epoch`: the AI estimate's question about a weapon it has no profile of.
+pub fn pierce_ignores_of(rules: &[String], rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, EPOCH_73_V36) && rules.iter().any(|r| r.trim() == "Pierce")
 }
 
 /// One-core P3 step 25: `save_threshold_text` (main.gd:11634) — Defense `d` worsened by AP `a`; a natural 6

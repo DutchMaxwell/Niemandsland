@@ -157,8 +157,10 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		assert_str(body).is_not_empty()
 		assert_bool(body.contains("AiDeployment.")).override_failure_message("the table draws or searches: %s" % body.left(40)).is_false()
 		assert_bool(body.contains("randi_range(")).override_failure_message("the table draws its own dice: %s" % body.left(40)).is_false()
-	assert_bool(begin.contains("\"deploy_fill\"") and begin.contains("\"deploy_order\"")).override_failure_message(
+	assert_bool(begin.contains("\"deploy_fill_seeded\"") and begin.contains("\"deploy_order\"")).override_failure_message(
 		"deploy_begin does not ask the core for its draws").is_true()
+	assert_bool(begin.contains("RandomNumberGenerator")).override_failure_message(
+		"deploy_begin holds a generator of its own (P-2: the core seeds the side's stream)").is_false()
 	assert_bool(place.contains("deploy_spot(")).override_failure_message("_deploy_place_id does not ask the core").is_true()
 	assert_bool(_span(src, "func deploy_spot(").contains(".call(\"deploy_place\"")).override_failure_message(
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
@@ -674,13 +676,16 @@ func test_the_table_morale_resolver_is_gone() -> void:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 
-## Code Red d1 (planner family): the AI estimate asks the rules core's `combat_*` doors for its save-side numbers; the
-## AiCombatMath twins are gone. RED: put any of them back.
+## Code Red d1 (planner family): the AI estimate asks the rules core's `combat_*` doors for its save-side and to-hit
+## numbers and its Shrouding reach; the AiCombatMath twins are gone. RED: put any of them back.
 func test_the_save_side_combat_math_twins_are_gone() -> void:
 	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
 	for gone in ["static func success_chance(", "static func shielded_defense(", "static func covered_defense(",
 			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap(",
-			"static func save_target(", "static func count_blocks(", "static func at_or_below_half(", "static func _ints("]:
+			"static func save_target(", "static func count_blocks(", "static func at_or_below_half(", "static func _ints(",
+			"static func shown_target(", "static func modified_hit_target(", "static func shooting_hit_modifier(",
+			"static func melee_hit_modifier(", "static func thrust_to_hit(", "static func pierce_ignores(",
+			"static func shrouded_reach("]:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 

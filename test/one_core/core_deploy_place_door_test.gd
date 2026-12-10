@@ -90,6 +90,35 @@ func test_the_draws_come_from_the_core_on_the_same_stream() -> void:
 	assert_array(sections).is_equal(Array(drawn["section_of"]))
 
 
+## P-2: the side's stream is the core's. For every seed the seeded fill door draws exactly what the table's own
+## generator (`rng.seed = seed`, its `state` handed to `deploy_fill`) drew, leaves the same stream behind, and the queue
+## `deploy_order` draws from it is the same. RED before the door existed.
+func test_the_seeded_fill_door_draws_the_old_table_stream() -> void:
+	var core := _core()
+	var caps := PackedInt64Array([2, 0, 0, 3, 0, 0])
+	var needs := PackedInt64Array([-1, 1, 1, -1, 1, 2])
+	var rows := JSON.stringify([[false, false], [true, false], [false, true], [false, false]])
+	var filled_any := 0
+	for s in 60:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		var old: Dictionary = core.call("deploy_fill", caps, needs, rng.state)
+		var got: Variant = core.call("deploy_fill_seeded", caps, needs, s)
+		var ok := got is Dictionary and not (got as Dictionary).is_empty()
+		assert_bool(ok).override_failure_message("seed %d: the seeded door gave no answer" % s).is_true()
+		if not ok:
+			return
+		assert_array(Array(got["fills"])).override_failure_message("seed %d: fills" % s).is_equal(Array(old["fills"]))
+		assert_int(int(got["state"])).override_failure_message("seed %d: stream after the fill" % s) \
+			.is_equal(int(old["state"]))
+		var q_old: Dictionary = core.call("deploy_order", int(old["state"]), rows)
+		var q_got: Dictionary = core.call("deploy_order", int(got["state"]), rows)
+		assert_array([q_got["main"], q_got["scouts"], q_got["section_of"]]) \
+			.is_equal([q_old["main"], q_old["scouts"], q_old["section_of"]])
+		filled_any += 1 if not (old["fills"] as PackedInt64Array).is_empty() else 0
+	assert_int(filled_any).override_failure_message("no seed filled a transport: the fill draw is untested").is_greater(0)
+
+
 func test_a_joined_hero_rides_in_the_cores_footprint() -> void:
 	var ai := _unit(2, "Guard", [Vector3(2, 0, 2), Vector3(2.1, 0, 2)])
 	var hero := _unit(2, "Captain", [Vector3(2.3, 0, 2)], {"base_size_round": 60})
