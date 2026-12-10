@@ -90,14 +90,8 @@ static func marker_metadata(spec: Dictionary) -> Array:
 	return markers
 
 
-## D10a (R10a): the VIP marker moves up to 12" and stops 6" from the target edge, which is the
-## edge OPPOSITE `deploy_edge` (its z sign). Returns the new z in inches; x is unchanged.
+## D10a (R10a): a human defender's VIP marker click reach (the walk itself is the rules core's `vip_walk_z`).
 const VIP_MOVE_IN := 12.0
-static func vip_walk_z(z_in: float, deploy_edge: int, depth_in: float) -> float:
-	var dir := -float(signi(deploy_edge))
-	var to_stop := (depth_in / 2.0 - 6.0) * dir - z_in
-	var step := clampf(to_stop * dir, 0.0, VIP_MOVE_IN)
-	return z_in + dir * step
 
 
 static func mission_reset(scoring: String, flavour: Dictionary, markers: Array = []) -> void:
