@@ -4236,16 +4236,47 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 ## Pure read.
 static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit, range_in := 0.0, with_bonus := false) -> Dictionary:
 	var out := {"bonus_in": 0.0, "reach_in": range_in, "aircraft_cut_in": 0.0, "shroud": ""}
-	var h := capture_sc(sc) if sc != null else 0
-	if h == 0:
-		return out
-	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.shoot_reach(h, shooter.unit_id if shooter != null else "", target.unit_id if target != null else "",
-		range_in, with_bonus, AiActRecorder.rules_epoch)
-	core.release(h)
+	var r: Dictionary = {}
+	for fresh in [false, true]:   # an unknown handle (the core released its slots) or unit is read once more on a fresh board
+		var h := _reach_board(sc, fresh)
+		if h == 0:
+			return out
+		r = sc._core_node_ready().shoot_reach(h, shooter.unit_id if shooter != null else "",
+			target.unit_id if target != null else "", range_in, with_bonus, AiActRecorder.rules_epoch)
+		if not str(r.get("reason", "")).begins_with("unknown"):
+			break
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## The board `shoot_reach` reads, captured once and kept while nothing it reads has changed: the reach depends on the units
+## on the table, their rules, alive models, joined heroes, the moved-this-round stamp and spell records, and the round -
+## never on positions - so the AI's many reach reads within one decision share one capture.
+static func _reach_board(sc: SoloController, fresh: bool) -> int:
+	if sc == null or sc.army_manager == null or sc._core_node_ready() == null:
+		return 0
+	var parts: Array = [sc.army_manager.current_round, AiActRecorder.rules_epoch]
+	for u in sc.army_manager.game_units.values():
+		var gu := u as GameUnit
+		parts.append([gu.unit_id, gu.get_alive_count(), SoloController.unit_in_reserve(gu), gu.get_special_rules(),
+			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
+			gu.unit_properties.get("item_grants", {}),
+			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
+	var sig := hash(parts)
+	if not fresh and _reach_h != 0 and sig == _reach_sig and _reach_owner == sc._core_node_ready():
+		return _reach_h
+	if _reach_h != 0 and is_instance_valid(_reach_owner):
+		_reach_owner.release(_reach_h)
+	_reach_h = capture_sc(sc)
+	_reach_sig = sig
+	_reach_owner = sc._core_node_ready()
+	return _reach_h
+
+
+static var _reach_h := 0
+static var _reach_sig := 0
+static var _reach_owner: Object = null
 
 
 ## `shoot_reach`'s reach alone: `range_in` against `target` (the old `effective_shoot_reach_in` seam).
