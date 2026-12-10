@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## table's own (_solo_auto_seize + _solo_book_mission_vp, flag off) on 50 seeded layouts - two objectives, two to four
 ## plain units per side at seeded spots, some Shaken, some just arrived from Ambush or placed by Spawn, three VP
 ## flavours: objective owners, VP, the VP memo and every battle-log line byte for byte. The core's round begin names the
-## opener ai_opens_next_round names, for both last activations and either side wiped. Step 47's fallbacks: a mission
+## opener the round_opener door names, for both last activations and either side wiped. Step 47's fallbacks: a mission
 ## with markers (O7) and an empty table are booked by the table without an error; a unit in reserve sends the round
 ## begin back to the table. Real: the main scene, NmlCore, the table's round code. Constructed: the layouts.
 
@@ -185,6 +185,15 @@ func test_the_core_round_end_equals_the_tables(timeout := 600000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
+## The table's opener read after the arrivals (main._solo_end_round): the core's `round_opener` door.
+func _want_ai_opens(took_last: bool, human_has: bool, ai_has: bool) -> bool:
+	var sc: SoloController = _main.solo_controller
+	var first: int = sc.human_slot if took_last else sc.ai_slot
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", first,
+		human_has if first == sc.human_slot else ai_has, ai_has if first == sc.human_slot else human_has))
+	return ai_has and opener == sc.ai_slot
+
+
 func test_the_core_opener_equals_ai_opens_next_round(timeout := 240000) -> void:
 	CoreActivation._env = 1
 	var sc: SoloController = _main.solo_controller
@@ -193,7 +202,7 @@ func test_the_core_opener_equals_ai_opens_next_round(timeout := 240000) -> void:
 			_layout(7, wiped)
 			_main._solo_ai_took_last_activation = took_last
 			var round_no: int = _main.opr_army_manager.current_round
-			var want := SoloController.ai_opens_next_round(took_last, not sc.eligible_units_for(sc.human_slot).is_empty(),
+			var want := _want_ai_opens(took_last, not sc.eligible_units_for(sc.human_slot).is_empty(),
 				not sc.eligible_ai_units().is_empty())
 			var lines: Array = []
 			var on_entry := func(e: Dictionary) -> void: lines.append(str(e["text"]))
@@ -235,7 +244,7 @@ func test_the_core_opener_equals_the_tables_when_a_sides_only_unit_is_embarked(t
 		var h: int = _main._solo_core_round_end()
 		assert_int(h).override_failure_message("the core refused the round end: " + why).is_not_equal(0)
 		army.advance_round()
-		var want := SoloController.ai_opens_next_round(took_last, not sc.eligible_units_for(sc.human_slot).is_empty(),
+		var want := _want_ai_opens(took_last, not sc.eligible_units_for(sc.human_slot).is_empty(),
 			not sc.eligible_ai_units().is_empty())
 		var opener: int = _main._solo_core_round_begin(h)
 		assert_int(opener).override_failure_message("the core did not name an opener: " + why).is_not_equal(0)

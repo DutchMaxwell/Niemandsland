@@ -26,16 +26,12 @@ func other(slot: int) -> int:
 	return slot_b if slot == slot_a else slot_a
 
 
-## Begin a round. `opener` is given by the caller for round 1 and by next_round_opener() after
-## that. A wiped opener yields to the other side; NONE when neither side has a unit.
+## Begin a round. `opener` is the rules core's (`round_opener`, asked after the
+## round-start arrivals): it already yields to the other side when it has no unit;
+## NONE when the opener has no unit either.
 func start_round(opener: int, eligible_counts: Dictionary) -> void:
 	_last_activator = NONE
-	if _count(eligible_counts, opener) > 0:
-		side_on_turn = opener
-	elif _count(eligible_counts, other(opener)) > 0:
-		side_on_turn = other(opener)
-	else:
-		side_on_turn = NONE
+	side_on_turn = opener if _count(eligible_counts, opener) > 0 else NONE
 
 
 ## Only the side on turn may activate.
@@ -43,19 +39,17 @@ func can_activate(slot: int) -> bool:
 	return side_on_turn != NONE and slot == side_on_turn
 
 
-## Record that `slot` activated (counts are post-activation) and return the next side on turn:
-## the other side if it has units, else `slot` again (TAIL), else NONE (round over). A refused
-## out-of-turn call changes nothing and returns the unchanged side on turn.
+## Record that `slot` activated (counts are post-activation); the next side on turn is the
+## rules core's `next_on_turn` (other side, else `slot` again = TAIL, else NONE = round
+## over). A refused out-of-turn call changes nothing and returns the side on turn.
 func after_activation(slot: int, eligible_counts: Dictionary) -> int:
 	if not can_activate(slot):
 		return side_on_turn
 	_last_activator = slot
-	if _count(eligible_counts, other(slot)) > 0:
-		side_on_turn = other(slot)
-	elif _count(eligible_counts, slot) > 0:
-		side_on_turn = slot
-	else:
-		side_on_turn = NONE
+	var own := _count(eligible_counts, slot)
+	var rest := _count(eligible_counts, other(slot))
+	var next := int(ClassDB.instantiate("NmlCore").call("next_on_turn", slot, own, rest))
+	side_on_turn = next if next != 0 else NONE
 	return side_on_turn
 
 
