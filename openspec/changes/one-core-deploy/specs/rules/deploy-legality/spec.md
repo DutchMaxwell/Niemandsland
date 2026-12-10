@@ -41,3 +41,13 @@ game outcomes.
 #### Scenario: Breaking deployment warns without refusing
 - **WHEN** a hand-placed unit stands 14.6" from its own 12" table edge
 - **THEN** `table_deploy_break` returns the edge warning text and the placement stands
+
+### Requirement: An Attack & Defend phase zone admits a unit only with every base fully within it
+A phased deployment (Attack & Defend `deploy_phases`) SHALL refuse a human unit at its hand-over unless every base stands
+fully within the phase's catalogue zone, judged by the rules core (`NmlCore.deploy_break`, area "style") like every
+other deployment zone; a centre inside the zone is not enough. The refusal SHALL be logged.
+
+#### Scenario: A base hangs over the inner edge of the attacker's 12" band
+- **WHEN** the attacker's unit stands with its centre 0.1" inside the `edge_band_12` zone and its base over the edge
+- **THEN** the hand-over is refused with "must be placed fully inside the marked zone", a battle log line names the rule,
+  and the phase still owes the unit; moved fully inside, the hand-over counts it

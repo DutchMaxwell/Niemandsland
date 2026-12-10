@@ -182,6 +182,18 @@ func test_no_table_code_picks_the_players_scouts_set_aside() -> void:
 			"_solo_deploy_begin_side filters the Scouts itself: %s" % needle).is_false()
 
 
+## The main stage: which units count for the deployment's turn order and the phases' main totals is the core's
+## (`deploy_side_units` "main"); `_deployed_count` and `_solo_human_main_units` filter nothing themselves (the off-table
+## geometry stays). RED: bring the Scout / reserve / joined-hero filter back.
+func test_no_table_code_picks_the_main_stage_units() -> void:
+	for header: String in ["func _deployed_count(", "func _solo_human_main_units("]:
+		var body := _span(_source(MAIN), header)
+		assert_bool(body.contains("SoloController.main_stage_units(")).override_failure_message(
+			"%s does not ask the core for the main-stage units" % header).is_true()
+		for needle: String in ["unit_has_scout(", "unit_in_reserve(", "ambush_reserve", "get_alive_count()", "is_attached()"]:
+			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
@@ -1095,7 +1107,7 @@ func test_no_table_code_decides_the_mission_reserve_rules() -> void:
 		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
 
 ## one-core-deploy 4.1: a human placement pick is judged by the rules core. `PlacementGhost.validate` asks
-## `NmlCore.ghost_legal`; the deployment phase's zone check asks `deploy_zone_contains` (`point_in_deploy_zone`).
+## `NmlCore.ghost_legal`; the deployment phase's zone check asks `deploy_break` (every base fully within the phase zone).
 ## RED: put a `distance_to(` / `has_point(` judge back into validate, or `DeploymentCatalog.in_zone` into the phase check.
 func test_no_table_code_judges_a_hand_placed_pick() -> void:
 	var validate := _span(_source("res://scripts/placement_ghost.gd"), "static func validate(")
@@ -1103,7 +1115,8 @@ func test_no_table_code_judges_a_hand_placed_pick() -> void:
 	assert_bool(validate.contains("distance_to(") or validate.contains("has_point(") or validate.contains("zone_contains(")) \
 		.override_failure_message("validate judges the pick itself").is_false()
 	var phase := _span(_source("res://scripts/main.gd"), "func _solo_phase_zone_violation(")
-	assert_bool(phase.contains("point_in_deploy_zone(")).override_failure_message("the phase zone check does not ask the core").is_true()
+	assert_bool(phase.contains("\"deploy_break\"")).override_failure_message("the phase zone check does not ask the core").is_true()
+	assert_bool(phase.contains("unit_centre(")).override_failure_message("the phase zone check judges the centre point itself").is_false()
 	assert_bool(phase.contains("DeploymentCatalog.in_zone(")).override_failure_message("the phase zone check judges itself").is_false()
 
 
@@ -1250,6 +1263,12 @@ func test_the_table_sighted_count_is_gone() -> void:
 		"the table's per-model sighted count is back").is_false()
 	assert_bool(_span(src, "func _solo_sighted_count(").contains(".sighted(")).override_failure_message(
 		"_solo_sighted_count does not ask the core").is_true()
+
+
+## D7 drop: once the judge asked the core, the table's member list for it had no caller left. RED: bring it back.
+func test_the_reinforcement_chain_is_gone() -> void:
+	assert_bool(_source(CONTROLLER).contains("func reinforcement_chain(")) \
+		.override_failure_message("solo_controller.gd still holds reinforcement_chain").is_false()
 
 
 ## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
