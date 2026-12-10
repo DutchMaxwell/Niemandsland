@@ -36,10 +36,28 @@ func _unit(system: String, faction: String, rules: Array, grants: Array) -> Game
 	return u
 
 
-## The table's three readers, metres.
-func _table(gu: GameUnit) -> Array:
-	var beacon := SoloController.beacon_radius_m(gu) if SoloController.unit_carries_rule(gu, SoloController.RULE_AMBUSH_BEACON) else 0.0
-	return [_solo._reserve_min_enemy_dist_m(gu), SoloController.repel_ambush_dist_m(gu), beacon]
+## FROZEN copies of the table's three readers (solo_controller.gd `_reserve_min_enemy_dist_m`, `repel_ambush_dist_m`,
+## `beacon_points`' `unit_carries_rule` + `beacon_radius_m`; origin/main b2457a8ed), metres: the witness outlives the door.
+static func _table(gu: GameUnit) -> Array:
+	var ring := 0.2286
+	if gu.has_special_rule("Infiltrate") or bool(SoloController.reserve_claim_of(gu)["infiltrate_alias"]):
+		ring = float(RulesRegistry.best_primitive_param(gu, "Infiltrate", "min_enemy_dist_in", 0.0762 / IN)) * IN
+	var repel := 0.0
+	if RulesRegistry.unit_rule_active(gu, "Repel Ambushers"):
+		repel = float(RulesRegistry.unit_param(gu, "Repel Ambushers", "min_dist_in", 12.0)) * IN
+	var beacon := 0.0
+	if SoloController.unit_carries_rule(gu, "Ambush Beacon"):
+		beacon = float(RulesRegistry.unit_param(gu, "Ambush Beacon", "beacon_in", 6.0)) * IN
+	return [ring, repel, beacon]
+
+
+func test_the_frozen_readers_are_the_live_table_readers() -> void:
+	# Until the door switches them, the frozen copies must equal the live table on a few carriers.
+	for rules in [["Ambush"], ["Infiltrate"], ["Surprise Attack"], ["Repel Ambushers"], ["Ambush Beacon"]]:
+		for sf: Array in [["gf", "alien_hives"], ["aofr", "goblins"], ["gf", "dao_union"], ["gf", "robot_legions"]]:
+			var gu := _unit(sf[0], sf[1], rules, [])
+			var beacon := SoloController.beacon_radius_m(gu) if SoloController.unit_carries_rule(gu, "Ambush Beacon") else 0.0
+			assert_array(_table(gu)).is_equal([_solo._reserve_min_enemy_dist_m(gu), SoloController.repel_ambush_dist_m(gu), beacon])
 
 
 func _door(gu: GameUnit) -> Array:
