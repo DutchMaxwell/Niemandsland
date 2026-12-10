@@ -111,6 +111,11 @@ existing deployment parity suites green with zero script errors.
   "over 9" away from enemy units"; army books 3.6 Repel Ambushers, Ambush Beacon. Parity (an embarked unit's
   tray-parked models still ring, as before; scheduled). Proof: `core/nml-core/src/tests/deployment/arrival_rings.rs`,
   `test/one_core/core_arrival_projection_door_test.gd` (frozen table builders, state sweep), identity games.
+- [x] 9.4 fix(deploy): a unit inside a transport casts no Ambush arrival ring (`deployment::arrival_projection`): it is
+  in its transport, not on the table, and its models park on the owner's tray, so the old builder rang the tray spot
+  and could block an AI arrival or warn a human one. Rule: GF Advanced 3.6 p.13 Ambush "over 9" away from enemy
+  units" (the transport's own models still ring). Proof: `test/e2e/e2e_ambush_embarked_ring_test.gd` (AI arrival and
+  human warning, each with its on-table twin), `core/nml-core/src/tests/deployment/arrival_rings.rs`, identity games.
 
 ## 10. The deployment stream moves into the core (no outcome changes)
 
