@@ -4374,6 +4374,42 @@ static func bounding_dice(params: Dictionary) -> int:
 	return int((ClassDB.instantiate("NmlCore") as Object).call("bounding_dice", JSON.stringify(params)))
 
 
+static var _roll_core: Object = null
+
+
+## The Bounding family's activation roll, the core's (`NmlCore.bounding_roll`; army books 3.6 Bounding D3+1", Wolfborn /
+## Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): the carried member (`rule`), its `dice` and flat `plus`, the
+## `faces` and the `inches` they give, one D3 per die drawn on `rng`'s own stream, which is written back so every later
+## draw stays where it was. {} for a unit without the family (no draw). Its own core: the door stamps the rules epoch.
+static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionary:
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var d: Dictionary = _roll_core.bounding_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state)
+	if not d.is_empty():
+		rng.state = int(d["state"])
+	return d
+
+
+## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
+## the AI's picked `action`, the core's (`NmlCore.action_gate`): `{"action", "shoot", "rule"}` with `rule` the name
+## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome.
+static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool, with_hold: bool) -> Dictionary:
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold)
+
+
+## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,
+## faction.
+static func _rules_profile(gu: GameUnit) -> Dictionary:
+	var rules: Array = []
+	for r in gu.get_special_rules():
+		rules.append(str(r) if r is String else str((r as Dictionary).get("name", "")))
+	return {"special_rules": rules, "item_grants": BattleSim._granted_rules(gu),
+		"game_system": str(gu.unit_properties.get("game_system", "")),
+		"faction_folder": str(gu.unit_properties.get("faction_folder", ""))}
+
+
 ## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
 ## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
 ## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no

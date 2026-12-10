@@ -1727,46 +1727,20 @@ func _act(unit: GameUnit) -> Dictionary:
 		rush += musician_in
 	# Read the permanent charge band before applying activation bonuses.
 	var charge_reach := float(bands.get("charge", bands.get("rush", 12))) + musician_in
-	# Bounding (grill round 2 cut C — "when this unit is activated, you may place all models … anywhere
-	# fully within D3+1\" of their position"): valued as a move-band bonus on the WHOLE plan, so the EV
-	# solver, the decision tree and the executor all see the longer reach (documented simplification:
-	# the placement's terrain-ignoring facet is not modelled). The D3 rolls on the controller's seeded
-	# RNG — the placement precedes any tray-visible action — and lands in the decision record.
-	var bounding_rule := ""
-	var bounding_plus := 1
-	var bounding_dice := 1
-	if RulesRegistry.unit_rule_active(unit, "Bounding"):
-		bounding_rule = "Bounding"
-		bounding_plus = int(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
-		bounding_dice = CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
-			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))
-	else:
-		# Coverage wave: DATA aliases (Wolfborn, Rapid Blink — "place all models within D3\"", the
-		# +0 form) via the generic primitive layer. NML-937: a unit that carries BOTH the base rule
-		# and its boosted upgrade (Rapid Blink + Rapid Blink Boost, Wave-Step + Wave-Step Boost) must
-		# use the UPGRADE — the first alias in rule order used to win, which could pick the weaker
-		# leg — so the family is scanned for the longest placement (dice ×2 average, plus the flat).
-		var best_reach := -1.0
-		for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
-			var ed := e as Dictionary
-			if str(ed["name"]) == "Bounding":
-				continue
-			var sp: Dictionary = ed.get("params", {})
-			var d := CoreActivation.bounding_dice(sp)
-			var p := int(sp.get("place_d3_plus", 0))
-			var reach := float(d) * 2.0 + float(p)
-			if reach > best_reach:
-				best_reach = reach
-				bounding_rule = str(ed["name"])
-				bounding_plus = p
-				bounding_dice = d
-	if not bounding_rule.is_empty():
-		var bounding_in := float(bounding_plus)
-		var bounding_faces: Array = []
-		for _d in bounding_dice:
-			var bounding_face := _draw_traced(1, 3, "bounding_d3")
-			bounding_faces.append(bounding_face)
-			bounding_in += float(bounding_face)
+	# Bounding (army books 3.6: "When this unit is activated, you may move all models with this rule in it by up to
+	# D3+1\""; Wolfborn / Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): valued as a move-band bonus on the WHOLE
+	# plan, so the EV solver, the decision tree and the executor all see the longer reach. Which member moves the unit and
+	# its dice are the core's (`NmlCore.bounding_roll`), rolled on the controller's seeded stream; the records stay here.
+	var bounding := CoreActivation.bounding_roll(unit, _rng)
+	if not bounding.is_empty():
+		var bounding_rule := str(bounding["rule"])
+		var bounding_dice := int(bounding["dice"])
+		var bounding_plus := int(bounding["plus"])
+		var bounding_in := float(bounding["inches"])
+		var bounding_faces: Array = Array(bounding["faces"])
+		if _rng_trace_enabled:
+			for face in bounding_faces:
+				record_decision({"kind": "rng", "tag": "bounding_d3", "value": int(face), "lo": 1, "hi": 3})
 		advance += bounding_in
 		rush += bounding_in
 		charge_reach += bounding_in
@@ -1969,20 +1943,17 @@ func _act(unit: GameUnit) -> Dictionary:
 	# Immobile / Artillery (GF/AoF v3.5.1 p.13): "may only use Hold actions" — the tree's move is overridden
 	# to HOLD unconditionally; the unit still shoots when a target is in range (Artillery solo overlay p.57:
 	# "If they are in range of enemies, they always use Hold and shoot"; can_shoot re-gates on range + LOS).
-	if forces_hold(unit.get_special_rules()) and hold_only_param(unit):
-		action = AiDecision.Action.HOLD
-		do_shoot = shoot_range > 0
-		action_why = "%s hold-only" % hold_only_rule(unit.get_special_rules())
 	# Rules 3.6 (SHO-16) Cumbersome: Rush, Charge and every other move but a plain Advance are closed;
 	# a chosen Advance keeps its move and loses the shot. Holding stays open (it may shoot from here).
-	if cumbersome_active(unit) and action != AiDecision.Action.HOLD:
-		if action == AiDecision.Action.ADVANCE:
-			do_shoot = false
-			action_why = "Cumbersome: %s advances but fires nothing" % unit.get_name()
-		else:
-			action = AiDecision.Action.HOLD
-			do_shoot = shoot_range > 0
-			action_why = "Cumbersome: %s's move is cut to Hold" % unit.get_name()
+	var gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true)
+	var gated_by := str(gate["rule"])
+	if not gated_by.is_empty():
+		action = int(gate["action"])
+		do_shoot = bool(gate["shoot"])
+		action_why = "%s hold-only" % gated_by
+	if gated_by == "Cumbersome":
+		action_why = ("Cumbersome: %s advances but fires nothing" if action == AiDecision.Action.ADVANCE
+			else "Cumbersome: %s's move is cut to Hold") % unit.get_name()
 		_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 		cumb_named = true
 	# COMMANDER RANGED DISCIPLINE (AI plausibility Stage 4, Part B): a ranged-line unit with a clean shot is
@@ -2048,24 +2019,21 @@ func _act(unit: GameUnit) -> Dictionary:
 		# NML-1020 (parity-workflow bycatch): the hook just adopted a plan OVER the
 		# tree's Immobile/Artillery override — the book allows Hold ONLY (p.13 /
 		# solo p.57). Re-gate here: the shot survives, the move dies loudly.
-		if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and action != AiDecision.Action.HOLD:
-			action = AiDecision.Action.HOLD
-			do_shoot = shoot_range > 0
-			solver_used = false
-			var held_by := hold_only_rule(unit.get_special_rules())
-			action_why = "%s hold-only (re-gated over the adopted plan)" % held_by
-			_rule_note(report, "%s: the adopted plan wanted to MOVE an %s unit — re-gated to Hold (%s)" % [unit.get_name(), held_by, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
 		# Rules 3.6 (SHO-16) Cumbersome: the adopted plan obeys the same Hold-or-plain-Advance limit,
 		# and its advance carries no volley. The move survives, the illegal leg dies loudly.
-		if cumbersome_active(unit) and action != AiDecision.Action.HOLD:
-			if action == AiDecision.Action.ADVANCE:
-				do_shoot = false
-				action_why = "Cumbersome: adopted plan's advance carries no shot"
-			else:
-				action = AiDecision.Action.HOLD
-				do_shoot = shoot_range > 0
-				solver_used = false
-				action_why = "Cumbersome: adopted plan re-gated to Hold"
+		var plan_gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true) \
+			if action != AiDecision.Action.HOLD else {"rule": ""}
+		var held_by := str(plan_gate["rule"])
+		if not held_by.is_empty():
+			action = int(plan_gate["action"])
+			do_shoot = bool(plan_gate["shoot"])
+			solver_used = solver_used and action != AiDecision.Action.HOLD
+		if not held_by.is_empty() and held_by != "Cumbersome":
+			action_why = "%s hold-only (re-gated over the adopted plan)" % held_by
+			_rule_note(report, "%s: the adopted plan wanted to MOVE an %s unit — re-gated to Hold (%s)" % [unit.get_name(), held_by, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
+		elif held_by == "Cumbersome":
+			action_why = "Cumbersome: adopted plan's advance carries no shot" if action == AiDecision.Action.ADVANCE \
+				else "Cumbersome: adopted plan re-gated to Hold"
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 			cumb_named = true
 		# NML-1026 (body F2): the adopted plan may carry a CHARGE the tree's own
@@ -2150,8 +2118,8 @@ func _act(unit: GameUnit) -> Dictionary:
 	# rush demote above rewrite the action AFTER the tree/plan gates, so settle it once more. A
 	# Cumbersome unit ends on HOLD or a plain ADVANCE, never a volley after moving; the rule line
 	# is emitted once per activation (the earlier gates may already have named it).
-	var settled := cumbersome_settle(unit, action, do_shoot, shoot_range)
-	if bool(settled["changed"]):
+	var settled := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, false)
+	if int(settled["action"]) != action or bool(settled["shoot"]) != do_shoot:
 		action = int(settled["action"])
 		do_shoot = bool(settled["shoot"])
 		report["action"] = action
@@ -7229,18 +7197,6 @@ static func cumbersome_active(unit: GameUnit) -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and RulesRegistry.unit_rule_active(unit, "Cumbersome")
 
 
-## Rules 3.6 (SHO-16) SETTLED action: the last word after every hook that can rewrite the tree's
-## action (the position solver, the flank doctrine, the rush demote). A Cumbersome unit ends on
-## HOLD or a plain ADVANCE, never a volley after moving. `changed` says whether this read altered
-## the action or the shot, so `_act` emits the rule line once per activation.
-func cumbersome_settle(unit: GameUnit, action: int, do_shoot: bool, shoot_range: float) -> Dictionary:
-	if not cumbersome_active(unit) or action == AiDecision.Action.HOLD:
-		return {"action": action, "shoot": do_shoot, "changed": false}
-	if action == AiDecision.Action.ADVANCE:
-		return {"action": action, "shoot": false, "changed": do_shoot}
-	return {"action": AiDecision.Action.HOLD, "shoot": shoot_range > 0.0, "changed": true}
-
-
 ## The rule name that keeps a unit to Hold actions at the live rules epoch, or "" — the name the
 ## hold-only battle-log lines carry, so a rules 3.6 game never blames Artillery.
 static func hold_only_rule(unit_rules: Array) -> String:
@@ -9850,32 +9806,49 @@ static func unit_carries_rule(gu: GameUnit, rule_name: String) -> bool:
 # MAINTAINER RULING: "distance restrictions" is PLURAL — inside the circle EVERY enemy distance
 # restriction falls away, the base 9" (3" Infiltrate) arrival ring AND an enemy's Repel Ambushers
 # 12". The waiver is keyed to the beacon MODEL, not to its unit.
-## A beacon this close to a spot that did NOT get the waiver is still NAMED (rules-must-log: a
-## silently unapplied rule reads exactly like a broken one).
-const AMBUSH_BEACON_NOTICE_IN := 12.0
 
 
-## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}].
-## A carrier still held in Ambush reserve, or riding inside a transport, projects nothing — it is not
-## on the table and the rule measures from the model. NOTE: an upgrade is recorded per UNIT (item
-## grants carry no model index), so every model of a carrier projects the circle; for the usual
-## single-model beacon carrier that is exact, for a squad it is the honest over-approximation.
+## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}], as the rules core
+## projects it (`arrival_projection_of`). NOTE: an upgrade is recorded per UNIT (item grants carry no model index), so
+## every model of a carrier projects the circle; for the usual single-model beacon carrier that is exact.
 func beacon_points(slot: int) -> Array:
-	var out: Array = []
+	return arrival_projection_of(slot)["beacons"]
+
+
+## D7 (M4) — what `slot`'s units project onto an Ambush arrival, asked of the rules core (`NmlCore.arrival_projection`):
+## {enemies: [{pos, min_dist_m, pad_m}] (the per-model rings an arrival of the OTHER side keeps), enemy_units:
+## [GameUnit] (the units casting them), beacons: [{pos, radius_m, unit (name)}] (the Ambush Beacon circles a FRIENDLY
+## arrival may use)}. The table packs each unit's state, its alive models and its arrival rings; the core decides who
+## casts what.
+func arrival_projection_of(slot: int) -> Dictionary:
+	var out := {"enemies": [], "enemy_units": [], "beacons": []}
 	if army_manager == null:
 		return out
-	for u in army_manager.get_game_units_for_player(slot):
+	var units: Array = army_manager.get_game_units_for_player(slot)
+	var packed: Array = []
+	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
-			continue
-		var r := float(arrival_rings_of(gu)["beacon_m"])   # 0 = no Ambush Beacon
-		if r <= 0.0 or army_manager.transport_of(gu) != null:
-			continue
-		for m in gu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi != null and mi.node != null and is_instance_valid(mi.node):
-				var p := mi.node.global_position
-				out.append({"pos": Vector2(p.x, p.z), "radius_m": r, "unit": gu.get_name()})
+		var models: Array = []
+		var rings := {}
+		if gu != null:
+			for m in gu.get_alive_models():
+				var mi := m as ModelInstance
+				if mi != null and mi.node != null and is_instance_valid(mi.node):
+					models.append([Vector2(mi.node.global_position.x, mi.node.global_position.z), model_base_radius_m(mi)])
+			rings = arrival_rings_of(gu)
+		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": unit_in_reserve(gu),
+			"embarked": gu != null and army_manager.transport_of(gu) != null, "repel_m": float(rings.get("repel_m", 0.0)),
+			"beacon_m": float(rings.get("beacon_m", 0.0)), "models": models})
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	var got: Dictionary = _claim_core.arrival_projection(packed)
+	out["enemies"] = got["enemies"]
+	for i in (got["enemy_units"] as PackedInt64Array):
+		(out["enemy_units"] as Array).append(units[i])
+	for b in got["beacons"]:
+		var bd := b as Dictionary
+		(out["beacons"] as Array).append({"pos": bd["pos"], "radius_m": bd["radius_m"],
+			"unit": (units[int(bd["unit"])] as GameUnit).get_name()})
 	return out
 
 
@@ -9893,7 +9866,8 @@ static func beacon_reads_of(models: PackedVector2Array, beacons: Array) -> Dicti
 	for k in ["cover", "nearest"]:
 		var r: Dictionary = got[k]
 		out[k] = {} if r.is_empty() else {"name": str((beacons[int(r["beacon"])] as Dictionary).get("unit", "beacon")),
-			"dist_in": float(r["dist_in"]), "radius_in": float(r["radius_in"]), "covered": bool(r["covered"])}
+			"dist_in": float(r["dist_in"]), "radius_in": float(r["radius_in"]), "covered": bool(r["covered"]),
+			"notice": bool(r["notice"])}
 	return out
 
 
@@ -10222,7 +10196,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 		last_arrival_note = repel_note if last_arrival_note.is_empty() else last_arrival_note + " · " + repel_note
 	var min_in: int = roundi(float(arrival_rings_of(unit)["ring_m"]) / INCHES_TO_METERS)
 	var near: Dictionary = beacon_reads_of(PackedVector2Array([spot]), beacons)["nearest"]
-	if not near.is_empty() and not bool(near["covered"]) and float(near["dist_in"]) <= AMBUSH_BEACON_NOTICE_IN:
+	if not near.is_empty() and bool(near["notice"]):
 		last_arrival_note = "Ambush Beacon: not used — %s landed %.1f\" from %s (the waiver needs %d\" or less)" % [
 			unit.get_name(), float(near["dist_in"]), str(near["name"]), int(round(float(near["radius_in"])))]
 	record_decision({"kind": "deploy", "unit": unit.get_name(),

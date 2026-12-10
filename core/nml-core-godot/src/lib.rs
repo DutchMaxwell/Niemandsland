@@ -1535,12 +1535,82 @@ impl NmlCore {
                 d.set("dist_in", r.dist_in);
                 d.set("radius_in", r.radius_in);
                 d.set("covered", r.covered);
+                d.set("notice", r.notice);
             }
             d
         };
         let mut d = VarDictionary::new();
         d.set("cover", &read(cover));
         d.set("nearest", &read(nearest));
+        d
+    }
+
+    /// D7 (M5) — the human Ambush arrival warning (`deployment::arrival_warning`): `arrival_breach`'s worst breach plus
+    /// the beacon waiver (`covered` = `beacon_reads` found a cover). `{}` when no ring is breached, else
+    /// `{"gap_in", "ring_in", "repel", "waived"}`. The rule is the core's; this only converts.
+    #[func]
+    fn arrival_warning(&self, own_in: f64, enemies: VarArray, covered: bool) -> VarDictionary {
+        let num = |v: Variant| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64));
+        let enemies: Vec<(f64, f64)> = enemies.iter_shared().filter_map(|v| {
+            let e = v.try_to::<VarArray>().ok()?;
+            Some((num(e.get(0)?)?, num(e.get(1)?)?))
+        }).collect();
+        let mut d = VarDictionary::new();
+        if let Some(w) = nml_core::deployment::arrival_warning(own_in, &enemies, covered) {
+            d.set("gap_in", w.breach.gap_in);
+            d.set("ring_in", w.breach.ring_in);
+            d.set("repel", w.breach.repel);
+            d.set("waived", w.waived);
+        }
+        d
+    }
+
+    /// D7 (M4) — what one side's `units` project onto an Ambush arrival (`deployment::arrival_projection`). Each unit is
+    /// `{"alive", "reserve", "embarked", "repel_m", "beacon_m", "models": [[Vector2 pos, base_r_m], ...]}`. Returns
+    /// `{"enemies": [{"pos", "min_dist_m", "pad_m"}], "enemy_units": PackedInt64Array, "beacons": [{"pos", "radius_m",
+    /// "unit" (index)}]}`. The rule (who casts a ring or a beacon circle) is the core's; this only converts.
+    #[func]
+    fn arrival_projection(&self, units: VarArray) -> VarDictionary {
+        let num = |v: Option<Variant>| v.and_then(|v| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64)));
+        let flag = |d: &VarDictionary, k: &str| d.get(k).and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false);
+        let units: Vec<nml_core::deployment::FieldUnit> = units.iter_shared().map(|v| {
+            let d = v.try_to::<VarDictionary>().unwrap_or_default();
+            let models = d.get("models").and_then(|m| m.try_to::<VarArray>().ok()).map(|ms| ms.iter_shared().filter_map(|m| {
+                let m = m.try_to::<VarArray>().ok()?;
+                let p = m.get(0)?.try_to::<Vector2>().ok()?;
+                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?))
+            }).collect()).unwrap_or_default();
+            nml_core::deployment::FieldUnit {
+                alive: flag(&d, "alive"),
+                reserve: flag(&d, "reserve"),
+                embarked: flag(&d, "embarked"),
+                repel_m: num(d.get("repel_m")).unwrap_or(0.0),
+                beacon_m: num(d.get("beacon_m")).unwrap_or(0.0),
+                models,
+            }
+        }).collect();
+        let f = nml_core::deployment::arrival_projection(&units);
+        let v2 = |p: (f64, f64)| Vector2::new(p.0 as f32, p.1 as f32);
+        let mut enemies = VarArray::new();
+        for e in &f.enemies {
+            let mut d = VarDictionary::new();
+            d.set("pos", v2(e.pos));
+            d.set("min_dist_m", e.min_dist_m);
+            d.set("pad_m", e.pad_m);
+            enemies.push(&d.to_variant());
+        }
+        let mut beacons = VarArray::new();
+        for (b, i) in &f.beacons {
+            let mut d = VarDictionary::new();
+            d.set("pos", v2(b.pos));
+            d.set("radius_m", b.radius_m);
+            d.set("unit", *i as i64);
+            beacons.push(&d.to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("enemies", &enemies);
+        d.set("enemy_units", &f.enemy_units.iter().map(|&i| i as i64).collect::<PackedInt64Array>());
+        d.set("beacons", &beacons);
         d
     }
 
@@ -1636,6 +1706,50 @@ impl NmlCore {
     fn bounding_dice(&self, params_json: GString) -> i64 {
         let params: serde_json::Value = serde_json::from_str(&params_json.to_string()).unwrap_or_default();
         nml_core::unit::bounding_dice_count(&nml_core::rules::Entry { primitive: None, params, since_epoch: None, next: None })
+    }
+
+    /// The Bounding family's activation roll for the unit `profile` (the table's profile dictionary; army books 3.6
+    /// Bounding "may move ... by up to D3+1\"", Wolfborn / Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): the
+    /// carried member (`unit::bounding_place_pick`), then one D3 per die on the caller's RandomNumberGenerator stream
+    /// (`state` = its `rng.state`, `unit::bounding_roll`), the maps read at `rules_epoch`. `{"rule", "dice", "plus",
+    /// "faces", "inches", "state"}`; the caller writes `state` back, so every later draw stays where its own dice would
+    /// have left it. `{}` without one.
+    #[func]
+    fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let faces = nml_core::unit::bounding_roll(&spec, &mut rng);
+        // The flat inches are whole (the table always read them through `int()`).
+        let plus = spec.plus as i64;
+        d.set("rule", &GString::from(&spec.name));
+        d.set("dice", spec.dice);
+        d.set("plus", plus);
+        d.set("inches", (plus + faces.iter().sum::<i64>()) as f64);
+        d.set("faces", &faces.iter().copied().collect::<PackedInt64Array>());
+        d.set("state", rng.state_i64());
+        d
+    }
+
+    /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
+    /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
+    /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.
+    #[func]
+    fn action_gate(&mut self, profile: VarDictionary, rules_epoch: i64, action: i64, shoot: bool, can_shoot: bool,
+        with_hold: bool) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
+        let g = nml_core::unit::action_gate(reg, &crate::plain::profile_of(&profile), epoch, action, shoot, can_shoot, with_hold);
+        let mut d = VarDictionary::new();
+        d.set("action", g.action);
+        d.set("shoot", g.shoot);
+        d.set("rule", &GString::from(&g.rule));
+        d
     }
 
     /// The coherency chain (inches) of `system`'s rules book at `rules_epoch` (`nml_core::rules::Book::chain_in_at`): what the

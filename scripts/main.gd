@@ -11023,7 +11023,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var d: float = table.table_size.y * 0.3048
 	var arrival_zone := Rect2(Vector2(-w / 2.0, -d / 2.0), Vector2(w, d))
 	var occupied: Array = solo_controller.occupied_from_live_bases()   # B8: both sides' live bases
-	var ai_enemies: Array = _solo_ambush_enemy_positions(solo_controller.human_slot)
+	var ai_enemies: Array = solo_controller.arrival_projection_of(solo_controller.human_slot)["enemies"]   # the core's rings
 	var ai_slot: int = solo_controller.ai_slot
 	var hs: int = solo_controller.human_slot
 	# The core door names each hand-over (arrival_turn): "the player that activates next" opens, the sides alternate,
@@ -11157,27 +11157,6 @@ func _arrival_held_of(slot: int) -> Array:
 func _arrival_ready_units(step: Dictionary, units: Array) -> Array:
 	var keys: PackedStringArray = step.get("ready", PackedStringArray())
 	return units.filter(func(u: Variant) -> bool: return u is GameUnit and keys.has(str((u as GameUnit).get_instance_id())))
-
-
-## The enemy no-go entries of `enemy_slot`'s standing units — PER MODEL, base-edge-true (maintainer
-## field find: the old unit-CENTRE ring let a wide enemy's forward models stand well inside the 9" —
-## the rule measures closest point to closest point, like every distance). Each entry carries the
-## enemy model's base radius as pad_m; Repel Ambushers pushes min_dist_m to 12". Reserved units
-## cast no ring. Shared by both sides' reserve arrivals.
-func _solo_ambush_enemy_positions(enemy_slot: int) -> Array:
-	var out: Array = []
-	for u in opr_army_manager.get_game_units_for_player(enemy_slot):
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or SoloController.unit_in_reserve(gu):
-			continue
-		var repel_m := float(SoloController.arrival_rings_of(gu)["repel_m"])
-		for m in gu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi != null and mi.node != null and is_instance_valid(mi.node):
-				var p := mi.node.global_position
-				out.append({"pos": Vector2(p.x, p.z), "min_dist_m": repel_m,
-					"pad_m": SoloController.model_base_radius_m(mi)})
-	return out
 
 
 ## How long a round-start prompt may park behind an open resolution before it goes ahead anyway.
@@ -11372,35 +11351,32 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
 	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
 	# 12\" away from this model's unit"). The worst shortfall is named.
-	# D7 (M5): the rules core judges the breach (`NmlCore.arrival_breach`); the table measures each enemy's gap.
+	# D7 (M4/M5): the rules core names the enemy units on the table (`arrival_projection_of`), judges the breach and the
+	# Ambush Beacon waiver (`NmlCore.arrival_warning`); the table measures each enemy's gap and words the line.
 	var own_in: float = float(SoloController.arrival_rings_of(gu)["ring_m"]) / SoloController.INCHES_TO_METERS
 	var enemies: Array = []
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
+	for e in solo_controller.arrival_projection_of(solo_controller.ai_slot)["enemy_units"]:
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-			continue
 		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
-	var breach: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_breach", own_in, enemies)
-	if breach.is_empty():
+	var reads: Dictionary = _solo_beacon_reads_of(gu)
+	var cover: Dictionary = reads["cover"]
+	var warning: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_warning", own_in, enemies, not cover.is_empty())
+	if warning.is_empty():
 		return
-	var worst := float(breach["gap_in"])
-	var ring_in := float(breach["ring_in"])
-	var repel := bool(breach["repel"])
-	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction
-	# falls away — the 9" ring and an enemy's Repel Ambushers 12" alike. A unit counts as deployed
-	# within 6" when ANY of its models is (the usual OPR "within X" reading for a unit). The waiver
-	# gets its own line instead of the warning — silence would look like the check simply missed it.
-	var cover: Dictionary = _solo_beacon_reads_of(gu)["cover"]
-	if not cover.is_empty():
+	var worst := float(warning["gap_in"])
+	var ring_in := float(warning["ring_in"])
+	var repel := bool(warning["repel"])
+	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction falls away. The
+	# waiver gets its own line instead of the warning — silence would look like the check simply missed it.
+	if bool(warning["waived"]):
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Ambush Beacon: %s lands %.1f\" from the enemy — distance restrictions waived (within %d\" of %s)" % [
 				gu.get_name(), worst, int(round(float(cover["radius_in"]))), str(cover["name"])], false)
 		return
-	# A beacon that stood close by and did NOT reach is named in the same breath — otherwise the rule
-	# looks broken rather than simply out of range.
-	var near: Dictionary = _solo_beacon_reads_of(gu)["nearest"]
+	# A beacon that stood close by and did NOT reach is named in the same breath (the core's notice).
+	var near: Dictionary = reads["nearest"]
 	var beacon_note := ""
-	if not near.is_empty() and float(near["dist_in"]) <= SoloController.AMBUSH_BEACON_NOTICE_IN:
+	if not near.is_empty() and bool(near["notice"]):
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
 			str(near["name"]), float(near["dist_in"]), int(round(float(near["radius_in"])))]
 	_warn_table_rule(
