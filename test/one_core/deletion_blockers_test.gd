@@ -265,6 +265,16 @@ func test_the_table_beat_runners_are_gone() -> void:
 		"forced_straight_move (Mind Control's table move) is back").is_false()
 
 
+## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
+## player's drop). RED: the AI's planner paths, the AI held line or the table's shot profile build back in its body.
+func test_the_table_strafe_has_no_ai_arm() -> void:
+	var body := _span(_source(MAIN), "func _solo_apply_strafing(")
+	assert_str(body).override_failure_message("_solo_apply_strafing not found: the scan is blind").is_not_empty()
+	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot"]:
+		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI arm is back: %s" % f).is_false()
+	assert_bool(body.contains("_solo_human_free_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
+
+
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
 ## did not take is held, OD-B1). Task 4.1: the table's defender step is gone too - `_solo_retreating_strike` and the charged
 ## AI defender's Hit & Run step in `_run_human_attack` (the core takes the step from rules epoch 117).
@@ -649,6 +659,7 @@ func test_the_save_side_combat_math_twins_are_gone() -> void:
 	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
 	for gone in ["static func success_chance(", "static func shielded_defense(", "static func covered_defense(",
 			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap(",
+			"static func save_target(", "static func count_blocks(", "static func at_or_below_half(", "static func _ints(",
 			"static func shown_target(", "static func modified_hit_target(", "static func shooting_hit_modifier(",
 			"static func melee_hit_modifier(", "static func thrust_to_hit(", "static func pierce_ignores(",
 			"static func shrouded_reach("]:
@@ -698,6 +709,16 @@ func test_the_table_charge_gate_clauses_are_gone() -> void:
 	var act := _span(src, "func _act(")
 	assert_str(act).contains("CoreActivation.charge_gate(")
 	assert_bool(act.contains("charge_path_probe(")).override_failure_message("_act probes the corridor itself").is_false()
+
+
+## movement lane PR-3: the move-to-point difficult cap is the core's (`NmlCore.reach_capped`); `_act` and the round plan
+## ask `CoreActivation.reach_capped`. RED: bring `reach_capped_by_difficult(` back.
+func test_the_table_reach_cap_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "func reach_capped_by_difficult(")).override_failure_message(
+		"reach_capped_by_difficult still in solo_controller.gd").is_empty()
+	for fn in ["func _act(", "func _plan_for_round("]:
+		assert_str(_span(src, fn)).contains("CoreActivation.reach_capped(")
 
 
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:

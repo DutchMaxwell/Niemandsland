@@ -64,8 +64,6 @@ func test_cond_met_is_the_shared_target_condition_test() -> void:
 func test_the_window_carries_the_entry_condition_and_gates_on_the_target() -> void:
 	_book()
 	var u := _unit(["Probe Base", "Probe Bane"])
-	var win: Dictionary = AiEv.bane_boost_window(u, true)
-	assert_int(int(win.get("low", 0))).is_equal(5)
 	var rifle := _rifle()
 	var r: Dictionary = AiEv.stamp_sergeant([rifle], u)[0]
 	assert_bool(AiEv.bane_applies(r, 1, 3, 12.0, false)) \
