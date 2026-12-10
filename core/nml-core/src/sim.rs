@@ -7224,6 +7224,43 @@ fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {
     r.trunc()
 }
 
+/// DOOR-R: the core's shooting reach as the AI and the previews ask it (`NmlCore.shoot_reach`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ShootReach {
+    /// The shooter's range bonus on its ranged weapons: the Royal Legion family (on every ranged profile from
+    /// `EPOCH_73_V36`) or a live granted reach, whichever is larger, plus live spell range buffs - `granted_reach`, the
+    /// volley's own fold. 0 without a shooter.
+    pub bonus_in: f64,
+    /// `range_in` against the target as the volley's sight gate measures it (`sight_reach_in` over `sight_def`): the
+    /// Aircraft cut, then the target's live Ranged Shrouding, in whole inches. The range itself without a target.
+    pub reach_in: f64,
+    /// The Aircraft cut the target imposes (0 for anything that is not an aircraft).
+    pub aircraft_cut_in: f64,
+    /// The Ranged Shrouding rule cutting the reach now; "" when none (absent, moved this round, live majority lacks it).
+    pub shroud: &'static str,
+}
+
+/// DOOR-R: `si`'s range bonus, and `range_in` (plus that bonus when `with_bonus`) against `ti`, on the board `state`
+/// holds. Either side may be absent. Reads only.
+pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti: Option<usize>, range_in: f64,
+    with_bonus: bool, rules_epoch: u32) -> ShootReach {
+    let mut out = ShootReach::default();
+    if let Some(si) = si {
+        let us = &statics[state.roster.profile[si]];
+        let royal = if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { us.royal_legion_range_in } else { 0.0 };
+        out.bonus_in = royal.max(granted_reach(us, state, si).0);
+    }
+    let range_in = if with_bonus { range_in + out.bonus_in } else { range_in };
+    out.reach_in = range_in;
+    if let Some(ti) = ti {
+        let def = sight_def(statics, state, ti, rules_epoch);
+        out.aircraft_cut_in = if state.aircraft[ti] { sight::AIRCRAFT_TARGET_RANGE_PENALTY_IN } else { 0.0 };
+        out.shroud = match (def.ranged_shrouding, def.ranged_shroud_name) { (false, _) => "", (true, "") => "Ranged Shrouding", (true, n) => n };
+        out.reach_in = sight_reach_in(range_in, state.aircraft[ti], &def);
+    }
+    out
+}
+
 /// `SoloController.scaled_attacks_report` solo_controller.gd:477-490 — the ONE
 /// attack-scaling truth of every table volley. A weapon carried by FEWER models
 /// than the unit has fires `per-copy x living bearers`, capped by the sighted

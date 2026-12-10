@@ -32,7 +32,6 @@
       "scripts/main.gd:_online_rapid_ambush_round_one",
       "scripts/main.gd:_set_aside_offtable_ambush",
       "scripts/main.gd:_solo_alternate_ambush_arrivals",
-      "scripts/main.gd:_solo_ambush_enemy_positions",
       "scripts/main.gd:_solo_ambush_redeploy_execute",
       "scripts/main.gd:_solo_beacon_reads_of",
       "scripts/main.gd:_solo_begin_rapid_ambush_round_one",
@@ -46,13 +45,10 @@
       "scripts/main.gd:_solo_reserve_slots",
       "scripts/main.gd:_solo_reserve_table_presence",
       "scripts/main.gd:_solo_stamp_rule_unit_arrival",
-      "scripts/main.gd:_solo_warn_ambush_proximity",
-      "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN",
       "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
       "scripts/solo/solo_controller.gd:_mission_arrival",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
       "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
-      "scripts/solo/solo_controller.gd:beacon_points",
       "scripts/solo/solo_controller.gd:human_reserve_units",
       "scripts/solo/solo_controller.gd:mission_arrival_rolls",
       "scripts/solo/solo_controller.gd:mission_arrival_set",
@@ -502,7 +498,10 @@
         "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_spot": "packs one AI unit's deploy_place query (its base rows, the side's zone, section and gates, the discs placed so far, the enemy's bases, the objectives) with the core door deploy_unit_kind's flags (ignores_terrain, vanguard, place_in_in, skirmish) and carries the core's disc list on; a guest returns (host authority, OD-D2) and a refusal fails closed and is logged; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
-        "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing"
+        "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:arrival_projection_of": "packs each unit of a side (alive, held in reserve, inside a transport, its arrival_rings answer, its alive models' positions and base radii) for the core door arrival_projection and maps its answer back to units and names; decides nothing",
+        "scripts/solo/solo_controller.gd:beacon_points": "returns the beacon circles of the core door arrival_projection (through arrival_projection_of); decides nothing",
+        "scripts/main.gd:_solo_warn_ambush_proximity": "the human Ambush arrival warning: the enemy units come from the core door arrival_projection, the table measures each gap, the core door arrival_warning names the breach and the beacon waiver, beacon_reads its notice; writes the waiver line or the warning text"
       }
     },
     "planner_spell": {
@@ -719,9 +718,6 @@
       "scripts/main.gd:_solo_both_ai_round_start",
       "scripts/main.gd:_solo_round_start"
     ],
-    "scripts/main.gd:_solo_ambush_enemy_positions": [
-      "@deploy_arrival"
-    ],
     "scripts/main.gd:_solo_ambush_redeploy_execute": [
       "@deploy_arrival",
       "scripts/main.gd:_solo_try_ambush_redeploy"
@@ -730,7 +726,8 @@
       "@deploy_sequence"
     ],
     "scripts/main.gd:_solo_beacon_reads_of": [
-      "@deploy_arrival"
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_warn_ambush_proximity"
     ],
     "scripts/main.gd:_solo_begin_rapid_ambush_round_one": [
       "scripts/main.gd:_solo_ensure_playing_phase"
@@ -860,10 +857,6 @@
       "@deploy_sequence",
       "scripts/main.gd:_solo_roles_set"
     ],
-    "scripts/main.gd:_solo_warn_ambush_proximity": [
-      "@deploy_arrival",
-      "scripts/main.gd:_solo_ambush_human_turn"
-    ],
     "scripts/main.gd:_table_warn_deploy_order": [
       "scripts/main.gd:_on_units_dropped"
     ],
@@ -879,9 +872,6 @@
     ],
     "scripts/solo/deployment_catalog.gd:IN2M": [
       "@deploy_sequence"
-    ],
-    "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN": [
-      "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:DEPLOY_COLS": [
       "@deploy_placement",
@@ -974,10 +964,6 @@
       "@deploy_arrival",
       "@deploy_sequence",
       "scripts/main.gd:_solo_human_gate_violation"
-    ],
-    "scripts/solo/solo_controller.gd:beacon_points": [
-      "@deploy_arrival",
-      "scripts/main.gd:_solo_ambush_human_turn"
     ],
     "scripts/solo/solo_controller.gd:deploy_army": [
       "tools/arena_match.gd:_deploy_side"
@@ -1197,6 +1183,7 @@
       "scripts/solo/solo_controller.gd:_terrain_meter",
       "scripts/solo/solo_controller.gd:_units_controlling",
       "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:arrival_projection_of",
       "scripts/solo/solo_controller.gd:bases_of_slot",
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
       "scripts/solo/solo_controller.gd:caster_conduit",

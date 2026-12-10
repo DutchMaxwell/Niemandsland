@@ -223,7 +223,10 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
-	return int(core.capture_plain(plain))
+	var h := int(core.capture_plain(plain))
+	if h != 0:
+		_reach_adopt(sc, core, h)
+	return h
 
 
 ## C-10: the table's round stamps and latches `_ledger_of` does not carry, the table property each is read from (the State name where
@@ -2392,7 +2395,7 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, false, moved)
 		var attacks := int((d["report"] as Dictionary)["attacks"])
 		main._solo_record_shot(unit, shot["member"], target, shot["profile"], int(d["sighted"]), int(d["bearers"]),
-			int(shot["max"]), attacks, int(SoloController.effective_shoot_reach_in(float(shot["reach"]), target)))
+			int(shot["max"]), attacks, int(reach_vs(main.solo_controller, float(shot["reach"]), target)))
 		if attacks > 0:
 			rolling.append(shot)
 	return rolling if not rolling.is_empty() else shots
@@ -4227,6 +4230,88 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 	return r
 
 
+## DOOR-R, the rules core's shooting reach (`NmlCore.shoot_reach`) on the board as it stands: `shooter`'s range bonus
+## ("bonus_in": Royal Legion family / a granted reach / spell range buffs) and `range_in` (plus that bonus when
+## `with_bonus`) against `target` ("reach_in": the Aircraft cut, then the target's live Ranged Shrouding, whole inches;
+## "aircraft_cut_in"; "shroud" = the cutting rule's name or ""). Either unit may be null. No board: no bonus, nothing cut.
+## Pure read.
+static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit, range_in := 0.0, with_bonus := false) -> Dictionary:
+	var out := {"bonus_in": 0.0, "reach_in": range_in, "aircraft_cut_in": 0.0, "shroud": ""}
+	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
+	if core == null:
+		return out
+	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
+		var h := capture_sc(sc)   # adopts its board as the reach board
+		if h == 0:
+			return out
+		core.release(h)
+	var r: Dictionary = core.shoot_reach_board(shooter.unit_id if shooter != null else "",
+		target.unit_id if target != null else "", range_in, with_bonus, AiActRecorder.rules_epoch)
+	if bool(r.get("ok", false)):
+		out.merge(r, true)
+	return out
+
+
+## `capture_sc`'s board becomes the core's reach board (`NmlCore.reach_board_adopt`: a copy kept outside the handle
+## slab - no live handle, and it dies with the core object) when the reach's inputs changed since the last one. The
+## reach depends on the units on the table, their rules, alive models, joined heroes, reserve state, the
+## moved-this-round stamp and spell records, and the round - never on positions - so the AI's many reach reads within
+## one decision share one capture.
+static func _reach_adopt(sc: SoloController, core: Object, h: int) -> void:
+	var sig := _reach_signature(sc)
+	if _reach_core_id == core.get_instance_id() and _reach_sig == sig:
+		return
+	if bool(core.reach_board_adopt(h)):
+		_reach_sig = sig
+		_reach_core_id = core.get_instance_id()
+
+
+static func _reach_signature(sc: SoloController) -> int:
+	var parts: Array = [sc.army_manager.current_round, AiActRecorder.rules_epoch]
+	for u in sc.army_manager.game_units.values():
+		var gu := u as GameUnit
+		parts.append([gu.unit_id, gu.get_alive_count(), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
+			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
+			gu.unit_properties.get("item_grants", {}),
+			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
+	return hash(parts)
+
+
+static var _reach_sig := 0
+static var _reach_core_id := 0
+
+
+## `shoot_reach`'s reach alone: `range_in` against `target` (the old `effective_shoot_reach_in` seam).
+static func reach_vs(sc: SoloController, range_in: float, target: GameUnit) -> float:
+	return float(shoot_reach(sc, null, target, range_in)["reach_in"])
+
+
+## `shoot_reach`'s bonus alone: `unit`'s range bonus in whole inches (the old `shooting_range_bonus` seam).
+static func range_bonus_in(sc: SoloController, unit: GameUnit) -> int:
+	return int(shoot_reach(sc, unit, null)["bonus_in"])
+
+
+## A unit's range bonus read with no board (the activation recorder's `prof`, the tools' stand-in units): its Royal Legion
+## family from the rules core (`NmlCore.royal_legion_range_in`) plus the spell range tokens stamped on it
+## (`spell_range_mod`). On the board the live answer is `range_bonus_in`.
+static func boardless_range_bonus_in(unit: GameUnit) -> int:
+	if _reach_core == null:
+		_reach_core = ClassDB.instantiate("NmlCore")
+	return int(unit.unit_properties.get("spell_range_mod", 0)) \
+		+ int(_reach_core.royal_legion_range_in({"unit_id": unit.unit_id, "name": unit.get_name(),
+			"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
+			"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)},
+			AiActRecorder.rules_epoch))
+
+
+static var _reach_core: Object = null
+
+
+## `shoot_reach`'s Aircraft cut alone: what `target` takes off a shooter's range (the old `target_range_penalty_in`).
+static func aircraft_cut_in(sc: SoloController, target: GameUnit) -> float:
+	return float(shoot_reach(sc, null, target)["aircraft_cut_in"])
+
+
 ## Charge declaration gate (one-core-move MV-9b): asks `NmlCore.charge_reach` whether `unit`'s executable corridor
 ## reaches base contact with `target` within `band_in`. Pure read on models, RNG, decisions and move caches.
 static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
@@ -4287,6 +4372,42 @@ static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, ba
 ## activation placement rolls.
 static func bounding_dice(params: Dictionary) -> int:
 	return int((ClassDB.instantiate("NmlCore") as Object).call("bounding_dice", JSON.stringify(params)))
+
+
+static var _roll_core: Object = null
+
+
+## The Bounding family's activation roll, the core's (`NmlCore.bounding_roll`; army books 3.6 Bounding D3+1", Wolfborn /
+## Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): the carried member (`rule`), its `dice` and flat `plus`, the
+## `faces` and the `inches` they give, one D3 per die drawn on `rng`'s own stream, which is written back so every later
+## draw stays where it was. {} for a unit without the family (no draw). Its own core: the door stamps the rules epoch.
+static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionary:
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var d: Dictionary = _roll_core.bounding_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state)
+	if not d.is_empty():
+		rng.state = int(d["state"])
+	return d
+
+
+## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
+## the AI's picked `action`, the core's (`NmlCore.action_gate`): `{"action", "shoot", "rule"}` with `rule` the name
+## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome.
+static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool, with_hold: bool) -> Dictionary:
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold)
+
+
+## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,
+## faction.
+static func _rules_profile(gu: GameUnit) -> Dictionary:
+	var rules: Array = []
+	for r in gu.get_special_rules():
+		rules.append(str(r) if r is String else str((r as Dictionary).get("name", "")))
+	return {"special_rules": rules, "item_grants": BattleSim._granted_rules(gu),
+		"game_system": str(gu.unit_properties.get("game_system", "")),
+		"faction_folder": str(gu.unit_properties.get("faction_folder", ""))}
 
 
 ## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`

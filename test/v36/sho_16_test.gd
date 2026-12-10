@@ -179,13 +179,9 @@ func test_a_moved_cumbersome_human_unit_still_shoots_at_epoch_72(timeout := 2400
 
 ## `_act` lets the position solver, the flank doctrine and the rush demote rewrite the action
 ## AFTER the tree's own Cumbersome gate. The settled-action read is the one the live path calls
-## there; RED: it does not exist yet, so the unchanged triple leaks a RUSH/advance-shot.
+## there: the core's Cumbersome limit (`CoreActivation.action_gate`, no hold-only leg).
 func _settled(unit: GameUnit, action: int, shoot: bool, shoot_range: float) -> Dictionary:
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	if not solo.has_method("cumbersome_settle"):
-		return {"action": action, "shoot": shoot}
-	return solo.call("cumbersome_settle", unit, action, shoot, shoot_range) as Dictionary
+	return CoreActivation.action_gate(unit, action, shoot, shoot_range > 0.0, false)
 
 
 func test_the_settled_cumbersome_action_is_hold_or_a_plain_advance() -> void:
