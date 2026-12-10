@@ -40,6 +40,55 @@ fn marked_target_opens_a_fourteen_inch_charge_only_at_epoch_66() {
 }
 
 
+/// A spell debuff with NO scope that hands the attackers Rapid Charge against its target. Army books 3.6 (no page),
+/// AoF Dark Elves "World of Pain" and GFF City Runners "Running Shock" print the same text: "Pick up to two enemy
+/// units within 18\" in line of sight, which friendly units gets Rapid Charge against once (next time the effect
+/// would apply)." The spell rows (`spells_mechanics_*.json`) carry `grants_rule` + `beneficiary: "attackers"` and no
+/// `scope`; the core's charge read counts them like the Mark's `scope: "melee"` record.
+fn spell_grant_charge(system: &str, faction: &str, spell: &str) -> (f64, Vec<String>) {
+    let (mut st, mut statics) = vr_charge_line(14.0);
+    let charger_profile: Profile = serde_json::from_str(&format!(
+        r#"{{"unit_id":"a","name":"Charger","game_system":"{system}","faction_folder":"{faction}"}}"#,
+    )).unwrap();
+    let mut registry = crate::rules::Registries::new(&repo_root());
+    let charger_stamp = UnitStatic::build_for(&mut registry, &charger_profile, 66);
+    assert_eq!(charger_stamp.rapid_charge_grant_in, 4.0, "the charger's book supplies Rapid Charge's four inches");
+    statics[0].rapid_charge_grant_in = charger_stamp.rapid_charge_grant_in;
+    st.wounds[1] = vec![20];
+    statics[1].ctx.tough = 20;
+    statics[1].wounds_max = vec![20];
+    st.buffs[1].push(mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
+        def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""),
+        attackers: true, once: true, game: false, name: Rc::from(spell),
+    });
+    let mut tray = Tray::seeded(11);
+    let mut rng = crate::rng::GodotRng::new(0);
+    let (next, shot) = resolve_stochastic_tray_on_board(
+        &statics, &st, &vr_charge(), &small_board(),
+        Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, movement: true, ..Seams::default() },
+        &mut rng, &mut tray,
+    ).unwrap();
+    (vr_gap(&next), shot.log)
+}
+
+#[test]
+fn world_of_pain_opens_a_fourteen_inch_charge() {
+    let (gap, log) = spell_grant_charge("aof", "dark_elves", "World of Pain");
+    assert!(log.iter().any(|line| line.starts_with("[Melee result]")) && gap < 1.5,
+        "World of Pain's Rapid Charge (+4\") lands the 14\" charge (gap {gap}, 2\" short without it): {log:?}");
+    assert!(log.iter().any(|line| line.contains("World of Pain: +4\" charge reach against Target")), "{log:?}");
+}
+
+#[test]
+fn running_shock_opens_a_fourteen_inch_charge() {
+    let (gap, log) = spell_grant_charge("gff", "city_runners", "Running Shock");
+    assert!(log.iter().any(|line| line.starts_with("[Melee result]")) && gap < 1.5,
+        "Running Shock's Rapid Charge (+4\") lands the 14\" charge (gap {gap}, 2\" short without it): {log:?}");
+    assert!(log.iter().any(|line| line.contains("Running Shock: +4\" charge reach against Target")), "{log:?}");
+}
+
 /// #845 CORE HALF — the table (#870/#1204) records the vs-target Mark on the
 /// MARKED ENEMY; the core's `tray_vs_marks` still wrote it onto the BEARER
 /// with a hard-coded `scope: ""`, while `rapid_charge_mark_bonus_in` reads the

@@ -11626,7 +11626,15 @@ fn bounding_move_in(spec: &crate::unit::PlaceSpec, rng: Option<&mut GodotRng>) -
     )))
 }
 
-/// The Mark's attackers-side grant on the target, priced by the charger's own
+/// The attackers-side Rapid Charge grant on the target: the Mark's `scope: "melee"` record or a spell debuff
+/// with no scope (World of Pain, Running Shock: "which friendly units gets Rapid Charge against once").
+fn rapid_charge_grant_on(state: &State, ti: usize) -> Option<&mods::LiveMod> {
+    state.buffs[ti].iter().find(|r| matches!(r.scope.as_ref(), "melee" | "")
+        && r.grants_rule.as_ref() == "Rapid Charge"
+        && mods::matches(r, mods::Role::GrantVs, true))
+}
+
+/// The attackers-side grant on the target, priced by the charger's own
 /// registry stamp. One matching record grants the book's +4" once, never once
 /// per duplicate mark; the old epoch remains untouched.
 fn rapid_charge_mark_bonus_in(
@@ -11637,10 +11645,7 @@ fn rapid_charge_mark_bonus_in(
         return 0.0;
     }
     let Some(ti) = ci.filter(|&ti| state.alive[ti] > 0) else { return 0.0 };
-    if state.buffs[ti].iter().any(|r| r.scope.as_ref() == "melee"
-        && r.grants_rule.as_ref() == "Rapid Charge"
-        && mods::matches(r, mods::Role::GrantVs, true))
-    {
+    if rapid_charge_grant_on(state, ti).is_some() {
         statics[state.roster.profile[si]].rapid_charge_grant_in
     } else { 0.0 }
 }
@@ -12832,7 +12837,8 @@ fn resolve_with(
     }
     if rapid_mark_in > 0.0 {
         if let (Some(ti), Some((_, shot))) = (ci, dice.as_mut()) {
-            shot.log.push(format!("Rapid Charge Mark: +{rapid_mark_in:.0}\" charge reach against {}",
+            let grant = rapid_charge_grant_on(&next, ti).map_or("Rapid Charge Mark", |r| r.name.as_ref());
+            shot.log.push(format!("{grant}: +{rapid_mark_in:.0}\" charge reach against {}",
                 statics[next.roster.profile[ti]].name));
         }
     }
