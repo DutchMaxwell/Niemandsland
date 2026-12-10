@@ -5952,10 +5952,11 @@ static func reinforcement_refusal(unit: GameUnit) -> String:
 	for h in unit.get_attached_heroes():
 		if h is GameUnit and h != unit:
 			heroes.append(h)
-			hero_rules.append((h as GameUnit).get_special_rules())
+			hero_rules.append([] + (h as GameUnit).get_special_rules())
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")
-	var r: Dictionary = _claim_core.reinforcement_refusal(unit.get_special_rules(), hero_rules,
+	# A roster's rule list may be a typed Array[String]; the door takes untyped arrays, so each list is copied plain.
+	var r: Dictionary = _claim_core.reinforcement_refusal([] + unit.get_special_rules(), hero_rules,
 		reinforcement_due_round(unit) > 0, bool(unit.unit_properties.get("reinforcement_spent", false)),
 		unit.is_shaken, unit.is_destroyed())
 	match str(r["reason"]):

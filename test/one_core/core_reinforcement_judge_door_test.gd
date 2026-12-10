@@ -89,6 +89,21 @@ func test_the_reinforcement_door_words_the_table_reason_for_every_case() -> void
 	assert_int(diffs.size()).override_failure_message("\n".join(diffs.slice(0, 20))).is_equal(0)
 
 
+## A roster's rule list can be a typed Array[String] (CI 10.12.: the door refused the conversion, a script error in
+## every e2e Reinforcement path). RED: hand the door the typed list as it is.
+func test_typed_rule_lists_reach_the_door() -> void:
+	var own: Array[String] = ["Tough(1)", "Reinforcement"]
+	var plain: Array[String] = ["Hero"]
+	var u := _unit("Carrier", [], false)
+	u.unit_properties["special_rules"] = own
+	u.unit_properties["attached_heroes"] = [_unit("Hero0", [], true)]
+	u.unit_properties["attached_heroes"][0].unit_properties["special_rules"] = plain
+	assert_str(SoloController.reinforcement_refusal(u)).is_equal(_frozen_refusal(u))
+	assert_str(SoloController.reinforcement_refusal(u)).contains("who does not have Reinforcement")
+	u.unit_properties["attached_heroes"] = []
+	assert_str(SoloController.reinforcement_refusal(u)).is_equal("")
+
+
 func test_the_redeploy_door_returns_the_table_round_for_every_case() -> void:
 	assert_bool(_core != null and _core.has_method("ambush_redeploy_return_round")) \
 		.override_failure_message("NmlCore.ambush_redeploy_return_round is missing").is_true()
