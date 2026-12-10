@@ -78,12 +78,7 @@
       "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M",
       "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_OBJECTIVE_IN",
       "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_THREAT_IN",
-      "scripts/solo/solo_controller.gd:BEACON_EPS_M",
-      "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M",
-      "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN",
-      "scripts/solo/solo_controller.gd:RULE_AMBUSH",
       "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON",
-      "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY",
       "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
       "scripts/solo/solo_controller.gd:_finish_reserve_arrival",
       "scripts/solo/solo_controller.gd:_mission_arrival",
@@ -96,7 +91,6 @@
       "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
       "scripts/solo/solo_controller.gd:beacon_cover",
       "scripts/solo/solo_controller.gd:beacon_points",
-      "scripts/solo/solo_controller.gd:beacon_radius_m",
       "scripts/solo/solo_controller.gd:human_reserve_units",
       "scripts/solo/solo_controller.gd:last_arrival_note",
       "scripts/solo/solo_controller.gd:mission_arrival_rolls",
@@ -958,9 +952,6 @@
     "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_THREAT_IN": [
       "@deploy_arrival"
     ],
-    "scripts/solo/solo_controller.gd:BEACON_EPS_M": [
-      "@deploy_arrival"
-    ],
     "scripts/solo/solo_controller.gd:DEPLOY_COLS": [
       "@deploy_placement",
       "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
@@ -969,25 +960,13 @@
       "@deploy_placement",
       "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
     ],
-    "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M": [
-      "@deploy_arrival"
-    ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN": [
       "@deploy_reinforcement"
     ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
     ],
-    "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN": [
-      "@deploy_arrival"
-    ],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH": [
-      "@deploy_arrival"
-    ],
     "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON": [
-      "@deploy_arrival"
-    ],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY": [
       "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH": [
@@ -1088,9 +1067,6 @@
       "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:beacon_points": [
-      "@deploy_arrival"
-    ],
-    "scripts/solo/solo_controller.gd:beacon_radius_m": [
       "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:deploy_army": [

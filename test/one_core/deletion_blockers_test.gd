@@ -1152,3 +1152,12 @@ func test_no_table_code_judges_the_arrival_warning() -> void:
 	var cover := _span(_source("res://scripts/solo/solo_controller.gd"), "static func beacon_cover(")
 	assert_bool(cover.contains("beacon_reads_of(")).override_failure_message("beacon_cover does not ask the core").is_true()
 	assert_bool(cover.contains("distance_to(")).override_failure_message("beacon_cover measures itself").is_false()
+
+
+## D7 (M4) drop: once the rings ask the core, the table's own ring numbers had no reader left (the Infiltrate 3", the
+## Repel Ambushers 12", the beacon slack, the beacon radius reader and two unread rule-name constants). RED: bring one back.
+func test_the_unread_arrival_ring_constants_are_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["INFILTRATE_MIN_ENEMY_DIST_M", "REPEL_AMBUSHERS_DIST_IN", "BEACON_EPS_M", "func beacon_radius_m(",
+			"const RULE_AMBUSH :=", "RULE_AMBUSH_REDEPLOY"]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()

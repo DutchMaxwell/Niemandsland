@@ -9682,9 +9682,6 @@ static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
 
 
 const AMBUSH_MIN_ENEMY_DIST_M := 0.2286   # OPR: Ambush arrivals deploy MORE THAN 9" from enemy units
-const INFILTRATE_MIN_ENEMY_DIST_M := 0.0762   # Bug 26 (army-book Infiltrate, API-verified): "Counts as
-                                              # having Ambush, but may be deployed anywhere over 3" away
-                                              # from enemy units" — 3" (not 9") arrival ring.
 
 
 ## Per-unit Ambush-arrival no-go radius from enemies (metres): Infiltrate and its aliases 3" (registry), plain Ambush
@@ -9935,7 +9932,6 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 ## Repel Ambushers (army-book, grill round 2 cut B — official text: "Enemy units using Ambush must be
 ## set up over 12\" away from this model's unit."): the arrival no-go radius (metres) an ENEMY unit
 ## projects onto arriving Ambushers — 0 for a unit without the rule. Registry-tuned distance.
-const REPEL_AMBUSHERS_DIST_IN := 12.0
 static func repel_ambush_dist_m(enemy: GameUnit) -> float:
 	return 0.0 if enemy == null else float(arrival_rings_of(enemy)["repel_m"])
 
@@ -9946,11 +9942,9 @@ static func repel_ambush_dist_m(enemy: GameUnit) -> float:
 # "Ambush Beacon" and "Ambush Re-Deployment" begin with "Ambush" — so the prefix reader answered
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
-const RULE_AMBUSH := "Ambush"
 const RULE_INFILTRATE := "Infiltrate"
 const RULE_AMBUSH_BEACON := "Ambush Beacon"
 const RULE_RAPID_AMBUSH := "Rapid Ambush"
-const RULE_AMBUSH_REDEPLOY := "Ambush Re-Deployment"
 
 
 ## Whether `gu` carries EXACTLY `rule_name` — on its own rule line or through an item/upgrade grant.
@@ -9980,13 +9974,6 @@ const AMBUSH_BEACON_RADIUS_IN := 6.0
 ## A beacon this close to a spot that did NOT get the waiver is still NAMED (rules-must-log: a
 ## silently unapplied rule reads exactly like a broken one).
 const AMBUSH_BEACON_NOTICE_IN := 12.0
-const BEACON_EPS_M := 0.0005   # 0.5 mm ruler tolerance so "within 6\"" is not lost to float noise
-
-
-## Waiver radius (metres) a beacon carrier projects — registry-tuned (params carry beacon_in = 6).
-static func beacon_radius_m(carrier: GameUnit) -> float:
-	return float(RulesRegistry.unit_param(carrier, RULE_AMBUSH_BEACON, "beacon_in",
-		AMBUSH_BEACON_RADIUS_IN)) * INCHES_TO_METERS
 
 
 ## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}].
