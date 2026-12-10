@@ -294,9 +294,6 @@
       "scripts/main.gd:_solo_apply_picked_wound",
       "scripts/main.gd:_solo_wound_models",
       "scripts/main.gd:_solo_unit_wounds_now",
-      "scripts/main.gd:_solo_stamp_unit_shred",
-      "scripts/main.gd:_solo_shred_facet_applies",
-      "scripts/main.gd:_solo_shred_facet_name",
       "scripts/main.gd:_solo_activation_self_wounds",
       "scripts/solo/solo_controller.gd:apply_wounds_to_models",
       "scripts/solo/solo_controller.gd:wound_pick_eligible",
@@ -349,7 +346,10 @@
     "scripts/solo/ai_spell.gd:UNPRICED_EFFECT_VALUE": "A placeholder value for effects the AI's estimate cannot price; read by boost_value_of only.",
     "scripts/solo/ai_spell.gd:SIX_P": "The chance of a six for the AI's damage estimate; read by spell_damage_ev only (it rolls nothing).",
     "scripts/solo/ai_spell.gd:GRANT_FACETS": "Maps granted rule names to the stat the AI's estimate credits; read by grant_facet only.",
-    "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses."
+    "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.",
+    "scripts/main.gd:_solo_stamp_unit_shred": "Marks an AI volley profile `shred` when a unit-level rule of the Shred family covers its reach; the mark is read only by the AI's value estimate (AiEv.profile_ev via _solo_pick_overlay_target); called only by the AI volley's shot list (_run_ai_shooting); the rules core builds Shred itself (unit.rs build_for) when it rolls, and no dice path reads the mark.",
+    "scripts/main.gd:_solo_shred_facet_applies": "Whether a unit-level Shred-family rule covers a profile's reach; called only by _solo_stamp_unit_shred (AI value mark).",
+    "scripts/main.gd:_solo_shred_facet_name": "Names the unit-level Shred-family rule that covers a profile's reach; called only by _solo_shred_facet_applies (AI value mark)."
   },
   "sweeps": {
     "shoot_target": {
