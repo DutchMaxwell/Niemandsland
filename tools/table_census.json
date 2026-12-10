@@ -1,7 +1,7 @@
 {
   "schema": "nml-table-census-v1",
   "notes": [
-    "deployment (sweep) = the table's own deployment and arrival rules, taken by call graph: every function whose callers all sit in the family belongs to it, whatever its name. deploy_sequence = roll-off, sides, turn order, phases, scouts, zones and the start gate; deploy_arrival = Ambush / Infiltrate / mission reserves, beacons, Repel Ambushers, Ambush Re-Deployment; deploy_reinforcement = Reinforcement; deploy_placement = the AI's placement repair and spot geometry (it picks spots but checks coherency, overlap, zone and exit clearance itself: a legality check is a rule); marker_setup = the defender's marker placement with its dice; deploy_dead = rule functions without a production caller, counted until their deletion (empty since AiDeployment.placement_order with its shuffle and SoloController.reinforcement_spot_in_strip were deleted). The sweep's adapters decide nothing (a core door's query and answer, a panel, a log text, a relay) and are listed with their reason, outside the counter. Four functions of the family only choose for the AI (solo_controller.gd: ambush_redeploy_ai_wants, ambush_redeploy_ai_decision, deploy_prioritise_by_points, roles_ai_pick) but are called from counted functions of main.gd: they stay counted and become AI layer once those callers leave.",
+    "deployment (sweep) = the table's own deployment and arrival rules, taken by call graph: every function whose callers all sit in the family belongs to it, whatever its name. deploy_sequence = roll-off, sides, turn order, phases, scouts, zones and the start gate; deploy_arrival = Ambush / Infiltrate / mission reserves, beacons, Repel Ambushers, Ambush Re-Deployment; deploy_reinforcement = Reinforcement; deploy_placement = the AI's placement repair and spot geometry (it picks spots but checks coherency, overlap, zone and exit clearance itself: a legality check is a rule); marker_setup = the defender's marker placement with its dice; deploy_dead = rule functions without a production caller, counted until their deletion (empty since AiDeployment.placement_order with its shuffle and SoloController.reinforcement_spot_in_strip were deleted). The sweep's adapters decide nothing (a core door's query and answer, a panel, a log text, a relay) and are listed with their reason, outside the counter. Two functions of the family only choose for the AI (solo_controller.gd: ambush_redeploy_ai_wants, ambush_redeploy_ai_decision) but are called from counted functions of main.gd: they stay counted and become AI layer once those callers leave (roles_ai_pick and deploy_prioritise_by_points did).",
     "Counts come from the script, not from this file; the notes record callers a reader would not guess.",
     "tools/solo_selfplay.gd (the headless harness that drove the table directly) was deleted; tools/arena_match.gd plays through the game loop and its core door.",
     "test/parity/parity_table.gd no longer calls _solo_resolve_ai_volley (the shoot parity table half is the frozen record in test/parity/golden/shoot/); the melee parity table half is the frozen record in test/parity/golden/melee/ (one-core-melee M1 deleted _run_ai_melee).",
@@ -19,12 +19,8 @@
     "deploy_sequence": [
       "scripts/deployment_roll_off.gd:_valid",
       "scripts/deployment_roll_off.gd:core_roll",
-      "scripts/deployment_roll_off.gd:mint_seed",
-      "scripts/main.gd:_deployed_count",
       "scripts/main.gd:_on_solo_deploy_pressed",
-      "scripts/main.gd:_solo_deploy_begin_side",
       "scripts/main.gd:_solo_deploy_done_tail",
-      "scripts/main.gd:_solo_human_main_units",
       "scripts/main.gd:_solo_phase_zone_violation",
       "scripts/main.gd:_solo_run_redeployment",
       "scripts/main.gd:table_deploy_break",
@@ -35,7 +31,6 @@
       "scripts/solo/solo_controller.gd:deploy_next_one",
       "scripts/solo/solo_controller.gd:deploy_next_scout",
       "scripts/solo/solo_controller.gd:deploy_place_n",
-      "scripts/solo/solo_controller.gd:deploy_prioritise_by_points",
       "scripts/solo/solo_controller.gd:deploy_remaining",
       "scripts/solo/solo_controller.gd:deploy_spot",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases",
@@ -344,7 +339,8 @@
     "scripts/main.gd:_solo_stamp_unit_shred": "Marks an AI volley profile `shred` when a unit-level rule of the Shred family covers its reach; the mark is read only by the AI's value estimate (AiEv.profile_ev via _solo_pick_overlay_target); called only by the AI volley's shot list (_run_ai_shooting); the rules core builds Shred itself (unit.rs build_for) when it rolls, and no dice path reads the mark.",
     "scripts/main.gd:_solo_shred_facet_applies": "Whether a unit-level Shred-family rule covers a profile's reach; called only by _solo_stamp_unit_shred (AI value mark).",
     "scripts/main.gd:_solo_shred_facet_name": "Names the unit-level Shred-family rule that covers a profile's reach; called only by _solo_shred_facet_applies (AI value mark).",
-    "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's"
+    "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
+    "scripts/solo/solo_controller.gd:deploy_prioritise_by_points": "Reorders the AI's own deployment queue most expensive first for an Attack & Defend phase (R5a): which of its units the AI places first, a pick among its legal units; stable, no dice; called by _solo_deploy_begin_side (an adapter) only."
   },
   "sweeps": {
     "shoot_target": {
@@ -542,7 +538,12 @@
         "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
         "scripts/main.gd:_solo_deploy_roll_off": "carries out the core door roll_off_seeded's answer (through from_seed): shows the dice, logs, and routes the core's winner to the AI's side and role pick or to the player's prompt; decides nothing",
         "scripts/solo/solo_controller.gd:arrival_rings_of": "packs the unit's profile for the core door arrival_rings and returns its answer; decides nothing",
-        "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing"
+        "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing",
+        "scripts/main.gd:_solo_deploy_begin_side": "carries out the core's side setup for the edge the roll-off winner chose: asks deploy_side_setup (the strip, the owned-marker owners) through SoloController.deploy_side_setup and the Scout set-aside through scouts_set_aside (deploy_side_units), hands the AI's queue build to deploy_begin and the player's Ambush set-aside to set_aside_human_ambush, logs them and starts the main phase through _solo_deploy_phase_advance (deploy_turn); decides nothing",
+        "scripts/deployment_roll_off.gd:mint_seed": "mints the host's roll-off seed from the clock; the core door roll_off_seeded rolls every die from it (entropy, not a rule); decides nothing",
+        "scripts/main.gd:_deployed_count": "counts the units of a side the core door deploy_side_units answers as main-stage units (through SoloController.main_stage_units) that stand on the table, for the core judge deploy_order_break; decides nothing",
+        "scripts/main.gd:_solo_human_main_units": "asks the core door deploy_side_units (through SoloController.main_stage_units) for the human side's main-stage units; decides nothing",
+        "scripts/solo/solo_controller.gd:main_stage_units": "asks the core door deploy_side_units which of a side's units deploy in the main stage and maps its indices back to units; decides nothing"
       }
     }
   },
