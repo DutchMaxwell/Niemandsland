@@ -3885,7 +3885,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		temp_h = capture(main, true, attacker)
 		if temp_h == 0: return false
 		h = temp_h
-		_merge_paid(t, {"start": true, "dangerous": true, "beats": true, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
+		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
+		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
+		_merge_paid(t, {"start": true, "dangerous": true, "beats": false, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
 	if auto:
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):

@@ -4775,12 +4775,17 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 
 
 ## D6 hand-over: the core names whose deployment turn it is now (`NmlCore.deploy_turn`; `last` = the slot that just
-## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the start gate is checked
-## and round 1 begins (the roll-off winner takes the first turn, p.7).
+## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the tail runs.
 func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
+	_solo_deploy_done_tail()
+
+
+## The deployment's DONE tail (the core said DONE): the start gate is checked and round 1 begins (the roll-off winner
+## takes the first turn, p.7).
+func _solo_deploy_done_tail() -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	if phase != "done":
 		# "No units left" / "✓ Done" is an ASSERTION, not a fact: _solo_deploy_human_out sets human_out
@@ -6379,7 +6384,7 @@ func _solo_unit_rating(unit: GameUnit, rule_name: String) -> int:
 # === NML-937: Retaliate, per carrier and per wound (v3.5.3) ===================================
 
 ## A weapon profile with Thrust's charge AP bonus folded in (GF/AoF v3.5.1 p.14: "+1 to hit rolls and
-## AP(+1) in melee" when charging). The +1 to-hit is applied by the caller via AiCombatMath.thrust_to_hit;
+## AP(+1) in melee" when charging). The +1 to-hit is applied by the caller via the core's combat_thrust_to_hit;
 ## this folds AP(+1). Returns the profile unchanged when the weapon lacks Thrust or the unit is not
 ## charging, and never mutates the input.
 func _solo_thrust_profile(profile: Dictionary, charging: bool) -> Dictionary:
@@ -7774,7 +7779,7 @@ func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: Strin
 func _solo_ask_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, hits: int, defense: int, ap: int) -> void:
 	var defender_lbl: String = _roller_label(target)
 	if not _solo_auto_saves:
-		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.shown_target(int(CoreActivation.rules_core().combat_save_target(defense, ap)))]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
+		var ap_note: String = (" (AP %d → save on %d+)" % [ap, int(CoreActivation.rules_core().combat_modified_hit_target(CoreActivation.rules_core().combat_save_target(defense, ap), 0))]) if ap > 0 else " (save on %d+)" % int(CoreActivation.rules_core().combat_modified_hit_target(defense, 0))
 		# Saves are not optional — one clear action, no cancel button. UI audit 2026-07-24: ESC used to
 		# lock the board here (the MOST frequent solo prompt); on the card ESC answers too, and either
 		# way we roll.
@@ -7830,11 +7835,11 @@ func _solo_log_save_threshold(defender: GameUnit, defense: int, ap: int) -> void
 ## unit test; thresholds within 2..6 keep the old format byte-identical.
 static func save_threshold_text(defense: int, ap: int) -> String:
 	var target: int = defense + ap
-	var shown: int = AiCombatMath.shown_target(defense)
+	var shown: int = CoreActivation.rules_core().combat_modified_hit_target(defense, 0)
 	if ap > 0 and target > 6:
 		return "6 only (Def %d+, AP %d — a natural 6 always saves)" % [shown, ap]
 	if ap > 0:
-		return "%d+ (Def %d+, AP %d)" % [AiCombatMath.shown_target(target), shown, ap]
+		return "%d+ (Def %d+, AP %d)" % [int(CoreActivation.rules_core().combat_modified_hit_target(target, 0)), shown, ap]
 	return "%d+" % shown
 
 

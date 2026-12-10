@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
 ## Code Red d1: the AI estimate's save-side numbers (success chance, save target, Shielded / Cover / Guarded / Armor
-## defence, Fortified AP, half strength) and the dice cards' save count come from the rules core through the
+## defence, Fortified AP, half strength), its to-hit numbers (modified target, shooting and melee modifiers, Thrust,
+## Pierce) and its Shrouding reach, and the dice cards' save count, come from the rules core through the
 ## `NmlCore.combat_*` doors (`CoreActivation.rules_core()`), not from AiCombatMath twins.
 ## The parity tables hold the answers the deleted GDScript twins gave on origin/main, one row per branch; every door must
 ## give the same number. The estimate values are snapshot pins (ADR 0005): AiEv / AiSpell answers recorded on origin/main
@@ -48,6 +49,30 @@ const FOLD_ROWS := [
 	["combat_at_or_below_half", [0, 1], true], ["combat_at_or_below_half", [1, 2], true]]
 
 
+## [base target, roll modifier, AiCombatMath.modified_hit_target] - and roll modifier 0 is the old shown_target clamp.
+const HIT_TARGET_ROWS := [[4, 1, 3], [4, -1, 5], [4, 0, 4], [2, 3, 2], [5, -2, 6], [1, 0, 2], [8, 0, 6], [-3, 0, 2], [6, 0, 6]]
+
+## [args in the core's order, AiCombatMath.shooting_hit_modifier] - the twin's seven arguments, the core's four extra
+## legs (shot bonus, shot bonus over 9", Stealth alias, alias gate) at 0, as every AI caller passes them.
+const SHOOT_MOD_ROWS := [
+	[[12.0, false, true, false, false, 0, 0, 0, 0.0, 1, 2], -1], [[9.0, false, true, false, false, 0, 0, 0, 0.0, 1, 2], 0],
+	[[12.0, false, false, true, false, 0, 0, 0, 0.0, 1, 2], -2], [[6.0, false, false, true, false, 0, 0, 0, 0.0, 1, 2], 0],
+	[[12.0, true, false, false, false, 0, 0, 0, 0.0, 1, 2], 1], [[8.0, true, false, false, false, 0, 0, 0, 0.0, 1, 2], 0],
+	[[3.0, false, false, false, true, 0, 0, 0, 0.0, 1, 2], -1], [[20.0, false, false, false, true, 0, 0, 0, 0.0, 1, 2], -1],
+	[[12.0, true, true, false, true, 0, 0, 0, 0.0, 1, 2], -1], [[12.0, false, false, false, false, 0, 0, 0, 0.0, 1, 2], 0],
+	[[12.0, true, false, true, false, 0, 0, 0, 0.0, 2, 3], -1], [[12.0, true, false, true, false, 0, 0, 0, 0.0, 0, 1], -1]]
+
+## [Evasive, Melee Evasion, AiCombatMath.melee_hit_modifier] - the core's Stealth-alias charge leg off, as the AI asks.
+const MELEE_MOD_ROWS := [[true, false, -1], [false, true, -1], [true, true, -1], [false, false, 0]]
+
+## [quality, charging, AiCombatMath.thrust_to_hit] - unclamped (D21: one sum, clamped once).
+const THRUST_ROWS := [[4, true, 3], [4, false, 4], [2, true, 1], [6, true, 5]]
+
+## [reach, penalty, floor, AiCombatMath.shrouded_reach]
+const SHROUD_ROWS := [[24.0, 6.0, 6.0, 18.0], [9.0, 6.0, 6.0, 6.0], [6.0, 6.0, 6.0, 6.0], [4.0, 6.0, 6.0, 4.0],
+	[12.0, 3.0, 6.0, 9.0], [8.0, 3.0, 6.0, 6.0]]
+
+
 func test_the_success_chance_door_gives_the_twins_answer() -> void:
 	for r: Array in SUCCESS_ROWS:
 		assert_float(core.combat_success_chance(r[0])).override_failure_message("target %d" % r[0]).is_equal(r[1])
@@ -78,6 +103,37 @@ func test_the_save_count_door_gives_the_twins_answer() -> void:
 func test_the_defence_fold_doors_give_the_twins_answer() -> void:
 	for r: Array in FOLD_ROWS:
 		assert_that(core.callv(r[0], r[1])).override_failure_message("%s%s" % [r[0], str(r[1])]).is_equal(r[2])
+
+
+func test_the_to_hit_doors_give_the_twins_answer() -> void:
+	for r: Array in HIT_TARGET_ROWS:
+		assert_int(core.combat_modified_hit_target(r[0], r[1])).override_failure_message(str(r)).is_equal(r[2])
+	for r: Array in SHOOT_MOD_ROWS:
+		assert_int(core.callv("combat_shooting_hit_modifier", r[0])).override_failure_message(str(r[0])).is_equal(r[1])
+	for r: Array in MELEE_MOD_ROWS:
+		assert_int(core.combat_melee_hit_modifier(r[0], r[1], 0, 0.0, false, 0.0)).override_failure_message(str(r)) \
+			.is_equal(r[2])
+	for r: Array in THRUST_ROWS:
+		assert_int(core.combat_thrust_to_hit(r[0], r[1])).override_failure_message(str(r)).is_equal(r[2])
+	# Q2 Thrust charge vs Evasive: 2 - 1 + 1 = 2+ (D21: one sum, clamped once; the old per-step floor said 3+).
+	assert_int(core.combat_modified_hit_target(core.combat_thrust_to_hit(2, true),
+		core.combat_melee_hit_modifier(true, false, 0, 0.0, false, 0.0))).is_equal(2)
+
+
+## Pierce (rules 3.6, SHO-14): from EPOCH_73_V36 a weapon carrying the rule ignores the target's positive Defense
+## modifiers; below it, and without the rule, nothing changes.
+func test_the_pierce_door_gives_the_twins_answer() -> void:
+	var gate := AiActRecorder.EPOCH_73_V36
+	assert_bool(core.combat_pierce_ignores(PackedStringArray(["Pierce"]), gate)).is_true()
+	assert_bool(core.combat_pierce_ignores(PackedStringArray(["Blast(3)", "Pierce"]), gate + 40)).is_true()
+	assert_bool(core.combat_pierce_ignores(PackedStringArray(["Pierce"]), gate - 1)).is_false()
+	assert_bool(core.combat_pierce_ignores(PackedStringArray(["Piercing Assault"]), gate)).is_false()
+	assert_bool(core.combat_pierce_ignores(PackedStringArray(), gate)).is_false()
+
+
+func test_the_shrouded_reach_door_gives_the_twins_answer() -> void:
+	for r: Array in SHROUD_ROWS:
+		assert_float(core.combat_shrouded_reach(r[0], r[1], r[2])).override_failure_message(str(r)).is_equal(r[3])
 
 
 ## Snapshot pins (ADR 0005): the AI estimate's answers recorded on origin/main, before the switch.
@@ -122,6 +178,34 @@ func test_the_ai_estimate_reads_the_same_numbers_as_before() -> void:
 	assert_float(AiSpell.cast_success_chance(0, 3)).is_equal_approx(PIN_CAST_0_3, 1e-12)
 
 
+## Snapshot pins of the to-hit side and the Shrouding reach (origin/main, before the switch).
+func test_the_ai_estimate_reads_the_same_to_hit_numbers_as_before() -> void:
+	var shot := {"attacks": 10, "range": 24, "ap": 1}
+	assert_float(AiEv.profile_ev(shot, {"quality": 4, "artillery": true},
+		{"defense": 4, "stealth": true, "evasive": true, "artillery": true}, 12.0, false)).is_equal_approx(1.1111111111111112, 1e-12)
+	assert_float(AiEv.profile_ev(shot, {"quality": 3}, {"defense": 5, "evasive": true}, 6.0, false)) \
+		.is_equal_approx(4.166666666666667, 1e-12)
+	assert_float(AiEv.profile_ev({"attacks": 4, "range": 0, "thrust": true}, {"quality": 4},
+		{"defense": 5, "melee_evasion": true}, 3.0, true)).is_equal_approx(1.3333333333333335, 1e-12)
+	assert_float(AiEv.profile_ev({"attacks": 4, "range": 0, "thrust": true}, {"quality": 2},
+		{"defense": 5, "evasive": true}, 3.0, true)).is_equal_approx(2.2222222222222228, 1e-12)
+	var pierce := {"attacks": 6, "range": 24, "ap": 1, "rules": ["Pierce"]}
+	var cover := {"defense": 4, "shielded": true, "in_cover": true}
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var at_gate := AiEv.profile_ev(pierce, {"quality": 4}, cover, 12.0, false)
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
+	var below := AiEv.profile_ev(pierce, {"quality": 4}, cover, 12.0, false)
+	AiActRecorder.rules_epoch = epoch   # restore before asserting: a failed assert stops the case
+	assert_float(at_gate).is_equal_approx(2.0, 1e-12)
+	assert_float(below).is_equal_approx(1.0, 1e-12)
+	var sh := [{"attacks": 3, "range": 12}]
+	assert_float(AiEv.shoot_ev(sh, {"quality": 4}, {"defense": 4, "ranged_shrouding": true}, 8.0)).is_equal(0.0)
+	assert_float(AiEv.shoot_ev(sh, {"quality": 4}, {"defense": 4, "ranged_shrouding": true}, 5.0)) \
+		.is_equal_approx(0.75, 1e-12)
+	assert_float(AiEv.shoot_ev(sh, {"quality": 4}, {"defense": 4}, 8.0)).is_equal_approx(0.75, 1e-12)
+
+
 ## A stand-in core with planted answers: every switched estimate passes the core's number on (red while it still
 ## computes its own).
 class PlantedCore extends RefCounted:
@@ -134,6 +218,9 @@ class PlantedCore extends RefCounted:
 	func combat_shielded_defense(defense: int, _shielded: bool) -> int:
 		return defense
 
+	func combat_shrouded_reach(_reach_in: float, _penalty_in: float, _floor_in: float) -> float:
+		return 0.0
+
 
 func test_the_estimate_asks_the_rules_core() -> void:
 	assert_str(core.get_class()).is_equal("NmlCore")
@@ -141,3 +228,5 @@ func test_the_estimate_asks_the_rules_core() -> void:
 	assert_float(AiEv.block_chance(4, 0, false)).is_equal(0.25)
 	assert_float(AiSpell.cast_success_chance(0, 0)).is_equal(0.25)
 	assert_float(AiEv.ravage_ev({"ravage": 1, "models": 6}, {})).is_equal(1.5)
+	# A shrouded target the stand-in says no weapon reaches: the estimate counts nothing.
+	assert_float(AiEv.shoot_ev([{"attacks": 3, "range": 24}], {"quality": 4}, {"ranged_shrouding": true}, 3.0)).is_equal(0.0)

@@ -321,6 +321,21 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     d
 }
 
+/// `NmlCore.speed_feat_spend`: `unit`'s open Speed Feat at `rules_epoch` (`nml_core::sim::speed_feat_open`), or `open` false.
+pub fn speed_feat_spend_of(statics: &[UnitStatic], state: &State, unit: &str, rules_epoch: u32) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    let spec = nml_core::sim::speed_feat_open(statics, state, si, rules_epoch);
+    d.set("open", spec.is_some());
+    if let Some(spec) = spec {
+        d.set("name", spec.name.as_str());
+        d.set("advance_mod", spec.advance_mod);
+        d.set("rush_mod", spec.rush_mod);
+    }
+    d
+}
+
 /// `regroup_around`'s answer: the unit's positions after the core's 1 in placer and its line, or `not_ok` for an unknown
 /// unit or model slot.
 pub fn regroup_of(state: &State, unit: &str, model_slot: i64, terrain: &Terrain) -> VarDictionary {
