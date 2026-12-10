@@ -1207,26 +1207,6 @@ static func _tray_stages_as_ambush(unit: OPRApiClient.OPRUnit, army: OPRApiClien
 		"faction_folder": army.faction_folder if army != null else ""})["reserve"])
 
 
-## The lane-side twin of SoloController.unit_has_ambush's registry half, for the pre-GameUnit tray
-## staging: a rule whose mechanics-map entry (system = the unit's imported game system, faction =
-## the army's — the same keys the GameUnit stamp carries later) resolves to the Ambush/Infiltrate
-## primitive AND claims the reserve family (counts_as / grants) — e.g. Surprise Attack. A
-## mechanics-only stamp is NOT a claim, so the NML-1115 false positives stay in the main pack.
-## Map-absent or unstamped system → no alias, the literal-name gate alone decides (old behaviour).
-static func _unit_carries_ambush_alias(unit: OPRApiClient.OPRUnit, army: OPRApiClient.OPRArmy) -> bool:
-	if unit == null:
-		return false
-	var system := RulesRegistry.normalize_system(unit.game_system)
-	var faction: String = army.faction_folder if army != null else ""
-	for raw in unit.special_rules:
-		var entry := RulesRegistry.lookup(system, faction, RulesRegistry.base_rule_name(str(raw)))
-		var p: Variant = entry.get("primitive")
-		if p is String and (str(p) == "Ambush" or str(p) == "Infiltrate") \
-				and RulesRegistry.params_claim_ambush(entry.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
 # === Issue #340: the off-table tray grouped by arrival class (pure presentation) ===
 
 ## The tray's staged units group by arrival class in this FIXED order, one live-count header per

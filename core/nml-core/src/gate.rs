@@ -91,6 +91,16 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
     corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain)
 }
 
+/// NML-1038, the move-to-point twin of [`difficult_capped`] (the table's `reach_capped_by_difficult`): a move of
+/// `dist_in` from `from` toward `to` whose straight corridor and both 4" doglegs cross difficult ground is capped at 6"
+/// (GF / AoF 3.6 Difficult Terrain); Strider / Flying ignore it. The corridor runs to `to` itself.
+pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3) -> bool {
+    if dist_in <= DIFFICULT_MOVE_CAP_IN || dist_in.is_infinite() || state.charge_no_difficult[unit] {
+        return false;
+    }
+    corridor_forced_through(from, to, state.charge_probe_r[unit], terrain)
+}
+
 /// The charge declaration gate's rule clauses for one attacker/victim pair, each judged on its own (the table's
 /// `charge_illegal_why` words the first that fails; the AI's activation reads the cap alone). `band_in` is the caller's
 /// charge reach with Melee Shrouding and the attackers-side Rapid Charge Mark already folded; `gap_in` the nearest
