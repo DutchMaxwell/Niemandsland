@@ -254,9 +254,9 @@ func test_capture_sends_the_game_header_so_the_core_reads_the_game_epoch() -> vo
 	var sc: SoloController = _main.solo_controller
 	sc.game_rounds = 4
 	_main.opr_army_manager.current_round = 4
-	var u := ParityTable._make_unit(_main, {"player": 1, "name": "Boyz", "models": 3, "x_in": 0.0, "z_step_in": 1.2,
+	var u := ParityTable._make_unit(_main, {"player": 2, "name": "Boyz", "models": 3, "x_in": 0.0, "z_step_in": 1.2,
 		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf", "faction_folder": "orc_marauders",
-		"rules": ["Speed Feat"]}, {})
+		"rules": ["Speed Feat"]}, {})   # the AI's seat: its endgame push (a human seat has none, EPOCH_130_SPEED_FEAT_FAMILY)
 	assert_bool(sc._core_header_done).is_false()
 	var h := CoreActivation.capture(_main)
 	assert_bool(sc._core_header_done).override_failure_message("no game header sent").is_true()

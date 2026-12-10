@@ -58,8 +58,8 @@ Mount was available on 2026-07-09; every rule below was read from the PDFs/army 
 | **Fearless** (re-roll a failed morale on 4+) | ⏳ sim / ✅ **real game** | `AiCombatMath.fearless_recovers` in `main._solo_morale_test` (shared by both directions) — a failed test re-rolls one real tray die, 4+ passes. Present on the whole test army. Sim wiring open. |
 | **Fear(X)** (+X wounds for who-won-melee) | ⏳ sim / ✅ **real game** | `AiCombatMath.fear_adjusted_wounds` in both melee-winner comparisons (`_run_ai_melee` / `_run_human_attack`). Comparison-only; never changes wounds applied. Sim wiring open. |
 | **Bane / Lacerate** (target re-rolls unmodified block 6s) | ⏳ sim / ✅ **real game** | `AiCombatMath.blocks_with_bane` + `main._solo_save_batch` — the defender re-rolls its unmodified Defense 6s once (extra tray dice), respecting the melee/shooting Bane variants; auras excluded. Regeneration-bypass facet was already wave-1. Lacerate (the AoF alias of Bane) re-rolls the same way (`main._solo_striker_has_bane`). Sim wiring open. |
-| **Thrust** (+1 hit & AP(+1) in melee on charge) | ⏳ sim / ✅ **real game** | `AiCombatMath.thrust_to_hit` + `main._solo_thrust_profile` — charging melee gets +1 to hit (fatigue's unmodified-6 overrides it) and AP(+1), both charge directions. Sim wiring open. |
-| **Stealth** (−1 to hit, shot >9") | ⏳ sim / ✅ **real game** | Wave 3: `AiCombatMath.shooting_hit_modifier` → both shooting directions; "units where all models have this rule" honoured incl. attached heroes (`main._solo_rule_on_all_models`); battle log names the modifier. Sim wiring open. |
+| **Thrust** (+1 hit & AP(+1) in melee on charge) | ⏳ sim / ✅ **real game** | the core's `combat::thrust_to_hit` + `main._solo_thrust_profile` — charging melee gets +1 to hit (fatigue's unmodified-6 overrides it) and AP(+1), both charge directions. Sim wiring open. |
+| **Stealth** (−1 to hit, shot >9") | ⏳ sim / ✅ **real game** | Wave 3: the core's `combat::shooting_hit_modifier` → both shooting directions; "units where all models have this rule" honoured incl. attached heroes (`main._solo_rule_on_all_models`); battle log names the modifier. Sim wiring open. |
 | **Evasive** (−1 to hit, any attack) | ⏳ sim / ✅ **real game** | Army-book rule (official Army Forge rule text carried by the field list — NOT in the core PDF): "Enemies get -1 to hit rolls when attacking units where all models have this rule." Shooting AND melee, both directions (`shooting_hit_modifier` / `melee_hit_modifier`). Sim wiring open. |
 | **Shielded** (+1 Defense vs non-spell hits) | ⏳ sim / ✅ **real game** | Army-book rule (Army Forge text): the core's `combat::shielded_defense`, folded into EVERY save site (shooting, melee, Impact; Blast ignores cover but not Shielded) — prompts/logs show the modified threshold. No spell system → every hit qualifies. Sim wiring open. |
 | **Defense(+X)** (army-specific stat bump) | ⏳ sim / ✅ **real game** | not in the core PDF; the mechanics maps apply it as Shielded with the bonus from its rating (`main._solo_defense_parts`). Sim wiring open. |
@@ -140,7 +140,7 @@ Destructive, Shred, Lacerate's re-roll, Royal-Legion/faction rules) remain logge
 The sweep that closes the core-PDF combat backlog for the real game (same precedent: real game only, SIM
 untouched, fairness oracle byte-identical):
 
-- **To-hit modifiers**, composed via `AiCombatMath.modified_hit_target` (bounded [2,6] — natural 1/6, core
+- **To-hit modifiers**, composed via the core's `combat::modified_hit_target` (bounded [2,6] — natural 1/6, core
   p.1) on top of Reliable ("Reliable only changes the Quality value, so the roll can still be modified",
   p.14), applied in BOTH directions with the tray showing the modified target and a battle-log line naming
   the reason: **Stealth** (−1, shot >9", core p.14), **Artillery** (+1 shooting >9" / −2 shot at >9", core

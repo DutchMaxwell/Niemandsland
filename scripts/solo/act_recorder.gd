@@ -218,7 +218,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
 ## The rule gates that name line of sight asking the core's per-model sight on the live board are stamped 119 with
 ## EPOCH_119_RULE_SIGHT (118 is reserved by the move-door trim).
-static var rules_epoch: int = 129
+static var rules_epoch: int = 131
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -1142,8 +1142,9 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	# `speed_feat_used_<snake>` per rule): recorded as the DISPLAY names whose
 	# flag stands, the Storm Attack shape — the core's `State.feats_used` (per
 	# unit, the names already declared this game) matches the registry's own
-	# names without a snake-case round trip. `uses_per_game > 0` is the same
-	# predicate the spend itself scans.
+	# names without a snake-case round trip. `uses_per_game > 0` picks the
+	# family's entries ("Speed Feat", "Speed Feat Aura"); from 130 the core
+	# reads either name as the unit's one feat spent.
 	var feats: Array = []
 	for e in RulesRegistry.unit_rules_of_primitive(u, "Quick"):
 		var fn := str((e as Dictionary)["name"])

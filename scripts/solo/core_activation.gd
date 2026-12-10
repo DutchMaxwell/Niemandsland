@@ -146,6 +146,9 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	var sc: SoloController = main.solo_controller
 	if sc == null:
 		return 0
+	var core: Object = sc._core_node_ready()
+	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
+		core.set_human_seats(human_seats(main))
 	var stamp := Callable()
 	if at_start != null:
 		stamp = func(plain: Dictionary) -> void:
@@ -154,6 +157,30 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
+
+
+## The seats people play (every army seat the AI does not hold, `main._solo_is_ai_unit`), for `NmlCore.set_human_seats`.
+static func human_seats(main) -> Array:
+	var seats := {}
+	for gu in main.opr_army_manager.game_units.values():
+		var pid := int((gu as GameUnit).unit_properties.get("player_id", 0))
+		if not seats.has(pid) and not main._solo_is_ai_unit(gu):
+			seats[pid] = true
+	return seats.keys()
+
+
+## The core's Speed Feat spend door (`NmlCore.speed_feat_spend`) for `gu` on the board as it stands: the unit's one feat while
+## its once-per-game latch is open (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}`, or {} without a core.
+static func speed_feat_spend(sc: SoloController, gu: GameUnit) -> Dictionary:
+	if sc == null or gu == null:
+		return {}
+	var h := capture_sc(sc)
+	if h == 0:
+		return {}
+	var core: Object = sc._core_node_ready()
+	var d: Dictionary = core.speed_feat_spend(h, gu.unit_id)
+	core.release(h)
+	return d if bool(d.get("ok", false)) else {}
 
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
@@ -996,8 +1023,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			held_defender_steps += lines.filter(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "hit_and_run_held").size()
 			var prev_cl2 := _charge_landing
 			_charge_landing = prev_cl2 or is_charge
+			var prev_actor := _beat_actor
+			if not ai and prev_actor == null and not _beats_paid(transcript):
+				_beat_actor = unit   # #4316: no table runs a player's beats, the core resolves them with the action: it writes them first
 			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
 				new_breaks(core, h, r.get("illegal", [])))
+			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
 			if not keep_handle:
 				core.release(int(r.get("handle", 0)))
@@ -1057,6 +1088,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	push_error("CoreActivation.drive: %s still needs dice after %d steps" % [unit.get_name(), MAX_STEPS])
 	r.merge({"steps": MAX_STEPS, "core_us": core_us, "max_us": max_us}, true)
 	return r
+
+
+## Whether `transcript` says the table paid the activation's pre-attack beats (`paid` entry, `beats` true): then the core does
+## not resolve them, else it does (a player's door since #4316 never pays them on the table).
+static func _beats_paid(transcript: Array) -> bool:
+	return transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "paid" and bool(e.get("beats", false)))
 
 
 ## Step 42 (O21): the weapon named by the core's last shot line ("<shooter> fires <weapon> at <target> — <n> hits",
@@ -3877,7 +3914,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		temp_h = capture(main, true, attacker)
 		if temp_h == 0: return false
 		h = temp_h
-		_merge_paid(t, {"start": true, "dangerous": true, "beats": true, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
+		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
+		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
+		_merge_paid(t, {"start": true, "dangerous": true, "beats": false, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
 	if auto:
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):

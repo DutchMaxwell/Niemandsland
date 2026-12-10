@@ -1803,28 +1803,20 @@ func _act(unit: GameUnit) -> Dictionary:
 		# byte-identical — everything above (report/record_decision) is developer-mode
 		# introspection the twin never reads.
 		AiActRecorder.traced(_move_act_seq, "bounding_d3", bounding_faces, bounding_plus, bounding_in)
-	# Coverage wave: Speed Feat family — once per GAME, +2\"/+2\" on one move (registry aliases of
-	# Quick carrying uses_per_game). NACHTMAHR spends it in the last two rounds' first move (the
-	# endgame push, where an extra 2\" buys arrivals), logged + recorded; the flag pins the once.
-	# E2 (EPOCH_76_MOVE_FIXES): the bonus still rides the planning bands, but the spend waits for the
-	# settled action (_settle_speed_feat) — a later re-gate may still turn this activation into a Hold.
+	# Coverage wave: the Speed Feat — once per GAME, +2\"/+4\" on one move. NACHTMAHR spends it in the last two rounds'
+	# first move (the endgame push, where an extra 2\" buys arrivals), logged + recorded; the flag pins the once. The core
+	# answers whether the unit's ONE feat is still open (`NmlCore.speed_feat_spend`; a Speed Feat Aura hands the unit that
+	# feat, EPOCH_130_SPEED_FEAT_FAMILY). E2 (EPOCH_76_MOVE_FIXES): the bonus still rides the planning bands, but the spend
+	# waits for the settled action (_settle_speed_feat) — a later re-gate may still turn this activation into a Hold.
 	var feats_pending: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Quick"):
-		var edq := e as Dictionary
-		var spq: Dictionary = edq.get("params", {})
-		if int(spq.get("uses_per_game", 0)) <= 0:
-			continue
-		var flag := "speed_feat_used_%s" % str(edq["name"]).to_snake_case()
-		if bool(unit.unit_properties.get(flag, false)):
-			continue
-		if _rounds_left() > 2:
-			continue
-		var adv_b := float(spq.get("advance_mod", 2))
-		var rush_b := float(spq.get("rush_mod", 2))
+	var feat := CoreActivation.speed_feat_spend(self, unit) if _rounds_left() <= 2 else {}
+	if bool(feat.get("open", false)):
+		var adv_b := float(feat["advance_mod"])
+		var rush_b := float(feat["rush_mod"])
 		advance += adv_b
 		rush += rush_b
 		charge_reach += rush_b
-		var taken := {"name": str(edq["name"]), "advance": adv_b, "rush": rush_b}
+		var taken := {"name": str(feat["name"]), "advance": adv_b, "rush": rush_b}
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_76_MOVE_FIXES:
 			feats_pending.append(taken)
 		else:
@@ -5782,7 +5774,7 @@ static func ranged_shroud_reach_in(reach_in: float, target: GameUnit) -> float:
 	var spec := ranged_shroud_spec(target)
 	if spec.is_empty():
 		return reach_in
-	return AiCombatMath.shrouded_reach(reach_in, float(spec["range_penalty_in"]), float(spec["floor_in"]))
+	return CoreActivation.rules_core().combat_shrouded_reach(reach_in, float(spec["range_penalty_in"]), float(spec["floor_in"]))
 
 
 ## #845 option (b) — the ONE-charge reach bonus a friendly unit gets against a TARGET carrying an
@@ -5821,7 +5813,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 		return rush_in
 	if AiEv.most_models_family_on(target, "Melee Shrouding") and not _shroud_gone(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
-		return AiCombatMath.shrouded_reach(rush_in,
+		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
 	# Coverage wave: Melee-Shrouding aliases AND the melee half of composite Ranged-Shrouding
@@ -5836,7 +5828,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
 			if pen <= 0.0 or _shroud_gone(target, sp, round_now):
 				continue
-			return AiCombatMath.shrouded_reach(rush_in, pen,
+			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
 				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
 	return rush_in
 
@@ -7872,19 +7864,8 @@ static func delayed_action_member_of(gu: GameUnit) -> GameUnit:
 	return null
 
 
-## D22 (NML-984): the Speed Feat family entries (Quick primitive with `uses_per_game`) the unit has
-## NOT spent yet. The latch is the one NACHTMAHR's own endgame spend writes, so the radial entry, the
-## AI and the act ledger's feats_used all read one flag.
-static func unspent_speed_feats(gu: GameUnit) -> Array:
-	var out: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(gu, "Quick"):
-		var ed := e as Dictionary
-		if int((ed.get("params", {}) as Dictionary).get("uses_per_game", 0)) > 0 \
-				and not bool(gu.unit_properties.get(speed_feat_flag(str(ed["name"])), false)):
-			out.append(ed)
-	return out
-
-
+## The once-per-game Speed Feat latch of `rule_name` (the core's door names the feat, `NmlCore.speed_feat_spend`; a flag
+## written under "Speed Feat Aura" before EPOCH_130_SPEED_FEAT_FAMILY still closes the unit's one feat in the core).
 static func speed_feat_flag(rule_name: String) -> String:
 	return "speed_feat_used_%s" % rule_name.to_snake_case()
 
@@ -9074,8 +9055,6 @@ var _deploy_zone_shapes: Array = []
 
 
 func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives.
@@ -9085,8 +9064,9 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
 	# transports draw NOTHING here — the rng sequence (and every existing seed) is untouched.
-	# The rules core draws the fill on this stream (`NmlCore.deploy_fill`) and counts SPACES like can_embark (each
-	# candidate's `unit_embark_spaces`); can_embark still gates the landing (friendly, not riding, not destroyed).
+	# The rules core seeds the side's stream from `seed_value` and draws the fill on it (`NmlCore.deploy_fill_seeded`),
+	# counting SPACES like can_embark (each candidate's `unit_embark_spaces`); can_embark still gates the landing
+	# (friendly, not riding, not destroyed). The table holds no generator: `stream` is the core's cursor after the fill.
 	var fill_cands: Array = []
 	var caps := PackedInt64Array()
 	var needs := PackedInt64Array()
@@ -9099,10 +9079,11 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			caps.append(maxi(cap, 0))
 			needs.append(army_manager.unit_embark_spaces(u0))
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var filled: Dictionary = core.call("deploy_fill", caps, needs, rng.state)
-	if filled.is_empty():
-		push_error("NmlCore.deploy_fill refused: %s" % str(core.call("last_error")))
-	rng.state = int(filled.get("state", rng.state))
+	var filled: Dictionary = core.call("deploy_fill_seeded", caps, needs, seed_value)
+	if filled.is_empty():   # fail closed: without the core's stream the side draws no queue
+		push_error("NmlCore.deploy_fill_seeded refused: %s" % str(core.call("last_error")))
+		return 0
+	var stream := int(filled["state"])
 	var fills: PackedInt64Array = filled.get("fills", PackedInt64Array())
 	for k in range(0, fills.size() - 1, 2):
 		var tr0: GameUnit = fill_cands[fills[k]]
@@ -9169,11 +9150,10 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	var rows: Array = []
 	for f in flags:
 		rows.append([bool((f as Dictionary)["scout"]), bool((f as Dictionary)["ambush"])])
-	var drawn: Dictionary = core.call("deploy_order", rng.state, JSON.stringify(rows))
+	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
 	if drawn.is_empty():
 		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
 		return 0
-	rng.state = int(drawn["state"])
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):
