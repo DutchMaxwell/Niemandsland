@@ -4285,7 +4285,7 @@ static func _reach_signature(sc: SoloController) -> int:
 	var parts: Array = [sc.army_manager.current_round, AiActRecorder.rules_epoch]
 	for u in sc.army_manager.game_units.values():
 		var gu := u as GameUnit
-		parts.append([gu.unit_id, gu.get_alive_count(), SoloController.unit_in_reserve(gu), gu.get_special_rules(),
+		parts.append([gu.unit_id, gu.get_alive_count(), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
 			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
 			gu.unit_properties.get("item_grants", {}),
 			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
