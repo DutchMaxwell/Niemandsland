@@ -91,7 +91,8 @@
     "beats": [
       "scripts/main.gd:_solo_apply_strafing",
       "scripts/main.gd:_solo_human_strafing",
-      "scripts/main.gd:solo_begin_spot"
+      "scripts/main.gd:solo_begin_spot",
+      "scripts/main.gd:_solo_round_start"
     ],
     "cast": [],
     "human_cast": [],
@@ -155,7 +156,9 @@
       "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world",
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
-    "round_flow": [],
+    "round_flow": [
+      "scripts/solo/solo_controller.gd:is_eligible"
+    ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
       "scripts/solo/solo_controller.gd:nearest_melee_gap_in",
@@ -507,7 +510,6 @@
         "scripts/main.gd:_solo_end_round": "books the round end and begin through the core doors round_end / round_begin, ends the game on the core door final_round, runs the round-start beats and takes the side on turn from the core door first_turn; the rest is the summary, the peer broadcast and the AI pump; decides nothing",
         "scripts/main.gd:_solo_final_round_active": "names the final round on the Next Round button from the core door final_round; UI text, decides nothing",
         "scripts/main.gd:_solo_mobile_marker_round_start": "asks the core door marker_walks which mission markers walk and vip_walk_z where to, then hands the point to the defender's click prompt or applies the core's point; decides nothing",
-        "scripts/main.gd:_solo_round_start": "orders the round-start beats each owned elsewhere (growth markers, the mobile marker, Battleborn recovery, Ambush arrivals through arrival_turn, Reinforcement through reinforcement_round_start); decides nothing",
         "scripts/solo/solo_controller.gd:eligible_ai_units": "lists the AI side's units through is_eligible (eligible_units_for); the eligibility rule is is_eligible's; decides nothing",
         "scripts/solo/solo_controller.gd:eligible_units_for": "lists one side's units that is_eligible accepts; the eligibility rule is is_eligible's; decides nothing",
         "scripts/solo/solo_controller.gd:pending_replies_at_round_start": "AI pump bookkeeping: one reply owed iff the core's first turn is the AI's; decides nothing",
@@ -1154,6 +1156,11 @@
       "scripts/solo/solo_controller.gd:spell_candidates",
       "tools/position_parity.gd:<file>"
     ],
+    "scripts/solo/solo_controller.gd:is_eligible": [
+      "scripts/solo/solo_controller.gd:_take_peeked_unit",
+      "scripts/solo/solo_controller.gd:eligible_units_for",
+      "scripts/solo/solo_controller.gd:peek_next_ai_unit"
+    ],
     "scripts/solo/solo_controller.gd:vanguard_notes": [
       "@deploy_sequence"
     ],
@@ -1755,6 +1762,7 @@
       "beats_attack_doors": "one-core-beats/attack-doors",
       "beats_spot": "one-core-beats/spot-choice",
       "beats_strafing": "one-core-beats/strafing",
+      "beats_round_start": "one-core-beats/round-start",
       "move_research_arms": "one-core-move/4.1",
       "move_tree_decision": "one-core-move/4.6"
     },
@@ -1777,7 +1785,8 @@
         "scripts/main.gd:_solo_spot_click": "beats_spot",
         "scripts/radial_menu_controller.gd:_solo_begin_spot": "beats_spot",
         "scripts/main.gd:_on_units_dropped": "beats_strafing",
-        "scripts/main.gd:_solo_human_strafing": "beats_strafing"
+        "scripts/main.gd:_solo_human_strafing": "beats_strafing",
+        "scripts/main.gd:_solo_end_round": "beats_round_start"
       },
       "move_tree": {
         "scripts/main.gd:_run_solo_ai_turn": "move_tree_decision",
