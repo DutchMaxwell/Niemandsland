@@ -9087,18 +9087,21 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# The rules core seeds the side's stream from `seed_value` and draws the fill on it (`NmlCore.deploy_fill_seeded`),
 	# counting SPACES like can_embark (each candidate's `unit_embark_spaces`); can_embark still gates the landing
 	# (friendly, not riding, not destroyed). The table holds no generator: `stream` is the core's cursor after the fill.
+	# Which units the fill may use and which deploy as their own drop is the core's (`NmlCore.deploy_side_units`): a
+	# joined hero deploys with its host, cargo rides its transport, a destroyed unit stays off.
+	var side: Array = army_manager.get_game_units_for_player(ai_slot)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return 0
 	var fill_cands: Array = []
 	var caps := PackedInt64Array()
 	var needs := PackedInt64Array()
-	for u0 in army_manager.get_game_units_for_player(ai_slot):
-		if u0 == null or u0.get_alive_count() <= 0 or (u0.has_method("is_attached") and u0.is_attached()):
-			continue
-		var cap: int = army_manager.transport_capacity(u0)
-		if cap > 0 or army_manager.transport_of(u0) == null:
-			fill_cands.append(u0)
-			caps.append(maxi(cap, 0))
-			needs.append(army_manager.unit_embark_spaces(u0))
-	var core: Object = ClassDB.instantiate("NmlCore")
+	for i in picked["fill"]:
+		fill_cands.append(side[i])
+		caps.append(maxi(army_manager.transport_capacity(side[i]), 0))
+		needs.append(army_manager.unit_embark_spaces(side[i]))
 	var filled: Dictionary = core.call("deploy_fill_seeded", caps, needs, seed_value)
 	if filled.is_empty():   # fail closed: without the core's stream the side draws no queue
 		push_error("NmlCore.deploy_fill_seeded refused: %s" % str(core.call("last_error")))
@@ -9113,13 +9116,9 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 				"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),
 				"why": "transport fill at deployment", "data": {}})
-	var all_units: Array = []
-	for u in army_manager.get_game_units_for_player(ai_slot):
-		# Attached heroes deploy WITH their host unit (coherency!), never as their own drop.
-		# #230: embarked cargo rides its transport — never its own drop.
-		if u != null and u.get_alive_count() > 0 and not (u.has_method("is_attached") and u.is_attached()) \
-				and army_manager.transport_of(u) == null:
-			all_units.append(u)
+	var all_units: Array = []   # the core's own drops, asked again now that the cargo rides (#230)
+	for i in (core.call("deploy_side_units", _deploy_side_rows(side)) as Dictionary).get("drops", []):
+		all_units.append(side[i])
 	if all_units.is_empty():
 		return 0
 	var flags: Array = []
@@ -9140,8 +9139,8 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		# arrival ring is 3" not 9" (handled per-unit at arrival via _reserve_min_enemy_dist_m).
 		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
 		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
-		# its transport's reserve and arrives inside it.
-		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"]) and army_manager.transport_of(u) == null
+		# its transport's reserve and arrives inside it (the core's drop list never holds it).
+		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"])
 		flags.append({"id": i, "scout": unit_has_scout(u), "ambush": is_ambush})
 		if is_ambush:
 			u.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
@@ -9188,6 +9187,18 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids}
 	_deploy_alt["main_total"] = main_queue.size()
 	return main_queue.size() + scout_queue.size()
+
+
+## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
+## in list order. State facts only; the core decides who fills and who drops.
+func _deploy_side_rows(side: Array) -> String:
+	var rows: Array = []
+	for u in side:
+		var gu := u as GameUnit
+		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
+			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
+			army_manager.transport_capacity(gu)])
+	return JSON.stringify(rows)
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below

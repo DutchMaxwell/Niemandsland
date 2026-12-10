@@ -218,6 +218,29 @@ fn transport_fill_draw_law_final_pop_draws_nothing() {
     assert_eq!(rng.state_i64(), mirror.state_i64(), "final pop must draw nothing");
 }
 
+/// P-3 drop list: an attached hero and a dead unit are never a candidate or a drop; a transport stays a candidate
+/// even with units riding in it; cargo already riding is no candidate and no drop; after the fill the loaded unit
+/// leaves the drop list.
+#[test]
+fn side_units_fill_candidates_and_own_drops() {
+    use deployment::SideUnit;
+    let u = |alive, attached, riding, capacity| SideUnit { alive, attached, riding, capacity };
+    let side = [
+        u(true, false, false, 0),  // 0 a squad
+        u(true, true, false, 0),   // 1 a joined hero
+        u(false, false, false, 0), // 2 destroyed
+        u(true, false, false, 6),  // 3 a transport
+        u(true, false, true, 0),   // 4 cargo already riding
+        u(true, false, true, 4),   // 5 a transport riding in a transport
+    ];
+    assert_eq!(deployment::fill_candidates(&side), vec![0, 3, 5]);
+    assert_eq!(deployment::own_drops(&side), vec![0, 3]);
+    let mut after = side;
+    after[0].riding = true; // the fill loaded the squad
+    assert_eq!(deployment::own_drops(&after), vec![3]);
+    assert!(deployment::fill_candidates(&[]).is_empty() && deployment::own_drops(&[]).is_empty());
+}
+
 /// DEPLOY-FILL-SPACES: the fill counts SPACES. A Transport(2) with two 3-space
 /// squads (never fit) and two 1-space units (both fit) loads both singles on
 /// every seed, on the same draws as the unit-count fill; an untransportable

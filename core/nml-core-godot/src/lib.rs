@@ -1400,6 +1400,70 @@ impl NmlCore {
         d
     }
 
+    /// D7 (M4) — the arrival rings of the unit `profile` (the table's profile dictionary; `deployment::arrival_rings`), in
+    /// metres: `{"ring_m"` (kept from enemies when it arrives), `"repel_m"` (Repel Ambushers onto enemy arrivals, 0 = none),
+    /// `"beacon_m"` (Ambush Beacon waiver per model, 0 = none)`}`. The rule is the core's; this only converts.
+    #[func]
+    fn arrival_rings(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let r = nml_core::deployment::arrival_rings(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("ring_m", r.ring_m);
+        d.set("repel_m", r.repel_m);
+        d.set("beacon_m", r.beacon_m);
+        d
+    }
+
+    /// D7 (M5) — the worst ring breach of a human Ambush arrival (`deployment::arrival_breach`): `own_in` the arriver's
+    /// ring, `enemies` one `[gap_in, repel_in]` per enemy unit on the table. `{}` when no ring is breached, else
+    /// `{"gap_in", "ring_in", "repel"}`. The rule is the core's; this only converts.
+    #[func]
+    fn arrival_breach(&self, own_in: f64, enemies: VarArray) -> VarDictionary {
+        let num = |v: Variant| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64));
+        let enemies: Vec<(f64, f64)> = enemies.iter_shared().filter_map(|v| {
+            let e = v.try_to::<VarArray>().ok()?;
+            Some((num(e.get(0)?)?, num(e.get(1)?)?))
+        }).collect();
+        let mut d = VarDictionary::new();
+        if let Some(b) = nml_core::deployment::arrival_breach(own_in, &enemies) {
+            d.set("gap_in", b.gap_in);
+            d.set("ring_in", b.ring_in);
+            d.set("repel", b.repel);
+        }
+        d
+    }
+
+    /// D7 (M5) — the Ambush Beacon reads of an arriving unit (`deployment::beacon_reads`): `models` its model positions
+    /// (world XZ), `beacons` the side's beacon models `[Vector2 pos, radius_m]`. `{"cover": read or {}, "nearest": read or
+    /// {}}`, a read being `{"beacon" (index into beacons), "dist_in", "radius_in", "covered"}`.
+    #[func]
+    fn beacon_reads(&self, models: PackedVector2Array, beacons: VarArray) -> VarDictionary {
+        let models: Vec<(f64, f64)> = models.as_slice().iter().map(|v| (f64::from(v.x), f64::from(v.y))).collect();
+        let beacons: Vec<nml_core::deployment::ArrivalBeacon> = beacons.iter_shared().filter_map(|v| {
+            let b = v.try_to::<VarArray>().ok()?;
+            let pos = b.get(0)?.try_to::<Vector2>().ok()?;
+            let r = b.get(1)?;
+            let radius_m = r.try_to::<f64>().ok().or_else(|| r.try_to::<i64>().ok().map(|i| i as f64))?;
+            Some(nml_core::deployment::ArrivalBeacon { pos: (f64::from(pos.x), f64::from(pos.y)), radius_m })
+        }).collect();
+        let (cover, nearest) = nml_core::deployment::beacon_reads(&models, &beacons);
+        let read = |r: Option<nml_core::deployment::BeaconRead>| {
+            let mut d = VarDictionary::new();
+            if let Some(r) = r {
+                d.set("beacon", r.beacon as i64);
+                d.set("dist_in", r.dist_in);
+                d.set("radius_in", r.radius_in);
+                d.set("covered", r.covered);
+            }
+            d
+        };
+        let mut d = VarDictionary::new();
+        d.set("cover", &read(cover));
+        d.set("nearest", &read(nearest));
+        d
+    }
+
     /// D7 — whether the unit `profile` may use Ambush Re-Deployment now (`deployment::may_ambush_redeploy`): the rule on
     /// the unit and every living joined hero, alive, not attached, not in reserve, the once-per-game use unspent.
     #[func]
@@ -1865,6 +1929,14 @@ impl NmlCore {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
     }
 
+    /// Which AI units the transport fill may use and which deploy as their own drop (`deployment::fill_candidates`,
+    /// `deployment::own_drops`): `units_json` = `[[alive, attached, riding, capacity], ...]` in list order. Returns
+    /// `{"fill", "drops"}` (row indices); empty dictionary + `last_error()` on a malformed query.
+    #[func]
+    fn deploy_side_units(&mut self, units_json: GString) -> VarDictionary {
+        self.deploy_call("deploy_side_units", || deploycall::side_units(&units_json.to_string()))
+    }
+
     /// D7 — one held unit's arrival window (`deployment::arrival_round` / `may_arrive`): `row_json` = `{key, rapid,
     /// return_round, mission_round}` (the `arrival_turn` row). Returns `{"earliest" (-1 = no date yet), "now" (may it
     /// arrive at the start of `round`)}`; `{}` + `last_error()` on a bad row.
@@ -2081,6 +2153,64 @@ impl NmlCore {
     #[func]
     fn combat_shrouded_reach(&self, reach_in: f64, penalty_in: f64, floor_in: f64) -> f64 {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
+    }
+
+    /// Stamps the table's weapon `profiles` (dictionaries with `name`, `range`, `attacks`, `count`, `rules`) of the unit
+    /// `unit_profile` (the table's profile dictionary) with the conditional-AP specs the core stamps on the same weapons
+    /// at `rules_epoch` (`UnitStatic::build_for`, built from these profiles): `cond_ap` (spec dictionaries, only when the
+    /// core stamps one) and `on6_ap` (only when above 0). A profile is matched by name and rule list, ranged (`range` > 0)
+    /// in the core's shooting set, else in its melee set.
+    #[func]
+    fn combat_cond_ap_stamp(&mut self, unit_profile: VarDictionary, profiles: VarArray, rules_epoch: i64) {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let mut p = crate::plain::profile_of(&unit_profile);
+        let table: Vec<VarDictionary> = profiles.iter_shared().filter_map(|v| v.try_to::<VarDictionary>().ok()).collect();
+        let key = |d: &VarDictionary| -> (String, i64, Vec<String>) {
+            let rules = d.get("rules").map(|r| crate::plain::any_array(&r)).unwrap_or_default();
+            (d.get("name").map(|n| crate::plain::text(&n)).unwrap_or_default(),
+                d.get("range").map(|r| crate::plain::int(&r)).unwrap_or(0),
+                rules.iter_shared().map(|r| crate::plain::text(&r)).collect())
+        };
+        p.weapons = table.iter().map(|d| {
+            let (name, range, rules) = key(d);
+            let attacks = d.get("attacks").map(|a| crate::plain::int(&a)).unwrap_or(0);
+            nml_core::state::Weapon { name, range: range as f64, attacks: attacks.max(1), count: 1, ap: 0, rules }
+        }).collect();
+        let st = UnitStatic::build_for(reg, &p, u32::try_from(rules_epoch).unwrap_or(0));
+        for mut d in table {
+            let (name, range, rules) = key(&d);
+            let set = if range > 0 { &st.shoot } else { &st.melee };
+            let Some(sp) = set.iter().find(|sp| sp.name == name && sp.rules == rules) else { continue };
+            if !sp.cond_ap.is_empty() {
+                let specs: VarArray = sp.cond_ap.iter().map(|c| cond_ap_out(c).to_variant()).collect();
+                d.set("cond_ap", &specs);
+            }
+            if sp.on6_ap > 0 {
+                d.set("on6_ap", sp.on6_ap);
+            }
+        }
+    }
+
+    /// The extra AP the conditional-AP `spec` (a `cond_ap` entry stamped above) grants against the target
+    /// (`combat::conditional_ap_bonus_vs`). `target` may carry `weapon_range_in`, `held`, `above_half_strength`,
+    /// `shaken_or_fatigued`, `near_terrain` and `attacker_closest`; an absent key reads 0 / false.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_conditional_ap_bonus(&self, spec: VarDictionary, target_tough: i64, target_defense: i64, is_charging: bool,
+            dist_in: f64, melee: bool, target: VarDictionary) -> i64 {
+        let t = cond_target_of(target_tough, target_defense, &target);
+        nml_core::combat::conditional_ap_bonus_vs(&cond_ap_of(&spec), &t, is_charging, dist_in, melee)
+    }
+
+    /// Whether the target condition `condition` at `threshold` holds (`combat::cond_met`, the spec carrying no range
+    /// knobs): the save re-roll window's test. `target` as for `combat_conditional_ap_bonus`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_cond_met(&self, condition: GString, threshold: i64, target_tough: i64, target_defense: i64,
+            is_charging: bool, dist_in: f64, melee: bool, target: VarDictionary) -> bool {
+        let c = nml_core::unit::CondAp { condition: condition.to_string(), threshold, ..Default::default() };
+        nml_core::combat::cond_met(&c, &cond_target_of(target_tough, target_defense, &target), is_charging, dist_in, melee)
     }
 
     #[func]
@@ -2605,6 +2735,52 @@ fn pick_out(p: &Pick, root: &plain::Captured, sig: i64) -> VarDictionary {
         out.set("deadline", &d);
     }
     out
+}
+
+/// A core conditional-AP spec as the table carries it in a profile's `cond_ap` (the fields the bonus reads, and the name).
+fn cond_ap_out(c: &nml_core::unit::CondAp) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    d.set("ap_bonus", c.ap_bonus);
+    d.set("charge_only", c.charge_only);
+    d.set("gate", &GString::from(&c.gate));
+    d.set("over_in", c.over_in);
+    d.set("charge_over_in", c.charge_over_in);
+    d.set("within_in", c.within_in);
+    d.set("condition", &GString::from(&c.condition));
+    d.set("threshold", c.threshold);
+    d.set("name", &GString::from(&c.say_name));
+    d
+}
+
+/// `cond_ap_out`'s inverse; an absent key reads the core's default.
+fn cond_ap_of(d: &VarDictionary) -> nml_core::unit::CondAp {
+    let f = |k: &str| d.get(k).map(|v| plain::num(&v)).unwrap_or(0.0);
+    nml_core::unit::CondAp {
+        ap_bonus: d.get("ap_bonus").map(|v| plain::int(&v)).unwrap_or(0),
+        charge_only: d.get("charge_only").map(|v| plain::flag(&v)).unwrap_or(false),
+        gate: d.get("gate").map(|v| plain::text(&v)).unwrap_or_default(),
+        over_in: f("over_in"),
+        charge_over_in: f("charge_over_in"),
+        within_in: f("within_in"),
+        condition: d.get("condition").map(|v| plain::text(&v)).unwrap_or_default(),
+        threshold: d.get("threshold").map(|v| plain::int(&v)).unwrap_or(0),
+        ..Default::default()
+    }
+}
+
+/// The conditional-AP check's view of the target (`combat::CondApTarget`) from the table's keys.
+fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::combat::CondApTarget {
+    let b = |k: &str| t.get(k).map(|v| plain::flag(&v)).unwrap_or(false);
+    nml_core::combat::CondApTarget {
+        tough,
+        defense,
+        weapon_range_in: t.get("weapon_range_in").map(|v| plain::num(&v)).unwrap_or(0.0),
+        shooter_held: b("held"),
+        above_half_strength: b("above_half_strength"),
+        shaken_or_fatigued: b("shaken_or_fatigued"),
+        near_terrain: b("near_terrain"),
+        attacker_closest: b("attacker_closest"),
+    }
 }
 
 /// The table's activation step path seams, layered on top of the header epoch's seams.
