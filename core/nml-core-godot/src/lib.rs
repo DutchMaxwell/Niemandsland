@@ -1615,6 +1615,24 @@ impl NmlCore {
         d
     }
 
+    /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
+    /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
+    /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.
+    #[func]
+    fn action_gate(&mut self, profile: VarDictionary, rules_epoch: i64, action: i64, shoot: bool, can_shoot: bool,
+        with_hold: bool) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
+        let g = nml_core::unit::action_gate(reg, &crate::plain::profile_of(&profile), epoch, action, shoot, can_shoot, with_hold);
+        let mut d = VarDictionary::new();
+        d.set("action", g.action);
+        d.set("shoot", g.shoot);
+        d.set("rule", &GString::from(&g.rule));
+        d
+    }
+
     /// The coherency chain (inches) of `system`'s rules book at `rules_epoch` (`nml_core::rules::Book::chain_in_at`): what the
     /// table's coherency check and visualiser draw, so they never hold a twin of the book.
     #[func]
