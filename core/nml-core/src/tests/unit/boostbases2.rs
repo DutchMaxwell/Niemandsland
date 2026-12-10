@@ -239,6 +239,35 @@ use super::*;
         }
     }
 
+    /// `action_gate`, the hold-only and Cumbersome limits the table's AI asks through `NmlCore.action_gate`:
+    /// Immobile always holds (and shoots when it can), Artillery holds only below rules 3.6, a Cumbersome unit keeps
+    /// an Advance without its shot and any other move becomes a Hold; the hold-only limit is skipped without
+    /// `with_hold`, and a Hold is never cut.
+    #[test]
+    fn action_gate_applies_hold_only_and_cumbersome() {
+        use crate::sim::{ADVANCE, CHARGE, HOLD, RUSH};
+        let gate = |rules: &[&str], epoch: u32, action: i64, shoot: bool, with_hold: bool| {
+            let printed = rules.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
+            let tpl = BOOSTBASES2_HEADER.replace("\"special_rules\":[]", &format!("\"special_rules\":[{printed}]"));
+            let header = read_act_header(&tpl).expect("BOOSTBASES2_HEADER parses");
+            let mut reg = Registries::new(&repo_root());
+            reg.set_rules_epoch(epoch);
+            let g = crate::unit::action_gate(&mut reg, header.profiles.get("carrier").expect("carrier"), epoch, action,
+                shoot, true, with_hold);
+            (g.action, g.shoot, g.rule)
+        };
+        let v36 = crate::acts::EPOCH_73_V36;
+        assert_eq!(gate(&["Immobile"], v36, RUSH, false, true), (HOLD, true, "Immobile".to_string()));
+        assert_eq!(gate(&["Immobile"], v36, RUSH, false, false), (RUSH, false, String::new()), "no hold-only asked");
+        assert_eq!(gate(&["Artillery"], v36 - 1, CHARGE, false, true), (HOLD, true, "Artillery".to_string()));
+        assert_eq!(gate(&["Artillery"], v36, CHARGE, false, true), (CHARGE, false, String::new()), "3.6 Artillery moves");
+        assert_eq!(gate(&["Cumbersome"], v36, ADVANCE, true, true), (ADVANCE, false, "Cumbersome".to_string()));
+        assert_eq!(gate(&["Cumbersome"], v36, RUSH, false, true), (HOLD, true, "Cumbersome".to_string()));
+        assert_eq!(gate(&["Cumbersome"], v36, HOLD, true, true), (HOLD, true, String::new()), "a Hold is never cut");
+        assert_eq!(gate(&["Cumbersome"], v36 - 1, RUSH, true, true), (RUSH, true, String::new()), "before rules 3.6");
+        assert_eq!(gate(&["Fearless"], v36, CHARGE, true, true), (CHARGE, true, String::new()));
+    }
+
     /// `bounding_place_pick` + `bounding_roll`, the pair the table's AI asks through `NmlCore.bounding_roll`: the longest
     /// family member is picked (Enhanced Wave-Step's 2D3 over Wave-Step's D3), and the dice are one `randi_range(1, 3)`
     /// each on the caller's own stream, which ends exactly where the table's per-die draws left it.

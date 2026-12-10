@@ -1944,20 +1944,17 @@ func _act(unit: GameUnit) -> Dictionary:
 	# Immobile / Artillery (GF/AoF v3.5.1 p.13): "may only use Hold actions" — the tree's move is overridden
 	# to HOLD unconditionally; the unit still shoots when a target is in range (Artillery solo overlay p.57:
 	# "If they are in range of enemies, they always use Hold and shoot"; can_shoot re-gates on range + LOS).
-	if forces_hold(unit.get_special_rules()) and hold_only_param(unit):
-		action = AiDecision.Action.HOLD
-		do_shoot = shoot_range > 0
-		action_why = "%s hold-only" % hold_only_rule(unit.get_special_rules())
 	# Rules 3.6 (SHO-16) Cumbersome: Rush, Charge and every other move but a plain Advance are closed;
 	# a chosen Advance keeps its move and loses the shot. Holding stays open (it may shoot from here).
-	if cumbersome_active(unit) and action != AiDecision.Action.HOLD:
-		if action == AiDecision.Action.ADVANCE:
-			do_shoot = false
-			action_why = "Cumbersome: %s advances but fires nothing" % unit.get_name()
-		else:
-			action = AiDecision.Action.HOLD
-			do_shoot = shoot_range > 0
-			action_why = "Cumbersome: %s's move is cut to Hold" % unit.get_name()
+	var gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true)
+	var gated_by := str(gate["rule"])
+	if not gated_by.is_empty():
+		action = int(gate["action"])
+		do_shoot = bool(gate["shoot"])
+		action_why = "%s hold-only" % gated_by
+	if gated_by == "Cumbersome":
+		action_why = ("Cumbersome: %s advances but fires nothing" if action == AiDecision.Action.ADVANCE
+			else "Cumbersome: %s's move is cut to Hold") % unit.get_name()
 		_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 		cumb_named = true
 	# COMMANDER RANGED DISCIPLINE (AI plausibility Stage 4, Part B): a ranged-line unit with a clean shot is
@@ -2023,24 +2020,21 @@ func _act(unit: GameUnit) -> Dictionary:
 		# NML-1020 (parity-workflow bycatch): the hook just adopted a plan OVER the
 		# tree's Immobile/Artillery override — the book allows Hold ONLY (p.13 /
 		# solo p.57). Re-gate here: the shot survives, the move dies loudly.
-		if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and action != AiDecision.Action.HOLD:
-			action = AiDecision.Action.HOLD
-			do_shoot = shoot_range > 0
-			solver_used = false
-			var held_by := hold_only_rule(unit.get_special_rules())
-			action_why = "%s hold-only (re-gated over the adopted plan)" % held_by
-			_rule_note(report, "%s: the adopted plan wanted to MOVE an %s unit — re-gated to Hold (%s)" % [unit.get_name(), held_by, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
 		# Rules 3.6 (SHO-16) Cumbersome: the adopted plan obeys the same Hold-or-plain-Advance limit,
 		# and its advance carries no volley. The move survives, the illegal leg dies loudly.
-		if cumbersome_active(unit) and action != AiDecision.Action.HOLD:
-			if action == AiDecision.Action.ADVANCE:
-				do_shoot = false
-				action_why = "Cumbersome: adopted plan's advance carries no shot"
-			else:
-				action = AiDecision.Action.HOLD
-				do_shoot = shoot_range > 0
-				solver_used = false
-				action_why = "Cumbersome: adopted plan re-gated to Hold"
+		var plan_gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true) \
+			if action != AiDecision.Action.HOLD else {"rule": ""}
+		var held_by := str(plan_gate["rule"])
+		if not held_by.is_empty():
+			action = int(plan_gate["action"])
+			do_shoot = bool(plan_gate["shoot"])
+			solver_used = solver_used and action != AiDecision.Action.HOLD
+		if not held_by.is_empty() and held_by != "Cumbersome":
+			action_why = "%s hold-only (re-gated over the adopted plan)" % held_by
+			_rule_note(report, "%s: the adopted plan wanted to MOVE an %s unit — re-gated to Hold (%s)" % [unit.get_name(), held_by, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
+		elif held_by == "Cumbersome":
+			action_why = "Cumbersome: adopted plan's advance carries no shot" if action == AiDecision.Action.ADVANCE \
+				else "Cumbersome: adopted plan re-gated to Hold"
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 			cumb_named = true
 		# NML-1026 (body F2): the adopted plan may carry a CHARGE the tree's own
@@ -2125,8 +2119,8 @@ func _act(unit: GameUnit) -> Dictionary:
 	# rush demote above rewrite the action AFTER the tree/plan gates, so settle it once more. A
 	# Cumbersome unit ends on HOLD or a plain ADVANCE, never a volley after moving; the rule line
 	# is emitted once per activation (the earlier gates may already have named it).
-	var settled := cumbersome_settle(unit, action, do_shoot, shoot_range)
-	if bool(settled["changed"]):
+	var settled := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, false)
+	if int(settled["action"]) != action or bool(settled["shoot"]) != do_shoot:
 		action = int(settled["action"])
 		do_shoot = bool(settled["shoot"])
 		report["action"] = action
@@ -7267,18 +7261,6 @@ static func forces_hold(unit_rules: Array) -> bool:
 ## `cumbersome_at` (menu.rs) and of main.gd's helper.
 static func cumbersome_active(unit: GameUnit) -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and RulesRegistry.unit_rule_active(unit, "Cumbersome")
-
-
-## Rules 3.6 (SHO-16) SETTLED action: the last word after every hook that can rewrite the tree's
-## action (the position solver, the flank doctrine, the rush demote). A Cumbersome unit ends on
-## HOLD or a plain ADVANCE, never a volley after moving. `changed` says whether this read altered
-## the action or the shot, so `_act` emits the rule line once per activation.
-func cumbersome_settle(unit: GameUnit, action: int, do_shoot: bool, shoot_range: float) -> Dictionary:
-	if not cumbersome_active(unit) or action == AiDecision.Action.HOLD:
-		return {"action": action, "shoot": do_shoot, "changed": false}
-	if action == AiDecision.Action.ADVANCE:
-		return {"action": action, "shoot": false, "changed": do_shoot}
-	return {"action": AiDecision.Action.HOLD, "shoot": shoot_range > 0.0, "changed": true}
 
 
 ## The rule name that keeps a unit to Hold actions at the live rules epoch, or "" — the name the
