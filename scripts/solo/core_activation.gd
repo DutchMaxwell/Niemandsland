@@ -460,6 +460,13 @@ static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> A
 	return [] if transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id) else [id]
 
 
+## Human allocation of a morale test's No Retreat self-wounds (`wound_alloc:morale:<unit>:0`), asked by the morale doors.
+static func morale_wound_probes(main, unit: GameUnit) -> Array:
+	if unit == null or not choice_enabled("wound_alloc") or main._solo_is_ai_unit(unit): return []
+	if main.opr_army_manager != null and main.opr_army_manager.regiments.has(unit.unit_id): return []
+	return ["wound_alloc:morale:%s:0" % unit.unit_id]
+
+
 ## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale`, probed unseen:
 ## the core opens it only where a living joined Hero or a Hero's morale aura can lend its Quality.
 static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array:
