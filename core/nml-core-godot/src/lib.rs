@@ -185,6 +185,10 @@ pub struct NmlCore {
     /// packed file). Used by `set_game_header` when no `NML_BRAIN_ONNX` is set.
     #[cfg(feature = "onnx-tract")]
     onnx_shipped: Option<(Vec<u8>, Option<String>)>,
+    /// The reach board (`reach_board_adopt`): a copy of one capture's state kept OUTSIDE the handle slab, so the
+    /// AI's many shooting-reach reads share one board without holding a live handle (`live_handles` never counts it)
+    /// and it dies with this object.
+    reach_board: Option<(nml_core::state::State, Rc<Vec<UnitStatic>>)>,
 }
 
 #[godot_api]
@@ -575,6 +579,42 @@ impl NmlCore {
         let ask = movecall::Ask { unit: &unit, kind, dest, target: &target, band_in, fast, guard,
             rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), player };
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
+    }
+
+    /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
+    /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
+    /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",
+    /// "shroud"}` or `{"ok": false, "reason"}`. Reads only.
+    #[func]
+    fn shoot_reach(&mut self, h: i64, shooter: GString, target: GString, range_in: f64, with_bonus: bool, rules_epoch: i64)
+        -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let slot = self.slab[i].as_ref().unwrap();
+        reach_dict(&slot.statics, &slot.cap.state, &shooter, &target, range_in, with_bonus, rules_epoch)
+    }
+
+    /// Keeps a copy of handle `h`'s state as the reach board (replacing the last one); false on an unknown handle.
+    /// The caller still owns and releases `h`.
+    #[func]
+    fn reach_board_adopt(&mut self, h: i64) -> bool {
+        let Some(i) = self.index(h) else { return false };
+        let slot = self.slab[i].as_ref().unwrap();
+        self.reach_board = Some((slot.cap.state.clone(), Rc::clone(&slot.statics)));
+        true
+    }
+
+    /// Drops the reach board.
+    #[func]
+    fn reach_board_clear(&mut self) {
+        self.reach_board = None;
+    }
+
+    /// `shoot_reach` on the reach board; `{"ok": false, "reason": "no reach board"}` without one.
+    #[func]
+    fn shoot_reach_board(&mut self, shooter: GString, target: GString, range_in: f64, with_bonus: bool, rules_epoch: i64)
+        -> VarDictionary {
+        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
+        reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
@@ -1385,6 +1425,15 @@ impl NmlCore {
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
     }
 
+    /// DOOR-R: the Royal Legion family's range bonus of the unit `profile` (the table's profile dictionary;
+    /// `nml_core::unit::royal_legion_range_in`), for a unit read with no board. The board's live bonus is `shoot_reach`.
+    #[func]
+    fn royal_legion_range_in(&mut self, profile: VarDictionary, rules_epoch: i64) -> f64 {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        nml_core::unit::royal_legion_range_in(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32)
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
@@ -1486,12 +1535,82 @@ impl NmlCore {
                 d.set("dist_in", r.dist_in);
                 d.set("radius_in", r.radius_in);
                 d.set("covered", r.covered);
+                d.set("notice", r.notice);
             }
             d
         };
         let mut d = VarDictionary::new();
         d.set("cover", &read(cover));
         d.set("nearest", &read(nearest));
+        d
+    }
+
+    /// D7 (M5) — the human Ambush arrival warning (`deployment::arrival_warning`): `arrival_breach`'s worst breach plus
+    /// the beacon waiver (`covered` = `beacon_reads` found a cover). `{}` when no ring is breached, else
+    /// `{"gap_in", "ring_in", "repel", "waived"}`. The rule is the core's; this only converts.
+    #[func]
+    fn arrival_warning(&self, own_in: f64, enemies: VarArray, covered: bool) -> VarDictionary {
+        let num = |v: Variant| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64));
+        let enemies: Vec<(f64, f64)> = enemies.iter_shared().filter_map(|v| {
+            let e = v.try_to::<VarArray>().ok()?;
+            Some((num(e.get(0)?)?, num(e.get(1)?)?))
+        }).collect();
+        let mut d = VarDictionary::new();
+        if let Some(w) = nml_core::deployment::arrival_warning(own_in, &enemies, covered) {
+            d.set("gap_in", w.breach.gap_in);
+            d.set("ring_in", w.breach.ring_in);
+            d.set("repel", w.breach.repel);
+            d.set("waived", w.waived);
+        }
+        d
+    }
+
+    /// D7 (M4) — what one side's `units` project onto an Ambush arrival (`deployment::arrival_projection`). Each unit is
+    /// `{"alive", "reserve", "embarked", "repel_m", "beacon_m", "models": [[Vector2 pos, base_r_m], ...]}`. Returns
+    /// `{"enemies": [{"pos", "min_dist_m", "pad_m"}], "enemy_units": PackedInt64Array, "beacons": [{"pos", "radius_m",
+    /// "unit" (index)}]}`. The rule (who casts a ring or a beacon circle) is the core's; this only converts.
+    #[func]
+    fn arrival_projection(&self, units: VarArray) -> VarDictionary {
+        let num = |v: Option<Variant>| v.and_then(|v| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64)));
+        let flag = |d: &VarDictionary, k: &str| d.get(k).and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false);
+        let units: Vec<nml_core::deployment::FieldUnit> = units.iter_shared().map(|v| {
+            let d = v.try_to::<VarDictionary>().unwrap_or_default();
+            let models = d.get("models").and_then(|m| m.try_to::<VarArray>().ok()).map(|ms| ms.iter_shared().filter_map(|m| {
+                let m = m.try_to::<VarArray>().ok()?;
+                let p = m.get(0)?.try_to::<Vector2>().ok()?;
+                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?))
+            }).collect()).unwrap_or_default();
+            nml_core::deployment::FieldUnit {
+                alive: flag(&d, "alive"),
+                reserve: flag(&d, "reserve"),
+                embarked: flag(&d, "embarked"),
+                repel_m: num(d.get("repel_m")).unwrap_or(0.0),
+                beacon_m: num(d.get("beacon_m")).unwrap_or(0.0),
+                models,
+            }
+        }).collect();
+        let f = nml_core::deployment::arrival_projection(&units);
+        let v2 = |p: (f64, f64)| Vector2::new(p.0 as f32, p.1 as f32);
+        let mut enemies = VarArray::new();
+        for e in &f.enemies {
+            let mut d = VarDictionary::new();
+            d.set("pos", v2(e.pos));
+            d.set("min_dist_m", e.min_dist_m);
+            d.set("pad_m", e.pad_m);
+            enemies.push(&d.to_variant());
+        }
+        let mut beacons = VarArray::new();
+        for (b, i) in &f.beacons {
+            let mut d = VarDictionary::new();
+            d.set("pos", v2(b.pos));
+            d.set("radius_m", b.radius_m);
+            d.set("unit", *i as i64);
+            beacons.push(&d.to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("enemies", &enemies);
+        d.set("enemy_units", &f.enemy_units.iter().map(|&i| i as i64).collect::<PackedInt64Array>());
+        d.set("beacons", &beacons);
         d
     }
 
@@ -3147,6 +3266,24 @@ fn step_seams(base: Seams) -> Seams {
 /// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
 fn cast_base(v: &Variant) -> i64 {
     if v.is_nil() { nml_core::spell::CAST_BASE_TARGET } else { plain::int(v) }
+}
+
+/// `NmlCore.shoot_reach`'s answer on one board: unit keys resolved through the roster ("" = none).
+fn reach_dict(statics: &[UnitStatic], st: &nml_core::state::State, shooter: &GString, target: &GString, range_in: f64,
+    with_bonus: bool, rules_epoch: i64) -> VarDictionary {
+    let key = |k: &GString| if k.is_empty() { Ok(None) } else { st.roster.index.get(&k.to_string()).copied().map(Some).ok_or(k.to_string()) };
+    let (si, ti) = match (key(shooter), key(target)) {
+        (Ok(si), Ok(ti)) => (si, ti),
+        (Err(k), _) | (_, Err(k)) => return actcall::not_ok(&format!("unknown unit {k}")),
+    };
+    let r = nml_core::sim::shoot_reach(statics, st, si, ti, range_in, with_bonus, u32::try_from(rules_epoch).unwrap_or(0));
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("bonus_in", r.bonus_in);
+    d.set("reach_in", r.reach_in);
+    d.set("aircraft_cut_in", r.aircraft_cut_in);
+    d.set("shroud", r.shroud);
+    d
 }
 
 #[cfg(test)]
