@@ -4856,7 +4856,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	if core == null or h == 0:
 		_hold_effect(main, unit, is_dangerous, "no_board", "the rules core gave no board"); return {}
 	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var start_models: Array = _start_models(main) if is_dangerous and reg == null else []
+	var start_models: Array = _start_models(main) if reg == null else []
 	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
 	for _step in 10:
 		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
@@ -4867,12 +4867,13 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())
-		if is_dangerous and reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
+		if reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
 		var st := str(r.get("step", ""))
 		if st == "need_choice":
 			var id := str(r["id"]); var options: Array = r.get("options", [])
 			var opt: String = await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
-			if id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
+			if id.begins_with("wound_alloc:morale:"): core_opts["morale_alloc"] = opt if answer_fits(id, options, opt) else "auto"
+			elif id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
 			else:
 				unit.unit_properties["hero_tests_morale"] = (opt != "unit"); core_opts["use_hero"] = (opt != "unit"); core_opts["ask_hero_morale"] = false
 			continue
@@ -4892,8 +4893,11 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	if str(r.get("step", "")) != "done":
 		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
 	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
-		if int(r.get("self_wounds", 0)) > 0: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
-		await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))
+		var core_landed := bool(core_opts.get("land", false))   # the door landed the self-wounds / the rout and said the outcome
+		if int(r.get("self_wounds", 0)) > 0 and not core_landed: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
+		var outcome := str(r.get("outcome", "passed"))
+		if not (core_landed and outcome == "routed"):   # a routed chain the door landed is off the table already
+			await main._solo_apply_morale_outcome(unit, outcome, bool(r.get("already_shaken", false)), core_landed)
 	return r
 
 
@@ -4909,7 +4913,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
 		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
-		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch,
+		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": reg == null,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
 	}, main._roller_label(unit), reg)
@@ -5005,11 +5009,13 @@ static func run_surprise(main, unit: GameUnit) -> Dictionary:
 static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	if unit == null: return {}
 	var ai: bool = main._solo_is_ai_unit(unit)
+	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
 	var r: Dictionary = await _step_effect(main, unit, false, {
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
-	}, str(opts.get("owner", main._roller_label(unit))))
+		"land": reg == null, "human_owner": not morale_wound_probes(main, unit).is_empty(),
+	}, str(opts.get("owner", main._roller_label(unit))), reg)
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r
