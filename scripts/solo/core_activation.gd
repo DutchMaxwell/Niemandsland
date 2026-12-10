@@ -4175,6 +4175,25 @@ static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, ba
 	return r
 
 
+## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
+## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
+## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no
+## board answers false. Pure read.
+static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array) -> Array:
+	var out: Array = []
+	out.resize(points.size())
+	out.fill(false)
+	var h := capture_sc(sc) if not points.is_empty() else 0
+	if h == 0:
+		return out
+	var core: Object = sc._core_node_ready()
+	var from := sc.unit_centre(unit)
+	for i in points.size():
+		out[i] = bool((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("capped", false))
+	core.release(h)
+	return out
+
+
 ## Terrain line synthesized for a bare SoloController without a TerrainOverlay (unit-test fixtures).
 static func _controller_terrain(sc: SoloController) -> Dictionary:
 	var half: Vector2 = sc._table_half_extents()

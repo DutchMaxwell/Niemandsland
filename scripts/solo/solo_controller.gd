@@ -90,14 +90,8 @@ static func marker_metadata(spec: Dictionary) -> Array:
 	return markers
 
 
-## D10a (R10a): the VIP marker moves up to 12" and stops 6" from the target edge, which is the
-## edge OPPOSITE `deploy_edge` (its z sign). Returns the new z in inches; x is unchanged.
+## D10a (R10a): a human defender's VIP marker click reach (the walk itself is the rules core's `vip_walk_z`).
 const VIP_MOVE_IN := 12.0
-static func vip_walk_z(z_in: float, deploy_edge: int, depth_in: float) -> float:
-	var dir := -float(signi(deploy_edge))
-	var to_stop := (depth_in / 2.0 - 6.0) * dir - z_in
-	var step := clampf(to_stop * dir, 0.0, VIP_MOVE_IN)
-	return z_in + dir * step
 
 
 static func mission_reset(scoring: String, flavour: Dictionary, markers: Array = []) -> void:
@@ -1658,25 +1652,6 @@ func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String
 	return str(gate["reason"])
 
 
-## Head wave 1: the same RULE gates for the planner's IMAGINATION. The adoption
-## re-gate (NML-1026) stopped illegal charges from executing, but the planner kept
-## proposing them (~1.3/game across the cycle-7 book, 1268x difficult cap) and burned
-## search budget on fantasies. Coordinates come from the SIM state (valid for imagined
-## positions too — the corridor probe takes arbitrary points); unit-static facts
-## (aircraft, Shrouding, Strider/Flying, base radius) read the live units.
-## NML-1038: the p.11 difficult cap applied to a MOVE-TO-POINT reach test — the
-## urgency/round-planner twin of the charge gate's difficult cap (match 22.08.: the
-## final-round urgency rushed at a 13" marker the cap held to 6" and stranded
-## 10.4" short — a volley traded for nothing).
-func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> bool:
-	if dist_in <= DIFFICULT_MOVE_CAP_IN or dist_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
-
-
 func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
 	if target_unit == null:
 		return true
@@ -2078,7 +2053,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# NML-1038: urgency must promise only what the legs can deliver — a corridor forced
 	# through difficult ground caps this activation's reach at 6" (p.11).
 	var seize_reach := rush
-	if has_obj and reach_capped_by_difficult(unit, obj_pos, obj_dist):
+	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
 		seize_reach = DIFFICULT_MOVE_CAP_IN
 	if _is_final_round() and has_obj and (diff2 == null or diff2.mission_focus >= 1.0) \
 			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
@@ -2436,7 +2411,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
 	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
 			and goal_dist > DIFFICULT_MOVE_CAP_IN \
-			and reach_capped_by_difficult(unit, goal, goal_dist) \
+			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \
 			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
 			and _has_los(unit, target_unit):
@@ -6950,11 +6925,11 @@ func _plan_for_round() -> Dictionary:
 		# capped FIRST leg in the planner's arrival math (p.11) — data, not a callable,
 		# so the pure core stays pure.
 		var capped: Array = []
-		for m in markers_in:
-			var md: Dictionary = m
-			var d_in := MoveIntent.distance_inches(unit_centre(gu), md["pos"] as Vector3)
-			if reach_capped_by_difficult(gu, md["pos"] as Vector3, d_in):
-				capped.append(int(md["index"]))
+		var caps := CoreActivation.reach_capped(self, gu, markers_in.map(func(md: Dictionary) -> Vector3: return md["pos"]),
+			markers_in.map(func(md: Dictionary) -> float: return MoveIntent.distance_inches(unit_centre(gu), md["pos"])))
+		for k in markers_in.size():
+			if bool(caps[k]):
+				capped.append(int((markers_in[k] as Dictionary)["index"]))
 		units_in.append({"key": gu.unit_id, "name": gu.get_name(), "centre": unit_centre(gu),
 			"band_in": float(move_bands_for_unit(gu, movement_range).get("rush", 12.0)),
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
@@ -9810,17 +9785,6 @@ func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
 	return float(RulesRegistry.best_primitive_param(unit, RULE_INFILTRATE, "min_enemy_dist_in", fallback_in)) * INCHES_TO_METERS
 
 
-## Whether `unit` carries a NON-literal registry alias under the Infiltrate primitive that claims the
-## reserve family (counts_as / grants) — e.g. Surprise Attack. A mechanics-only primitive stamp is
-## NOT a claim (NML-1115's false-positive lesson).
-static func _carries_infiltrate_alias(unit: GameUnit) -> bool:
-	for e in RulesRegistry.unit_rules_of_primitive(unit, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_INFILTRATE and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
 static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
@@ -10294,31 +10258,6 @@ const AMBUSH_REDEPLOY_THREAT_IN := 12.0
 const AMBUSH_REDEPLOY_OBJECTIVE_IN := 3.0
 
 
-## Whether every model of `gu` — attached heroes included — carries Ambush Re-Deployment. A joined
-## hero WITHOUT the rule locks the whole unit out ("a unit where ALL models have this rule").
-static func unit_all_models_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or not unit_carries_rule(gu, RULE_AMBUSH_REDEPLOY):
-		return false
-	if gu.has_method("get_attached_heroes"):
-		for h in gu.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0 and not unit_carries_rule(hero, RULE_AMBUSH_REDEPLOY):
-				return false
-	return true
-
-
-## Whether `gu` may use its Ambush Re-Deployment right now: the rule on every model, alive, on the
-## table, and the once-per-game use still unspent.
-static func can_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
-		return false
-	if bool(gu.unit_properties.get("ambush_redeploy_used", false)) or unit_in_reserve(gu):
-		return false
-	if gu.has_method("is_attached") and gu.is_attached():
-		return false   # an attached hero has no activation of its own — its host decides
-	return unit_all_models_ambush_redeploy(gu)
-
-
 ## PURE AI policy (documented heuristic, deliberately simple): withdraw when the unit is NOT sitting
 ## on a marker it would hand over, and it is under pressure — Shaken, or an enemy inside the 12"
 ## charge band. Holding ground beats a re-entry, and a safe unit gains nothing by leaving.
@@ -10621,50 +10560,6 @@ static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
 		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
-
-
-## Wave 1 of the Ambush variants: the names are matched EXACTLY. has_special_rule matches by PREFIX,
-## so an "Ambush Beacon" or "Ambush Re-Deployment" carrier passed this gate and was set aside off the
-## table although both deploy normally. Rapid Ambush and Surprise Attack are the true aliases —
-## "counts as having Ambush/Infiltrate" (the registry's claim decides, not the primitive stamp) —
-## and only the arrival ROUND differs (ambush_earliest_round).
-static func unit_has_ambush(gu: GameUnit) -> bool:
-	if gu == null:
-		return false
-	if unit_carries_rule(gu, RULE_AMBUSH) or unit_carries_rule(gu, RULE_INFILTRATE) \
-			or unit_carries_rule(gu, RULE_RAPID_AMBUSH):
-		return true
-	# Coverage wave (resolver audit): Ambush DATA aliases ("counts_as": Ambushing Piercing Shot …).
-	# The CLAIM, not the primitive stamp alone: counts_as (Infiltrate, Infiltrate Aura, Rapid Ambush,
-	# aofr Surprise Attack) or a family grant (gf/aof Surprise Attack → "grants": "Infiltrate").
-	# Beacon / Re-Deployment / Ambushing Piercing Shot stamp the primitive without claiming the
-	# family and stay OUT — the wave-1 tests pin that.
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_AMBUSH and str(ed["name"]) != RULE_INFILTRATE \
-				and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
-## The reserve-alias claim of `gu`, for the rules-must-log arrival line: {rule, counts_as} when `gu`
-## holds a NON-literal Ambush-family alias (Surprise Attack, …) — rule = the actual book name,
-## counts_as = the family word its registry entry claims. {} for literal-only or non-carriers.
-static func reserve_alias_claim(gu: GameUnit) -> Dictionary:
-	if gu == null:
-		return {}
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) == RULE_AMBUSH or str(ed["name"]) == RULE_INFILTRATE:
-			continue
-		var p := ed.get("params", {}) as Dictionary
-		if not RulesRegistry.params_claim_ambush(p):
-			continue
-		var family := str(p.get("counts_as", ""))
-		if family.is_empty():
-			family = str(p.get("grants", ""))
-		return {"rule": str(ed["name"]), "counts_as": family}
-	return {}
 
 
 ## Same item-grant-aware check for Scout (B9 scout phase).

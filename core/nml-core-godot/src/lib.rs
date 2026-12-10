@@ -584,6 +584,17 @@ impl NmlCore {
             band_in, gap_in, from, to, probe, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// The move-to-point difficult cap (`movecall::reach_capped_of`, `nml_core::gate::reach_capped`): on handle `h`, is
+    /// `unit`'s move of `dist_in` inches from `from` to `to` (world metres) held to 6" by difficult ground on every corridor
+    /// (Strider / Flying exempt)? Answers `{"ok": true, "capped"}` or `{"ok": false, "reason"}`.
+    #[func]
+    fn reach_capped(&mut self, h: i64, unit: GString, dist_in: f64, from: Vector3, to: Vector3) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        movecall::reach_capped_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), dist_in, from, to)
+    }
+
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
     /// `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h`, `defender` (and its joined heroes) piles in up to 3" against `charger`.
     /// Answers as `charge_close_in`, the units being the defender's.
@@ -1793,6 +1804,13 @@ impl NmlCore {
             out.push(&b.to_variant());
         }
         out
+    }
+
+    /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
+    /// `deploy_edge`, up to 12", stopping 6" short of it (`mission::vip_walk_z`).
+    #[func]
+    fn vip_walk_z(&self, z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
+        nml_core::vip_walk_z(z_in, deploy_edge, depth_in)
     }
 
     /// Whether a side with `held` mission reserves and `on_table` standing units loses them at this round's start
