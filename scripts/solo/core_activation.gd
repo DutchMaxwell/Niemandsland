@@ -2102,7 +2102,7 @@ static var cast_sub_reasons: Array = []
 ## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
 ## dealt with: the core resolved the casts, or the list was HELD with one line and a count (the core's reason; R-RULES F1 adds
-## the guard's own reasons: switch_off, no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
+## the guard's own reasons: no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
 ## table's cast-leg tail was written (F3). False only when nothing was planned, so a caller has no fallback left to run.
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
@@ -2110,8 +2110,6 @@ static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if unit == null or main._solo_activation_unit_gone(unit):   # the body's own question (a living joined hero goes on): only the cast-leg tail stands
 		_casts_tail(main)
 		return true
-	if not applies(main):
-		return _hold_casts(main, unit, report, "switch_off")
 	if main.dice_roller_control == null:
 		return _hold_casts(main, unit, report, "no_roller")
 	if _cast_wound_chooser(main, report) != null:
@@ -4873,7 +4871,7 @@ static func on_correct_activated(main, payload: Dictionary, from_peer: int) -> v
 
 ## Step 52c: every unit's rows as round `_ended_round` ended - taken by `OPRArmyManager.advance_round` before it refreshes
 ## the units - so the check of a round's LAST activation, whose activation fact ends the round on the receiving table
-## before the check is handled, is still compared against that round's result. Only where checks run (flag on, a room
+## before the check is handled, is still compared against that round's result. Only where checks run (a room
 ## where the engine resolves, a live session): solo and hotseat pay nothing.
 static var _ended_round := -1
 static var _ended_rows: Dictionary = {}
@@ -4882,7 +4880,7 @@ static var checks_dropped := 0
 
 
 static func note_round_end(army) -> void:
-	var main: Node = army.get_node_or_null("/root/Main") if enabled() and army is Node else null
+	var main: Node = army.get_node_or_null("/root/Main") if army is Node else null
 	if main == null or not applies(main) or main.network_manager == null or not main.network_manager.is_multiplayer_active():
 		return
 	_ended_round = int(army.current_round)
