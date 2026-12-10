@@ -137,7 +137,8 @@ fn a_gf_infiltrate_aura_carrier_keeps_three_inches_from_epoch_132() {
 
 /// D7 (M4) — the arrival field of one side. GF v3.6 p.13 Ambush "over 9" away from enemy units": a destroyed unit or
 /// one held in Ambush reserve casts nothing; every other unit rings each model (pad = base radius, Repel Ambushers as
-/// its min distance). Ambush Beacon "within 6" of this model": only an alive carrier on the table, not in a transport.
+/// its min distance). Ambush Beacon "within 6" of this model": only an alive carrier on the table. A unit inside a
+/// transport is not on the table: no ring, no circle (ruling 10.12.; its models park on the owner's tray).
 #[test]
 fn only_units_standing_on_the_table_project_rings_and_beacons() {
     use crate::deployment::{arrival_projection, ArrivalBeacon, ArrivalEnemy, FieldUnit};
@@ -151,11 +152,11 @@ fn only_units_standing_on_the_table_project_rings_and_beacons() {
         unit(false, false, false, 0.0, six, 1.0),    // 1: destroyed: nothing
         unit(true, true, false, twelve, six, 2.0),   // 2: in reserve: nothing
         unit(true, false, false, twelve, six, 3.0),  // 3: Repel + beacon on the table: both
-        unit(true, false, true, 0.0, six, 4.0),      // 4: embarked beacon: ring (KNOWN DEVIATION, parity), no circle
+        unit(true, false, true, twelve, six, 4.0),   // 4: embarked (Repel + beacon): nothing
     ];
     let f = arrival_projection(&units);
-    assert_eq!(f.enemy_units, vec![0, 3, 4]);
-    assert_eq!(f.enemies.len(), 6);
+    assert_eq!(f.enemy_units, vec![0, 3]);
+    assert_eq!(f.enemies.len(), 4);
     assert_eq!(f.enemies[0], ArrivalEnemy { pos: (0.0, 0.0), min_dist_m: 0.0, pad_m: 0.0125 });
     assert_eq!(f.enemies[3], ArrivalEnemy { pos: (3.0, 0.1), min_dist_m: twelve, pad_m: 0.02 });
     assert_eq!(f.beacons, vec![
