@@ -87,7 +87,6 @@
         "scripts/main.gd:_solo_log_target_refusal": "writes the refusal text the target check decided to the battle log",
         "scripts/main.gd:_solo_los_refusal_detail": "names the first blocker on the closest model lane for a refusal already decided; diagnosis text only",
         "scripts/main.gd:_solo_target_refusal": "refusal text for the player: builds the wording from the core's verdict and the table's own measure, decides nothing",
-        "scripts/solo/core_activation.gd:say_old_flow_target": "one battle-log line on the old flow (NML_ONE_CORE_ACTIVATION=0), decides nothing",
         "scripts/solo/core_activation.gd:shoot_verdict": "asks the core door volley_shots and returns its answer, decides nothing",
         "scripts/solo/core_activation.gd:_target_refused": "builds the core's refusal answer (a warning and a dict), decides nothing"
       }
