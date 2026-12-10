@@ -1099,3 +1099,15 @@ func test_the_deploy_blocked_tests_are_gone() -> void:
 		var src := _source(path)
 		for gone in ["make_blocked_tests(", "probe_hits"]:
 			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
+
+
+## P-4: the side's strip and the owned markers' owners are the core's (`NmlCore.deploy_side_setup`); neither the game
+## nor the arena computes the strip or names the owned-marker missions itself. RED: bring a copy back.
+func test_no_table_code_sets_a_side_up_itself() -> void:
+	var sides := {MAIN: "func _solo_deploy_begin_side(", "res://tools/arena_match.gd": "func _deploy_side("}
+	for path in sides:
+		var body := _span(_source(path), sides[path])
+		assert_bool(body.contains("SoloController.deploy_side_setup(")) \
+			.override_failure_message("%s does not ask the core for the side's setup" % path).is_true()
+		for gone in ["d / 2.0 - depth", "-d / 2.0", "\"sabotage\"", "\"demolition\"", "owned_by"]:
+			assert_bool(body.contains(gone)).override_failure_message("%s sets the side up itself: %s" % [path, gone]).is_false()

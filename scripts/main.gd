@@ -4199,29 +4199,21 @@ func _solo_deploy_pick_side(swap: bool) -> void:
 ## Build the zones from the chosen AI edge, queue the AI army (main + scout queues), set the
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
 func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
-	# Sabotage/Demolition markers are ordered by deployment zone: -Z, then +Z.
-	# Ownership follows the side actually chosen at the roll-off, not slot order.
-	if (_solo_mission_id == "sabotage" or _solo_mission_id == "demolition") \
-			and SoloController.mission_markers.size() >= 2:
-		var neg_owner: int = solo_controller.ai_slot if ai_neg_z else solo_controller.human_slot
-		var pos_owner: int = solo_controller.human_slot if ai_neg_z else solo_controller.ai_slot
-		var neg_marker: Dictionary = SoloController.mission_markers[0]
-		var pos_marker: Dictionary = SoloController.mission_markers[1]
-		neg_marker["owned_by"] = neg_owner
-		pos_marker["owned_by"] = pos_owner
-		SoloController.mission_markers[0] = neg_marker
-		SoloController.mission_markers[1] = pos_marker
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"%s: P%d owns the -Z marker; P%d owns the +Z marker" % [
-					MissionCatalog.display_name(_solo_mission_id), neg_owner, pos_owner], true)
+	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the -Z / +Z
+	# marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
+	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, solo_controller.ai_slot,
+		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)),
+		float(_solo_deploy_fsm.get("depth", 0.3048)))
+	if setup.is_empty():
+		return   # fail closed (pushed): without the core's strip the AI queues nothing
+	var owners: PackedInt64Array = setup["marker_owners"]
+	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: P%d owns the -Z marker; P%d owns the +Z marker" % [
+			MissionCatalog.display_name(_solo_mission_id), owners[0], owners[1]], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
-	var w: float = float(_solo_deploy_fsm.get("w", 0.0))
-	var d: float = float(_solo_deploy_fsm.get("d", 0.0))
-	var depth: float = float(_solo_deploy_fsm.get("depth", 0.3048))
-	var zmin: float = (-d / 2.0) if ai_neg_z else (d / 2.0 - depth)
-	var zone := Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))
+	var z: PackedFloat64Array = setup["zone"]
+	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
