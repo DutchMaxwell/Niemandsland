@@ -212,7 +212,7 @@ class PlantedCore extends RefCounted:
 	func combat_success_chance(_target: int) -> float:
 		return 0.25
 
-	func spell_cast_success_chance(_boost: int, _interference: int, _base_target: int) -> float:
+	func spell_cast_success_chance(_boost: int, _interference: int, _base_target: Variant) -> float:
 		return 0.25
 
 	func combat_save_target(defense: int, ap: int) -> int:

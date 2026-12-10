@@ -102,13 +102,13 @@ static func grant_facet(grant: String) -> String:
 ## The cast roll target after boost/interference (v3.5.1: +1 per friendly token, -1 per enemy token,
 ## on a 4+ base). Bounded to [2, 6]: a natural 1 always fails and a natural 6 always succeeds
 ## (core p.1 "Modifiers"), so no amount of tokens makes a cast certain or hopeless.
-static func cast_target(boost_tokens: int, interference_tokens: int, base_target: int = CAST_BASE_TARGET) -> int:
+static func cast_target(boost_tokens: int, interference_tokens: int, base_target: Variant = null) -> int:
 	return AiEv.core.spell_cast_target(boost_tokens, interference_tokens, base_target)
 
 
 ## P1: probability the cast roll succeeds given the tokens spent on both sides. Base 4+ = 0.5;
 ## +1 boost → 3+ = 2/3; -1 interference → 5+ = 1/3; clamp-bounded to [1/6, 5/6].
-static func cast_success_chance(boost_tokens: int, interference_tokens: int, base_target: int = CAST_BASE_TARGET) -> float:
+static func cast_success_chance(boost_tokens: int, interference_tokens: int, base_target: Variant = null) -> float:
 	return AiEv.core.spell_cast_success_chance(boost_tokens, interference_tokens, base_target)
 
 
@@ -485,5 +485,5 @@ static func granted_rules_of(attacker: GameUnit, target: GameUnit = null, shooti
 ## to it (the same marginal calculus, mirrored: spend while the P-reduction per token times the
 ## effect's value exceeds TOKEN_VALUE_EPS). `boost` is the caster side's already-committed boost (`NmlCore.spell_plan_interference`).
 static func plan_interference(effect_value: float, available: int, boost: int = 0,
-		base_target: int = CAST_BASE_TARGET) -> int:
+		base_target: Variant = null) -> int:
 	return AiEv.core.spell_plan_interference(effect_value, available, boost, base_target)

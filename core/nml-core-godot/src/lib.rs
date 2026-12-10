@@ -2062,22 +2062,24 @@ impl NmlCore {
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
     }
 
-    /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`).
+    /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`). A nil
+    /// `base_target` is the core's own `spell::CAST_BASE_TARGET`; a caller's explicit value is used as given.
     #[func]
-    fn spell_cast_target(&self, boost: i64, interference: i64, base_target: i64) -> i64 {
-        nml_core::spell::cast_target(base_target, boost, interference)
+    fn spell_cast_target(&self, boost: i64, interference: i64, base_target: Variant) -> i64 {
+        nml_core::spell::cast_target(cast_base(&base_target), boost, interference)
     }
 
     /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).
     #[func]
-    fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: i64) -> f64 {
-        nml_core::combat::success_chance(nml_core::spell::cast_target(base_target, boost, interference))
+    fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: Variant) -> f64 {
+        nml_core::combat::success_chance(nml_core::spell::cast_target(cast_base(&base_target), boost, interference))
     }
 
     /// `AiSpell.plan_interference`: the counter tokens worth spending on a cast of `effect_value` against `boost`, the
     /// caster's base target as the core's casting net (`spell::plan_interference`).
     #[func]
-    fn spell_plan_interference(&self, effect_value: f64, available: i64, boost: i64, base_target: i64) -> i64 {
+    fn spell_plan_interference(&self, effect_value: f64, available: i64, boost: i64, base_target: Variant) -> i64 {
+        let base_target = cast_base(&base_target);
         nml_core::spell::plan_interference(effect_value, available, boost, nml_core::spell::CAST_BASE_TARGET - base_target)
     }
 
@@ -2928,4 +2930,9 @@ mod tests {
         assert!(texts.iter().any(|l| l.contains("Leader strikes with Club at Guard")), "hero must strike: {texts:?}");
         assert!(texts.iter().any(|l| l.starts_with("Melee result: ")), "melee must resolve: {texts:?}");
     }
+}
+
+/// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
+fn cast_base(v: &Variant) -> i64 {
+    if v.is_nil() { nml_core::spell::CAST_BASE_TARGET } else { plain::int(v) }
 }
