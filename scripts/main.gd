@@ -19137,36 +19137,6 @@ func _solo_target_grants_indirect(target: GameUnit) -> bool:
 	return false
 
 
-## Spend every Piercing-Tag marker on the target for +AP(markers) on THIS volley (the AI spends all
-## at once — markers are a shared resource and the first big volley is the best use). Returns bonus.
-## D42 (a): "Piercing Target" (army-book v3.5.3, no removal clause) STANDS while the target lives —
-## the pool is read but never zeroed; the rest of the family still spends whole on first use.
-## Rules 3.6 (EPOCH_73_V36): every attack spends exactly ONE token for +1 AP, a stack or a spread alike.
-func _solo_spend_piercing_tag(target: GameUnit) -> int:
-	if target == null:
-		return 0
-	var markers := int(target.unit_properties.get("piercing_tag_markers", 0))
-	if markers <= 0:
-		return 0
-	if str(target.unit_properties.get("piercing_tag_source", "")) == "Piercing Target":
-		var v36: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-		var flat: int = 1 if v36 else markers
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"Piercing Target: +AP(%d) stands while %s lives%s" % [flat, target.get_name(), " (+1 (Target))" if v36 else ""], true)
-		return flat
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:   # rules 3.6: ONE token per attack, +1
-		_sync_unit_property(target, "piercing_tag_markers", markers - 1)
-		_log_rule_event(BattleLog.Category.COMBAT,
-			"Piercing Tag: one token spent — +1 AP on this volley (%d left)" % (markers - 1), true)
-		return 1
-	_sync_unit_property(target, "piercing_tag_markers", 0)
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.COMBAT,
-			"Piercing Tag: %d marker%s spent — +AP(%d) on this volley" % [markers, ("" if markers == 1 else "s"), markers], true)
-	return markers
-
-
 ## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.
 func _solo_precision_tag_pick_dialog(member: GameUnit, legal: Array, markers: int) -> Dictionary:
 	var card := PromptCard.new("Precision Tag",

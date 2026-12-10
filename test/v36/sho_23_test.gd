@@ -65,16 +65,3 @@ func _tokens(u: GameUnit) -> int:
 	return int(u.unit_properties.get("piercing_tag_markers", 0))
 
 
-## RED on main: two tokens on the same standing Target still return two +1s (stacking). From 73 the read is flat 1.
-func test_piercing_target_reads_one_flat_ap_however_many_tokens_stand_at_73() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var alpha := _big(Vector3(10.0 * INCH, 0, 0))
-	alpha.unit_properties["piercing_tag_markers"] = 2
-	alpha.unit_properties["piercing_tag_source"] = "Piercing Target"
-	var spent: int = _main._solo_spend_piercing_tag(alpha)
-	assert_int(spent).override_failure_message("rules 3.6: one token, flat +1").is_equal(1)
-	assert_int(_tokens(alpha)).override_failure_message("the standing token is never spent").is_equal(2)
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("rules-must-log, the attack line says +1 (Target) — got: %s" % text.strip_edges()) \
-		.contains("+1 (Target)")
