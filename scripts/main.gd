@@ -3248,24 +3248,33 @@ func _hotseat_end_round() -> void:
 		network_manager.broadcast_turn_state(_hotseat_turn.side_on_turn)
 
 
-## Begin a hotseat round: the opener takes the turn (a wiped opener yields to the other side). Step 2.6b:
-## the round-start Battleborn/Steadfast Shaken-recovery for BOTH sides runs here too — `_solo_round_start`
-## is not reached on a table with no AI seat.
+## Begin a hotseat round: the opener takes the turn (a wiped opener yields to the other side). The round-start beats
+## run in the order the rules core names (`round_start_beats`), with the two-human arm of each: `_solo_round_start` is
+## not reached on a table with no AI seat. Only the host of an online room gets here (the guest's growth tick rides
+## `_on_remote_round_advanced`).
 func _hotseat_start_round(opener: int) -> void:
 	if _hotseat_turn == null:
 		_hotseat_turn = TwoHumanTurn.new()
 	if opener == TwoHumanTurn.NONE:
 		opener = _hotseat_turn.slot_a
-	await _solo_battleborn_recovery()
-	# Step 2.6c: the two-human Ambush arrival step, ordered by the opener — there is no AI seat to
-	# arrive its own reserves, so both sides are asked here instead.
-	if opr_army_manager.current_round >= 2:
-		await _hotseat_ambush_arrivals(opr_army_manager.current_round, opener)
-	# Reinforcement, after the Ambush arrivals, as in the solo round start: the automatic hot-seat / agreed-automatic
-	# online round start runs the same core beat as the manual "Next Round" (a due promise is placed or lost, never skipped).
-	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
-		_ensure_solo_controller(true)
-		await _reinforcement_round_start(opr_army_manager.current_round)
+	var round_no: int = opr_army_manager.current_round
+	for beat in SoloController.round_start_beats():
+		match str(beat):
+			"growth":
+				_solo_growth_round_start()
+			"mobile_marker":
+				pass   # no two-human prompt for the defender's walk yet: the players move the VIP marker by hand
+			"recovery":
+				await _solo_battleborn_recovery()
+			"ambush":   # both human sides are asked, the opener's side first
+				if round_no >= 2:
+					await _hotseat_ambush_arrivals(round_no, opener)
+			"reinforcement":   # a due promise is placed or lost, never skipped
+				if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+					_ensure_solo_controller(true)
+					await _reinforcement_round_start(round_no)
+			_:
+				push_error("round start: the rules core named an unknown beat '%s'" % beat)
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
