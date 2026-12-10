@@ -80,18 +80,12 @@
     "human_shoot": [
       "scripts/main.gd:_solo_validate_target",
       "scripts/main.gd:_solo_target_grants_indirect",
-      "scripts/solo/solo_controller.gd:effective_shoot_reach_in",
-      "scripts/solo/solo_controller.gd:shooting_range_bonus",
-      "scripts/solo/solo_controller.gd:target_range_penalty_in",
-      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
       "scripts/solo/solo_controller.gd:has_indirect_ranged",
       "scripts/solo/solo_controller.gd:indirect_ignores_los",
       "scripts/solo/solo_controller.gd:granted_indirect_of",
       "scripts/solo/solo_controller.gd:melee_vertical_in",
       "scripts/solo/solo_controller.gd:indirect_needs_hold",
-      "scripts/solo/solo_controller.gd:ranged_shroud_reach_in",
-      "scripts/main.gd:_solo_mods_of_chain",
-      "scripts/solo/rules_registry.gd:best_primitive_param"
+      "scripts/main.gd:_solo_mods_of_chain"
     ],
     "melee_charge": [],
     "hit_save_shared": [],
@@ -530,43 +524,6 @@
     "scripts/main.gd:_online_rapid_ambush_round_one": [
       "scripts/main.gd:_on_game_phase_changed"
     ],
-    "scripts/solo/solo_controller.gd:target_range_penalty_in": [
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_reach_note",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/solo/solo_controller.gd:_flank_goal",
-      "scripts/solo/solo_controller.gd:_solve_position",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:effective_shoot_reach_in",
-      "scripts/solo/solo_controller.gd:nearest_human_unit"
-    ],
-    "scripts/solo/solo_controller.gd:shooting_range_bonus": [
-      "scripts/main.gd:_run_ai_shooting",
-      "scripts/main.gd:_solo_show_fan_for_unit",
-      "scripts/main.gd:_solo_unit_flags",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_vfx_player_volley",
-      "scripts/main.gd:solo_begin_targeting",
-      "scripts/solo/battle_sim.gd:unit_profile_dyn",
-      "scripts/solo/solo_controller.gd:_act_aircraft",
-      "scripts/solo/solo_controller.gd:_gate_reach_in",
-      "scripts/solo/solo_controller.gd:_note_chain_reach",
-      "scripts/solo/solo_controller.gd:_solve_position",
-      "scripts/solo/solo_controller.gd:_terrain_meter",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:delayed_action_reach_in",
-      "tools/arena_match.gd:_run",
-      "tools/plain_state_replay.gd:_stand_in_unit",
-      "tools/prose_gate.gd:_reading"
-    ],
-    "scripts/solo/solo_controller.gd:ranged_shroud_spec": [
-      "scripts/main.gd:_solo_reach_note",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/solo/solo_controller.gd:ranged_shroud_reach_in"
-    ],
-    "scripts/solo/solo_controller.gd:ranged_shroud_reach_in": [
-      "scripts/solo/solo_controller.gd:effective_shoot_reach_in"
-    ],
     "scripts/solo/solo_controller.gd:melee_vertical_in": [
       "scripts/main.gd:_solo_validate_target",
       "scripts/solo/solo_controller.gd:within_melee_height"
@@ -601,21 +558,6 @@
       "scripts/solo/core_activation.gd:_present",
       "scripts/solo/core_activation.gd:_present_human",
       "scripts/solo/solo_controller.gd:execute_intent"
-    ],
-    "scripts/solo/solo_controller.gd:effective_shoot_reach_in": [
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_reach_note",
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_vfx_player_volley",
-      "scripts/solo/core_activation.gd:_record_shots",
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:_act_aircraft",
-      "scripts/solo/solo_controller.gd:_no_shot_reason",
-      "scripts/solo/solo_controller.gd:_note_chain_reach",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:execute_intent",
-      "scripts/solo/solo_controller.gd:player_intent"
     ],
     "scripts/main.gd:_solo_validate_target": [
       "scripts/main.gd:_solo_offer_split_fire",
@@ -1266,7 +1208,6 @@
       "scripts/main.gd:_solo_rule_on_all_models",
       "scripts/solo/act_recorder.gd:_melee_shroud_params",
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
-      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
       "scripts/solo/ai_ev.gd:ctx_for"
     ],
     "scripts/solo/ai_ev.gd:rule_on_most_models": [
@@ -1283,7 +1224,6 @@
       "@planner_shared",
       "scripts/solo/act_recorder.gd:_melee_shroud_params",
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
-      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
       "scripts/solo/ai_ev.gd:ctx_for"
     ],
     "scripts/solo/ai_ev.gd:has_exact_rule": [
@@ -1781,9 +1721,6 @@
     ],
     "scripts/deployment_roll_off.gd:mint_seed": [
       "scripts/deployment_roll_off.gd:_host_roll"
-    ],
-    "scripts/solo/rules_registry.gd:best_primitive_param": [
-      "scripts/solo/solo_controller.gd:shooting_range_bonus"
     ]
   },
   "owners": {

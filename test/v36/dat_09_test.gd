@@ -95,15 +95,6 @@ func test_the_shared_reach_seams_read_the_new_numbers() -> void:
 			.override_failure_message("%s: the 6\" floor" % where).is_equal_approx(6.0, 0.001)
 		assert_array(AiActRecorder._melee_shroud_params(ms)) \
 			.override_failure_message("%s: recorded shroud pair" % where).is_equal([2.0, 6.0])
-	for ctx: Array in RANGED_SEAM_BOOKS:
-		var rs := _carrier(ctx[0], ctx[1], "Ranged Shrouding")
-		var where := "%s/%s" % [ctx[0], ctx[1]]
-		assert_float(SoloController.ranged_shroud_reach_in(24.0, rs)) \
-			.override_failure_message("%s: gun reach against Ranged Shrouding" % where).is_equal_approx(20.0, 0.001)
-		assert_float(SoloController.effective_shoot_reach_in(9.0, rs)) \
-			.override_failure_message("%s: the 6\" floor" % where).is_equal_approx(6.0, 0.001)
-		assert_float(float(SoloController.ranged_shroud_spec(rs).get("range_penalty_in", -1.0))) \
-			.override_failure_message("%s: the logged penalty" % where).is_equal_approx(4.0, 0.001)
 
 
 ## CONTROL (passes with and without the change): the composite names keep 4" off shooting and 2"
@@ -119,7 +110,5 @@ func test_control_the_composite_names_keep_four_and_two() -> void:
 			assert_float(float(params.get(key, -1.0))).override_failure_message(
 				"%s: %s = %s" % [where, key, params.get(key)]).is_equal_approx(want, 0.001)
 		var u := _carrier(row[0], row[1], row[2])
-		assert_float(SoloController.ranged_shroud_reach_in(24.0, u)).override_failure_message(where) \
-			.is_equal_approx(20.0, 0.001)
 		assert_float(SoloController.melee_shroud_charge_in(12.0, u)).override_failure_message(where) \
 			.is_equal_approx(10.0, 0.001)
