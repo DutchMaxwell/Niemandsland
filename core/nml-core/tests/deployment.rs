@@ -2822,6 +2822,18 @@ fn side_zone_is_the_full_width_strip_at_the_sides_own_edge() {
     assert_eq!(deployment::side_zone(&side_q("duel", false, 2)), [-w / 2.0, d / 2.0 - depth, w, depth]);
 }
 
+/// The strip's depth is the core's: a query without `depth_m` gets the 12" strip, bit for bit the `12.0 * 0.0254` the
+/// table used to send.
+#[test]
+fn side_zone_depth_defaults_to_the_cores_twelve_inches() {
+    let q: deployment::SideSetupQuery = serde_json::from_value(serde_json::json!({"mission": "duel", "ai_neg_z": false,
+        "ai_slot": 2, "human_slot": 1, "w_m": 6.0 * 0.3048, "d_m": 4.0 * 0.3048}))
+    .expect("a query without depth parses");
+    assert_eq!(deployment::SIDE_DEPTH_IN, 12.0);
+    assert_eq!(q.depth_m, 12.0 * 0.0254);
+    assert_eq!(deployment::side_zone(&q), deployment::side_zone(&side_q("duel", false, 2)));
+}
+
 /// P-4: an owned-marker mission's `[-Z, +Z]` markers belong to whoever deploys at that edge, whatever the slot order;
 /// every other mission owns nothing.
 #[test]

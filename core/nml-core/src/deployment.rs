@@ -186,9 +186,17 @@ pub fn deploy_order(winner: i64) -> [i64; 2] {
 /// ([`crate::objectives::marker_positions`], the style's zone `"1"` then `"2"`).
 pub const OWNED_MARKER_MISSIONS: [&str; 2] = ["sabotage", "demolition"];
 
+/// The depth of the AI side's deployment strip from its long table edge, in inches ("the 12\" front-line zone on the
+/// AI's table edge"); the catalog zone shapes refine the strip per mission.
+pub const SIDE_DEPTH_IN: f64 = 12.0;
+
+fn side_depth_m() -> f64 {
+    SIDE_DEPTH_IN * crate::IN2M
+}
+
 /// One side's deployment setup after the roll-off winner picked the edges (`_solo_deploy_begin_side`,
-/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot, the
-/// table and the zone depth in metres.
+/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot and the
+/// table in metres. `depth_m` defaults to [`SIDE_DEPTH_IN`] (a caller only names it to measure another strip).
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct SideSetupQuery {
     pub mission: String,
@@ -197,6 +205,7 @@ pub struct SideSetupQuery {
     pub human_slot: i64,
     pub w_m: f64,
     pub d_m: f64,
+    #[serde(default = "side_depth_m")]
     pub depth_m: f64,
 }
 

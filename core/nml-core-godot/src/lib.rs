@@ -1904,7 +1904,7 @@ impl NmlCore {
     }
 
     /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
-    /// ai_neg_z, ai_slot, human_slot, w_m, d_m, depth_m}`. Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
+    /// ai_neg_z, ai_slot, human_slot, w_m, d_m}` (`depth_m` optional, default the core's 12" strip). Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
     /// "marker_owners": [-Z owner, +Z owner]` (owned-marker missions) `| []}`; `{}` + `last_error()` on a bad query.
     #[func]
     fn deploy_side_setup(&mut self, query_json: GString) -> VarDictionary {

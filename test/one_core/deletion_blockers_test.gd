@@ -1126,3 +1126,12 @@ func test_no_table_code_sets_a_side_up_itself() -> void:
 			.override_failure_message("%s does not ask the core for the side's setup" % path).is_true()
 		for gone in ["d / 2.0 - depth", "-d / 2.0", "\"sabotage\"", "\"demolition\"", "owned_by"]:
 			assert_bool(body.contains(gone)).override_failure_message("%s sets the side up itself: %s" % [path, gone]).is_false()
+	# The strip's 12" depth is the core's too: the deploy button, the side setup and the arena name no depth.
+	var bodies := {MAIN: ["func _on_solo_deploy_pressed(", "func _solo_deploy_begin_side("],
+		"res://tools/arena_match.gd": ["func _deploy_side("], CONTROLLER: ["static func deploy_side_setup("]}
+	for path in bodies:
+		for header: String in bodies[path]:
+			var body := _span(_source(path), header)
+			assert_str(body).is_not_empty()
+			for gone in ["12.0 * 0.0254", "12.0 * IN2M", "\"depth\"", "depth_m"]:
+				assert_bool(body.contains(gone)).override_failure_message("%s %s names the strip depth: %s" % [path, header, gone]).is_false()

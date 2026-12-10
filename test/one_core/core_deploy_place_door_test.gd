@@ -246,7 +246,7 @@ func test_the_side_setup_door_answers_the_old_table_strip_and_owners() -> void:
 					assert_array(Array(got["marker_owners"])).override_failure_message(case).is_equal(want)
 	assert_int(owned).override_failure_message("no owned-marker mission in the catalog: the owners are untested").is_greater(0)
 	SoloController.mission_reset("sabotage", {}, SoloController.marker_metadata({"owned": true, "destructible": true}))
-	var setup := SoloController.deploy_side_setup("sabotage", false, 1, 2, 1.8288, 1.2192, 12.0 * IN2M)
+	var setup := SoloController.deploy_side_setup("sabotage", false, 1, 2, 1.8288, 1.2192)   # the core's 12" strip
 	assert_array(SoloController.mission_markers.map(func(m: Dictionary) -> int: return int(m["owned_by"]))).is_equal([2, 1])
 	assert_array(Array(setup["zone"])).is_equal([-0.9144, 1.2192 / 2.0 - 12.0 * IN2M, 1.8288, 12.0 * IN2M])
 	SoloController.mission_reset("end", {})
