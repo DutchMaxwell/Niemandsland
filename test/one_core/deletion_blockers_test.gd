@@ -1399,6 +1399,21 @@ func test_no_table_code_keeps_the_scout_band_or_the_scout_gap_filter() -> void:
 	assert_bool(brk.contains("or SoloController.unit_has_scout(eu)")).override_failure_message("table_deploy_break filters the Scout enemies itself").is_false()
 
 
+## one-core-deploy (deploy_sequence): how the deployment doors treat a unit (Strider / Flying, Vanguard and its reach,
+## a book chain of 6" or less) is the core's (NmlCore.deploy_unit_kind). RED: let deploy_spot or deploy_finish read a
+## rule name, the registry or the book chain itself again.
+func test_the_deploy_doors_take_the_unit_kind_from_the_core() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	for f in ["func deploy_spot(", "func deploy_finish("]:
+		var body := _span(sc, f)
+		assert_str(body).override_failure_message("%s is gone" % f).is_not_empty()
+		assert_bool(body.contains("deploy_unit_kind(")).override_failure_message("%s does not ask the core" % f).is_true()
+		for token in ["has_special_rule(", "RulesRegistry.", "<= 6.0"]:
+			assert_bool(body.contains(token)).override_failure_message("%s judges the unit itself: %s" % [f, token]).is_false()
+	assert_bool(_span(sc, "static func deploy_unit_kind(").contains("\"deploy_unit_kind\"") or _span(sc, "static func deploy_unit_kind(").contains(".deploy_unit_kind(")) \
+		.override_failure_message("SoloController.deploy_unit_kind does not ask the core door").is_true()
+
+
 ## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
 ## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
 func test_the_estimate_unit_facts_are_the_cores() -> void:

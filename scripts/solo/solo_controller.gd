@@ -9217,11 +9217,10 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	var marks: Array = []
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
+	var kind := deploy_unit_kind(unit)
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
-			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
-			"vanguard": RulesRegistry.unit_rule_active(unit, "Vanguard") or not RulesRegistry.unit_rules_of_primitive(unit, "Vanguard").is_empty(),
-			"place_in_in": float(RulesRegistry.unit_param(unit, "Vanguard", "place_in", 9.0)),
-			"regiment": _is_regiment(unit), "skirmish": RulesRegistry.book_chain_in(unit) <= 6.0,
+			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
+			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
 			"facing_rad": first.rotation.y if first != null and is_instance_valid(first) else 0.0},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
@@ -9290,10 +9289,10 @@ func deploy_finish() -> void:
 			pos.append([(m as ModelInstance).node.global_position.x, (m as ModelInstance).node.global_position.z])
 		var zone: Rect2 = _deploy_zone_of.get(unit, Rect2(-half, half * 2.0))
 		var pid := int(unit.unit_properties.get("player_id", 0))
+		var kind := deploy_unit_kind(unit)
 		rows.append({"models": _deploy_base_rows(ms), "pos": pos, "zone": [zone.position.x, zone.position.y,
 			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
-			"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
-			"skirmish": RulesRegistry.book_chain_in(unit) <= 6.0, "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
+			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"], "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -9538,6 +9537,14 @@ static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")
 	return _claim_core.arrival_rings(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
+
+
+## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
+## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, skirmish}.
+static func deploy_unit_kind(gu: GameUnit) -> Dictionary:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.deploy_unit_kind(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
 
 
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.

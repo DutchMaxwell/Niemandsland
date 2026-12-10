@@ -44,10 +44,12 @@ func _sweep_units() -> Array:
 
 ## FROZEN copy of `_solo_ambush_enemy_positions` over the packed units: a unit with no alive model or held in reserve
 ## casts nothing; every other model rings {pos, min_dist_m = its unit's Repel, pad_m = its base radius}.
+## FIX (ruling 10.12.): a unit inside a transport is not on the table and casts nothing either (`RULED_EMBARKED`).
+const RULED_EMBARKED := true
 static func _table_enemies(units: Array) -> Array:
 	var out: Array = []
 	for u: Dictionary in units:
-		if not bool(u["alive"]) or bool(u["reserve"]):
+		if not bool(u["alive"]) or bool(u["reserve"]) or (RULED_EMBARKED and bool(u["embarked"])):
 			continue
 		for m: Array in u["models"]:
 			out.append({"pos": m[0], "min_dist_m": float(u["repel_m"]), "pad_m": float(m[1])})
@@ -58,7 +60,7 @@ static func _table_enemies(units: Array) -> Array:
 static func _table_enemy_units(units: Array) -> Array:
 	var out: Array = []
 	for i in units.size():
-		if bool(units[i]["alive"]) and not bool(units[i]["reserve"]):
+		if bool(units[i]["alive"]) and not bool(units[i]["reserve"]) and not (RULED_EMBARKED and bool(units[i]["embarked"])):
 			out.append(i)
 	return out
 

@@ -5000,6 +5000,36 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     }
 }
 
+/// How the deployment doors treat one unit (`deploy_unit_kind`), read off its rules and its book.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct DeployUnitKind {
+    /// Strider or Flying: the placement and the finish let it stand in difficult / dangerous terrain.
+    pub ignores_terrain: bool,
+    /// Vanguard, by name where the book fields it or through any rule riding the Vanguard primitive (Drakesworn, Fanatic,
+    /// Union Assault), own or item-granted.
+    pub vanguard: bool,
+    /// The registry's Vanguard `place_in` in inches (9" when the book does not field it).
+    pub place_in_in: f64,
+    /// The unit's book keeps a coherency chain of 6" or less (the skirmish systems).
+    pub skirmish: bool,
+}
+
+/// The deployment facts of the unit `p` at `rules_epoch`, the one reading the AI placement (`deploy_place`) and the
+/// finish (`deploy_settle`) are fed: Strider / Flying (direct rules), Vanguard as `RulesRegistry.unit_rule_active` or any
+/// effective rule on the Vanguard primitive, the Vanguard entry's `place_in` (default 9"), and the book chain
+/// (`rules::book(system).chain_in_at`) at or under 6". The rule is the core's; the table only packs the profile.
+pub fn deploy_unit_kind(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> DeployUnitKind {
+    use crate::rules::has_special_rule;
+    use crate::unit::{carries_primitive, unit_param_f, unit_rule_active};
+    reg.set_rules_epoch(rules_epoch);
+    DeployUnitKind {
+        ignores_terrain: has_special_rule(&p.special_rules, "Strider") || has_special_rule(&p.special_rules, "Flying"),
+        vanguard: unit_rule_active(reg, p, "Vanguard") || carries_primitive(reg, p, "Vanguard"),
+        place_in_in: unit_param_f(reg, p, "Vanguard", "place_in", 9.0),
+        skirmish: crate::rules::book(&p.game_system).chain_in_at(rules_epoch) <= 6.0,
+    }
+}
+
 /// D7 (M5) — the worst ring breach of a human Ambush arrival, as the table names it (`_solo_warn_ambush_proximity`).
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct ArrivalBreach {
@@ -5114,21 +5144,21 @@ pub struct ArrivalProjection {
 }
 
 /// D7 (M4) — the arrival field of one side. GF v3.6 p.13 Ambush: "deployed anywhere over 9" away from enemy units";
-/// the rule measures from models standing on the table, so a destroyed unit or one still held in Ambush reserve casts
-/// nothing. Every other alive unit rings each of its models: pad = the model's base radius (closest point to closest
-/// point), min distance = its unit's Repel Ambushers ("Enemy units using Ambush must be set up over 12" away from this
-/// model's unit"; 0 = none). An Ambush Beacon carrier ("within 6" of this model") projects its circle from each model
-/// only when it is alive, not in reserve and not inside a transport. KNOWN DEVIATION (parity with the table, scheduled):
-/// an embarked unit still rings its tray-parked models; the spec's on-table reading (not embarked) waits for its ruling.
+/// the rule measures from units standing on the table, so a destroyed unit, one still held in Ambush reserve and one
+/// inside a transport cast nothing (an embarked unit is in its transport, not on the table: its transport's own
+/// models ring for it; its models park on the owner's tray; ruling 10.12.). Every other alive unit rings each of
+/// its models: pad = the model's base radius (closest point to closest point), min distance = its unit's Repel
+/// Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit"; 0 = none). An Ambush
+/// Beacon carrier ("within 6" of this model") on the table projects its circle from each model.
 pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
     let mut out = ArrivalProjection::default();
     for (i, u) in units.iter().enumerate() {
-        if !u.alive || u.reserve {
+        if !u.alive || u.reserve || u.embarked {
             continue;
         }
         out.enemy_units.push(i);
         out.enemies.extend(u.models.iter().map(|&(pos, pad_m)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
-        if u.beacon_m > 0.0 && !u.embarked {
+        if u.beacon_m > 0.0 {
             out.beacons.extend(u.models.iter().map(|&(pos, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
         }
     }

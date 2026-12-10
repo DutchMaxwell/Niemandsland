@@ -2,16 +2,12 @@ class_name CoherencyChecker
 extends RefCounted
 ## Checks unit coherency according to OPR rules.
 ## - Model-to-model: 1" (or 3" if elevated)
-## - Max chain length: 9" (a skirmish unit: its rules book's chain, RulesRegistry.book_chain_in)
+## - Max chain length: the unit's rules book's chain (RulesRegistry.book_chain_in, the core's answer)
 
 # ===== Constants =====
 
 ## Standard coherency distance in inches
 const COHERENCY_DISTANCE_INCHES := 1.0
-
-## Maximum chain distance in inches (standard game)
-const MAX_CHAIN_DISTANCE_INCHES := 9.0
-
 
 ## Elevated coherency distance (different heights)
 const ELEVATED_COHERENCY_INCHES := 3.0
@@ -62,11 +58,12 @@ class CoherencyResult:
 static var _core: Object = null
 
 ## The unit's coherency as the rules core judges it (`NmlCore.unit_coherency`, nml_core::coherency::unit_report): GF/AoF
-## v3.6.0 p.11, one uninterrupted chain of 1" links and every model within 9" (a skirmish unit: its rules book's chain,
-## `RulesRegistry.book_chain_in`) of all others; p.12, 3" links between models at a different elevation (heights more
-## than 1" apart). The isolated models are those outside the largest link group (on a tie, the group holding the first
-## model). Joined Heroes count as models of the unit. This packs the bases and words the answer; it decides nothing.
-static func check_unit_coherency(game_unit: GameUnit, is_skirmish: bool = false) -> CoherencyResult:
+## v3.6.0 p.11, one uninterrupted chain of 1" links and every model within its rules book's chain of all others (the
+## core's `RulesRegistry.book_chain_in` for every unit: 9", an AoF: Skirmish unit 6"); p.12, 3" links between models at a
+## different elevation (heights more than 1" apart). The isolated models are those outside the largest link group (on a
+## tie, the group holding the first model). Joined Heroes count as models of the unit. This packs the bases and words
+## the answer; it decides nothing.
+static func check_unit_coherency(game_unit: GameUnit) -> CoherencyResult:
 	var result = CoherencyResult.new()
 	var models = game_unit.get_alive_models_with_attached()
 	if models.size() <= 1:
@@ -77,7 +74,7 @@ static func check_unit_coherency(game_unit: GameUnit, is_skirmish: bool = false)
 		if SeparationChecker.shape_for_model(m) == null:
 			lost.append(bases.size())
 		bases.append(_base_row(m, bases.size()))
-	var max_chain := RulesRegistry.book_chain_in(game_unit) if is_skirmish else MAX_CHAIN_DISTANCE_INCHES
+	var max_chain := RulesRegistry.book_chain_in(game_unit)
 	if _core == null:
 		_core = ClassDB.instantiate("NmlCore")
 	var q := {"bases": bases, "max_chain_in": max_chain, "slack_in": 0.0}
