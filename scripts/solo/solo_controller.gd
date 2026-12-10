@@ -1548,22 +1548,6 @@ static func _target_key_compare(a: Dictionary, b: Dictionary) -> int:
 	return int(a.get("band", 0)) - int(b.get("band", 0))
 
 
-## How many D3 a Bounding-family placement rolls (NML-937). v3.5.3 raised the boosted blink/step
-## upgrades from "within D3\"" to "within 2D3\"", and the registry carries that as `dice_count`
-## (the GF/GFF books) or as the "NdM" shape in `place_die` (the AoF books) — both are read here, so
-## the number of dice is DATA. 1 when neither key is present: the pre-3.5.3 single die, i.e. a
-## missing map leaves the shipped behaviour byte-identical.
-static func bounding_dice_count(params: Dictionary) -> int:
-	if params.has("dice_count"):
-		return maxi(int(params["dice_count"]), 1)
-	var pd := str(params.get("place_die", "")).to_lower()
-	if pd.contains("d"):
-		var head := pd.get_slice("d", 0).strip_edges()
-		if head.is_valid_int():
-			return maxi(int(head), 1)
-	return 1
-
-
 ## One activation by the FULL official OPR Solo & Co-Op v3.5.0 decision tree (goal 003 P3 — the sim's brain
 ## wired into the real game). Classify the archetype, pick the nearest un-activated enemy AND the nearest
 ## objective this side does not control, build the tree context, resolve the action toward the objective or
@@ -1769,7 +1753,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	if RulesRegistry.unit_rule_active(unit, "Bounding"):
 		bounding_rule = "Bounding"
 		bounding_plus = int(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
-		bounding_dice = bounding_dice_count(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
+		bounding_dice = CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
 			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))
 	else:
 		# Coverage wave: DATA aliases (Wolfborn, Rapid Blink — "place all models within D3\"", the
@@ -1783,7 +1767,7 @@ func _act(unit: GameUnit) -> Dictionary:
 			if str(ed["name"]) == "Bounding":
 				continue
 			var sp: Dictionary = ed.get("params", {})
-			var d := bounding_dice_count(sp)
+			var d := CoreActivation.bounding_dice(sp)
 			var p := int(sp.get("place_d3_plus", 0))
 			var reach := float(d) * 2.0 + float(p)
 			if reach > best_reach:
@@ -5560,13 +5544,13 @@ static func bounding_worst_reach_in(unit: GameUnit) -> float:
 	if unit == null:
 		return 0.0
 	if RulesRegistry.unit_rule_active(unit, "Bounding"):
-		return float(bounding_dice_count(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
+		return float(CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
 			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))) * 3.0 \
 			+ float(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
 	var best := 0.0
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
 		var sp: Dictionary = (e as Dictionary).get("params", {})
-		best = maxf(best, float(bounding_dice_count(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
+		best = maxf(best, float(CoreActivation.bounding_dice(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
 	return best
 
 
@@ -5717,14 +5701,14 @@ static func max_activation_advance_bonus_in(unit: GameUnit) -> float:
 		return 0.0
 	var bonus := 0.0
 	if RulesRegistry.unit_rule_active(unit, "Bounding"):
-		bonus += float(bounding_dice_count(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
+		bonus += float(CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
 			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))) * 3.0 \
 			+ float(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
 	else:
 		var best := 0.0
 		for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
 			var sp: Dictionary = (e as Dictionary).get("params", {})
-			best = maxf(best, float(bounding_dice_count(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
+			best = maxf(best, float(CoreActivation.bounding_dice(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
 		bonus += best
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Quick"):
 		var spq: Dictionary = (e as Dictionary).get("params", {})
