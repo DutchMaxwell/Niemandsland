@@ -7420,6 +7420,57 @@ pub fn bounding_roll(spec: &PlaceSpec, rng: &mut crate::rng::GodotRng) -> Vec<i6
     (0..spec.dice.max(1)).map(|_| rng.randi_range(1, 3)).collect()
 }
 
+/// What the hold-only and Cumbersome rules leave of an action (`action_gate`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionGate {
+    /// The action after the gate (`sim::HOLD` .. `sim::CHARGE`).
+    pub action: i64,
+    /// Whether the unit still shoots.
+    pub shoot: bool,
+    /// The rule that cut the action ("Immobile", "Artillery", "Cumbersome"), "" when nothing did.
+    pub rule: String,
+}
+
+/// The action limits of GF / AoF 3.5.1 p.13 (Immobile, and Artillery below `EPOCH_73_V36`: "may only use Hold
+/// actions") and rules 3.6 SHO-16 Cumbersome (only Hold or an Advance, and no shot after moving) applied to the
+/// AI's picked `action`. A hold-only carrier holds and shoots when `can_shoot` (only when `with_hold`); a Cumbersome
+/// unit keeps an Advance without its shot and any other move becomes a Hold that shoots when `can_shoot`. The
+/// carried name is read in rule order, as the table's log names it; the entry's `hold_only` param (default true)
+/// switches the limit off.
+pub fn action_gate(reg: &mut Registries, p: &Profile, rules_epoch: u32, action: i64, shoot: bool, can_shoot: bool,
+    with_hold: bool) -> ActionGate {
+    use crate::sim::{ADVANCE, HOLD};
+    let artillery_holds = !rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
+    let hold_rule = p.special_rules.iter().find_map(|r| {
+        if rule_name_matches(r, "Immobile") {
+            Some("Immobile")
+        } else if artillery_holds && rule_name_matches(r, "Artillery") {
+            Some("Artillery")
+        } else {
+            None
+        }
+    });
+    if let Some(rule) = hold_rule.filter(|_| with_hold) {
+        let param_of = p.special_rules.iter().find_map(|r| {
+            ["Immobile", "Artillery"].into_iter().find(|n| rule_name_matches(r, n))
+        });
+        let hold_only = param_of.is_none_or(|n| {
+            reg.rules_for(&p.game_system).lookup(&p.faction_folder, n).is_none_or(|e| e.param_b_or("hold_only", true))
+        });
+        if hold_only {
+            return ActionGate { action: HOLD, shoot: can_shoot, rule: rule.to_string() };
+        }
+    }
+    if action != HOLD && !artillery_holds && unit_rule_active(reg, p, "Cumbersome") {
+        return if action == ADVANCE {
+            ActionGate { action, shoot: false, rule: "Cumbersome".to_string() }
+        } else {
+            ActionGate { action: HOLD, shoot: can_shoot, rule: "Cumbersome".to_string() }
+        };
+    }
+    ActionGate { action, shoot, rule: String::new() }
+}
+
 /// The SOLO move-grant family's own registry params (`EPOCH_19_MOVE_GRANTS_FOLD`),
 /// stamped per profile exactly the way `move_rule_mods_of` stamps the printed
 /// carriers: the table's band pass (movement_range_controller.gd:126-150)
