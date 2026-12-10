@@ -202,7 +202,7 @@ PRIMITIVE_PARAMS = {
     "Armor": {"rating": "X", "defense_value": "X", "best_of": True},
     # --- Wave-5 conditional-AP family (2026-07-18, grill "primitive families first") ---
     # Target-property AP rules: each its own primitive NAME but ALL read by the one generic
-    # AiCombatMath.conditional_ap_bonus helper via {ap_bonus, condition, threshold, charge_only}.
+    # core conditional_ap_bonus_vs via {ap_bonus, condition, threshold, charge_only}.
     # condition: "vs_tough_ge" (target mostly Tough>=threshold) / "vs_armor" (target save<=threshold).
     "Shatter": {"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3},
     "Tear": {"ap_bonus": 4, "condition": "vs_tough_ge", "threshold": 9},
@@ -350,7 +350,7 @@ SHIPPED_PLANNED = {
     # Ambush variants, wave 1 (2026-07-31). All three already carry mechanic.primitive "Ambush"
     # plus their own params in the registry ({beacon_in}, {arrive_from_round}, {re_reserve,
     # uses_per_game}) — only the "planned" status kept nulling them. The resolvers ship with this
-    # wave (SoloController.beacon_cover / may_arrive_this_round / ambush_redeploy_withdraw).
+    # wave (SoloController.beacon_reads_of / may_arrive_this_round / ambush_redeploy_withdraw).
     "Ambush Beacon",
     "Rapid Ambush",
     "Ambush Re-Deployment",

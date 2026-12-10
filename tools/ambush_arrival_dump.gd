@@ -55,7 +55,7 @@ func _run_case(spec: Array, zone: Rect2) -> Dictionary:
 		var enemy: GameUnit = E2EBoot.make_unit(_main, 1, "%s_e" % spec[0], [e[1]])
 		if str(e[0]) != "": enemy.unit_properties["special_rules"] = [str(e[0])]; enemy.unit_properties["faction_folder"] = "eternal_dynasty"   # a real GF faction carrying Repel Ambushers — repel_ambush_dist_m is faction-scoped (rules_registry.gd:59-69)
 		_units.append(enemy)
-		enemies += enemy.get_alive_models().map(func(m): return {"pos": Vector2((m as ModelInstance).node.global_position.x, (m as ModelInstance).node.global_position.z), "min_dist_m": SoloController.repel_ambush_dist_m(enemy), "pad_m": SoloController.model_base_radius_m(m)})
+		enemies += enemy.get_alive_models().map(func(m): return {"pos": Vector2((m as ModelInstance).node.global_position.x, (m as ModelInstance).node.global_position.z), "min_dist_m": float(SoloController.arrival_rings_of(enemy)["repel_m"]), "pad_m": SoloController.model_base_radius_m(m)})
 	var occupied: Array = (spec[4] as Array).map(func(o): return {"pos": o[0], "radius": o[1]})
 	_solo.ambush_reserve = [arriver]; _solo._deploy_objectives = [spec[3]]
 	var arrived: GameUnit = _solo.arrive_one_ambush_unit(zone, enemies, occupied.duplicate(true), 2, [])
@@ -64,5 +64,5 @@ func _run_case(spec: Array, zone: Rect2) -> Dictionary:
 	return {"case": spec[0], "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y], "objectives": [[(spec[3] as Vector2).x, (spec[3] as Vector2).y]],
 		"occupied": occupied.map(func(o): return {"pos": [(o["pos"] as Vector2).x, (o["pos"] as Vector2).y], "radius": float(o["radius"])}),
 		"enemies": enemies.map(func(e): return {"pos": [(e["pos"] as Vector2).x, (e["pos"] as Vector2).y], "min_dist_m": float(e["min_dist_m"]), "pad_m": float(e["pad_m"])}),
-		"own_ring_m": _solo._reserve_min_enemy_dist_m(arriver), "footprint": _solo._deploy_footprint_offsets(arriver).map(func(v): return [(v as Vector2).x, (v as Vector2).y]),
+		"own_ring_m": float(SoloController.arrival_rings_of(arriver)["ring_m"]), "footprint": _solo._deploy_footprint_offsets(arriver).map(func(v): return [(v as Vector2).x, (v as Vector2).y]),
 		"base_r": _solo._deploy_base_radius(_solo._deploy_models(arriver)), "flying": false, "spot": spot}

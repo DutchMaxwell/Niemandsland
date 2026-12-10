@@ -1904,7 +1904,7 @@ pub struct UnitStatic {
 /// ("Shred in Melee", "Surge Mark", "Rending in Melee Aura" are not plain
 /// Shred / Surge / Rending).
 fn weapon_has(w: &Weapon, rule: &str) -> bool {
-    w.rules.iter().any(|r| rule_name_matches(r, rule))
+    rules_have(&w.rules, rule)
 }
 
 /// NML-002 Strafing: the weapon attacks only through the move-through trigger.
@@ -1923,8 +1923,13 @@ pub(crate) fn strafing_rule_name<'a>(profiles: impl IntoIterator<Item = &'a Shoo
 /// `AiShooting._rating_of` ai_shooting.gd:176-182 — no max(0) here, unlike the
 /// unit-level `AiEv.unit_rating`.
 fn weapon_rating(w: &Weapon, rule_name: &str) -> i64 {
+    rules_rating(&w.rules, rule_name)
+}
+
+/// `AiShooting._rating_of` for the Godot door: X of a "Name(X)" rule in a weapon rule list, 0 when absent.
+pub fn rules_rating(rules: &[String], rule_name: &str) -> i64 {
     let prefix = format!("{rule_name}(");
-    for r in &w.rules {
+    for r in rules {
         let s = r.trim();
         if s.starts_with(&prefix) && s.ends_with(')') {
             let inner: String = s[prefix.len()..s.len() - 1].chars().filter(|c| *c != '+').collect();
@@ -2881,7 +2886,7 @@ fn aura_channel_trace_rule(unit: &str, rule: &str, detail: &str) {
 /// expansion BY CONSTRUCTION (the base is appended only when absent), so a
 /// corpus recorded with the expansion on replays byte-exact — and the fold's
 /// own effect is observable exactly where that rewrite did not run.
-fn aura_channel_hits(reg: &mut Registries, p: &Profile) -> Vec<(String, String)> {
+pub(crate) fn aura_channel_hits(reg: &mut Registries, p: &Profile) -> Vec<(String, String)> {
     let map = reg.rules_for(&p.game_system);
     let mut out: Vec<(String, String)> = Vec::new();
     let mut raws: Vec<&String> = p.special_rules.iter().collect();
@@ -7197,6 +7202,65 @@ pub(crate) fn strafing_profiles(weapons: &[Weapon]) -> Vec<ShootProfile> {
         raw.push(base_profile(w, attacks, w.range as i64));
     }
     raw
+}
+
+/// Which weapon list the table asks for: `AiShooting.profiles_in_range` (weapons reaching `dist_in`), `melee_profiles`
+/// or `strafing_profiles`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TableList {
+    Ranged { dist_in: f64 },
+    Melee,
+    Strafing,
+}
+
+/// The table's weapon profiles (the Godot profile door): the core's own lists above (`profiles_in_range`,
+/// `melee_profiles_at`, `strafing_profiles`, built by `base_profile`), each with the index of its first weapon. Two
+/// readings are the table's: Imprecise counts from `EPOCH_73_V36` (the core gates it where it reads it), and two
+/// weapons merge only with the same attacks per copy (Bash (A2) x1 and Bash (A1) x2 stay apart: the table's strike
+/// scaler reads attacks / count per profile). The strafing list never merges.
+pub fn table_profiles(weapons: &[Weapon], list: TableList, rules_epoch: u32) -> Vec<(usize, ShootProfile)> {
+    let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
+    let mut raw: Vec<(usize, ShootProfile)> = Vec::new();
+    for (i, w) in weapons.iter().enumerate() {
+        let rng = w.range as i64;
+        let attacks = w.attacks.max(0) * w.count.max(1);
+        let copy = list == TableList::Melee && v36 && rng > 0 && weapon_has(w, "Assault");
+        let keep = attacks > 0 && match list {
+            TableList::Ranged { dist_in } => rng > 0 && (rng as f64) >= dist_in && !weapon_strafes(w),
+            TableList::Melee => !(v36 && weapon_strafes(w)) && (rng <= 0 || copy),
+            TableList::Strafing => weapon_strafes(w),
+        };
+        if !keep {
+            continue;
+        }
+        let mut p = base_profile(w, attacks, if list == TableList::Melee { 0 } else { rng });
+        p.imprecise &= v36;
+        if copy {
+            p.printed_range = rng;
+        }
+        raw.push((i, p));
+    }
+    if list == TableList::Strafing {
+        return raw;
+    }
+    let mut out: Vec<(usize, ShootProfile, i64)> = Vec::with_capacity(raw.len());
+    for (i, p) in raw {
+        let per_copy = p.attacks / p.count.max(1);
+        if !(p.limited || p.takedown) {
+            if let Some(t) = out.iter_mut().find(|(_, t, pc)| *pc == per_copy && t.merges_with(&p)) {
+                t.1.attacks += p.attacks;
+                t.1.count += p.count;
+                continue;
+            }
+        }
+        out.push((i, p, per_copy));
+    }
+    out.into_iter().map(|(i, p, _)| (i, p)).collect()
+}
+
+/// `AiShooting._has_rule` for the Godot door: a weapon rule list carries `rule` (exact name or its parametrised form).
+pub fn rules_have(rules: &[String], rule: &str) -> bool {
+    rules.iter().any(|r| rule_name_matches(r, rule))
 }
 
 /// The Bane family's WIDENED save re-roll window, stamped off ONE named Boost

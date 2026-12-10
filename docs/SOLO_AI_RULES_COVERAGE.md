@@ -1059,7 +1059,7 @@ parenthesised form, NML-1112), so *"Ambush Beacon"* and
 although both deploy normally. All three rules are matched by EXACT base name (`unit_carries_rule`, direct
 rules + item grants).
 
-**Tests.** `test/solo_controller_test.gd` (pure: exact detection, `beacon_cover`, `nearest_enemy_gap_in`, the
+**Tests.** `test/solo_controller_test.gd` (pure: exact detection, `beacon_reads_of`, `nearest_enemy_gap_in`, the
 round gate, the all-models/once-per-game gates, the AI policy) and `test/e2e/e2e_ambush_variants_test.gd`
 (11 cases on the real `main.tscn`). Documented red flips: beacon pass disabled → both beacon cases fail;
 `ambush_earliest_round` pinned to 2 → both Rapid cases fail; the exact return date relaxed to `>=` → the
