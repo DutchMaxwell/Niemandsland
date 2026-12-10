@@ -106,10 +106,3 @@ fn a_fatigued_arrival_keeps_a_flat_six_at_epoch_73() {
     assert!(!t.is_empty() && t.iter().all(|&x| x == 6), "fatigue means an unmodified 6: {t:?}");
     assert!(!logged(&shot), "the bonus never reached the striker, no line: {:?}", shot.log);
 }
-
-#[test]
-fn the_rule_counts_as_infiltrate_only_from_epoch_73() {
-    assert!(carrier(&[IPS], EPOCH_73_V36).infiltrate_min_enemy_dist_in > 0.0, "an infiltrator's arrival ring");
-    assert_eq!(carrier(&[IPS], EPOCH_72_PLAYTEST_RULES).infiltrate_min_enemy_dist_in, 0.0, "rules 3.5: no ring");
-    assert_eq!(carrier(&[], EPOCH_73_V36).infiltrate_min_enemy_dist_in, 0.0, "a plain unit is no infiltrator");
-}

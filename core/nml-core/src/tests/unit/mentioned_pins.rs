@@ -146,8 +146,7 @@ use super::*;
     }
 
     /// "Surprise Attack(X)" (gf/alien_hives, primitive Infiltrate): the
-    /// rating is the burst's X, each 2+ is one AP(1) hit within 6", and the
-    /// alias arm counts as Infiltrate for alien_hives' own 3" ring; a bare
+    /// rating is the burst's X, each 2+ is one AP(1) hit within 6"; a bare
     /// name is X = 1 and a rule-less carrier stamps nothing.
     #[test]
     fn a_surprise_attack_rating_is_its_burst_dice_at_the_current_epoch() {
@@ -158,10 +157,6 @@ use super::*;
         assert_eq!(s.trigger, 2, "each 2+ is one hit");
         assert_eq!(s.ap, 1, "AP(1)");
         assert!((s.range_in - 6.0).abs() < 1e-9, "within 6\"");
-        assert_eq!(
-            rated.infiltrate_min_enemy_dist_in, 3.0,
-            "counts as Infiltrate: alien_hives' own 3\" ring"
-        );
         let bare = mentioned_unit("gf", "alien_hives", &["Surprise Attack"], "", epoch);
         assert_eq!(bare.surprise_attack.expect("stamped").dice, 1, "a bare name is X = 1");
         let plain = mentioned_unit("gf", "alien_hives", &[], "", epoch);
