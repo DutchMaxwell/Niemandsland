@@ -265,6 +265,16 @@ func test_the_table_beat_runners_are_gone() -> void:
 		"forced_straight_move (Mind Control's table move) is back").is_false()
 
 
+## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
+## player's drop). RED: the AI's planner paths, the AI held line or the table's shot profile build back in its body.
+func test_the_table_strafe_has_no_ai_arm() -> void:
+	var body := _span(_source(MAIN), "func _solo_apply_strafing(")
+	assert_str(body).override_failure_message("_solo_apply_strafing not found: the scan is blind").is_not_empty()
+	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot"]:
+		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI arm is back: %s" % f).is_false()
+	assert_bool(body.contains("_solo_human_free_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
+
+
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
 ## did not take is held, OD-B1). Task 4.1: the table's defender step is gone too - `_solo_retreating_strike` and the charged
 ## AI defender's Hit & Run step in `_run_human_attack` (the core takes the step from rules epoch 117).
@@ -672,6 +682,32 @@ func test_the_table_charge_snap_is_gone() -> void:
 		assert_bool(_source(path).contains("snap_charge(")).override_failure_message("%s calls a table charge snap" % path).is_false()
 
 
+## movement lane PR-2: the charge declaration gate is the core's (`NmlCore.charge_gate`): the table's p.11 difficult cap and
+## its contact-point probe end are gone, `charge_illegal_why` only words the core's clause and `_act` reads the same door.
+## RED: bring `_charge_capped_by_difficult(` back or let either caller judge the clauses itself.
+func test_the_table_charge_gate_clauses_are_gone() -> void:
+	var src := _source(CONTROLLER)
+	for gone in ["func _charge_capped_by_difficult(", "static func charge_probe_end("]:
+		assert_str(_span(src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	var why := _span(src, "func charge_illegal_why(")
+	assert_str(why).contains("CoreActivation.charge_gate(")
+	assert_bool(why.contains("is_aircraft(") or why.contains("charge_path_probe(")).override_failure_message(
+		"charge_illegal_why judges a clause itself").is_false()
+	var act := _span(src, "func _act(")
+	assert_str(act).contains("CoreActivation.charge_gate(")
+	assert_bool(act.contains("charge_path_probe(")).override_failure_message("_act probes the corridor itself").is_false()
+
+
+## movement lane PR-3: the move-to-point difficult cap is the core's (`NmlCore.reach_capped`); `_act` and the round plan
+## ask `CoreActivation.reach_capped`. RED: bring `reach_capped_by_difficult(` back.
+func test_the_table_reach_cap_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "func reach_capped_by_difficult(")).override_failure_message(
+		"reach_capped_by_difficult still in solo_controller.gd").is_empty()
+	for fn in ["func _act(", "func _plan_for_round("]:
+		assert_str(_span(src, fn)).contains("CoreActivation.reach_capped(")
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
@@ -942,6 +978,15 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	var pass_body := _span(src, "func redeployment_pass(")
 	assert_str(pass_body).override_failure_message("redeployment_pass not found: the scan is blind").is_not_empty()
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
+
+
+## Round flow: the dormant turn engine is gone. `TurnManager.start_game` never ran, so its alternation never decided a
+## turn; the round opener is the core's (`round_begin`). RED: put scripts/solo/turn_manager.gd or its wiring back.
+func test_the_table_has_no_dormant_turn_engine() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/turn_manager.gd")).override_failure_message("turn_manager.gd is back").is_false()
+	var src := _source(CONTROLLER)
+	for f in ["TurnManager", "turn_manager", "func _on_activation_required(", "func slot_of(", "func reset_round("]:
+		assert_bool(src.contains(f)).override_failure_message("the turn engine's wiring is back: %s" % f).is_false()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

@@ -7,8 +7,8 @@ extends Node
 ## steering around real walls for loose units), and a report main.gd resolves with REAL tray dice
 ## (split fire / overlays / melee). Deployment + ambush arrival follow the official rules (AiDeployment).
 ##
-## It REUSES: MoveIntent (rigid-move planning), MovementRangeController (move bands), TurnManager
-## (alternating-activation engine), GameUnit / OPRArmyManager (state), and NetworkManager
+## It REUSES: MoveIntent (rigid-move planning), MovementRangeController (move bands),
+## GameUnit / OPRArmyManager (state), and NetworkManager
 ## broadcast_move_batch / broadcast_unit_activation (MP sync).
 
 signal ai_unit_activated(unit: GameUnit)   # emitted after the AI moves + activates a unit (for UI/log)
@@ -468,7 +468,6 @@ static func climb_on() -> bool:
 ## Largest climb (inches) any model of the last move paid — main logs it.
 var last_move_climb_in: float = 0.0
 
-var turn_manager: TurnManager = null
 var _rng := RandomNumberGenerator.new()
 ## M0-2 (NML-1073): the controller-side rng tap is ON by default — every _draw_traced() call emits an
 ## "rng" decision record alongside the die draw. env NML_TRACE=0 disables it (byte-identical games
@@ -499,18 +498,8 @@ func setup(p_army_manager: OPRArmyManager, p_network_manager: Node, p_movement_r
 	movement_range = p_movement_range
 	human_slot = p_human_slot
 	ai_slot = p_ai_slot
-	turn_manager = TurnManager.new()
-	add_child(turn_manager)
-	turn_manager.configure(human_slot, ai_slot, self)
-	if not turn_manager.activation_required.is_connected(_on_activation_required):
-		turn_manager.activation_required.connect(_on_activation_required)
 	if army_manager != null and not army_manager.game_phase_changed.is_connected(_on_army_phase_changed):
 		army_manager.game_phase_changed.connect(_on_army_phase_changed)
-
-
-func _on_activation_required(side: int) -> void:
-	if side == TurnManager.Side.AI:
-		activate_next_ai_unit()
 
 
 ## Assign a difficulty preset to one player slot (the arena's per-side grading). `diff == null` clears it
@@ -537,15 +526,7 @@ func _knob_seed_parts(unit: GameUnit) -> Array:
 	return [ai_slot, _activation_seq, str(unit.get_name()).hash()]
 
 
-# === TurnManager delegate contract ===
-
-func units() -> Array:
-	return army_manager.get_all_game_units() if army_manager != null else []
-
-
-func slot_of(unit) -> int:
-	return int((unit as GameUnit).unit_properties.get("player_id", 0)) if unit != null else 0
-
+# === Activation eligibility ===
 
 ## Eligible = alive, not yet activated, and NOT an attached hero: a joined hero deploys, activates and
 ## moves WITH its host unit (GF Advanced Rules v3.5.1 "Hero": "may deploy as part of one multi-model
@@ -648,12 +629,6 @@ func mark_activated(unit) -> void:
 		u.activate(army_manager.current_round if army_manager != null else 1)
 
 
-func reset_round() -> void:
-	# OPRArmyManager.advance_round() already clears activation flags for the whole table; only the
-	# unconsumed activation peek is ours to drop (a new round re-draws the pick).
-	_peeked_unit = null
-
-
 # === AI turn ===
 
 ## Move + activate the next eligible AI unit. Selection is the official OPR Solo & Co-Op v3.5.0 pick:
@@ -729,8 +704,6 @@ func activate_next_ai_unit() -> GameUnit:
 	mark_activated(unit)
 	if network_manager != null and network_manager.has_method("broadcast_unit_activation"):
 		network_manager.broadcast_unit_activation(unit)
-	if turn_manager != null:
-		turn_manager.notify_activated(unit)
 	_terrain_meter(unit, last_report)
 	# NML-1073 M5: an activation the planner never PICKED (a one-unit pool returns above the planner
 	# block, so begin()/finish() never ran) still gets a MINIMAL act line — no state, no search trace,
@@ -1666,44 +1639,23 @@ const FUTILE_CHARGE_EV := 0.2
 ## and data-less imports charge exactly as before — the same missing-data discipline as the
 ## split-fire bearer fix). The gate refuses only what the data AFFIRMATIVELY shows is hopeless.
 ## NML-1026 (body campaign F2): ONE charge-legality truth for every adoption
-## path (clone/planner/position solver). Mirrors the tree's RULE gates — band
-## (incl. Melee Shrouding), aircraft, and the p.11 difficult cap. Futility and
-## the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
+## path (clone/planner/position solver): the rules core's charge gate (`NmlCore.charge_gate`: aircraft, the band
+## incl. Melee Shrouding, the p.11 difficult cap, the executable corridor); this words its first failing clause.
+## Futility and the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
 ## overrule those knowingly; it may never break a rule.
 func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String:
-	if is_aircraft(tgt):
-		return "aircraft cannot be charged"
 	var gap := nearest_melee_gap_in(unit, tgt)
 	# #845 option (b): the target's attackers-side Rapid Charge grant (Mark record) extends the
 	# band for THIS charge by the granting rule's own rush_mod.
 	var band := melee_shroud_charge_in(band_in + rapid_charge_reach_bonus_in(unit, tgt), tgt, _round_now())
-	if gap > band:
-		return "out of charge band (%.1f\" > %.1f\")" % [gap, band]
-	if _charge_capped_by_difficult(unit, unit_centre(unit), unit_centre(tgt), gap):
-		return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var probe := charge_path_probe(unit, tgt, band)
-	if not bool(probe.get("reachable", true)):
-		return "corridor cannot reach contact within %.1f\"" % float(probe["effective_band_in"])
-	return ""
-
-
-## Head wave 1: the same RULE gates for the planner's IMAGINATION. The adoption
-## re-gate (NML-1026) stopped illegal charges from executing, but the planner kept
-## proposing them (~1.3/game across the cycle-7 book, 1268x difficult cap) and burned
-## search budget on fantasies. Coordinates come from the SIM state (valid for imagined
-## positions too — the corridor probe takes arbitrary points); unit-static facts
-## (aircraft, Shrouding, Strider/Flying, base radius) read the live units.
-## NML-1038: the p.11 difficult cap applied to a MOVE-TO-POINT reach test — the
-## urgency/round-planner twin of _charge_capped_by_difficult (match 22.08.: the
-## final-round urgency rushed at a 13" marker the cap held to 6" and stranded
-## 10.4" short — a volley traded for nothing).
-func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> bool:
-	if dist_in <= DIFFICULT_MOVE_CAP_IN or dist_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
+	var gate := CoreActivation.charge_gate(self, unit, tgt, band, gap)
+	match str(gate["clause"]):
+		"": return ""
+		"aircraft": return "aircraft cannot be charged"
+		"band": return "out of charge band (%.1f\" > %.1f\")" % [gap, band]
+		"difficult": return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+		"corridor": return "corridor cannot reach contact within %.1f\"" % float(gate["effective_band_in"])
+	return str(gate["reason"])
 
 
 func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
@@ -2027,20 +1979,19 @@ func _act(unit: GameUnit) -> Dictionary:
 	# Bug 22 (PDF p.11): a charge needing more than the 6" difficult cap whose every corridor to the
 	# target crosses difficult terrain would be CAPPED SHORT — it is no legal intent, so the tree never
 	# sees it as available (the wasted "charge falls short" activations from the live tests).
-	var charge_capped := _charge_capped_by_difficult(unit, centre, tcentre, charge_gap)
+	# The rules core judges the cap and the corridor (`CoreActivation.charge_gate`), each clause on its own.
+	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, charge_band, charge_gap)
+	var charge_capped := bool(charge_gate.get("difficult", false))
 	if charge_capped and charge_gap <= charge_band:
 		record_decision({"kind": "mission", "unit": unit.get_name(),
 			"rule": "Difficult cap (%s): every charge corridor crosses difficult terrain and the gap exceeds 6\" — the charge cannot reach, the tree fights on without it" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 			"candidates": [], "chosen": "charge unavailable (difficult cap)", "why": "difficult-capped charge",
 			"data": {"gap_in": charge_gap, "cap_in": DIFFICULT_MOVE_CAP_IN}})
 	# #183: deterministic charges get one real-corridor proof before the tree may
-	# see them. Cheap rule gates stay first; the pure probe neither moves models nor
-	# consumes planner/RNG/log state.
-	var charge_probe: Dictionary = {}
-	var charge_corridor_blocked := false
-	if charge_gap <= charge_band and not target_is_aircraft and not charge_capped:
-		charge_probe = charge_path_probe(unit, target_unit, charge_band)
-		charge_corridor_blocked = not bool(charge_probe.get("reachable", true))
+	# see them. The gate probes the corridor only when the cheap rule clauses pass; the pure probe
+	# neither moves models nor consumes planner/RNG/log state.
+	var charge_probe: Dictionary = charge_gate if bool(charge_gate.get("probed", false)) else {}
+	var charge_corridor_blocked := not bool(charge_gate.get("reachable", true))
 	# Quick Shot (army-book, grill round 2 cut A: "may shoot after using Rush actions"): the unit's
 	# move-and-shoot band is its RUSH distance, so the tree, the solver and the post-move gates all
 	# measure the same working reach. GH #325 — a spell-granted Quick Shot (the target's
@@ -2108,7 +2059,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# NML-1038: urgency must promise only what the legs can deliver — a corridor forced
 	# through difficult ground caps this activation's reach at 6" (p.11).
 	var seize_reach := rush
-	if has_obj and reach_capped_by_difficult(unit, obj_pos, obj_dist):
+	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
 		seize_reach = DIFFICULT_MOVE_CAP_IN
 	if _is_final_round() and has_obj and (diff2 == null or diff2.mission_focus >= 1.0) \
 			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
@@ -2466,7 +2417,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
 	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
 			and goal_dist > DIFFICULT_MOVE_CAP_IN \
-			and reach_capped_by_difficult(unit, goal, goal_dist) \
+			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \
 			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
 			and _has_los(unit, target_unit):
@@ -3460,36 +3411,6 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, ac
 		"data": {"grade": diff.grade_name, "order": "hold_fire", "continuity": continuity,
 			"since_round": since, "rounds_held": held, "tier": tier, "target": target.get_name()}})
 	return {"why": "commander hold-and-shoot standing order — keep the clean shot"}
-
-
-## Bug 22 (GF v3.5.1 p.11, wording verified): "if ANY model in a unit moves in or through difficult
-## terrain at any point of its move, then ALL models may not move more than 6"" — a charge needing
-## more than the cap whose EVERY corridor to the target crosses difficult terrain cannot reach.
-## Probes the straight corridor plus two ±4" dogleg corridors; any difficult-free corridor keeps the
-## charge available (the planner then routes around). Strider/Flying ignore difficult (p.13).
-func _charge_capped_by_difficult(unit: GameUnit, from: Vector3, to: Vector3, gap_in: float) -> bool:
-	if gap_in <= DIFFICULT_MOVE_CAP_IN or gap_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	# Edge-aware probes (2026-07-22 gate refinement): since the cap trigger keys on the BASE EDGE,
-	# the declaration gate must probe with the same radius — a corridor whose centre line is clear
-	# but whose base-width grazes difficult ground WILL be capped, so the tree must not call the
-	# charge available (the honest falls-short from the field validation, seed 21002 R2).
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(from, charge_probe_end(from, to, gap_in), TerrainRules.PathCheck.DIFFICULT, probe_r)
-
-
-## G4-T8 (EPOCH_73_V36): the far end of the cap gate corridor is the CONTACT point (gap_in along the line from
-## `from` toward `to`), not the target centre: forest under the target own base is no part of the charger leg.
-## Below 73, and when the target is nearer than the gap, the centre stands. Twins: BattleSim.charge_illegal_plain,
-## core gate::charge_illegal_tuned.
-static func charge_probe_end(from: Vector3, to: Vector3, gap_in: float) -> Vector3:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return to
-	var dist := Vector2(to.x - from.x, to.z - from.z).length()
-	var reach := gap_in * INCHES_TO_METERS
-	return to if dist <= reach else from.lerp(to, reach / dist)
 
 
 ## Shared corridor probe (#316 extraction — the difficult cap's exact geometry): the straight
@@ -7010,11 +6931,11 @@ func _plan_for_round() -> Dictionary:
 		# capped FIRST leg in the planner's arrival math (p.11) — data, not a callable,
 		# so the pure core stays pure.
 		var capped: Array = []
-		for m in markers_in:
-			var md: Dictionary = m
-			var d_in := MoveIntent.distance_inches(unit_centre(gu), md["pos"] as Vector3)
-			if reach_capped_by_difficult(gu, md["pos"] as Vector3, d_in):
-				capped.append(int(md["index"]))
+		var caps := CoreActivation.reach_capped(self, gu, markers_in.map(func(md: Dictionary) -> Vector3: return md["pos"]),
+			markers_in.map(func(md: Dictionary) -> float: return MoveIntent.distance_inches(unit_centre(gu), md["pos"])))
+		for k in markers_in.size():
+			if bool(caps[k]):
+				capped.append(int((markers_in[k] as Dictionary)["index"]))
 		units_in.append({"key": gu.unit_id, "name": gu.get_name(), "centre": unit_centre(gu),
 			"band_in": float(move_bands_for_unit(gu, movement_range).get("rush", 12.0)),
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
@@ -9870,17 +9791,6 @@ func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
 	return float(RulesRegistry.best_primitive_param(unit, RULE_INFILTRATE, "min_enemy_dist_in", fallback_in)) * INCHES_TO_METERS
 
 
-## Whether `unit` carries a NON-literal registry alias under the Infiltrate primitive that claims the
-## reserve family (counts_as / grants) — e.g. Surprise Attack. A mechanics-only primitive stamp is
-## NOT a claim (NML-1115's false-positive lesson).
-static func _carries_infiltrate_alias(unit: GameUnit) -> bool:
-	for e in RulesRegistry.unit_rules_of_primitive(unit, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_INFILTRATE and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
 static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
@@ -10354,31 +10264,6 @@ const AMBUSH_REDEPLOY_THREAT_IN := 12.0
 const AMBUSH_REDEPLOY_OBJECTIVE_IN := 3.0
 
 
-## Whether every model of `gu` — attached heroes included — carries Ambush Re-Deployment. A joined
-## hero WITHOUT the rule locks the whole unit out ("a unit where ALL models have this rule").
-static func unit_all_models_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or not unit_carries_rule(gu, RULE_AMBUSH_REDEPLOY):
-		return false
-	if gu.has_method("get_attached_heroes"):
-		for h in gu.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0 and not unit_carries_rule(hero, RULE_AMBUSH_REDEPLOY):
-				return false
-	return true
-
-
-## Whether `gu` may use its Ambush Re-Deployment right now: the rule on every model, alive, on the
-## table, and the once-per-game use still unspent.
-static func can_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
-		return false
-	if bool(gu.unit_properties.get("ambush_redeploy_used", false)) or unit_in_reserve(gu):
-		return false
-	if gu.has_method("is_attached") and gu.is_attached():
-		return false   # an attached hero has no activation of its own — its host decides
-	return unit_all_models_ambush_redeploy(gu)
-
-
 ## PURE AI policy (documented heuristic, deliberately simple): withdraw when the unit is NOT sitting
 ## on a marker it would hand over, and it is under pressure — Shaken, or an enemy inside the 12"
 ## charge band. Holding ground beats a re-entry, and a safe unit gains nothing by leaving.
@@ -10681,50 +10566,6 @@ static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
 		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
-
-
-## Wave 1 of the Ambush variants: the names are matched EXACTLY. has_special_rule matches by PREFIX,
-## so an "Ambush Beacon" or "Ambush Re-Deployment" carrier passed this gate and was set aside off the
-## table although both deploy normally. Rapid Ambush and Surprise Attack are the true aliases —
-## "counts as having Ambush/Infiltrate" (the registry's claim decides, not the primitive stamp) —
-## and only the arrival ROUND differs (ambush_earliest_round).
-static func unit_has_ambush(gu: GameUnit) -> bool:
-	if gu == null:
-		return false
-	if unit_carries_rule(gu, RULE_AMBUSH) or unit_carries_rule(gu, RULE_INFILTRATE) \
-			or unit_carries_rule(gu, RULE_RAPID_AMBUSH):
-		return true
-	# Coverage wave (resolver audit): Ambush DATA aliases ("counts_as": Ambushing Piercing Shot …).
-	# The CLAIM, not the primitive stamp alone: counts_as (Infiltrate, Infiltrate Aura, Rapid Ambush,
-	# aofr Surprise Attack) or a family grant (gf/aof Surprise Attack → "grants": "Infiltrate").
-	# Beacon / Re-Deployment / Ambushing Piercing Shot stamp the primitive without claiming the
-	# family and stay OUT — the wave-1 tests pin that.
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_AMBUSH and str(ed["name"]) != RULE_INFILTRATE \
-				and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
-## The reserve-alias claim of `gu`, for the rules-must-log arrival line: {rule, counts_as} when `gu`
-## holds a NON-literal Ambush-family alias (Surprise Attack, …) — rule = the actual book name,
-## counts_as = the family word its registry entry claims. {} for literal-only or non-carriers.
-static func reserve_alias_claim(gu: GameUnit) -> Dictionary:
-	if gu == null:
-		return {}
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) == RULE_AMBUSH or str(ed["name"]) == RULE_INFILTRATE:
-			continue
-		var p := ed.get("params", {}) as Dictionary
-		if not RulesRegistry.params_claim_ambush(p):
-			continue
-		var family := str(p.get("counts_as", ""))
-		if family.is_empty():
-			family = str(p.get("grants", ""))
-		return {"rule": str(ed["name"]), "counts_as": family}
-	return {}
 
 
 ## Same item-grant-aware check for Scout (B9 scout phase).

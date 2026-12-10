@@ -1,6 +1,8 @@
 extends GdUnitTestSuite
 ## one-core-move MV-9b: the charge declaration gate (`charge_path_probe`, `charge_illegal_why`, `_act`, `player_intent`)
 ## asks the rules core through `NmlCore.charge_reach` (`MoveRules::charge_reaches_contact`) and prints the core's band.
+## The movement lane's gate door (`NmlCore.charge_gate`) judges the rule clauses (Aircraft, the band, the p.11 difficult
+## cap) and runs that same corridor predicate; `charge_illegal_why` and `_act` read it.
 ##
 ## RED on main: `NmlCore.charge_reach` is missing, and a stub core that disagrees with the table probe (refusing a clean
 ## lane or accepting a wall-blocked lane) is ignored because `charge_path_probe` runs the GDScript corridor probe.
@@ -43,6 +45,17 @@ class StubReachCore extends RefCounted:
 		return {"ok": true, "reaches": false, "band_in_used": band_in_used, "arc_in": band_in_used,
 			"remaining_in": 0.0, "residual_in": 2.0, "failed_clauses": "residual_over_engage",
 			"reason": "executable corridor cannot reach base contact within %.1f\"" % band_in_used}
+	## The gate door: the real core's rule clauses, the corridor from the scripted `charge_reach` verdict above.
+	func charge_gate(h: int, unit: String, target: String, band_in: float, gap_in: float, from: Vector3, to: Vector3,
+			probe: bool, epoch: int) -> Dictionary:
+		var r: Dictionary = real.charge_gate(h, unit, target, band_in, gap_in, from, to, false, epoch)
+		if not probe or str(r.get("clause", "")) != "":
+			return r
+		var c := charge_reach(h, unit, target, band_in, epoch)
+		r.merge({"probed": true, "reachable": c["reaches"], "effective_band_in": c["band_in_used"], "arc_in": c["arc_in"],
+			"remaining_in": c["remaining_in"], "residual_in": c["residual_in"], "failed_clauses": c["failed_clauses"],
+			"reason": c["reason"], "clause": "" if bool(c["reaches"]) else "corridor"}, true)
+		return r
 
 
 func _unit(pid: int, unit_name: String, positions: Array) -> GameUnit:
@@ -149,6 +162,90 @@ func test_core_charge_reach_door_judges_open_wall_and_difficult_corridors() -> v
 	assert_bool(bool(diff_r.get("ok", false))).is_true()
 	assert_bool(bool(diff_r.get("reaches", true))).is_false()
 	assert_float(float(diff_r.get("band_in_used", -1.0))).is_equal_approx(6.0, 0.01)
+
+
+## The movement lane's gate door (`NmlCore.charge_gate`): every rule clause on its own, the corridor only when they pass.
+## RED on main: the door is missing (the table judged Aircraft, the band and the difficult cap itself).
+func test_core_charge_gate_door_judges_each_clause() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_object(core).override_failure_message("NmlCore extension is not loaded").is_not_null()
+	assert_bool(core.has_method("charge_gate")).override_failure_message("NmlCore.charge_gate is missing").is_true()
+	var epoch := AiActRecorder.rules_epoch
+	var from := Vector3.ZERO
+	var to := Vector3(8.0 * IN2M, 0, 0)
+	var gap := 8.0 - 2.0 * 0.016 / IN2M   # ~6.74": over the 6" cap
+	var ask := func(st: Dictionary, terrain: Dictionary, band: float) -> Dictionary:
+		var profiles := {"u0": st["units"]["u0"]["profile"], "u1": st["units"]["u1"]["profile"]}
+		assert_bool(core.set_game_header({"profiles": profiles, "terrain": terrain, "knobs": {"rules_epoch": epoch}})).is_true()
+		var h: int = core.capture_plain(st)
+		var r: Dictionary = core.charge_gate(h, "u0", "u1", band, gap, from, to, true, epoch)
+		core.release(h)
+		assert_bool(bool(r.get("ok", false))).override_failure_message(str(r)).is_true()
+		return r
+	var forest_cells: Array = []
+	for gx in 24:
+		for gz in 24:
+			forest_cells.append([gx, gz, TerrainRules.TerrainType.FOREST])
+	var forest := _terrain([], forest_cells)
+	# 1) Open ground: legal, the corridor ran and reaches.
+	var r := ask.call(_board_state(8.0), _terrain(), 12.0) as Dictionary
+	assert_str(str(r["clause"])).is_empty()
+	assert_bool(bool(r["probed"]) and bool(r["reachable"])).is_true()
+	# 2) The band: the gap over it fails alone, the corridor is not run.
+	r = ask.call(_board_state(8.0), _terrain(), 6.0)
+	assert_str(str(r["clause"])).is_equal("band")
+	assert_bool(bool(r["out_of_band"]) and not bool(r["probed"])).is_true()
+	# 3) GF / AoF 3.6 p.11: forest on every corridor and a gap over 6" - capped, the corridor is not run.
+	r = ask.call(_board_state(8.0), forest, 12.0)
+	assert_str(str(r["clause"])).is_equal("difficult")
+	assert_bool(bool(r["difficult"]) and not bool(r["out_of_band"]) and not bool(r["probed"])).is_true()
+	# 4) Strider ignores difficult terrain: no cap, and its corridor reaches.
+	var strider := _board_state(8.0)
+	strider["units"]["u0"]["charge_no_difficult"] = true
+	strider["units"]["u0"]["profile"]["special_rules"] = ["Strider"]
+	r = ask.call(strider, forest, 12.0)
+	assert_bool(bool(r["difficult"])).is_false()
+	assert_str(str(r["clause"])).is_empty()
+	# 5) An Aircraft cannot be charged.
+	var air := _board_state(8.0)
+	air["units"]["u1"]["aircraft"] = true
+	r = ask.call(air, _terrain(), 12.0)
+	assert_str(str(r["clause"])).is_equal("aircraft")
+	# 6) A full-height wall across the lane: the rule clauses pass, the executable corridor does not reach.
+	r = ask.call(_board_state(8.0), _terrain([[[0.10, -0.60], [0.10, 0.60]]]), 12.0)
+	assert_str(str(r["clause"])).is_equal("corridor")
+	assert_bool(bool(r["probed"]) and not bool(r["reachable"])).is_true()
+	assert_str(str(r["reason"])).is_not_empty()
+
+
+## The move-to-point difficult cap (`NmlCore.reach_capped`, GF / AoF 3.6 Difficult Terrain: over 6" with every corridor
+## through difficult ground the move is held to 6"; Strider / Flying exempt). RED on main: the door is missing.
+func test_core_reach_capped_door_judges_the_move_to_point_cap() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_object(core).override_failure_message("NmlCore extension is not loaded").is_not_null()
+	assert_bool(core.has_method("reach_capped")).override_failure_message("NmlCore.reach_capped is missing").is_true()
+	var epoch := AiActRecorder.rules_epoch
+	var forest_cells: Array = []
+	for gx in 24:
+		for gz in 24:
+			forest_cells.append([gx, gz, TerrainRules.TerrainType.FOREST])
+	var ask := func(st: Dictionary, terrain: Dictionary, dist_in: float) -> bool:
+		var profiles := {"u0": st["units"]["u0"]["profile"], "u1": st["units"]["u1"]["profile"]}
+		assert_bool(core.set_game_header({"profiles": profiles, "terrain": terrain, "knobs": {"rules_epoch": epoch}})).is_true()
+		var h: int = core.capture_plain(st)
+		var r: Dictionary = core.reach_capped(h, "u0", dist_in, Vector3.ZERO, Vector3(dist_in * IN2M, 0, 0))
+		core.release(h)
+		assert_bool(bool(r.get("ok", false))).override_failure_message(str(r)).is_true()
+		return bool(r["capped"])
+	assert_bool(ask.call(_board_state(20.0), _terrain([], forest_cells), 8.0)).is_true()
+	assert_bool(ask.call(_board_state(20.0), _terrain([], forest_cells), 5.0)).override_failure_message("within 6\"").is_false()
+	assert_bool(ask.call(_board_state(20.0), _terrain(), 8.0)).override_failure_message("open ground").is_false()
+	var strider := _board_state(20.0)
+	strider["units"]["u0"]["charge_no_difficult"] = true
+	assert_bool(ask.call(strider, _terrain([], forest_cells), 8.0)).override_failure_message("Strider").is_false()
+	var h0: int = core.capture_plain(_board_state(20.0))
+	assert_bool(bool((core.reach_capped(h0, "nobody", 8.0, Vector3.ZERO, Vector3.ONE) as Dictionary).get("ok", true))).is_false()
+	core.release(h0)
 
 
 func test_charge_gate_follows_core_over_table_in_both_directions() -> void:

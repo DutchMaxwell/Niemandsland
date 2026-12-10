@@ -30,19 +30,6 @@ func test_at_or_below_half() -> void:
 	assert_bool(AiCombatMath.at_or_below_half(0, 0)).is_true()
 
 
-func test_should_test_shooting_morale() -> void:
-	# Took casualties (10 -> 4 of 10) and now at/below half → test.
-	assert_bool(AiCombatMath.should_test_shooting_morale(10, 4, 10)).is_true()
-	# Took casualties but still above half (10 -> 6 of 10) → no test.
-	assert_bool(AiCombatMath.should_test_shooting_morale(10, 6, 10)).is_false()
-	# No casualties this volley (unchanged) → no test, even at half.
-	assert_bool(AiCombatMath.should_test_shooting_morale(5, 5, 10)).is_false()
-	# Wiped out (alive_now 0) → gone, not routed via a morale test.
-	assert_bool(AiCombatMath.should_test_shooting_morale(3, 0, 10)).is_false()
-	# Exactly half after casualties (10 -> 5 of 10) → test.
-	assert_bool(AiCombatMath.should_test_shooting_morale(10, 5, 10)).is_true()
-
-
 func test_success_chance_bounds_and_values() -> void:
 	# 2+ → 5/6, 4+ → 3/6, 6+ → 1/6 (a 6 always hits).
 	assert_float(AiCombatMath.success_chance(2)).is_equal_approx(5.0 / 6.0, 0.0001)
@@ -51,16 +38,6 @@ func test_success_chance_bounds_and_values() -> void:
 	# Clamped: target <= 1 caps at 5/6 (a 1 always fails); target >= 7 floors at 1/6 (a 6 always saves).
 	assert_float(AiCombatMath.success_chance(1)).is_equal_approx(5.0 / 6.0, 0.0001)
 	assert_float(AiCombatMath.success_chance(9)).is_equal_approx(1.0 / 6.0, 0.0001)
-
-
-func test_relentless_bonus_hits_only_beyond_9_inches() -> void:
-	# Over 9": each unmodified 6 adds a hit.
-	assert_int(AiCombatMath.relentless_bonus_hits([6, 6, 3, 1], 12.0)).is_equal(2)
-	# At exactly 9" or closer: no bonus (the rule is "over 9").
-	assert_int(AiCombatMath.relentless_bonus_hits([6, 6, 3, 1], 9.0)).is_equal(0)
-	assert_int(AiCombatMath.relentless_bonus_hits([6, 6, 3, 1], 5.0)).is_equal(0)
-	# No 6s → no bonus even at long range.
-	assert_int(AiCombatMath.relentless_bonus_hits([5, 4, 3], 24.0)).is_equal(0)
 
 
 func test_deadly_multiplier_is_tough_capped() -> void:
@@ -72,31 +49,6 @@ func test_deadly_multiplier_is_tough_capped() -> void:
 	assert_int(AiCombatMath.deadly_multiplier(2, 3)).is_equal(2)
 	# Against a non-Tough unit (Tough 1) Deadly deals only 1 (per the p.10 clarification).
 	assert_int(AiCombatMath.deadly_multiplier(3, 1)).is_equal(1)
-
-
-func test_unmodified_sixes_counts_natural_sixes() -> void:
-	assert_int(AiCombatMath.unmodified_sixes([6, 6, 5, 1, 6])).is_equal(3)
-	assert_int(AiCombatMath.unmodified_sixes([5, 4, 3])).is_equal(0)
-
-
-func test_surge_adds_a_hit_per_six_at_any_range() -> void:
-	# Surge (GF/AoF v3.5.1 p.14): +1 hit per unmodified 6, with NO range condition (unlike Relentless).
-	assert_int(AiCombatMath.surge_bonus_hits([6, 6, 3, 1])).is_equal(2)
-	assert_int(AiCombatMath.surge_bonus_hits([5, 4, 2])).is_equal(0)
-
-
-func test_furious_adds_a_hit_per_six_only_when_charging() -> void:
-	# Furious (GF/AoF v3.5.1 p.14): melee, charging only.
-	assert_int(AiCombatMath.furious_bonus_hits([6, 6, 2], true)).is_equal(2)
-	assert_int(AiCombatMath.furious_bonus_hits([6, 6, 2], false)).is_equal(0)
-
-
-func test_rending_ap_hits_is_capped_at_total_hits() -> void:
-	# Rending (GF/AoF v3.5.1 p.14): one AP(+4) hit per unmodified 6.
-	assert_int(AiCombatMath.rending_ap_hits([6, 6, 4, 1], 4)).is_equal(2)
-	# Capped at the hits actually scored (a hit-reduction can't create phantom Rending hits).
-	assert_int(AiCombatMath.rending_ap_hits([6, 6, 6], 1)).is_equal(1)
-	assert_int(AiCombatMath.rending_ap_hits([5, 4, 3], 3)).is_equal(0)
 
 
 func test_rending_ap_bonus_is_plus_four() -> void:
@@ -111,37 +63,6 @@ func test_thrust_to_hit_improves_by_one_when_charging() -> void:
 	assert_int(AiCombatMath.thrust_to_hit(2, true)).is_equal(1)
 	# Q2 Thrust charge vs Evasive: 2 - 1 + 1 = 2+ (the old per-step floor said 3+).
 	assert_int(AiCombatMath.modified_hit_target(AiCombatMath.thrust_to_hit(2, true), AiCombatMath.melee_hit_modifier(true))).is_equal(2)
-
-
-func test_blocks_with_bane_rerolls_defense_sixes_once() -> void:
-	# Bane (GF/AoF v3.5.1 p.13): the defender re-rolls unmodified Defense 6s once. Def 4+, no AP.
-	# Saves [6, 6, 3]: without Bane all three would-be blocks are [6,6](block) + 3(fail vs 4) = 2 blocks.
-	assert_int(AiCombatMath.count_blocks([6, 6, 3], 4, 0)).is_equal(2)
-	# Bane re-rolls the two 6s → [2, 5]: the 2 fails, the 5 blocks; plus the original 3 fails → 1 block.
-	assert_int(AiCombatMath.blocks_with_bane_from([6, 6, 3], [2, 5], 4, 0, 6)).is_equal(1)
-	# A re-rolled 6 stays a block ("a die is only re-rolled once"): [6] → reroll [6] → still 1 block.
-	assert_int(AiCombatMath.blocks_with_bane_from([6], [6], 4, 0, 6)).is_equal(1)
-	# No 6s → identical to a plain block count (Bane does nothing).
-	assert_int(AiCombatMath.blocks_with_bane_from([5, 3, 2], [], 4, 0, 6)).is_equal(1)
-
-
-func test_blocks_with_bane_respects_ap_on_the_reroll() -> void:
-	# Def 4+, AP 1 → save target 5. Original [6, 6] both block; Bane re-rolls to [4, 5]: 4 fails vs 5+, 5
-	# blocks → 1 block. (A natural 6 in a re-roll would still block regardless of AP.)
-	assert_int(AiCombatMath.blocks_with_bane_from([6, 6], [4, 5], 4, 1, 6)).is_equal(1)
-
-
-func test_bane_reroll_count_from_widens_to_successful_fives() -> void:
-	# Base leg (low 6): only the unmodified 6s.
-	assert_int(AiCombatMath.bane_reroll_count_from([6, 5, 3, 1], 5, 6)).is_equal(1)
-	# Widened (low 5, save on 5+): the 6 AND the successful 5 re-roll; a 5 that already failed its
-	# save (target 7, heavy AP) is not a success and never re-rolls.
-	assert_int(AiCombatMath.bane_reroll_count_from([6, 5, 3, 1], 5, 5)).is_equal(2)
-	assert_int(AiCombatMath.bane_reroll_count_from([6, 5], 7, 5)).is_equal(1)
-	# blocks_with_bane_from: the 6 and the 5 re-roll once ([1, 2] both fail), the 3 stays → 0 blocks.
-	assert_int(AiCombatMath.blocks_with_bane_from([6, 5, 3], [1, 2, 4], 4, 0, 5)).is_equal(0)
-	# low 6 = the base leg: only the unmodified 6s re-roll.
-	assert_int(AiCombatMath.blocks_with_bane_from([6, 6, 3], [2, 5], 4, 0, 6)).is_equal(1)
 
 
 func test_modified_hit_target_applies_roll_modifiers_bounded() -> void:
@@ -209,14 +130,6 @@ func test_battleborn_recovers_on_4plus() -> void:
 	# Steadfast shares the seam with a registry-tuned target — an explicit target is honoured.
 	assert_bool(AiCombatMath.battleborn_recovers(3, 3)).is_true()
 	assert_bool(AiCombatMath.battleborn_recovers(4, 5)).is_false()
-
-
-func test_ravage_wounds_count_6_plus() -> void:
-	# Ravage(X): each 6+ is one direct wound (no save); the target is registry-tunable.
-	assert_int(AiCombatMath.ravage_wounds([6, 6, 5, 1])).is_equal(2)
-	assert_int(AiCombatMath.ravage_wounds([1, 2, 3])).is_equal(0)
-	assert_int(AiCombatMath.ravage_wounds([])).is_equal(0)
-	assert_int(AiCombatMath.ravage_wounds([5, 6], 5)).is_equal(2)
 
 
 func test_piercing_fighter_condition_selects_melee_independent_of_charge() -> void:
@@ -321,31 +234,6 @@ func test_reliable_sets_melee_to_hit_to_two_plus() -> void:
 
 
 # === Wave-5 primitives (registry-derived params; semantics verified against the official rulebook PDFs) ===
-
-func test_shred_counts_unmodified_save_ones() -> void:
-	# Shred (army-book weapon rule, same text in all five systems): each unmodified Defense roll of 1
-	# deals 1 extra wound.
-	assert_int(AiCombatMath.shred_bonus_wounds([1, 3, 1, 6])).is_equal(2)
-	assert_int(AiCombatMath.shred_bonus_wounds([2, 3, 4])).is_equal(0)
-	assert_int(AiCombatMath.shred_bonus_wounds([])).is_equal(0)
-
-
-func test_shred_reads_the_final_faces_after_bane_rerolls() -> void:
-	# With Bane, a Defense 6 is re-rolled once: a re-roll of 1 shreds; a re-rolled 6 stays a block
-	# (and is NOT a 1). Original 1s always count.
-	assert_int(AiCombatMath.shred_bonus_wounds([6, 1], [1])).is_equal(2)   # 6→1 re-roll + original 1
-	assert_int(AiCombatMath.shred_bonus_wounds([6], [6])).is_equal(0)      # re-rolled 6 blocks, no shred
-	assert_int(AiCombatMath.shred_bonus_wounds([6, 6], [1, 4])).is_equal(1)
-
-
-func test_sergeant_bonus_hits_capped_at_the_bearers_attacks() -> void:
-	# Sergeant (core v3.5.1, MODEL-level): the bearer's unmodified 6s deal +1 hit — the pooled volley
-	# caps the bonus at the bearer's own attack count (documented approximation).
-	assert_int(AiCombatMath.sergeant_bonus_hits([6, 6, 6, 2], 1)).is_equal(1)
-	assert_int(AiCombatMath.sergeant_bonus_hits([6, 6, 3], 2)).is_equal(2)
-	assert_int(AiCombatMath.sergeant_bonus_hits([5, 4], 2)).is_equal(0)
-	assert_int(AiCombatMath.sergeant_bonus_hits([6], 0)).is_equal(0)
-
 
 func test_armored_defense_counts_as_best_of() -> void:
 	# Armor(X) (army-book upgrade: "counts as having Defense X+") — best-of: it improves a worse

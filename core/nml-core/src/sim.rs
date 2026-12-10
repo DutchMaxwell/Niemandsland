@@ -8999,12 +8999,16 @@ pub(crate) fn tray_morale_step(
     }
     let self_wounds = shot.absorb(r);
     // `MoraleArgs::land` (the doors only): the test lands what it did on the whole chain, as the table's `_solo_apply_wounds`
-    // did - No Retreat's self-wounds host first, heroes last (p.15) - and says the outcome line; its landing report goes
-    // ahead of that line, a rout's after it.
+    // did - No Retreat's self-wounds host first, heroes last (p.15), the owner's picks first when it was asked - and says
+    // the outcome line; its landing report goes ahead of that line, a rout's after it.
     let land = standalone && args.land;
     let before = if land { chain_snapshot(state, i, tray) } else { None };
     if land {
-        land_pool_wounds(state, i, self_wounds, seams.tray_exact, seams, &mut shot.log);
+        let left = match open_alloc_id(state, i, &format!("wound_alloc:morale:{}:0", state.key(i)), (self_wounds, 0), tray) {
+            Some(mut a) => land_pool_picked(state, i, self_wounds, &mut a, tray),
+            None => self_wounds,
+        };
+        if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else {
         land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
     }
