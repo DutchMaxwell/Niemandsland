@@ -1712,43 +1712,9 @@ func _act(unit: GameUnit) -> Dictionary:
 	# action this activation is to GATHER, overriding fight/objective. Shooting after is still allowed.
 	if not _is_regiment(unit) and _moving_models(unit).size() > 1 and not unit_coherent_now(unit):
 		return _act_regroup(unit, report)
-	var target_unit := nearest_human_unit(unit)
+	var target_unit := _ai_pick_move_target(unit, report)
 	if target_unit == null:
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:   # G4R5 R8b: no activation passes without a line
-			_rule_note(report, "%s: no enemy unit to act against — it holds" % unit.get_name(), false)
 		return report
-	# Capture the passed-a-nearer-enemy flag BEFORE _commander_apply may re-query targets and
-	# clobber the transient member (community #164 narration).
-	var base_target := target_unit
-	var acts_soon := last_target_passed_activated
-	# COMMANDER (Stage 3, Part B): a graded standing order. For a close-and-fight role it PERSISTS the target
-	# across rounds so the unit keeps closing on ONE enemy instead of re-chasing the momentary nearest (the
-	# idle monster). Returns the default target unchanged for the null-AI / non-driven roles (byte-identical).
-	target_unit = _commander_apply(unit, target_unit)
-	# #319 — commitment hysteresis AFTER the commander (driven roles carry their own persistence and
-	# come out unchanged: prev == chosen), BEFORE the futility retarget (a futile commitment must
-	# still be dropped). The FINAL pick is committed below, after every filter has spoken.
-	target_unit = _sticky_move_target(unit, target_unit, report)
-	# #321 — a PURE MELEE unit pointed at a target it cannot plausibly hurt (Q6 hands vs a Tough-15
-	# Def-2 tank: ~0.08 expected wounds a charge) walks rounds toward a fight it can never win. When a
-	# hurtable enemy exists, close on the nearest of THOSE instead. Ranged/hybrid units keep the target
-	# (they shoot it or tie it up by choice); with no alternative the melee unit keeps it too (contest
-	# is better than idle).
-	if AiShooting.profiles_in_range(_unit_weapons(unit), 0.0).is_empty() \
-			and melee_futile_against(unit, target_unit):
-		var alt := nearest_hurtable_enemy(unit)
-		if alt != null and alt != target_unit:
-			_rule_note(report, "%s: retargets %s — %s is beyond its melee (under %.1f expected wounds a charge)" % [
-				unit.get_name(), alt.get_name(), target_unit.get_name(), FUTILE_CHARGE_EV], true)
-			record_decision({"kind": "target", "unit": unit.get_name(),
-				"rule": "#321 futile-melee retarget: a pure melee unit never closes on a target under the futility floor while a hurtable enemy exists",
-				"candidates": [], "chosen": alt.get_name(), "why": "futile melee target",
-				"data": {"dropped": target_unit.get_name(), "floor_ev": FUTILE_CHARGE_EV}})
-			target_unit = alt
-	_move_commitments[unit.unit_id] = target_unit.unit_id   # #319: commit the final pick
-	report["target"] = target_unit
-	# A commander-persisted target is a different reason — it must not inherit the stale tag.
-	report["target_acts_soon"] = acts_soon and target_unit == base_target
 	var weapons := _unit_weapons(unit)
 	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
 	var advance := float(bands.get("advance", 6))
@@ -1870,37 +1836,10 @@ func _act(unit: GameUnit) -> Dictionary:
 	# game (AiEv.classify — Furious/Thrust/Impact weigh the melee side); the sim keeps the frozen
 	# AiArchetype.classify heuristic, so its fairness oracle is untouched.
 	var archetype := AiEv.classify(weapons, AiEv.ctx_for(unit, false, 0))
-	# Nearest objective NOT controlled by this AI side — the official trees pivot on it. Control follows the
-	# official "Controlling Objectives" rule (Solo & Co-Op v3.5.0 p.2), and among the un-held ones the tree
-	# prefers a HOLDABLE marker over a contested one so units peel off to open flanks (field-test finding 1).
-	var obj_pos := _nearest_uncontrolled_objective(centre, unit)
-	var has_obj: bool = obj_pos != NO_OBJECTIVE
-	# ARENA mission_focus knob: a lower grade may deliberately IGNORE an uncontrolled objective and just fight
-	# the enemy (always a legal play). Deterministic + reproducible; at full focus (Kriegsherr/Albtraum, or the
-	# default null AI) this never fires, so the official tree is untouched. Every application is explainable.
-	var diff := active_difficulty()
-	if diff != null and has_obj and diff.skips_objective(_knob_seed_parts(unit)):
-		has_obj = false
-		record_decision({"kind": "difficulty", "unit": unit.get_name(),
-			"rule": "ARENA mission_focus (%s): weaker grades fight instead of holding — legal, never forced" % diff.grade_name,
-			"candidates": [], "chosen": "ignore objective, engage enemy", "why": "mission_focus knob",
-			"data": {"grade": diff.grade_name, "mission_focus": diff.mission_focus}})
-	var obj_dist: float = MoveIntent.distance_inches(centre, obj_pos) if has_obj else INF
-	# Objective REACHABILITY sanity (Windows playtest bug 5): a marker that cannot be reached within the
-	# REMAINING rounds is no mission — the tree walked units at a 33" marker in the FINAL round while enemies
-	# stood in charge range, wasting whole activations on 0" grinds. Rounds-aware and conservative
-	# (remaining rounds × full rush band + control radius); early-game long marches stay legitimate.
-	if has_obj and game_rounds > 0 and round_provider.is_valid():
-		var rounds_left: int = maxi(1, game_rounds - int(round_provider.call()) + 1)
-		var reach_in: float = float(rounds_left) * rush + OBJECTIVE_CONTROL_IN
-		if obj_dist > reach_in:
-			has_obj = false
-			obj_dist = INF
-			record_decision({"kind": "mission", "unit": unit.get_name(),
-				"rule": "Objective reachability: a marker beyond remaining-rounds reach is no mission — fight/hold instead",
-				"candidates": [], "chosen": "ignore unreachable objective",
-				"why": "marker out of reach (%d round(s) left)" % rounds_left,
-				"data": {"rounds_left": rounds_left, "reach_in": reach_in}})
+	var obj_pick := _ai_pick_objective(unit, centre, rush)
+	var obj_pos: Vector3 = obj_pick["pos"]
+	var has_obj: bool = obj_pick["has"]
+	var obj_dist: float = obj_pick["dist"]
 	# The charge gate measures the REAL base-to-base gap, not the coarse centre-to-centre distance (finding
 	# 3): a wide/offset unit whose centres are >12" apart can still have bases inside the 12" charge band —
 	# and must never DECLARE a charge whose true gap exceeds the band (GF/AoF v3.5.1 p.8).
@@ -1922,26 +1861,8 @@ func _act(unit: GameUnit) -> Dictionary:
 		# shooting at the post-Advance distance with every ranged profile's range boosted by +4".
 		var vr_charge_better := false
 		if vr_unlocks:
-			var us := AiEv.ctx_for(unit, false, 0)
-			var them := AiEv.ctx_for(target_unit, majority_in_cover(target_unit), counter_models_of(target_unit), _held_now(target_unit))
-			var our_melee: Array = AiEv.stamp_sergeant(filter_limited(unit, AiShooting.melee_profiles(weapons)), unit)
-			var their_melee: Array = AiEv.stamp_sergeant(filter_limited(target_unit, AiShooting.melee_profiles(_unit_weapons(target_unit))), target_unit)
-			var charge_ev := AiEv.charge_score(our_melee, us, their_melee, them, nearest_melee_gap_in(unit, target_unit))
-			var boosted: Array = []
-			for pr in AiEv.stamp_sergeant(filter_limited(unit, AiShooting.profiles_in_range(weapons, 0.0)), unit):
-				var bp := (pr as Dictionary).duplicate()
-				bp["range"] = int(bp.get("range", 0)) + int(vr_range_in)
-				boosted.append(bp)
-			var shoot_ev := AiEv.shoot_ev(boosted, us, them, maxf(enemy_dist - advance, 0.0))
-			vr_charge_better = charge_ev > shoot_ev
-			_rule_note(report, "Versatile Reach: %s (charge EV %.2f vs shoot EV %.2f)" % [
-				("+2\" charge picked" if vr_charge_better else "+4\" range picked"), charge_ev, shoot_ev], false)   # solver decision record (exclusion 2) — stays
-			record_decision({"kind": "move", "unit": unit.get_name(),
-				"rule": "Versatile Reach: pick one — EV judge between the +2\"-unlocked charge and +4\"-range shooting after an Advance",
-				"candidates": [{"mode": "charge", "ev": snappedf(charge_ev, 0.01)}, {"mode": "range", "ev": snappedf(shoot_ev, 0.01)}],
-				"chosen": ("+%.0f\" charge" % vr_charge_in) if vr_charge_better else ("+%.0f\" range" % vr_range_in),
-				"why": "versatile reach: EV judge",
-				"data": {"charge_gap_in": charge_gap, "charge_ev": snappedf(charge_ev, 0.01), "shoot_ev": snappedf(shoot_ev, 0.01)}})
+			vr_charge_better = _ai_versatile_reach_picks_charge(unit, target_unit, weapons, report, charge_gap,
+				enemy_dist, advance, vr_charge_in, vr_range_in)
 		if vr_unlocks and vr_charge_better:
 			charge_reach += vr_charge_in
 		elif shoot_range > 0:
@@ -1988,27 +1909,10 @@ func _act(unit: GameUnit) -> Dictionary:
 	# attackers-side token, e.g. Combat Ecstasy) reaches the same seam via the shared query.
 	var quick_shot: bool = (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
 		or AiSpell.granted_rules_of(unit, target_unit).has("Quick Shot")
-	# #321 rules-must-log: an in-range charge the futility floor refuses gets its own line — a unit
-	# standing next to an enemy and NOT charging must name why, or it reads as a stuck AI.
-	var charge_futile := melee_futile_against(unit, target_unit)
-	if charge_futile and charge_gap <= charge_band and not target_is_aircraft and not charge_capped:
-		_rule_note(report, "%s: no charge on %s — its melee cannot plausibly hurt it (under %.1f expected wounds)" % [
-			unit.get_name(), target_unit.get_name(), FUTILE_CHARGE_EV], true)
-	# #316: the router already skirts Dangerous when a detour exists — this gate covers the
-	# FORCED crossing, where the only corridors all pay the minefield toll. If the expected
-	# toll >= the charge's expected value, the charge is off the menu, and the log says why.
-	var charge_toll_blocked := false
-	if charge_gap <= charge_band and not target_is_aircraft and not charge_capped and not charge_futile:
-		var toll: Dictionary = charge_dangerous_toll(unit, target_unit, centre, tcentre)
-		charge_toll_blocked = bool(toll["refused"])
-		if charge_toll_blocked:
-			_rule_note(report, "%s: no charge on %s — every corridor crosses DANGEROUS ground and the expected toll (%.1f wounds) eats the charge's value (EV %.1f)" % [
-				unit.get_name(), target_unit.get_name(), float(toll["toll"]), float(toll["cev"])], true)
-			record_decision({"kind": "mission", "unit": unit.get_name(),
-				"rule": "#316 dangerous toll: forced minefield crossing prices in (%s: one die per wound, 1s wound) — toll >= charge EV refuses the charge" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
-				"candidates": [], "chosen": "charge unavailable (dangerous toll)",
-				"why": "dangerous-toll charge refusal",
-				"data": {"toll_ev": snappedf(float(toll["toll"]), 0.01), "charge_ev": snappedf(float(toll["cev"]), 0.01)}})
+	var refusals := _ai_charge_refusals(unit, target_unit, report, charge_gap, charge_band, target_is_aircraft,
+		charge_capped, centre, tcentre)
+	var charge_futile: bool = refusals["futile"]
+	var charge_toll_blocked: bool = refusals["toll_blocked"]
 	var ctx := {
 		"arch": archetype, "objective": has_obj, "in_way": has_obj and _enemy_in_way(centre, obj_pos),
 		"obj_in_advance": obj_dist <= advance + OBJECTIVE_CONTROL_IN,
@@ -2051,88 +1955,11 @@ func _act(unit: GameUnit) -> Dictionary:
 	var seize_reach := rush
 	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
 		seize_reach = DIFFICULT_MOVE_CAP_IN
-	if _is_final_round() and has_obj and (diff2 == null or diff2.mission_focus >= 1.0) \
-			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
-			and obj_dist <= seize_reach + OBJECTIVE_CONTROL_IN \
-			and _nearest_model_gap_to_in(unit, obj_pos) > OBJECTIVE_CONTROL_IN \
-			and not (bool(ctx["enemy_in_charge"]) \
-				and MoveIntent.distance_inches(tcentre, obj_pos) <= OBJECTIVE_CONTROL_IN + CONTACT_IN):
-		action = AiDecision.Action.RUSH
-		do_shoot = false
-		if obj_dist <= minf(advance, seize_reach) + OBJECTIVE_CONTROL_IN and bool(ctx["shoot_after_advance"]):
-			action = AiDecision.Action.ADVANCE   # the marker is close enough to seize AND still shoot
-			do_shoot = true
-		dec["toward"] = AiDecision.Toward.OBJECTIVE
-		action_why = "final-round urgency: seize range beats a marginal fight"
-		record_decision({"kind": "urgency", "unit": unit.get_name(),
-			"rule": "Final round: only held markers score — a reachable uncontrolled marker outranks a fight that cannot pay off later",
-			"candidates": [], "chosen": AiDecision.action_name(action) + " toward objective",
-			"why": "final-round urgency",
-			"data": {"round": _current_round(), "obj_dist_in": obj_dist, "rush_in": rush,
-				"reach_in": seize_reach}})
-	# ENDGAME CONVERGENCE (albtraum v2): the urgency above can only grab markers ALREADY in this
-	# activation's reach — mirror-ladder draws showed 3 of 5 markers ending neutral because nobody
-	# ever STARTED the trip. From the second-to-last round, a unit whose fight this activation is
-	# marginal (no charge available, shoot EV under the marker's worth) begins the walk to a marker
-	# still reachable in the remaining rounds; the runner ledger below fans parallel trips out.
-	elif diff2 != null and diff2.converges_endgame() and has_obj \
-			and not _is_final_round() and _rounds_left() <= 2 \
-			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
-			and not bool(ctx["enemy_in_charge"]) \
-			and _nearest_model_gap_to_in(unit, obj_pos) > OBJECTIVE_CONTROL_IN \
-			and _shoot_ev_now(unit, target_unit, enemy_dist) < OBJ_SEIZE_WORTH:
-		action = AiDecision.Action.RUSH
-		do_shoot = false
-		if obj_dist <= advance + OBJECTIVE_CONTROL_IN and bool(ctx["shoot_after_advance"]):
-			action = AiDecision.Action.ADVANCE   # marker close enough to seize AND still shoot
-			do_shoot = true
-		dec["toward"] = AiDecision.Toward.OBJECTIVE
-		action_why = "endgame convergence: start the marker trip now"
-		record_decision({"kind": "urgency", "unit": unit.get_name(),
-			"rule": "Endgame convergence (NACHTMAHR): from the second-to-last round a marginal fighter walks to a reachable unheld marker — only held markers score",
-			"candidates": [], "chosen": AiDecision.action_name(action) + " toward objective",
-			"why": "endgame convergence",
-			"data": {"round": _current_round(), "rounds_left": _rounds_left(), "obj_dist_in": obj_dist}})
-	# EV-FLOOR TEMPO OVERLAY (NML-007; stat100 measurement: 333 of 1248 advances sat far from the
-	# marker with no charge threat while the follow-up volley was impossible or EV < the floor — an
-	# Advance only beats a Rush through its shot, so each of those gave away 6" of board; slow armies
-	# feel it double). When the shot is worthless, the marker is beyond advance-seize reach and the
-	# extra 6" cannot walk into a charge band, the unit RUSHES instead — the p.1 "better than"
-	# judgment the tree already delegates to EV. Same grade gate as the final-round urgency; the
-	# hold-and-shoot / Immobile overlays below keep their precedence.
-	elif (diff2 == null or diff2.mission_focus >= 1.0) and action == AiDecision.Action.ADVANCE \
-			and has_obj and obj_dist > advance + OBJECTIVE_CONTROL_IN \
-			and not bool(ctx["enemy_in_charge"]) \
-			and enemy_dist > rush + CHARGE_THREAT_IN \
-			and not advance_shot_worth:
-		action = AiDecision.Action.RUSH
-		do_shoot = false
-		action_why = "EV floor: the advance's shot is worthless — rush the extra 6\""
-		record_decision({"kind": "urgency", "unit": unit.get_name(),
-			"rule": "EV floor (p.1 'better than'): an Advance only beats a Rush through its shot — with no worthwhile shot (EV < %.2f), no charge threat and the marker beyond advance reach, the unit rushes" % SHOOT_EV_FLOOR,
-			"candidates": [], "chosen": "rushes (EV floor)", "why": "ev-floor tempo",
-			"data": {"obj_dist_in": obj_dist, "enemy_dist_in": enemy_dist,
-				"shoot_after_advance": bool(ctx["shoot_after_advance"])}})
-	# NML-210 PLAN ENFORCEMENT: the official tree parks a shooter with a target in range (HOLD) —
-	# but a PROMISED runner off its marker must march, or the plan's feasible arrival dissolves
-	# back into the baseline's 82%-short pathology. The planner already priced the volley trade.
-	# Rule-driven holds (Relentless / Immobile) still override below; on the marker it holds fine.
-	elif diff2 != null and action == AiDecision.Action.HOLD and has_obj \
-			and str((_plan_for_round().get(unit.unit_id, {}) as Dictionary).get("kind", "")) == "seize" \
-			and obj_dist > OBJECTIVE_CONTROL_IN:
-		# (No enemy_in_charge guard: a HOLD here is never a foregone charge — a charging unit's
-		# action is CHARGE, not HOLD. The planner priced the threat when it promised the arrival.)
-		action = AiDecision.Action.RUSH
-		do_shoot = false
-		if obj_dist <= advance + OBJECTIVE_CONTROL_IN and bool(ctx["shoot_after_advance"]):
-			action = AiDecision.Action.ADVANCE
-			do_shoot = true
-		dec["toward"] = AiDecision.Toward.OBJECTIVE
-		action_why = "round plan: the promised arrival beats the hold"
-		record_decision({"kind": "plan", "unit": unit.get_name(),
-			"rule": "Round planner (NML-210): a seize-task unit off its marker marches — the promised arrival outbids the tree's hold",
-			"candidates": [], "chosen": AiDecision.action_name(action) + " toward objective",
-			"why": "plan enforcement", "data": {"obj_dist_in": obj_dist}})
+	var overlay := _ai_mission_overlay(unit, target_unit, dec, ctx, action, do_shoot, action_why, has_obj, obj_pos,
+		obj_dist, advance, rush, seize_reach, enemy_dist, tcentre, diff2, advance_shot_worth)
+	action = int(overlay["action"])
+	do_shoot = bool(overlay["shoot"])
+	action_why = str(overlay["why"])
 	# Relentless / Indirect overlay (Solo & Co-Op AI overlays; Indirect is wave 5): a Relentless or
 	# Indirect ranged weapon with an enemy in range → Hold and shoot. The record names the trigger.
 	var hold_rule := hold_and_shoot_rule(weapons, shoot_range > 0 and enemy_dist <= float(shoot_range), unit)
@@ -2275,6 +2102,313 @@ func _act(unit: GameUnit) -> Dictionary:
 				tcentre = unit_centre(target_unit)
 				enemy_dist = MoveIntent.distance_inches(centre, tcentre)
 			solver_goal = sol["goal"]
+	var flank := _ai_pick_flank(unit, target_unit, dec, ctx, action, do_shoot, action_why, solver_used, shoot_range,
+		advance, enemy_dist)
+	var flank_goal: Vector3 = flank["goal"]
+	action = int(flank["action"])
+	do_shoot = bool(flank["shoot"])
+	action_why = str(flank["why"])
+	if corridor_replaced_charge:
+		var fallback_name := AiDecision.action_name(action)
+		_rule_note(report, "%s: charge on %s rejected — the executable corridor cannot reach contact within %.1f\"; %s instead" % [
+			unit.get_name(), target_unit.get_name(), float(charge_probe.get("effective_band_in", charge_band)),
+			fallback_name], true)
+		record_decision({"kind": "mission", "unit": unit.get_name(),
+			"rule": "#183 charge declaration: the executable movement corridor must reach base contact inside the granted band",
+			"candidates": [], "chosen": "%s instead" % fallback_name,
+			"why": str(charge_probe.get("reason", "charge corridor falls short")),
+			"data": {"gap_in": charge_gap, "band_in": charge_band,
+				"effective_band_in": float(charge_probe.get("effective_band_in", charge_band)),
+				"arc_in": float(charge_probe.get("arc_in", -1.0)),
+				"remaining_in": float(charge_probe.get("remaining_in", -1.0)),
+				"residual_in": float(charge_probe.get("residual_in", -1.0)),
+				"failed_clauses": str(charge_probe.get("failed_clauses", ""))}})
+	_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist, musician_in)
+	report["action"] = action
+	report["shoot"] = do_shoot
+	report["toward"] = int(dec["toward"])
+	var to_obj: bool = int(dec["toward"]) == AiDecision.Toward.OBJECTIVE and has_obj
+	report["to_objective"] = to_obj   # main narrates "→ objective" instead of the enemy name (finding 1 label)
+	if to_obj:
+		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
+	var placed := _ai_pick_goal(unit, target_unit, archetype, ctx, action, do_shoot, shoot_range, to_obj, solver_used,
+		solver_goal, flank_goal, obj_pos, centre, tcentre, advance, rush)
+	var to_flank: bool = placed["to_flank"]
+	var goal: Vector3 = placed["goal"]
+	var goal_dist := MoveIntent.distance_inches(centre, goal)
+	# Extras for the MOVE decision record (_execute_move merges + clears them): the plausibility metrics
+	# need the acting context the executor doesn't know — how boxed-in by enemies the unit was, whether
+	# the move was mission play, and whether the base counts as LARGE (big-model maneuver acceptance).
+	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
+		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
+	action = _ai_kite_guard(unit, report, action, to_obj, to_flank, shoot_range, enemy_dist)
+	var demote := _ai_demote_capped_rush(unit, target_unit, report, action, do_shoot, action_why, quick_shot,
+		shoot_range, goal, goal_dist, advance, enemy_dist)
+	action = int(demote["action"])
+	do_shoot = bool(demote["shoot"])
+	action_why = str(demote["why"])
+	# Rules 3.6 (SHO-16) SETTLED Cumbersome gate: the position solver, the flank doctrine and the
+	# rush demote above rewrite the action AFTER the tree/plan gates, so settle it once more. A
+	# Cumbersome unit ends on HOLD or a plain ADVANCE, never a volley after moving; the rule line
+	# is emitted once per activation (the earlier gates may already have named it).
+	var settled := cumbersome_settle(unit, action, do_shoot, shoot_range)
+	if bool(settled["changed"]):
+		action = int(settled["action"])
+		do_shoot = bool(settled["shoot"])
+		report["action"] = action
+		report["shoot"] = do_shoot
+		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
+		if not cumb_named:
+			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
+	# E2 (EPOCH_76_MOVE_FIXES): every re-gate above has spoken — only a move spends the Speed Feat.
+	for taken in feats_pending:
+		_settle_speed_feat(unit, action, report, taken)
+	# A0 (NML-202): the AI feeds execute_intent() the SAME intent shape the player's
+	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
+	var band_in: float = (rush if action == AiDecision.Action.RUSH
+		else (advance if action == AiDecision.Action.ADVANCE else 0.0))
+	var charge_band_in := melee_shroud_charge_in(charge_reach, target_unit, _round_now())
+	if planned_verb >= 0 and action != planned_verb:
+		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
+	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
+		"charge_band_in": charge_band_in, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
+		"enemy_dist_in": enemy_dist, "to_objective": to_obj, "to_flank": to_flank,
+		"source": "ai", "why": action_why})
+	return execute_intent(intent, report)
+
+
+## The AI's move target this activation: the nearest enemy, the commander's persisted target, the #319
+## commitment and the #321 futile-melee retarget; commits the pick. null = no enemy left (the unit holds).
+func _ai_pick_move_target(unit: GameUnit, report: Dictionary) -> GameUnit:
+	var target_unit := nearest_human_unit(unit)
+	if target_unit == null:
+		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:   # G4R5 R8b: no activation passes without a line
+			_rule_note(report, "%s: no enemy unit to act against — it holds" % unit.get_name(), false)
+		return null
+	# Capture the passed-a-nearer-enemy flag BEFORE _commander_apply may re-query targets and
+	# clobber the transient member (community #164 narration).
+	var base_target := target_unit
+	var acts_soon := last_target_passed_activated
+	# COMMANDER (Stage 3, Part B): a graded standing order. For a close-and-fight role it PERSISTS the target
+	# across rounds so the unit keeps closing on ONE enemy instead of re-chasing the momentary nearest (the
+	# idle monster). Returns the default target unchanged for the null-AI / non-driven roles (byte-identical).
+	target_unit = _commander_apply(unit, target_unit)
+	# #319 — commitment hysteresis AFTER the commander (driven roles carry their own persistence and
+	# come out unchanged: prev == chosen), BEFORE the futility retarget (a futile commitment must
+	# still be dropped). The FINAL pick is committed below, after every filter has spoken.
+	target_unit = _sticky_move_target(unit, target_unit, report)
+	# #321 — a PURE MELEE unit pointed at a target it cannot plausibly hurt (Q6 hands vs a Tough-15
+	# Def-2 tank: ~0.08 expected wounds a charge) walks rounds toward a fight it can never win. When a
+	# hurtable enemy exists, close on the nearest of THOSE instead. Ranged/hybrid units keep the target
+	# (they shoot it or tie it up by choice); with no alternative the melee unit keeps it too (contest
+	# is better than idle).
+	if AiShooting.profiles_in_range(_unit_weapons(unit), 0.0).is_empty() \
+			and melee_futile_against(unit, target_unit):
+		var alt := nearest_hurtable_enemy(unit)
+		if alt != null and alt != target_unit:
+			_rule_note(report, "%s: retargets %s — %s is beyond its melee (under %.1f expected wounds a charge)" % [
+				unit.get_name(), alt.get_name(), target_unit.get_name(), FUTILE_CHARGE_EV], true)
+			record_decision({"kind": "target", "unit": unit.get_name(),
+				"rule": "#321 futile-melee retarget: a pure melee unit never closes on a target under the futility floor while a hurtable enemy exists",
+				"candidates": [], "chosen": alt.get_name(), "why": "futile melee target",
+				"data": {"dropped": target_unit.get_name(), "floor_ev": FUTILE_CHARGE_EV}})
+			target_unit = alt
+	_move_commitments[unit.unit_id] = target_unit.unit_id   # #319: commit the final pick
+	report["target"] = target_unit
+	# A commander-persisted target is a different reason — it must not inherit the stale tag.
+	report["target_acts_soon"] = acts_soon and target_unit == base_target
+	return target_unit
+
+
+## The marker the AI walks to: the nearest uncontrolled one, dropped by a lower grade's mission_focus knob or
+## when the remaining rounds cannot reach it. {pos, has, dist}.
+func _ai_pick_objective(unit: GameUnit, centre: Vector3, rush: float) -> Dictionary:
+	# Nearest objective NOT controlled by this AI side — the official trees pivot on it. Control follows the
+	# official "Controlling Objectives" rule (Solo & Co-Op v3.5.0 p.2), and among the un-held ones the tree
+	# prefers a HOLDABLE marker over a contested one so units peel off to open flanks (field-test finding 1).
+	var obj_pos := _nearest_uncontrolled_objective(centre, unit)
+	var has_obj: bool = obj_pos != NO_OBJECTIVE
+	# ARENA mission_focus knob: a lower grade may deliberately IGNORE an uncontrolled objective and just fight
+	# the enemy (always a legal play). Deterministic + reproducible; at full focus (Kriegsherr/Albtraum, or the
+	# default null AI) this never fires, so the official tree is untouched. Every application is explainable.
+	var diff := active_difficulty()
+	if diff != null and has_obj and diff.skips_objective(_knob_seed_parts(unit)):
+		has_obj = false
+		record_decision({"kind": "difficulty", "unit": unit.get_name(),
+			"rule": "ARENA mission_focus (%s): weaker grades fight instead of holding — legal, never forced" % diff.grade_name,
+			"candidates": [], "chosen": "ignore objective, engage enemy", "why": "mission_focus knob",
+			"data": {"grade": diff.grade_name, "mission_focus": diff.mission_focus}})
+	var obj_dist: float = MoveIntent.distance_inches(centre, obj_pos) if has_obj else INF
+	# Objective REACHABILITY sanity (Windows playtest bug 5): a marker that cannot be reached within the
+	# REMAINING rounds is no mission — the tree walked units at a 33" marker in the FINAL round while enemies
+	# stood in charge range, wasting whole activations on 0" grinds. Rounds-aware and conservative
+	# (remaining rounds × full rush band + control radius); early-game long marches stay legitimate.
+	if has_obj and game_rounds > 0 and round_provider.is_valid():
+		var rounds_left: int = maxi(1, game_rounds - int(round_provider.call()) + 1)
+		var reach_in: float = float(rounds_left) * rush + OBJECTIVE_CONTROL_IN
+		if obj_dist > reach_in:
+			has_obj = false
+			obj_dist = INF
+			record_decision({"kind": "mission", "unit": unit.get_name(),
+				"rule": "Objective reachability: a marker beyond remaining-rounds reach is no mission — fight/hold instead",
+				"candidates": [], "chosen": "ignore unreachable objective",
+				"why": "marker out of reach (%d round(s) left)" % rounds_left,
+				"data": {"rounds_left": rounds_left, "reach_in": reach_in}})
+	return {"pos": obj_pos, "has": has_obj, "dist": obj_dist}
+
+
+## Versatile Reach, the AI's pick of the two book effects: true = the +2" charge (it unlocks a charge whose EV beats
+## the +4"-range volley after an Advance). The bonuses themselves are applied by _act.
+func _ai_versatile_reach_picks_charge(unit: GameUnit, target_unit: GameUnit, weapons: Array, report: Dictionary,
+		charge_gap: float, enemy_dist: float, advance: float, vr_charge_in: float, vr_range_in: float) -> bool:
+	var vr_charge_better := false
+	var us := AiEv.ctx_for(unit, false, 0)
+	var them := AiEv.ctx_for(target_unit, majority_in_cover(target_unit), counter_models_of(target_unit), _held_now(target_unit))
+	var our_melee: Array = AiEv.stamp_sergeant(filter_limited(unit, AiShooting.melee_profiles(weapons)), unit)
+	var their_melee: Array = AiEv.stamp_sergeant(filter_limited(target_unit, AiShooting.melee_profiles(_unit_weapons(target_unit))), target_unit)
+	var charge_ev := AiEv.charge_score(our_melee, us, their_melee, them, nearest_melee_gap_in(unit, target_unit))
+	var boosted: Array = []
+	for pr in AiEv.stamp_sergeant(filter_limited(unit, AiShooting.profiles_in_range(weapons, 0.0)), unit):
+		var bp := (pr as Dictionary).duplicate()
+		bp["range"] = int(bp.get("range", 0)) + int(vr_range_in)
+		boosted.append(bp)
+	var shoot_ev := AiEv.shoot_ev(boosted, us, them, maxf(enemy_dist - advance, 0.0))
+	vr_charge_better = charge_ev > shoot_ev
+	_rule_note(report, "Versatile Reach: %s (charge EV %.2f vs shoot EV %.2f)" % [
+		("+2\" charge picked" if vr_charge_better else "+4\" range picked"), charge_ev, shoot_ev], false)   # solver decision record (exclusion 2) — stays
+	record_decision({"kind": "move", "unit": unit.get_name(),
+		"rule": "Versatile Reach: pick one — EV judge between the +2\"-unlocked charge and +4\"-range shooting after an Advance",
+		"candidates": [{"mode": "charge", "ev": snappedf(charge_ev, 0.01)}, {"mode": "range", "ev": snappedf(shoot_ev, 0.01)}],
+		"chosen": ("+%.0f\" charge" % vr_charge_in) if vr_charge_better else ("+%.0f\" range" % vr_range_in),
+		"why": "versatile reach: EV judge",
+		"data": {"charge_gap_in": charge_gap, "charge_ev": snappedf(charge_ev, 0.01), "shoot_ev": snappedf(shoot_ev, 0.01)}})
+	return vr_charge_better
+
+
+## Charges the AI leaves off its menu by expected value: a melee that cannot plausibly hurt the target (#321) and a
+## forced Dangerous crossing whose toll eats the charge's value (#316). {futile, toll_blocked}.
+func _ai_charge_refusals(unit: GameUnit, target_unit: GameUnit, report: Dictionary, charge_gap: float,
+		charge_band: float, target_is_aircraft: bool, charge_capped: bool, centre: Vector3, tcentre: Vector3) -> Dictionary:
+	# #321 rules-must-log: an in-range charge the futility floor refuses gets its own line — a unit
+	# standing next to an enemy and NOT charging must name why, or it reads as a stuck AI.
+	var charge_futile := melee_futile_against(unit, target_unit)
+	if charge_futile and charge_gap <= charge_band and not target_is_aircraft and not charge_capped:
+		_rule_note(report, "%s: no charge on %s — its melee cannot plausibly hurt it (under %.1f expected wounds)" % [
+			unit.get_name(), target_unit.get_name(), FUTILE_CHARGE_EV], true)
+	# #316: the router already skirts Dangerous when a detour exists — this gate covers the
+	# FORCED crossing, where the only corridors all pay the minefield toll. If the expected
+	# toll >= the charge's expected value, the charge is off the menu, and the log says why.
+	var charge_toll_blocked := false
+	if charge_gap <= charge_band and not target_is_aircraft and not charge_capped and not charge_futile:
+		var toll: Dictionary = charge_dangerous_toll(unit, target_unit, centre, tcentre)
+		charge_toll_blocked = bool(toll["refused"])
+		if charge_toll_blocked:
+			_rule_note(report, "%s: no charge on %s — every corridor crosses DANGEROUS ground and the expected toll (%.1f wounds) eats the charge's value (EV %.1f)" % [
+				unit.get_name(), target_unit.get_name(), float(toll["toll"]), float(toll["cev"])], true)
+			record_decision({"kind": "mission", "unit": unit.get_name(),
+				"rule": "#316 dangerous toll: forced minefield crossing prices in (%s: one die per wound, 1s wound) — toll >= charge EV refuses the charge" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
+				"candidates": [], "chosen": "charge unavailable (dangerous toll)",
+				"why": "dangerous-toll charge refusal",
+				"data": {"toll_ev": snappedf(float(toll["toll"]), 0.01), "charge_ev": snappedf(float(toll["cev"]), 0.01)}})
+	return {"futile": charge_futile, "toll_blocked": charge_toll_blocked}
+
+
+## The AI's mission overlays on the tree's pick: final-round urgency, endgame convergence, the EV-floor rush and
+## the round plan's promised arrival. Turns the move toward a marker (dec.toward); {action, shoot, why}.
+func _ai_mission_overlay(unit: GameUnit, target_unit: GameUnit, dec: Dictionary, ctx: Dictionary, action: int,
+		do_shoot: bool, action_why: String, has_obj: bool, obj_pos: Vector3, obj_dist: float, advance: float,
+		rush: float, seize_reach: float, enemy_dist: float, tcentre: Vector3, diff2: SoloDifficulty,
+		advance_shot_worth: bool) -> Dictionary:
+	if _is_final_round() and has_obj and (diff2 == null or diff2.mission_focus >= 1.0) \
+			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
+			and obj_dist <= seize_reach + OBJECTIVE_CONTROL_IN \
+			and _nearest_model_gap_to_in(unit, obj_pos) > OBJECTIVE_CONTROL_IN \
+			and not (bool(ctx["enemy_in_charge"]) \
+				and MoveIntent.distance_inches(tcentre, obj_pos) <= OBJECTIVE_CONTROL_IN + CONTACT_IN):
+		action = AiDecision.Action.RUSH
+		do_shoot = false
+		if obj_dist <= minf(advance, seize_reach) + OBJECTIVE_CONTROL_IN and bool(ctx["shoot_after_advance"]):
+			action = AiDecision.Action.ADVANCE   # the marker is close enough to seize AND still shoot
+			do_shoot = true
+		dec["toward"] = AiDecision.Toward.OBJECTIVE
+		action_why = "final-round urgency: seize range beats a marginal fight"
+		record_decision({"kind": "urgency", "unit": unit.get_name(),
+			"rule": "Final round: only held markers score — a reachable uncontrolled marker outranks a fight that cannot pay off later",
+			"candidates": [], "chosen": AiDecision.action_name(action) + " toward objective",
+			"why": "final-round urgency",
+			"data": {"round": _current_round(), "obj_dist_in": obj_dist, "rush_in": rush,
+				"reach_in": seize_reach}})
+	# ENDGAME CONVERGENCE (albtraum v2): the urgency above can only grab markers ALREADY in this
+	# activation's reach — mirror-ladder draws showed 3 of 5 markers ending neutral because nobody
+	# ever STARTED the trip. From the second-to-last round, a unit whose fight this activation is
+	# marginal (no charge available, shoot EV under the marker's worth) begins the walk to a marker
+	# still reachable in the remaining rounds; the runner ledger below fans parallel trips out.
+	elif diff2 != null and diff2.converges_endgame() and has_obj \
+			and not _is_final_round() and _rounds_left() <= 2 \
+			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
+			and not bool(ctx["enemy_in_charge"]) \
+			and _nearest_model_gap_to_in(unit, obj_pos) > OBJECTIVE_CONTROL_IN \
+			and _shoot_ev_now(unit, target_unit, enemy_dist) < OBJ_SEIZE_WORTH:
+		action = AiDecision.Action.RUSH
+		do_shoot = false
+		if obj_dist <= advance + OBJECTIVE_CONTROL_IN and bool(ctx["shoot_after_advance"]):
+			action = AiDecision.Action.ADVANCE   # marker close enough to seize AND still shoot
+			do_shoot = true
+		dec["toward"] = AiDecision.Toward.OBJECTIVE
+		action_why = "endgame convergence: start the marker trip now"
+		record_decision({"kind": "urgency", "unit": unit.get_name(),
+			"rule": "Endgame convergence (NACHTMAHR): from the second-to-last round a marginal fighter walks to a reachable unheld marker — only held markers score",
+			"candidates": [], "chosen": AiDecision.action_name(action) + " toward objective",
+			"why": "endgame convergence",
+			"data": {"round": _current_round(), "rounds_left": _rounds_left(), "obj_dist_in": obj_dist}})
+	# EV-FLOOR TEMPO OVERLAY (NML-007; stat100 measurement: 333 of 1248 advances sat far from the
+	# marker with no charge threat while the follow-up volley was impossible or EV < the floor — an
+	# Advance only beats a Rush through its shot, so each of those gave away 6" of board; slow armies
+	# feel it double). When the shot is worthless, the marker is beyond advance-seize reach and the
+	# extra 6" cannot walk into a charge band, the unit RUSHES instead — the p.1 "better than"
+	# judgment the tree already delegates to EV. Same grade gate as the final-round urgency; the
+	# hold-and-shoot / Immobile overlays below keep their precedence.
+	elif (diff2 == null or diff2.mission_focus >= 1.0) and action == AiDecision.Action.ADVANCE \
+			and has_obj and obj_dist > advance + OBJECTIVE_CONTROL_IN \
+			and not bool(ctx["enemy_in_charge"]) \
+			and enemy_dist > rush + CHARGE_THREAT_IN \
+			and not advance_shot_worth:
+		action = AiDecision.Action.RUSH
+		do_shoot = false
+		action_why = "EV floor: the advance's shot is worthless — rush the extra 6\""
+		record_decision({"kind": "urgency", "unit": unit.get_name(),
+			"rule": "EV floor (p.1 'better than'): an Advance only beats a Rush through its shot — with no worthwhile shot (EV < %.2f), no charge threat and the marker beyond advance reach, the unit rushes" % SHOOT_EV_FLOOR,
+			"candidates": [], "chosen": "rushes (EV floor)", "why": "ev-floor tempo",
+			"data": {"obj_dist_in": obj_dist, "enemy_dist_in": enemy_dist,
+				"shoot_after_advance": bool(ctx["shoot_after_advance"])}})
+	# NML-210 PLAN ENFORCEMENT: the official tree parks a shooter with a target in range (HOLD) —
+	# but a PROMISED runner off its marker must march, or the plan's feasible arrival dissolves
+	# back into the baseline's 82%-short pathology. The planner already priced the volley trade.
+	# Rule-driven holds (Relentless / Immobile) still override below; on the marker it holds fine.
+	elif diff2 != null and action == AiDecision.Action.HOLD and has_obj \
+			and str((_plan_for_round().get(unit.unit_id, {}) as Dictionary).get("kind", "")) == "seize" \
+			and obj_dist > OBJECTIVE_CONTROL_IN:
+		# (No enemy_in_charge guard: a HOLD here is never a foregone charge — a charging unit's
+		# action is CHARGE, not HOLD. The planner priced the threat when it promised the arrival.)
+		action = AiDecision.Action.RUSH
+		do_shoot = false
+		if obj_dist <= advance + OBJECTIVE_CONTROL_IN and bool(ctx["shoot_after_advance"]):
+			action = AiDecision.Action.ADVANCE
+			do_shoot = true
+		dec["toward"] = AiDecision.Toward.OBJECTIVE
+		action_why = "round plan: the promised arrival beats the hold"
+		record_decision({"kind": "plan", "unit": unit.get_name(),
+			"rule": "Round planner (NML-210): a seize-task unit off its marker marches — the promised arrival outbids the tree's hold",
+			"candidates": [], "chosen": AiDecision.action_name(action) + " toward objective",
+			"why": "plan enforcement", "data": {"obj_dist_in": obj_dist}})
+	return {"action": action, "shoot": do_shoot, "why": action_why}
+
+
+## Fast-unit flanking doctrine: a firing anchor with range and line of sight on the target's flank instead of
+## walking blind at it. {goal (NO_OBJECTIVE = none), action, shoot, why}.
+func _ai_pick_flank(unit: GameUnit, target_unit: GameUnit, dec: Dictionary, ctx: Dictionary, action: int,
+		do_shoot: bool, action_why: String, solver_used: bool, shoot_range: int, advance: float,
+		enemy_dist: float) -> Dictionary:
 	# FAST-UNIT FLANKING DOCTRINE (AI plausibility wave 1): a fast ranged unit that would walk toward an
 	# enemy it can't shoot THIS activation (out of range, or range without line of sight) instead heads
 	# for a FLANK firing anchor — a stand-off point on the target's flank with range + LOS. Reachable
@@ -2304,21 +2438,12 @@ func _act(unit: GameUnit) -> Dictionary:
 				"why": ("reaches firing position" if bool(fl.get("within_advance", false)) else "approach toward firing lane"),
 				"data": {"angle_deg": float(fl.get("angle_deg", 0.0)), "anchor_dist_in": float(fl.get("dist_in", 0.0)),
 					"ring_in": float(fl.get("ring_in", 0.0)), "ev": float(fl.get("ev", 0.0))}})
-	if corridor_replaced_charge:
-		var fallback_name := AiDecision.action_name(action)
-		_rule_note(report, "%s: charge on %s rejected — the executable corridor cannot reach contact within %.1f\"; %s instead" % [
-			unit.get_name(), target_unit.get_name(), float(charge_probe.get("effective_band_in", charge_band)),
-			fallback_name], true)
-		record_decision({"kind": "mission", "unit": unit.get_name(),
-			"rule": "#183 charge declaration: the executable movement corridor must reach base contact inside the granted band",
-			"candidates": [], "chosen": "%s instead" % fallback_name,
-			"why": str(charge_probe.get("reason", "charge corridor falls short")),
-			"data": {"gap_in": charge_gap, "band_in": charge_band,
-				"effective_band_in": float(charge_probe.get("effective_band_in", charge_band)),
-				"arc_in": float(charge_probe.get("arc_in", -1.0)),
-				"remaining_in": float(charge_probe.get("remaining_in", -1.0)),
-				"residual_in": float(charge_probe.get("residual_in", -1.0)),
-				"failed_clauses": str(charge_probe.get("failed_clauses", ""))}})
+	return {"goal": flank_goal, "action": action, "shoot": do_shoot, "why": action_why}
+
+
+## The decision record of the AI's settled action (developer mode): the tree's inputs and the reason.
+func _ai_record_action(unit: GameUnit, archetype: int, ctx: Dictionary, dec: Dictionary, action: int,
+		action_why: String, enemy_dist: float, charge_gap: float, obj_dist: float, musician_in: float) -> void:
 	var action_data := {"arch": archetype, "role": archetype_role_label(archetype),
 		"objective": bool(ctx["objective"]), "in_way": bool(ctx["in_way"]),
 		"enemy_in_charge": bool(ctx["enemy_in_charge"]), "shoot_after_advance": bool(ctx["shoot_after_advance"]),
@@ -2330,13 +2455,14 @@ func _act(unit: GameUnit) -> Dictionary:
 	record_decision({"kind": "action", "unit": unit.get_name(),
 		"rule": "Solo v3.5.0 decision tree (archetype branch; EV fills the p.1 'better than')",
 		"candidates": [], "chosen": AiDecision.action_name(action), "why": action_why, "data": action_data})
-	report["action"] = action
-	report["shoot"] = do_shoot
-	report["toward"] = int(dec["toward"])
-	var to_obj: bool = int(dec["toward"]) == AiDecision.Toward.OBJECTIVE and has_obj
-	report["to_objective"] = to_obj   # main narrates "→ objective" instead of the enemy name (finding 1 label)
-	if to_obj:
-		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
+
+
+## Where the AI's move heads: the solver's spot, the marker, the flank anchor or the target; an objective-bound
+## shooter keeps its shot from a seize-ring firing spot, and a mover side-steps a bigger friend's line of fire.
+## {goal, to_flank}.
+func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: Dictionary, action: int,
+		do_shoot: bool, shoot_range: int, to_obj: bool, solver_used: bool, solver_goal: Vector3, flank_goal: Vector3,
+		obj_pos: Vector3, centre: Vector3, tcentre: Vector3, advance: float, rush: float) -> Dictionary:
 	# The general position solver (when it fired) already chose a filtered, dual-channel-scored destination
 	# that subsumes the flank anchor; otherwise fall back to the Wave-1 goal (objective / flank / enemy).
 	var to_flank: bool = (solver_used or flank_goal != NO_OBJECTIVE) and not to_obj
@@ -2379,12 +2505,12 @@ func _act(unit: GameUnit) -> Dictionary:
 					"why": "clears %s's line of fire" % str(yg["friend"]),
 					"data": {"friend": str(yg["friend"]),
 						"offset_in": float(yg["offset"]) / INCHES_TO_METERS, "role": archetype_role_label(archetype)}})
-	var goal_dist := MoveIntent.distance_inches(centre, goal)
-	# Extras for the MOVE decision record (_execute_move merges + clears them): the plausibility metrics
-	# need the acting context the executor doesn't know — how boxed-in by enemies the unit was, whether
-	# the move was mission play, and whether the base counts as LARGE (big-model maneuver acceptance).
-	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
-		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
+	return {"goal": goal, "to_flank": to_flank}
+
+
+## The AI keeps a held marker: no kite back off it while an enemy could seize the emptied marker (HOLD instead).
+func _ai_kite_guard(unit: GameUnit, report: Dictionary, action: int, to_obj: bool, to_flank: bool,
+		shoot_range: int, enemy_dist: float) -> int:
 	# KITE OBJECTIVE GUARD (maintainer ruling): the naive "step back to the range edge" kite in the ADVANCE
 	# branch below must not carelessly vacate a marker this unit already holds. Suppress it — HOLD and shoot
 	# from the held spot — when an enemy could seize the emptied marker this round (one already contesting it,
@@ -2400,6 +2526,14 @@ func _act(unit: GameUnit) -> Dictionary:
 			"candidates": [], "chosen": "HOLD and shoot in place",
 			"why": "kite would abandon a held objective under threat",
 			"data": {"final_round": _is_final_round()}})
+	return action
+
+
+## The AI's dominated-action check: a Rush capped to the Advance distance gains nothing, so a shooter with a
+## target in range and sight after the capped move advances and shoots instead. {action, shoot, why}.
+func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, report: Dictionary, action: int,
+		do_shoot: bool, action_why: String, quick_shot: bool, shoot_range: int, goal: Vector3, goal_dist: float,
+		advance: float, enemy_dist: float) -> Dictionary:
 	# #812 TABLE HALF (GF v3.5.1 p.7): a RUSH whose executable budget is capped to the unit's Advance
 	# distance (p.11 difficult cap on the corridor toward the goal) forfeits the shot for ZERO extra
 	# inches — a dominated action. With a ranged weapon and a legal target in range + LOS after the
@@ -2422,34 +2556,7 @@ func _act(unit: GameUnit) -> Dictionary:
 			"why": "rush capped to advance distance",
 			"data": {"budget_in": DIFFICULT_MOVE_CAP_IN, "advance_in": advance,
 				"target": target_unit.get_name()}})
-	# Rules 3.6 (SHO-16) SETTLED Cumbersome gate: the position solver, the flank doctrine and the
-	# rush demote above rewrite the action AFTER the tree/plan gates, so settle it once more. A
-	# Cumbersome unit ends on HOLD or a plain ADVANCE, never a volley after moving; the rule line
-	# is emitted once per activation (the earlier gates may already have named it).
-	var settled := cumbersome_settle(unit, action, do_shoot, shoot_range)
-	if bool(settled["changed"]):
-		action = int(settled["action"])
-		do_shoot = bool(settled["shoot"])
-		report["action"] = action
-		report["shoot"] = do_shoot
-		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
-		if not cumb_named:
-			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
-	# E2 (EPOCH_76_MOVE_FIXES): every re-gate above has spoken — only a move spends the Speed Feat.
-	for taken in feats_pending:
-		_settle_speed_feat(unit, action, report, taken)
-	# A0 (NML-202): the AI feeds execute_intent() the SAME intent shape the player's
-	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
-	var band_in: float = (rush if action == AiDecision.Action.RUSH
-		else (advance if action == AiDecision.Action.ADVANCE else 0.0))
-	var charge_band_in := melee_shroud_charge_in(charge_reach, target_unit, _round_now())
-	if planned_verb >= 0 and action != planned_verb:
-		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
-	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
-		"charge_band_in": charge_band_in, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
-		"enemy_dist_in": enemy_dist, "to_objective": to_obj, "to_flank": to_flank,
-		"source": "ai", "why": action_why})
-	return execute_intent(intent, report)
+	return {"action": action, "shoot": do_shoot, "why": action_why}
 
 
 ## A0 (NML-202) — the ONE executor both feeders call: `_act` (source "ai") and the player's
