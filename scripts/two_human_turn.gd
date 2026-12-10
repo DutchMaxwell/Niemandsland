@@ -6,9 +6,6 @@ extends RefCounted
 ## that did NOT take the round's last activation opens the next round (GF/AoF v3.5.1 "Rounds,
 ## Turns & Activations"). No scene access: the caller passes the eligible-unit counts as a
 ## Dictionary {slot: int}, read AFTER the activation being reported.
-##
-## Not wired into the game yet. TurnManager is dormant in solo and alternation_next is solo-only
-## (one human, one AI), so neither is touched.
 
 const NONE: int = -1
 
