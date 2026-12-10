@@ -58,8 +58,8 @@ const SHAPES := {
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
 ## and where it belongs; the row is deleted when the choice is wired (test (4) goes red until it is).
 const KNOWN_GAPS := {
-	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target: the radial Spot still rolls on the table; it records the pick "
-		+ "as this answer next (one-core-beats/spot-choice). Without a pick the core spots the nearest enemy, as before"},
+	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
+		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
