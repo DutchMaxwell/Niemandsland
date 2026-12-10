@@ -63,6 +63,8 @@ func test_the_count_is_the_cores_answer_over_where_the_models_stand() -> void:
 	assert_int(n).override_failure_message("the table counted itself (%d), it did not ask the core" % n).is_equal(5)
 	assert_array(pairs).is_equal([[Vector3(1.0, 2.0, 3.0), Vector3(4.0, 5.0, 6.0)]])
 	assert_int(view.asked.size()).is_equal(1)
+	if view.asked.is_empty():
+		return   # the table never asked the core: the reds above say so
 	var q: Array = view.asked[0]
 	var shooter: PackedFloat64Array = q[0]
 	assert_int(shooter.size()).override_failure_message("two host models and the hero, 8 numbers each").is_equal(24)
