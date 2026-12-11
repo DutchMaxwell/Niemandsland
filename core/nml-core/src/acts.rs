@@ -1103,7 +1103,18 @@ pub const EPOCH_134_SPELL_RAPID_CHARGE: u32 = 134;
 ///   search (`deployment::arrive_one_plan`, self-play's `arrive_one(zones=...)`) tested the model centres against the
 ///   mission shape; from 135 every base stands wholly inside it (`zones_contain_base`), the human judge's test.
 pub const EPOCH_135_MISSION_RESERVE_BASE: u32 = 135;
-pub const CURRENT_RULES_EPOCH: u32 = 135;
+/// EPOCH 136 (the round-start order is the owner's): `CURRENT_RULES_EPOCH` is bumped to 136 and the recorder mirror
+/// (`act_recorder.gd`) stamps 136 in the same change. Records stamped 135 or below replay byte-exact.
+/// - GF / AoF Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which
+///   should be done first, if all the rules affect only one player, then that player may decide the order." Growth places
+///   its marker "at the beginning of each round if it's on the table and isn't Shaken" (army book 3.5.3); Battleborn /
+///   Steadfast recovery, Ambush and Reinforcement arrivals happen at the same moment. A marker only helps its owner, so the
+///   owner's order is recovery and arrivals first, growth last. Below 136 the growth sweep ran first (a unit that recovered
+///   or arrived at that round start got no marker); from 136 `round::round_start_beats` names recovery -> Ambush ->
+///   Reinforcement -> growth, the round-1 opening sweeps growth after the Rapid Ambush arrivals, and `io.rs` derives a unit
+///   that arrived this round as swept.
+pub const EPOCH_136_ROUND_START_ORDER: u32 = 136;
+pub const CURRENT_RULES_EPOCH: u32 = 136;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2502,7 +2513,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 135, "the live epoch is EPOCH_135_MISSION_RESERVE_BASE");
+        assert_eq!(CURRENT_RULES_EPOCH, 136, "the live epoch is EPOCH_136_ROUND_START_ORDER");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2512,11 +2523,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":135}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":136}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 135"
+            "a fresh play_game() now stamps the bumped epoch, 136"
         );
     }
 

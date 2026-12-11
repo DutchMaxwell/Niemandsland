@@ -24,26 +24,48 @@ static func _frozen_both_ai(seq: Array, round_number: int) -> void:
 	seq.append("reinforcement")   # await _reinforcement_round_start(round_number)
 
 
-func test_the_solo_round_start_runs_the_frozen_order() -> void:
+## Run `body` with the game's rules epoch set to `epoch` (restored after).
+static func _at_epoch(epoch: int, body: Callable) -> Variant:
+	var keep := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var out: Variant = body.call()
+	AiActRecorder.rules_epoch = keep
+	return out
+
+
+func test_the_solo_round_start_runs_the_frozen_order_below_epoch_136() -> void:
 	var frozen: Array = []
 	_frozen_solo(frozen)
-	assert_array(SoloController.round_start_beats()).is_equal(frozen)
+	var now: Array = _at_epoch(AiActRecorder.EPOCH_136_ROUND_START_ORDER - 1, func() -> Array: return SoloController.round_start_beats())
+	assert_array(now).is_equal(frozen)
 
 
 ## The both-AI table runs the same order; against its frozen copy the only difference is the mobile marker (11.2).
-func test_the_both_ai_round_start_differs_from_its_frozen_copy_only_by_the_marker() -> void:
+func test_the_both_ai_round_start_differs_from_its_frozen_copy_only_by_the_marker_below_epoch_136() -> void:
+	var now: Array = _at_epoch(AiActRecorder.EPOCH_136_ROUND_START_ORDER - 1, func() -> Array: return SoloController.round_start_beats())
 	for round_number in [2, 3, 4, 5, 6]:
 		var frozen: Array = []
 		_frozen_both_ai(frozen, round_number)
-		var now: Array = SoloController.round_start_beats()
 		assert_array(now.filter(func(b: String) -> bool: return b != "mobile_marker")).override_failure_message(
 			"round %d: %s, frozen %s" % [round_number, now, frozen]).is_equal(frozen)
 		assert_array(now).contains(["mobile_marker"])
 
 
-## The core's own answer: one order, Reinforcement after the Ambush arrivals (army book, Reinforcement: "at the beginning
+## EPOCH_136_ROUND_START_ORDER (GF / AoF v3.6.0 p.13, the owner's order): recovery and the arrivals before the growth
+## sweep, every later round and the round-1 opening alike.
+func test_the_round_start_runs_recovery_and_arrivals_before_growth_at_epoch_136() -> void:
+	var now: Array = _at_epoch(AiActRecorder.EPOCH_136_ROUND_START_ORDER, func() -> Array: return SoloController.round_start_beats())
+	assert_array(now).is_equal(["mobile_marker", "recovery", "ambush", "reinforcement", "growth"])
+	assert_bool(_at_epoch(AiActRecorder.EPOCH_136_ROUND_START_ORDER, func() -> bool: return SoloController.opening_growth_after_arrivals())).is_true()
+	assert_bool(_at_epoch(AiActRecorder.EPOCH_136_ROUND_START_ORDER - 1, func() -> bool: return SoloController.opening_growth_after_arrivals())).is_false()
+
+
+## The core's own answer at both legs: Reinforcement after the Ambush arrivals (army book, Reinforcement: "at the beginning
 ## of the next round after Ambushers have been deployed").
 func test_the_core_names_the_order_and_reinforcement_follows_ambush() -> void:
-	var beats: Array = Array((ClassDB.instantiate("NmlCore") as Object).call("round_start_beats"))
-	assert_array(beats).is_equal(["growth", "mobile_marker", "recovery", "ambush", "reinforcement"])
-	assert_int(beats.find("ambush")).is_less(beats.find("reinforcement"))
+	var core := ClassDB.instantiate("NmlCore") as Object
+	for epoch in [AiActRecorder.EPOCH_136_ROUND_START_ORDER - 1, AiActRecorder.EPOCH_136_ROUND_START_ORDER]:
+		var beats: Array = Array(core.call("round_start_beats", epoch))
+		assert_int(beats.find("ambush")).is_less(beats.find("reinforcement"))
+	assert_array(Array(core.call("round_start_beats", AiActRecorder.EPOCH_136_ROUND_START_ORDER - 1))) \
+		.is_equal(["growth", "mobile_marker", "recovery", "ambush", "reinforcement"])

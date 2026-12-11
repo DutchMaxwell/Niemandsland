@@ -798,11 +798,18 @@ impl NmlCore {
         nml_core::round::first_turn(finished_first, has_first, has_other)
     }
 
-    /// The order of the beats at the start of every round after the first (`round::round_start_beats`): "growth",
-    /// "mobile_marker", "recovery", "ambush", "reinforcement". The table runs each beat in this order.
+    /// The order of the beats at the start of every round after the first for a record stamped `rules_epoch`
+    /// (`round::round_start_beats`): names from "growth", "mobile_marker", "recovery", "ambush", "reinforcement". The table
+    /// runs each beat in this order.
     #[func]
-    fn round_start_beats(&self) -> PackedStringArray {
-        nml_core::round::round_start_beats().iter().map(|b| GString::from(*b)).collect()
+    fn round_start_beats(&self, rules_epoch: i64) -> PackedStringArray {
+        nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
+    }
+
+    /// Whether the round-1 opening sweeps the growth markers after the Rapid Ambush arrivals (`round::opening_growth_after_arrivals`).
+    #[func]
+    fn opening_growth_after_arrivals(&self, rules_epoch: i64) -> bool {
+        nml_core::round::opening_growth_after_arrivals(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32)
     }
 
     /// Whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does (`round::final_round`).

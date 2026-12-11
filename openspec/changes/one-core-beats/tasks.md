@@ -129,8 +129,9 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   as it always did, until 11.2.
 - [x] 11.2 fix(solo): the both-AI round start walks the mobile marker (drop the skip in `SoloController.round_start_beats`);
   changes recorded arena outcomes on VIP Escort games: rules-epoch question first.
-- [ ] 11.3 fix(core): the round-start order is the owner's dominant pick (GF / AoF Advanced Rulebook v3.6.0 p.13: the
+- [x] 11.3 fix(core): the round-start order is the owner's dominant pick (GF / AoF Advanced Rulebook v3.6.0 p.13: the
   player the rules affect decides the order): Shaken recovery, Ambush arrivals and Reinforcement before the growth
-  markers, so a recovered or just-arrived grower gets its marker; new rules epoch.
+  markers, so a recovered or just-arrived grower gets its marker; the round-1 opening sweeps growth after the Rapid
+  Ambush arrivals; rules epoch 136 (`EPOCH_136_ROUND_START_ORDER`, `io.rs` derives a same-round arrival as swept).
 - [x] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat ran on that path): it runs
   the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).

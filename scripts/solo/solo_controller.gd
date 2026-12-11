@@ -7057,10 +7057,15 @@ static func pending_replies_at_round_start(ai_opens: bool) -> int:
 	return 1 if ai_opens else 0
 
 
-## The beats of a round start after the first, in the order the rules core names (`NmlCore.round_start_beats`), the same
-## for every table that runs `_solo_round_start` (solo and both-AI).
+## The beats of a round start after the first, in the order the rules core names for the game's rules epoch
+## (`NmlCore.round_start_beats`), the same for every table that runs a round start.
 static func round_start_beats() -> Array:
-	return Array((ClassDB.instantiate("NmlCore") as Object).call("round_start_beats"))
+	return Array((ClassDB.instantiate("NmlCore") as Object).call("round_start_beats", AiActRecorder.rules_epoch))
+
+
+## Whether the round-1 opening sweeps the growth markers after the Rapid Ambush arrivals (`NmlCore.opening_growth_after_arrivals`).
+static func opening_growth_after_arrivals() -> bool:
+	return bool((ClassDB.instantiate("NmlCore") as Object).call("opening_growth_after_arrivals", AiActRecorder.rules_epoch))
 
 
 # === PRIMITIVE "Pass Turn" + its first user, Delayed Action ====================================

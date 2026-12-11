@@ -201,14 +201,26 @@ pub fn first_turn(finished_first: i64, has_first: bool, has_other: bool) -> i64 
 /// Ambushers have been deployed" (army book, Reinforcement, 3.5.3). The rest happen "at the beginning of each round"
 /// (Growth, Battleborn / Steadfast, the VIP Escort marker, Ambush "at the start of any round after the first"); GF / AoF
 /// Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which should be
-/// done first, if all the rules affect only one player, then that player may decide the order." This is the order the
-/// table has always run (growth markers, the mobile marker, Shaken recovery, Ambush arrivals, Reinforcement); one source
-/// for every seat that runs a round start.
-pub const ROUND_START_BEATS: [&str; 5] = ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"];
+/// done first, if all the rules affect only one player, then that player may decide the order." Below
+/// `EPOCH_136_ROUND_START_ORDER` this is the order the table always ran (`ROUND_START_BEATS_BEFORE_136`); from 136 it is the
+/// owner's order (`ROUND_START_BEATS`): a growth marker only helps its owner, so recovery and the arrivals come first and a
+/// unit that recovered or arrived gets its marker. One source for every seat that runs a round start.
+pub const ROUND_START_BEATS: [&str; 5] = ["mobile_marker", "recovery", "ambush", "reinforcement", "growth"];
+pub const ROUND_START_BEATS_BEFORE_136: [&str; 5] = ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"];
 
-/// The round-start beat order (`ROUND_START_BEATS`), asked by the table through the `round_start_beats` door.
-pub fn round_start_beats() -> &'static [&'static str] {
-    &ROUND_START_BEATS
+/// The round-start beat order for a record stamped `rules_epoch`, asked by the table through the `round_start_beats` door.
+pub fn round_start_beats(rules_epoch: u32) -> &'static [&'static str] {
+    if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_136_ROUND_START_ORDER) {
+        &ROUND_START_BEATS
+    } else {
+        &ROUND_START_BEATS_BEFORE_136
+    }
+}
+
+/// Whether the round-1 opening sweeps the growth markers AFTER the Rapid Ambush arrivals (from
+/// `EPOCH_136_ROUND_START_ORDER`, the same p.13 owner's order) instead of before them.
+pub fn opening_growth_after_arrivals(rules_epoch: u32) -> bool {
+    crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_136_ROUND_START_ORDER)
 }
 
 /// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
@@ -321,7 +333,7 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, RoundWords};
+    use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, opening_growth_after_arrivals, RoundWords};
     use crate::state::{Objective, State};
     use crate::unit::UnitStatic;
     use crate::IN2M;
@@ -427,10 +439,21 @@ mod tests {
     }
 
     #[test]
-    fn the_round_start_beats_run_in_one_order_with_reinforcement_after_ambush() {
-        assert_eq!(round_start_beats(), ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"]);
-        let at = |b: &str| round_start_beats().iter().position(|x| *x == b).unwrap();
-        assert!(at("ambush") < at("reinforcement"), "a Reinforcement copy is placed after Ambushers have been deployed");
+    fn the_round_start_beats_below_epoch_136_keep_the_tables_old_order() {
+        let old = round_start_beats(crate::acts::EPOCH_135_MISSION_RESERVE_BASE);
+        assert_eq!(old, ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"]);
+        assert!(!opening_growth_after_arrivals(crate::acts::EPOCH_135_MISSION_RESERVE_BASE), "round 1: growth, then Rapid Ambush");
+    }
+
+    #[test]
+    fn the_round_start_beats_from_epoch_136_run_recovery_and_arrivals_before_growth() {
+        let new = round_start_beats(crate::acts::EPOCH_136_ROUND_START_ORDER);
+        assert_eq!(new, ["mobile_marker", "recovery", "ambush", "reinforcement", "growth"]);
+        assert!(opening_growth_after_arrivals(crate::acts::EPOCH_136_ROUND_START_ORDER), "round 1: Rapid Ambush, then growth");
+        for beats in [new, round_start_beats(0)] {
+            let at = |b: &str| beats.iter().position(|x| *x == b).unwrap();
+            assert!(at("ambush") < at("reinforcement"), "a Reinforcement copy is placed after Ambushers have been deployed");
+        }
     }
 
     #[test]
