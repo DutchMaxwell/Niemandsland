@@ -82,3 +82,8 @@ static func unit_placed(main: Node) -> void:
 ## Whether the reserve prompt stands on screen.
 static func prompt_open(main: Node) -> bool:
 	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
+
+
+## The host's Next Round (an online room: the advance and its round-start beats).
+static func next_round(main: Node) -> void:
+	await main._do_next_round()

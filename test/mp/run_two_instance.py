@@ -1228,15 +1228,19 @@ class Run:
 
     def mission_reserves_scenario(self) -> None:
         """A roles mission online (GF v3.6.0 p.26, The Rescue: "At the beginning of each round after the first, the players
-        must roll one die for each unit in reserves, and on a 4+ may place it"): at the round-2 start the host rolls the
-        guest's two mission reserves through the rules core, both tables hold the same rolls, the guest is asked to place
-        the winner, and the landing reaches the host; the miss stays off the table on both."""
+        must roll one die for each unit in reserves, and on a 4+ may place it"): at the automatic round-2 start the host
+        rolls the guest's two mission reserves through the rules core, both tables hold the same rolls, the guest is
+        asked to place the winner, and the landing reaches the host; the miss stays off the table on both."""
         mr = ("mp2_mr_a", "mp2_mr_b")
         self.command_both("setup")
         self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
         self.command_both("set_automatic")
         self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
-        self.command("host", "mission_round")
+        # Round 1 ends the production way: the host's activation hands the turn over, the guest's activation fact ends
+        # the round on the host, whose automatic round start runs the round-2 Ambush beat.
+        self.command("host", "activate", {"unit": "mp2_mr_host", "slot": 1})
+        self.wait_condition("the turn handed to P2", lambda s: all(v.get("turn") == 2 for v in s.values()))
+        self.command("guest", "activate", {"unit": "mp2_mr_guest", "slot": 2})
         rolls = lambda s, role: [self._unit(s, role, u).get("mission_arrival_round") for u in mr]
         states = self.wait_condition(
             "round 2 on both peers, the host's rolls on the guest's table, the guest's reserve prompt open",

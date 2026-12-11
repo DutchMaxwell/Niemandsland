@@ -371,10 +371,6 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			var other: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]) + 1, "deepworks")
 			record["layout"] = JSON.stringify(other)
 		ok = _require_role("host", action) and _main.apply_generated_board(record)
-	elif action == "mission_round":
-		ok = _require_role("host", action)
-		if ok:
-			_main.call("_do_next_round")   # fire-and-forget: the host's round start waits for the guest's placement
 	elif action == "place_mission_reserve":
 		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
 		if ok:

@@ -3266,8 +3266,10 @@ func _hotseat_start_round(opener: int) -> void:
 				pass   # no two-human prompt for the defender's walk yet: the players move the VIP marker by hand
 			"recovery":
 				await _solo_battleborn_recovery()
-			"ambush":   # both human sides are asked, the opener's side first
-				if round_no >= 2:
+			"ambush":   # both human sides are asked, the opener's side first (online: the host's handshake with the owners)
+				if round_no >= 2 and _online_turn_room():
+					await _online_ambush_arrivals(round_no, opener)
+				elif round_no >= 2:
 					await _hotseat_ambush_arrivals(round_no, opener)
 			"reinforcement":   # a due promise is placed or lost, never skipped
 				if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):

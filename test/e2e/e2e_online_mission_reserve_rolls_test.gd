@@ -9,9 +9,14 @@ extends GdUnitTestSuite
 ## mission_reserve_round + mission_arrivals). The online host's round-start driver `_online_ambush_arrivals` never did,
 ## so online a mission reserve never had a winning roll and never landed, and the Last Stand loss never fired.
 ##
+## Nor did the online AUTOMATIC round start ask anybody: the last activation's fact ends the round on the host through
+## hotseat_record_activation -> _hotseat_end_round -> _hotseat_start_round, whose Ambush beat only had the local
+## hot-seat driver, which returns online; ordinary Ambush reserves were never asked there either.
+##
 ## The suite drives the REAL main.tscn doors on the host with the transport swapped out (the REAL NetworkManager, so
-## the real allow-list gate applies), then replays the host's frames into the REAL receiver for the guest's copy of the
-## units and runs the guest's own hand-over prompt there: the guest never rolls, it places what the host's dice let in.
+## the real allow-list gate applies) and reaches round 2 through the production round end (both sides' activation facts),
+## then replays the host's frames into the REAL receiver for the guest's copy of the units and runs the guest's own
+## hand-over prompt there: the guest never rolls, it places what the host's dice let in.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Reserve := preload("res://test/support/reserve_facade.gd")
@@ -55,7 +60,8 @@ func before_test() -> void:
 	_main.solo_ai_slots = {}
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	_main.opr_army_manager.current_round = 2
+	_main.opr_army_manager.current_round = 1
+	_main.set("_hotseat_turn", null)
 	_main.set("_ambush_turn_timeout_s", 0.3)
 	SoloHarness.controller(_main)
 	SoloHarness.instant(_main)
@@ -84,6 +90,16 @@ func _mission_reserve(pid: int, unit_name: String) -> GameUnit:
 	u.unit_properties["ambush_reserve"] = true
 	u.unit_properties["mission_reserve"] = true
 	return u
+
+
+## Round 1 ends the production way: each side's unit on the table activates and the host records the fact; the
+## last one ends the round and runs the round-2 start.
+func _automatic_round_end(units: Array) -> void:
+	for u in units:
+		var gu := u as GameUnit
+		gu.activate(1)
+		await _main.hotseat_record_activation(int(gu.unit_properties["player_id"]))
+	assert_int(_main.opr_army_manager.current_round).override_failure_message("fixture: round 1 ended").is_equal(2)
 
 
 func _mission(mission_id: String, attacker: int) -> void:
@@ -137,12 +153,11 @@ func _replay(calls: Array, method: String) -> void:
 
 func test_the_online_host_rolls_the_mission_reserves_and_asks_the_owner_of_a_winner(timeout := 120000) -> void:
 	_mission("the_rescue", 1)
-	_unit(1, "HostHolder", Vector3(-0.6, 0, 0))
-	_unit(2, "GuestHolder", Vector3(0.3, 0, -0.4))
+	var holders := [_unit(1, "HostHolder", Vector3(-0.6, 0, 0)), _unit(2, "GuestHolder", Vector3(0.3, 0, -0.4))]
 	var a := _mission_reserve(2, "GuestReserveA")
 	var b := _mission_reserve(2, "GuestReserveB")
 	_seed_one_win_one_loss()
-	await Reserve.online_ambush_arrivals(_main, 2, 1)
+	await _automatic_round_end(holders)
 	var text := _log_text()
 	assert_int(text.count("Reserve roll:")) \
 		.override_failure_message("online the host rolls one die per held mission reserve (2):\n%s" % text).is_equal(2)
@@ -162,12 +177,11 @@ func test_the_online_host_rolls_the_mission_reserves_and_asks_the_owner_of_a_win
 
 func test_the_guest_places_exactly_the_reserve_the_hosts_die_let_in(timeout := 120000) -> void:
 	_mission("the_rescue", 1)
-	_unit(1, "HostHolder", Vector3(-0.6, 0, 0))
-	_unit(2, "GuestHolder", Vector3(0.3, 0, -0.4))
+	var holders := [_unit(1, "HostHolder", Vector3(-0.6, 0, 0)), _unit(2, "GuestHolder", Vector3(0.3, 0, -0.4))]
 	var a := _mission_reserve(2, "GuestReserveA")
 	var b := _mission_reserve(2, "GuestReserveB")
 	_seed_one_win_one_loss()
-	await Reserve.online_ambush_arrivals(_main, 2, 1)
+	await _automatic_round_end(holders)
 	var winner: GameUnit = a if int(a.unit_properties.get("mission_arrival_round", 0)) == 2 else b
 	var loser: GameUnit = b if winner == a else a
 	# The guest's copy of the units has no roll of its own: only the host's frames tell it who arrives.
@@ -197,7 +211,7 @@ func test_the_guest_places_exactly_the_reserve_the_hosts_die_let_in(timeout := 1
 
 func test_a_last_stand_attacker_with_nothing_on_the_table_loses_its_reserve_on_both_tables(timeout := 120000) -> void:
 	_mission("last_stand", 2)
-	_unit(1, "DefenderHolder", Vector3(-0.6, 0, 0))
+	var holder := _unit(1, "DefenderHolder", Vector3(-0.6, 0, 0))
 	var held := _mission_reserve(2, "AttackerReserve")
 	var profile := OPRApiClient.OPRUnit.new()   # a real profile: a wrongly due Last Stand return could copy it
 	profile.name = "AttackerReserve"
@@ -208,7 +222,7 @@ func test_a_last_stand_attacker_with_nothing_on_the_table_loses_its_reserve_on_b
 	profile.game_system = "gf"
 	held.source_type = "opr"
 	held.source_data = profile
-	await Reserve.online_ambush_arrivals(_main, 2, 1)
+	await _automatic_round_end([holder])
 	assert_bool(held.is_destroyed()) \
 		.override_failure_message("online the host's round start loses the reserve (p.26):\n%s" % _log_text()).is_true()
 	var wounds := _calls("sync_model_wounds").filter(func(c: Array) -> bool: return str(c[0]) == held.unit_id)
@@ -228,3 +242,30 @@ func test_a_last_stand_attacker_with_nothing_on_the_table_loses_its_reserve_on_b
 	assert_bool(SoloController.unit_in_reserve(held)).override_failure_message("and no longer held").is_false()
 	assert_int(_main.opr_army_manager.get_all_game_units().size()) \
 		.override_failure_message("a lost reserve never comes back as a Last Stand copy:\n%s" % _log_text()).is_equal(units_before)
+
+
+# === One Ambush path per round start ===============================================================
+
+## Each round start runs the online handshake exactly once, whichever way the round ended: the automatic end (the last
+## activation's fact) and the host's Next Round each roll every held mission reserve once and ask its owner once. An
+## ordinary Ambush reserve waits in the same hand-over.
+func test_each_round_start_runs_one_ambush_path_once(timeout := 120000) -> void:
+	_mission("the_rescue", 1)
+	var holders := [_unit(1, "HostHolder", Vector3(-0.6, 0, 0)), _unit(2, "GuestHolder", Vector3(0.3, 0, -0.4))]
+	var mission := _mission_reserve(2, "GuestReserve")
+	var ambush := _unit(2, "GuestAmbusher", TRAY)
+	ambush.unit_properties["ambush_reserve"] = true
+	ambush.unit_properties["special_rules"] = ["Ambush"]
+	await _automatic_round_end(holders)
+	var text := _log_text()
+	assert_int(text.count("Reserve roll:")).override_failure_message("automatic end: one die for the one mission reserve:\n%s" % text).is_equal(1)
+	assert_int(_ambush_requests_for(2)).override_failure_message("automatic end: the owner asked once (wire: %s)" % str(_net.wire)).is_equal(1)
+	assert_int(text.count("Waiting for P2 — Ambush (round 2)")).is_equal(1)
+	mission.unit_properties["mission_arrival_round"] = 0
+	_net.wire.clear()
+	_main.battle_log.clear()
+	await Reserve.next_round(_main)   # the host's Next Round, round 2 -> 3
+	text = _log_text()
+	assert_int(_main.opr_army_manager.current_round).is_equal(3)
+	assert_int(text.count("Reserve roll:")).override_failure_message("Next Round: one die again:\n%s" % text).is_equal(1)
+	assert_int(_ambush_requests_for(2)).override_failure_message("Next Round: the owner asked once (wire: %s)" % str(_net.wire)).is_equal(1)
