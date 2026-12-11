@@ -27,33 +27,16 @@
     ],
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
-      "scripts/main.gd:_hotseat_rapid_ambush_round_one",
       "scripts/main.gd:_online_ambush_arrivals",
-      "scripts/main.gd:_online_rapid_ambush_round_one",
-      "scripts/main.gd:_set_aside_offtable_ambush",
       "scripts/main.gd:_solo_alternate_ambush_arrivals",
       "scripts/main.gd:_solo_ambush_redeploy_execute",
       "scripts/main.gd:_solo_beacon_reads_of",
-      "scripts/main.gd:_solo_begin_rapid_ambush_round_one",
       "scripts/main.gd:_solo_mission_reserve_rolls",
-      "scripts/main.gd:_solo_mission_reserves_set_aside",
-      "scripts/main.gd:_solo_rapid_ambush_round_one",
-      "scripts/main.gd:_solo_rapid_round_one_done",
-      "scripts/main.gd:_solo_recycle_reserves_lost",
-      "scripts/main.gd:_solo_reserve_arrival_violation",
-      "scripts/main.gd:_solo_reserve_cfg",
-      "scripts/main.gd:_solo_reserve_slots",
       "scripts/main.gd:_solo_reserve_table_presence",
       "scripts/main.gd:_solo_stamp_rule_unit_arrival",
-      "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
-      "scripts/solo/solo_controller.gd:_mission_arrival",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
       "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
       "scripts/solo/solo_controller.gd:human_reserve_units",
-      "scripts/solo/solo_controller.gd:mission_arrival_rolls",
-      "scripts/solo/solo_controller.gd:mission_arrival_set",
-      "scripts/solo/solo_controller.gd:mission_reserve_set",
-      "scripts/solo/solo_controller.gd:set_aside_human_ambush",
       "scripts/solo/solo_controller.gd:unit_in_reserve"
     ],
     "deploy_reinforcement": [
@@ -91,7 +74,8 @@
     "beats": [
       "scripts/main.gd:_solo_apply_strafing",
       "scripts/main.gd:_solo_human_strafing",
-      "scripts/main.gd:solo_begin_spot"
+      "scripts/main.gd:solo_begin_spot",
+      "scripts/main.gd:_solo_round_start"
     ],
     "cast": [],
     "human_cast": [],
@@ -106,16 +90,9 @@
       "scripts/solo/ai_combat_math.gd",
       "scripts/solo/ai_ev.gd:aura_granted_rules",
       "scripts/solo/ai_ev.gd:aura_granted_rule",
-      "scripts/solo/ai_ev.gd:rule_on_all_models",
-      "scripts/solo/ai_ev.gd:rule_on_most_models",
-      "scripts/solo/ai_ev.gd:most_models_of",
-      "scripts/solo/ai_ev.gd:most_models_family_on",
-      "scripts/solo/ai_ev.gd:has_exact_rule",
-      "scripts/solo/ai_ev.gd:facet_applies",
       "scripts/solo/ai_ev.gd:lacerate_only",
       "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias",
       "scripts/solo/ai_ev.gd:_stamp_map_cover_regen",
-      "scripts/solo/ai_ev.gd:unit_rating",
       "scripts/solo/ai_ev.gd:brace_unit_rule",
       "scripts/solo/ai_ev.gd:_parry_cancels",
       "scripts/solo/ai_ev.gd:_below_half_live",
@@ -133,8 +110,7 @@
       "scripts/solo/ai_ev.gd:SIX_P",
       "scripts/solo/ai_ev.gd:versatile_enabled",
       "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER",
-      "scripts/solo/ai_ev.gd:REGENERATION_TARGET",
-      "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06"
+      "scripts/solo/ai_ev.gd:REGENERATION_TARGET"
     ],
     "move_executor": [],
     "move_tree": [
@@ -152,23 +128,11 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/coherency_checker.gd:_get_edge_distance_in_direction",
-      "scripts/coherency_checker.gd:check_unit_coherency",
       "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world",
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
     "round_flow": [
-      "scripts/two_human_turn.gd:after_activation",
-      "scripts/two_human_turn.gd:can_activate",
-      "scripts/two_human_turn.gd:next_round_opener",
-      "scripts/two_human_turn.gd:start_round",
-      "scripts/main.gd:_solo_end_round",
-      "scripts/main.gd:_solo_round_start",
-      "scripts/main.gd:_solo_final_round_active",
-      "scripts/main.gd:_solo_mobile_marker_round_start",
-      "scripts/solo/solo_controller.gd:pending_replies_at_round_start",
-      "scripts/solo/solo_controller.gd:eligible_ai_units",
-      "scripts/solo/solo_controller.gd:eligible_units_for"
+      "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
@@ -465,7 +429,7 @@
         "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each unit's state facts (alive, joined to a host, riding, cargo capacity, Scout, held in reserve) into the rows of the core door deploy_side_units, which decides who fills a transport, who deploys as a drop and who waits for the Scout stage; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_side_setup": "asks the core door deploy_side_setup for the side's strip and the owned-marker missions' -Z / +Z owners and writes the owners into mission_markers; decides nothing",
-        "scripts/main.gd:_solo_ambush_human_turn": "the human's Ambush hand-over prompt: table lock, panel, the placed-unit read, the mission gates of the counted _solo_reserve_arrival_violation as a toast, the placement stamps and log lines; the round's order and the ready units come from the core door arrival_turn",
+        "scripts/main.gd:_solo_ambush_human_turn": "the human's Ambush hand-over prompt: table lock, panel, the placed-unit read, the mission reserve zone and gate warning of _solo_reserve_arrival_violation (the placement stands), the placement stamps and log lines; the round's order and the ready units come from the core door arrival_turn",
         "scripts/main.gd:_solo_log_ambush_variant_lines": "writes the arrival's variant log lines (Beacon note, Rapid Ambush round 1, alias claim of the core door reserve_claim, cargo aboard); decides nothing",
         "scripts/main.gd:_online_ambush_owner_turn": "the owner's side of the online Ambush handshake: asks the core door arrival_turn for its ready units, runs the human prompt, tells the host it is done",
         "scripts/main.gd:_online_side_has_reserve": "asks the core door arrival_turn whether the side has a unit that may arrive this round; decides nothing",
@@ -490,12 +454,31 @@
         "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing",
         "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing",
-        "scripts/solo/solo_controller.gd:deploy_spot": "packs one AI unit's deploy_place query (its base rows, the side's zone, section and gates, the discs placed so far, the enemy's bases, the objectives) with the core door deploy_unit_kind's flags (ignores_terrain, vanguard, place_in_in, skirmish) and carries the core's disc list on; a guest returns (host authority, OD-D2) and a refusal fails closed and is logged; decides nothing",
-        "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
-        "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing",
         "scripts/solo/solo_controller.gd:arrival_projection_of": "packs each unit of a side (alive, held in reserve, inside a transport, its arrival_rings answer, its alive models' positions and base radii) for the core door arrival_projection and maps its answer back to units and names; decides nothing",
         "scripts/solo/solo_controller.gd:beacon_points": "returns the beacon circles of the core door arrival_projection (through arrival_projection_of); decides nothing",
-        "scripts/main.gd:_solo_warn_ambush_proximity": "the human Ambush arrival warning: the enemy units come from the core door arrival_projection, the table measures each gap, the core door arrival_warning names the breach and the beacon waiver, beacon_reads its notice; writes the waiver line or the warning text"
+        "scripts/main.gd:_solo_warn_ambush_proximity": "the human Ambush arrival warning: the enemy units come from the core door arrival_projection, the table measures each gap, the core door arrival_warning names the breach and the beacon waiver, beacon_reads its notice; writes the waiver line or the warning text",
+        "scripts/main.gd:_solo_reserve_cfg": "reads the mission catalog's reserves entry once the mission's roles are drawn ({} = this mission has none); the rule in it (sides, die, rounds) is the core's; decides nothing",
+        "scripts/main.gd:_solo_reserve_slots": "asks the core door mission_reserve_sides which slots the catalog's reserve rule covers (attacker first); decides nothing",
+        "scripts/main.gd:_solo_mission_reserves_set_aside": "after the last Attack & Defend phase sets aside, per side the core door mission_reserve_sides covers, the units that side did not deploy: the AI's queue leftover (its own pick) and the human's main-stage units (core door deploy_side_units) he left off the table (his choice); the count is the core door deploy_turn's reserved_N, checked by _solo_deploy_follow; writes the log line; decides nothing",
+        "scripts/main.gd:_solo_recycle_reserves_lost": "removes the units the core door mission_reserve_round names as lost (lost_units: Last Stand, nothing on the table, every held reserve) and names them in the log line; decides nothing",
+        "scripts/main.gd:_solo_reserve_arrival_violation": "packs the human's placed units (mission reserve or not, centre, bases), the AI's bases and the markers for the core door mission_reserve_judge and words its answer as the warning text; decides nothing",
+        "scripts/solo/solo_controller.gd:mission_arrival_rolls": "throws one tray die per unit the core door mission_reserve_round named, asks the core door mission_arrivals who arrives and stamps mission_arrival_round; decides nothing",
+        "scripts/solo/solo_controller.gd:mission_arrival_set": "stores the catalog's arrival zone and gate inches for the placer's arrive_one query; decides nothing",
+        "scripts/solo/solo_controller.gd:_mission_arrival": "the stored arrival zone and gate inches the placer packs into the core door arrive_one; decides nothing",
+        "scripts/solo/solo_controller.gd:mission_reserve_set": "flags the units set aside as mission reserves (held) and lists the AI's in its paced arrival list; decides nothing",
+        "scripts/solo/solo_controller.gd:mission_reserve_round": "packs every unit's state facts (side, alive, mission reserve, held) for the core door mission_reserve_round and turns its row indices into units; decides nothing",
+        "scripts/solo/solo_controller.gd:gate_words": "words a core gate answer {kind, limit_in} as the refusal text; decides nothing",
+        "scripts/solo/solo_controller.gd:set_aside_human_ambush": "the guided deployment's Ambush set-aside of the human side at the side pick: hands the side's units to set_aside_ambush (core door deploy_side_units 'ambush_aside') with nothing deployed yet; decides nothing",
+        "scripts/main.gd:_set_aside_offtable_ambush": "the Start-Game Ambush set-aside: the seat filter (solo seat, hot-seat Automatic, online host; never the AI's units, its set-aside is deploy_begin's), hands the units and where they stand to set_aside_ambush (core door deploy_side_units 'ambush_aside'), syncs the flag to the guest and writes the log line; decides nothing",
+        "scripts/main.gd:_solo_rapid_round_one_done": "the match rule state's once-per-game mark of the round-1 Rapid Ambush beat (survives a save); decides nothing",
+        "scripts/main.gd:_solo_begin_rapid_ambush_round_one": "opens the solo round-1 arrival beat when the core door arrival_turn names a side for round 1, seeds the round-1 opener from the roll-off winner (the core's roll_off) and holds the AI pump; decides nothing",
+        "scripts/main.gd:_solo_rapid_ambush_round_one": "runs the solo round-1 arrivals through _solo_alternate_ambush_arrivals (core door arrival_turn) and names the AI reserves the core door arrival_window still opens for round 1 (the 'may' it passed up); decides nothing",
+        "scripts/main.gd:_hotseat_rapid_ambush_round_one": "the hot-seat round-1 arrival beat: names the held (or, on a Manual table, still tray-standing) units the core door arrival_window opens for round 1, then a Manual table logs them and an Automatic table runs _hotseat_ambush_arrivals (core door arrival_turn); decides nothing",
+        "scripts/main.gd:_online_rapid_ambush_round_one": "the online host's round-1 arrival beat: once per game at the round-1 flip it runs the set-aside (_set_aside_offtable_ambush) and the host handshake _online_ambush_arrivals (core door arrival_turn); decides nothing",
+        "scripts/solo/solo_controller.gd:set_aside_ambush": "packs each unit's state facts (alive, joined, riding, held, the core reserve_claim, deployed) for the core door deploy_side_units and flags the 'ambush_aside' answer held; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_spot": "packs one AI unit's deploy_place query (its base rows, the side's zone, section and gates, the discs placed so far, the enemy's bases, the objectives) with the core door deploy_unit_kind's flags (ignores_terrain, vanguard, place_in_in, skirmish) and carries the core's disc list on; a guest returns (host authority, OD-D2) and a refusal fails closed and is logged; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing"
       }
     },
     "planner_spell": {
@@ -511,6 +494,32 @@
         "scripts/solo/ai_spell.gd:granted_rules_of": "reads the two units' spell_records and returns the answer of the core door spell_granted_rules (mods::table_granted_rules); decides nothing",
         "scripts/solo/ai_spell.gd:mods_for": "returns the answer of the core door spell_mods_for (mods::table_matches), the records one role reads; decides nothing",
         "scripts/solo/ai_spell.gd:plan_interference": "returns the answer of the core door spell_plan_interference (spell::plan_interference); decides nothing"
+      }
+    },
+    "round_flow": {
+      "groups": [
+        "round_flow"
+      ],
+      "adapters": {
+        "scripts/main.gd:_solo_end_round": "books the round end and begin through the core doors round_end / round_begin, ends the game on the core door final_round, runs the round-start beats and takes the side on turn from the core door first_turn; the rest is the summary, the peer broadcast and the AI pump; decides nothing",
+        "scripts/main.gd:_solo_final_round_active": "names the final round on the Next Round button from the core door final_round; UI text, decides nothing",
+        "scripts/main.gd:_solo_mobile_marker_round_start": "asks the core door marker_walks which mission markers walk and vip_walk_z where to, then hands the point to the defender's click prompt or applies the core's point; decides nothing",
+        "scripts/solo/solo_controller.gd:eligible_ai_units": "lists the AI side's units through is_eligible (eligible_units_for); the eligibility rule is is_eligible's; decides nothing",
+        "scripts/solo/solo_controller.gd:eligible_units_for": "lists one side's units that is_eligible accepts; the eligibility rule is is_eligible's; decides nothing",
+        "scripts/solo/solo_controller.gd:pending_replies_at_round_start": "AI pump bookkeeping: one reply owed iff the core's first turn is the AI's; decides nothing",
+        "scripts/two_human_turn.gd:_count": "reads one side's eligible-unit count from the caller's Dictionary (0 when absent): packing for the core doors first_turn / next_on_turn; decides nothing",
+        "scripts/two_human_turn.gd:after_activation": "records the activation and takes the next side on turn from the core door next_on_turn (round::next_on_turn); a report from the side not on turn changes nothing (the can_activate token check); decides nothing",
+        "scripts/two_human_turn.gd:can_activate": "token equality with the side on turn the core named (first_turn / next_on_turn); decides nothing",
+        "scripts/two_human_turn.gd:next_round_opener": "remembers which side took the round's last activation; the other side is the finished_first input of the core door first_turn; decides nothing",
+        "scripts/two_human_turn.gd:start_round": "takes the side on turn from the core door first_turn (round::first_turn, after the round-start arrivals); decides nothing"
+      }
+    },
+    "coherency_checker": {
+      "groups": [],
+      "adapters": {
+        "scripts/coherency_checker.gd:check_unit_coherency": "packs the unit's bases (via _base_row) and its rules book's chain (the core door book_chain_in) into the core door unit_coherency and words its answer (valid, isolated, spread) as the dock badge, the end-of-activation warning and the visualiser read it; a node-less model is sent as a far base and its distances are worded INF; decides nothing",
+        "scripts/coherency_checker.gd:_base_row": "packs one model's base (centre, standing height without the drag lift, radius, oval axes, yaw) from the measuring tool's shape into a row of the core door unit_coherency's query; decides nothing",
+        "scripts/coherency_checker.gd:_get_edge_distance_in_direction": "drawing geometry only: the base-edge offset the coherency visualiser's measurement lines start at (its one caller get_ground_edge_point feeds only coherency_visualizer.gd line drawing); no verdict, distance or rule outcome reads it"
       }
     }
   },
@@ -615,6 +624,7 @@
     ],
     "scripts/main.gd:_hotseat_ambush_arrivals": [
       "@deploy_arrival",
+      "scripts/main.gd:_hotseat_rapid_ambush_round_one",
       "scripts/main.gd:_hotseat_start_round"
     ],
     "scripts/main.gd:_hotseat_rapid_ambush_round_one": [
@@ -658,6 +668,7 @@
       "@deploy_arrival",
       "scripts/main.gd:_solo_both_ai_rapid_round_one",
       "scripts/main.gd:_solo_both_ai_round_start",
+      "scripts/main.gd:_solo_rapid_ambush_round_one",
       "scripts/main.gd:_solo_round_start"
     ],
     "scripts/main.gd:_solo_ambush_redeploy_execute": [
@@ -826,11 +837,6 @@
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
     ],
-    "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH": [
-      "@deploy_arrival",
-      "scripts/solo/solo_controller.gd:held_reserve_row",
-      "scripts/main.gd:_solo_log_ambush_variant_lines"
-    ],
     "scripts/solo/solo_controller.gd:_deploy_base_radius": [
       "@deploy_arrival",
       "@deploy_placement",
@@ -994,6 +1000,7 @@
     "scripts/solo/solo_controller.gd:human_reserve_units": [
       "@deploy_arrival",
       "scripts/main.gd:_arrival_held_of",
+      "scripts/main.gd:_solo_begin_rapid_ambush_round_one",
       "scripts/solo/solo_controller.gd:human_reserve_ready"
     ],
     "scripts/solo/solo_controller.gd:mission_arrival_rolls": [
@@ -1076,6 +1083,7 @@
       "@deploy_sequence",
       "scripts/main.gd:_engine_enemy",
       "scripts/main.gd:_hotseat_eligible_counts",
+      "scripts/main.gd:_hotseat_rapid_ambush_round_one",
       "scripts/main.gd:_on_battle_log_dropped",
       "scripts/main.gd:_reserve_refusal_text",
       "scripts/main.gd:_solo_apply_strafing",
@@ -1134,12 +1142,19 @@
       "scripts/solo/solo_controller.gd:face_nearest_enemy",
       "scripts/solo/solo_controller.gd:human_cargo_pending",
       "scripts/solo/solo_controller.gd:is_eligible",
+      "scripts/solo/solo_controller.gd:mission_reserve_round",
       "scripts/solo/solo_controller.gd:nearest_human_unit",
       "scripts/solo/solo_controller.gd:nearest_hurtable_enemy",
       "scripts/solo/solo_controller.gd:second_wind_candidate",
+      "scripts/solo/solo_controller.gd:set_aside_ambush",
       "scripts/solo/solo_controller.gd:shaken_lenders",
       "scripts/solo/solo_controller.gd:spell_candidates",
       "tools/position_parity.gd:<file>"
+    ],
+    "scripts/solo/solo_controller.gd:is_eligible": [
+      "scripts/solo/solo_controller.gd:_take_peeked_unit",
+      "scripts/solo/solo_controller.gd:eligible_units_for",
+      "scripts/solo/solo_controller.gd:peek_next_ai_unit"
     ],
     "scripts/solo/solo_controller.gd:vanguard_notes": [
       "@deploy_sequence"
@@ -1185,9 +1200,6 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06": [
-      "@planner_shared"
-    ],
     "scripts/solo/ai_spell.gd:spell_amplifier_mod": [
       "scripts/solo/solo_controller.gd:caster_casting_net"
     ],
@@ -1197,44 +1209,6 @@
     "scripts/solo/ai_ev.gd:aura_granted_rule": [
       "@planner_shared",
       "scripts/main.gd:_log_aura_grants"
-    ],
-    "scripts/solo/ai_ev.gd:rule_on_all_models": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_rule_on_all_models",
-      "scripts/solo/act_recorder.gd:_melee_shroud_params",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:rule_on_most_models": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_rule_on_most_models",
-      "scripts/solo/solo_controller.gd:morale_bonus_named_of",
-      "scripts/solo/solo_controller.gd:valiant_bonus_of",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:most_models_of": [
-      "@planner_shared"
-    ],
-    "scripts/solo/ai_ev.gd:most_models_family_on": [
-      "@planner_shared",
-      "scripts/solo/act_recorder.gd:_melee_shroud_params",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:has_exact_rule": [
-      "@hit_save_shared",
-      "@planner_shared",
-      "scripts/main.gd:_solo_unpredictable_rule",
-      "scripts/main.gd:_solo_versatile_no_gate",
-      "scripts/solo/solo_controller.gd:_hit_and_run_pick",
-      "scripts/solo/solo_controller.gd:reinforcement_offered",
-      "scripts/solo/solo_controller.gd:reinforcement_refusal",
-      "scripts/solo/ai_ev.gd:stamp_sergeant"
-    ],
-    "scripts/solo/ai_ev.gd:facet_applies": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_shred_facet_name",
-      "scripts/solo/ai_ev.gd:stamp_sergeant"
     ],
     "scripts/solo/ai_ev.gd:lacerate_only": [
       "@planner_shared",
@@ -1248,16 +1222,6 @@
     "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:stamp_sergeant"
-    ],
-    "scripts/solo/ai_ev.gd:unit_rating": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_aura_hero_for_morale",
-      "scripts/main.gd:_solo_unit_rating",
-      "scripts/solo/battle_sim.gd:_stamp_hero_aura",
-      "scripts/solo/battle_sim.gd:_unit_profile",
-      "scripts/solo/battle_sim.gd:unit_profile_dyn",
-      "scripts/solo/solo_controller.gd:_overlay_descriptor",
-      "scripts/solo/ai_ev.gd:ctx_for"
     ],
     "scripts/solo/ai_ev.gd:brace_unit_rule": [
       "@planner_shared",
@@ -1742,6 +1706,7 @@
       "beats_attack_doors": "one-core-beats/attack-doors",
       "beats_spot": "one-core-beats/spot-choice",
       "beats_strafing": "one-core-beats/strafing",
+      "beats_round_start": "one-core-beats/round-start",
       "move_research_arms": "one-core-move/4.1",
       "move_tree_decision": "one-core-move/4.6"
     },
@@ -1764,7 +1729,8 @@
         "scripts/main.gd:_solo_spot_click": "beats_spot",
         "scripts/radial_menu_controller.gd:_solo_begin_spot": "beats_spot",
         "scripts/main.gd:_on_units_dropped": "beats_strafing",
-        "scripts/main.gd:_solo_human_strafing": "beats_strafing"
+        "scripts/main.gd:_solo_human_strafing": "beats_strafing",
+        "scripts/main.gd:_solo_end_round": "beats_round_start"
       },
       "move_tree": {
         "scripts/main.gd:_run_solo_ai_turn": "move_tree_decision",
@@ -1788,10 +1754,10 @@
       "tree": "impact_total_dice"
     },
     "scripts/solo/ai_ev.gd": {
-      "erlkoenig": "most_models_family_on most_models_of rule_on_all_models rule_on_most_models unit_rating",
+      "erlkoenig": "",
       "live_helper": "aura_granted_rule aura_granted_rules",
       "table_dead": "",
-      "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance brace_unit_rule ctx_for facet_applies has_exact_rule lacerate_only over_in_gate profile_ev stamp_sergeant takedown_rule_for_profile versatile_best_mode",
+      "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance brace_unit_rule ctx_for lacerate_only over_in_gate profile_ev rules_view stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {

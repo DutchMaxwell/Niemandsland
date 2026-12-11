@@ -36,7 +36,7 @@ func test_the_table_lands_what_the_core_says_arrives() -> void:
 	sc.setup(army, null, null, 1, 2)
 	var faces := [5, 2]
 	var die := func() -> int: return int(faces.pop_front())
-	var rolled: Array = sc.mission_arrival_rolls(2, 3, 2, 5, die)
+	var rolled: Array = sc.mission_arrival_rolls([a, b], 3, 2, 5, die)
 	var want: Array = _core().call("mission_arrivals", PackedInt64Array([5, 2]), 3, 2, 5)
 	assert_int(rolled.size()).is_equal(2)
 	assert_array(rolled.map(func(r: Dictionary) -> bool: return bool(r["arrives"]))).is_equal(want)

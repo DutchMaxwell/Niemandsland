@@ -11,6 +11,10 @@
 - [x] 2.1 refactor(coherency): `CoherencyChecker.check_unit_coherency` asks `NmlCore.unit_coherency`; the door also
   returns the linked pairs the visualiser draws; the table's chain code is deleted. Proof:
   `test/one_core/core_unit_coherency_door_test.gd` (parity sweep against the frozen table law, the turned oval base).
+- [x] 2.2 refactor(coherency): the chain is the unit's rules book (`RulesRegistry.book_chain_in`, the core) for every
+  caller; the checker's own 9" and the callers' skirmish flag are gone. `check_unit_coherency`, `_base_row` and the
+  visualiser's `_get_edge_distance_in_direction` are census adapters (sweep `coherency_checker`). Proof:
+  `test/coherency_checker_test.gd::test_the_chain_is_the_units_book_for_every_caller`.
 
 ## 3. casualty-order-and-delete
 

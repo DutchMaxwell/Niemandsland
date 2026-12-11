@@ -532,7 +532,7 @@ func test_attacker_pick_target_reaches_the_joined_hero_and_his_own_defense() -> 
 
 
 ## TC-023, the SAVE step: "all models have this rule" is a UNIT quantifier, and a Takedown save is a unit of
-## [1]'s (GF v3.5.1 p.14). AiEv.rule_on_all_models(…, solo) is the seam main._solo_rule_on_all_models routes
+## [1]'s (GF v3.5.1 p.14). the core's ev_rule_on_all over AiEv.rules_view(…, false) is the seam main._solo_rule_on_all_models routes
 ## through, so the Fortified / Guarded / Shielded / Self-Repair family sees the picked model's OWN unit alone.
 ## Adversarial-review finding A1: the window used to close before the saves, so sniping a trooper out of a
 ## Fortified squad that carries a NON-Fortified attached hero denied him the AP(-1) his unit of [1] has.
@@ -543,20 +543,20 @@ func test_takedown_all_models_rules_answer_for_the_picked_models_own_unit() -> v
 	hero.unit_properties["special_rules"] = ["Hero"]           # the joined hero has NO Fortified
 	squad.unit_properties["attached_heroes"] = [hero]
 	# Unit-wide view (every other attack in the game): the plain hero withholds the squad's rule.
-	assert_bool(AiEv.rule_on_all_models(squad, "Fortified")).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad), "Fortified")).is_false()
 	# Unit-of-[1] view: the sniped trooper's own unit answers, so the AP(-1) he carries actually applies.
-	assert_bool(AiEv.rule_on_all_models(squad, "Fortified", true)) \
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad, false), "Fortified")) \
 		.override_failure_message("a Takedown target must keep the all-models rule its OWN unit carries") \
 		.is_true()
-	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", true))).is_equal(1)
-	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", false))).is_equal(2)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad, false), "Fortified"))).is_equal(1)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad), "Fortified"))).is_equal(2)
 	# The collapse never INVENTS a rule: the hero's unit of [1] still has no Fortified of its own …
-	assert_bool(AiEv.rule_on_all_models(hero, "Fortified", true)).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(hero, false), "Fortified")).is_false()
 	# … and the rulebook's own example — a Stealth hero inside a plain squad — keeps his -1 to hit.
 	hero.unit_properties["special_rules"] = ["Hero", "Stealth"]
-	assert_bool(AiEv.rule_on_all_models(squad, "Stealth", true)).is_false()
-	assert_bool(AiEv.rule_on_all_models(hero, "Stealth", true)).is_true()
-	assert_bool(AiEv.rule_on_all_models(null, "Stealth", true)).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad, false), "Stealth")).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(hero, false), "Stealth")).is_true()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(null, false), "Stealth")).is_false()
 
 
 ## Wave-4 Royal Legion (Mummified Undead army-book rule): +4" shooting range. The +2" Charge is verified
@@ -1359,11 +1359,12 @@ func test_pull_stragglers_restores_coherency_without_moving_the_advanced_models(
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	var models: Array = unit.get_alive_models()
+	var chain := 9.0   # the GF book's chain
 	var cfg: Array = [Vector3(0, 0, 0), Vector3(r * 2.8, 0, 0), Vector3(0, 0, 0.30)]   # model2 marooned 0.30 m away
-	assert_bool(solo._config_coherent_world(models, cfg, CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES)).is_false()
-	var ok: bool = solo._pull_stragglers_coherent_world(models, cfg, [], CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES)
+	assert_bool(solo._config_coherent_world(models, cfg, chain)).is_false()
+	var ok: bool = solo._pull_stragglers_coherent_world(models, cfg, [], chain)
 	assert_bool(ok).is_true()
-	assert_bool(solo._config_coherent_world(models, cfg, CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES)).is_true()
+	assert_bool(solo._config_coherent_world(models, cfg, chain)).is_true()
 	# The two advanced models did NOT retreat (minimal repair — the under-move fix).
 	assert_float((cfg[0] as Vector3).distance_to(Vector3(0, 0, 0))).is_less(0.01)
 	assert_float((cfg[1] as Vector3).distance_to(Vector3(r * 2.8, 0, 0))).is_less(0.01)
@@ -2426,7 +2427,7 @@ func test_reanimation_gate_never_prefix_matches_the_aura() -> void:
 	assert_bool(aura_only.has_special_rule("Reanimation")) \
 		.override_failure_message("NML-1112 — the plain reader must tell the aura from the rule too") \
 		.is_false()
-	assert_bool(SoloController.has_exact_rule(aura_only, "Reanimation")) \
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(aura_only, false), "Reanimation")) \
 		.override_failure_message("the exact reader must tell 'Reanimation' from 'Reanimation Aura'") \
 		.is_false()
 
@@ -2517,7 +2518,7 @@ func test_wall_clamp_partial_revert_keeps_a_coherent_gate_result() -> void:
 	var models: Array = ai.get_alive_models()
 	var start: Array = [Vector3(-0.02, 0, -0.06), Vector3(-0.02, 0, -0.02), Vector3(-0.02, 0, 0.02)]
 	var planned: Array = [Vector3(0.20, 0, -0.06), Vector3(0.20, 0, -0.02), Vector3(0.07, 0, 0.02)]
-	var chain: float = CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES
+	var chain := 9.0   # the GF book's chain
 	assert_bool(solo._config_coherent_world(models, planned, chain)).is_false()   # the plan itself is torn
 	var gated: Array = solo._finalize_placement(ai, models, start, planned, false, null, [])
 	assert_bool(solo._config_coherent_world(models, gated, chain)).is_true()

@@ -425,6 +425,24 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
+    /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
+    /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
+    /// true, "advance", "rush", "reach", "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or [], "lines": the band verdicts to log}`
+    /// or `{"ok": false, "reason"}`. One board serves the whole band block: the caller frees `h`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: f64, feat_advance_in: f64, feat_rush_in: f64,
+        vr_charge_in: f64, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = Seams { rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), ..self.seams_for_step() };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::activation_bands_of(&slot.statics, &slot.cap.state, &unit.to_string(), &target.to_string(), bounding_in,
+            [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
+    }
+
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
     /// inches and `"widened_by"` (the rules that add to the printed band). Empty, with `last_error()` set, for an
     /// unknown handle or unit. A `done` step_activation answer also carries `"delta"` (what changed, per unit).
@@ -745,6 +763,19 @@ impl NmlCore {
     #[func]
     fn round_opener(&self, finished_first: i64, has_first: bool, has_other: bool) -> i64 {
         nml_core::round::round_opener(finished_first, has_first, has_other)
+    }
+
+    /// Who is on turn at a round start, asked after the round-start arrivals landed (`round::first_turn`): the opener,
+    /// the other side when the opener has no unit on the table, 0 when neither side has one.
+    #[func]
+    fn first_turn(&self, finished_first: i64, has_first: bool, has_other: bool) -> i64 {
+        nml_core::round::first_turn(finished_first, has_first, has_other)
+    }
+
+    /// Whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does (`round::final_round`).
+    #[func]
+    fn final_round(&self, round: i64, rounds_total: i64) -> bool {
+        nml_core::round::final_round(round, rounds_total)
     }
 
     /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
@@ -1434,6 +1465,19 @@ impl NmlCore {
         nml_core::unit::royal_legion_range_in(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32)
     }
 
+    /// PR-4: a unit's own shooting permissions (`nml_core::unit::shoot_flags`) off the table's profile dictionary, read with
+    /// no board: `{"quick_shot", "versatile_reach_range_in"}`.
+    #[func]
+    fn shoot_flags(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let f = nml_core::unit::shoot_flags(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("quick_shot", f.quick_shot);
+        d.set("versatile_reach_range_in", f.versatile_reach_range_in);
+        d
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
@@ -1465,8 +1509,57 @@ impl NmlCore {
         d
     }
 
+    /// Whether EVERY living member of the joined unit carries `rule` (`unit::table_rule_on`, All). `view` is
+    /// `AiEv.rules_view`: `alive`, `special_rules` and `heroes` (one such member per attached hero; none for Takedown's
+    /// unit of [1]). The rule is the core's; this only converts.
+    #[func]
+    fn ev_rule_on_all(&self, view: VarDictionary, rule: GString) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::All, 0)
+    }
+
+    /// Whether MOST living models of the joined unit carry `rule` (`unit::table_rule_on`, Most; ruling D-MOST): a
+    /// strict majority, each living joined hero one model. `view` as in `ev_rule_on_all`.
+    #[func]
+    fn ev_rule_on_most(&self, view: VarDictionary, rule: GString) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
+    }
+
+    /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,
+    /// Family). `view` as in `ev_rule_on_all`.
+    #[func]
+    fn ev_rule_on_family(&self, view: VarDictionary, rule: GString, rules_epoch: i64) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Family,
+            rules_epoch.max(0) as u32)
+    }
+
+    /// The rating X of the host's unit-level "Name(X)" rule (`rules::unit_rating`), 0 when absent. `view` is
+    /// `AiEv.rules_view` (its `special_rules`; a `{"name": ...}` entry carries no rating, as on the table).
+    #[func]
+    fn rules_unit_rating(&self, view: VarDictionary, rule_name: GString) -> i64 {
+        nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
+    }
+
+    /// Whether the host carries `rule` by its EXACT name, rating stripped (`unit::has_exact_rule`). `view` is
+    /// `AiEv.rules_view`.
+    #[func]
+    fn rules_has_exact(&self, view: VarDictionary, rule: GString) -> bool {
+        nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
+    }
+
+    /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
+    /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
+    #[func]
+    fn rules_facet_applies(&self, params: VarDictionary, profile_range: i64) -> bool {
+        let flag = |k: &str| crate::plain::flag(&params.get(k).unwrap_or_default());
+        nml_core::unit::facet_applies(flag("melee_only"), flag("shooting_only"), profile_range)
+    }
+
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
-    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias"}`. GF v3.6 Ambush: "May be set aside before deployment".
+    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias", "rapid"}`. GF v3.6 Ambush: "May be set aside before
+    /// deployment"; `rapid` = Rapid Ambush ("including the first" round).
     #[func]
     fn reserve_claim(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
@@ -1477,6 +1570,7 @@ impl NmlCore {
         d.set("alias", &GString::from(&c.alias));
         d.set("counts_as", &GString::from(&c.counts_as));
         d.set("infiltrate_alias", c.infiltrate_alias);
+        d.set("rapid", c.rapid);
         d
     }
 
@@ -2299,11 +2393,39 @@ impl NmlCore {
         out
     }
 
+    /// D8a: the slots a mission's reserve rule (`reserves_json` = the catalog entry) covers, attacker first
+    /// (`deployment::mission_reserve_sides`). Returns `{"sides"}`; `{}` + `last_error()` on a malformed entry.
+    #[func]
+    fn mission_reserve_sides(&mut self, reserves_json: GString, attacker: i64, defender: i64) -> VarDictionary {
+        self.deploy_call("mission_reserve_sides", || deploycall::reserve_sides(&reserves_json.to_string(), attacker, defender))
+    }
+
+    /// D8a/D11a: a mission's reserves at a round start, per covered side (`deployment::mission_reserve_round`): see
+    /// `deploycall::reserve_round`.
+    #[func]
+    fn mission_reserve_round(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("mission_reserve_round", || deploycall::reserve_round(&query_json.to_string()))
+    }
+
+    /// D8a: the first mission reserve a player's hand-over places against its rule (`deployment::mission_reserve_judge`):
+    /// see `deploycall::reserve_judge`.
+    #[func]
+    fn mission_reserve_judge(&mut self, query_json: GString, centres: PackedVector2Array) -> VarDictionary {
+        self.deploy_call("mission_reserve_judge", || deploycall::reserve_judge(&query_json.to_string(), centres.as_slice()))
+    }
+
     /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
     /// `deploy_edge`, up to 12", stopping 6" short of it (`mission::vip_walk_z`).
     #[func]
     fn vip_walk_z(&self, z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
         nml_core::vip_walk_z(z_in, deploy_edge, depth_in)
+    }
+
+    /// D10b: whether a mission marker walks at this round start: mobile, not destroyed, with a deploy edge, held by the
+    /// defender (`3 - attacker`) (`mission::marker_walks`).
+    #[func]
+    fn marker_walks(&self, mobile: bool, destroyed: bool, deploy_edge: i64, owner: i64, attacker: i64) -> bool {
+        nml_core::marker_walks(mobile, destroyed, deploy_edge, owner, attacker)
     }
 
     /// Whether a side with `held` mission reserves and `on_table` standing units loses them at this round's start
