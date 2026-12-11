@@ -89,27 +89,7 @@
       "scripts/solo/ai_combat_math.gd",
       "scripts/solo/ai_ev.gd:aura_granted_rules",
       "scripts/solo/ai_ev.gd:aura_granted_rule",
-      "scripts/solo/ai_ev.gd:lacerate_only",
-      "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias",
-      "scripts/solo/ai_ev.gd:_stamp_map_cover_regen",
-      "scripts/solo/ai_ev.gd:brace_unit_rule",
-      "scripts/solo/ai_ev.gd:_parry_cancels",
-      "scripts/solo/ai_ev.gd:_below_half_live",
-      "scripts/solo/ai_ev.gd:takedown_rule_for_profile",
-      "scripts/solo/ai_ev.gd:over_in_gate",
-      "scripts/solo/ai_ev.gd:bane_applies",
-      "scripts/solo/ai_ev.gd:_alias_gate_fires",
-      "scripts/solo/ai_ev.gd:block_chance",
-      "scripts/solo/ai_ev.gd:versatile_best_mode",
-      "scripts/solo/ai_ev.gd:shoot_ev",
-      "scripts/solo/ai_ev.gd:melee_ev",
-      "scripts/solo/ai_ev.gd:ravage_ev",
-      "scripts/solo/ai_ev.gd:impact_ev",
-      "scripts/solo/ai_ev.gd:charge_score",
-      "scripts/solo/ai_ev.gd:SIX_P",
-      "scripts/solo/ai_ev.gd:versatile_enabled",
-      "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER",
-      "scripts/solo/ai_ev.gd:REGENERATION_TARGET"
+      "scripts/solo/ai_ev.gd:brace_unit_rule"
     ],
     "move_executor": [],
     "move_tree": [
@@ -141,17 +121,7 @@
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/solo_controller.gd:within_melee_height"
     ],
-    "cover": [
-      "scripts/main.gd:_solo_majority_in_cover",
-      "scripts/main.gd:_solo_model_in_cover",
-      "scripts/main.gd:_solo_armored_defense",
-      "scripts/main.gd:_solo_armor_rating",
-      "scripts/main.gd:_solo_defense_holder",
-      "scripts/main.gd:_solo_unit_tough",
-      "scripts/main.gd:_solo_unit_rating",
-      "scripts/solo/solo_controller.gd:majority_in_cover",
-      "scripts/solo/solo_controller.gd:model_in_cover"
-    ],
+    "cover": [],
     "wounds": [
       "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
@@ -223,7 +193,27 @@
     "scripts/solo/solo_controller.gd:_ai_pick_goal": "Decision tree: where the AI's move heads (solver spot, marker, flank anchor or target, a seize-ring firing spot, a side-step out of a friend's line of fire); a free placement the move door referees; called by _act only.",
     "scripts/solo/solo_controller.gd:_ai_kite_guard": "Decision tree: the AI holds a held marker instead of kiting off it when an enemy could seize it; a choice between legal actions; called by _act only.",
     "scripts/solo/solo_controller.gd:_ai_demote_capped_rush": "Decision tree: the AI swaps a Rush capped to its Advance distance (the core's reach_capped answer) for an Advance plus volley; a choice between legal actions, the shot gate re-checks; called by _act only.",
-    "scripts/solo/solo_controller.gd:deploy_prioritise_by_points": "Reorders the AI's own deployment queue most expensive first for an Attack & Defend phase (R5a): which of its units the AI places first, a pick among its legal units; stable, no dice; called by _solo_deploy_begin_side (an adapter) only."
+    "scripts/solo/solo_controller.gd:deploy_prioritise_by_points": "Reorders the AI's own deployment queue most expensive first for an Attack & Defend phase (R5a): which of its units the AI places first, a pick among its legal units; stable, no dice; called by _solo_deploy_begin_side (an adapter) only.",
+    "scripts/solo/ai_ev.gd:shoot_ev": "Expected wounds of a unit's shooting, the sum of profile_ev over the profiles in reach; called by the AI's choosers only (SoloController target, move, claim and aircraft picks, AiPosition._evaluate, AiSpell._side_ev); the volley the core rolls never reads it.",
+    "scripts/solo/ai_ev.gd:melee_ev": "Expected wounds of a unit's melee strikes (profile_ev plus the Impact and Ravage estimates); called by charge_score, classify, AiSpell._side_ev and SoloController.melee_futile_against, all AI choices; the core rolls the melee.",
+    "scripts/solo/ai_ev.gd:ravage_ev": "Expected Ravage wounds for the AI's melee estimate; called by melee_ev only; the core rolls Ravage.",
+    "scripts/solo/ai_ev.gd:impact_ev": "Expected Impact wounds of a charge for the AI's melee estimate; called by melee_ev only; the core rolls Impact and the Brace cut.",
+    "scripts/solo/ai_ev.gd:charge_score": "The AI's matchup score for a tie-break between charge targets (wounds dealt minus risk-weighted wounds taken); called by the controller's charge picks (activation_payoff, charge_dangerous_toll, nearest_human_unit, _ai_versatile_reach_picks_charge) only; the core referees the charge.",
+    "scripts/solo/ai_ev.gd:block_chance": "Expected share of hits one save die blocks, for the AI's estimates (profile_ev, impact_ev, block_chance_from, versatile_best_mode); the core rolls the saves.",
+    "scripts/solo/ai_ev.gd:versatile_best_mode": "Which Versatile Attack mode gives the AI's estimate more wounds; read by profile_ev and as the recommended button of the owner's Versatile prompt (CoreActivation._versatile_context); the owner or the core picks the mode, this only suggests.",
+    "scripts/solo/ai_ev.gd:_parry_cancels": "Expected hits a Parry defender cancels, for profile_ev only; the core rolls Parry.",
+    "scripts/solo/ai_ev.gd:_alias_gate_fires": "Whether the Surge/Shred alias families pay in the AI's estimate at this distance; read by profile_ev only; the core gates the rolled hits.",
+    "scripts/solo/ai_ev.gd:bane_applies": "Whether a stamped Bane condition opens in the AI's estimate, asking the core's combat_cond_met; read by profile_ev only; the core decides the rolled re-rolls.",
+    "scripts/solo/ai_ev.gd:lacerate_only": "Whether a profile's Bane flag comes from Lacerate alone, so the AI's estimate keeps Regeneration; read by profile_ev and stamp_sergeant only; the core stamps the rolled profile itself (unit.rs lacerate_only).",
+    "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "Stamps the map's Bane aliases (Smash, Reap, Decimate) onto the profiles the AI's estimate reads; called by stamp_sergeant only; the core stamps the rolled profile itself (unit.rs stamp_weapon_bane_alias).",
+    "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "Stamps the map's cover-ignore and Regeneration-bypass aliases onto the profiles the AI's estimate reads; called by stamp_sergeant only; the core stamps the rolled profile itself (unit.rs stamp_map_cover_regen).",
+    "scripts/solo/ai_ev.gd:over_in_gate": "The distance gate a Surge or Bane boost entry stamps for the AI's estimate; called by stamp_sergeant and _stamp_weapon_bane_alias only; the core reads the gate itself when it rolls.",
+    "scripts/solo/ai_ev.gd:takedown_rule_for_profile": "Names the Takedown rule a weapon reach carries, for the AI's profile stamp (stamp_sergeant) and the AI targeting overlay (SoloController._all_weapon_rules); the core resolves Takedown.",
+    "scripts/solo/ai_ev.gd:_below_half_live": "The above-half-strength fact of the AI's estimate context, asking the core's combat_at_or_below_half; read by ctx_for only; the core decides the rolled target state.",
+    "scripts/solo/ai_ev.gd:SIX_P": "The chance of a six for the AI's estimates (profile_ev, block_chance, charge_score); it rolls nothing.",
+    "scripts/solo/ai_ev.gd:REGENERATION_TARGET": "The default Regeneration target of the AI's estimates (profile_ev, ravage_ev, impact_ev, AiSpell.spell_damage_ev) when the context names none; the core rolls Regeneration.",
+    "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER": "The reference defender of the AI's shooter/fighter classification and the empty estimate context (classify, ctx_for); a convention, not a rule value.",
+    "scripts/solo/ai_ev.gd:versatile_enabled": "Measurement seam of the AI's estimate: the arena's NML_VERSATILE=0 leg stops stamp_sergeant from stamping Versatile Attack; the core never reads it."
   },
   "sweeps": {
     "shoot_target": {
@@ -507,7 +497,7 @@
         "scripts/solo/solo_controller.gd:eligible_units_for": "lists one side's units that is_eligible accepts; the eligibility rule is is_eligible's; decides nothing",
         "scripts/solo/solo_controller.gd:pending_replies_at_round_start": "AI pump bookkeeping: one reply owed iff the core's first turn is the AI's; decides nothing",
         "scripts/solo/solo_controller.gd:reset_round_claims": "clears the AI's per-round claims ledger (overkill claims, marker runners, sidestep budget) at a round start; AI bookkeeping, decides no rule",
-        "scripts/solo/solo_controller.gd:round_start_beats": "asks the core door round_start_beats for the round-start beat order and leaves out the mobile marker for the both-AI table (its known drift, fixed on its own); decides nothing",
+        "scripts/solo/solo_controller.gd:round_start_beats": "asks the core door round_start_beats for the round-start beat order; decides nothing",
         "scripts/two_human_turn.gd:_count": "reads one side's eligible-unit count from the caller's Dictionary (0 when absent): packing for the core doors first_turn / next_on_turn; decides nothing",
         "scripts/two_human_turn.gd:after_activation": "records the activation and takes the next side on turn from the core door next_on_turn (round::next_on_turn); a report from the side not on turn changes nothing (the can_activate token check); decides nothing",
         "scripts/two_human_turn.gd:can_activate": "token equality with the side on turn the core named (first_turn / next_on_turn); decides nothing",
@@ -1391,23 +1381,6 @@
       "scripts/main.gd:_solo_core_morale_test",
       "scripts/solo/core_activation.gd:_step_effect"
     ],
-    "scripts/main.gd:_solo_armor_rating": [
-      "scripts/main.gd:_solo_armored_defense",
-      "scripts/main.gd:_solo_log_armor"
-    ],
-    "scripts/main.gd:_solo_armored_defense": [
-      "scripts/main.gd:_solo_log_armor",
-      "scripts/main.gd:_solo_pick_overlay_target"
-    ],
-    "scripts/main.gd:_solo_defense_holder": [
-      "scripts/main.gd:_solo_armored_defense",
-      "scripts/main.gd:_solo_defense_signer",
-      "scripts/main.gd:_solo_log_armor",
-      "scripts/main.gd:_solo_log_save_threshold",
-      "scripts/main.gd:_solo_majority_in_cover",
-      "scripts/main.gd:_solo_regen_pick",
-      "scripts/main.gd:_solo_unit_base_radius_m"
-    ],
     "scripts/main.gd:_solo_end_round": [
       "scripts/main.gd:_do_next_round",
       "scripts/main.gd:_solo_after_activation"
@@ -1428,11 +1401,6 @@
       "scripts/main.gd:_solo_los_blockers",
       "scripts/main.gd:_solo_sighted_count"
     ],
-    "scripts/main.gd:_solo_majority_in_cover": [
-      "scripts/main.gd:_solo_majority_in_cover",
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_regen_pick"
-    ],
     "scripts/main.gd:_solo_mission_rounds": [
       "scripts/main.gd:_ensure_solo_controller",
       "scripts/main.gd:_solo_apply_mission_if_chosen",
@@ -1440,9 +1408,6 @@
     ],
     "scripts/main.gd:_solo_mobile_marker_round_start": [
       "scripts/main.gd:_solo_round_start"
-    ],
-    "scripts/main.gd:_solo_model_in_cover": [
-      "scripts/main.gd:_solo_majority_in_cover"
     ],
     "scripts/main.gd:_solo_prompt_wound_allocation": [
       "scripts/main.gd:_solo_pick_wound_slots"
@@ -1478,12 +1443,6 @@
       "scripts/main.gd:_vfx_hit_strip",
       "scripts/main.gd:_vfx_unit_eye",
       "scripts/main.gd:_vfx_volley"
-    ],
-    "scripts/main.gd:_solo_unit_rating": [
-      "scripts/main.gd:_solo_armor_rating"
-    ],
-    "scripts/main.gd:_solo_unit_tough": [
-      "scripts/main.gd:_solo_pick_overlay_target"
     ],
     "scripts/main.gd:_solo_unit_wounds_now": [
       "scripts/main.gd:_solo_activate_one_ai_body",
@@ -1580,27 +1539,6 @@
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:shaken_lenders"
     ],
-    "scripts/solo/solo_controller.gd:majority_in_cover": [
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:_aircraft_heading",
-      "scripts/solo/solo_controller.gd:_book_attack_claims",
-      "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack",
-      "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense",
-      "scripts/solo/solo_controller.gd:_flank_goal",
-      "scripts/solo/solo_controller.gd:_modifier_delta",
-      "scripts/solo/solo_controller.gd:_modifier_value_on_attack",
-      "scripts/solo/solo_controller.gd:_modifier_value_on_defense",
-      "scripts/solo/solo_controller.gd:_overlay_descriptor",
-      "scripts/solo/solo_controller.gd:_shoot_ev_now",
-      "scripts/solo/solo_controller.gd:_solve_position",
-      "scripts/solo/solo_controller.gd:_terrain_meter",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
-      "scripts/solo/solo_controller.gd:melee_futile_against",
-      "scripts/solo/solo_controller.gd:nearest_human_unit",
-      "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
-    ],
     "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
       "scripts/solo/battle_sim.gd:unit_profile_dyn",
       "tools/plain_state_replay.gd:_stand_in_unit"
@@ -1611,9 +1549,6 @@
       "scripts/solo/solo_controller.gd:activation_payoff",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:player_intent"
-    ],
-    "scripts/solo/solo_controller.gd:model_in_cover": [
-      "scripts/main.gd:_solo_model_in_cover"
     ],
     "scripts/solo/solo_controller.gd:nearest_melee_gap_in": [
       "scripts/lesson_facts.gd:_enemy_gap_in",

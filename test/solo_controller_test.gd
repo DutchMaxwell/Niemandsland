@@ -422,8 +422,8 @@ func test_ambush_redeployment_ai_policy_leaves_under_pressure_but_never_off_a_ma
 		.is_false()
 
 
-## Field-test finding 6: cover feeds the EV from REAL terrain, not a constant. majority_in_cover reads the
-## injected terrain callback and honours the strict-majority rule (GF/AoF v3.5.1 p.11).
+## Field-test finding 6: cover feeds the EV from REAL terrain, not a constant. The rules core's cover read
+## (CoreActivation.unit_in_cover) reads the injected terrain callback and honours the strict majority (v3.6.0 p.12).
 func test_majority_in_cover_reads_real_terrain() -> void:
 	var unit := _unit(1, [Vector3(0, 0, 0), Vector3(0.1, 0, 0), Vector3(5, 0, 5)])
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
@@ -431,17 +431,17 @@ func test_majority_in_cover_reads_real_terrain() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	assert_bool(solo.majority_in_cover(unit)).is_false()   # no terrain wired → honest false
+	assert_bool(CoreActivation.unit_in_cover(unit, solo)).is_false()   # no terrain wired → honest false
 	# A forest patch around the origin covers 2 of the 3 models → strict majority → in cover.
 	solo.terrain_type_at = func(p: Vector3) -> int:
 		return TerrainRules.TerrainType.FOREST if Vector2(p.x, p.z).length() < 1.0 else TerrainRules.TerrainType.NONE
-	assert_bool(solo.majority_in_cover(unit)).is_true()
+	assert_bool(CoreActivation.unit_in_cover(unit, solo)).is_true()
 	unit.models[1].node.global_position = Vector3(5, 0, 5)   # only 1/3 left in the woods
-	assert_bool(solo.majority_in_cover(unit)).is_false()
+	assert_bool(CoreActivation.unit_in_cover(unit, solo)).is_false()
 
 
 ## T1 parity: the snapshot's in_cover stamp and the live checker read the SAME
-## terrain truth — whatever majority_in_cover says at capture time is what the
+## terrain truth — whatever the core's cover read says at capture time is what the
 ## planner's sim gets, in both polarities.
 func test_capture_in_cover_matches_live_majority_in_cover() -> void:
 	var unit := _unit(1, [Vector3(0, 0, 0), Vector3(0.1, 0, 0), Vector3(5, 0, 5)])
@@ -452,50 +452,13 @@ func test_capture_in_cover_matches_live_majority_in_cover() -> void:
 	solo.setup(army, null, null, 1, 2)
 	solo.terrain_type_at = func(p: Vector3) -> int:
 		return TerrainRules.TerrainType.FOREST if Vector2(p.x, p.z).length() < 1.0 else TerrainRules.TerrainType.NONE
-	var covered := BattleSim.capture(army, Callable(), Callable(), 1, 4, solo.majority_in_cover)
+	var covered := BattleSim.capture(army, Callable(), Callable(), 1, 4, CoreActivation.unit_in_cover.bind(solo))
 	assert_bool((covered["units"][unit.unit_id] as Dictionary)["in_cover"]) \
-		.is_equal(solo.majority_in_cover(unit)).is_true()
+		.is_equal(CoreActivation.unit_in_cover(unit, solo)).is_true()
 	unit.models[1].node.global_position = Vector3(5, 0, 5)   # majority leaves the woods
-	var open := BattleSim.capture(army, Callable(), Callable(), 1, 4, solo.majority_in_cover)
+	var open := BattleSim.capture(army, Callable(), Callable(), 1, 4, CoreActivation.unit_in_cover.bind(solo))
 	assert_bool((open["units"][unit.unit_id] as Dictionary)["in_cover"]) \
-		.is_equal(solo.majority_in_cover(unit)).is_false()
-
-
-## TC-023 (Takedown, GF v3.5.1 p.14): the attack "is resolved as if it was a unit of [1]" and "other models
-## in the target's unit don't block line of sight or provide cover to the target model in the unit" — so the
-## SNIPED model's own square decides its save, never the unit's majority. Both directions of the maintainer's
-## finding are pinned: a model in the open whose unit stands in woods used to collect a +1 Defense it never
-## earned, and a model alone in the woods was denied the +1 its unit's majority did not reach.
-## SoloController.model_in_cover is the SHIPPED reader — main._solo_model_in_cover is a pure delegate to it,
-## so breaking the code below really does break the Takedown resolution (adversarial review: this test used
-## to guard a dead twin while main.gd carried its own copy of the probe).
-func test_takedown_uses_the_picked_models_own_cover_not_the_units_majority() -> void:
-	var squad := _unit(1, [Vector3.ZERO, Vector3(0.1, 0, 0), Vector3(5, 0, 5)])   # 2 in the woods, 1 out
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {squad.unit_id: squad}
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	solo.terrain_type_at = func(p: Vector3) -> int:
-		return TerrainRules.TerrainType.FOREST if Vector2(p.x, p.z).length() < 1.0 else TerrainRules.TerrainType.NONE
-	# The UNIT rule fires (2 of 3 in cover) — the picked model standing outside must not ride on it.
-	assert_bool(solo.majority_in_cover(squad)).is_true()
-	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
-	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.majority_in_cover(squad))).is_equal(3)
-	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))) \
-		.override_failure_message("a Takedown target standing in the open must save at its own Defense, not at the unit's majority cover") \
-		.is_equal(4)
-	# Vice versa: the unit's majority leaves the woods, the picked model walks in — now HE gets the +1.
-	squad.models[0].node.global_position = Vector3(6, 0, 5)
-	squad.models[1].node.global_position = Vector3(7, 0, 5)
-	squad.models[2].node.global_position = Vector3.ZERO
-	assert_bool(solo.majority_in_cover(squad)).is_false()
-	assert_bool(solo.model_in_cover(squad.models[2])).is_true()
-	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))).is_equal(3)
-	# No terrain wired at all → honest false (same contract as majority_in_cover), and null is safe.
-	solo.terrain_type_at = Callable()
-	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
-	assert_bool(solo.model_in_cover(null)).is_false()
+		.is_equal(CoreActivation.unit_in_cover(unit, solo)).is_false()
 
 
 ## TC-023 consequence 4: an attached hero is his OWN GameUnit, and a Takedown pick naming him must

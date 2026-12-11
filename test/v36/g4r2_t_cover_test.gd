@@ -84,7 +84,7 @@ func _chain() -> Dictionary:
 	_main.opr_army_manager.game_units[hero.unit_id] = hero
 	var o: Node3D = _main.terrain_overlay
 	o.grid_cells[o.world_to_cell(HERO_POS)] = o.TerrainType.FOREST
-	assert_bool(_main._solo_majority_in_cover(hero)) \
+	assert_bool(CoreActivation.unit_in_cover(hero, _main.solo_controller)) \
 		.override_failure_message("fixture: the hero must stand in cover").is_true()
 	return {"host": host, "hero": hero}
 
@@ -124,7 +124,9 @@ func _door_volley(shooter: GameUnit) -> void:
 
 func test_a_dead_host_reads_the_living_heros_square_for_cover() -> void:
 	var chain := _chain()
-	assert_bool(_main._solo_majority_in_cover(chain["host"])) \
+	var holder: GameUnit = CoreActivation.chain_holder(chain["host"])
+	assert_object(holder).override_failure_message("the living hero holds the dead host's models").is_same(chain["hero"])
+	assert_bool(CoreActivation.unit_in_cover(holder, _main.solo_controller)) \
 		.override_failure_message("a dead host with a living hero in cover counts as in cover").is_true()
 
 
