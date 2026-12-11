@@ -915,7 +915,7 @@ func activation_payoff(unit: GameUnit) -> float:
 		if diff_k != null and diff_k.avoids_overkill():
 			pool_cap = maxf(0.0, remaining_pool(enemy))
 		if shoot_range > 0 and dist - advance <= float(shoot_range) and not profiles.is_empty():
-			var them := AiEv.ctx_for(enemy, majority_in_cover(enemy), 0, _held_now(enemy))
+			var them := AiEv.ctx_for(enemy, CoreActivation.unit_in_cover(enemy, self), 0, _held_now(enemy))
 			score = maxf(score, minf(AiEv.shoot_ev(profiles, us, them, maxf(dist - advance, 0.0)), pool_cap) * denial)
 		var gap := nearest_melee_gap_in(unit, enemy)
 		# #845 option (b): an enemy carrying the attackers-side Rapid Charge grant is in charge
@@ -1325,7 +1325,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	var indirect: bool = has_indirect_ranged(weapons, ai_unit) and indirect_ignores_los(ai_unit, held)
 	var from := unit_centre(ai_unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.profiles_in_range(weapons, 0.0)), ai_unit)
-	var us := AiEv.ctx_for(ai_unit, majority_in_cover(ai_unit), counter_models_of(ai_unit), held)
+	var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), counter_models_of(ai_unit), held)
 	var best: GameUnit = null
 	var best_ev := 0.0
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(ai_unit)):
@@ -1347,7 +1347,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 		if not indirect and not _has_los(ai_unit, hu) \
 				and not grants_indirect_to_attackers(hu):   # wave 6 — the Indirect Mark's once-grant
 			continue
-		var them := AiEv.ctx_for(hu, majority_in_cover(hu), counter_models_of(hu), _held_now(hu))
+		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), counter_models_of(hu), _held_now(hu))
 		var ev: float = AiEv.shoot_ev(profiles, us, them, d) if not profiles.is_empty() else (100.0 - d)
 		if best == null or ev > best_ev:
 			best = hu
@@ -1404,13 +1404,13 @@ func nearest_human_unit(ai_unit: GameUnit) -> GameUnit:
 		# so the score sees the same weapon state the dice would roll.
 		var our_weapons := _unit_weapons(ai_unit)
 		var our_melee := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.melee_profiles(our_weapons)), ai_unit)
-		var us := AiEv.ctx_for(ai_unit, majority_in_cover(ai_unit), counter_models_of(ai_unit))
+		var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), counter_models_of(ai_unit))
 		for t in tied:
 			var td := t as Dictionary
 			var hu := td["unit"] as GameUnit
 			# Real terrain cover feeds the EV (field-test finding 6): a defender whose majority sits in
 			# woods/ruins is worth less to shoot — the EV must see it, not a hardcoded false.
-			var them := AiEv.ctx_for(hu, majority_in_cover(hu), counter_models_of(hu), _held_now(hu))
+			var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), counter_models_of(hu), _held_now(hu))
 			if our_melee.is_empty():
 				# Targeting an Aircraft costs -12" of range — fold it into the EV distance so the
 				# range gates inside shoot_ev see the effective reach (system-scoped; 0 otherwise).
@@ -1548,7 +1548,7 @@ func _overlay_descriptor(td: Dictionary) -> Dictionary:
 	var tough: int = maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hu, false), "Tough"), 1)
 	var alive: int = maxi(hu.get_alive_count(), 1)
 	return {"dist": float(td["d"]), "activated": bool(td.get("activated", false)),
-		"in_cover": majority_in_cover(hu), "defense": hu.get_defense(),
+		"in_cover": CoreActivation.unit_in_cover(hu, self), "defense": hu.get_defense(),
 		"is_hero": hu.is_hero(), "has_upgrade": false, "upgrade_cost": 0,
 		"single_tough": alive == 1 and tough > 1, "has_tough": tough > 1,
 		"remaining_tough": tough * alive,
@@ -1663,7 +1663,7 @@ func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
 	if our_melee.is_empty():
 		return false
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target_unit, majority_in_cover(target_unit), counter_models_of(target_unit))
+	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit))
 	return AiEv.melee_ev(our_melee, us, them, true, nearest_melee_gap_in(unit, target_unit)) < FUTILE_CHARGE_EV
 
 
@@ -2221,7 +2221,7 @@ func _ai_versatile_reach_picks_charge(unit: GameUnit, target_unit: GameUnit, wea
 		charge_gap: float, enemy_dist: float, advance: float, vr_charge_in: float, vr_range_in: float) -> bool:
 	var vr_charge_better := false
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target_unit, majority_in_cover(target_unit), counter_models_of(target_unit), _held_now(target_unit))
+	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit), _held_now(target_unit))
 	var our_melee: Array = AiEv.stamp_sergeant(filter_limited(unit, AiShooting.melee_profiles(weapons)), unit)
 	var their_melee: Array = AiEv.stamp_sergeant(filter_limited(target_unit, AiShooting.melee_profiles(_unit_weapons(target_unit))), target_unit)
 	var charge_ev := AiEv.charge_score(our_melee, us, their_melee, them, nearest_melee_gap_in(unit, target_unit))
@@ -2842,8 +2842,8 @@ func _book_attack_claims(unit: GameUnit, report: Dictionary) -> void:
 		filter_limited(unit, AiShooting.profiles_in_range(_unit_weapons(unit), 0.0)), unit)
 	if profiles.is_empty():
 		return
-	var us := AiEv.ctx_for(unit, majority_in_cover(unit), counter_models_of(unit))
-	var them := AiEv.ctx_for(target, majority_in_cover(target), counter_models_of(target), _held_now(target))
+	var us := AiEv.ctx_for(unit, CoreActivation.unit_in_cover(unit, self), counter_models_of(unit))
+	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), counter_models_of(target), _held_now(target))
 	claim_expected(target, AiEv.shoot_ev(profiles, us, them, float(report.get("dist_in", 0.0))))
 
 
@@ -2983,7 +2983,7 @@ func _aircraft_heading(unit: GameUnit, centre: Vector3, move_in: float, weapons:
 		legal += 1
 		var ev := 0.0
 		for e in enemies:
-			var them := AiEv.ctx_for(e as GameUnit, majority_in_cover(e as GameUnit), 0, _held_now(e as GameUnit))
+			var them := AiEv.ctx_for(e as GameUnit, CoreActivation.unit_in_cover(e as GameUnit, self), 0, _held_now(e as GameUnit))
 			var dist := MoveIntent.distance_inches(endpoint, unit_centre(e as GameUnit))
 			var e_los: bool = not los_checker.is_valid() \
 				or bool(los_checker.call(Vector3(endpoint.x, centre.y, endpoint.z), unit_centre(e as GameUnit)))
@@ -3052,7 +3052,7 @@ func _current_round() -> int:
 ## (AiActRecorder.round_end) — main takes it BEFORE the table's round-end referee runs.
 func capture_board() -> Dictionary:
 	return BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
-		_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
+		_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
 		terrain_type_at, int(ai_slot))
 
 
@@ -3075,7 +3075,7 @@ func end_verdict(owners: Array, alive1: int, alive2: int) -> String:
 		args["table_w_in"] = table_in.x
 		args["table_d_in"] = table_in.y
 		var st := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
-			_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
+			_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
 			terrain_type_at, 0)
 		if not _core_header_done and bool(core.set_game_header(AiActRecorder._header_line(st, terrain_type_at))):
 			_core_header_done = true
@@ -3123,8 +3123,8 @@ func _shoot_ev_now(unit: GameUnit, target: GameUnit, dist_in: float) -> float:
 		filter_limited(unit, AiShooting.profiles_in_range(_unit_weapons(unit), 0.0)), unit)
 	if profiles.is_empty():
 		return 0.0
-	var us := AiEv.ctx_for(unit, majority_in_cover(unit), counter_models_of(unit))
-	var them := AiEv.ctx_for(target, majority_in_cover(target), counter_models_of(target), _held_now(target))
+	var us := AiEv.ctx_for(unit, CoreActivation.unit_in_cover(unit, self), counter_models_of(unit))
+	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), counter_models_of(target), _held_now(target))
 	return AiEv.shoot_ev(profiles, us, them, dist_in)
 
 
@@ -3508,7 +3508,7 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 		dice = OPRArmyManager.dangerous_dice_for(unit)
 	out["toll"] = float(dice) / 6.0
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target_unit, majority_in_cover(target_unit), counter_models_of(target_unit))
+	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit))
 	var our_melee: Array = AiEv.stamp_sergeant(
 		filter_limited(unit, AiShooting.melee_profiles(_unit_weapons(unit))), unit)
 	var their_melee: Array = AiEv.stamp_sergeant(
@@ -3590,7 +3590,7 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 		return none
 	var ring_in: float = maxf(range_in - FLANK_RANGE_SLACK_IN, minf(range_in, 6.0))
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target, majority_in_cover(target), counter_models_of(target), _held_now(target))
+	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), counter_models_of(target), _held_now(target))
 	var ring_ev := AiEv.shoot_ev(profiles, us, them, ring_in + CoreActivation.aircraft_cut_in(self, target))
 	if ring_ev <= 0.0:
 		return none
@@ -3667,7 +3667,7 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 		_ph_cap = _phase_enter()
 	var _prof_cap_t0 := PhaseTimer.start()
 	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
-		_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
+		_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
 		terrain_type_at, int(ai_slot))
 	PhaseTimer.mark("capture", _prof_cap_t0)
 	if act_wall_enabled():
@@ -4204,7 +4204,7 @@ func _terrain_meter_on() -> bool:
 func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 	if not _terrain_meter_on() or unit == null or unit.is_destroyed():
 		return
-	var in_cover := majority_in_cover(unit)
+	var in_cover := CoreActivation.unit_in_cover(unit, self)
 	var terrain := -1
 	if terrain_type_at.is_valid():
 		terrain = int(terrain_type_at.call(unit_centre(unit)))
@@ -4358,7 +4358,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 			var g2 := Vector2(gc.x, gc.z)
 			var pen: float = CoreActivation.aircraft_cut_in(self, gu) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
-				"def_ctx": AiEv.ctx_for(gu, majority_in_cover(gu), counter_models_of(gu)),
+				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), counter_models_of(gu)),
 				"range_penalty_in": pen})
 			threats.append({"centre": g2, "range_in": float(AiArchetype.max_range_inches(_unit_weapons(gu)))})
 	if is_shooter and targets.is_empty():
@@ -4886,7 +4886,7 @@ func _spell_ev_for(unit: GameUnit, _member: GameUnit, entry: Dictionary, cand: G
 func _modifier_delta(attacker: GameUnit, defender: GameUnit, effect: Dictionary) -> float:
 	var weapons := _unit_weapons(attacker)
 	var att := AiEv.ctx_for(attacker, false, 0)
-	var def_ctx := AiEv.ctx_for(defender, majority_in_cover(defender), 0)
+	var def_ctx := AiEv.ctx_for(defender, CoreActivation.unit_in_cover(defender, self), 0)
 	var dist := MoveIntent.distance_inches(unit_centre(attacker), unit_centre(defender))
 	var ranged := AiEv.stamp_sergeant(filter_limited(attacker, AiShooting.profiles_in_range(weapons, dist)), attacker)
 	if not ranged.is_empty():
@@ -4925,7 +4925,7 @@ func _modifier_value_on_attack(cand: GameUnit, effect: Dictionary, flip_sides: b
 	var best := MoveIntent.distance_inches(unit_centre(cand), unit_centre(nearest))
 	var weapons := _unit_weapons(cand)
 	var att := AiEv.ctx_for(cand, false, 0)
-	var def_ctx := AiEv.ctx_for(nearest, majority_in_cover(nearest), 0)
+	var def_ctx := AiEv.ctx_for(nearest, CoreActivation.unit_in_cover(nearest, self), 0)
 	var ranged := AiEv.stamp_sergeant(filter_limited(cand, AiShooting.profiles_in_range(weapons, best)), cand)
 	var shoot_delta := AiSpell.spell_modifier_delta(ranged, att, def_ctx, effect, true, best, false) \
 		if not ranged.is_empty() else 0.0
@@ -4947,7 +4947,7 @@ func _modifier_value_on_defense(cand: GameUnit, effect: Dictionary, flip_sides: 
 	var best := MoveIntent.distance_inches(unit_centre(nearest), unit_centre(cand))
 	var weapons := _unit_weapons(nearest)
 	var att := AiEv.ctx_for(nearest, false, 0)
-	var def_ctx := AiEv.ctx_for(cand, majority_in_cover(cand), 0)
+	var def_ctx := AiEv.ctx_for(cand, CoreActivation.unit_in_cover(cand, self), 0)
 	var ranged := AiEv.stamp_sergeant(filter_limited(nearest, AiShooting.profiles_in_range(weapons, best)), nearest)
 	var shoot_delta := AiSpell.spell_modifier_delta(ranged, att, def_ctx, effect, true, best, false) \
 		if not ranged.is_empty() else 0.0
@@ -4974,7 +4974,7 @@ func _debuff_value_on_target_attack(cand: GameUnit, effect: Dictionary) -> float
 	var best := MoveIntent.distance_inches(unit_centre(cand), unit_centre(nearest))
 	var weapons := _unit_weapons(cand)
 	var att := AiEv.ctx_for(cand, false, 0)
-	var def_ctx := AiEv.ctx_for(nearest, majority_in_cover(nearest), 0)
+	var def_ctx := AiEv.ctx_for(nearest, CoreActivation.unit_in_cover(nearest, self), 0)
 	var value := -INF
 	var ranged := AiEv.stamp_sergeant(filter_limited(cand, AiShooting.profiles_in_range(weapons, best)), cand)
 	if not ranged.is_empty():
@@ -4999,7 +4999,7 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 	var best := MoveIntent.distance_inches(unit_centre(striker), unit_centre(cand))
 	var weapons := _unit_weapons(striker)
 	var att := AiEv.ctx_for(striker, false, 0)
-	var def_ctx := AiEv.ctx_for(cand, majority_in_cover(cand), 0)
+	var def_ctx := AiEv.ctx_for(cand, CoreActivation.unit_in_cover(cand, self), 0)
 	var value := -INF
 	var ranged := AiEv.stamp_sergeant(filter_limited(striker, AiShooting.profiles_in_range(weapons, best)), striker)
 	if not ranged.is_empty():
@@ -7726,6 +7726,12 @@ static func pending_replies_at_round_start(ai_opens: bool) -> int:
 	return 1 if ai_opens else 0
 
 
+## The beats of a round start after the first, in the order the rules core names (`NmlCore.round_start_beats`), the same
+## for every table that runs `_solo_round_start` (solo and both-AI).
+static func round_start_beats() -> Array:
+	return Array((ClassDB.instantiate("NmlCore") as Object).call("round_start_beats"))
+
+
 # === PRIMITIVE "Pass Turn" + its first user, Delayed Action ====================================
 #
 # THE PRIMITIVE. "Pass Turn" is the missing step in the alternation: the side whose turn it is
@@ -8736,45 +8742,6 @@ func _pile_spot_free(cand: Vector3, r: float, moving: ModelInstance) -> bool:
 					if gap < -0.0005:   # true overlap only — base contact is the pile-in's goal
 						return false
 	return true
-
-
-## Whether the MAJORITY of a unit's alive models sit in cover terrain (GF/AoF Advanced Rules v3.5.1 p.11:
-## "If the majority of models in a unit are fully inside a piece of cover terrain … they get +1 to Defense
-## rolls when blocking hits from shooting attacks."). Reads the REAL overlay via the injected
-## terrain_type_at (the TerrainRules.gives_cover predicate — Forests + Ruins), so the EV metric sees true
-## terrain instead of a constant (field-test finding 6). False when no terrain callback is wired.
-func majority_in_cover(unit: GameUnit) -> bool:
-	if unit == null or not terrain_type_at.is_valid():
-		return false
-	var models := unit.get_alive_models()
-	if models.is_empty():
-		return false
-	# D15: a multi-model unit's model counts only when its whole base is inside ("fully inside"); a single-model
-	# unit (one model as built, not one survivor of a squad) keeps the centre probe = "mostly inside".
-	var single := unit.models.size() <= 1
-	var n := 0
-	for m in models:
-		var node := (m as ModelInstance).node
-		if node != null and is_instance_valid(node) \
-				and TerrainRules.base_fully_in_cover((node as Node3D).global_position,
-					0.0 if single else model_base_radius_m(m as ModelInstance), terrain_type_at):
-			n += 1
-	return n * 2 > models.size()   # strict majority (p.11)
-
-
-## TC-023 (Takedown, GF v3.5.1 p.14: the attack "is resolved as if it was a unit of [1]" and the other
-## models "don't … provide cover to the target model in the unit") — ONE model's own cover state. It is
-## deliberately the centre-point probe = p.11's "mostly inside" for a single-model unit (D15: majority_in_cover
-## asks a multi-model unit's models to be FULLY inside, so a straddling model can differ between the two).
-## This is the SHIPPED reader, not a test mirror: main._solo_model_in_cover (the Takedown resolution's only
-## cover source) is a pure delegate to it, so the regression test below guards the code the dice run on.
-func model_in_cover(m: ModelInstance) -> bool:
-	if m == null or not terrain_type_at.is_valid():
-		return false
-	var node := m.node
-	if node == null or not is_instance_valid(node):
-		return false
-	return TerrainRules.gives_cover(int(terrain_type_at.call((node as Node3D).global_position)))
 
 
 ## Pure given the unit: its alive models' world positions (static so the MP hover LOS path in

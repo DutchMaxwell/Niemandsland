@@ -77,7 +77,7 @@ func test_a_route_around_a_container_is_accepted_and_its_chord_refused() -> void
 	var def := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 1, "x_in": 25.0}), RIFLE)
 	var sc: SoloController = _main.solo_controller
 	var state := BattleSim.capture(_main.opr_army_manager, sc.objectives_provider, sc.objective_owner_of, 1, 4,
-		sc.majority_in_cover, sc._has_los, sc.terrain_type_at, int(sc.ai_slot))
+		CoreActivation.unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at, int(sc.ai_slot))
 	var walls: Array = [[3, 0, 6, 0], [6, 0, 6, 3], [6, 3, 3, 3], [3, 3, 3, 0]].map(func(w: Array) -> Array:
 		return [[w[0] * INCH, w[1] * INCH], [w[2] * INCH, w[3] * INCH]])
 	var board := {"cells": {Vector2i(16, 15): TerrainRules.TerrainType.CONTAINER}, "walls": walls}

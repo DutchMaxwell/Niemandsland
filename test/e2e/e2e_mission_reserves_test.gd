@@ -210,3 +210,34 @@ func test_a_mission_reserve_placed_inside_its_zone_clear_of_enemies_is_not_warne
 		await _runner.simulate_frames(4)
 	assert_bool(stands).override_failure_message("the placement stands: %s" % _log_text()).is_true()
 	assert_bool(_log_text().contains("⚠ %s" % res.get_name())).override_failure_message(_log_text()).is_false()
+
+
+## A human mission reserve that has landed is an ordinary unit again, as the AI's is (_finish_reserve_arrival): the
+## mission flag goes with the reserve flag. With the flag kept, Last Stand's "fully destroyed for the first time, it is
+## placed in reserves" (GF v3.6.0 Advanced Missions p.26) never fired for it: the core read it as still held.
+func test_a_landed_human_mission_reserve_is_an_ordinary_unit_again() -> void:
+	var res := await _land_held_reserve(Vector3(-33.0 * INCH, 0.0, -21.0 * INCH))   # a corner of the edge band
+	if SoloController.unit_in_reserve(res):
+		ReserveFacade.keep_waiting(_main)
+		await _runner.simulate_frames(4)
+	assert_bool(SoloController.unit_in_reserve(res)).override_failure_message("it landed: %s" % _log_text()).is_false()
+	assert_bool(res.unit_properties.has("mission_reserve")) \
+		.override_failure_message("a landed unit is no mission reserve any more").is_false()
+
+
+func test_a_landed_human_reserve_destroyed_for_the_first_time_returns_once_in_last_stand() -> void:
+	var res := await _land_held_reserve(Vector3(-33.0 * INCH, 0.0, -21.0 * INCH))
+	if SoloController.unit_in_reserve(res):
+		ReserveFacade.keep_waiting(_main)
+		await _runner.simulate_frames(4)
+	(MissionCatalog.get_mission("reserve_fixture")["reserves"] as Dictionary)["recycle"] = true   # Last Stand's return
+	var src := res.source_data as OPRApiClient.OPRUnit   # a real profile, so the full-strength copy can be built
+	src.name = res.get_name()
+	src.size = res.models.size()
+	src.base_size_round = 25
+	src.game_system = "gf"
+	res.unit_properties["faction_folder"] = "ratmen_clans"
+	ReserveFacade.destroy_unit(_main, res)
+	var copies: Array = _main.opr_army_manager.get_game_units_for_player(1).filter(func(g: GameUnit) -> bool:
+		return bool(g.unit_properties.get("recycled", false)))
+	assert_int(copies.size()).override_failure_message("one full-strength copy in reserve: %s" % _log_text()).is_equal(1)

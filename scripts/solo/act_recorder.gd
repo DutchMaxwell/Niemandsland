@@ -265,7 +265,7 @@ const EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF := 81
 ## named Regeneration, as `_solo_ignore_wounds` does. Nothing in the table gates on it.
 const EPOCH_82_IGNORE_BY_NAME := 82
 ## The core's frozen `EPOCH_83_LONE_HERO_TARGET` (acts.rs): a volley at a host with no models left is shot and saved as
-## its living joined hero, as `_solo_defense_holder` does on the table. Nothing in the table gates on it.
+## its living joined hero (the holder `CoreActivation.chain_holder` names). Nothing in the table gates on it.
 const EPOCH_83_LONE_HERO_TARGET := 83
 ## The core's frozen `EPOCH_84_IGNORE_GROUPS` (acts.rs): the core rolls differently named wound-ignore rules one after the other, as
 ## `_solo_ignore_wounds` does. Nothing in the table gates on it.
@@ -279,7 +279,7 @@ const EPOCH_86_VOLLEY_HEIGHT_REACH := 86
 ## The core's frozen `EPOCH_87_WALKED_DANGEROUS` (acts.rs): `SoloController._execute_move` counts the Dangerous test on the walked (retraced) route.
 const EPOCH_87_WALKED_DANGEROUS := 87
 ## The core's frozen `EPOCH_88_SPLIT_LONE_HERO` (acts.rs): a split group aimed at a host with no models left is shot as its
-## living joined hero, as `_solo_defense_holder` does on the table. Nothing in the table gates on it.
+## living joined hero (the holder `CoreActivation.chain_holder` names). Nothing in the table gates on it.
 const EPOCH_88_SPLIT_LONE_HERO := 88
 ## The core's frozen `EPOCH_89_SHARED_BEARERS` (acts.rs): two profiles of one weapon share their sighted living
 ## bearers in the core volley, as the table's `_solo_resolve_ai_volley` split already does. Nothing in the table gates on it.
