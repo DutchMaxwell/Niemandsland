@@ -2656,6 +2656,130 @@ impl NmlCore {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
     }
 
+    // ------------------------------------------------------------ combat rule numbers --
+    // The rule numbers the table and the AI estimate read, each the core constant or helper it names
+    // (`nml_core::combat`): one typed door per number, so a caller never carries its own copy.
+
+    /// The over-9" range gate of Stealth / Relentless / Guarded / Versatile Attack (`combat::LONG_RANGE_IN`).
+    #[func]
+    fn combat_long_range_in(&self) -> f64 {
+        nml_core::combat::LONG_RANGE_IN
+    }
+
+    /// The pre-charge gap a charge's range gate measures against: 6" from `EPOCH_73_V36`, 9" below (`combat::charge_gate_in`).
+    #[func]
+    fn combat_charge_gate_in(&self, rules_epoch: i64) -> f64 {
+        nml_core::combat::charge_gate_in(u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The Guarded family's charge band: 6" from `EPOCH_73_V36`, 0.0 below (`combat::charge_over_in`).
+    #[func]
+    fn combat_charge_over_in(&self, rules_epoch: i64) -> f64 {
+        nml_core::combat::charge_over_in(u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// A charging Thrust weapon's AP(+1) (`combat::THRUST_AP_BONUS`).
+    #[func]
+    fn combat_thrust_ap_bonus(&self) -> i64 {
+        nml_core::combat::THRUST_AP_BONUS
+    }
+
+    /// Rending's AP(+4) on unmodified sixes (`combat::RENDING_AP_BONUS`).
+    #[func]
+    fn combat_rending_ap_bonus(&self) -> i64 {
+        nml_core::combat::RENDING_AP_BONUS
+    }
+
+    /// Artillery's own +1 to hit (`combat::ARTILLERY_SHOOTER_HIT_BONUS`).
+    #[func]
+    fn combat_artillery_shooter_hit_bonus(&self) -> i64 {
+        nml_core::combat::ARTILLERY_SHOOTER_HIT_BONUS
+    }
+
+    /// The -2 to hit against an Artillery target (`combat::ARTILLERY_TARGET_HIT_PENALTY`).
+    #[func]
+    fn combat_artillery_target_hit_penalty(&self) -> i64 {
+        nml_core::combat::ARTILLERY_TARGET_HIT_PENALTY
+    }
+
+    /// The Impact die target, 2+ (`combat::IMPACT_HIT_TARGET`).
+    #[func]
+    fn combat_impact_hit_target(&self) -> i64 {
+        nml_core::combat::IMPACT_HIT_TARGET
+    }
+
+    /// The Ravage die target, 6+ (`combat::RAVAGE_WOUND_TARGET`).
+    #[func]
+    fn combat_ravage_wound_target(&self) -> i64 {
+        nml_core::combat::RAVAGE_WOUND_TARGET
+    }
+
+    /// The unmodified six (`combat::UNMODIFIED_SIX`).
+    #[func]
+    fn combat_unmodified_six(&self) -> i64 {
+        nml_core::combat::UNMODIFIED_SIX
+    }
+
+    /// Ranged Shrouding's -6" range (`combat::SHROUD_RANGE_PENALTY_IN`).
+    #[func]
+    fn combat_shroud_range_penalty_in(&self) -> f64 {
+        nml_core::combat::SHROUD_RANGE_PENALTY_IN
+    }
+
+    /// Melee Shrouding's -3" charge (`combat::SHROUD_CHARGE_PENALTY_IN`).
+    #[func]
+    fn combat_shroud_charge_penalty_in(&self) -> f64 {
+        nml_core::combat::SHROUD_CHARGE_PENALTY_IN
+    }
+
+    /// The Shrouding family's 6" floor (`combat::SHROUD_FLOOR_IN`).
+    #[func]
+    fn combat_shroud_floor_in(&self) -> f64 {
+        nml_core::combat::SHROUD_FLOOR_IN
+    }
+
+    /// Banner's +1 to morale test rolls (`combat::BANNER_MORALE_BONUS`).
+    #[func]
+    fn combat_banner_morale_bonus(&self) -> i64 {
+        nml_core::combat::BANNER_MORALE_BONUS
+    }
+
+    /// Musician's +1" on move actions (`sim::MUSICIAN_MOVE_IN`).
+    #[func]
+    fn combat_musician_move_bonus_in(&self) -> f64 {
+        nml_core::sim::MUSICIAN_MOVE_IN
+    }
+
+    /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
+    #[func]
+    fn combat_battleborn_recover_target(&self) -> i64 {
+        nml_core::combat::BATTLEBORN_RECOVER_TARGET
+    }
+
+    /// Impact dice of a charge: X per charging model minus the cut, never negative (`combat::impact_total_dice`).
+    #[func]
+    fn combat_impact_total_dice(&self, impact_x: i64, charging_models: i64, counter_models: i64) -> i64 {
+        nml_core::combat::impact_total_dice(impact_x, charging_models, counter_models)
+    }
+
+    /// Reliable's Quality 2+ (`combat::reliable_quality`).
+    #[func]
+    fn combat_reliable_quality(&self, quality: i64, is_reliable: bool) -> i64 {
+        nml_core::combat::reliable_quality(quality, is_reliable)
+    }
+
+    /// Deadly(X)'s multiplier, capped at the target's Tough (1 without) (`combat::deadly_multiplier`).
+    #[func]
+    fn combat_deadly_multiplier(&self, deadly_x: i64, target_tough: i64) -> i64 {
+        nml_core::combat::deadly_multiplier(deadly_x, target_tough)
+    }
+
+    /// The expected wounds one unsaved Deadly(X) wound deals against the Regeneration family (`combat::deadly_regen_dealt`).
+    #[func]
+    fn combat_deadly_regen_dealt(&self, deadly_x: i64, target_tough: i64, keep: f64) -> f64 {
+        nml_core::combat::deadly_regen_dealt(deadly_x, target_tough, keep)
+    }
+
     /// Stamps the table's weapon `profiles` (dictionaries with `name`, `range`, `attacks`, `count`, `rules`) of the unit
     /// `unit_profile` (the table's profile dictionary) with the conditional-AP specs the core stamps on the same weapons
     /// at `rules_epoch` (`UnitStatic::build_for`, built from these profiles): `cond_ap` (spec dictionaries, only when the
