@@ -45,12 +45,12 @@ func _ready() -> void:
 ## Shows coherency visualization for a unit.
 ## animate: fade/pulse in (for one-off checks). Set false for live updates while
 ## dragging - re-running the fade every frame makes the lines flicker badly.
-func show_coherency(game_unit: GameUnit, is_skirmish: bool = false, animate: bool = true) -> CoherencyChecker.CoherencyResult:
+func show_coherency(game_unit: GameUnit, animate: bool = true) -> CoherencyChecker.CoherencyResult:
 	_clear_visualization()
 	_current_unit = game_unit
 
 	# Check coherency
-	var result = CoherencyChecker.check_unit_coherency(game_unit, is_skirmish)
+	var result = CoherencyChecker.check_unit_coherency(game_unit)
 
 	# Get alive models (joined Heroes included - they belong to the unit)
 	var models = game_unit.get_alive_models_with_attached()
