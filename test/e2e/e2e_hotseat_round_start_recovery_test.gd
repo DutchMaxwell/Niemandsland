@@ -117,3 +117,48 @@ func test_a_growth_unit_ticks_at_the_hotseat_round_start(timeout := 120000) -> v
 	assert_int(int(p2.unit_properties.get("growth_piercing_growth", 0))) \
 		.override_failure_message("the hot-seat round start placed no growth marker").is_equal(1)
 	await E2EBoot.settle(get_tree())
+
+
+## The first tray seed whose first die passes the 4+ recovery.
+func _passing_seed() -> int:
+	var rng := RandomNumberGenerator.new()
+	for s in 1000:
+		rng.seed = s
+		if rng.randi_range(1, 6) >= 4:
+			return s
+	return -1
+
+
+## A Shaken Battleborn grower that recovers at the round start: its growth marker for that round, by epoch.
+func _grower_marker_after_recovery(epoch: int) -> Array:
+	var keep := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var p1 := _register(1, "Rifles", Vector3(-0.3, 0.0, 0.0))
+	var p2 := _register(2, "Hive Warriors", Vector3(0.3, 0.0, 0.0), ["Piercing Growth", "Battleborn"])
+	p2.unit_properties["game_system"] = "gf"
+	p2.unit_properties["faction_folder"] = "alien_hives"
+	p2.is_shaken = true
+	_hotseat_automatic()
+	_main.seed_tray_rng(_passing_seed())
+	await _activate(p1)
+	await _activate(p2)   # both spent -> round 2 begins; recovery and growth run in the core's order
+	AiActRecorder.rules_epoch = keep
+	return [p2.is_shaken, int(p2.unit_properties.get("growth_piercing_growth", 0))]
+
+
+## EPOCH_136_ROUND_START_ORDER (GF / AoF v3.6.0 p.13, the owner's order): from 136 the Shaken recovery runs before the
+## growth sweep, so a grower that recovers gets its marker that round. RED before 136's order: growth swept it while
+## still Shaken ("no marker this round").
+func test_a_grower_that_recovers_gets_its_marker_at_epoch_136(timeout := 120000) -> void:
+	var got := await _grower_marker_after_recovery(AiActRecorder.EPOCH_136_ROUND_START_ORDER)
+	assert_bool(bool(got[0])).override_failure_message("the seeded recovery did not pass").is_false()
+	assert_int(int(got[1])).override_failure_message("the recovered grower got no marker").is_equal(1)
+	await E2EBoot.settle(get_tree())
+
+
+## The old leg: below EPOCH_136_ROUND_START_ORDER the growth sweep ran first and skipped the still-Shaken grower.
+func test_a_grower_that_recovers_gets_no_marker_below_epoch_136(timeout := 120000) -> void:
+	var got := await _grower_marker_after_recovery(AiActRecorder.EPOCH_136_ROUND_START_ORDER - 1)
+	assert_bool(bool(got[0])).override_failure_message("the seeded recovery did not pass").is_false()
+	assert_int(int(got[1])).override_failure_message("below 136 the grower was swept while Shaken").is_equal(0)
+	await E2EBoot.settle(get_tree())

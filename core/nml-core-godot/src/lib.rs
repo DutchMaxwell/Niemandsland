@@ -585,7 +585,8 @@ impl NmlCore {
     /// core's own executor and checked by its legality checker before the table lands it. `kind` 3 = a charge on `target`
     /// (`charge_move`, then the snap; `dest` unread); any other kind (an Advance, a Rush, a move away, a consolidation, a
     /// separation, Hit & Run) = a plain move toward `dest` (world metres) within `band_in` inches. `fast` / `guard` are the
-    /// planner's per-game statics. Answers `movecall::unit_move_of` (`ok` false + `reason` + `illegal` = the table holds).
+    /// planner's per-game statics. Answers `movecall::unit_move_of` (`ok` false + `reason` + `illegal` = the table holds;
+    /// `torn` = the landing leaves the unit out of coherency).
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn unit_move(&mut self, h: i64, unit: GString, kind: i64, dest: Vector3, target: GString, band_in: f64, fast: bool,
@@ -633,6 +634,16 @@ impl NmlCore {
         -> VarDictionary {
         let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
+    }
+
+    /// `unit`'s charge band against `target` on the reach board (`nml_core::activation::charge_vs`): `band_in` plus the target's
+    /// attackers-side Rapid Charge grant as the core's charge reads it, then the target's Melee Shrouding, at `rules_epoch`.
+    /// Answers `{"ok": true, "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or []}` or
+    /// `{"ok": false, "reason"}` (no reach board, an unknown unit).
+    #[func]
+    fn charge_vs_board(&mut self, unit: GString, target: GString, band_in: f64, rules_epoch: i64) -> VarDictionary {
+        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
+        actcall::charge_vs_of(statics, st, &unit.to_string(), &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// DOOR-I: `nml_core::sim::indirect_sight_waiver` read with no board - whether the shooter's own Indirect weapons
@@ -787,11 +798,18 @@ impl NmlCore {
         nml_core::round::first_turn(finished_first, has_first, has_other)
     }
 
-    /// The order of the beats at the start of every round after the first (`round::round_start_beats`): "growth",
-    /// "mobile_marker", "recovery", "ambush", "reinforcement". The table runs each beat in this order.
+    /// The order of the beats at the start of every round after the first for a record stamped `rules_epoch`
+    /// (`round::round_start_beats`): names from "growth", "mobile_marker", "recovery", "ambush", "reinforcement". The table
+    /// runs each beat in this order.
     #[func]
-    fn round_start_beats(&self) -> PackedStringArray {
-        nml_core::round::round_start_beats().iter().map(|b| GString::from(*b)).collect()
+    fn round_start_beats(&self, rules_epoch: i64) -> PackedStringArray {
+        nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
+    }
+
+    /// Whether the round-1 opening sweeps the growth markers after the Rapid Ambush arrivals (`round::opening_growth_after_arrivals`).
+    #[func]
+    fn opening_growth_after_arrivals(&self, rules_epoch: i64) -> bool {
+        nml_core::round::opening_growth_after_arrivals(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32)
     }
 
     /// Whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does (`round::final_round`).

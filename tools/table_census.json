@@ -91,7 +91,6 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world",
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
     "round_flow": [
@@ -100,13 +99,10 @@
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
       "scripts/solo/solo_controller.gd:combined_alive",
-      "scripts/solo/solo_controller.gd:_shroud_gone",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/solo_controller.gd:within_melee_height"
     ],
     "cover": [],
     "wounds": [
-      "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
       "scripts/main.gd:_solo_unit_wounds_now"
     ],
@@ -1057,7 +1053,6 @@
       "scripts/solo/solo_controller.gd:_deploy_side_rows",
       "scripts/solo/solo_controller.gd:_enemy_by_centre",
       "scripts/solo/solo_controller.gd:_enemy_in_way",
-      "scripts/solo/solo_controller.gd:_external_obstacle_shapes",
       "scripts/solo/solo_controller.gd:_friendly_fire_corridors",
       "scripts/solo/solo_controller.gd:_kite_would_abandon_objective",
       "scripts/solo/solo_controller.gd:_nearest_enemy_by_slot",
@@ -1396,11 +1391,6 @@
       "scripts/solo/core_activation.gd:human_charge",
       "scripts/solo/core_activation.gd:run_ai_charge"
     ],
-    "scripts/main.gd:_solo_wound_choice_matters": [
-      "scripts/solo/core_activation.gd:_cast_wound_chooser",
-      "scripts/solo/core_activation.gd:human_shoot_split",
-      "scripts/solo/core_activation.gd:run_ai"
-    ],
     "scripts/main.gd:solo_spend_speed_feat": [
       "scripts/radial_menu_controller.gd:_solo_spend_speed_feat"
     ],
@@ -1427,12 +1417,6 @@
       "scripts/solo/solo_controller.gd:spell_candidates",
       "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
       "scripts/solo/solo_controller.gd:_ai_pick_flank"
-    ],
-    "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world": [
-      "scripts/solo/solo_controller.gd:_finalize_placement"
-    ],
-    "scripts/solo/solo_controller.gd:_shroud_gone": [
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
     ],
     "scripts/solo/solo_controller.gd:charge_from_in": [
       "scripts/solo/solo_controller.gd:execute_intent",
@@ -1482,13 +1466,6 @@
     "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": [
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:shaken_lenders"
-    ],
-    "scripts/solo/solo_controller.gd:melee_shroud_charge_in": [
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:_commander_close_order",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:charge_illegal_why",
-      "scripts/solo/solo_controller.gd:player_intent"
     ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
       "scripts/main.gd:_solo_end_round"

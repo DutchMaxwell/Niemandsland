@@ -33,7 +33,7 @@ use crate::acts::{
     EPOCH_41_SELF_DESTRUCT_SURVIVORS, EPOCH_44_SURGE_MARK, EPOCH_48_CASTER_BOOST,
     EPOCH_51_CASTER_INTERFERENCE, EPOCH_52_UTILITY_SPELLS, EPOCH_56_GROUNDED_PROTECTION,
     EPOCH_61_PRECISION_MARKERS, EPOCH_62_CASTING_MOD, EPOCH_65_MELEE_TRUTH,
-    EPOCH_66_DISTANCE_TRUTH, EPOCH_67_MARKERS_BURSTS, EPOCH_68_MODIFIER_SUM,
+    EPOCH_134_SPELL_RAPID_CHARGE, EPOCH_66_DISTANCE_TRUTH, EPOCH_67_MARKERS_BURSTS, EPOCH_68_MODIFIER_SUM,
     EPOCH_71_RAPID_CHARGE_MARK, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
@@ -11663,10 +11663,20 @@ fn bounding_move_in(spec: &crate::unit::PlaceSpec, rng: Option<&mut GodotRng>) -
     )))
 }
 
-/// The Mark's attackers-side grant on the target, priced by the charger's own
+/// The attackers-side Rapid Charge grant on the target: the Mark's `scope: "melee"` record, and from
+/// `EPOCH_134_SPELL_RAPID_CHARGE` a spell debuff with no scope (World of Pain, Running Shock: "which friendly units
+/// gets Rapid Charge against once"). Below 134 the scope-less record is not read, so older records replay byte-exact.
+fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
+    let spell = rule_on(rules_epoch, EPOCH_134_SPELL_RAPID_CHARGE);
+    state.buffs[ti].iter().find(|r| (r.scope.as_ref() == "melee" || (spell && r.scope.is_empty()))
+        && r.grants_rule.as_ref() == "Rapid Charge"
+        && mods::matches(r, mods::Role::GrantVs, true))
+}
+
+/// The attackers-side grant on the target, priced by the charger's own
 /// registry stamp. One matching record grants the book's +4" once, never once
 /// per duplicate mark; the old epoch remains untouched.
-fn rapid_charge_mark_bonus_in(
+pub(crate) fn rapid_charge_mark_bonus_in(
     statics: &[UnitStatic], state: &State, si: usize, ci: Option<usize>,
     kind: i64, rules_epoch: u32,
 ) -> f64 {
@@ -11674,10 +11684,7 @@ fn rapid_charge_mark_bonus_in(
         return 0.0;
     }
     let Some(ti) = ci.filter(|&ti| state.alive[ti] > 0) else { return 0.0 };
-    if state.buffs[ti].iter().any(|r| r.scope.as_ref() == "melee"
-        && r.grants_rule.as_ref() == "Rapid Charge"
-        && mods::matches(r, mods::Role::GrantVs, true))
-    {
+    if rapid_charge_grant_on(state, ti, rules_epoch).is_some() {
         statics[state.roster.profile[si]].rapid_charge_grant_in
     } else { 0.0 }
 }
@@ -12854,7 +12861,8 @@ fn resolve_with(
     }
     if rapid_mark_in > 0.0 {
         if let (Some(ti), Some((_, shot))) = (ci, dice.as_mut()) {
-            shot.log.push(format!("Rapid Charge Mark: +{rapid_mark_in:.0}\" charge reach against {}",
+            let grant = rapid_charge_grant_on(&next, ti, seams.rules_epoch).map_or("Rapid Charge Mark", |r| r.name.as_ref());
+            shot.log.push(format!("{grant}: +{rapid_mark_in:.0}\" charge reach against {}",
                 statics[next.roster.profile[ti]].name));
         }
     }

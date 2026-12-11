@@ -343,7 +343,6 @@ _solo_versatile_latch_read 1
 _solo_vip_setup 1
 _solo_volley_sighted 7
 _solo_warn_ambush_proximity 4
-_solo_wound_choice_matters 8
 _solo_wound_models 1
 _start_game_button 1
 _start_tutorial 1
