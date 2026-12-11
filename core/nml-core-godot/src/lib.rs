@@ -1518,6 +1518,17 @@ impl NmlCore {
         d
     }
 
+    /// MOR-15 (rules 3.6, `EPOCH_73_V36`): a WEAPON-borne "Spell Amplifier" adds its `casting_mod` to the bearer's own
+    /// casting rolls — the `UnitStatic::spell_amplifier_casting_mod` stamp `sim::casting_net_of` folds. Off the table's
+    /// profile dictionary (`BattleSim._unit_profile`), read with no board; 0 below the gate or without the rule.
+    #[func]
+    fn spell_amplifier_casting_mod(&mut self, profile: VarDictionary, rules_epoch: i64) -> i64 {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let p = crate::plain::profile_of(&profile);
+        UnitStatic::build_for(reg, &p, rules_epoch.max(0) as u32).spell_amplifier_casting_mod
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,

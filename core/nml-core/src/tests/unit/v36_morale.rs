@@ -502,6 +502,22 @@ mod mor_15 {
         assert!((p_success(&next) - 0.5).abs() < 1e-9, "the old 4+ replays byte-exact");
     }
 
+    /// DOOR (T5): the no-board amplifier read builds the core's statics from the raw table profile and answers the
+    /// stamp `sim::casting_net_of` folds: 1 from 73 for the weapon-borne rule, 0 below it and for the special-rule
+    /// spelling.
+    #[test]
+    fn the_no_board_door_answers_the_statics_amplifier_stamp() {
+        let tpl = r#"{"kind":"header","knobs":{},"profiles":{"c":{"unit_id":"c","name":"Caster","quality":2,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":1,"base_radius":0.016,"game_system":"gf","faction_folder":"blessed_sisters","special_rules":SPECIAL,"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[{"name":"Rod","range":12,"attacks":1,"count":1,"ap":0,"rules":WEAPONS}]}}}"#;
+        let mut reg = Registries::new(&repo_root());
+        for (weapons, special, want) in [(r#"["Spell Amplifier"]"#, "[]", [0, 1]), ("[]", "[]", [0, 0]), ("[]", r#"["Spell Amplifier"]"#, [0, 0])] {
+            let h = read_act_header(&tpl.replace("SPECIAL", special).replace("WEAPONS", weapons)).expect("header");
+            let p = h.profiles.get("c").expect("c");
+            for (at, want_v) in [(EPOCH_72_PLAYTEST_RULES, want[0]), (EPOCH_73_V36, want[1])] {
+                assert_eq!(UnitStatic::build_for(&mut reg, p, at).spell_amplifier_casting_mod, want_v, "{weapons} at {at}");
+            }
+        }
+    }
+
     #[test]
     fn a_special_rule_spelling_does_nothing_at_epoch_73() {
         let caster = caster(

@@ -4546,7 +4546,7 @@ static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictiona
 			for rd in AiSpell.mods_for((u as GameUnit).unit_properties.get("spell_records", []), "casting", false):
 				net += int((rd as Dictionary).get("casting_mod", 0))
 				notes.append("%s %+d" % [str((rd as Dictionary).get("spell", "")), int((rd as Dictionary).get("casting_mod", 0))])
-	var amp := AiSpell.spell_amplifier_mod(unit)
+	var amp := CoreActivation.spell_amplifier_mod(unit)
 	if amp != 0:
 		net += amp
 		notes.append("Spell Amplifier %+d" % amp)
