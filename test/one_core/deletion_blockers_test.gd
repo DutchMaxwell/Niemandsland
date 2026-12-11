@@ -870,6 +870,22 @@ func test_the_ai_bounding_roll_is_the_cores() -> void:
 		"a unit without the family rolls nothing").is_true()
 
 
+## The AI activation's working bands in `_act` are the core's (`NmlCore.activation_bands`) on ONE board per activation,
+## which the Speed Feat door and the charge gate share and `_act` frees; the table's own band reads and inch adds are gone.
+func test_the_ai_activation_bands_are_the_cores() -> void:
+	var act := _span(_source(CONTROLLER), "func _act(")
+	assert_int(act.count("CoreActivation.capture_sc(self)")).override_failure_message("_act must capture ONE board").is_equal(1)
+	assert_str(act).override_failure_message("_act does not ask the core for its bands").contains("CoreActivation.activation_bands(self, board,")
+	for shared in ["CoreActivation.speed_feat_spend(self, unit, board)", "charge_gap, board)", ".release(board)", "bands.get(\"lines\""]:
+		assert_str(act).override_failure_message("_act does not share its board: %s" % shared).contains(shared)
+	for gone in ["move_bands_for_unit(", "musician_move_bonus_in(", "rapid_charge_reach_bonus_in(", "melee_shroud_charge_in(",
+			"advance += ", "rush += ", "charge_reach += "]:
+		assert_str(act).override_failure_message("%s is still in _act" % gone).not_contains(gone)
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("activation_bands")).override_failure_message(
+		"NmlCore.activation_bands is missing").is_true()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
@@ -1185,14 +1201,37 @@ func test_no_table_code_decides_the_mission_reserve_rules() -> void:
 	var mn := _source("res://scripts/main.gd")
 	var rolls := _span(sc, "func mission_arrival_rolls(")
 	var quota := _span(sc, "static func phase_quota(")
-	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var lost := _span(sc, "func mission_reserve_round(")
 	var due := _span(mn, "func _solo_recycle_if_due(")
 	for pair: Array in [[rolls, "\"mission_arrivals\"", ">= arrive_on"], [quota, "\"deploy_phase_quota\"", "match share"],
-			[lost, "\"mission_reserves_lost\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
+			[lost, "\"mission_reserve_round\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
 		var body: String = pair[0]
 		assert_str(body).is_not_empty()
 		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
 		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
+
+## D7-M (mission reserve door): who a reserve rule covers, which units are held, roll, are lost, and what a human mission
+## reserve placement breaks are the core's (mission_reserve_sides, mission_reserve_round, mission_reserve_judge); the
+## table packs facts, throws the tray dice and words the answer. RED: put a role match, a held/on-table filter, a
+## round gate or a zone/gate judge back into these functions.
+func test_no_table_code_filters_or_judges_the_mission_reserves() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	var mn := _source("res://scripts/main.gd")
+	var slots := _span(mn, "func _solo_reserve_slots(")
+	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var rolls := _span(mn, "func _solo_mission_reserve_rolls(")
+	var judge := _span(mn, "func _solo_reserve_arrival_violation(")
+	var stamp := _span(sc, "func mission_arrival_rolls(")
+	for pair: Array in [[slots, "\"mission_reserve_sides\"", "who == role"],
+			[lost, "mission_reserve_round(", "on_table += 1"], [lost, "mission_reserve_round(", "get_game_units_for_player"],
+			[rolls, "mission_reserve_round(", "get_game_units_for_player"], [rolls, "mission_reserve_round(", "round_number < "],
+			[judge, "\"mission_reserve_judge\"", "point_in_deploy_zone("], [judge, "\"mission_reserve_judge\"", "gate_violation("],
+			[stamp, "\"mission_arrivals\"", "get_game_units_for_player"], [stamp, "\"mission_arrivals\"", "round_number < from_round"]]:
+		var body: String = pair[0]
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
+		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
+
 
 ## one-core-deploy 4.1: a human placement pick is judged by the rules core. `PlacementGhost.validate` asks
 ## `NmlCore.ghost_legal`; the deployment phase's zone check asks `deploy_break` (every base fully within the phase zone).
@@ -1479,6 +1518,39 @@ func test_the_table_reach_maths_is_gone() -> void:
 		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
 	assert_bool(_source("res://scripts/solo/rules_registry.gd").contains("func best_primitive_param(")) \
 		.override_failure_message("rules_registry.gd still holds best_primitive_param").is_false()
+
+
+## D7 (Rapid Ambush round 1 + set-aside door): the Ambush set-aside and the Rapid Ambush flag are the rules core's
+## (`deploy_side_units` "ambush_aside", `reserve_claim` "rapid"); the round-1 beats ask the arrival window. RED: bring the
+## table's name constant or a set-aside filter back.
+func test_the_ambush_set_aside_and_the_rapid_flag_are_the_cores() -> void:
+	var sc := _source(CONTROLLER)
+	assert_bool(sc.contains("const RULE_RAPID_AMBUSH")).override_failure_message("solo_controller.gd still holds RULE_RAPID_AMBUSH").is_false()
+	assert_bool(_span(sc, "static func set_aside_ambush(").contains("\"ambush_aside\"")) \
+		.override_failure_message("set_aside_ambush does not take the core's answer").is_true()
+	assert_bool(_span(sc, "func set_aside_human_ambush(").contains("set_aside_ambush(")) \
+		.override_failure_message("the guided set-aside does not ask the core").is_true()
+	assert_bool(_span(sc, "static func held_reserve_row(").contains("reserve_claim_of(gu)[\"rapid\"]")) \
+		.override_failure_message("the held row does not take the core's Rapid Ambush flag").is_true()
+	var mn := _source(MAIN)
+	assert_bool(_span(mn, "func _set_aside_offtable_ambush(").contains("SoloController.set_aside_ambush(")) \
+		.override_failure_message("the Start-Game set-aside does not ask the core").is_true()
+	assert_bool(_span(mn, "func _set_aside_offtable_ambush(").contains("reserve_claim_of")) \
+		.override_failure_message("the Start-Game set-aside reads the claim itself").is_false()
+	for fn in ["func _solo_rapid_ambush_round_one(", "func _hotseat_rapid_ambush_round_one("]:
+		assert_bool(_span(mn, fn).contains("arrival_window_of(gu, 1)")) \
+			.override_failure_message("%s does not ask the arrival window" % fn).is_true()
+		assert_bool(_span(mn, fn).contains("unit_carries_rule")).override_failure_message("%s reads the rule name" % fn).is_false()
+
+
+## PR-4 (act doors B6 range leg, B9): Quick Shot and the Versatile Reach range inches are the core's
+## (`CoreActivation.quick_shot` / `shoot_flags` over `NmlCore.shoot_flags`); the table's four inline Quick Shot reads and
+## its Versatile Reach `range_bonus_in` read are gone. RED: bring one back.
+func test_the_table_quick_shot_and_versatile_range_reads_are_gone() -> void:
+	for path in [CONTROLLER, MAIN]:
+		var src := _source(path)
+		for gone in ['RulesRegistry.unit_rule_active(unit, "Quick Shot")', '"Versatile Reach", "range_bonus_in"']:
+			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
 
 
 ## one-core-beats 11.1: the order of the round-start beats is the rules core's (`NmlCore.round_start_beats`); both the solo
