@@ -455,7 +455,7 @@ func test_charge_dims_unreachable_enemies(timeout := 60000) -> void:
 	assert_array(dimmed.keys()).override_failure_message("auto_dimmed missing or wrong: %s" % str(dimmed)) \
 		.contains_exactly([far])
 	var why := str(dimmed.get(far, ""))
-	var gap: float = _main.solo_controller.nearest_melee_gap_in(charger, far)
+	var gap: float = CoreActivation.melee_gap_in(charger, far)
 	assert_str(why).contains("%.1f\"" % gap)   # the distance
 	assert_str(why).contains("12.0\"")   # the charge reach
 	var lit_rings: Array = (_main._solo_target_mode.get("cast_rings", []) as Array).duplicate()

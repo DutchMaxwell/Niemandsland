@@ -1639,7 +1639,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer)
 	if receiver == null:
 		return
-	var gap: float = solo_controller.nearest_melee_gap_in(bearer, receiver)
+	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 	solo_controller.coordinate_hand_off(receiver)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -1693,7 +1693,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
 	receiver.mark_activated_via_coordinate()
 	_solo_coordinate_hold_id = receiver.get_instance_id()
 	if battle_log != null:
-		var gap: float = solo_controller.nearest_melee_gap_in(bearer, receiver)
+		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()])
@@ -8963,7 +8963,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		if unit.is_destroyed():
 			return
 	if verb == AiDecision.Action.CHARGE:
-		var gap_in: float = solo_controller.nearest_melee_gap_in(unit, target)
+		var gap_in: float = CoreActivation.melee_gap_in(unit, target)
 		if gap_in <= SoloController.MELEE_ENGAGE_IN:
 			await _run_human_attack(unit, target, true, true)   # the core's charge, activation, AI reply
 			return
@@ -9832,11 +9832,11 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		# not the unit-centre distance (which failed for wide/multi-model units the player had in contact).
 		# Within MELEE_ENGAGE_IN of an enemy base counts as chargeable — the snap on confirm closes it to
 		# clean contact (GF/AoF v3.5.1 p.9 "Who Can Strike": base contact folds into the 2" strike reach).
-		var gap := solo_controller.nearest_melee_gap_in(attacker, target)
+		var gap := CoreActivation.melee_gap_in(attacker, target)
 		if gap <= SoloController.MELEE_ENGAGE_IN:
 			return ""
 		if is_inf(gap):
-			var info := solo_controller.nearest_melee_pair_info(attacker, target, false)
+			var info := CoreActivation.melee_gap(attacker, target, false)
 			if info["gap_in"] <= SoloController.MELEE_ENGAGE_IN:
 				return "%.1f\" above — melee reaches %.0f\" up (%s)" \
 					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
@@ -9853,7 +9853,7 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 		return ""
 	if v.has("refused"):
 		return str(v["refused"])
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target)
+	var dist := CoreActivation.melee_gap_in(attacker, target)
 	if dist == INF:
 		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
 	var shots: Array = v.get("shots", [])
@@ -11259,7 +11259,7 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	var enemies: Array = []
 	for e in solo_controller.arrival_projection_of(solo_controller.ai_slot)["enemy_units"]:
 		var eu := e as GameUnit
-		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
+		enemies.append([CoreActivation.melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
 	var reads: Dictionary = _solo_beacon_reads_of(gu)
 	var cover: Dictionary = reads["cover"]
 	var warning: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_warning", own_in, enemies, not cover.is_empty())
@@ -18442,7 +18442,7 @@ func _solo_ebr_relay_gap(relay: GameUnit, target: GameUnit) -> float:
 	var params := SoloController.ebr_params_of(target)
 	if params.is_empty():
 		return -1.0   # the TARGET must carry the rule itself — it is "this unit" in the wording
-	var gap: float = solo_controller.nearest_melee_gap_in(relay, target)
+	var gap: float = CoreActivation.melee_gap_in(relay, target)
 	var ok := SoloController.ebr_relay_ok(true, SoloController.unit_carries_ebr(relay),
 		solo_controller.ebr_relay_has_hero(relay, float(params["hero_link_in"])),
 		gap, float(params["relay_range_in"]))

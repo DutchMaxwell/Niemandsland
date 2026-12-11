@@ -112,8 +112,6 @@
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/solo/solo_controller.gd:nearest_melee_gap_in",
-      "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
       "scripts/solo/solo_controller.gd:combined_alive",
       "scripts/solo/solo_controller.gd:_shroud_gone",
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
@@ -1552,42 +1550,6 @@
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:player_intent"
     ],
-    "scripts/solo/solo_controller.gd:nearest_melee_gap_in": [
-      "scripts/lesson_facts.gd:_enemy_gap_in",
-      "scripts/main.gd:_run_player_intent",
-      "scripts/main.gd:_solo_aura_hero_for_morale",
-      "scripts/main.gd:_solo_coordinate_pick",
-      "scripts/main.gd:_solo_ebr_relay_gap",
-      "scripts/main.gd:_solo_target_refusal",
-      "scripts/main.gd:_solo_try_coordinate_ai",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_warn_ambush_proximity",
-      "scripts/main.gd:solo_begin_spot",
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:_act_disembark",
-      "scripts/solo/solo_controller.gd:_commander_close_order",
-      "scripts/solo/solo_controller.gd:_nearest_enemy_where",
-      "scripts/solo/solo_controller.gd:activate_next_ai_unit",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision",
-      "scripts/solo/solo_controller.gd:caster_conduit",
-      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
-      "scripts/solo/solo_controller.gd:charge_illegal_why",
-      "scripts/solo/solo_controller.gd:coordinate_candidates",
-      "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
-      "scripts/solo/solo_controller.gd:ebr_relay_has_hero",
-      "scripts/solo/solo_controller.gd:melee_futile_against",
-      "scripts/solo/solo_controller.gd:nearest_human_unit",
-      "scripts/solo/solo_controller.gd:preview_intent",
-      "scripts/solo/solo_controller.gd:spell_candidates",
-      "tools/position_parity.gd:_one",
-      "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
-    ],
-    "scripts/solo/solo_controller.gd:nearest_melee_pair_info": [
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/solo/solo_controller.gd:charge_from_in",
-      "scripts/solo/solo_controller.gd:nearest_melee_gap_in"
-    ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
       "scripts/main.gd:_solo_end_round"
     ],
@@ -1595,7 +1557,6 @@
       "scripts/main.gd:_solo_log_shaken_lenders"
     ],
     "scripts/solo/solo_controller.gd:within_melee_height": [
-      "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
       "scripts/solo/solo_controller.gd:striking_models",
       "scripts/solo/solo_controller.gd:striking_models_for"
     ],

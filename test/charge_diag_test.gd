@@ -38,9 +38,9 @@ func _run(base_mm: int, sep_in: float, extra_enemy: bool) -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	var gap_before := solo.nearest_melee_gap_in(att, foe)
+	var gap_before := CoreActivation.melee_gap_in(att, foe)
 	var dang := solo._charge_move(att, foe, 12.0)
-	var gap_after := solo.nearest_melee_gap_in(att, foe)
+	var gap_after := CoreActivation.melee_gap_in(att, foe)
 	var pos_str := ""
 	for m in att.models:
 		var p: Vector3 = (m.node as Node3D).global_position

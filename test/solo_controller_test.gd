@@ -1115,7 +1115,7 @@ func test_nearest_melee_gap_is_base_to_base() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	var gap := solo.nearest_melee_gap_in(att, foe)
+	var gap := CoreActivation.melee_gap_in(att, foe)
 	assert_float(gap).is_between(0.5, 1.0)                           # within melee-engage tolerance, not touching
 
 
@@ -1252,7 +1252,7 @@ func test_charge_within_band_reaches_base_contact() -> void:
 	assert_object(moved).is_equal(ai)
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.CHARGE)
 	# The nearest bases end within the melee-engage tolerance (1") — i.e. in (or a snap from) base contact.
-	assert_float(solo.nearest_melee_gap_in(ai, human)).is_less_equal(1.0)
+	assert_float(CoreActivation.melee_gap_in(ai, human)).is_less_equal(1.0)
 
 
 func test_target_beyond_charge_band_is_not_charged() -> void:
@@ -1269,7 +1269,7 @@ func test_target_beyond_charge_band_is_not_charged() -> void:
 
 	solo.activate_next_ai_unit()
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.RUSH)
-	assert_float(solo.nearest_melee_gap_in(ai, human)).is_greater(1.0)   # did not reach contact
+	assert_float(CoreActivation.melee_gap_in(ai, human)).is_greater(1.0)   # did not reach contact
 
 
 # === Field-test round-5 finding 2: a target EV must never render negative ===
@@ -1803,7 +1803,7 @@ func test_charge_cap_gate_is_edge_aware() -> void:
 	var to := solo.unit_centre(human)
 	assert_bool(solo._path_crosses_terrain(from, to, TerrainRules.PathCheck.DIFFICULT)).override_failure_message(
 		"premise: the centre line itself is clear").is_false()
-	var gap := solo.nearest_melee_gap_in(ai, human)   # ~18.4" > the 6" cap
+	var gap := CoreActivation.melee_gap_in(ai, human)   # ~18.4" > the 6" cap
 	assert_bool(bool(CoreActivation.charge_gate(solo, ai, human, 24.0, gap)["difficult"])).is_true()
 
 
@@ -1822,7 +1822,7 @@ func _cap_to_contact_scene(epoch: int) -> Dictionary:
 	solo.setup(army, null, null, 1, 2)
 	solo.terrain_type_at = func(p) -> int:   # forest from the cell seam x = 9" on: under the target's base only
 		return TerrainRules.TerrainType.FOREST if (p as Vector3).x >= (9.0 * 0.0254) else TerrainRules.TerrainType.NONE
-	var gap: float = solo.nearest_melee_gap_in(charger, target)
+	var gap: float = CoreActivation.melee_gap_in(charger, target)
 	var out := {"gap": gap,
 		"capped": bool(CoreActivation.charge_gate(solo, charger, target, 12.0, gap)["difficult"])}
 	AiActRecorder.rules_epoch = epoch0
