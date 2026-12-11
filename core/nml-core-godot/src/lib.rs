@@ -2374,8 +2374,11 @@ impl NmlCore {
             .into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect()
     }
 
-    /// AI Ambush / reserve arrival placement (`deployment::arrive_one_plan`): searches beacons then the
-    /// ringed zone (with optional catalog shape, mission marker keep-out, and live terrain), returning
+    /// AI Ambush / reserve arrival placement (`deployment::arrive_one_plan_for_facts`): resolves
+    /// mission-reserve beacon waiver, mission vs unit arrival distances/zone, and Strider/Flying
+    /// terrain class from raw facts (`mission_reserve`, `mission_arrival`, `arrival_rings`,
+    /// `special_rules`, with legacy `own_ring_m`/`min_from_marker_m`/`flying` fallback), then
+    /// searches beacons and the ringed zone, returning
     /// `{"placed", "spot", "positions", "radius", "beacon_index"}`. Empty dictionary + `last_error()` on bad input.
     #[func]
     fn arrive_one(&mut self, query: VarDictionary) -> VarDictionary {

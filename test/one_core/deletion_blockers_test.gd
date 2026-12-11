@@ -1784,3 +1784,16 @@ func test_the_round_start_beat_order_asks_the_core() -> void:
 		.override_failure_message("the both-AI game does not run the one round start").is_true()
 	var ctl := _span(_source(CONTROLLER), "static func round_start_beats(")
 	assert_bool(ctl.contains("\"round_start_beats\"")).override_failure_message("the controller does not ask the core door").is_true()
+
+
+## Code Red (deploy_arrival): _try_place_reserve_unit passes raw arrival facts to NmlCore.arrive_one and decides none
+## of the three arrival rules in GDScript: (1) mission reserve Ambush Beacon waiver, (2) mission distances / zone vs
+## unit arrival ring, (3) Strider / Flying terrain class. RED: put any of the three decisions back on the table.
+func test_try_place_reserve_unit_hands_raw_arrival_facts_to_the_core() -> void:
+	var body := _span(_source(CONTROLLER), "func _try_place_reserve_unit(")
+	assert_str(body).is_not_empty()
+	for fact in ["\"mission_reserve\"", "\"mission_arrival\"", "\"arrival_rings\"", "\"special_rules\""]:
+		assert_bool(body.contains(fact)).override_failure_message("_try_place_reserve_unit must pass raw fact %s" % fact).is_true()
+	for gone in ["active_beacons", "mission_land", "min_from_enemy_in", "min_from_marker_in",
+			"has_special_rule(\"Strider\")", "has_special_rule(\"Flying\")", "\"flying\""]:
+		assert_bool(body.contains(gone)).override_failure_message("_try_place_reserve_unit still decides in GDScript: %s" % gone).is_false()

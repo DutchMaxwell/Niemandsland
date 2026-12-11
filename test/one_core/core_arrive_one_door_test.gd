@@ -440,3 +440,107 @@ func test_arrive_one_matches_arrival_layout_at_epochs_113_and_114() -> void:
 				assert_float(got[i].distance_to(want[i])) \
 					.override_failure_message("%s epoch %d model %d: %s vs %s" % [system, epoch, i, got[i], want[i]]) \
 					.is_less(1e-5)
+
+
+func test_arrive_one_decides_beacon_waiver_distances_and_terrain_class_from_facts() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	assert_bool(core.has_method("arrive_one")).is_true()
+	var zone_6x4 := Rect2(Vector2(-36.0 * INCH, -24.0 * INCH), Vector2(72.0 * INCH, 48.0 * INCH))
+	var frame: Array = (DeploymentCatalog.get_style("edge_band_12", Vector2(72, 48))["zones"] as Dictionary)["2"]
+	var mission_arrival := {"zones": frame, "min_from_enemy_in": 12.0, "min_from_marker_in": 12.0}
+	var marker := Vector2(0.0, 22.0 * INCH)
+	var enemies := [{"pos": Vector2(6.0 * INCH, 22.0 * INCH), "min_dist_m": 0.0, "pad_m": 0.016}]
+	var beacons := [{"pos": Vector2(6.0 * INCH, 22.0 * INCH), "radius_m": 6.0 * INCH, "unit": "Beacon"}]
+
+	# (1) + (2) Mission reserve gets no Ambush Beacon waiver and uses mission distances + zone shape.
+	var res_m: Dictionary = core.call("arrive_one", {
+		"zone": zone_6x4,
+		"objectives": [marker],
+		"occupied": [],
+		"enemies": enemies,
+		"beacons": beacons,
+		"mission_reserve": true,
+		"mission_arrival": mission_arrival,
+		"arrival_rings": {"ring_m": 3.0 * INCH, "repel_m": 0.0, "beacon_m": 0.0},
+		"special_rules": [],
+		"model_count": 3,
+		"base_r": 0.016,
+		"regiment": false,
+		"system": "gf",
+		"rules_epoch": AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT,
+	})
+	assert_bool(bool(res_m.get("placed", false))).is_true()
+	assert_int(int(res_m.get("beacon_index", -1))).override_failure_message("mission reserve must get no beacon waiver").is_equal(-1)
+	for p: Vector2 in res_m["positions"]:
+		assert_bool(bool(SoloController.point_in_deploy_zone(frame, p))).is_true()
+		assert_float(p.distance_to(marker) / INCH).is_greater(11.5)
+		assert_float((p.distance_to(Vector2(6.0 * INCH, 22.0 * INCH)) - 0.032) / INCH).is_greater_equal(11.9)
+
+	# Non-mission Ambush unit with the same mission_arrival dict keeps beacon waiver.
+	var res_b: Dictionary = core.call("arrive_one", {
+		"zone": zone_6x4,
+		"objectives": [marker],
+		"occupied": [],
+		"enemies": enemies,
+		"beacons": beacons,
+		"mission_reserve": false,
+		"mission_arrival": mission_arrival,
+		"arrival_rings": {"ring_m": 3.0 * INCH, "repel_m": 0.0, "beacon_m": 0.0},
+		"special_rules": ["Infiltrate"],
+		"model_count": 1,
+		"base_r": 0.016,
+		"regiment": false,
+		"system": "gf",
+		"rules_epoch": AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT,
+	})
+	assert_bool(bool(res_b.get("placed", false))).is_true()
+	assert_int(int(res_b.get("beacon_index", -1))).override_failure_message("non-mission reserve keeps beacon waiver").is_equal(0)
+
+	# Non-mission Infiltrate unit without beacons uses its 3" arrival ring (not mission's 12" or edge_band_12).
+	var res_inf: Dictionary = core.call("arrive_one", {
+		"zone": zone_6x4,
+		"objectives": [Vector2.ZERO],
+		"occupied": [],
+		"enemies": [{"pos": Vector2.ZERO, "min_dist_m": 0.0, "pad_m": 0.016}],
+		"beacons": [],
+		"mission_reserve": false,
+		"mission_arrival": mission_arrival,
+		"arrival_rings": {"ring_m": 3.0 * INCH, "repel_m": 0.0, "beacon_m": 0.0},
+		"special_rules": ["Infiltrate"],
+		"model_count": 1,
+		"base_r": 0.016,
+		"regiment": false,
+		"system": "gf",
+		"rules_epoch": AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT,
+	})
+	assert_bool(bool(res_inf.get("placed", false))).is_true()
+	assert_float((res_inf["spot"] as Vector2).length() / INCH) \
+		.override_failure_message("non-mission Infiltrate must use 3\" ring, not mission 12\"").is_less(6.0)
+
+	# (3) Terrain class from special_rules (String or Dictionary {"name": ...}): Strider / Flying ignore DANGEROUS.
+	var cells: Array = []
+	for gx in range(6, 11):
+		for gz in range(6, 11):
+			cells.append([float(gx), float(gz), 4.0])   # DANGEROUS = 4
+	var terrain := {
+		"cells": cells,
+		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 6.0, "inches_to_meters": INCH},
+	}
+	var walk_res: Dictionary = core.call("arrive_one", {
+		"zone": zone_6x4, "objectives": [Vector2.ZERO], "occupied": [], "enemies": [], "beacons": [],
+		"mission_reserve": false, "mission_arrival": {}, "arrival_rings": {"ring_m": 0.0},
+		"special_rules": ["Ambush"], "model_count": 1, "base_r": 0.016, "regiment": false,
+		"system": "gf", "rules_epoch": AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT, "terrain": terrain,
+	})
+	assert_bool(bool(walk_res.get("placed", false))).is_true()
+	assert_float((walk_res["spot"] as Vector2).length()).override_failure_message("plain unit must avoid DANGEROUS centre").is_greater(0.1)
+
+	for rules in [["Ambush", "Strider"], [{"name": "Flying"}]]:
+		var fly_res: Dictionary = core.call("arrive_one", {
+			"zone": zone_6x4, "objectives": [Vector2.ZERO], "occupied": [], "enemies": [], "beacons": [],
+			"mission_reserve": false, "mission_arrival": {}, "arrival_rings": {"ring_m": 0.0},
+			"special_rules": rules, "model_count": 1, "base_r": 0.016, "regiment": false,
+			"system": "gf", "rules_epoch": AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT, "terrain": terrain,
+		})
+		assert_bool(bool(fly_res.get("placed", false))).is_true()
+		assert_float((fly_res["spot"] as Vector2).length()).override_failure_message("%s must ignore DANGEROUS centre" % [rules]).is_less(0.05)

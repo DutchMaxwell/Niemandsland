@@ -9398,32 +9398,24 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var models := _deploy_models(unit)
 	if models.is_empty():
 		return false
-	var mission_land: bool = bool(unit.unit_properties.get("mission_reserve", false)) and not _mission_arrival.is_empty()
-	var active_beacons: Array = [] if mission_land else beacons   # a mission reserve has no beacon waiver
-	var own_ring_m: float = float(_mission_arrival.get("min_from_enemy_in", 0.0)) * INCHES_TO_METERS \
-		if mission_land else float(arrival_rings_of(unit)["ring_m"])
-	var min_marker_m: float = float(_mission_arrival.get("min_from_marker_in", 0.0)) * INCHES_TO_METERS \
-		if mission_land else 0.0
+	var rings: Dictionary = arrival_rings_of(unit)
 	var query := {
 		"zone": arrival_zone,
 		"objectives": _deploy_objectives,
 		"occupied": occupied,
 		"enemies": enemy_positions,
-		"beacons": active_beacons,
-		"own_ring_m": own_ring_m,
-		"min_from_marker_m": min_marker_m,
+		"beacons": beacons,
+		"mission_reserve": bool(unit.unit_properties.get("mission_reserve", false)),
+		"mission_arrival": _mission_arrival,
+		"arrival_rings": rings,
+		"special_rules": unit.get_special_rules(),
 		"model_count": models.size(),
 		"base_r": _deploy_base_radius(models),
-		"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
 		"regiment": _is_regiment(unit),
 		"system": RulesRegistry.system_of_unit(unit),
 		"rules_epoch": AiActRecorder.rules_epoch,
 		"terrain": AiActRecorder._terrain_line(terrain_type_at),
 	}
-	if mission_land:
-		var shapes: Array = _mission_arrival.get("zones", [])
-		if not shapes.is_empty():
-			query["shape"] = shapes
 	var res: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrive_one", query)
 	if not bool(res.get("placed", false)):
 		return false
@@ -9432,8 +9424,8 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var positions: PackedVector2Array = res["positions"]
 	var beacon_idx: int = int(res.get("beacon_index", -1))
 	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions)
-	if beacon_idx >= 0 and beacon_idx < active_beacons.size():
-		var bd := active_beacons[beacon_idx] as Dictionary
+	if beacon_idx >= 0 and beacon_idx < beacons.size():
+		var bd := beacons[beacon_idx] as Dictionary
 		var brad := float(bd["radius_m"])
 		var gap_in := nearest_enemy_gap_in(spot, enemy_positions)
 		last_arrival_note = "Ambush Beacon: %s lands %s from the enemy — distance restrictions waived (within %d\" of %s)" % [
@@ -9448,7 +9440,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var repel_note := _repel_ambush_note(unit, enemy_positions)
 	if not repel_note.is_empty():
 		last_arrival_note = repel_note if last_arrival_note.is_empty() else last_arrival_note + " · " + repel_note
-	var min_in: int = roundi(float(arrival_rings_of(unit)["ring_m"]) / INCHES_TO_METERS)
+	var min_in: int = roundi(float(rings["ring_m"]) / INCHES_TO_METERS)
 	var near: Dictionary = beacon_reads_of(PackedVector2Array([spot]), beacons)["nearest"]
 	if not near.is_empty() and bool(near["notice"]):
 		last_arrival_note = "Ambush Beacon: not used — %s landed %.1f\" from %s (the waiver needs %d\" or less)" % [

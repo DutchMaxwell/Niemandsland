@@ -5,8 +5,9 @@ use crate::{mvcall, plain};
 use godot::prelude::*;
 use nml_core::acts::CURRENT_RULES_EPOCH;
 use nml_core::deployment::{
-    arrive_one_plan, deploy_footprint_radius, zones_contain, ArrivalBeacon, ArrivalEnemy,
-    ArrivalZone, Occupied, Rect, AMBUSH_BEACON_RADIUS_IN, PROBE_RADIUS_M,
+    arrive_one_plan_for_facts, deploy_footprint_radius, zones_contain, ArrivalBeacon, ArrivalEnemy,
+    ArrivalFacts, ArrivalZone, MissionArrival, Occupied, Rect, AMBUSH_BEACON_RADIUS_IN,
+    PROBE_RADIUS_M,
 };
 use nml_core::objectives::zones_of_list;
 use nml_core::terrain::Terrain;
@@ -53,6 +54,45 @@ fn terrain_from_query(q: &VarDictionary) -> Result<Terrain, String> {
     Ok(t)
 }
 
+fn mission_arrival_of(q: &VarDictionary) -> Option<MissionArrival> {
+    let d = q.get("mission_arrival").and_then(|v| v.try_to::<VarDictionary>().ok())?;
+    if d.is_empty() {
+        return None;
+    }
+    let zones = d
+        .get("zones")
+        .filter(|v| v.get_type() != VariantType::NIL)
+        .map(|v| zones_of_list(&mvcall::flat(&v)))
+        .unwrap_or_default();
+    Some(MissionArrival {
+        zones,
+        min_from_enemy_in: dnum(&d, "min_from_enemy_in", 0.0),
+        min_from_marker_in: dnum(&d, "min_from_marker_in", 0.0),
+    })
+}
+
+fn special_rules_of(q: &VarDictionary) -> Option<Vec<String>> {
+    let v = q.get("special_rules").filter(|v| v.get_type() != VariantType::NIL)?;
+    Some(
+        plain::any_array(&v)
+            .iter_shared()
+            .map(|e| {
+                e.try_to::<VarDictionary>()
+                    .ok()
+                    .and_then(|d| d.get("name").map(|n| plain::text(&n)))
+                    .unwrap_or_else(|| plain::text(&e))
+            })
+            .collect(),
+    )
+}
+
+fn own_ring_m_of(q: &VarDictionary) -> f64 {
+    if let Some(rings) = q.get("arrival_rings").and_then(|v| v.try_to::<VarDictionary>().ok()) {
+        return dnum(&rings, "ring_m", 0.0);
+    }
+    dnum(q, "own_ring_m", 0.0)
+}
+
 pub fn arrive_one(q: &VarDictionary) -> Result<VarDictionary, String> {
     let zone = zone_of(q)?;
     let shape = q.get("shape").filter(|v| v.get_type() != VariantType::NIL).map(|v| zones_of_list(&mvcall::flat(&v))).filter(|z| !z.is_empty());
@@ -70,16 +110,26 @@ pub fn arrive_one(q: &VarDictionary) -> Result<VarDictionary, String> {
     let beacons: Vec<ArrivalBeacon> = darr(q, "beacons").iter_shared().filter_map(|v| v.try_to::<VarDictionary>().ok())
         .filter_map(|d| Some(ArrivalBeacon { pos: point2(&d.get("pos")?)?, radius_m: dnum(&d, "radius_m", def_beacon_m) })).collect();
     let board = terrain_from_query(q)?;
-    let (own_ring_m, min_from_marker_m) = (dnum(q, "own_ring_m", 0.0), dnum(q, "min_from_marker_m", 0.0));
+    let mission_reserve = q.get("mission_reserve").is_some_and(|v| plain::flag(&v));
+    let mission_arrival = mission_arrival_of(q);
+    let special_rules = special_rules_of(q);
+    let facts = ArrivalFacts {
+        mission_reserve,
+        mission_arrival: mission_arrival.as_ref(),
+        own_ring_m: own_ring_m_of(q),
+        min_from_marker_m: dnum(q, "min_from_marker_m", 0.0),
+        special_rules: special_rules.as_deref(),
+        flying: q.get("flying").is_some_and(|v| plain::flag(&v)),
+    };
     let model_count = usize::try_from(dint(q, "model_count", 0)).unwrap_or(0);
     let base_r = dnum(q, "base_r", 0.0);
-    let (flying, regiment) = (q.get("flying").is_some_and(|v| plain::flag(&v)), q.get("regiment").is_some_and(|v| plain::flag(&v)));
+    let regiment = q.get("regiment").is_some_and(|v| plain::flag(&v));
     let system = q.get("system").map(|v| plain::text(&v)).unwrap_or_default();
     let rules_epoch = u32::try_from(dint(q, "rules_epoch", i64::from(CURRENT_RULES_EPOCH))).unwrap_or(CURRENT_RULES_EPOCH);
 
     let mut out = VarDictionary::new();
-    match arrive_one_plan(&zone, shape.as_deref(), &objectives, &mut occupied, &enemies, &beacons, own_ring_m,
-        min_from_marker_m, &board, model_count, base_r, flying, regiment, &system, rules_epoch) {
+    match arrive_one_plan_for_facts(&zone, shape.as_deref(), &objectives, &mut occupied, &enemies, &beacons, &facts,
+        &board, model_count, base_r, regiment, &system, rules_epoch) {
         Some(plan) => {
             out.set("placed", true);
             out.set("spot", Vector2::new(plan.spot.0 as f32, plan.spot.1 as f32));

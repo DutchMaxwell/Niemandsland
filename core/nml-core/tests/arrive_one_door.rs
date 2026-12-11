@@ -3,8 +3,9 @@
 
 use nml_core::acts::{EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT};
 use nml_core::deployment::{
-    arrive_one, arrive_one_plan, deploy_footprint_offsets, deploy_footprint_radius,
-    place_arrived_models, zones_contain, ArrivalBeacon, ArrivalEnemy, ArrivalZone, Occupied, Rect,
+    arrive_one, arrive_one_plan, arrive_one_plan_for_facts, deploy_footprint_offsets,
+    deploy_footprint_radius, place_arrived_models, resolve_arrival_policy, zones_contain,
+    ArrivalBeacon, ArrivalEnemy, ArrivalFacts, ArrivalZone, MissionArrival, Occupied, Rect,
     AMBUSH_BEACON_RADIUS_IN, AMBUSH_MIN_ENEMY_DIST_M, BEACON_EPS_M, PROBE_RADIUS_M,
 };
 use nml_core::objectives::zones_of_list;
@@ -359,4 +360,168 @@ fn arrive_one_plan_matches_all_hundred_ambush_arrival_fixture_cases() {
             }
         }
     }
+}
+
+#[test]
+fn mission_reserve_waives_no_ambush_beacon_and_uses_mission_distances_and_zone() {
+    let board = empty_board();
+    let rect = table_rect_6x4();
+    let zone = ArrivalZone::Rect(rect);
+    let cat: serde_json::Value = serde_json::from_str(include_str!("../../../assets/solo/deployments.json")).unwrap();
+    let frame = zones_of_list(&cat["styles"]["edge_band_12"]["zones"]["2"]);
+    let mission = MissionArrival { zones: frame.clone(), min_from_enemy_in: 12.0, min_from_marker_in: 12.0 };
+    let marker = (0.0, 22.0 * IN2M);
+    let enemy = [ArrivalEnemy { pos: (6.0 * IN2M, 22.0 * IN2M), min_dist_m: 0.0, pad_m: 0.016 }];
+    let beacons = [ArrivalBeacon { pos: (6.0 * IN2M, 22.0 * IN2M), radius_m: AMBUSH_BEACON_RADIUS_IN * IN2M }];
+
+    // (1) + (2) Mission reserve with active mission_arrival:
+    //     no Ambush Beacon waiver, mission 12" enemy/marker distances and edge_band_12 zone apply (not unit's 3" Infiltrate ring).
+    let policy_m = resolve_arrival_policy(
+        &ArrivalFacts {
+            mission_reserve: true,
+            mission_arrival: Some(&mission),
+            own_ring_m: 3.0 * IN2M,
+            min_from_marker_m: 0.0,
+            special_rules: Some(&[]),
+            flying: false,
+        },
+        None,
+        &beacons,
+    );
+    assert!(policy_m.beacons.is_empty(), "mission reserve must get no beacon waiver");
+    assert!((policy_m.own_ring_m - 12.0 * IN2M).abs() < 1e-9);
+    assert!((policy_m.min_from_marker_m - 12.0 * IN2M).abs() < 1e-9);
+    assert!(policy_m.shape.is_some());
+
+    let mut occ_m = Vec::new();
+    let m_plan = arrive_one_plan_for_facts(
+        &zone, None, &[marker], &mut occ_m, &enemy, &beacons,
+        &ArrivalFacts {
+            mission_reserve: true,
+            mission_arrival: Some(&mission),
+            own_ring_m: 3.0 * IN2M,
+            min_from_marker_m: 0.0,
+            special_rules: Some(&[]),
+            flying: false,
+        },
+        &board, 3, 0.016, false, "gf", EPOCH_114_ARRIVAL_LAYOUT,
+    ).expect("mission reserve fits in edge_band_12");
+    assert_eq!(m_plan.beacon_index, None, "mission reserve must not use Ambush Beacon");
+    for &p in &m_plan.positions {
+        assert!(zones_contain(&frame, p), "mission reserve landed outside edge_band_12: {p:?}");
+        assert!((p.0 - marker.0).hypot(p.1 - marker.1) / IN2M > 11.5, "too close to marker: {p:?}");
+    }
+    assert_models_valid(&m_plan.positions, 0.016, &rect, &enemy, 12.0, 9.0);
+
+    // (1) + (2) Non-mission Ambush/Infiltrate unit with the SAME mission_arrival present:
+    //     keeps beacon waiver (lands inside beacon circle), ignores mission distances and zone.
+    let mut occ_b = Vec::new();
+    let b_plan = arrive_one_plan_for_facts(
+        &zone, None, &[marker], &mut occ_b, &enemy, &beacons,
+        &ArrivalFacts {
+            mission_reserve: false,
+            mission_arrival: Some(&mission),
+            own_ring_m: 3.0 * IN2M,
+            min_from_marker_m: 0.0,
+            special_rules: Some(&[]),
+            flying: false,
+        },
+        &board, 1, 0.016, false, "gf", EPOCH_114_ARRIVAL_LAYOUT,
+    ).expect("ambush unit uses beacon");
+    assert_eq!(b_plan.beacon_index, Some(0), "non-mission reserve must keep Ambush Beacon waiver");
+    assert!((b_plan.spot.0 - marker.0).hypot(b_plan.spot.1 - marker.1) / IN2M < 7.0);
+
+    // Without beacons, a non-mission Infiltrate unit uses its own 3" ring (not mission's 12" or edge_band_12).
+    let centre_enemy = [ArrivalEnemy { pos: (0.0, 0.0), min_dist_m: 0.0, pad_m: 0.016 }];
+    let mut occ_inf = Vec::new();
+    let inf_plan = arrive_one_plan_for_facts(
+        &zone, None, &[(0.0, 0.0)], &mut occ_inf, &centre_enemy, &[],
+        &ArrivalFacts {
+            mission_reserve: false,
+            mission_arrival: Some(&mission),
+            own_ring_m: 3.0 * IN2M,
+            min_from_marker_m: 0.0,
+            special_rules: Some(&[]),
+            flying: false,
+        },
+        &board, 1, 0.016, false, "gf", EPOCH_114_ARRIVAL_LAYOUT,
+    ).expect("infiltrate lands near centre");
+    let dist_in = inf_plan.spot.0.hypot(inf_plan.spot.1) / IN2M;
+    assert!(dist_in < 6.0, "non-mission Infiltrate must use 3\" ring, landed at {dist_in:.2}\"");
+
+    // Mission reserve with NO mission_arrival config (empty dict) falls back to normal arrival rules.
+    let mut occ_no_ma = Vec::new();
+    let no_ma_plan = arrive_one_plan_for_facts(
+        &zone, None, &[marker], &mut occ_no_ma, &enemy, &beacons,
+        &ArrivalFacts {
+            mission_reserve: true,
+            mission_arrival: None,
+            own_ring_m: AMBUSH_MIN_ENEMY_DIST_M,
+            min_from_marker_m: 0.0,
+            special_rules: Some(&[]),
+            flying: false,
+        },
+        &board, 1, 0.016, false, "gf", EPOCH_114_ARRIVAL_LAYOUT,
+    ).expect("empty mission_arrival keeps normal beacon waiver");
+    assert_eq!(no_ma_plan.beacon_index, Some(0));
+}
+
+#[test]
+fn arrival_terrain_class_decided_from_special_rules_strider_and_flying() {
+    let mut danger_cells = Vec::new();
+    for gx in 6..=10 {
+        for gz in 6..=10 {
+            danger_cells.push([gx as f64, gz as f64, DANGEROUS as f64]);
+        }
+    }
+    let danger_board = Terrain::build(&PlainTerrain {
+        cells: danger_cells,
+        cell_params: CellParams {
+            table_size_feet: [6.0, 4.0],
+            grid_rotation_degrees: 0.0,
+            grid_size_inches: 6.0,
+            inches_to_meters: IN2M,
+        },
+        ..Default::default()
+    });
+    let zone = ArrivalZone::Rect(table_rect_6x4());
+
+    let run = |rules: Option<&[String]>, flying_fallback: bool| {
+        let mut occ = Vec::new();
+        arrive_one_plan_for_facts(
+            &zone, None, &[(0.0, 0.0)], &mut occ, &[], &[],
+            &ArrivalFacts {
+                mission_reserve: false,
+                mission_arrival: None,
+                own_ring_m: 0.0,
+                min_from_marker_m: 0.0,
+                special_rules: rules,
+                flying: flying_fallback,
+            },
+            &danger_board, 1, 0.016, false, "gf", EPOCH_114_ARRIVAL_LAYOUT,
+        ).expect("fits")
+    };
+
+    // Plain Ambush avoids DANGEROUS terrain (even if stale flying_fallback is true, special_rules wins).
+    let plain_rules = vec!["Ambush".to_string()];
+    let plain = run(Some(&plain_rules), true);
+    assert_ne!(danger_board.type_at([plain.spot.0 as f32, 0.0, plain.spot.1 as f32]), DANGEROUS);
+
+    // Prefix-only non-match ("Striderless", "Flying Saucer") is NOT Strider/Flying.
+    let prefix_rules = vec!["Ambush".to_string(), "Striderless".to_string(), "Flying Saucer".to_string()];
+    let prefix = run(Some(&prefix_rules), false);
+    assert_ne!(danger_board.type_at([prefix.spot.0 as f32, 0.0, prefix.spot.1 as f32]), DANGEROUS);
+
+    // Flying, Strider, and parametrised/spell-granted forms ignore DANGEROUS terrain.
+    for rule in ["Flying", "Strider", "Flying (spell)", "Strider(1)"] {
+        let rules = vec!["Ambush".to_string(), rule.to_string()];
+        let landed = run(Some(&rules), false);
+        assert!(landed.spot.0.hypot(landed.spot.1) < 0.05, "{rule} must ignore DANGEROUS, got {:?}", landed.spot);
+    }
+
+    // Backwards compatibility: when special_rules is None, flying bool applies.
+    let legacy_fly = run(None, true);
+    assert!(legacy_fly.spot.0.hypot(legacy_fly.spot.1) < 0.05);
+    let legacy_walk = run(None, false);
+    assert_ne!(danger_board.type_at([legacy_walk.spot.0 as f32, 0.0, legacy_walk.spot.1 as f32]), DANGEROUS);
 }

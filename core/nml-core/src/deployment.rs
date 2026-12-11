@@ -4563,6 +4563,88 @@ pub struct ArrivalPlan {
     pub beacon_index: Option<usize>,
 }
 
+/// Mission-reserve arrival configuration from the deployment catalog (`SoloController._mission_arrival`):
+/// catalog zone shapes and minimum distances from enemies and objective markers in inches.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MissionArrival {
+    pub zones: Vec<Zone>,
+    pub min_from_enemy_in: f64,
+    pub min_from_marker_in: f64,
+}
+
+/// Raw arrival facts handed across the `arrive_one` door so the rules core decides:
+/// 1. Ambush Beacon waiver (GF/AoF v3.6 Attack & Defend mission reserves receive no Ambush Beacon waiver),
+/// 2. arrival distances and zone shape (mission distances/zones vs the unit's own Ambush/Infiltrate ring),
+/// 3. terrain class (GF/AoF v3.6 core rules: `Strider` or `Flying` ignores difficult and dangerous terrain).
+#[derive(Debug, Clone, Default)]
+pub struct ArrivalFacts<'a> {
+    pub mission_reserve: bool,
+    pub mission_arrival: Option<&'a MissionArrival>,
+    /// The unit's own arrival ring in metres (`arrival_rings` output, or direct caller value).
+    pub own_ring_m: f64,
+    /// Caller-supplied objective-marker keep-out in metres when not overridden by `mission_arrival`.
+    pub min_from_marker_m: f64,
+    /// Raw special-rule names of the arriving unit; `None` falls back to `flying` for legacy callers.
+    pub special_rules: Option<&'a [String]>,
+    /// Backwards-compatible terrain-class flag used only when `special_rules` is `None`.
+    pub flying: bool,
+}
+
+/// Effective arrival policy resolved by the rules core from [`ArrivalFacts`] (`resolve_arrival_policy`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArrivalPolicy<'a> {
+    pub beacons: &'a [ArrivalBeacon],
+    pub shape: Option<&'a [Zone]>,
+    pub own_ring_m: f64,
+    pub min_from_marker_m: f64,
+    pub flying: bool,
+}
+
+/// Resolves the three reserve-arrival rule questions from raw unit and mission facts:
+/// 1. A mission reserve (`mission_reserve` with an active `mission_arrival` config) receives no Ambush Beacon waiver.
+/// 2. A mission reserve uses `mission_arrival`'s `min_from_enemy_in`, `min_from_marker_in` (converted to metres) and
+///    non-empty `zones` shape; otherwise the unit's own arrival ring, caller marker distance and caller shape apply.
+/// 3. When `special_rules` is provided, terrain class `flying` holds iff the unit has `Strider` or `Flying`
+///    (same rule check as [`deploy_unit_kind`]); otherwise the backwards-compatible `flying` flag applies.
+pub fn resolve_arrival_policy<'a>(
+    facts: &ArrivalFacts<'a>,
+    shape: Option<&'a [Zone]>,
+    beacons: &'a [ArrivalBeacon],
+) -> ArrivalPolicy<'a> {
+    let mission_land = facts.mission_reserve && facts.mission_arrival.is_some();
+    let (active_beacons, active_shape, own_ring_m, min_from_marker_m) = match (mission_land, facts.mission_arrival) {
+        (true, Some(ma)) => (
+            &[][..],
+            if ma.zones.is_empty() { shape } else { Some(ma.zones.as_slice()) },
+            ma.min_from_enemy_in * crate::IN2M,
+            ma.min_from_marker_in * crate::IN2M,
+        ),
+        _ => (beacons, shape, facts.own_ring_m, facts.min_from_marker_m),
+    };
+    let flying = match facts.special_rules {
+        Some(rules) => {
+            crate::rules::has_special_rule(rules, "Strider") || crate::rules::has_special_rule(rules, "Flying")
+        }
+        None => facts.flying,
+    };
+    ArrivalPolicy { beacons: active_beacons, shape: active_shape, own_ring_m, min_from_marker_m, flying }
+}
+
+/// Computes the arrival spot and per-model landing layout after resolving [`ArrivalFacts`] in the rules core.
+/// Returns `None` when no legal spot exists (the unit stays in reserve; `occupied` is unchanged).
+#[allow(clippy::too_many_arguments)]
+pub fn arrive_one_plan_for_facts(
+    zone: &ArrivalZone, shape: Option<&[Zone]>, objectives: &[(f64, f64)], occupied: &mut Vec<Occupied>,
+    enemies: &[ArrivalEnemy], beacons: &[ArrivalBeacon], facts: &ArrivalFacts<'_>,
+    board: &Terrain, model_count: usize, base_r: f64, regiment: bool, system: &str, rules_epoch: u32,
+) -> Option<ArrivalPlan> {
+    let policy = resolve_arrival_policy(facts, shape, beacons);
+    arrive_one_plan(
+        zone, policy.shape, objectives, occupied, enemies, policy.beacons, policy.own_ring_m,
+        policy.min_from_marker_m, board, model_count, base_r, policy.flying, regiment, system, rules_epoch,
+    )
+}
+
 /// Computes the arrival spot and per-model landing layout for one AI Ambush or mission reserve unit.
 /// Returns `None` when no legal spot exists (the unit stays in reserve; `occupied` is unchanged).
 #[allow(clippy::too_many_arguments)]
