@@ -1074,7 +1074,15 @@ pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 ///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
 ///   The Repel Ambushers and Ambush Beacon rings are untouched.
 pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
-pub const CURRENT_RULES_EPOCH: u32 = 132;
+/// EPOCH 134 (a spell's scope-less Rapid Charge grant counts on the charge): `CURRENT_RULES_EPOCH` is bumped to 134 and
+/// the recorder mirror (`act_recorder.gd`) stamps 134 in the same change. Records stamped 133 or below replay byte-exact.
+/// - Army books 3.6 (no page), AoF Dark Elves "World of Pain" and GFF City Runners "Running Shock": "Pick up to two enemy
+///   units within 18" in line of sight, which friendly units gets Rapid Charge against once (next time the effect would
+///   apply)."; Rapid Charge: "This model moves +4" when using Charge actions." The spell rows record the grant on the
+///   target with `beneficiary: "attackers"` and no `scope`; the core's charge read (`sim::rapid_charge_mark_bonus_in`)
+///   counted only the Mark's `scope: "melee"` record. From 134 the scope-less spell record counts too.
+pub const EPOCH_134_SPELL_RAPID_CHARGE: u32 = 134;
+pub const CURRENT_RULES_EPOCH: u32 = 134;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2473,7 +2481,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 132, "the live epoch is EPOCH_132_INFILTRATE_AURA_RING");
+        assert_eq!(CURRENT_RULES_EPOCH, 134, "the live epoch is EPOCH_134_SPELL_RAPID_CHARGE");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2483,11 +2491,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":132}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":134}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 132"
+            "a fresh play_game() now stamps the bumped epoch, 134"
         );
     }
 
