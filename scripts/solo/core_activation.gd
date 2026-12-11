@@ -176,16 +176,32 @@ static func human_seats(main) -> Array:
 
 ## The core's Speed Feat spend door (`NmlCore.speed_feat_spend`) for `gu` on the board as it stands: the unit's one feat while
 ## its once-per-game latch is open (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}`, or {} without a core.
-static func speed_feat_spend(sc: SoloController, gu: GameUnit) -> Dictionary:
+## `h`: the caller's open board (it frees it), 0 = capture one here.
+static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictionary:
 	if sc == null or gu == null:
 		return {}
-	var h := capture_sc(sc)
+	var own := h == 0
+	if own:
+		h = capture_sc(sc)
 	if h == 0:
 		return {}
 	var core: Object = sc._core_node_ready()
 	var d: Dictionary = core.speed_feat_spend(h, gu.unit_id)
-	core.release(h)
+	if own:
+		core.release(h)
 	return d if bool(d.get("ok", false)) else {}
+
+
+## The AI activation's working bands (`NmlCore.activation_bands`) of `unit` against `target` on the open board `h`: the inches
+## its Bounding roll gave, the Speed Feat it spends (`feat`: the spend door's answer, {} = none) and the Versatile Reach charge
+## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
+## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
+static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
+		vr_charge_in := 0.0) -> Dictionary:
+	if h == 0:
+		return {"ok": false, "reason": "the core could not read the board"}
+	return sc._core_node_ready().activation_bands(h, unit.unit_id, target.unit_id, bounding_in, float(feat.get("advance_mod", 0.0)),
+		float(feat.get("rush_mod", 0.0)), vr_charge_in, AiActRecorder.rules_epoch)
 
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
@@ -4350,16 +4366,20 @@ static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, b
 ## and - when those pass - the executable corridor, on the board as it stands. `band_in` is the caller's charge reach with
 ## Melee Shrouding and the attackers-side Rapid Charge Mark folded, `gap_in` its nearest base-to-base gap. A pair with no
 ## live shapes skips the corridor, as `charge_reach` does. Answers the door's dictionary (`clause` "" = legal); `ok` false
-## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches.
-static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float, gap_in: float) -> Dictionary:
+## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches. `h`: the caller's open board (it
+## frees it), 0 = capture one here.
+static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float, gap_in: float, h := 0) -> Dictionary:
 	var nearest := sc.nearest_charge_vector(unit, target)
 	var probe: bool = float(nearest.get("gap", INF)) != INF and nearest.get("dir", Vector2.ZERO) != Vector2.ZERO
-	var h := capture_sc(sc)
+	var own := h == 0
+	if own:
+		h = capture_sc(sc)
 	var r: Dictionary = {}
 	if h != 0:
 		r = sc._core_node_ready().charge_gate(h, unit.unit_id, target.unit_id, band_in, gap_in, sc.unit_centre(unit),
 			sc.unit_centre(target), probe, AiActRecorder.rules_epoch)
-		sc._core_node_ready().release(h)
+		if own:
+			sc._core_node_ready().release(h)
 	if not bool(r.get("ok", false)):
 		return {"ok": false, "clause": "core", "probed": false, "reachable": false, "effective_band_in": band_in,
 			"reason": str(r.get("reason", "the core could not read the board"))}
