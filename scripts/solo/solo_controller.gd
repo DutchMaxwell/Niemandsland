@@ -1545,7 +1545,7 @@ func _all_weapon_rules(unit: GameUnit) -> Array:
 ## tiers are not representable in this data (flagged in docs/SOLO_AI_RULES_COVERAGE.md) → defaults.
 func _overlay_descriptor(td: Dictionary) -> Dictionary:
 	var hu := td["unit"] as GameUnit
-	var tough: int = maxi(AiEv.unit_rating(hu, "Tough"), 1)
+	var tough: int = maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hu, false), "Tough"), 1)
 	var alive: int = maxi(hu.get_alive_count(), 1)
 	return {"dist": float(td["d"]), "activated": bool(td.get("activated", false)),
 		"in_cover": majority_in_cover(hu), "defense": hu.get_defense(),
@@ -5635,7 +5635,7 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 	var members: Array = [unit]
 	if unit != null and unit.has_method("get_attached_heroes"):
 		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = AiEv.rule_on_most_models(unit, "Valiant")
+	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
 	for m in members:
 		var member := m as GameUnit
 		if member == null or member.get_alive_count() == 0:
@@ -5678,7 +5678,7 @@ static func valiant_bonus_of(unit: GameUnit) -> int:
 	var members: Array = [unit]
 	if unit != null and unit.has_method("get_attached_heroes"):
 		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = AiEv.rule_on_most_models(unit, "Valiant")
+	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
 	for m in members:
 		var member := m as GameUnit
 		if member == null or member.get_alive_count() == 0:
@@ -5835,7 +5835,7 @@ func _round_now() -> int:
 static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now := -1) -> float:
 	if target == null:
 		return rush_in
-	if AiEv.most_models_family_on(target, "Melee Shrouding") and not _shroud_gone(target, RulesRegistry.lookup(
+	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch) and not _shroud_gone(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
 		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
@@ -5846,7 +5846,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
 			var ed := e as Dictionary
 			var n := str(ed["name"])
-			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not AiEv.rule_on_all_models(target, n):
+			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(target), n):
 				continue
 			var sp: Dictionary = ed.get("params", {})
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
@@ -5883,18 +5883,6 @@ static func combined_alive(unit: GameUnit) -> int:
 # Official text: "When a unit where all models have this rule is activated, roll as many dice as the
 # max. number of models/wounds it could restore. For each 5+ you may restore one model/wound. Note
 # that new models may only be restored if they can be placed in coherency with non-restored models."
-
-
-## Exact-name rule check — NEVER GameUnit.has_special_rule here: that one is PREFIX based, so a unit
-## carrying only "Reanimation Aura" would answer true for "Reanimation" and the aura could never end.
-static func has_exact_rule(unit: GameUnit, rule_name: String) -> bool:
-	if unit == null:
-		return false
-	for r in unit.get_special_rules():
-		var n := str(r) if r is String else str((r as Dictionary).get("name", ""))
-		if n.strip_edges() == rule_name:
-			return true
-	return false
 
 
 # === Reinforcement (army-book, v3.5.3 — byte-identical in all 12 books that field it) ===========
@@ -5946,7 +5934,7 @@ static func reinforcement_zone_text(zone: Dictionary) -> String:
 ## that cannot use it right now still shows the entry and is refused with a reason (#224 transparency:
 ## an entry that vanishes reads exactly like a missing rule).
 static func reinforcement_offered(unit: GameUnit) -> bool:
-	return has_exact_rule(unit, REINFORCEMENT_RULE)
+	return CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), REINFORCEMENT_RULE)
 
 
 ## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim. D7 (D4): the rules
@@ -9581,11 +9569,11 @@ func _hit_and_run_pick(unit: GameUnit, after_shoot: bool) -> String:
 	# only after shooting, "Hit & Run Fighter" only after melee). EXACT names — has_special_rule
 	# matches by prefix, so a Shooter unit must never pass as the full rule (the Ferocious lesson).
 	var rule := ""
-	if AiEv.has_exact_rule(unit, "Hit & Run") and RulesRegistry.unit_rule_active(unit, "Hit & Run"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), "Hit & Run") and RulesRegistry.unit_rule_active(unit, "Hit & Run"):
 		rule = "Hit & Run"
 	else:
 		var half := "Hit & Run Shooter" if after_shoot else "Hit & Run Fighter"
-		if AiEv.has_exact_rule(unit, half) and RulesRegistry.unit_rule_active(unit, half):
+		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), half) and RulesRegistry.unit_rule_active(unit, half):
 			rule = half
 	if rule.is_empty():
 		# Coverage wave: DATA aliases of the full rule (Harassing, Guerrilla — byte-identical text)
