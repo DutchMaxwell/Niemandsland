@@ -16,3 +16,12 @@ table SHALL NOT derive its own list.
 #### Scenario: The query only reads
 - **WHEN** the table asks the rules core which weapons a volley fires
 - **THEN** the activation's captured state is unchanged and no die is rolled
+
+### Requirement: A unit-level Indirect grant waives line of sight for the AI's target reads
+A ranged weapon whose bearer carries "Indirect when Shooting" (directly, or from an "Indirect when Shooting Aura" of its
+unit) SHALL count as an Indirect weapon wherever the table asks whether a shooter may target an enemy out of line of
+sight, the same way the volley and the rules core already count it.
+
+#### Scenario: A plain gun under Indirect when Shooting
+- **WHEN** an AI unit with "Indirect when Shooting" and only a plain ranged weapon takes a Hold action, and a wall hides the only enemy in range
+- **THEN** the AI's target pick accepts that enemy

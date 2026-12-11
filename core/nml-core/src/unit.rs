@@ -2014,9 +2014,9 @@ fn trace_stamp(on: bool, arm: &str, rule: &str, detail: &str) {
     }
 }
 
-/// `AiEv.facet_applies` ai_ev.gd:105-110 — the melee/shooting gate of a
-/// unit-level facet; `profile_range` 0 means a melee profile.
-fn facet_applies(melee_only: bool, shooting_only: bool, profile_range: i64) -> bool {
+/// The melee/shooting gate of a unit-level facet (the entry's `melee_only` / `shooting_only`); `profile_range` 0 means
+/// a melee profile. The table asks it through `NmlCore.rules_facet_applies`.
+pub fn facet_applies(melee_only: bool, shooting_only: bool, profile_range: i64) -> bool {
     if melee_only && profile_range > 0 {
         return false;
     }
@@ -2026,8 +2026,9 @@ fn facet_applies(melee_only: bool, shooting_only: bool, profile_range: i64) -> b
     true
 }
 
-/// `AiEv.has_exact_rule` ai_ev.gd:88-96 — rating stripped, no prefix match.
-fn has_exact_rule(rules: &[String], rule: &str) -> bool {
+/// The EXACT rule name, rating stripped, no prefix match ("Unpredictable" is not "Unpredictable Fighter"). The table
+/// asks it through `NmlCore.rules_has_exact`.
+pub fn has_exact_rule(rules: &[String], rule: &str) -> bool {
     rules.iter().any(|r| base_rule_name(r) == rule)
 }
 
@@ -7962,6 +7963,28 @@ pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32
     reg.set_rules_epoch(rules_epoch);
     royal_legion_family_of(reg, p, rules_epoch).0
 }
+
+/// PR-4 (act doors B6 range leg, B9): the unit's own shooting permissions read with no board.
+/// `quick_shot`: army-book Quick Shot "may shoot after using Rush actions" carried and live in its book (the statics'
+/// `quick_shot_active`); a spell grant is the caller's (`AiSpell.granted_rules_of`). `versatile_reach_range_in`: Versatile
+/// Reach "pick one effect: +4\" range when shooting, or +2\" when charging" - the range half's inches off the book entry
+/// (`range_bonus_in`, 4" when the entry carries none), 0 without the rule.
+pub struct ShootFlags {
+    pub quick_shot: bool,
+    pub versatile_reach_range_in: f64,
+}
+
+pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> ShootFlags {
+    reg.set_rules_epoch(rules_epoch);
+    ShootFlags {
+        quick_shot: unit_rule_active(reg, p, "Quick Shot"),
+        versatile_reach_range_in: if unit_rule_active(reg, p, "Versatile Reach") {
+            unit_param_f(reg, p, "Versatile Reach", "range_bonus_in", 4.0)
+        } else {
+            0.0
+        },
+    }
+}
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before
     /// `Knobs::rules_epoch` existed reads back that epoch, so this answers
@@ -8902,6 +8925,27 @@ fn table_family_on(host: &TableMember, heroes: &[TableMember], family: &[&str], 
         table_on_most(host, heroes, rule)
     } else {
         table_on_all(host, heroes, rule)
+    }
+}
+
+/// Which quantifier `table_rule_on` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableQuantifier {
+    /// Every living member carries the rule.
+    All,
+    /// A strict majority of the living models, each living joined hero one model (ruling D-MOST).
+    Most,
+    /// Row MOR-06: most models for the `MOST_MODELS_MOR06` names from `EPOCH_73_V36`, else every model.
+    Family,
+}
+
+/// The table's "does the unit carry `rule`" read of a joined unit (`host` and its attached `heroes`, dead ones included:
+/// the quantifiers skip them). Takedown's unit of [1] passes no heroes. The table asks it through `NmlCore.ev_rule_on_*`.
+pub fn table_rule_on(host: &TableMember, heroes: &[TableMember], rule: &str, q: TableQuantifier, rules_epoch: u32) -> bool {
+    match q {
+        TableQuantifier::All => table_on_all(host, heroes, rule),
+        TableQuantifier::Most => table_on_most(host, heroes, rule),
+        TableQuantifier::Family => table_family_on(host, heroes, &MOST_MODELS_MOR06, rule, rules_epoch),
     }
 }
 

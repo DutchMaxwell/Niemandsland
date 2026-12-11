@@ -60,7 +60,7 @@ func test_the_melee_copy_stays_melee_and_keeps_its_printed_range_at_epoch_73() -
 	if melee.size() != 1:
 		return
 	assert_int(int(melee[0].get("range", -1))).is_equal(0)
-	assert_bool(AiEv.facet_applies({"shooting_only": true}, int(melee[0].get("range", 0)))).is_false()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies({"shooting_only": true}, int(melee[0].get("range", 0)))).is_false()
 	assert_int(int(melee[0].get("printed_range", 0))).is_equal(12)
 
 
