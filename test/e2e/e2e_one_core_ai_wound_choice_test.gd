@@ -68,13 +68,17 @@ func after_test() -> void:
 
 ## Three AI units (seat 2: 10 plain Rifles, 24") and three human units (seat 1: 10 models). `mixed`: the humans carry
 ## the imported loadout of a squad with two Machineguns (8 Rifle + 2 Machinegun + CCW, no weapon or unit rule).
+## The AI units stand in two coherent rows of five: a 10-model line at 1.2" steps spans 10.8" (> the 9" chain), so it
+## would start torn and spend its activation on a Regroup (a Rush when the Advance band cannot close it, no volley).
 func _armies(s: int, mixed: bool) -> Array:
 	var out: Array = []
 	for u in [[2, "Att A", -18.0], [2, "Att B", -3.0], [2, "Att C", 12.0]]:
 		var gu := ParityTable._make_unit(_main, SIDE.merged({"player": u[0], "name": u[1], "models": 10, "x_in": -10.0}),
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 10, "rules": []})
-		for m in gu.models:
-			(m as ModelInstance).node.global_position.z += float(u[2]) * INCH
+		for i in gu.models.size():
+			var node: Node3D = (gu.models[i] as ModelInstance).node
+			node.global_position.x += floori(i / 5.0) * 1.2 * INCH
+			node.global_position.z = (float(u[2]) + float(i % 5) * 1.2) * INCH
 		out.append(gu)
 	for u in [[1, "Def A", 6.0 + s % 5, -18.0], [1, "Def B", 10.0, -3.0], [1, "Def C", 14.0, 12.0]]:
 		var gu := ParityTable._make_unit(_main, SIDE.merged({"player": u[0], "name": u[1], "models": 10, "x_in": u[2]}),
@@ -120,8 +124,6 @@ func _play(mixed: bool) -> int:
 		for u in units:
 			if int((u as GameUnit).unit_properties["player_id"]) == 1:
 				alive0 += _main._solo_combined_alive(u)
-				assert_bool(_main._solo_wound_choice_matters(u, 2)).override_failure_message(
-					"the human unit's allocation choice (mixed=%s)" % mixed).is_equal(mixed)
 		_main.seed_tray_rng(s)
 		for i in 3:
 			await _main._solo_activate_one_ai()

@@ -175,7 +175,7 @@ static func spell_facets(weapon_rules: Array, rules_epoch: int) -> Dictionary:
 					var ap := _rating(s)
 					f["ap_vs_above_half"] = maxi(int(f["ap_vs_above_half"]), ap if ap > 0 else 1)
 				else:
-					f["on6_ap"] = maxi(int(f["on6_ap"]), AiCombatMath.RENDING_AP_BONUS)
+					f["on6_ap"] = maxi(int(f["on6_ap"]), AiEv.core.combat_rending_ap_bonus())
 			"Hazardous":
 				# "Gets AP(4), but this model's unit takes one wound on unmodified rolls of 1" — the
 				# AP facet lands here; the self-wound side is the caller's trigger-roll business.
@@ -319,7 +319,7 @@ static func spell_damage_ev(hits: int, def_ctx: Dictionary, facets: Dictionary =
 	var deadly_cap := maxi(int(def_ctx.get("tough", 1)), 1)
 	var deadly_unsaved := unsaved   # A4: the raw unsaved count, before ×X
 	if deadly > 0:
-		unsaved *= float(AiCombatMath.deadly_multiplier(deadly, deadly_cap))
+		unsaved *= float(AiEv.core.combat_deadly_multiplier(deadly, deadly_cap))
 	# Shred: +1 wound per unmodified Defense 1 among the save dice (one per hit) — expected +h/6.
 	if bool(facets.get("shred", false)):
 		unsaved += h * SIX_P
@@ -332,7 +332,7 @@ static func spell_damage_ev(hits: int, def_ctx: Dictionary, facets: Dictionary =
 		unsaved *= keep
 		# A4 (maintainer ruling 29.10.2026), as AiEv.profile_ev: all X wounds are rolled before the cap.
 		if deadly > deadly_cap and playtest:
-			unsaved += deadly_unsaved * (AiCombatMath.deadly_regen_dealt(deadly, deadly_cap, keep) - float(deadly_cap) * keep)
+			unsaved += deadly_unsaved * (AiEv.core.combat_deadly_regen_dealt(deadly, deadly_cap, keep) - float(deadly_cap) * keep)
 	return unsaved
 
 
@@ -373,8 +373,7 @@ static func spell_modifier_delta(profiles: Array, att: Dictionary, def_ctx: Dict
 	if modifier.has("def_mod"):
 		# +1 to defense rolls = a save target one BETTER (lower), the shielded_defense arithmetic;
 		# negative = worse. Clamped to [2,6] (natural 1 fails, natural 6 blocks).
-		def2["defense"] = clampi(int(def_ctx.get("defense", 4)) - int(modifier["def_mod"]),
-			AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX)
+		def2["defense"] = AiEv.core.combat_modified_hit_target(int(def_ctx.get("defense", 4)), int(modifier["def_mod"]))
 		changed = true
 	var flag := grant_facet(grant)
 	if not flag.is_empty():
@@ -449,7 +448,7 @@ static func boost_value_of(effect_value: float) -> float:
 ## F4/NML-006 — the spell records (`main._solo_spell_rec` dictionaries) one role reads, asked of the rules core
 ## (`NmlCore.spell_mods_for`, `mods::table_matches`): attacker_own / vs_target (hit_mod), defense (def_mod), casting,
 ## morale, range, speed (advance_in/rush_in), grant / grant_vs (grants_rule), split by beneficiary and scope.
-## `source` HIT_SOURCE_SPELL: the read serves a spell hit, so melee- and shooting-scoped records stay out.
+## `source` "spell": the read serves a spell hit, so melee- and shooting-scoped records stay out.
 static func mods_for(records: Array, role: String, melee: bool, source: String = "") -> Array:
 	return AiEv.core.spell_mods_for(records, role, melee, source)
 

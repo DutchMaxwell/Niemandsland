@@ -15,67 +15,9 @@ class FixtureArmy extends OPRArmyManager:
 class TableProbe extends SoloController:
 	var board_in := Vector2(72, 48)
 	var stages: Dictionary = {}
-	var gate_calls := 0
-	var shorten_calls := 0
-	## Diagnostic-only trace of the reference gate's inputs and outputs. Off by
-	## default; `diag=1` turns it on so a single divergent case can be localized
-	## to the planner, the gate, or the whole-unit shorten without guessing.
-	var trace := false
-	var gate_trace: Array = []
-	var shorten_trace: Array = []
-	var overlap_trace: Array = []
-
-	static func _trace_points(points: Array) -> Array:
-		var out: Array = []
-		for p in points:
-			out.append([(p as Vector3).x, (p as Vector3).y, (p as Vector3).z])
-		return out
 
 	func _table_half_extents() -> Vector2:
 		return board_in * IN2M * 0.5
-
-	func _finalize_placement(unit: GameUnit, models: Array, start_world: Array,
-			planned_world: Array, allow_contact: bool, target: GameUnit, caps: Array = []) -> Array:
-		gate_calls += 1
-		stages["final_placement"] = true
-		if allow_contact:
-			stages["charge_final_placement"] = true
-		if RulesRegistry.is_skirmish(unit) and models.size() > 1:
-			stages["skirmish_chain"] = true
-		if trace:
-			gate_trace.append({"in": _trace_points(planned_world),
-				"start": _trace_points(start_world), "contact": allow_contact,
-				"caps": caps.duplicate()})
-		for other in army_manager.get_all_game_units():
-			if other.is_destroyed() or unit_in_reserve(other):
-				continue
-			for model in other.get_alive_models():
-				var shape := SeparationChecker.shape_for_model(model)
-				if shape != null and shape.kind != SeparationChecker.BaseShape.Kind.ROUND:
-					stages["base_shapes"] = true
-		var out: Array = super._finalize_placement(unit, models, start_world, planned_world,
-			allow_contact, target, caps)
-		if trace:
-			gate_trace[-1]["out"] = _trace_points(out)
-		return out
-
-	func _resolve_overlaps_world(models: Array, cfg: Array, external_obstacles: Array,
-			planned_world: Array = [], disp_caps_m: Array = []) -> void:
-		var before: Array = _trace_points(cfg) if trace else []
-		super._resolve_overlaps_world(models, cfg, external_obstacles, planned_world, disp_caps_m)
-		if trace:
-			overlap_trace.append({"in": before, "out": _trace_points(cfg),
-				"obstacles": external_obstacles.size()})
-
-	func _shorten_world_to_legal(start_world: Array, cfg: Array, models: Array,
-			obstacles: Array, max_chain: float, walls: Array = []) -> Array:
-		shorten_calls += 1
-		stages["whole_unit_shorten"] = true
-		var out: Array = super._shorten_world_to_legal(start_world, cfg, models, obstacles, max_chain, walls)
-		if trace:
-			shorten_trace.append({"in": _trace_points(cfg), "chain_in": max_chain,
-				"out": _trace_points(out)})
-		return out
 
 	func record_decision(rec: Dictionary) -> void:
 		if str(rec.get("rule", "")).begins_with("Coherency invariant: every reach retry ended torn"):
@@ -92,7 +34,6 @@ func _run() -> void:
 	var fixture_path := "res://test/fixtures/position_parity/cases.json"
 	var out_path := ""
 	var limit := 0
-	var diag := false
 	for arg in OS.get_cmdline_user_args():
 		var kv := arg.split("=", true, 1)
 		if kv.size() != 2:
@@ -101,7 +42,6 @@ func _run() -> void:
 			"fixtures": fixture_path = kv[1]
 			"out": out_path = kv[1]
 			"limit": limit = int(kv[1])
-			"diag": diag = kv[1] == "1"
 	if not ClassDB.class_exists("NmlCore") or out_path.is_empty():
 		printerr("POSITION_PARITY_ERROR: extension and out= are required")
 		quit(2)
@@ -116,7 +56,7 @@ func _run() -> void:
 	for fixture in parsed["cases"]:
 		if limit > 0 and rows.size() >= limit:
 			break
-		var row := _one(fixture, core, diag)
+		var row := _one(fixture, core)
 		if row.is_empty():
 			quit(2)
 			return
@@ -134,13 +74,12 @@ func _run() -> void:
 	quit(0)
 
 
-func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
+func _one(f: Dictionary, core: Object) -> Dictionary:
 	var board := Node3D.new()
 	root.add_child(board)
 	var army := FixtureArmy.new()
 	board.add_child(army)
 	var solo := TableProbe.new()
-	solo.trace = diag
 	board.add_child(solo)
 	solo.setup(army, null, null)
 	solo.board_in = Vector2(f["board_in"][0], f["board_in"][1])
@@ -214,7 +153,7 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 	var started := Time.get_ticks_usec()
 	if int(action["kind"]) == 3:
 		solo._charge_move(actor, target, float(action["band_in"]))
-		charge_gap = solo.nearest_melee_gap_in(actor,target)
+		charge_gap = CoreActivation.melee_gap_in(actor,target)
 		if float(charge_gap) <= SoloController.MELEE_ENGAGE_IN:
 			solo.stages["charge_snap"] = true
 			snap_in = solo.last_core_snap_in   # the core move door's charge snap (NmlCore.unit_move snap_in)
@@ -234,14 +173,10 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 		"rust_end":_points(rust.get("position_end",[])),"rust_model_ids":rust.get("model_ids",[]),
 		"rust_ok":bool(rust.get("ok",false)),"boundary_reason":str(rust.get("decline_reason","")),
 		"boundary_error":str(rust.get("error","")),"table_stages":solo.stages.keys(),
-		"rust_capabilities":rust.get("stage_a_capabilities",[]),"gate_calls":solo.gate_calls,
-		"shorten_calls":solo.shorten_calls,"timing_us":{"table":table_us,"rust":rust_us},
+		"rust_capabilities":rust.get("stage_a_capabilities",[]),"timing_us":{"table":table_us,"rust":rust_us},
 		"table_budget_in":solo.last_move_budget_in,"rust_budget_in":rust.get("budget_in",0.0),
 		"table_charge_gap_in":charge_gap,"table_snap_in":snap_in,
 		"rust_arc_in":rust.get("arc_in",0.0),"rust_snap_in":rust.get("snap_in",null)}
-	if diag:
-		row["diag"] = {"gate": solo.gate_trace, "shorten": solo.shorten_trace,
-			"overlap": solo.overlap_trace}
 	if f.has("formation_call"):
 		# The ordinary seam marshals JSON-widened cells back to integers before
 		# its corpus reader runs. Reuse that normalization, then obtain live vectors.

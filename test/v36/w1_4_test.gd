@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## Rules 3.6 wave, row W1.4: the shared "most models" reader (ruling D-MOST). A rule is on when a strict
 ## majority of the unit's LIVING models carry it; a joined hero counts as one model however Tough, and an
 ## exact half is off. The core's twin in core/nml-core/src/tests/unit/v36_w1.rs runs the same case table.
-## The reader is looked up by name, so a build without it fails on the assertion, not on parsing.
+## The reader is the core's (NmlCore.ev_rule_on_most over AiEv.rules_view).
 
 const PLAIN_HERO := [["Hero"], true]
 const FEARLESS_HERO := [["Hero", "Fearless"], true]
@@ -47,26 +47,23 @@ func _host_of(c: Dictionary) -> GameUnit:
 	return host
 
 
-## AiEv's static `method` called by name; null when this build has no such method.
-func _ev(method: String, args: Array) -> Variant:
-	var ev := AiEv.new()
-	if not ev.has_method(method):
-		return null
-	return ev.callv(method, args)
-
-
 func test_rule_on_most_models_answers_the_shared_case_table() -> void:
 	for c in MOST_CASES:
-		var got: Variant = _ev("rule_on_most_models", [_host_of(c), "Fearless", c["solo"]])
+		var got: Variant = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(_host_of(c), not c["solo"]), "Fearless")
 		assert_bool(got is bool and got == c["want"]) \
 			.override_failure_message("%s: want %s, got %s" % [c["name"], c["want"], got]) \
 			.is_true()
 
 
-## The one majority test the morale rows count live state with: strictly more than half.
+## The one majority test the morale rows count live state with: strictly more than half (row = models with the
+## rule, all models; the host carries it, every other model is a plain joined hero).
 func test_most_models_of_needs_a_strict_majority() -> void:
 	for row in [[1, 2, false], [2, 3, true], [0, 0, false], [1, 1, true], [2, 5, false]]:
-		var got: Variant = _ev("most_models_of", [row[0], row[1]])
+		var heroes: Array = []
+		for i in int(row[1]) - int(row[0]):
+			heroes.append(PLAIN_HERO)
+		var host := _host_of({"host_rules": ["Fearless"], "host_models": row[0], "host_dead": 0, "heroes": heroes})
+		var got: Variant = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(host), "Fearless")
 		assert_bool(got is bool and got == row[2]) \
 			.override_failure_message("%d of %d: want %s, got %s" % [row[0], row[1], row[2], got]) \
 			.is_true()

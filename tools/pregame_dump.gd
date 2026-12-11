@@ -97,7 +97,7 @@ static func write(out_dir: String, army1: String, army2: String, seed_v: int, di
 				"base_width_mm": int(gu.unit_properties.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)),
 				"base_depth_mm": int(gu.unit_properties.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)),
 				"base_size_round": int(gu.unit_properties.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM)),
-				"footprint": v2list(solo._deploy_footprint_offsets(gu)),
+				"footprint": v2list(core_footprint(solo, gu)),
 				"spot": [snappedf(float(pd.get("x_m", 0.0)), 0.0001), snappedf(float(pd.get("z_m", 0.0)), 0.0001)],
 				"vanguard_pushed": pushed.has("%d|%s" % [slot, uid]),
 				"facing_rad": facing, "models": pos})
@@ -156,6 +156,15 @@ static func tray_snapshot(army_manager: Node, solo: Node) -> Dictionary:
 			idx += 1
 		out[slot] = rows
 	return out
+
+
+## The checked deployment footprint the core lays a loose unit out on (`NmlCore.deploy_footprint`); [] for a regiment.
+static func core_footprint(solo: SoloController, gu: GameUnit) -> Array:
+	if solo._is_regiment(gu):
+		return []
+	var ms: Array = solo._deploy_models(gu)
+	return Array((ClassDB.instantiate("NmlCore") as Object).call("deploy_footprint", ms.size(), solo._deploy_base_radius(ms),
+		str(gu.unit_properties.get("game_system", "")), AiActRecorder.rules_epoch))
 
 
 ## Vector2 offsets → JSON [[x, z], ...] at dump precision.

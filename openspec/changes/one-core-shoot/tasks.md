@@ -24,3 +24,19 @@
   board-less bonus through `NmlCore.royal_legion_range_in`.
 - [x] X3 refactor(shoot): the table's reach maths (`effective_shoot_reach_in`, `ranged_shroud_reach_in`,
   `ranged_shroud_spec`, `target_range_penalty_in`, `shooting_range_bonus`, `RulesRegistry.best_primitive_param`) is deleted.
+
+## S4. the AI and the previews read the core's Indirect sight waiver
+
+- [x] F4 fix(shoot): the table's Indirect weapon read (`SoloController.has_indirect_ranged`, given the shooter) counts
+  a ranged weapon whose bearer carries the unit-level "Indirect when Shooting" (or gets it from an Aura), as the
+  volley profile and the core already do; the AI target pick, its post-move shot gates, the hover count, the
+  volley's sight waiver and the "did not Hold" note now agree with the volley.
+- [x] D4 refactor(shoot): whether a shooter may fire without line of sight is the core's answer: its own Indirect
+  weapons through `NmlCore.indirect_waiver` (`sim::indirect_sight_waiver`, read with no board at the live rules epoch so a
+  table without an AI seat asks it too: the statics' Indirect flag,
+  the book entry's `ignores_los` and the rules 3.6 needs-Hold stamp, the shooter alone or with its joined heroes), a
+  spell's Indirect (the shooter's own token, the target's Indirect Mark) through `NmlCore.spell_granted_rules`; asked
+  through `CoreActivation.indirect_waives` / `indirect_granted` by the AI planner, the previews, the overlay pick, the
+  AI volley's shot rows, its "did not Hold" note and the tracers. The table's Indirect reads (`has_indirect_ranged`,
+  `indirect_ignores_los`, `indirect_needs_hold`, `granted_indirect_of`, `grants_indirect_to_attackers`,
+  `_solo_target_grants_indirect`, `_solo_mods_of_chain`) are deleted in the same change.

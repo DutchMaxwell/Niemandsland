@@ -2014,9 +2014,9 @@ fn trace_stamp(on: bool, arm: &str, rule: &str, detail: &str) {
     }
 }
 
-/// `AiEv.facet_applies` ai_ev.gd:105-110 — the melee/shooting gate of a
-/// unit-level facet; `profile_range` 0 means a melee profile.
-fn facet_applies(melee_only: bool, shooting_only: bool, profile_range: i64) -> bool {
+/// The melee/shooting gate of a unit-level facet (the entry's `melee_only` / `shooting_only`); `profile_range` 0 means
+/// a melee profile. The table asks it through `NmlCore.rules_facet_applies`.
+pub fn facet_applies(melee_only: bool, shooting_only: bool, profile_range: i64) -> bool {
     if melee_only && profile_range > 0 {
         return false;
     }
@@ -2026,8 +2026,20 @@ fn facet_applies(melee_only: bool, shooting_only: bool, profile_range: i64) -> b
     true
 }
 
-/// `AiEv.has_exact_rule` ai_ev.gd:88-96 — rating stripped, no prefix match.
-fn has_exact_rule(rules: &[String], rule: &str) -> bool {
+/// G4-T2 (`EPOCH_73_V36`, the Hero rule): which member of a joined chain holds its models now - `Some(0)` the host while
+/// it has living models, `Some(k)` the k-th joined hero (1-based, `heroes_alive` in attach order) when the host has none
+/// left and that hero is the first one alive, `None` when nobody is left. Below the epoch the host, always. The table
+/// asks it through `NmlCore.rules_chain_holder`; the core's own lone-hero read (`sim::lone_hero_of`) is this answer.
+pub fn chain_holder(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>, rules_epoch: u32) -> Option<usize> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || host_alive > 0 {
+        return Some(0);
+    }
+    heroes_alive.into_iter().position(|a| a > 0).map(|k| k + 1)
+}
+
+/// The EXACT rule name, rating stripped, no prefix match ("Unpredictable" is not "Unpredictable Fighter"). The table
+/// asks it through `NmlCore.rules_has_exact`.
+pub fn has_exact_rule(rules: &[String], rule: &str) -> bool {
     rules.iter().any(|r| base_rule_name(r) == rule)
 }
 
@@ -8924,6 +8936,27 @@ fn table_family_on(host: &TableMember, heroes: &[TableMember], family: &[&str], 
         table_on_most(host, heroes, rule)
     } else {
         table_on_all(host, heroes, rule)
+    }
+}
+
+/// Which quantifier `table_rule_on` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableQuantifier {
+    /// Every living member carries the rule.
+    All,
+    /// A strict majority of the living models, each living joined hero one model (ruling D-MOST).
+    Most,
+    /// Row MOR-06: most models for the `MOST_MODELS_MOR06` names from `EPOCH_73_V36`, else every model.
+    Family,
+}
+
+/// The table's "does the unit carry `rule`" read of a joined unit (`host` and its attached `heroes`, dead ones included:
+/// the quantifiers skip them). Takedown's unit of [1] passes no heroes. The table asks it through `NmlCore.ev_rule_on_*`.
+pub fn table_rule_on(host: &TableMember, heroes: &[TableMember], rule: &str, q: TableQuantifier, rules_epoch: u32) -> bool {
+    match q {
+        TableQuantifier::All => table_on_all(host, heroes, rule),
+        TableQuantifier::Most => table_on_most(host, heroes, rule),
+        TableQuantifier::Family => table_family_on(host, heroes, &MOST_MODELS_MOR06, rule, rules_epoch),
     }
 }
 

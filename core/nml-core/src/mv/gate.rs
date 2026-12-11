@@ -224,6 +224,10 @@ pub struct GateFlags<'a> {
     /// value: the inch radius is one f64 ULP short of it for some bases. Empty
     /// falls back to `radii_in * IN2M`.
     pub radii_m: &'a [f64],
+    /// `EPOCH_133_REGROUP_BEST_EFFORT`, the Regroup leg only (GF / AoF 3.6 p.7: back into coherency "or as close as
+    /// possible"): `Some(enemy bases)` keeps the band-capped pull's best effort instead of the whole-unit shorten back to
+    /// the torn start, and stops every pull short of 1" of those bases. `None` keeps the gate as before.
+    pub regroup_enemies: Option<&'a [Disc]>,
 }
 
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -434,6 +438,9 @@ fn edge(a: &Disc, b: &Disc) -> f64 {
         pos(b.c), b.r * IN2M, b.shape) / IN2M
 }
 
+/// `edge` for the move step's own reads (the Regroup leg's melee test).
+pub(crate) fn edge_in(a: &Disc, b: &Disc) -> f64 { edge(a, b) }
+
 /// `edge` in the table's own frame — `_edge_distance_meters` :290 on float32
 /// world centres and f64 radii, over `INCHES_TO_METERS` (:150). The overlap
 /// push reads this; the coherency predicates still read `edge` on the inch
@@ -640,6 +647,26 @@ struct Pull<'a> {
     terrain: Option<&'a Terrain>,
     external: &'a [Disc],
     radii_m: &'a [f64],
+    /// `GateFlags::regroup_enemies`: a pull may not end within 1" of these bases.
+    enemies: Option<&'a [Disc]>,
+}
+
+/// The Regroup pull's clearance from enemy bases (p.7 "never within 1""), with room for the legality checker's f32 read.
+const REGROUP_ENEMY_GAP_IN: f64 = 1.02;
+/// The steps a Regroup pull backs off along its own segment to find the farthest spot clear of the enemy 1".
+const REGROUP_BACKOFF_STEPS: usize = 32;
+
+/// `EPOCH_133_REGROUP_BEST_EFFORT`: the farthest point of the pull `from -> cand` whose base stays `REGROUP_ENEMY_GAP_IN`
+/// from every enemy base (or no closer than it already stood), resting on legal ground. `None` = no step is clear.
+fn short_of_enemies(from: Disc, cand: [f64; 2], enemies: &[Disc], terrain: Option<&Terrain>) -> Option<[f64; 2]> {
+    let gap = |c: [f64; 2]| enemies.iter().map(|e| edge(&Disc { c, ..from }, e)).fold(f64::INFINITY, f64::min);
+    let need = REGROUP_ENEMY_GAP_IN.min(gap(from.c));
+    (1..=REGROUP_BACKOFF_STEPS).rev().map(|k| {
+        let f = k as f64 / REGROUP_BACKOFF_STEPS as f64;
+        (k, [from.c[0] + (cand[0] - from.c[0]) * f, from.c[1] + (cand[1] - from.c[1]) * f])
+    }).find(|&(k, c)| gap(c) >= need
+        && (k == REGROUP_BACKOFF_STEPS || terrain.is_none_or(|t| !rest_forbidden(c, from.r, t))))
+        .map(|(_, c)| c)
 }
 
 impl Pull<'_> {
@@ -687,6 +714,12 @@ impl Pull<'_> {
                 self.board_in, self.rules_epoch);
             if dist(cand, cfg[i].c) <= OVERLAP_EPS_IN {
                 return false;
+            }
+        }
+        if let Some(enemies) = self.enemies {
+            match short_of_enemies(cfg[i], cand, enemies, self.terrain) {
+                Some(c) if dist(c, cfg[i].c) > OVERLAP_EPS_IN => cand = c,
+                _ => return false,
             }
         }
         #[cfg(test)] { tr(format!("nudge i={i} from={:?} to={:?} len={len} cand={:?}", cfg[i].c, to, cand)); }
@@ -931,15 +964,19 @@ pub fn finalize_placement(
     // fallback below also checks overlap and forbidden rest ground.
     if !config_coherent(&cfg, max_chain) {
         let pull = Pull { max_chain, rules_epoch: flags.rules_epoch, goal: &goal, caps_in, capped,
-            board_in, terrain, external, radii_m: flags.radii_m };
+            board_in, terrain, external, radii_m: flags.radii_m, enemies: flags.regroup_enemies };
         rep.coherent = pull.run(&mut cfg, &mut rep);
         #[cfg(test)] { tr(format!("gate after pull coherent={} pulled={:?}", rep.coherent, rep.pulled)); }
     }
-    if !charge && n > 1 && flags.start_world.len() == n
+    if !charge && n > 1 && flags.start_world.len() == n && flags.regroup_enemies.is_none()
         && rule_on(flags.rules_epoch, EPOCH_6_TABLE_RULES)
         && !config_legal(&cfg, external, terrain, max_chain)
     {
         cfg = shorten_to_legal(flags.start_world, &cfg, external, board_in, terrain, max_chain);
+        rep.coherent = config_coherent(&cfg, max_chain);
+    }
+    if flags.regroup_enemies.is_some() && n > 1 && flags.start_world.len() == n {
+        settle_regroup(&mut cfg, flags.start_world, external, board_in, terrain);
         rep.coherent = config_coherent(&cfg, max_chain);
     }
     clamp_gate_walls(&mut cfg, &goal, external, flags, terrain, &mut rep);
@@ -1029,6 +1066,36 @@ fn blend_from_start(start_world: &[geom::V3], cfg: &[Disc], factor: f64,
         }
         blended
     }).collect()
+}
+
+/// `EPOCH_133_REGROUP_BEST_EFFORT`: the Regroup leg's legal landing without the whole-unit shorten. The pull leaves the
+/// overlap between two capped models for a shorter reach to settle (`overlap_pass`); here each model that still overlaps
+/// a base or rests on forbidden ground backs off along its own start -> pulled segment to the farthest clear spot, the
+/// rest of the unit as it stands. The torn start stood legal, so a model's walk ends there at the latest.
+fn settle_regroup(cfg: &mut [Disc], start_world: &[geom::V3], external: &[Disc], board_in: [f64; 2],
+                  terrain: Option<&Terrain>) {
+    let n = cfg.len();
+    let clear = |cfg: &[Disc], i: usize, d: &Disc| (0..n).all(|j| j == i || edge(d, &cfg[j]) >= -RESOLVE_EPS_IN)
+        && external.iter().all(|o| edge(d, o) >= -RESOLVE_EPS_IN)
+        && terrain.is_none_or(|t| !rest_forbidden(d.c, d.r, t));
+    for _ in 0..n {
+        let mut changed = false;
+        for i in 0..n {
+            if clear(cfg, i, &cfg[i]) {
+                continue;
+            }
+            let back = (0..REGROUP_BACKOFF_STEPS).rev()
+                .map(|k| blend_from_start(start_world, cfg, k as f64 / REGROUP_BACKOFF_STEPS as f64, board_in)[i])
+                .find(|d| clear(cfg, i, d));
+            if let Some(d) = back {
+                cfg[i] = d;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
 }
 
 /// `_shorten_world_to_legal`: the largest tested legal whole-unit blend toward

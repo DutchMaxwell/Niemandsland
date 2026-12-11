@@ -48,14 +48,16 @@ func test_out_of_turn_activation_is_refused() -> void:
 	assert_int(t.next_round_opener()).is_equal(TT.NONE)
 
 
-## The wiped opener yields through the rules core (`round_opener`, asked by
-## main._hotseat_start_round after the arrivals); the turn state only takes the opener it
-## is given. RED: the table's own yield or alternation back in two_human_turn.gd.
+## The wiped opener yields through the rules core: start_round asks `first_turn` (after the
+## round-start arrivals); nobody is on turn when neither side has a unit. RED: the table's own
+## yield, first turn or alternation back in two_human_turn.gd.
 func test_wiped_opener_yields() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var opener := int(core.call("round_opener", 1, false, true))
-	var t = _fresh(opener, {1: 0, 2: 2})
-	assert_int(t.side_on_turn).is_equal(2)
+	assert_int(int(core.call("first_turn", 1, false, true))).is_equal(2)
+	assert_int(int(core.call("first_turn", 1, false, false))).is_equal(0)
+	assert_int(int(core.call("first_turn", 2, true, false))).is_equal(2)
+	assert_int(_fresh(1, {1: 0, 2: 2}).side_on_turn).is_equal(2)
+	assert_int(_fresh(2, {1: 1, 2: 0}).side_on_turn).is_equal(1)
 	assert_int(_fresh(1, {1: 0, 2: 0}).side_on_turn).is_equal(TT.NONE)
 	var src := FileAccess.get_file_as_string("res://scripts/two_human_turn.gd")
 	var asks := src.contains('"next_on_turn"')

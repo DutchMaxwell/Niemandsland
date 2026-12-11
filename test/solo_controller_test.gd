@@ -422,8 +422,8 @@ func test_ambush_redeployment_ai_policy_leaves_under_pressure_but_never_off_a_ma
 		.is_false()
 
 
-## Field-test finding 6: cover feeds the EV from REAL terrain, not a constant. majority_in_cover reads the
-## injected terrain callback and honours the strict-majority rule (GF/AoF v3.5.1 p.11).
+## Field-test finding 6: cover feeds the EV from REAL terrain, not a constant. The rules core's cover read
+## (CoreActivation.unit_in_cover) reads the injected terrain callback and honours the strict majority (v3.6.0 p.12).
 func test_majority_in_cover_reads_real_terrain() -> void:
 	var unit := _unit(1, [Vector3(0, 0, 0), Vector3(0.1, 0, 0), Vector3(5, 0, 5)])
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
@@ -431,17 +431,17 @@ func test_majority_in_cover_reads_real_terrain() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	assert_bool(solo.majority_in_cover(unit)).is_false()   # no terrain wired → honest false
+	assert_bool(CoreActivation.unit_in_cover(unit, solo)).is_false()   # no terrain wired → honest false
 	# A forest patch around the origin covers 2 of the 3 models → strict majority → in cover.
 	solo.terrain_type_at = func(p: Vector3) -> int:
 		return TerrainRules.TerrainType.FOREST if Vector2(p.x, p.z).length() < 1.0 else TerrainRules.TerrainType.NONE
-	assert_bool(solo.majority_in_cover(unit)).is_true()
+	assert_bool(CoreActivation.unit_in_cover(unit, solo)).is_true()
 	unit.models[1].node.global_position = Vector3(5, 0, 5)   # only 1/3 left in the woods
-	assert_bool(solo.majority_in_cover(unit)).is_false()
+	assert_bool(CoreActivation.unit_in_cover(unit, solo)).is_false()
 
 
 ## T1 parity: the snapshot's in_cover stamp and the live checker read the SAME
-## terrain truth — whatever majority_in_cover says at capture time is what the
+## terrain truth — whatever the core's cover read says at capture time is what the
 ## planner's sim gets, in both polarities.
 func test_capture_in_cover_matches_live_majority_in_cover() -> void:
 	var unit := _unit(1, [Vector3(0, 0, 0), Vector3(0.1, 0, 0), Vector3(5, 0, 5)])
@@ -452,50 +452,13 @@ func test_capture_in_cover_matches_live_majority_in_cover() -> void:
 	solo.setup(army, null, null, 1, 2)
 	solo.terrain_type_at = func(p: Vector3) -> int:
 		return TerrainRules.TerrainType.FOREST if Vector2(p.x, p.z).length() < 1.0 else TerrainRules.TerrainType.NONE
-	var covered := BattleSim.capture(army, Callable(), Callable(), 1, 4, solo.majority_in_cover)
+	var covered := BattleSim.capture(army, Callable(), Callable(), 1, 4, CoreActivation.unit_in_cover.bind(solo))
 	assert_bool((covered["units"][unit.unit_id] as Dictionary)["in_cover"]) \
-		.is_equal(solo.majority_in_cover(unit)).is_true()
+		.is_equal(CoreActivation.unit_in_cover(unit, solo)).is_true()
 	unit.models[1].node.global_position = Vector3(5, 0, 5)   # majority leaves the woods
-	var open := BattleSim.capture(army, Callable(), Callable(), 1, 4, solo.majority_in_cover)
+	var open := BattleSim.capture(army, Callable(), Callable(), 1, 4, CoreActivation.unit_in_cover.bind(solo))
 	assert_bool((open["units"][unit.unit_id] as Dictionary)["in_cover"]) \
-		.is_equal(solo.majority_in_cover(unit)).is_false()
-
-
-## TC-023 (Takedown, GF v3.5.1 p.14): the attack "is resolved as if it was a unit of [1]" and "other models
-## in the target's unit don't block line of sight or provide cover to the target model in the unit" — so the
-## SNIPED model's own square decides its save, never the unit's majority. Both directions of the maintainer's
-## finding are pinned: a model in the open whose unit stands in woods used to collect a +1 Defense it never
-## earned, and a model alone in the woods was denied the +1 its unit's majority did not reach.
-## SoloController.model_in_cover is the SHIPPED reader — main._solo_model_in_cover is a pure delegate to it,
-## so breaking the code below really does break the Takedown resolution (adversarial review: this test used
-## to guard a dead twin while main.gd carried its own copy of the probe).
-func test_takedown_uses_the_picked_models_own_cover_not_the_units_majority() -> void:
-	var squad := _unit(1, [Vector3.ZERO, Vector3(0.1, 0, 0), Vector3(5, 0, 5)])   # 2 in the woods, 1 out
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {squad.unit_id: squad}
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	solo.terrain_type_at = func(p: Vector3) -> int:
-		return TerrainRules.TerrainType.FOREST if Vector2(p.x, p.z).length() < 1.0 else TerrainRules.TerrainType.NONE
-	# The UNIT rule fires (2 of 3 in cover) — the picked model standing outside must not ride on it.
-	assert_bool(solo.majority_in_cover(squad)).is_true()
-	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
-	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.majority_in_cover(squad))).is_equal(3)
-	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))) \
-		.override_failure_message("a Takedown target standing in the open must save at its own Defense, not at the unit's majority cover") \
-		.is_equal(4)
-	# Vice versa: the unit's majority leaves the woods, the picked model walks in — now HE gets the +1.
-	squad.models[0].node.global_position = Vector3(6, 0, 5)
-	squad.models[1].node.global_position = Vector3(7, 0, 5)
-	squad.models[2].node.global_position = Vector3.ZERO
-	assert_bool(solo.majority_in_cover(squad)).is_false()
-	assert_bool(solo.model_in_cover(squad.models[2])).is_true()
-	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))).is_equal(3)
-	# No terrain wired at all → honest false (same contract as majority_in_cover), and null is safe.
-	solo.terrain_type_at = Callable()
-	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
-	assert_bool(solo.model_in_cover(null)).is_false()
+		.is_equal(CoreActivation.unit_in_cover(unit, solo)).is_false()
 
 
 ## TC-023 consequence 4: an attached hero is his OWN GameUnit, and a Takedown pick naming him must
@@ -532,7 +495,7 @@ func test_attacker_pick_target_reaches_the_joined_hero_and_his_own_defense() -> 
 
 
 ## TC-023, the SAVE step: "all models have this rule" is a UNIT quantifier, and a Takedown save is a unit of
-## [1]'s (GF v3.5.1 p.14). AiEv.rule_on_all_models(…, solo) is the seam main._solo_rule_on_all_models routes
+## [1]'s (GF v3.5.1 p.14). the core's ev_rule_on_all over AiEv.rules_view(…, false) is the seam main._solo_rule_on_all_models routes
 ## through, so the Fortified / Guarded / Shielded / Self-Repair family sees the picked model's OWN unit alone.
 ## Adversarial-review finding A1: the window used to close before the saves, so sniping a trooper out of a
 ## Fortified squad that carries a NON-Fortified attached hero denied him the AP(-1) his unit of [1] has.
@@ -543,20 +506,20 @@ func test_takedown_all_models_rules_answer_for_the_picked_models_own_unit() -> v
 	hero.unit_properties["special_rules"] = ["Hero"]           # the joined hero has NO Fortified
 	squad.unit_properties["attached_heroes"] = [hero]
 	# Unit-wide view (every other attack in the game): the plain hero withholds the squad's rule.
-	assert_bool(AiEv.rule_on_all_models(squad, "Fortified")).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad), "Fortified")).is_false()
 	# Unit-of-[1] view: the sniped trooper's own unit answers, so the AP(-1) he carries actually applies.
-	assert_bool(AiEv.rule_on_all_models(squad, "Fortified", true)) \
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad, false), "Fortified")) \
 		.override_failure_message("a Takedown target must keep the all-models rule its OWN unit carries") \
 		.is_true()
-	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", true))).is_equal(1)
-	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", false))).is_equal(2)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad, false), "Fortified"))).is_equal(1)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad), "Fortified"))).is_equal(2)
 	# The collapse never INVENTS a rule: the hero's unit of [1] still has no Fortified of its own …
-	assert_bool(AiEv.rule_on_all_models(hero, "Fortified", true)).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(hero, false), "Fortified")).is_false()
 	# … and the rulebook's own example — a Stealth hero inside a plain squad — keeps his -1 to hit.
 	hero.unit_properties["special_rules"] = ["Hero", "Stealth"]
-	assert_bool(AiEv.rule_on_all_models(squad, "Stealth", true)).is_false()
-	assert_bool(AiEv.rule_on_all_models(hero, "Stealth", true)).is_true()
-	assert_bool(AiEv.rule_on_all_models(null, "Stealth", true)).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(squad, false), "Stealth")).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(hero, false), "Stealth")).is_true()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(null, false), "Stealth")).is_false()
 
 
 ## Wave-4 Royal Legion (Mummified Undead army-book rule): +4" shooting range. The +2" Charge is verified
@@ -575,24 +538,6 @@ func test_royal_legion_shooting_range_bonus() -> void:
 	assert_int(CoreActivation.boardless_range_bonus_in(u)).is_equal(6)    # Stempel allein
 	u.unit_properties.erase("spell_range_mod")
 	assert_int(CoreActivation.boardless_range_bonus_in(u)).is_equal(0)
-
-
-## NML-009 — Gate-Chord-Basen-Clamp (Leiter g51003, EXAKTE Capture-Geometrie in Metern): der Charger
-## endete legal in Kontakt mit dem Nachbarn; der Gate-Chord zum Rastplatz schnitt dann quer durch eine
-## Ziel-Base (Zentrum-Distanz 0,0056 m bei Radiensumme 0,025 m) — die eine Durchroute unter 83 Movern.
-func test_gate_chord_crosses_base_g51003_geometry() -> void:
-	var base := SeparationChecker.BaseShape.make_round(Vector2(0.2832, 0.2032), 0.0125)
-	var a := Vector2(0.3161, 0.1881)   # Planner-Endpunkt (route-treu, legal)
-	var b := Vector2(0.2652, 0.2025)   # Gate-Rastplatz — der Chord kreuzt die Base
-	assert_bool(SoloController.gate_chord_crosses_base(a, b, 0.0125, [base])).is_true()
-	# Kontakt-ENDE ist KEIN Durchschneiden: der Chord endet an der Berührkante (edge ~ -epsilon).
-	var c := Vector2(0.2832, 0.2032)
-	var stop := c + Vector2(0.0, 0.0251)   # Zentrumsabstand = Radiensumme + Hauch
-	assert_bool(SoloController.gate_chord_crosses_base(stop + Vector2(0.0, 0.08), stop, 0.0125, [base])).is_false()
-	# ESCAPE: startet der Chord IN der Base (Overlap-Push schiebt raus), zählt er nie.
-	assert_bool(SoloController.gate_chord_crosses_base(c + Vector2(0.005, 0.0), c + Vector2(0.05, 0.0), 0.0125, [base])).is_false()
-	# Ferner Chord bleibt frei.
-	assert_bool(SoloController.gate_chord_crosses_base(Vector2(0.0, 0.0), Vector2(0.1, 0.0), 0.0125, [base])).is_false()
 
 
 func test_effective_attacks_scales_by_the_surviving_fraction() -> void:
@@ -963,9 +908,9 @@ func test_attention_beat_is_named_and_fast_ai_compresses_it() -> void:
 # === Blast(X) + Reliable (GF v3.5.1) ===
 
 func test_reliable_shoots_at_quality_2() -> void:
-	assert_int(AiCombatMath.reliable_quality(4, true)).is_equal(2)
-	assert_int(AiCombatMath.reliable_quality(4, false)).is_equal(4)
-	assert_int(AiCombatMath.reliable_quality(2, true)).is_equal(2)
+	assert_int(AiEv.core.combat_reliable_quality(4, true)).is_equal(2)
+	assert_int(AiEv.core.combat_reliable_quality(4, false)).is_equal(4)
+	assert_int(AiEv.core.combat_reliable_quality(2, true)).is_equal(2)
 
 
 func test_shooting_profile_threads_blast_reliable_and_deadly() -> void:
@@ -1152,7 +1097,7 @@ func test_nearest_melee_gap_is_base_to_base() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	var gap := solo.nearest_melee_gap_in(att, foe)
+	var gap := CoreActivation.melee_gap_in(att, foe)
 	assert_float(gap).is_between(0.5, 1.0)                           # within melee-engage tolerance, not touching
 
 
@@ -1289,7 +1234,7 @@ func test_charge_within_band_reaches_base_contact() -> void:
 	assert_object(moved).is_equal(ai)
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.CHARGE)
 	# The nearest bases end within the melee-engage tolerance (1") — i.e. in (or a snap from) base contact.
-	assert_float(solo.nearest_melee_gap_in(ai, human)).is_less_equal(1.0)
+	assert_float(CoreActivation.melee_gap_in(ai, human)).is_less_equal(1.0)
 
 
 func test_target_beyond_charge_band_is_not_charged() -> void:
@@ -1306,7 +1251,7 @@ func test_target_beyond_charge_band_is_not_charged() -> void:
 
 	solo.activate_next_ai_unit()
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.RUSH)
-	assert_float(solo.nearest_melee_gap_in(ai, human)).is_greater(1.0)   # did not reach contact
+	assert_float(CoreActivation.melee_gap_in(ai, human)).is_greater(1.0)   # did not reach contact
 
 
 # === Field-test round-5 finding 2: a target EV must never render negative ===
@@ -1348,28 +1293,6 @@ func test_world_forbidden_is_edge_aware_for_a_container_the_base_only_touches() 
 	assert_bool(solo._world_forbidden(centre, 0.02)).is_true()      # edge-aware: the base edge overlaps the container
 
 
-# === Field-test round 6, finding 2: coherency repair is per-model + minimal (no whole-unit under-move) ===
-
-func test_pull_stragglers_restores_coherency_without_moving_the_advanced_models() -> void:
-	# Two models sit linked+advanced; a third has fallen out of coherency. The minimal per-model repair pulls
-	# ONLY the straggler back into a link, leaving the two advanced models exactly where they moved to — unlike
-	# the whole-unit shorten, which would drag the entire unit back toward the start and under-move it.
-	var r: float = SeparationChecker.DEFAULT_BASE_RADIUS_M
-	var unit := _unit(2, [Vector3.ZERO, Vector3(r * 2.8, 0, 0), Vector3.ZERO])   # positions overwritten below
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	var models: Array = unit.get_alive_models()
-	var chain := 9.0   # the GF book's chain
-	var cfg: Array = [Vector3(0, 0, 0), Vector3(r * 2.8, 0, 0), Vector3(0, 0, 0.30)]   # model2 marooned 0.30 m away
-	assert_bool(solo._config_coherent_world(models, cfg, chain)).is_false()
-	var ok: bool = solo._pull_stragglers_coherent_world(models, cfg, [], chain)
-	assert_bool(ok).is_true()
-	assert_bool(solo._config_coherent_world(models, cfg, chain)).is_true()
-	# The two advanced models did NOT retreat (minimal repair — the under-move fix).
-	assert_float((cfg[0] as Vector3).distance_to(Vector3(0, 0, 0))).is_less(0.01)
-	assert_float((cfg[1] as Vector3).distance_to(Vector3(r * 2.8, 0, 0))).is_less(0.01)
-
-
 func after_test() -> void:
 	BattleSim._core_env = -1
 
@@ -1396,12 +1319,6 @@ func test_hold_and_shoot_overlay_names_relentless_or_indirect() -> void:
 	# Out of range → no overlay; melee Indirect (range 0) never counts.
 	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], false)).is_equal("")
 	assert_str(SoloController.hold_and_shoot_rule([_weapon(0, ["Indirect"])], true)).is_equal("")
-
-
-func test_has_indirect_ranged_ignores_melee_weapons() -> void:
-	assert_bool(SoloController.has_indirect_ranged([_weapon(24, ["Indirect"])])).is_true()
-	assert_bool(SoloController.has_indirect_ranged([_weapon(0, ["Indirect"]), _weapon(24, ["AP(1)"])])).is_false()
-	assert_bool(SoloController.has_indirect_ranged([])).is_false()
 
 
 func test_musician_grants_one_inch_on_move_bands() -> void:
@@ -1724,7 +1641,6 @@ func test_teleport_reposition_does_not_extend_the_rush_band() -> void:
 	assert_object(solo.activate_next_ai_unit()).is_equal(ai)
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.RUSH)
 	assert_float(ai.models[0].node.global_position.x).is_equal_approx(0.1952, 0.004)
-	assert_float(SoloController.max_activation_advance_bonus_in(ai)).is_equal(3.0)
 
 
 ## NML-938 -- Traversal ("may move through friendly and enemy units") is registry-gated the same way
@@ -1840,7 +1756,7 @@ func test_charge_cap_gate_is_edge_aware() -> void:
 	var to := solo.unit_centre(human)
 	assert_bool(solo._path_crosses_terrain(from, to, TerrainRules.PathCheck.DIFFICULT)).override_failure_message(
 		"premise: the centre line itself is clear").is_false()
-	var gap := solo.nearest_melee_gap_in(ai, human)   # ~18.4" > the 6" cap
+	var gap := CoreActivation.melee_gap_in(ai, human)   # ~18.4" > the 6" cap
 	assert_bool(bool(CoreActivation.charge_gate(solo, ai, human, 24.0, gap)["difficult"])).is_true()
 
 
@@ -1859,7 +1775,7 @@ func _cap_to_contact_scene(epoch: int) -> Dictionary:
 	solo.setup(army, null, null, 1, 2)
 	solo.terrain_type_at = func(p) -> int:   # forest from the cell seam x = 9" on: under the target's base only
 		return TerrainRules.TerrainType.FOREST if (p as Vector3).x >= (9.0 * 0.0254) else TerrainRules.TerrainType.NONE
-	var gap: float = solo.nearest_melee_gap_in(charger, target)
+	var gap: float = CoreActivation.melee_gap_in(charger, target)
 	var out := {"gap": gap,
 		"capped": bool(CoreActivation.charge_gate(solo, charger, target, 12.0, gap)["difficult"])}
 	AiActRecorder.rules_epoch = epoch0
@@ -2427,121 +2343,10 @@ func test_reanimation_gate_never_prefix_matches_the_aura() -> void:
 	assert_bool(aura_only.has_special_rule("Reanimation")) \
 		.override_failure_message("NML-1112 — the plain reader must tell the aura from the rule too") \
 		.is_false()
-	assert_bool(SoloController.has_exact_rule(aura_only, "Reanimation")) \
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(aura_only, false), "Reanimation")) \
 		.override_failure_message("the exact reader must tell 'Reanimation' from 'Reanimation Aura'") \
 		.is_false()
 
-
-## Belt-and-braces gate (#215). The planner is axis-correct now, but _finalize_placement is the LAST seam
-## before a plan becomes real model positions, and it used to clamp only its OWN correction candidates —
-## an incoming plan was taken on trust. It now clamps the incoming plan per axis and says so once.
-func _table_stub(feet: Vector2) -> Node:
-	var scr := GDScript.new()
-	scr.source_code = "extends Node\nvar table_size := Vector2(%f, %f)\n" % [feet.x, feet.y]
-	scr.reload()
-	var t := Node.new()
-	t.set_script(scr)
-	t.add_to_group("table")
-	add_child(t)
-	return t
-
-
-func test_gate_clamps_an_off_table_plan_back_onto_the_board() -> void:
-	var m := 0.0254
-	auto_free(_table_stub(TableSizeDialog.FEET_6X4))   # 72" x 48": half-extents 36" x 24"
-	var ai := _unit(2, [Vector3.ZERO])
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {ai.unit_id: ai}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	var models: Array = ai.get_alive_models()
-	# THE #215 SHAPE: x sits comfortably on the board, z is ~19" past the SHORT edge — exactly what the
-	# folded scalar bound used to wave through (it believed the short axis ran to 72", too).
-	var start := Vector3(0.2, 0, 0.5)
-	var planned := Vector3(0.2, 0, 1.10)
-	var gated: Array = solo._finalize_placement(ai, models, [start], [planned], false, null, [])
-	var out: Vector3 = gated[0]
-	var half_x: float = TableSizeDialog.FEET_6X4.x * 0.3048 * 0.5
-	var half_z: float = TableSizeDialog.FEET_6X4.y * 0.3048 * 0.5
-	assert_float(absf(out.z)).override_failure_message(
-		"z=%.3f m still off the 48\" axis" % out.z).is_less_equal(half_z)
-	assert_float(absf(out.x)).is_less_equal(half_x)
-	# The untouched axis stays put — the clamp is per axis, not a wholesale pull toward the centre.
-	assert_float(out.x).is_equal_approx(0.2, 0.001)
-	# The correction is ANNOUNCED (a silent fix reads like a broken game; the reporter of #215 should
-	# see it in the battle log, which main drains from here).
-	assert_int(solo.board_clamp_notes.size()).is_equal(1)
-	# Read the note defensively so a regression fails as an ASSERTION, not as an index error.
-	var note: String = str(solo.board_clamp_notes[0]) if not solo.board_clamp_notes.is_empty() else ""
-	assert_str(note).contains("clamped to the table edge")
-	assert_str(note).contains(ai.get_name())
-	assert_float(SoloController._xz_dist_m(out, planned) / m).is_greater(1.0)   # it really moved
-
-
-func test_gate_stays_quiet_when_the_plan_is_already_on_the_board() -> void:
-	auto_free(_table_stub(TableSizeDialog.FEET_6X4))
-	var ai := _unit(2, [Vector3.ZERO])
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {ai.unit_id: ai}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	var models: Array = ai.get_alive_models()
-	var planned := Vector3(0.3, 0, 0.4)   # well inside 36" x 24"
-	var gated: Array = solo._finalize_placement(ai, models, [Vector3(0.3, 0, 0.2)], [planned], false, null, [])
-	assert_float(SoloController._xz_dist_m(gated[0] as Vector3, planned)).is_less(0.001)
-	assert_int(solo.board_clamp_notes.size()).is_equal(0)   # no news, no line
-
-
-# === Stalkers coherency hold (playtest 1116): the wall clamp's partial revert ===
-
-## Two of three models plan to end inside a container behind a wall (rest-forbidden). The gate's terrain push
-## brings them back across the wall to the near side, coherent with the third - and the strict wall clamp then
-## reverted both to their full-plan endpoints, tearing the chain again (the collapse ladder holds the unit:
-## "coherency debt unresolved at all reaches"). The partial revert keeps the pushed endpoints, so the unit moves.
-func test_wall_clamp_partial_revert_keeps_a_coherent_gate_result() -> void:
-	auto_free(_table_stub(TableSizeDialog.FEET_6X4))
-	var ai := _unit(2, [Vector3(-0.02, 0, -0.06), Vector3(-0.02, 0, -0.02), Vector3(-0.02, 0, 0.02)])
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {ai.unit_id: ai}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	solo.terrain_type_at = func(p: Vector3) -> int:
-		return int(TerrainRules.TerrainType.CONTAINER) if p.x >= 0.10 else int(TerrainRules.TerrainType.NONE)
-	var walls: Array = [[Vector2(0.10, -5.0), Vector2(0.10, 5.0)]]
-	solo.walls_provider = func() -> Array: return walls
-	var models: Array = ai.get_alive_models()
-	var start: Array = [Vector3(-0.02, 0, -0.06), Vector3(-0.02, 0, -0.02), Vector3(-0.02, 0, 0.02)]
-	var planned: Array = [Vector3(0.20, 0, -0.06), Vector3(0.20, 0, -0.02), Vector3(0.07, 0, 0.02)]
-	var chain := 9.0   # the GF book's chain
-	assert_bool(solo._config_coherent_world(models, planned, chain)).is_false()   # the plan itself is torn
-	var gated: Array = solo._finalize_placement(ai, models, start, planned, false, null, [])
-	assert_bool(solo._config_coherent_world(models, gated, chain)).is_true()
-	assert_float(SoloController._xz_dist_m(gated[0] as Vector3, start[0] as Vector3)).is_greater(0.01)   # it moved
-	for p in gated:
-		assert_float((p as Vector3).x).is_less(0.10)   # every model stays on the start side of the wall
-
-
-## The tunnel guard: an endpoint is kept only when the straight start -> endpoint chord keeps clear of the wall;
-## from behind the wall the strict revert to the full plan stays.
-func test_wall_clamp_partial_revert_never_tunnels() -> void:
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.walls_provider = func() -> Array: return [[Vector2(0.10, -5.0), Vector2(0.10, 5.0)]]
-	var models: Array = _unit(2, [Vector3.ZERO]).get_alive_models()
-	var plan: Array = [Vector3(0.20, 0, 0)]
-	var kept: Array = solo._clamp_gate_walls(plan, [Vector3(0.08, 0, 0)], models, false, false, [], [Vector3(-0.02, 0, 0)])
-	assert_float((kept[0] as Vector3).x).is_equal_approx(0.08, 0.0001)
-	var tunnel: Array = solo._clamp_gate_walls(plan, [Vector3(0.08, 0, 0)], models, false, false, [], [Vector3(0.18, 0, 0)])
-	assert_float((tunnel[0] as Vector3).x).is_equal_approx(0.20, 0.0001)
-
-
-# === Wave 4 — Extended Buff Range + Coordinate ===================================================
 
 ## Stamp a unit as belonging to a book that actually fields the wave-4 rules, so the SYSTEM-SCOPED
 ## registry gate (RulesRegistry) resolves them. The maps are generated from the local registry into

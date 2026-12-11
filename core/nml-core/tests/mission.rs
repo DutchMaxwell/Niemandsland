@@ -2,7 +2,7 @@
 //! VP; plus playout_seize (unopposed presence) and can_hold_marker (its three
 //! round-end exclusions). No production line touched.
 use nml_core::{
-    apply_carry_step, apply_marker_move, can_hold_marker, vip_walk_z, drop_carried, mission_winner, plain_of, playout_seize,
+    apply_carry_step, apply_marker_move, can_hold_marker, marker_walks, vip_walk_z, drop_carried, mission_winner, plain_of, playout_seize,
     read_act_header, sabotage_winner, score, state_from_json, vp_score_end, vp_score_round, Marker,
     ProfileCache,
 };
@@ -367,4 +367,16 @@ fn an_attacker_only_relic_is_picked_up_only_by_the_attacking_side() {
     free.attacker = 2;
     apply_carry_step(&mut free, &[1]);
     assert_eq!(free.markers_meta[0].carried_by, 0, "no flag: the holder carries, whoever attacks");
+}
+
+#[test]
+fn the_marker_that_walks_is_the_defenders_mobile_marker_with_an_edge() {
+    assert!(marker_walks(true, false, 1, 2, 1), "the defender (side 2) holds the VIP marker: it walks");
+    assert!(marker_walks(true, false, -1, 1, 2));
+    assert!(!marker_walks(true, false, 1, 1, 1), "the attacker holds it");
+    assert!(!marker_walks(true, false, 1, 0, 1), "nobody holds it");
+    assert!(!marker_walks(true, false, 0, 2, 1), "no deploy edge");
+    assert!(!marker_walks(false, false, 1, 2, 1), "not mobile");
+    assert!(!marker_walks(true, true, 1, 2, 1), "destroyed");
+    assert!(!marker_walks(true, false, 1, 2, 0), "no roles");
 }

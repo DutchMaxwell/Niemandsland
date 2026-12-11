@@ -39,13 +39,15 @@ func _frozen_slots(cfg: Dictionary) -> Array:
 
 
 ## main.gd _solo_recycle_reserves_lost + _solo_mission_reserve_rolls + solo_controller mission_arrival_rolls before the
-## door: per covered slot {held, lost, rolls} (the loss removes the held units before the rolls).
-func _frozen_round(army: OPRArmyManager, cfg: Dictionary, round_number: int) -> Array:
+## door: per covered slot {held, lost, rolls} (the loss removes the held units before the rolls). `q1` applies the lead
+## ruling 10.12. Q1 (book literal: a held Ambush reserve is not on the table); false = the table as it stood.
+func _frozen_round(army: OPRArmyManager, cfg: Dictionary, round_number: int, q1: bool = true) -> Array:
 	var core: Object = _core()
 	var out: Array = []
 	var gone: Array = []
 	for slot in _frozen_slots(cfg):
 		var held: Array = []
+		var reserves: Array = []   # q1: every held unit (mission or Ambush reserve) - the loss's count and its victims
 		var on_table := 0
 		for u in army.get_game_units_for_player(slot):
 			var gu := u as GameUnit
@@ -53,13 +55,18 @@ func _frozen_round(army: OPRArmyManager, cfg: Dictionary, round_number: int) -> 
 				continue
 			if bool(gu.unit_properties.get("mission_reserve", false)) and bool(gu.unit_properties.get("ambush_reserve", false)):
 				held.append(gu)
+				reserves.append(gu)
+			elif q1 and bool(gu.unit_properties.get("ambush_reserve", false)):
+				reserves.append(gu)
 			else:
 				on_table += 1
+		if not q1:
+			reserves = held
 		var lost := bool(core.call("mission_reserves_lost", bool(cfg.get("recycle", false)), round_number,
-				int(cfg.get("from_round", 2)), on_table, held.size()))
+				int(cfg.get("from_round", 2)), on_table, reserves.size()))
 		if lost:
-			gone.append_array(held)
-		out.append({"slot": slot, "held": held, "lost": lost, "rolls": []})
+			gone.append_array(reserves)
+		out.append({"slot": slot, "held": held, "lost": lost, "lost_units": reserves if lost else [], "rolls": []})
 	if round_number < int(cfg.get("from_round", 2)):
 		return out
 	for side: Dictionary in out:
@@ -89,6 +96,7 @@ func test_the_round_door_matches_the_frozen_table_filters() -> void:
 	var lost_n := 0
 	var roll_n := 0
 	var diffs := 0
+	var moved := 0
 	for r1: Array in rosters:
 		for r2: Array in others:
 			var gus := {}
@@ -110,9 +118,11 @@ func test_the_round_door_matches_the_frozen_table_filters() -> void:
 						JSON.stringify(cfg), int(roles["attacker"]), int(roles["defender"]))["sides"]))
 					for round_number in range(1, 7):
 						var want := _frozen_round(army, cfg, round_number)
+						moved += int(str(want) != str(_frozen_round(army, cfg, round_number, false)))
 						var got: Dictionary = sc.mission_reserve_round(cfg, round_number)
 						var got_sides: Array = (got["sides"] as Array).map(func(s: Dictionary) -> Dictionary:
-							return {"slot": int(s["slot"]), "held": s["held"], "lost": bool(s["lost"]), "rolls": s["rolls"]})
+							return {"slot": int(s["slot"]), "held": s["held"], "lost": bool(s["lost"]), "lost_units": s["lost_units"],
+								"rolls": s["rolls"]})
 						n += 1
 						if str(got_sides) != str(want) or bool(got["open"]) != (round_number >= int(cfg.get("from_round", 2))) \
 								or int(got["arrive_on"]) != int(cfg.get("arrive_on", 4)):
@@ -127,20 +137,22 @@ func test_the_round_door_matches_the_frozen_table_filters() -> void:
 				for m in (u as GameUnit).models:
 					((m as ModelInstance).node as Node).queue_free()
 	SoloController.mission_roles = roles_before
-	print("MISSION ROUND SWEEP cases=%d diffs=%d lost=%d rolls=%d" % [n, diffs, lost_n, roll_n])
+	print("MISSION ROUND SWEEP cases=%d diffs=%d lost=%d rolls=%d moved_by_q1=%d" % [n, diffs, lost_n, roll_n, moved])
+	assert_int(moved).override_failure_message("the Q1 ruling must move some Last Stand losses").is_greater(0)
 	assert_int(diffs).is_equal(0)
 	assert_int(lost_n).override_failure_message("the sweep must reach a Last Stand loss").is_greater(0)
 	assert_int(roll_n).override_failure_message("the sweep must reach a roll").is_greater(0)
 
 
-func test_the_door_answers_known_deviation_q1_an_ambush_reserve_stands_on_the_table() -> void:
-	# a plain Ambush reserve (held, no mission reserve) counts as on the table: Last Stand keeps the mission reserves
+func test_a_held_ambush_reserve_does_not_stand_on_the_table() -> void:
+	# Last Stand "no units on the table" (ruling 10.12. Q1): a plain Ambush reserve still held keeps nothing
 	var q := {"reserves": {"who": "attacker", "recycle": true}, "attacker": 1, "defender": 2, "round": 3,
 		"units": [[1, true, true, true], [1, true, false, true]]}
 	var side: Dictionary = (_core().call("mission_reserve_round", JSON.stringify(q))["sides"] as Array)[0]
-	assert_bool(bool(side["lost"])).is_false()
-	assert_int(int(side["on_table"])).is_equal(1)
-	assert_array(Array(side["rolls"])).is_equal([0])
+	assert_bool(bool(side["lost"])).is_true()
+	assert_int(int(side["on_table"])).is_equal(0)
+	assert_array(Array(side["rolls"])).is_equal([])
+	assert_array(Array(side["lost_units"])).is_equal([0, 1])   # "any remaining reserves": the Ambush unit too
 
 
 func test_a_malformed_query_fails_closed() -> void:

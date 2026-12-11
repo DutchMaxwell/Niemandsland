@@ -72,7 +72,7 @@ func _pair() -> Array:
 
 func test_control_the_fixture_is_10_4_inches_edge_to_edge() -> void:
 	var pair := _pair()
-	var gap: float = _main.solo_controller.nearest_melee_pair_info(pair[0], pair[1], false)["gap_in"]
+	var gap: float = CoreActivation.melee_gap(pair[0], pair[1], false)["gap_in"]
 	assert_float(gap).override_failure_message("fixture broken: true edge gap is %.2f\"" % gap) \
 		.is_equal_approx(TRUE_GAP_IN, 0.02)
 

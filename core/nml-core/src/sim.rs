@@ -33,7 +33,7 @@ use crate::acts::{
     EPOCH_41_SELF_DESTRUCT_SURVIVORS, EPOCH_44_SURGE_MARK, EPOCH_48_CASTER_BOOST,
     EPOCH_51_CASTER_INTERFERENCE, EPOCH_52_UTILITY_SPELLS, EPOCH_56_GROUNDED_PROTECTION,
     EPOCH_61_PRECISION_MARKERS, EPOCH_62_CASTING_MOD, EPOCH_65_MELEE_TRUTH,
-    EPOCH_66_DISTANCE_TRUTH, EPOCH_67_MARKERS_BURSTS, EPOCH_68_MODIFIER_SUM,
+    EPOCH_134_SPELL_RAPID_CHARGE, EPOCH_66_DISTANCE_TRUTH, EPOCH_67_MARKERS_BURSTS, EPOCH_68_MODIFIER_SUM,
     EPOCH_71_RAPID_CHARGE_MARK, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES,
@@ -7261,6 +7261,17 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
     out
 }
 
+/// DOOR-I: the shooter's own Indirect sight waiver as the AI and the previews ask it (`NmlCore.indirect_waiver`). Indirect
+/// (GF/AoF v3.6) "may target enemies that are not in line of sight": a ranged profile of one of `members` (the shooter,
+/// and for the chain its joined heroes) carries Indirect, its book entry keeps `ignores_los`, and under rules 3.6
+/// (SHO-01a) a waiver whose entry says it needs Hold holds only when `held`. The profile read of `indirect_waives_gate`
+/// and the volley's sight seam, without their range leg (the caller measures its own reach). Reads only.
+pub fn indirect_sight_waiver(members: &[UnitStatic], held: bool) -> bool {
+    members.iter().any(|s| {
+        s.shoot.iter().any(|p| p.indirect && p.indirect_ignores_los.unwrap_or(true) && !(p.indirect_los_needs_hold && !held))
+    })
+}
+
 /// `SoloController.scaled_attacks_report` solo_controller.gd:477-490 — the ONE
 /// attack-scaling truth of every table volley. A weapon carried by FEWER models
 /// than the unit has fires `per-copy x living bearers`, capped by the sighted
@@ -8830,7 +8841,7 @@ pub(crate) fn command_musician_in(statics: &[UnitStatic], state: &State, i: usiz
 }
 
 /// The AoF: Skirmish Musician's inch on move actions (its rules-map entry's `move_bonus_in`, which the recorded bands carry).
-const MUSICIAN_MOVE_IN: f64 = 1.0;
+pub const MUSICIAN_MOVE_IN: f64 = 1.0;
 
 /// Ruling D17 (AoF: Skirmish p.13, `EPOCH_103_COMMAND_BANNER`): the command-group Banner lives with its bearer. A unit
 /// whose own bearer is killed loses its Banner +1 (returned, so the bonus line counts without it); a unit another living
@@ -9432,10 +9443,13 @@ fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
 /// still counts the unit), so the melee, which guards on `alive[ti]`, runs against the first living attached hero.
 /// `None` for every other target.
 fn lone_hero_of(state: &State, ti: usize, seams: Seams) -> Option<usize> {
-    if !seams.hero_attach || !rule_on(seams.rules_epoch, EPOCH_73_V36) || state.alive[ti] > 0 {
+    if !seams.hero_attach {
         return None;
     }
-    state.attached[ti].iter().copied().find(|&h| state.alive[h] > 0)
+    match crate::unit::chain_holder(state.alive[ti], state.attached[ti].iter().map(|&h| state.alive[h]), seams.rules_epoch) {
+        Some(k) if k > 0 => Some(state.attached[ti][k - 1]),
+        _ => None,
+    }
 }
 
 /// The table's executed-move stamp (`_solo_animate_move`): the host's `moved_round`, and from `EPOCH_94_PARITY_BATCH` the living
@@ -11626,7 +11640,17 @@ fn bounding_move_in(spec: &crate::unit::PlaceSpec, rng: Option<&mut GodotRng>) -
     )))
 }
 
-/// The Mark's attackers-side grant on the target, priced by the charger's own
+/// The attackers-side Rapid Charge grant on the target: the Mark's `scope: "melee"` record, and from
+/// `EPOCH_134_SPELL_RAPID_CHARGE` a spell debuff with no scope (World of Pain, Running Shock: "which friendly units
+/// gets Rapid Charge against once"). Below 134 the scope-less record is not read, so older records replay byte-exact.
+fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
+    let spell = rule_on(rules_epoch, EPOCH_134_SPELL_RAPID_CHARGE);
+    state.buffs[ti].iter().find(|r| (r.scope.as_ref() == "melee" || (spell && r.scope.is_empty()))
+        && r.grants_rule.as_ref() == "Rapid Charge"
+        && mods::matches(r, mods::Role::GrantVs, true))
+}
+
+/// The attackers-side grant on the target, priced by the charger's own
 /// registry stamp. One matching record grants the book's +4" once, never once
 /// per duplicate mark; the old epoch remains untouched.
 fn rapid_charge_mark_bonus_in(
@@ -11637,10 +11661,7 @@ fn rapid_charge_mark_bonus_in(
         return 0.0;
     }
     let Some(ti) = ci.filter(|&ti| state.alive[ti] > 0) else { return 0.0 };
-    if state.buffs[ti].iter().any(|r| r.scope.as_ref() == "melee"
-        && r.grants_rule.as_ref() == "Rapid Charge"
-        && mods::matches(r, mods::Role::GrantVs, true))
-    {
+    if rapid_charge_grant_on(state, ti, rules_epoch).is_some() {
         statics[state.roster.profile[si]].rapid_charge_grant_in
     } else { 0.0 }
 }
@@ -12603,20 +12624,9 @@ fn board_zones(t: &Terrain, shelf: bool, rules_epoch: u32) -> Rc<Vec<sight::Zone
     })
 }
 
-/// `TerrainRules.base_fully_in_cover` terrain_rules.gd:64 — the centre AND 8 rim points all give cover (`r <= 0`: the centre alone).
-fn base_fully_in_cover(p: V3, r: f64, t: &Terrain) -> bool {
-    gives_cover(t.type_at(p))
-        && (r <= 0.0
-            || (0..8).all(|i| {
-                let a = std::f64::consts::TAU * i as f64 / 8.0;
-                gives_cover(t.type_at(geom::add(p, [(a.cos() * r) as f32, 0.0, (a.sin() * r) as f32])))
-            }))
-}
-
 /// The mover's cover flag after a move. Below `EPOCH_73_V36` the host's centre cell. From it every moving member —
-/// the host and its joined heroes — is read the way `main._solo_majority_in_cover` :10498 reads it (Grounded Precision
-/// asks AFTER the move): a unit built with one model by its centre, a squad when more than half of its bases lie
-/// fully inside. A flag that changes is logged under its book name (rules-must-log).
+/// the host and its joined heroes — is read by `terrain::majority_in_cover` (Grounded Precision asks AFTER the move):
+/// a unit built with one model by its centre, a squad when more than half of its bases lie fully inside. A flag that changes is logged under its book name (rules-must-log).
 fn land_cover(statics: &[UnitStatic], next: &mut State, si: usize, t: &Terrain, seams: Seams, mut shot: Option<&mut ShootResult>) {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         next.in_cover[si] = gives_cover(t.type_at(geom::centre(&next.positions[si])));
@@ -12624,12 +12634,8 @@ fn land_cover(statics: &[UnitStatic], next: &mut State, si: usize, t: &Terrain, 
     }
     let chain: Vec<usize> = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)).collect();
     for u in chain {
-        let single = next.profile(u).model_count <= 1;
-        let fully = (0..next.positions[u].len()).filter(|&k| {
-            let r = if single { 0.0 } else { next.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M) };
-            base_fully_in_cover(geom::to_f32(next.positions[u][k]), r, t)
-        });
-        let now = fully.count() * 2 > next.positions[u].len();
+        let at: Vec<V3> = next.positions[u].iter().map(|&p| geom::to_f32(p)).collect();
+        let now = crate::terrain::majority_in_cover(&at, &next.radii[u], usize::try_from(next.profile(u).model_count).unwrap_or(0), |p| t.type_at(p));
         if let (true, Some(s)) = (now != next.in_cover[u], shot.as_deref_mut()) {
             s.log.push(format!("Cover: {} {} cover at its landing", statics[next.roster.profile[u]].name, if now { "is in" } else { "leaves" }));
         }
@@ -12832,7 +12838,8 @@ fn resolve_with(
     }
     if rapid_mark_in > 0.0 {
         if let (Some(ti), Some((_, shot))) = (ci, dice.as_mut()) {
-            shot.log.push(format!("Rapid Charge Mark: +{rapid_mark_in:.0}\" charge reach against {}",
+            let grant = rapid_charge_grant_on(&next, ti, seams.rules_epoch).map_or("Rapid Charge Mark", |r| r.name.as_ref());
+            shot.log.push(format!("{grant}: +{rapid_mark_in:.0}\" charge reach against {}",
                 statics[next.roster.profile[ti]].name));
         }
     }

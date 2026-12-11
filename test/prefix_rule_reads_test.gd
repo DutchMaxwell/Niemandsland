@@ -25,12 +25,6 @@ func test_hold_and_shoot_reads_the_exact_names() -> void:
 		assert_str(SoloController.hold_and_shoot_rule([_weapon(24, [label])], true)).override_failure_message("%s only labels a grant" % label).is_empty()
 
 
-func test_the_indirect_los_waiver_reads_the_exact_name() -> void:
-	assert_bool(SoloController.has_indirect_ranged([_weapon(24, ["Indirect"])])).is_true()
-	for label in ["Indirect Mark", "Indirect when Shooting Aura"]:
-		assert_bool(SoloController.has_indirect_ranged([_weapon(24, [label])])).override_failure_message("%s waives no line of sight" % label).is_false()
-
-
 func test_the_target_overlay_reads_the_exact_names() -> void:
 	assert_int(AiTargeting.weapon_overlay(["Takedown"])).is_equal(AiTargeting.Overlay.TAKEDOWN)
 	assert_int(AiTargeting.weapon_overlay(["Deadly(3)"])).is_equal(AiTargeting.Overlay.DEADLY)

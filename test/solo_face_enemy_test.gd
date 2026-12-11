@@ -94,7 +94,7 @@ func test_charging_models_face_the_engaged_enemy_not_a_nearer_bystander() -> voi
 	var bystander := _unit(1, "Bystander", [Vector3(0.075, 0, 0.055)])
 	var solo := _world([ai, target, bystander])
 	solo.face_nearest_enemy(ai, target)   # the activation tail after a reached charge (activate_next_ai_unit)
-	assert_float(solo.nearest_melee_gap_in(ai, target)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
+	assert_float(CoreActivation.melee_gap_in(ai, target)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
 	var rear := (ai.models[2] as ModelInstance).node
 	assert_bool(_nearest_foe(rear, [target, bystander]) == _nearest_foe(rear, [bystander])) \
 		.override_failure_message("premise: the bystander is the rear model's nearest enemy").is_true()

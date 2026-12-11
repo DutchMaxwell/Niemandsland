@@ -5,7 +5,7 @@ use super::*;
 use crate::activation::{step_activation, ActStep, Input};
 
 fn paid(dangerous: bool, beats: bool) -> Input {
-    Input::Paid { start: false, dangerous, beats, surprise: false, pre_melee: [0, 0] }
+    Input::Paid { start: false, dangerous, beats, surprise: false, pre_melee: [0, 0], wounds_start: None }
 }
 
 /// (count, target, owner) of the first die the step path asks for.
@@ -55,7 +55,7 @@ fn an_unpaid_burst_fires_first_and_a_destroyed_target_gets_no_volley() {
     let board = crate::terrain::Terrain::default();
     let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
     let hold = Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
-    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise, pre_melee: [0, 0] };
+    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise, pre_melee: [0, 0], wounds_start: None };
     let step = |t: &[Input]| step_activation(&statics, &st, "a", &board, seams, t, true);
     assert_eq!(first_roll(step(&[Input::Begin, paid(true), hold.clone()])), Some((1, 4, "a".to_string())), "paid: the volley first");
     assert_eq!(first_roll(step(&[Input::Begin, paid(false), hold.clone()])), Some((6, 2, "a".to_string())), "unpaid: the burst first");
@@ -85,7 +85,7 @@ fn door_q2_no_activation_start_rule_reads_a_spell_record_of_the_same_activation(
     let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
     let hold = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
     let burst = |st: &State| {
-        let t = [Input::Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0] }, hold.clone()];
+        let t = [Input::Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None }, hold.clone()];
         let mut t = t.to_vec();
         let mut asked = Vec::new();
         for faces in [vec![6, 6, 3, 2, 6, 1], vec![2, 5, 1, 6], vec![3; 6], vec![4; 6]] {

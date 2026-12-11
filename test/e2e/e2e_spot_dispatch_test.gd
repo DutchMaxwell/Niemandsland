@@ -14,7 +14,7 @@ extends GdUnitTestSuite
 ## a solid piece on the table, which is what a real battlefield has.
 ##
 ## THE DEFECT (main.gd:9185). The candidate scan gates on
-##     solo_controller.nearest_melee_gap_in(unit, eu) <= 36.0 and _solo_has_los(unit, eu)
+##     CoreActivation.melee_gap_in(unit, eu) <= 36.0 and _solo_has_los(unit, eu)
 ## and _solo_has_los (main.gd:8778-8785) is a UNIT-CENTRE, terrain-only, radius-less test:
 ## one line from the mean of the spotter's model positions to the mean of the target's. The
 ## shooting truth for the very same book wording ("in line of sight of this model") is
@@ -159,7 +159,7 @@ func test_spot_dispatch_arms_when_shooting_truth_sees_the_target(timeout := 1200
 
 	# PRECONDITION — the SHOOTING truth (the same book wording, per model) accepts this pair.
 	# Whatever refuses the spot cannot be "the target is not in range and sight".
-	var gap: float = _main.solo_controller.nearest_melee_gap_in(spotter, target)
+	var gap: float = CoreActivation.melee_gap_in(spotter, target)
 	assert_bool(gap < 36.0) \
 		.override_failure_message("precondition: the base-edge gap must be finite and inside 36\" (got %s)" % str(gap)) \
 		.is_true()
@@ -238,9 +238,9 @@ func test_a_spotter_on_a_container_spots_over_it_and_the_36_inch_reach_stays_fla
 
 	# G3 — the reach is measured FLAT: the same pair, once from the roof and once from the
 	# table, must be exactly as far apart. Only SIGHT learned about height.
-	var gap_up: float = _main.solo_controller.nearest_melee_gap_in(spotter, target)
+	var gap_up: float = CoreActivation.melee_gap_in(spotter, target)
 	(spotter.models[0] as ModelInstance).node.global_position = Vector3(-0.30, 0.0, 0.0)
-	var gap_flat: float = _main.solo_controller.nearest_melee_gap_in(spotter, target)
+	var gap_flat: float = CoreActivation.melee_gap_in(spotter, target)
 	(spotter.models[0] as ModelInstance).node.global_position = Vector3(-0.30, ROOF_M, 0.0)
 	assert_float(gap_up) \
 		.override_failure_message("G3 — the spot reach must stay a FLAT measurement: %.3f\" from the roof vs %.3f\" from the table" % [gap_up, gap_flat]) \

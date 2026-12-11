@@ -71,18 +71,29 @@ mod round_and_judge {
     fn last_stand_loses_the_reserves_with_nothing_on_the_table_and_they_do_not_roll() {
         let units = [(1, true, true, true), (1, false, false, false), (2, true, false, false)];
         let s = &mission_reserve_round(&rule("attacker", true), 1, 2, &units, 2)[0];
-        assert_eq!((s.slot, s.on_table, s.lost), (1, 0, true));
+        assert_eq!((s.slot, s.on_table, s.lost, s.lost_units.clone()), (1, 0, true, vec![0]));
         assert!(s.rolls.is_empty(), "lost reserves roll no die");
         assert!(!mission_reserve_round(&rule("attacker", true), 1, 2, &units, 1)[0].lost, "before from_round");
         assert!(!mission_reserve_round(&rule("attacker", false), 1, 2, &units, 2)[0].lost, "no recycle, no loss");
     }
 
     #[test]
-    fn known_deviation_q1_an_ambush_reserve_counts_as_on_the_table() {
-        // a held unit that is no mission reserve (a plain Ambush reserve) keeps the mission reserves (parity; FIX after)
+    fn a_held_ambush_reserve_is_not_on_the_table() {
+        // Last Stand: "no units on the table" - a plain Ambush reserve still held off the table does not keep the
+        // mission reserves (lead ruling 10.12. Q1, book literal); a unit standing on the table still does
         let units = [(1, true, true, true), (1, true, false, true)];
         let s = &mission_reserve_round(&rule("attacker", true), 1, 2, &units, 3)[0];
+        assert_eq!((s.on_table, s.lost, s.held.clone(), s.rolls.clone()), (0, true, vec![0], vec![]));
+        // "any remaining reserves are destroyed": the held Ambush unit goes with the mission reserve (ruling 10.12.)
+        assert_eq!(s.lost_units, vec![0, 1]);
+        // reserves are reserves: Ambush units alone, nothing on the table, are lost too
+        let only_ambush = [(1, true, false, true), (1, false, false, false)];
+        let s = &mission_reserve_round(&rule("attacker", true), 1, 2, &only_ambush, 2)[0];
+        assert_eq!((s.lost, s.lost_units.clone(), s.held.clone()), (true, vec![0], vec![]));
+        let standing = [(1, true, true, true), (1, true, false, true), (1, true, false, false)];
+        let s = &mission_reserve_round(&rule("attacker", true), 1, 2, &standing, 3)[0];
         assert_eq!((s.on_table, s.lost, s.rolls.clone()), (1, false, vec![0]));
+        assert!(s.lost_units.is_empty());
     }
 
     fn placed(mission: bool, x: f64, z: f64) -> PlacedReserve {

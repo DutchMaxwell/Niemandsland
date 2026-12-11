@@ -218,6 +218,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
 ## The rule gates that name line of sight asking the core's per-model sight on the live board are stamped 119 with
 ## EPOCH_119_RULE_SIGHT (118 is reserved by the move-door trim).
+## The Regroup gather as a legal action of one band (as close as possible, short of an enemy's 1") is stamped 133 with
+## EPOCH_133_REGROUP_BEST_EFFORT.
 static var rules_epoch: int = 135
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
@@ -265,7 +267,7 @@ const EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF := 81
 ## named Regeneration, as `_solo_ignore_wounds` does. Nothing in the table gates on it.
 const EPOCH_82_IGNORE_BY_NAME := 82
 ## The core's frozen `EPOCH_83_LONE_HERO_TARGET` (acts.rs): a volley at a host with no models left is shot and saved as
-## its living joined hero, as `_solo_defense_holder` does on the table. Nothing in the table gates on it.
+## its living joined hero (the holder `CoreActivation.chain_holder` names). Nothing in the table gates on it.
 const EPOCH_83_LONE_HERO_TARGET := 83
 ## The core's frozen `EPOCH_84_IGNORE_GROUPS` (acts.rs): the core rolls differently named wound-ignore rules one after the other, as
 ## `_solo_ignore_wounds` does. Nothing in the table gates on it.
@@ -274,12 +276,12 @@ const EPOCH_84_IGNORE_GROUPS := 84
 ## volley, as the table's per-shot sight count does. Nothing in the table gates on it.
 const EPOCH_85_INDIRECT_GATE := 85
 ## The core's frozen `EPOCH_86_VOLLEY_HEIGHT_REACH` (acts.rs): the core measures the played volley's modifier distance with the table's vertical
-## reach (`nearest_melee_gap_in`). Nothing in the table gates on it.
+## reach (`CoreActivation.melee_gap_in`). Nothing in the table gates on it.
 const EPOCH_86_VOLLEY_HEIGHT_REACH := 86
 ## The core's frozen `EPOCH_87_WALKED_DANGEROUS` (acts.rs): `SoloController._execute_move` counts the Dangerous test on the walked (retraced) route.
 const EPOCH_87_WALKED_DANGEROUS := 87
 ## The core's frozen `EPOCH_88_SPLIT_LONE_HERO` (acts.rs): a split group aimed at a host with no models left is shot as its
-## living joined hero, as `_solo_defense_holder` does on the table. Nothing in the table gates on it.
+## living joined hero (the holder `CoreActivation.chain_holder` names). Nothing in the table gates on it.
 const EPOCH_88_SPLIT_LONE_HERO := 88
 ## The core's frozen `EPOCH_89_SHARED_BEARERS` (acts.rs): two profiles of one weapon share their sighted living
 ## bearers in the core volley, as the table's `_solo_resolve_ai_volley` split already does. Nothing in the table gates on it.
@@ -346,10 +348,10 @@ const EPOCH_107_RUIN_LEDGES := 107
 ## The core's `EPOCH_110_EDITION_361` (acts.rs): from it the ledger carries `act_moved_round` (ruling R2).
 const EPOCH_110_EDITION_361 := 110
 ## The core's `EPOCH_113_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
-## checked (`SoloController._place_unit_at`'s `checked` leg).
+## checked (`SoloController._place_unit_at`'s "deploy" leg, `deployment::place_deployed_models`).
 const EPOCH_113_ZONE_LAYOUT := 113
 ## The core's `EPOCH_114_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
-## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg).
+## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s "arrival" leg).
 const EPOCH_114_ARRIVAL_LAYOUT := 114
 ## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
@@ -676,7 +678,7 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 			# NML-1129: the ENGAGE half of that same fold — whether THIS game's imagination
 			# measured a landed charge's engage gap over both sides' models INCLUDING attached
 			# heroes (BattleSim._engage_gap_in, battle_sim.gd:791), the way the table does
-			# (main.gd:7970 -> SoloController.nearest_melee_gap_in). It rides `hero_attach` and
+			# (main.gd:7970 -> CoreActivation.melee_gap_in). It rides `hero_attach` and
 			# has no switch of its own, so this stamp IS that reading. The Rust twin's own
 			# `engage_fold` (core/nml-core/src/acts.rs) reads an ABSENT key as OFF — a header
 			# that predates this key was recorded before the fold existed (the same reading
@@ -998,7 +1000,7 @@ static func _charge_illegal_matrix(state: Dictionary) -> Dictionary:
 ##
 ## NML-1073 M2-5b: `prof` joins them — BattleSim.unit_profile_dyn, the DYNAMIC half of the
 ## header profile (special_rules, tough, caster_value, item_grants, attached_hero_rules,
-## shooting_range_bonus, max_activation_advance_bonus_in). Same argument, one level up: the
+## shooting_range_bonus). Same argument, one level up: the
 ## header is written once per GAME, and a hero that dies mid-game silently froze the host's
 ## inherited rules in it. Written for EVERY unit of every act, so a reader never has to guess
 ## whether an absent key means "unchanged" or "not recorded".
@@ -1235,22 +1237,22 @@ static func _move_base_radius_of(u: GameUnit) -> float:
 static func _melee_shroud_params(target: GameUnit) -> Array:
 	if target == null:
 		return []
-	if AiEv.most_models_family_on(target, "Melee Shrouding"):
+	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch):
 		return [float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in",
-				AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
+				CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in",
-				AiCombatMath.SHROUD_FLOOR_IN))]
+				CoreActivation.rules_core().combat_shroud_floor_in()))]
 	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
 		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
 			var ed := e as Dictionary
 			var n := str(ed["name"])
-			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not AiEv.rule_on_all_models(target, n):
+			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(target), n):
 				continue
 			var sp: Dictionary = ed.get("params", {})
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
 			if pen <= 0.0:
 				continue
-			return [pen, float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN)))]
+			return [pen, float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))]
 	return []
 
 

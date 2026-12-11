@@ -43,6 +43,11 @@ existing deployment parity suites green with zero script errors.
   human placement is refused, the zone reads the centre, the gates read the AI's side) scheduled as fixes. Proof:
   `test/one_core/core_mission_reserve_round_door_test.gd` (frozen table filters, state sweep), the judge witness in
   `test/e2e/e2e_mission_reserves_test.gd`, `core/nml-core/src/tests/deployment/mission_reserve.rs`. Epoch: none.
+- [x] 3.4 fix(deploy): a human mission reserve that lands is an ordinary unit again (its `mission_reserve` flag goes
+  with the reserve flag, as `_finish_reserve_arrival` does for the AI's), so a landed Last Stand attacker that is
+  destroyed for the first time returns once like any other (GF Advanced 3.6.0 p.26 Last Stand "When an attacker's unit
+  is fully destroyed for the first time, it is placed in reserves"). Proof: `test/e2e/e2e_mission_reserves_test.gd`.
+  Epoch: none (only the human hand-over lands a unit this way).
 
 ## 4. Hand placement judged by the rules core
 
@@ -123,6 +128,12 @@ existing deployment parity suites green with zero script errors.
   and could block an AI arrival or warn a human one. Rule: GF Advanced 3.6 p.13 Ambush "over 9" away from enemy
   units" (the transport's own models still ring). Proof: `test/e2e/e2e_ambush_embarked_ring_test.gd` (AI arrival and
   human warning, each with its on-table twin), `core/nml-core/src/tests/deployment/arrival_rings.rs`, identity games.
+- [x] 9.5 fix(deploy): online, a roles mission's reserves roll at the round start (a game rule, two humans may play it):
+  the host's round-start driver `_online_ambush_arrivals` runs the same door as solo and hot-seat
+  (`_solo_mission_reserve_rolls`: `NmlCore.mission_reserve_round`, `mission_arrivals`, the host's tray), each rolled
+  round rides the wire (`mission_arrival_round`, a syncable unit property) so the owner's hand-over places the winner,
+  and a Last Stand loss sends the lost models' death. Rule: GF Advanced 3.6.0 p.26 The Rescue, Last Stand. Proof:
+  `test/e2e/e2e_online_mission_reserve_rolls_test.gd`, the two-instance relay run `--mission-reserves-only`. Epoch: none.
 
 ## 10. The deployment stream moves into the core (no outcome changes)
 
@@ -147,6 +158,14 @@ existing deployment parity suites green with zero script errors.
   `deploy_settle` and read no rule name, registry entry or book chain themselves. No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/deploy_unit_kind.rs`, `test/one_core/core_deploy_unit_kind_door_test.gd`
   (registry and in-repo list sweep against the frozen table reading), identity games.
+- [x] 10.8 refactor(deploy): who wins a pair of roll-off dice (`NmlCore.roll_off_winner`, `deployment::roll_off_winner`,
+  which `roll_off_traced` judges every pair with) and which side places the first Re-Deployment unit
+  (`NmlCore.redeploy_first_side`, `deployment::redeploy_first_side`) are the core's: the online guest checks the host's
+  result against the core's winner, and `main._solo_run_redeployment` hands the roll-off winner and runs the pass from
+  the core's side. Rule: GF Advanced Rulebook 3.6.0 p.4 ROLL-OFFS, p.7 (the roll-off winner gets round 1's first
+  turn); army books 3.6.1 Re-Deployment ("starting with the player that activates next"). No outcome changes. Proof:
+  `core/nml-core/src/tests/deployment/roll_off_order.rs`, `test/one_core/core_roll_off_order_door_test.gd` (sweep
+  against the frozen table code, a planted inverted rule goes red), identity games.
 
 ## 11. Attack & Defend phase zones judged base-edge (behaviour change, human hand-over only)
 
@@ -174,3 +193,16 @@ existing deployment parity suites green with zero script errors.
   whose rules map has no Reinforcement entry is no carrier for the core (band 0), as its round-start arrival already
   treated it. Proof: `test/one_core/core_reinforcement_zone_door_test.gd` (sweep against the frozen table readers),
   `core/nml-core/src/tests/deployment/reinforcement_zone.rs`, identity games. Epoch: none.
+
+## 13. Where a dropped unit's models stand through the rules core
+
+- [x] 13.1 refactor(deploy): when the table puts a unit down at its spot (`SoloController._place_unit_at`: a regiment or
+  a size mismatch after `deploy_place`, a reserve arrival without positions), the model positions come from the door
+  `NmlCore.place_models` (`deployment::place_loose_models`: the footprint the leg checked - deploy from
+  `EPOCH_113_ZONE_LAYOUT`, arrival from `EPOCH_114_ARRIVAL_LAYOUT`, shrunk under the book chain - or the fixed grid) and
+  a regiment's joined heroes from `NmlCore.regiment_hero_spots` (`deployment::regiment_hero_models`, one row behind the
+  block). The dump tools read `NmlCore.deploy_footprint`. The table's `_deploy_footprint_offsets` and its own grid are
+  gone. GF / AoF Advanced Rulebook v3.6.0 p.7 Unit Coherency ("within 1" of at least one other model, and must stay
+  within 9" of all other models"; AoF: Skirmish p.7 6"). No outcome changes. Proof:
+  `core/nml-core/src/tests/deployment/place_models.rs`, `test/one_core/core_place_models_door_test.gd` (sweep against
+  the frozen table drop, planted fault), identity games. Epoch: none.

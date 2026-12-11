@@ -1,7 +1,7 @@
 class_name AiEv
 extends RefCounted
 ## Solo-AI capstone — the EXPECTED-VALUE metric that fills exactly the decision points the official OPR
-## Solo & Co-Op rules leave undefined, computed from the SAME rule-aware AiCombatMath helpers the dice
+## Solo & Co-Op rules leave undefined, computed from the SAME rule-aware core `combat_*` doors the dice
 ## resolution uses (one math, no second truth). Pure + deterministic: probabilities, never dice — same
 ## inputs, same decision (the deterministic-tree philosophy, docs/SOLO_AI_PLAN.md "hybrid policy").
 ##
@@ -91,98 +91,19 @@ static func aura_granted_rule(gu: GameUnit, rule: String) -> String:
 	return base
 
 
-## Whether ALL living models of `unit` carry `rule` — the trigger form of Stealth / Evasive / Fortified / …, and
-## the ONE truth between the EV metric and the dice resolution. `solo` collapses the quantifier to a unit of
-## [1] (TC-023, Takedown, GF v3.5.1 p.14 "resolved as if it was a unit of [1]"): the picked model's own unit
-## answers alone, so the joined chain's other members neither withhold the rule (a Fortified squad's sniped
-## trooper keeps his AP(-1) under a non-Fortified attached hero) nor grant it.
-static func rule_on_all_models(unit: GameUnit, rule: String, solo: bool = false) -> bool:
+## The rules view of `unit` the core's rule-reading doors take (`ev_rule_on_all` / `_most` / `_family`,
+## `rules_unit_rating`, `rules_has_exact`): each member's living model count and rule list, one member per attached
+## hero unless `heroes` is false (Takedown's unit of [1], or a host-only read). Reads the unit; decides nothing.
+## A null unit is the empty view, which every door answers with no / 0.
+static func rules_view(unit: GameUnit, heroes: bool = true) -> Dictionary:
 	if unit == null:
-		return false
-	if solo:
-		return unit.get_alive_count() > 0 and unit.has_special_rule(rule)
-	var found := false
-	if unit.get_alive_count() > 0:
-		found = true
-		if not unit.has_special_rule(rule):
-			return false
-	if unit.has_method("get_attached_heroes"):
+		return {}
+	var hs: Array = []
+	if heroes:
 		for h in unit.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0:
-				found = true
-				if not hero.has_special_rule(rule):
-					return false
-	return found
-
-
-## Whether MOST living models of `unit` carry `rule` — the rules 3.6 majority form (ruling D-MOST): a strict
-## majority, models not wounds, every living joined hero one model however Tough. Rules live per unit, so every
-## living host model carries the host's rules and every living joined hero its own. `solo` is the same
-## unit-of-[1] collapse as in rule_on_all_models: the picked model's own unit answers alone.
-static func rule_on_most_models(unit: GameUnit, rule: String, solo: bool = false) -> bool:
-	if unit == null:
-		return false
-	var alive := unit.get_alive_count()
-	var with_count := alive if unit.has_special_rule(rule) else 0
-	if solo:
-		return with_count > 0
-	var total := alive
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0:
-				total += 1
-				if hero.has_special_rule(rule):
-					with_count += 1
-	return most_models_of(with_count, total)
-
-
-## The ONE strict-majority test every "most models" read shares (ruling D-MOST): more than half, so an exact
-## half and an empty unit are both false. The core's twin is unit.rs `most_models_of`.
-static func most_models_of(with_count: int, total: int) -> bool:
-	return with_count * 2 > total
-
-
-## Row MOR-06 (D-MOST) — the names whose 3.6 text counts most models; the core's twin is unit.rs MOST_MODELS_MOR06.
-const MOST_MODELS_MOR06 := ["Steadfast", "Battleborn", "Honor Code", "Vale Oath",
-	"Enhanced Vale Oath", "Unmovable", "Evasive", "Melee Evasion", "Melee Shrouding",
-	"Ranged Shrouding", "Precision Growth", "Piercing Frenzy", "Regenerative Strength",
-	"Precision Frenzy", "Fortified Growth", "Defensive Frenzy", "Piercing Growth", "Defensive Growth"]
-
-
-## Most models for the names above from EPOCH_73_V36, else every model; core twin: unit.rs `most_models_family_on`.
-static func most_models_family_on(unit: GameUnit, rule: String, solo: bool = false) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and rule in MOST_MODELS_MOR06:
-		return rule_on_most_models(unit, rule, solo)
-	return rule_on_all_models(unit, rule, solo)
-
-
-## EXACT unit-rule check — has_special_rule matches by PREFIX, so "Unpredictable" would false-positive
-## on an "Unpredictable Fighter" unit (the Ferocious-vs-"Ferocious Boost" lesson). Rating stripped.
-static func has_exact_rule(unit: GameUnit, rule: String) -> bool:
-	if unit == null:
-		return false
-	for r in unit.get_special_rules():
-		var name: String = (str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
-		if name.strip_edges().get_slice("(", 0).strip_edges() == rule:
-			return true
-	return false
-
-
-## THE melee/shooting gate of a unit-level facet — one truth for every stamp that reads the registry's
-## `melee_only` / `shooting_only` params. `profile_range` is the weapon profile's reach in inches, so 0
-## means a melee profile. A rule with neither flag applies to both halves, as it always did.
-## Dead-aura wave: `shooting_only` used to be read in exactly ONE place in the whole engine (the Rending
-## loop in stamp_sergeant), so every other stamp let a shooting-gated rule fire in melee — and no stamp
-## outside stamp_sergeant honoured `melee_only` either, so "Shred in Melee" / "Good Fighter" fired when
-## shooting. Both halves are the same question, so they are now the same function.
-static func facet_applies(params: Dictionary, profile_range: int) -> bool:
-	if bool(params.get("melee_only", false)) and profile_range > 0:
-		return false
-	if bool(params.get("shooting_only", false)) and profile_range <= 0:
-		return false
-	return true
+			if h is GameUnit:
+				hs.append({"alive": h.get_alive_count(), "special_rules": h.get_special_rules()})
+	return {"alive": unit.get_alive_count(), "special_rules": unit.get_special_rules(), "heroes": hs}
 
 
 ## A1 (play test 29.10.2026): the profile prints Lacerate and no Bane. AiShooting folds Lacerate into the
@@ -213,7 +134,7 @@ static func _stamp_weapon_bane_alias(fpd: Dictionary, unit: GameUnit) -> void:
 		var e := RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n)
 		var p: Dictionary = e.get("params", {})
 		if str(e.get("primitive", "")) != "Bane" or not bool(p.get("reroll_save_sixes", false)) \
-				or n.begins_with("Bane") or n.ends_with("Aura") or not facet_applies(p, int(fpd.get("range", 0))):
+				or n.begins_with("Bane") or n.ends_with("Aura") or not core.rules_facet_applies(p, int(fpd.get("range", 0))):
 			continue
 		fpd["bane"] = true
 		fpd["bypass_regen"] = bool(fpd.get("bypass_regen", false)) or bool(p.get("bypass_regen", false))
@@ -236,7 +157,7 @@ static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
 		var n := RulesRegistry.base_rule_name(str(r))
 		var e := RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n)
 		var p: Dictionary = e.get("params", {})
-		var prim := str(e.get("primitive", "")) if facet_applies(p, rng) else ""
+		var prim := str(e.get("primitive", "")) if core.rules_facet_applies(p, rng) else ""
 		if prim == "Indirect" and n != "Indirect" and rng > 0 and p.get("cover_only", false) and p.get("ignores_cover", false):
 			fpd["ignores_cover"] = true
 			fpd["cover_rule"] = n
@@ -249,19 +170,6 @@ static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
 			if str(e["name"]) != "Indirect" and ep.get("cover_only", false) and ep.get("ignores_cover", false):
 				fpd["cover_rule"] = str(e["name"])
 				break
-
-
-## Rating X of a unit-level "Name(X)" special rule (0 if absent) — type-safe against label-only shapes
-## (the wave-1 _rule_to_string lesson).
-static func unit_rating(unit: GameUnit, rule_name: String) -> int:
-	if unit == null:
-		return 0
-	var prefix := rule_name + "("
-	for r in unit.get_special_rules():
-		var s := str(r).strip_edges()
-		if s.begins_with(prefix) and s.ends_with(")"):
-			return maxi(int(s.substr(prefix.length(), s.length() - prefix.length() - 1).replace("+", "")), 0)
-	return 0
 
 
 ## AI-G2 (EPOCH_73_V36): the Brace a member carries as a UNIT rule the map resolves to the Brace primitive
@@ -304,16 +212,17 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 		morale_bonus = SoloController.morale_bonus_of(unit) - SoloController.morale_rating_of(unit)
 	elif RulesRegistry.unit_rule_active(unit, "Banner"):
-		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", AiCombatMath.BANNER_MORALE_BONUS))
+		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", core.combat_banner_morale_bonus()))
 	# The unit's defence, evasion, Brace, Parry, wound-ignore and Aircraft facts are the core's (unit::table_unit_facts).
 	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
+	var rv := rules_view(unit)
 	return {
 		"quality": unit.get_quality(),
 		"defense": int(core.combat_armored_defense(unit.get_defense(),
-			unit_rating(unit, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
+			core.rules_unit_rating(rv, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
 		"morale_bonus": morale_bonus,
 		"valiant_bonus": SoloController.valiant_bonus_of(unit) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
-		"tough": maxi(unit_rating(unit, "Tough"), 1),
+		"tough": maxi(core.rules_unit_rating(rv, "Tough"), 1),
 		"models": maxi(unit.get_alive_count(), 1),
 		# Rules 3.6 (SHO-09s): the two TARGET-STATE facts, on the same basis as BattleSim._below_half
 		# so the snapshot ctx and this live ctx stay dict-identical (sim_parity_core_test).
@@ -334,16 +243,16 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		"artillery_target_hit_penalty_v36": 0 if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
 			else int(RulesRegistry.unit_param(unit, "Artillery", "target_hit_penalty_v36", 1)),
 		"artillery_target_most_models": AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and rule_on_most_models(unit, "Artillery"),
+			and core.ev_rule_on_most(rv, "Artillery"),
 		"held": held,
 		"furious": unit.has_special_rule("Furious"),
-		"fearless": rule_on_all_models(unit, "Fearless"),
-		"impact": unit_rating(unit, "Impact"),
-		"heavy_impact": unit_rating(unit, "Heavy Impact"),
-		"ravage": unit_rating(unit, "Ravage"),
-		"stealth": rule_on_most_models(unit, "Stealth") if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			else rule_on_all_models(unit, "Stealth"),
-		"evasive": most_models_family_on(unit, "Evasive"),
+		"fearless": core.ev_rule_on_all(rv, "Fearless"),
+		"impact": core.rules_unit_rating(rv, "Impact"),
+		"heavy_impact": core.rules_unit_rating(rv, "Heavy Impact"),
+		"ravage": core.rules_unit_rating(rv, "Ravage"),
+		"stealth": core.ev_rule_on_most(rv, "Stealth") if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
+			else core.ev_rule_on_all(rv, "Stealth"),
+		"evasive": core.ev_rule_on_family(rv, "Evasive", AiActRecorder.rules_epoch),
 		"melee_evasion": facts["melee_evasion"],
 		"fortified": facts["fortified"],
 		"fortified_over_in": facts["fortified_over_in"],
@@ -351,9 +260,8 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		# SHO-17e (rules 3.6): the Guarded family's charge-leg gate — the shared 6" charge threshold
 		# from EPOCH_73_V36, 0.0 below it (the old estimate numbers). The melee EV reads the W1.5b
 		# pre-charge gap against it; the shot leg keeps the over-9" gate.
-		"guarded_charge_over_in": AiCombatMath.CHARGE_LONG_RANGE_IN \
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0,
-		"ranged_shrouding": most_models_family_on(unit, "Ranged Shrouding"),
+		"guarded_charge_over_in": core.combat_charge_over_in(AiActRecorder.rules_epoch),
+		"ranged_shrouding": core.ev_rule_on_family(rv, "Ranged Shrouding", AiActRecorder.rules_epoch),
 		"shielded": facts["shielded"],
 		"in_cover": in_cover,
 		"counter_models": counter_models,
@@ -413,7 +321,7 @@ static func _below_half_live(unit: GameUnit) -> bool:
 static func takedown_rule_for_profile(unit: GameUnit, profile_range: int) -> String:
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Takedown"):
 		var sp: Dictionary = (e as Dictionary).get("params", {})
-		if int(sp.get("extra_attack_q", 0)) <= 0 and facet_applies(sp, profile_range):
+		if int(sp.get("extra_attack_q", 0)) <= 0 and core.rules_facet_applies(sp, profile_range):
 			return str((e as Dictionary).get("name", ""))
 	return ""
 
@@ -527,7 +435,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 			var fpd := fp as Dictionary
 			# Dead-aura wave: the shooting half of the gate was missing here, so "Predator Shooter"
 			# (Surge, shooting_only) also spawned its extra attack in melee.
-			if not facet_applies(scope, int(fpd.get("range", 0))):
+			if not core.rules_facet_applies(scope, int(fpd.get("range", 0))):
 				continue
 			if bool(sp.get("extra_attack", false)):
 				fpd["surge_attack"] = true
@@ -567,7 +475,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 		var ed := e as Dictionary
 		var sp: Dictionary = ed.get("params", {})
 		var base_rule := str(sp.get("upgrades", ""))
-		if base_rule.is_empty() or not has_exact_rule(unit, base_rule):
+		if base_rule.is_empty() or not core.rules_has_exact(rules_view(unit, false), base_rule):
 			continue
 		for fp in profiles:
 			var fpd := fp as Dictionary
@@ -592,14 +500,14 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 		var spr: Dictionary = edr.get("params", {})
 		for fp in profiles:
 			var fpd := fp as Dictionary
-			if not facet_applies(spr, int(fpd.get("range", 0))):
+			if not core.rules_facet_applies(spr, int(fpd.get("range", 0))):
 				continue
 			fpd["rending"] = true
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Shred"):
 		var sp: Dictionary = (e as Dictionary).get("params", {})
 		for fp in profiles:
 			var fpd := fp as Dictionary
-			if facet_applies(sp, int(fpd.get("range", 0))):
+			if core.rules_facet_applies(sp, int(fpd.get("range", 0))):
 				fpd["shred"] = true
 				fpd["shred_alias"] = true
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Bane"):
@@ -610,7 +518,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 			continue
 		for fp in profiles:
 			var fpd := fp as Dictionary
-			if not facet_applies(sp, int(fpd.get("range", 0))):
+			if not core.rules_facet_applies(sp, int(fpd.get("range", 0))):
 				continue
 			var existing_bypass := bool(fpd.get("bane", false)) and bool(fpd.get("bypass_regen", not lacerate_only(fpd)))
 			fpd["bane"] = true
@@ -620,7 +528,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 		var bp: Dictionary = (e as Dictionary).get("params", {})
 		var low := maxi(int(bp.get("reroll_save_low", 0)), int(bp.get("reroll_save_from", 0)))
 		if low <= 1 or not bp.has("condition") or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-				or not has_exact_rule(unit, str(bp.get("upgrades", ""))):
+				or not core.rules_has_exact(rules_view(unit, false), str(bp.get("upgrades", ""))):
 			continue
 		for fp in profiles:
 			fp["bane_condition"] = {"condition": str(bp["condition"]), "threshold": int(bp.get("threshold", 0))}
@@ -679,7 +587,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 
 ## Expected wounds ONE weapon profile (AiShooting profile dict) deals to `def_ctx`, mirroring the real
 ## resolution step for step — to-hit modifiers, per-6 bonus hits, Blast, the Rending AP(+4) sub-batch,
-## Bane save re-rolls, Deadly's Tough cap and the defender's Regeneration all use the same AiCombatMath
+## Bane save re-rolls, Deadly's Tough cap and the defender's Regeneration all use the same core `combat_*`
 ## rules as the dice path. `dist_in` gates the over-9" rules (ranged); melee is profile range 0.
 ## SHO-18e (rules 3.6): the offensive Surge/Shred alias families pay only from a shot over 9" or
 ## a charge over 6". `dist_in` is the distance `melee_ev` hands in (the W1.5b charge gap, 0.0 off
@@ -689,7 +597,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 static func _alias_gate_fires(melee: bool, dist_in: float) -> bool:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return true
-	return dist_in > (AiCombatMath.CHARGE_LONG_RANGE_IN if melee else AiCombatMath.LONG_RANGE_IN)
+	return dist_in > (core.combat_charge_gate_in(AiActRecorder.rules_epoch) if melee else core.combat_long_range_in())
 
 
 static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary, dist_in: float, charging: bool) -> float:
@@ -729,16 +637,16 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 					melee_mod = 0
 			target = target - melee_mod
 	else:
-		target = AiCombatMath.reliable_quality(quality, bool(profile.get("reliable", false)))
+		target = core.combat_reliable_quality(quality, bool(profile.get("reliable", false)))
 		# SHO-05 (rules 3.6): gate the shooter's own Artillery +1 the way the dice path does — a
 		# Hold and a target past `shooter_over_in` (0/false below 73 = the over-9" gate alone).
-		var art_bonus: int = AiCombatMath.ARTILLERY_SHOOTER_HIT_BONUS
+		var art_bonus: int = core.combat_artillery_shooter_hit_bonus()
 		var art_over := float(att.get("artillery_shooter_over_in", 0.0))
 		if bool(att.get("artillery", false)) and (
 				(bool(att.get("artillery_shooter_needs_hold", false)) and not bool(att.get("held", true)))
 				or (art_over > 0.0 and dist_in <= art_over)):
 			art_bonus = 0
-		var art_own: int = art_bonus if (bool(att.get("artillery", false)) and dist_in > AiCombatMath.LONG_RANGE_IN) else 0
+		var art_own: int = art_bonus if (bool(att.get("artillery", false)) and dist_in > core.combat_long_range_in()) else 0
 		# SHO-06e (rules 3.6): the target-side Artillery penalty is -1 past `target_over_in`, only
 		# while most models carry the rule and the target has NOT moved this round (`held` is the
 		# same per-unit no-move stamp SHO-05 reads). Below 73 the keys stamp 0/0/false: old leg.
@@ -749,7 +657,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 			art_target_on = bool(def_ctx.get("artillery_target_most_models", false)) \
 				and bool(def_ctx.get("held", true))
 		var art_target_pen: int = int(def_ctx.get("artillery_target_hit_penalty_v36", 1))
-		var target_pen_arg: int = art_target_pen if art_target_v36 else AiCombatMath.ARTILLERY_TARGET_HIT_PENALTY
+		var target_pen_arg: int = art_target_pen if art_target_v36 else core.combat_artillery_target_hit_penalty()
 		var enemy_mod: int = core.combat_shooting_hit_modifier(dist_in,
 			bool(att.get("artillery", false)), bool(def_ctx.get("stealth", false)),
 			art_target_on if not art_target_v36 else false, bool(def_ctx.get("evasive", false)),
@@ -775,9 +683,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var versatile := {}
 	# Rules 3.6 (SHO-19): the map's no-gate switch lifts the band for Versatile Expert; a
 	# CHARGE measures the 6\" band from EPOCH_73_V36 (twin: combat.rs charge_gate_in), a shot 9\".
-	var gate_in: float = AiCombatMath.LONG_RANGE_IN
-	if melee and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		gate_in = AiCombatMath.CHARGE_LONG_RANGE_IN
+	var gate_in: float = core.combat_charge_gate_in(AiActRecorder.rules_epoch) if melee else core.combat_long_range_in()
 	if bool(profile.get("versatile_attack", false)) \
 			and (bool(profile.get("versatile_no_gate", false)) or dist_in > gate_in) \
 			and (not melee or charging):
@@ -799,7 +705,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var fatigue_mutes := melee and bool(att.get("fatigued", false)) \
 		and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
 	# — Per-unmodified-6 bonus hits (expected +attacks/6 each; "only the original hit counts as a 6") —
-	if not melee and bool(profile.get("relentless", false)) and dist_in > AiCombatMath.LONG_RANGE_IN:
+	if not melee and bool(profile.get("relentless", false)) and dist_in > core.combat_long_range_in():
 		hits += attacks * SIX_P
 	if not fatigue_mutes and bool(profile.get("surge", false)) \
 			and (not bool(profile.get("surge_alias", false)) or alias_gate_fires \
@@ -818,7 +724,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	#   resolution's rending_ap_hits cap convention). Fallback keeps Rending/Destructive byte-identical.
 	var on6_ap := int(profile.get("on6_ap", 0))
 	if on6_ap == 0 and (bool(profile.get("rending", false)) or bool(profile.get("destructive", false))):
-		on6_ap = AiCombatMath.RENDING_AP_BONUS
+		on6_ap = core.combat_rending_ap_bonus()
 	# MEL-09e / MEL-09e-fix (rules 3.6): a Fatigued melee striker's sixes still hit but
 	# fire no rule, so the whole on-6 AP sub-batch is priced at zero — the resolver's
 	# `on6 = 0` twin.
@@ -853,7 +759,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	# Guarded (rules 3.6): the +1 needs the attack to cross the stamped gate — the shot distance
 	# over 9", or (SHO-17e) the W1.5b pre-charge gap over the 6" charge gate; 0.0 below the epoch
 	# keeps the old melee number. The charge side rides `melee_ev`'s `charge_dist_in`.
-	var guard_gate: float = AiCombatMath.LONG_RANGE_IN if not melee \
+	var guard_gate: float = core.combat_long_range_in() if not melee \
 		else float(def_ctx.get("guarded_charge_over_in", 0.0))
 	if guard_gate > 0.0:
 		defense = core.combat_guarded_defense(defense,
@@ -896,7 +802,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var deadly_cap := maxi(int(def_ctx.get("tough", 1)), 1)
 	var deadly_unsaved := unsaved   # A4: the raw unsaved count, before ×X
 	if deadly > 0:
-		unsaved *= float(AiCombatMath.deadly_multiplier(deadly, deadly_cap))
+		unsaved *= float(core.combat_deadly_multiplier(deadly, deadly_cap))
 	# — Shred (wave 5): every save die (one per hit) that lands a natural 1 deals +1 wound — expected
 	#   +hits/6, NOT Deadly-multiplied (mirrors the dice path's save-step reading) —
 	if bool(profile.get("shred", false)) \
@@ -914,7 +820,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 		# worth more than the capped X × keep above. Below it nothing changes (byte-identical). The core's
 		# twin (combat.rs) reads the frozen EPOCH_72_PLAYTEST_RULES, so this mirror does too.
 		if deadly > deadly_cap and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_72_PLAYTEST_RULES:
-			unsaved += deadly_unsaved * (AiCombatMath.deadly_regen_dealt(deadly, deadly_cap, keep) - float(deadly_cap) * keep)
+			unsaved += deadly_unsaved * (core.combat_deadly_regen_dealt(deadly, deadly_cap, keep) - float(deadly_cap) * keep)
 	return unsaved
 
 
@@ -930,12 +836,12 @@ static func block_chance(defense: int, ap: int, bane: bool) -> float:
 ## The widened Bane window (rules 3.6 spell tokens): every successful unmodified save at or above
 ## `from` re-rolls once, in addition to the base sixes. `from >= 6` is exactly block_chance.
 static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> float:
-	if from >= AiCombatMath.UNMODIFIED_SIX:
+	if from >= core.combat_unmodified_six():
 		return block_chance(defense, ap, bane)
 	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
 	if bane:
-		var target := clampi(int(core.combat_save_target(defense, ap)), AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX)
-		var first := maxi(clampi(from, AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX), target)
+		var target: int = core.combat_modified_hit_target(core.combat_save_target(defense, ap), 0)
+		var first := maxi(core.combat_modified_hit_target(from, 0), target)
 		p -= float(7 - first) / 6.0 * (1.0 - p)
 	return clampf(p, 0.0, 1.0)
 
@@ -967,7 +873,7 @@ static func shoot_ev(profiles: Array, att: Dictionary, def_ctx: Dictionary, dist
 		# Ranged Shrouding on the DEFENDER shortens every profile's working range (-6" min 6") before
 		# the in-range gate — so the AI never counts EV a shrouded target's denial would deny.
 		var reach: float = core.combat_shrouded_reach(float(profile.get("range", 0)),
-			AiCombatMath.SHROUD_RANGE_PENALTY_IN, AiCombatMath.SHROUD_FLOOR_IN) if shrouded \
+			core.combat_shroud_range_penalty_in(), core.combat_shroud_floor_in()) if shrouded \
 			else float(profile.get("range", 0))
 		if reach >= ceilf(dist_in) and int(profile.get("range", 0)) > 0:
 			total += profile_ev(profile, att, def_ctx, dist_in, false)
@@ -998,7 +904,7 @@ static func ravage_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	var dice := int(att.get("ravage", 0)) * maxi(int(att.get("models", 0)), 0)
 	if dice <= 0:
 		return 0.0
-	var wounds: float = float(dice) * core.combat_success_chance(AiCombatMath.RAVAGE_WOUND_TARGET)
+	var wounds: float = float(dice) * core.combat_success_chance(core.combat_ravage_wound_target())
 	if bool(def_ctx.get("regeneration", false)):
 		wounds *= 1.0 - core.combat_success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
 	return wounds
@@ -1022,10 +928,10 @@ static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	var heavy_raw := int(att.get("heavy_impact", 0)) * models
 	var heavy_cut := mini(counter, heavy_raw)
 	var heavy_dice := heavy_raw - heavy_cut
-	var dice := AiCombatMath.impact_total_dice(int(att.get("impact", 0)), models, counter - heavy_cut)
+	var dice: int = core.combat_impact_total_dice(int(att.get("impact", 0)), models, counter - heavy_cut)
 	if dice + heavy_dice <= 0:
 		return 0.0
-	var p_hit: float = core.combat_success_chance(AiCombatMath.IMPACT_HIT_TARGET)
+	var p_hit: float = core.combat_success_chance(core.combat_impact_hit_target())
 	var defense: int = core.combat_shielded_defense(int(def_ctx.get("defense", 4)), bool(def_ctx.get("shielded", false)))
 	# Rules 3.6 (maintainer ruling): Parry reduces the hits of ordinary melee attacks only, so Impact hits
 	# (the Heavy Impact pool too) go straight to the saves. The table's dice path never parried them.
@@ -1067,7 +973,7 @@ static func charge_score(our_profiles: Array, us: Dictionary, their_profiles: Ar
 	# Valiant-family share drops; a plain Banner keeps its +1. Negative distance = unknown.
 	var morale_bonus := int(us.get("morale_bonus", 0))
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and charge_dist_in >= 0.0 and charge_dist_in <= AiCombatMath.CHARGE_LONG_RANGE_IN:
+			and charge_dist_in >= 0.0 and charge_dist_in <= core.combat_charge_gate_in(AiActRecorder.rules_epoch):
 		morale_bonus -= mini(int(us.get("valiant_bonus", 0)), morale_bonus)
 	risk_weight *= maxf(0.0, 1.0 - float(morale_bonus) * SIX_P)
 	return dealt - taken * risk_weight
