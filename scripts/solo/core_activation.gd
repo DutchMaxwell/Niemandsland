@@ -1827,25 +1827,6 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 			or rest.any(func(p: Dictionary) -> bool: return not is_plain_target(p["target"])) \
 			or parts.any(func(p: Dictionary) -> bool: return not CoreSlice.pair_refusals(unit, p["target"]).is_empty()):
 		return false
-	# #172 interim: the core lands its own casualty order, so a human owner who has a wound-allocation choice (a Tough
-	# model, or mixed loadouts among the alive models) would never be asked. That volley stays on the table, which
-	# prompts. The real wound count is unknown before the roll: one wound keeps the Tough and loadout checks. With the
-	# wound_alloc switch ON (P4.D-26) the core asks the allocation as a NeedChoice and the owner's prompt answers it, so the
-	# guard applies only with the switch OFF; the guard and the switch go together (P4.D-27).
-	var chooser: Array = [] if choice_enabled("wound_alloc") else parts.filter(
-		func(p: Dictionary) -> bool: return p["target"] != null and main._solo_wound_choice_matters(p["target"], 1))
-	if not choice_enabled("wound_alloc") and report.has("core_surprise") and chooser.is_empty():
-		var side := int(unit.unit_properties.get("player_id", 0))
-		for u in main.opr_army_manager.game_units.values():
-			if int((u as GameUnit).unit_properties.get("player_id", 0)) != side and main._solo_wound_choice_matters(u, 1):
-				chooser.append({"target": u})
-				break
-	var cast_chooser: GameUnit = _cast_wound_chooser(main, report) if cast_taken else null
-	if not chooser.is_empty() or cast_chooser != null:
-		var who: GameUnit = chooser[0]["target"] if not chooser.is_empty() else cast_chooser
-		main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s's owner chooses the casualties - the table resolves this volley" % [
-			unit.get_name(), who.get_name()], true)
-		return false
 	var t: Array = ai_transcript(main, unit, report, target, aim)
 	if cast_taken:
 		t.append_array(cast_inputs(report))   # CC-12: the planned casts, after the intent and before the first faces
@@ -2132,38 +2113,13 @@ static func note_cast_not_asked(main, unit: GameUnit, report: Dictionary) -> voi
 	cast_not_asked[why] = int(cast_not_asked.get(why, 0)) + 1
 
 
-## #172 interim (switch OFF): a damage cast's target whose owner chooses its casualties stays on the table until the
-## wound_alloc switch and guard are retired together. Null when the switch is ON or no damage cast hits such a target.
-static func _cast_wound_chooser(main, report: Dictionary) -> GameUnit:
-	if choice_enabled("wound_alloc"):
-		return null
-	for c in report.get("casts", []):
-		var cast := c as Dictionary
-		if str(((cast.get("spell", {}) as Dictionary).get("effect", {}) as Dictionary).get("kind", "")) != "damage":
-			continue
-		for t in cast.get("targets", []):
-			if not t is GameUnit:
-				continue
-			if main._solo_wound_choice_matters(t, 1):
-				return t
-			if RulesRegistry.is_skirmish(t):
-				var side := int((t as GameUnit).unit_properties.get("player_id", 0))
-				for u in main.opr_army_manager.game_units.values():
-					var gu := u as GameUnit
-					if gu != null and gu != t and gu.get_alive_count() > 0 \
-							and int(gu.unit_properties.get("player_id", 0)) == side \
-							and main._solo_wound_choice_matters(gu, 1):
-						return gu
-	return null
-
-
 ## CC-13a: the dry probe at the body's cast slot: the activation's placement, intent and cast inputs, no faces. The core checks every
 ## planned cast (keys, spell, kind, target rule, interference choice) BEFORE it rolls anything, so a refusal costs no die and the
 ## table then pays the Dangerous test and resolves the casts in its own order; anything else (the first die asked, a choice,
 ## done) is a taken activation. A `done` answer holds a board: released here.
 static func probe_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	var h: int = main._solo_core_ai_h
-	if h == 0 or _cast_wound_chooser(main, report) != null:
+	if h == 0:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var t: Array = ai_transcript(main, unit, report, null) + cast_inputs(report)
@@ -2195,7 +2151,7 @@ static var cast_sub_reasons: Array = []
 ## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
 ## dealt with: the core resolved the casts, or the list was HELD with one line and a count (the core's reason; R-RULES F1 adds
-## the guard's own reasons: no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
+## the guard's own reason: no_roller), or the caster died to its Dangerous test and only the
 ## table's cast-leg tail was written (F3). False only when nothing was planned, so a caller has no fallback left to run.
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
@@ -2205,8 +2161,6 @@ static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 		return true
 	if main.dice_roller_control == null:
 		return _hold_casts(main, unit, report, "no_roller")
-	if _cast_wound_chooser(main, report) != null:
-		return _hold_casts(main, unit, report, "wound_alloc_off")
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so
 	# the core pays each token once (`spend_cast_tokens`). Synchronous: the table's counts are back before anything else runs.
@@ -3939,12 +3893,6 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		return await human_shoot(main, attacker, alone["target"] as GameUnit)
 	var aim := split_aim(parts)
 	if aim.is_empty() or _aim_ambiguous(aim):
-		return false
-	var chooser: Array = [] if choice_enabled("wound_alloc") else parts.filter(
-		func(p: Dictionary) -> bool: return main._solo_wound_choice_matters(p["target"], 1))
-	if not chooser.is_empty():
-		main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s's owner chooses the casualties - the table resolves this split" % [
-			attacker.get_name(), chooser[0]["target"].get_name()], true)
 		return false
 	var t: Array = (s["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": mode, "shoot": target_a.unit_id, "split": aim, "no_step": true})

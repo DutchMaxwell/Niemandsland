@@ -105,7 +105,6 @@
     ],
     "cover": [],
     "wounds": [
-      "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
       "scripts/main.gd:_solo_unit_wounds_now"
     ],
@@ -1393,11 +1392,6 @@
       "scripts/main.gd:_solo_snapshot_activation_wounds",
       "scripts/solo/core_activation.gd:human_charge",
       "scripts/solo/core_activation.gd:run_ai_charge"
-    ],
-    "scripts/main.gd:_solo_wound_choice_matters": [
-      "scripts/solo/core_activation.gd:_cast_wound_chooser",
-      "scripts/solo/core_activation.gd:human_shoot_split",
-      "scripts/solo/core_activation.gd:run_ai"
     ],
     "scripts/main.gd:solo_spend_speed_feat": [
       "scripts/radial_menu_controller.gd:_solo_spend_speed_feat"
