@@ -748,6 +748,24 @@ func test_the_table_cover_and_holder_readers_are_gone() -> void:
 		.override_failure_message("chain_holder must ask the core").is_true()
 
 
+## Code Red targeting (melee gap): the nearest base-to-base gap between two units, with and without the vertical strike
+## reach, is the rules core's measure (`NmlCore.melee_gap` via `CoreActivation.melee_gap`); the controller's own pair walk
+## is gone and nothing in scripts/ or tools/ calls it. RED: put the walk back or call it again.
+func test_the_table_melee_gap_is_gone() -> void:
+	var sc_src := _source(CONTROLLER)
+	for gone in ["func nearest_melee_gap_in(", "func nearest_melee_pair_info("]:
+		assert_str(_span(sc_src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	for path in [MAIN, CONTROLLER, ACTIVATION, "res://scripts/lesson_facts.gd", "res://tools/position_parity.gd"]:
+		var src := _source(path)
+		for call in ["nearest_melee_gap_in(", "nearest_melee_pair_info("]:
+			assert_bool(src.contains(call)).override_failure_message("%s still calls %s" % [path, call]).is_false()
+	var ca_src := _source(ACTIVATION)
+	assert_bool(_span(ca_src, "static func melee_gap(").contains("rules_core().melee_gap(")) \
+		.override_failure_message("melee_gap must ask the core").is_true()
+	assert_bool(_span(sc_src, "func charge_from_in(").contains("CoreActivation.melee_gap(")) \
+		.override_failure_message("the 3.6 charge-from distance must be the core's gap").is_true()
+
+
 ## Code Red d3 (planner family): a unit's weapon profiles are the core's (`NmlCore.weapon_profiles`); AiShooting's own
 ## builder, merge and rule readers are gone. RED: put one back.
 func test_the_weapon_profile_builder_twins_are_gone() -> void:

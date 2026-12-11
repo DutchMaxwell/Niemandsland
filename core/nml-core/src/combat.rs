@@ -428,13 +428,12 @@ pub fn striking_models(striker: &[[f64; 3]], enemy: &[[f64; 3]], rules_epoch: u3
         .count() as i64
 }
 
-/// One model for [`contact_gap_in`]: its centre and standing height (world metres, `[x, y, z]`), its base radius in
-/// metres (an oval's circumscribing one) and its footprint.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// One model for [`contact_gap_in`]: its centre and standing height (world metres, `[x, y, z]`) and its footprint by
+/// its half-axes (metres).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContactBase {
     pub at: [f64; 3],
-    pub r: f64,
-    pub shape: crate::geom::BaseShape,
+    pub foot: crate::geom::Footprint,
 }
 
 /// The nearest base-edge gap between two units in inches, and the height between that pair in inches. GF/AoF Advanced
@@ -444,7 +443,7 @@ pub struct ContactBase {
 /// vertically), may attack it." Each side is one unit's living models with its joined heroes' (the Hero rule: a joined
 /// Hero is part of the unit). `vertical_in` Some: only the pairs within that height count (the epoch's strike reach,
 /// [`melee_reach_in`]); None: every pair (the 3.6 charge-from distance). Each pair is the shared footprint measure
-/// (`geom::pair_gap_m`, an overlap reads negative); the first strictly nearer pair wins. No pair: `(INFINITY, 0.0)`.
+/// (`geom::footprint_gap_m`, an overlap reads negative); the first strictly nearer pair wins. No pair: `(INFINITY, 0.0)`.
 /// The table's former `SoloController.nearest_melee_pair_info`, pair for pair.
 pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<f64>) -> (f64, f64) {
     let mut out = (f64::INFINITY, 0.0);
@@ -453,14 +452,8 @@ pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<
             if vertical_in.is_some_and(|v| !within_melee_height(pa.at[1], pb.at[1], v)) {
                 continue;
             }
-            let gap = crate::geom::pair_gap_m(
-                crate::geom::to_f32(pa.at),
-                pa.r,
-                pa.shape,
-                crate::geom::to_f32(pb.at),
-                pb.r,
-                pb.shape,
-            ) / crate::IN2M;
+            let gap = crate::geom::footprint_gap_m(crate::geom::to_f32(pa.at), pa.foot, crate::geom::to_f32(pb.at), pb.foot)
+                / crate::IN2M;
             if gap < out.0 {
                 out = (gap, (pa.at[1] - pb.at[1]).abs() / crate::IN2M);
             }
@@ -1328,12 +1321,12 @@ mod tests {
 #[cfg(test)]
 mod contact_gap_tests {
     use super::*;
-    use crate::geom::BaseShape;
+    use crate::geom::Footprint;
 
     const R: f64 = 0.0127; // a 25 mm base, in metres (rounded)
 
     fn base(x_in: f64, y_in: f64, z_in: f64) -> ContactBase {
-        ContactBase { at: [x_in * crate::IN2M, y_in * crate::IN2M, z_in * crate::IN2M], r: R, shape: BaseShape::Round }
+        ContactBase { at: [x_in * crate::IN2M, y_in * crate::IN2M, z_in * crate::IN2M], foot: Footprint::Round(R) }
     }
 
     /// p.5: the nearest pair of the two units, base edge to base edge.
@@ -1367,11 +1360,7 @@ mod contact_gap_tests {
     #[test]
     fn an_oval_reads_its_axis_and_an_empty_side_is_infinite() {
         let (sx, sz): (f64, f64) = (0.06, 0.03);
-        let oval = ContactBase {
-            at: [0.0, 0.0, 0.0],
-            r: (sx * sx + sz * sz).sqrt(),
-            shape: BaseShape::Oval { w_mm: sx, d_mm: sz, yaw: 0.0 },
-        };
+        let oval = ContactBase { at: [0.0, 0.0, 0.0], foot: Footprint::Oval { sx, sz, yaw: 0.0 } };
         let along_x = [base(10.0, 0.0, 0.0)];
         let along_z = [base(0.0, 0.0, 10.0)];
         let gx = contact_gap_in(&[oval], &along_x, None).0;

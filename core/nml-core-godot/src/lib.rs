@@ -1942,17 +1942,12 @@ impl NmlCore {
     #[func]
     fn melee_gap(&self, a: PackedFloat64Array, b: PackedFloat64Array, in_reach: bool, rules_epoch: i64) -> PackedFloat64Array {
         use nml_core::combat::{contact_gap_in, melee_reach_in, ContactBase};
-        use nml_core::geom::BaseShape;
-        // An oval's half-axes ride in `w_mm` / `d_mm` as they are (`BaseShape::semis` reads only their ratio) and its
-        // radius is their hypotenuse by the same sum, so the core reads back the very half-axes the table measured.
+        use nml_core::geom::Footprint;
+        // The table's own half-axes and yaw, as they are: the core measures the very footprint the table built.
         let bases = |rows: &PackedFloat64Array| -> Vec<ContactBase> {
-            rows.as_slice().as_chunks::<8>().0.iter().map(|m| {
-                let oval = m[3] != 0.0;
-                ContactBase {
-                    at: [m[0], m[1], m[2]],
-                    r: if oval { (m[5] * m[5] + m[6] * m[6]).sqrt() } else { m[4] },
-                    shape: if oval { BaseShape::Oval { w_mm: m[5], d_mm: m[6], yaw: m[7] as f32 } } else { BaseShape::Round },
-                }
+            rows.as_slice().as_chunks::<8>().0.iter().map(|m| ContactBase {
+                at: [m[0], m[1], m[2]],
+                foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
             }).collect()
         };
         let vertical = in_reach.then(|| melee_reach_in(u32::try_from(rules_epoch).unwrap_or(0)).1);
