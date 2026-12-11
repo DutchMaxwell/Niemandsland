@@ -1541,6 +1541,21 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
 
 
+## DOOR-I: the AI planner, the previews, the AI volley's shot rows and the tracers ask the rules core whether a shooter
+## may fire without line of sight (`CoreActivation.indirect_waives` / `indirect_granted`), so the table's Indirect reads
+## are deleted. RED: bring one back.
+func test_the_table_indirect_reads_are_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["func has_indirect_ranged(", "func indirect_ignores_los(", "func indirect_needs_hold(",
+			"func granted_indirect_of(", "func grants_indirect_to_attackers("]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	var mn := _source(MAIN)
+	for gone in ["func _solo_target_grants_indirect(", "func _solo_mods_of_chain("]:
+		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
+	assert_bool(_span(_source(ACTIVATION), "static func indirect_waives(").contains(".indirect_waiver(")) \
+		.override_failure_message("CoreActivation.indirect_waives must ask NmlCore.indirect_waiver").is_true()
+
+
 ## DROP-R: the AI, the previews, the recorder and the tools read the shooting reach from the core (`NmlCore.shoot_reach`,
 ## `NmlCore.royal_legion_range_in` through `CoreActivation`), so the table's reach maths is deleted. RED: bring one back.
 func test_the_table_reach_maths_is_gone() -> void:
