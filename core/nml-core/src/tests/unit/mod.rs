@@ -1055,3 +1055,4 @@ mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
 mod table_unit_facts;
 mod table_rule_on;
+mod cover_holder;

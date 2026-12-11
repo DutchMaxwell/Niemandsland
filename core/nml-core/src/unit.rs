@@ -2026,6 +2026,17 @@ pub fn facet_applies(melee_only: bool, shooting_only: bool, profile_range: i64) 
     true
 }
 
+/// G4-T2 (`EPOCH_73_V36`, the Hero rule): which member of a joined chain holds its models now - `Some(0)` the host while
+/// it has living models, `Some(k)` the k-th joined hero (1-based, `heroes_alive` in attach order) when the host has none
+/// left and that hero is the first one alive, `None` when nobody is left. Below the epoch the host, always. The table
+/// asks it through `NmlCore.rules_chain_holder`; the core's own lone-hero read (`sim::lone_hero_of`) is this answer.
+pub fn chain_holder(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>, rules_epoch: u32) -> Option<usize> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || host_alive > 0 {
+        return Some(0);
+    }
+    heroes_alive.into_iter().position(|a| a > 0).map(|k| k + 1)
+}
+
 /// The EXACT rule name, rating stripped, no prefix match ("Unpredictable" is not "Unpredictable Fighter"). The table
 /// asks it through `NmlCore.rules_has_exact`.
 pub fn has_exact_rule(rules: &[String], rule: &str) -> bool {
