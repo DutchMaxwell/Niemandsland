@@ -106,9 +106,7 @@
       "scripts/main.gd:_solo_unit_wounds_now"
     ],
     "morale": [
-      "scripts/main.gd:_solo_apply_morale_outcome",
-      "scripts/solo/solo_controller.gd:shaken_lenders",
-      "scripts/solo/solo_controller.gd:lending_blocked_by_shaken"
+      "scripts/main.gd:_solo_apply_morale_outcome"
     ],
     "objectives": [],
     "movement": [
@@ -1081,7 +1079,6 @@
       "scripts/solo/solo_controller.gd:nearest_hurtable_enemy",
       "scripts/solo/solo_controller.gd:second_wind_candidate",
       "scripts/solo/solo_controller.gd:set_aside_ambush",
-      "scripts/solo/solo_controller.gd:shaken_lenders",
       "scripts/solo/solo_controller.gd:spell_candidates",
       "tools/position_parity.gd:<file>"
     ],
@@ -1463,15 +1460,8 @@
     "scripts/solo/solo_controller.gd:hit_and_run_move": [
       "scripts/main.gd:_solo_activate_one_ai_body"
     ],
-    "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": [
-      "scripts/solo/solo_controller.gd:_aura_casters",
-      "scripts/solo/solo_controller.gd:shaken_lenders"
-    ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
       "scripts/main.gd:_solo_end_round"
-    ],
-    "scripts/solo/solo_controller.gd:shaken_lenders": [
-      "scripts/main.gd:_solo_log_shaken_lenders"
     ],
     "scripts/solo/solo_controller.gd:within_melee_height": [
       "scripts/solo/solo_controller.gd:striking_models",

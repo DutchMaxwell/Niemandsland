@@ -113,7 +113,32 @@ use super::*;
         assert!(logged_events(&st, "Spell Accumulator"), "the remainder rides the battery");
     }
 
-    /// EPOCH + GATE TESTS: below epoch 7 nothing moves (every recorded
+    /// NML-936 door — `shaken_spell_lenders` answers exactly the units the Shaken-battery
+    /// predicate takes out of the pool: the fixture's battery while it is Shaken, nobody
+    /// while it is steady.
+    #[test]
+    fn the_shaken_lender_door_matches_the_battery_gate() {
+        let (mut st, statics) = caster_and_battery();
+        assert!(
+            crate::sim::shaken_spell_lenders(&statics, &st, 0).is_empty(),
+            "a steady battery still lends: {:?}",
+            st.casts
+        );
+        st.shaken[1] = true;
+        let door = crate::sim::shaken_spell_lenders(&statics, &st, 0);
+        let internal: Vec<usize> = (0..st.units())
+            .filter(|&m| {
+                st.player[m] == 0
+                    && st.alive[m] > 0
+                    && !st.dormant[m]
+                    && st.casts[m] > 0
+                    && crate::sim::shaken_battery_blocked(&statics[st.roster.profile[m]], st.shaken[m])
+            })
+            .collect();
+        assert_eq!(door, internal, "the door names exactly the battery the pool refuses");
+        assert_eq!(door, vec![1], "the fixture's battery is unit 1");
+    }
+
     /// corpus replays byte-exact); a Shaken battery never lends (NML-936);
     /// a battery past 12" is out of the pool.
     #[test]

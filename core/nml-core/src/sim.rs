@@ -6056,6 +6056,14 @@ fn battery_chain_caster(
 /// The rule's own lend radius ("within 12\"", solo_controller.gd:4503).
 const SPELL_ACCUMULATOR_REACH_IN: f64 = 12.0;
 
+/// NML-936 (GF/AoF v3.5.3): "Friendly casters may only use this rule if this unit isn't
+/// Shaken" — a Shaken `Spell Accumulator` BATTERY does not lend; a real caster's own tokens
+/// are not this rule's and stay unaffected. The one reading the battery pool, the boost
+/// pool, `say_shaken_batteries` and the `NmlCore.shaken_spell_lenders` door share.
+pub fn shaken_battery_blocked(s: &UnitStatic, shaken: bool) -> bool {
+    !s.is_caster && s.spell_accumulator && shaken
+}
+
 /// Wave 4 follow-up (port-spell-accumulator) — the battery pool, gated on
 /// the frozen `EPOCH_7_TABLE_RULES` (see the call site's note).
 fn battery_pool(
@@ -6078,7 +6086,7 @@ fn battery_pool(
         if u == ci || state.attached[si].contains(&u) {
             continue; // the caster's own chain is `caster_of`'s business
         }
-        if state.player[u] != pid || state.alive[u] <= 0 || state.shaken[u] || state.casts[u] <= 0 {
+        if state.player[u] != pid || state.alive[u] <= 0 || shaken_battery_blocked(s, state.shaken[u]) || state.casts[u] <= 0 {
             continue;
         }
         let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
@@ -6119,7 +6127,7 @@ fn caster_boost_pool(
         // casters and batteries only (:4594); NML-936 (:4596-4601) refuses
         // only the BATTERY's lending — a Shaken real caster still lends.
         if !s.is_caster && !s.spell_accumulator { continue; }
-        if !s.is_caster && state.shaken[u] { continue; }
+        if shaken_battery_blocked(s, state.shaken[u]) { continue; }
         let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
         let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
         if d > reach {
@@ -6134,6 +6142,27 @@ fn caster_boost_pool(
     }
     found.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
     found.into_iter().map(|(u, _, t)| (u, t)).collect()
+}
+
+/// NML-936: the Shaken `Spell Accumulator` batteries of `side` whose tokens cannot feed
+/// friendly casters (`solo_controller.shaken_lenders`'s twin): a living, non-dormant,
+/// non-caster battery with tokens left that is Shaken, in table unit order (a joined hero is
+/// read through its host and again as its own entry, exactly the table's walk). The
+/// `NmlCore.shaken_spell_lenders` door marshals this answer.
+pub fn shaken_spell_lenders(statics: &[UnitStatic], state: &State, side: i64) -> Vec<usize> {
+    let mut out = Vec::new();
+    for cu in (0..state.units()).filter(|&u| state.player[u] == side && state.alive[u] > 0 && !state.dormant[u]) {
+        for &m in std::iter::once(&cu).chain(&state.attached[cu]) {
+            if state.alive[m] > 0
+                && !state.dormant[m]
+                && state.casts[m] > 0
+                && shaken_battery_blocked(&statics[state.roster.profile[m]], state.shaken[m])
+            {
+                out.push(m);
+            }
+        }
+    }
+    out
 }
 
 /// Rules-must-log for the boost/resist pool's reach from rules 3.6 on
@@ -6478,7 +6507,7 @@ fn interference_pool(
         // only the BATTERY's spending — a Shaken real caster still spends
         // its own tokens, the walk mirrors the table exactly there.
         if !s.is_caster && !s.spell_accumulator { continue; }
-        if !s.is_caster && state.shaken[u] { continue; }
+        if shaken_battery_blocked(s, state.shaken[u]) { continue; }
         let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
         let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
         if d > reach {
@@ -10305,13 +10334,9 @@ fn spend_cast_tokens(state: &mut State, c: &CastInput) {
 
 /// CC-5d/9c: log Shaken Spell Accumulator batteries of `side` (`solo_controller.shaken_lenders`, table unit order).
 fn say_shaken_batteries(statics: &[UnitStatic], state: &State, side: i64, tray: &mut Tray) {
-    for cu in (0..state.units()).filter(|&u| state.player[u] == side && state.alive[u] > 0 && !state.dormant[u]) {
-        for &m in std::iter::once(&cu).chain(&state.attached[cu]) {
-            let s = &statics[state.roster.profile[m]];
-            if state.alive[m] > 0 && !state.dormant[m] && state.casts[m] > 0 && !s.is_caster && state.shaken[m] && s.spell_accumulator {
-                cast_say(tray, side, format!("Spell Accumulator: {} is Shaken \u{2014} its tokens do not feed friendly casters", s.name));
-            }
-        }
+    for m in shaken_spell_lenders(statics, state, side) {
+        let s = &statics[state.roster.profile[m]];
+        cast_say(tray, side, format!("Spell Accumulator: {} is Shaken \u{2014} its tokens do not feed friendly casters", s.name));
     }
 }
 

@@ -720,7 +720,7 @@ func _shaken_rule_unit(unit_name: String, rule: String, primitive: String, at: V
 func test_the_shaken_lender_line_travels(timeout := 120000) -> void:
 	var lender := _shaken_rule_unit("Token Battery", "Spell Accumulator", "Spell Accumulator", HUMAN_LINE)
 	lender.casts_current = 1
-	assert_array(_main.solo_controller.shaken_lenders(1)) \
+	assert_array(CoreActivation.shaken_spell_lenders(_main.solo_controller, 1)) \
 		.override_failure_message("fixture check: the lender must be refused by the pool (non-caster, casts_current > 0, Shaken)") \
 		.is_not_empty()
 	_main._solo_log_shaken_lenders(1)
