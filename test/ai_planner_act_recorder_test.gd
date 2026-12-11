@@ -375,8 +375,10 @@ func test_begin_and_finish_write_header_and_act_line() -> void:
 	var a_dyn := (((act["state"] as Dictionary)["units"] as Dictionary)["A"]
 		as Dictionary)["prof"] as Dictionary
 	for k in ["special_rules", "tough", "caster_value", "item_grants",
-			"attached_hero_rules", "shooting_range_bonus", "max_activation_advance_bonus_in"]:
+			"attached_hero_rules", "shooting_range_bonus"]:
 		assert_bool(a_dyn.has(k)).is_true()
+	# The worst-case advance bonus left the act line: no core function and no tool consumer read it.
+	assert_bool(a_dyn.has("max_activation_advance_bonus_in")).is_false()
 	# ordered pair, both directions, opposite sides only — A|B and B|A, never A|A/B|B
 	var ci := act["charge_illegal"] as Dictionary
 	assert_bool(ci.has("A|B")).is_true()

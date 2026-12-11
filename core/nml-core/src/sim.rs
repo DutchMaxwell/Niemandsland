@@ -7261,6 +7261,17 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
     out
 }
 
+/// DOOR-I: the shooter's own Indirect sight waiver as the AI and the previews ask it (`NmlCore.indirect_waiver`). Indirect
+/// (GF/AoF v3.6) "may target enemies that are not in line of sight": a ranged profile of one of `members` (the shooter,
+/// and for the chain its joined heroes) carries Indirect, its book entry keeps `ignores_los`, and under rules 3.6
+/// (SHO-01a) a waiver whose entry says it needs Hold holds only when `held`. The profile read of `indirect_waives_gate`
+/// and the volley's sight seam, without their range leg (the caller measures its own reach). Reads only.
+pub fn indirect_sight_waiver(members: &[UnitStatic], held: bool) -> bool {
+    members.iter().any(|s| {
+        s.shoot.iter().any(|p| p.indirect && p.indirect_ignores_los.unwrap_or(true) && !(p.indirect_los_needs_hold && !held))
+    })
+}
+
 /// `SoloController.scaled_attacks_report` solo_controller.gd:477-490 — the ONE
 /// attack-scaling truth of every table volley. A weapon carried by FEWER models
 /// than the unit has fires `per-copy x living bearers`, capped by the sighted

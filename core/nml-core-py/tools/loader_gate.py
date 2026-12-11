@@ -27,9 +27,8 @@ WHAT IS HELD, per game, per side, per unit:
       wounds, model count, caster value, move bands (advance + rush), item
       grants, attached-hero rules, game system, faction folder.
 
-  (3) THE TWO DYNAMIC FIELDS — `shooting_range_bonus` and
-      `max_activation_advance_bonus_in` live in `unit_profile_dyn`
-      (battle_sim.gd:1665-1676), not in the header, so they are read off the
+  (3) THE DYNAMIC FIELD — `shooting_range_bonus` lives in `unit_profile_dyn`
+      (battle_sim.gd), not in the header, so it is read off the
       FIRST act's per-unit `prof`. The first act is round 1's first activation,
       recorded BEFORE it resolves, so that reading is deployment-time — the same
       instant the header was written.
@@ -86,7 +85,7 @@ STATIC_FIELDS = (
 )
 
 #: `unit_profile_dyn` fields, read off the first act's `prof` (see the docstring).
-DYN_FIELDS = ("shooting_range_bonus", "max_activation_advance_bonus_in")
+DYN_FIELDS = ("shooting_range_bonus",)
 
 FIELDS = STATIC_FIELDS + DYN_FIELDS
 
