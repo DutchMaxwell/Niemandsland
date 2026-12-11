@@ -69,6 +69,7 @@ func test_the_core_pick_gives_the_table_worst_reach_for_every_bounding_rule() ->
 			diffs.append("%s/%s %s: core %.1f table %.1f" % [c[0], c[1], str(c[2]), door, table])
 		if not is_equal_approx(door, _frozen_table_worst(gu, true)):
 			planted_diffs += 1
+	print("BONUS-SWEEP bounding cases=%d same=%d diffs=%d planted_diffs=%d" % [cases.size(), same, diffs.size(), planted_diffs])
 	assert_int(cases.size()).override_failure_message("the sweep found too few Bounding rules").is_greater(50)
 	assert_array(diffs).override_failure_message("core vs table worst reach: %s" % str(diffs)).is_empty()
 	assert_int(same).is_equal(cases.size())
