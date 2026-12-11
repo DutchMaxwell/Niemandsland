@@ -4680,7 +4680,8 @@ pub enum ReserveBreak {
 /// D8a — the first mission reserve of a player's hand-over that breaks its arrival rule, with its index: the zone
 /// first (the unit's centre, `zones_contain`; KNOWN DEVIATION Q3, the AI placer reads every base), then the mission's
 /// gates against `enemies` and `markers` (`gate_break`, no friend gate). Units that are no mission reserve are not
-/// judged. KNOWN DEVIATION Q2 (fix after this door): the table refuses on this answer; the 29.11. ruling warns.
+/// judged. The table warns on this answer and the placement stands (maintainer ruling 29.11.: a human rule break at
+/// the table is warned and allowed).
 pub fn mission_reserve_judge(zones: &[Zone], min_from_enemy_in: f64, min_from_marker_in: f64, placed: &[PlacedReserve],
         enemies: &[Occupied], markers: &[(f64, f64)]) -> Option<(usize, ReserveBreak)> {
     placed.iter().enumerate().filter(|(_, u)| u.mission).find_map(|(i, u)| {
