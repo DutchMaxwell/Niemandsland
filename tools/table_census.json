@@ -63,7 +63,6 @@
     "cast": [],
     "human_cast": [],
     "planner": [
-      "scripts/solo/ai_spell.gd:spell_amplifier_mod",
       "scripts/solo/ai_spell.gd:CAST_BASE_TARGET",
       "scripts/solo/ai_spell.gd:AURA_RANGE_IN",
       "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
@@ -1134,9 +1133,6 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_spell.gd:spell_amplifier_mod": [
-      "scripts/solo/solo_controller.gd:caster_casting_net"
-    ],
     "scripts/solo/ai_ev.gd:aura_granted_rules": [
       "scripts/opr_army_manager.gd:expand_auras_of"
     ],
@@ -1576,7 +1572,7 @@
     "scripts/solo/ai_spell.gd": {
       "live_helper": "cast_success_chance cast_target",
       "table_live": "_rating attacker_grant_source attacker_grants_from_target bane_window bridge_flag_for effective_ap granted_rules_of mods_for plan_interference spell_facets",
-      "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_amplifier_mod spell_damage_ev spell_modifier_delta"
+      "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_damage_ev spell_modifier_delta"
     },
     "scripts/solo/battle_sim.gd": {
       "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _unit_profile _vec3_of capture carries_command cast_phase_enabled core_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",

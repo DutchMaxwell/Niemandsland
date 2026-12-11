@@ -4415,6 +4415,21 @@ static func shoot_flags(unit: GameUnit) -> Dictionary:
 	return _boardless_core().shoot_flags(_boardless_profile(unit), AiActRecorder.rules_epoch)
 
 
+## MOR-15 (rules 3.6, `EPOCH_73_V36`): a WEAPON-borne "Spell Amplifier" adds its `casting_mod` to the
+## bearer's own casting rolls (`NmlCore.spell_amplifier_casting_mod`, the stamp `sim::casting_net_of`
+## folds). Weapon-only by the row's text: a `special_rules` entry never grants it.
+static func spell_amplifier_mod(unit: GameUnit) -> int:
+	if unit == null:
+		return 0
+	var weapons: Array = []
+	if unit.source_type == "opr" and unit.source_data is OPRApiClient.OPRUnit:
+		for w in (unit.source_data as OPRApiClient.OPRUnit).weapons:
+			weapons.append({"rules": w.special_rules})
+	var profile := {"game_system": str(unit.unit_properties.get("game_system", "")),
+		"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "weapons": weapons}
+	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
+
+
 ## Quick Shot "may shoot after using Rush actions": the unit's own rule (the core's `shoot_flags`) or a spell grant it
 ## holds against `target` (`AiSpell.granted_rules_of`; `target` null = its own grants only).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:

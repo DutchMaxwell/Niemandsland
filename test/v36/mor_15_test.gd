@@ -53,14 +53,15 @@ func _armed(pid: int, unit_name: String, weapon_rules: Array, special_rules: Arr
 	return u
 
 
-## The AI's own pricing seam: the same weapon scan, and the same 73 gate.
+## The table's no-board read of the core door (`CoreActivation.spell_amplifier_mod`): the same weapon-borne
+## rule and the same 73 gate.
 func test_the_ai_prices_only_the_weapon_borne_rule() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var caster := _armed(1, "AiAmplified", ["Spell Amplifier"], ["Caster(1)"])
-	assert_int(AiSpell.spell_amplifier_mod(caster)).is_equal(1)
+	assert_int(CoreActivation.spell_amplifier_mod(caster)).is_equal(1)
 	var plain := _armed(1, "AiPlain", [], ["Caster(1)"])
-	assert_int(AiSpell.spell_amplifier_mod(plain)).is_equal(0)
+	assert_int(CoreActivation.spell_amplifier_mod(plain)).is_equal(0)
 	var special := _armed(1, "AiSpecial", [], ["Caster(1)", "Spell Amplifier"])
-	assert_int(AiSpell.spell_amplifier_mod(special)).is_equal(0)
+	assert_int(CoreActivation.spell_amplifier_mod(special)).is_equal(0)
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	assert_int(AiSpell.spell_amplifier_mod(caster)).is_equal(0)
+	assert_int(CoreActivation.spell_amplifier_mod(caster)).is_equal(0)
