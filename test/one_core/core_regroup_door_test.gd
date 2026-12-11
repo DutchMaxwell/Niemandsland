@@ -84,8 +84,8 @@ func test_a_short_gap_regroups_with_an_advance_inside_its_band(timeout := 60000)
 	await E2EBoot.settle(get_tree())
 
 
-func test_an_8in_straggler_regroups_with_a_rush_the_core_lands(timeout := 60000) -> void:
-	var ai := _board(8.0)
+func test_a_9in_straggler_regroups_with_a_rush_the_core_lands(timeout := 60000) -> void:
+	var ai := _board(9.5)
 	var sc: SoloController = _main.solo_controller
 	assert_bool(sc.unit_coherent_now(ai)).is_false()
 	var before := _positions(ai)
@@ -93,7 +93,7 @@ func test_an_8in_straggler_regroups_with_a_rush_the_core_lands(timeout := 60000)
 	var done: GameUnit = await _main._solo_activate_one_ai()
 	assert_object(done).is_equal(ai)
 	var text := _log_text()
-	assert_str(text).override_failure_message("an Advance cannot gather an 8in straggler: the AI picks a Rush (log: %s)"
+	assert_str(text).override_failure_message("an Advance cannot gather a 9.5in straggler: the AI picks a Rush (log: %s)"
 		% text.strip_edges()).contains("(a Rush: an Advance cannot close the gap)")
 	assert_int(sc.core_move_landed).is_equal(landed + 1)
 	assert_bool(sc.unit_coherent_now(ai)).is_true()
