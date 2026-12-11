@@ -348,7 +348,12 @@ mod charge_step {
 
     /// A stepped charge led by `paid` (none = no Paid input at all), rolled from seed `seed` to its end.
     fn stepped_paid(st: &State, statics: &[UnitStatic], seed: i64, paid: Option<[i64; 2]>) -> ActStep {
-        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee }).into_iter().collect();
+        stepped_paid_from(st, statics, seed, paid, None)
+    }
+
+    /// `stepped_paid` whose `Paid` also carries the charger's activation-start wounds (`wounds_start`).
+    fn stepped_paid_from(st: &State, statics: &[UnitStatic], seed: i64, paid: Option<[i64; 2]>, wounds_start: Option<i64>) -> ActStep {
+        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee, wounds_start }).into_iter().collect();
         let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, no_defender_step: false, teleport: None };
         let (mut t, mut dice) = ([vec![Input::Begin], lead, vec![charge]].concat(), Tray::seeded(seed));
         dice.set_zero_draws(true);
@@ -387,6 +392,44 @@ mod charge_step {
             flipped += (own != none || own_r.split(" — ").nth(1) != base.split(" — ").nth(1)) as usize;
         }
         assert!(said > 0 && flipped > 0, "said {said}, flipped {flipped}");
+    }
+
+    /// GF/AoF Advanced Rulebook v3.6.0 p.10 (Melee Morale, "the number of wounds each unit took during this activation"): with
+    /// `paid.wounds_start` the core reads the charger's loss since its activation start off its own board and takes the larger of
+    /// that and the table's Dangerous wounds (`pre_melee[0]`). Every leg equals the old transcript that handed the core the table's
+    /// own count ([2, 0]): a loss of 2 with no Dangerous wounds, a loss of 1 under 2 Dangerous wounds, a loss of 2 over 1 Dangerous
+    /// wound; a unit healed above its start took nothing. RED (the max with the Dangerous wounds dropped): the second leg says
+    /// "self-inflicted: 1".
+    #[test]
+    fn the_core_counts_the_wounds_taken_since_the_activation_start_or_the_dangerous_ones_whichever_is_more() {
+        let (st, statics) = scene(2, &[], 2);
+        let now: i64 = st.wounds[st.roster.index["p1_0_a"]].iter().sum();
+        let mut said = 0;
+        for seed in 0..64i64 {
+            let two = done(stepped_paid(&st, &statics, seed, Some([2, 0])));
+            for (start, dangerous) in [(now + 2, 0), (now + 1, 2), (now + 2, 1)] {
+                let leg = done(stepped_paid_from(&st, &statics, seed, Some([dangerous, 0]), Some(start)));
+                assert_eq!(leg, two, "seed {seed}: start {start} (now {now}), Dangerous {dangerous}");
+            }
+            let healed = done(stepped_paid_from(&st, &statics, seed, Some([0, 0]), Some(now - 1)));
+            assert_eq!(healed, done(stepped_paid(&st, &statics, seed, None)), "seed {seed}: healed above the start");
+            said += result_line(&two.1).contains("self-inflicted: 2") as usize;
+        }
+        assert!(said > 0, "no seed reached the melee result");
+    }
+
+    /// The same count on a joined hero: the loss is the host's and every joined hero's together, whichever of them activates; no
+    /// snapshot = the Dangerous wounds alone.
+    #[test]
+    fn the_activation_loss_is_the_whole_joined_unit_s() {
+        let (mut st, _) = scene(2, &[], 2);
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![]]), Rc::new(vec![None, Some(0)]));
+        let now: i64 = st.wounds[0].iter().sum::<i64>() + st.wounds[1].iter().sum::<i64>();
+        for at in [0, 1] {
+            assert_eq!(crate::activation::taken_before_capture(&st, Some(at), Some(now + 3), 1), 3, "unit {at}");
+            assert_eq!(crate::activation::taken_before_capture(&st, Some(at), Some(now + 1), 2), 2, "unit {at}");
+            assert_eq!(crate::activation::taken_before_capture(&st, Some(at), None, 2), 2, "unit {at}");
+        }
     }
 
     fn done(step: ActStep) -> (State, Vec<String>) {

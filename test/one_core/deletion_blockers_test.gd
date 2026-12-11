@@ -802,6 +802,22 @@ func test_the_table_hero_morale_aura_is_gone() -> void:
 	assert_bool(probes.contains("_solo_aura_hero_for_morale(")).is_false()
 
 
+## wounds lane (self wounds door): the p.10 melee tally "the number of wounds each unit took during this activation" is the
+## core's. The table hands over the acting unit's activation-start wounds (`wounds_start`, the fact it snapshots at
+## begin_activation) and its Dangerous wounds; the core reads the loss off its own board and keeps the larger. RED: bring
+## `_solo_activation_self_wounds(` back, or let a charge door send the table's own count instead of the snapshot.
+func test_the_table_activation_self_wounds_tally_is_gone() -> void:
+	assert_str(_span(_source(MAIN), "func _solo_activation_self_wounds(")).override_failure_message(
+		"the table's activation wound tally is back").is_empty()
+	var src := _source(ACTIVATION)
+	assert_bool(src.contains("_solo_activation_self_wounds(")).override_failure_message("a door still counts the tally").is_false()
+	for door in ["static func run_ai_charge(", "static func human_charge("]:
+		var body := _span(src, door)
+		assert_str(body).override_failure_message("%s not found: the scan is blind" % door).is_not_empty()
+		assert_bool(body.contains("wounds_start(main, ")).override_failure_message(
+			"%s must hand the core the activation-start wounds" % door).is_true()
+
+
 # ---- D7 arrival opener (deploy_arrival): the core names "the player that activates next" -------------------------------
 
 ## GF Advanced Rulebook v3.6.0 p.13 Ambush "starting with the player that activates next" (p.7: the player that finished

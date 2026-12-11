@@ -66,7 +66,8 @@ func test_a_second_activation_door_does_not_rebaseline_the_snapshot() -> void:
 	await _main.begin_activation(charger)
 	(charger.models[0] as ModelInstance).wounds_current -= 2
 	await _main.begin_activation(charger)
-	assert_int(_main._solo_activation_self_wounds(charger)).is_equal(2)
+	# the snapshot the core counts the loss from (`paid.wounds_start`) is still the first door's 10, so the core reads 10 - 8 = 2
+	assert_dict(CoreActivation.wounds_start(_main, charger)).is_equal({"wounds_start": 10})
 
 
 ## FAB-B2: the AI door reads the same pre-melee activation delta as the human door. The AI charger's

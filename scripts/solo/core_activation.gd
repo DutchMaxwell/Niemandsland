@@ -1951,7 +1951,8 @@ static func charge_refusals(_main, unit: GameUnit, report: Dictionary) -> Array:
 ## charge with its own `charge_move` (authoritative, lead decision: the planner's drop is not sent), then the snap, the pile-in, the
 ## strikes, the melee result, the loser's morale and the consolidation, and writes their lines; the delta lands Shaken, Fatigue and
 ## every moved model's end position. `pre_melee` hands over the wounds the table's part dealt before the capture (rules 3.6 tally:
-## the charger's activation wounds or its Dangerous wounds, whichever is more, and the target's since the charger's move).
+## the charger's Dangerous wounds and the target's since the charger's move), `wounds_start` the charger's activation-start wounds:
+## the core counts the charger's loss since then from its own board and keeps it or the Dangerous wounds, whichever is more.
 ## A human defender's strike-back is its owner's choice (`drive` -> `_owner_choice`). True = the core resolved it; false = HELD:
 ## one battle-log line naming the reason, nothing rolled by any table.
 static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
@@ -1968,10 +1969,10 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 		_hold_charge_beats(main, unit, report, str(why[0]))
 		return false
 	var tu: GameUnit = main._solo_combat_unit(target)
-	var pre_melee := [maxi(main._solo_activation_self_wounds(unit), int(report.get("dangerous_wounds_taken", 0))),
+	var pre_melee := [int(report.get("dangerous_wounds_taken", 0)),
 		maxi(0, int(report.get("target_wounds_start", main._solo_unit_wounds_now(tu))) - main._solo_unit_wounds_now(tu))]
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
-		"surprise": not report.has("charge_door"), "pre_melee": pre_melee},
+		"surprise": not report.has("charge_door"), "pre_melee": pre_melee}.merged(wounds_start(main, unit)),
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
@@ -3976,10 +3977,22 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 static var human_charges := 0
 static var _skip_post_melee := ""
 
+## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
+## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
+## from its own board. {} = no snapshot.
+static func wounds_start(main, unit: GameUnit) -> Dictionary:
+	var host: GameUnit = main._solo_combat_unit(unit) if unit != null else null
+	if host == null or not main._solo_activation_wounds_start.has(host.get_instance_id()):
+		return {}
+	return {"wounds_start": int(main._solo_activation_wounds_start[host.get_instance_id()])}
+
 static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
 		var p: Dictionary = (t[1] as Dictionary).duplicate()
 		for k in patch:
+			if k == "wounds_start":
+				p[k] = int(patch[k])   # a fact, not a flag
+				continue
 			p[k] = [maxi(int(p.get(k, [0, 0])[0]), int(patch[k][0])), maxi(int(p.get(k, [0, 0])[1]), int(patch[k][1]))] if k == "pre_melee" else (bool(p.get(k, false)) or bool(patch[k]))
 		t[1] = p
 	else:
@@ -4013,7 +4026,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		h = temp_h
 		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
 		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
-		_merge_paid(t, {"start": true, "dangerous": true, "beats": false, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
+		var paid := {"start": true, "dangerous": true, "beats": false, "pre_melee": [0, maxi(0, pre_w - main._solo_unit_wounds_now(tu))]}
+		_merge_paid(t, paid.merged(wounds_start(main, attacker)))
 	if auto:
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):

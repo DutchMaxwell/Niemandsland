@@ -152,12 +152,13 @@ fn input_of(v: &Value) -> Option<Input> {
         // meleefix: the Godot seam's `consolidate` entry, field for field; `unit` is required.
         "consolidate" => Input::Consolidate(consolidate_of(o)?),
         // D-PAR3 14a: the Godot seam's `paid` entry; each flag absent = false, `surprise` absent = `start`,
-        // `pre_melee` = [own unit, charge target] wounds, absent = [0, 0].
+        // `pre_melee` = [own unit, charge target] wounds, absent = [0, 0], `wounds_start` absent = no snapshot.
         "paid" => {
             let on = |k: &str| o.get(k).and_then(Value::as_bool).unwrap_or(false);
             let surprise = o.get("surprise").and_then(Value::as_bool).unwrap_or(on("start"));
             let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)] }
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)],
+                wounds_start: o.get("wounds_start").and_then(Value::as_i64) }
         }
         _ => return None,
     })

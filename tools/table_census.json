@@ -108,8 +108,7 @@
     "wounds": [
       "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
-      "scripts/main.gd:_solo_unit_wounds_now",
-      "scripts/main.gd:_solo_activation_self_wounds"
+      "scripts/main.gd:_solo_unit_wounds_now"
     ],
     "morale": [
       "scripts/main.gd:_solo_apply_morale_outcome",
@@ -1323,10 +1322,6 @@
       "scripts/main.gd:table_warn_at_end",
       "scripts/unit_dock.gd:_is_coherent"
     ],
-    "scripts/main.gd:_solo_activation_self_wounds": [
-      "scripts/solo/core_activation.gd:human_charge",
-      "scripts/solo/core_activation.gd:run_ai_charge"
-    ],
     "scripts/main.gd:_solo_apply_morale_outcome": [
       "scripts/main.gd:_solo_core_morale_test",
       "scripts/solo/core_activation.gd:_step_effect"
@@ -1396,7 +1391,6 @@
     ],
     "scripts/main.gd:_solo_unit_wounds_now": [
       "scripts/main.gd:_solo_activate_one_ai_body",
-      "scripts/main.gd:_solo_activation_self_wounds",
       "scripts/main.gd:_solo_below_half_strength",
       "scripts/main.gd:_solo_snapshot_activation_wounds",
       "scripts/solo/core_activation.gd:human_charge",

@@ -467,7 +467,7 @@ mod tests {
         for faces in [vec![vec![6, 6], vec![1, 1], vec![6]], vec![vec![1, 2], vec![1]], vec![vec![6, 1], vec![6]]] {
             let SurpriseStep::Done { state: alone, lines: alone_lines, .. } = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], seams, &faces)
             else { panic!("{faces:?}: standalone not done") };
-            let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0] },
+            let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None },
                 Input::Intent { kind: crate::sim::HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
             t.extend(faces.iter().cloned().map(Input::Faces));
             let ActStep::Done { state: act, lines: act_lines, .. } = step_activation(&statics, &st, "a", &crate::terrain::Terrain::default(), seams, &t, true)
