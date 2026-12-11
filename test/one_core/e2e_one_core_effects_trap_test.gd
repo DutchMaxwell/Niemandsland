@@ -264,7 +264,7 @@ func test_human_wound_alloc_solo_hotseat_and_ai_gate(timeout := 120000) -> void:
 	var core: Object = _main.solo_controller._core_node_ready()
 	assert_bool(core.has_method("step_effect_hits")).override_failure_message("NmlCore.step_effect_hits missing").is_true()
 	# 1. Solo P1 human Tough(3) victim: D6=2 -> 3 hits, 4+ saves [1, 2, 6] -> 2 wounds.
-	# Auto puts both wounds on slot 0 ([1, 3, 3]); owner clicks model 1 then model 2 -> [3, 2, 2].
+	# Auto puts both wounds on slot 0 ([1, 3, 3]); owner clicks model 1 twice (p.15 Tough: one model at a time) -> [3, 1, 3].
 	_clear_board()
 	_main.solo_ai_slots = {2: true}
 	var u1: GameUnit = _make_victim({"player": 1, "unit_name": "P1Tough", "models": 3, "tough": 3, "defense": 4})["unit"]
@@ -272,9 +272,9 @@ func test_human_wound_alloc_solo_hotseat_and_ai_gate(timeout := 120000) -> void:
 		.override_failure_message("solo human effect must probe wound_alloc:effect:<unit>:0") \
 		.contains(["wound_alloc:effect:%s:0" % u1.unit_id])
 	var seen1 := []
-	await _run_seeded_local_trap_prompt(u1, [2, 1, 2, 6], [{"unit": u1, "index": 1}, {"unit": u1, "index": 2}], seen1)
+	await _run_seeded_local_trap_prompt(u1, [2, 1, 2, 6], [{"unit": u1, "index": 1}, {"unit": u1, "index": 1}], seen1)
 	assert_bool(not seen1.is_empty()).override_failure_message("solo P1 trap prompt never opened").is_true()
-	assert_array(_wounds_of(u1)).override_failure_message("solo P1 picks must land on slots 1 & 2").is_equal([3, 2, 2])
+	assert_array(_wounds_of(u1)).override_failure_message("solo P1 picks must land both wounds on slot 1").is_equal([3, 1, 3])
 	# 2. Hotseat P2 human victim: seat 2 is human, must also open the prompt.
 	_clear_board()
 	_main.solo_ai_slots = {}
@@ -318,7 +318,7 @@ func test_online_host_authority_remote_wound_alloc_and_peer_drop(timeout := 1200
 	var core: Object = _main.solo_controller._core_node_ready()
 	assert_bool(core.has_method("step_effect_hits")).override_failure_message("NmlCore.step_effect_hits missing").is_true()
 	# Case A: remote guest peer owns seat 2, host resolves Trap via core, sends wound_alloc choice request to GUEST_PEER,
-	# guest replies "slot:1,slot:2" -> host lands [3, 2, 2] and broadcasts model wounds.
+	# guest replies "slot:1,slot:1" (p.15 Tough: one model at a time) -> host lands [3, 1, 3] and broadcasts model wounds.
 	_clear_board()
 	var net: FakeTrapNet = auto_free(FakeTrapNet.new())
 	net.army_manager = _main.opr_army_manager
@@ -341,7 +341,7 @@ func test_online_host_authority_remote_wound_alloc_and_peer_drop(timeout := 1200
 				f["_answered"] = true
 				var ask: Dictionary = p.get("ask", {})
 				if ask.has("choice"):
-					_main.call("_rpc_roll_result", req, ["slot:1,slot:2"])
+					_main.call("_rpc_roll_result", req, ["slot:1,slot:1"])
 				else:
 					_main.call("_rpc_roll_result", req, [1, 2, 6])
 		return not done_a.is_empty())
@@ -350,7 +350,7 @@ func test_online_host_authority_remote_wound_alloc_and_peer_drop(timeout := 1200
 		var ask: Dictionary = (f["p"] as Dictionary).get("ask", {})
 		return ask.has("choice") and str((ask["choice"] as Dictionary).get("id", "")) == "wound_alloc:effect:%s:0" % u.unit_id)
 	assert_int(choice_reqs.size()).override_failure_message("remote peer was not asked wound_alloc:effect once: %s" % [net.sent]).is_equal(1)
-	assert_array(_wounds_of(u)).override_failure_message("remote peer picks must land on slots 1 & 2").is_equal([3, 2, 2])
+	assert_array(_wounds_of(u)).override_failure_message("remote peer picks must land on slot 1").is_equal([3, 1, 3])
 	assert_bool(not net.wounds_sent.is_empty()).override_failure_message("host must broadcast landed wounds to peer").is_true()
 	assert_int(int(core.live_handles())).is_equal(0)
 	# Case B: remote peer drops mid-prompt (no answer -> timeout fallback) -> host lands automatic order [1, 3, 3] cleanly.

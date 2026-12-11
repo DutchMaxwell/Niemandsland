@@ -132,10 +132,7 @@ pub fn step_effect_hits(
             for c in reached.into_inner() {
                 if let Some((_at, options, owner)) = c.reached {
                     if let Some(bad) = c.bad {
-                        return (
-                            EffectStep::Refused(format!("slot:{bad} is not an option of {}", c.id)),
-                            None,
-                        );
+                        return (EffectStep::Refused(bad), None);
                     }
                     if c.answer.is_none() {
                         return (
@@ -243,7 +240,7 @@ pub fn step_surprise(
             let (wound_choices, back_choices) = reached.into_inner();
             for c in wound_choices {
                 let Some((_, options, owner)) = c.reached else { continue };
-                if let Some(bad) = c.bad { return SurpriseStep::Refused(format!("slot:{bad} is not an option of {}", c.id)); }
+                if let Some(bad) = c.bad { return SurpriseStep::Refused(bad); }
                 if c.answer.is_none() {
                     return SurpriseStep::NeedChoice { id: c.id, options: options.iter().map(|s| format!("slot:{s}")).collect(), owner, lines: c.lines, landings: c.landings };
                 }

@@ -1114,7 +1114,19 @@ pub const EPOCH_135_MISSION_RESERVE_BASE: u32 = 135;
 ///   Reinforcement -> growth, the round-1 opening sweeps growth after the Rapid Ambush arrivals, and `io.rs` derives a unit
 ///   that arrived this round as swept.
 pub const EPOCH_136_ROUND_START_ORDER: u32 = 136;
-pub const CURRENT_RULES_EPOCH: u32 = 136;
+/// EPOCH 137 (the owner's wound picks finish the wounded Tough model; 134-136 are assigned to other changes):
+/// `CURRENT_RULES_EPOCH` is bumped to 137 and the recorder mirror (`act_recorder.gd`) stamps 137 in the same change. Records
+/// stamped 136 or below replay byte-exact.
+/// - GF / AoF Advanced Rulebook 3.6.0 p.15, Tough(X): "You must continue to put wounds on the Tough model with most wounds in
+///   the unit until it is killed, before starting to put them on the next Tough model (Heroes must be assigned wounds last,
+///   even if already wounded)." The automatic order and the Deadly picks already finish it (`casualty::casualty_order`
+///   ranks a wounded body first; `sim::land_deadly_picked` forces the wound there). The owner's pool picks
+///   (`sim::land_pool_picked`) landed wherever they named. From 137 a pick on another Tough model of the unit while the
+///   unit's wounded Tough model stands is refused with the reason (`WoundChoice::bad`, the step API's `Refused`); the
+///   wounded model is the same lead the Deadly picks are forced onto (`sim::wounded_tough_lead`). A joined hero's own
+///   wounds force nothing (heroes last). The automatic order never picks against it: AI games are unchanged.
+pub const EPOCH_137_TOUGH_OWNER_PICKS: u32 = 137;
+pub const CURRENT_RULES_EPOCH: u32 = 137;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2513,7 +2525,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 136, "the live epoch is EPOCH_136_ROUND_START_ORDER");
+        assert_eq!(CURRENT_RULES_EPOCH, 137, "the live epoch is EPOCH_137_TOUGH_OWNER_PICKS");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2523,11 +2535,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":136}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":137}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 136"
+            "a fresh play_game() now stamps the bumped epoch, 137"
         );
     }
 

@@ -1126,8 +1126,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     for c in &wound_choices {
         let Some((at, options, owner)) = &c.reached else { continue };
-        if let Some(s) = c.bad {
-            events.push((*at, c.order, Pending::Refuse(at_wound(&c.id), format!("slot:{s} is not an option of {}", c.id))));
+        if let Some(why) = &c.bad {
+            events.push((*at, c.order, Pending::Refuse(at_wound(&c.id), why.clone())));
         } else if c.answer.is_none() {
             events.push((*at, c.order, Pending::Ask {
                 id: c.id.clone(),
@@ -2067,7 +2067,7 @@ mod tests {
 
     /// D-PAR1: the pre-attack beats' pool wounds are the target owner's to place, as the Surprise burst's are. "a" holds with no
     /// shot and its beat lands on the mixed-kit "b" (every save fails); offered unanswered the core asks `id` of "b"; answered, the
-    /// named slots take the wounds (both models wounded, where the automatic order piles them on one); not offered, no ask.
+    /// named slots take the wounds (the model the automatic order spares); not offered, no ask.
     /// RED: land the beat by `land_wounds_with` alone (no `land_beat_alloc`) -> no ask, the answer changes nothing.
     fn beat_alloc_case(statics: &[UnitStatic], st: &State, id: &str) {
         let run = |choice: Option<&str>| {
@@ -2091,8 +2091,11 @@ mod tests {
         };
         let auto = end(run(None));
         assert_eq!(auto.iter().sum::<i64>(), 4, "{id}: fixture: two wounds land, piled on one model: {auto:?}");
-        assert_eq!(end(run(Some("slot:0,slot:1"))), vec![2, 2], "{id}: the owner's answer spreads the two wounds");
-        assert_ne!(auto, vec![2, 2], "{id}: the automatic order piles them");
+        // p.15 (`EPOCH_137_TOUGH_OWNER_PICKS`): the owner may not spread them over two Tough models, but may pile them on the other.
+        let spared = auto.iter().position(|&w| w == 3).expect("the automatic order spares one model");
+        let mut want = vec![3, 3];
+        want[spared] = 1;
+        assert_eq!(end(run(Some(&format!("slot:{spared},slot:{spared}")))), want, "{id}: the owner's answer piles them on the spared model");
     }
 
     /// The core names the Utility Buff family on the step path in the table's words (`_solo_apply_utility_buffs`): the pick line
@@ -2144,6 +2147,87 @@ mod tests {
             match alloc(&st, &statics, Some(option)) {
                 ActStep::Refused { index: 2, reason } => assert!(reason.contains(said), "{option}: {reason}"),
                 other => panic!("{option}: expected a refusal, got {other:?}"),
+            }
+        }
+    }
+
+    /// `alloc` at rules epoch `epoch`: "a"'s 4 shots hit, every save fails, the owner's `choice` answers the allocation.
+    fn alloc_at(st: &State, statics: &[UnitStatic], choice: &str, epoch: u32) -> ActStep {
+        let mut t = vec![Begin, intent(HOLD, Some("b")), Input::Choice { id: ALLOC_ID.into(), option: choice.into() }];
+        let seams = Seams { rules_epoch: epoch, ..seams() };
+        loop {
+            match step_activation(statics, st, "a", &Terrain::default(), seams, &t, true) {
+                ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(vec![if kind == "defense" { 1 } else { 6 }; faces])),
+                other => return other,
+            }
+            assert!(t.len() < 12, "{t:?}");
+        }
+    }
+
+    /// GF/AoF Advanced Rulebook 3.6.0 p.15, Tough(X): "You must continue to put wounds on the Tough model with most wounds in
+    /// the unit until it is killed, before starting to put them on the next Tough model". From `EPOCH_137_TOUGH_OWNER_PICKS`
+    /// the owner's pick binds to it: a pick on a fresh Tough model while another Tough model of the unit is wounded is refused
+    /// at the choice's input with the reason; finishing the wounded model first is answered. RED: no check in
+    /// `land_pool_picked` -> the illegal answers land (`Done`).
+    #[test]
+    fn an_owner_pick_on_a_fresh_tough_model_while_one_is_wounded_is_refused_from_epoch_137() {
+        let new = crate::acts::EPOCH_137_TOUGH_OWNER_PICKS;
+        let (mut st, statics) = mixed_line();
+        st.wounds[2] = vec![2, 3]; // slot 0 took a wound in an earlier volley
+        match alloc_at(&st, &statics, "slot:1,slot:1,slot:1,slot:0", new) {
+            ActStep::Refused { index: 2, reason } => {
+                assert!(reason.contains("slot:1") && reason.contains("slot:0") && reason.contains("p.15"), "{reason}")
+            }
+            other => panic!("a fresh Tough model before the wounded one must be refused, got {other:?}"),
+        }
+        match alloc_at(&st, &statics, "slot:0,slot:0,slot:1,slot:1", new) {
+            ActStep::Done { state, .. } => assert_eq!((state.positions[2].clone(), state.wounds[2].clone()), (vec![st.positions[2][1]], vec![1])),
+            other => panic!("finishing the wounded model first is legal, got {other:?}"),
+        }
+        // The owner's own first pick wounds slot 0: the second pick may not start on slot 1.
+        let (st, statics) = mixed_line();
+        match alloc_at(&st, &statics, "slot:0,slot:1,slot:1,slot:1", new) {
+            ActStep::Refused { index: 2, reason } => assert!(reason.contains("Tough"), "{reason}"),
+            other => panic!("the second pick starts a fresh Tough model, got {other:?}"),
+        }
+    }
+
+    /// Heroes last, even if already wounded (p.15): a wounded joined Tough hero is not the model the host's wounds must
+    /// finish, and a pick on it while the host stands still lands nothing on it. "bh" (Tough(3), one wound left) is joined to
+    /// "b" (slot 0 wounded): finishing slot 0 is legal and the hero is untouched; starting on slot 1 is refused naming
+    /// the host's slot 0, not the hero's slot 2.
+    #[test]
+    fn heroes_take_wounds_last_even_if_wounded_from_epoch_137() {
+        let new = crate::acts::EPOCH_137_TOUGH_OWNER_PICKS;
+        let (mut st, statics) = mixed_line();
+        st.wounds[2] = vec![2, 3];
+        st.positions[3] = vec![[12.0 * INCHES_TO_METERS, 0.0, 5.0 * INCHES_TO_METERS]];
+        (st.wounds[3], st.alive[3], st.kits[3]) = (vec![1], 1, Rc::new(vec![Kit { weapons: vec![3], equipment: 0, wounds_max: 3 }]));
+        match alloc_at(&st, &statics, "slot:2,slot:0,slot:0,slot:1", new) {
+            ActStep::Done { state, .. } => {
+                assert_eq!(state.wounds[3], vec![1], "the hero takes no wound while the host stands");
+                assert_eq!(state.wounds[2], vec![1], "slot 0 died, slot 1 took the rest");
+            }
+            other => panic!("heroes last, host finished first: legal, got {other:?}"),
+        }
+        match alloc_at(&st, &statics, "slot:1,slot:0,slot:0,slot:0", new) {
+            ActStep::Refused { index: 2, reason } => assert!(reason.contains("slot:0") && !reason.contains("slot:2"), "{reason}"),
+            other => panic!("expected the refusal naming the host's wounded model, got {other:?}"),
+        }
+    }
+
+    /// Recorded games below `EPOCH_137_TOUGH_OWNER_PICKS` replay as recorded: at 136 (and at main's `EPOCH_133_REGROUP_BEST_EFFORT`)
+    /// the same illegal answer lands on the named slots, slot 1 dies and slot 0 keeps its one wound left.
+    #[test]
+    fn owner_picks_at_epoch_136_replay_as_recorded() {
+        let (mut st, statics) = mixed_line();
+        st.wounds[2] = vec![2, 3];
+        for old in [crate::acts::EPOCH_137_TOUGH_OWNER_PICKS - 1, crate::acts::EPOCH_133_REGROUP_BEST_EFFORT] {
+            match alloc_at(&st, &statics, "slot:1,slot:1,slot:1,slot:0", old) {
+                ActStep::Done { state, .. } => {
+                    assert_eq!((state.positions[2].clone(), state.wounds[2].clone()), (vec![st.positions[2][0]], vec![1]), "epoch {old}")
+                }
+                other => panic!("epoch {old}: the old picks land as answered, got {other:?}"),
             }
         }
     }

@@ -38,7 +38,7 @@ pub struct WoundMoraleArgs {
 pub(crate) enum AllocIn { Ask, Auto, Slots(Vec<usize>) }
 /// An open allocation choice: its options, and the lines and landings said up to it.
 pub(crate) type AllocAsk = Box<(Vec<String>, Vec<LogLine>, Vec<Landing>)>;
-enum Pending { Bad(usize), Ask(AllocAsk) }
+enum Pending { Bad(String), Ask(AllocAsk) }
 
 impl AllocIn {
     /// Names choice `id` on the transcript: unanswered (`Ask`) or answered (`Slots`); `Auto` names nothing.
@@ -51,11 +51,11 @@ impl AllocIn {
     }
 }
 
-/// The step's answer at choice `id` once the landing reached it: `Err(slot)` = an answer outside the options, `Ok` = still
-/// unanswered; `None` = answered or never reached.
-pub(crate) fn pending_alloc(tray: &crate::dice::Tray, id: &str) -> Option<Result<AllocAsk, usize>> {
+/// The step's answer at choice `id` once the landing reached it: `Err(why)` = a refused answer (a slot outside the options,
+/// or a pick the landing refused), `Ok` = still unanswered; `None` = answered or never reached.
+pub(crate) fn pending_alloc(tray: &crate::dice::Tray, id: &str) -> Option<Result<AllocAsk, String>> {
     let c = tray.feed()?.wound_choices.iter().find(|c| c.id == id && c.reached.is_some())?;
-    if let Some(bad) = c.bad { return Some(Err(bad)); }
+    if let Some(bad) = &c.bad { return Some(Err(bad.clone())); }
     let opts = c.reached.as_ref().map(|(_, s, _)| s.iter().map(|n| format!("slot:{n}")).collect()).unwrap_or_default();
     c.answer.is_none().then(|| Ok(Box::new((opts, c.lines.clone(), c.landings.clone()))))
 }
@@ -120,14 +120,15 @@ pub fn step_dangerous(
             let before = chain_snapshot(&next, i, tray);
             let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);
             if let Some(c) = tray.feed().and_then(|f| f.wound_choices.iter().find(|c| c.id == alloc_id && c.reached.is_some())) {
-                if let Some(bad) = c.bad { pending = Some(Pending::Bad(bad)); }
+                if let Some(bad) = &c.bad { pending = Some(Pending::Bad(bad.clone())); }
                 else if c.answer.is_none() {
                     let opts = c.reached.as_ref().map(|(_, s, _)| s.iter().map(|n| format!("slot:{n}")).collect()).unwrap_or_default();
                     pending = Some(Pending::Ask(Box::new((opts, c.lines.clone(), c.landings.clone()))));
                 }
             }
             if pending.is_none() {
-                let left = picked.map_or(wounds, |mut a| land_pool_picked(&mut next, i, wounds, &mut a, tray));
+                let left = picked.map_or(wounds, |mut a| land_pool_picked(&mut next, i, wounds, &mut a, tray, seams.rules_epoch));
+                if let Some(Err(why)) = pending_alloc(tray, &alloc_id) { pending = Some(Pending::Bad(why)); }
                 if left > 0 { land_pool_wounds(&mut next, i, left, seams.tray_exact, seams, &mut shot.log); }
                 land_chain_report(statics, &next, tray, i, before);
                 tray.say(|| combat_line("dangerous_wounds", side, format!("{name} takes {wounds} wound{} from dangerous terrain", if wounds == 1 { "" } else { "s" })));
@@ -151,9 +152,9 @@ pub fn step_dangerous(
             DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines, landings },
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
         Step::Done((state, _, wounds, wounds_landed, pending, hero_ask, morale, morale_pending), lines, landings) => {
-            if let Some(Pending::Bad(b)) = pending { return DangerousStep::Refused(format!("slot:{b} is not an option of {alloc_id}")); }
+            if let Some(Pending::Bad(b)) = pending { return DangerousStep::Refused(b); }
             match (morale_pending, morale.as_ref()) {
-                (Some(Err(b)), _) => return DangerousStep::Refused(format!("slot:{b} is not an option of {morale_id}")),
+                (Some(Err(b)), _) => return DangerousStep::Refused(b),
                 (Some(Ok(ask)), Some(m)) => {
                     let (options, lines, landings) = *ask;
                     return DangerousStep::NeedChoice { id: morale_id, options, owner: key.into(), wounds: m.self_wounds, lines, landings };
