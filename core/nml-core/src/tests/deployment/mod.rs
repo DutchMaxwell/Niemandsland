@@ -60,6 +60,7 @@
     mod v36_ux_14;
     mod vanguard_free;
     mod zone_layout;
+    mod place_models;
     mod skirmish_a_setup;
     mod deploy_judge;
     mod scout_band;

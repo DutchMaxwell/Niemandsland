@@ -5571,7 +5571,7 @@ static func sim_move_bands(unit: GameUnit) -> Dictionary:
 static func musician_move_bonus_in(unit: GameUnit) -> float:
 	if unit == null or not RulesRegistry.unit_rule_active(unit, "Musician"):
 		return 0.0
-	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", AiCombatMath.MUSICIAN_MOVE_BONUS_IN))
+	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", CoreActivation.rules_core().combat_musician_move_bonus_in()))
 
 
 ## The Bounding family's carried rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...), [] without one.
@@ -5622,7 +5622,7 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 			continue
 		if RulesRegistry.unit_rule_active(member, "Banner"):
 			var plain := int(RulesRegistry.unit_param(member, "Banner", "morale_bonus",
-				AiCombatMath.BANNER_MORALE_BONUS))
+				CoreActivation.rules_core().combat_banner_morale_bonus()))
 			if plain > best:
 				best = plain
 				best_name = "Banner"
@@ -5782,8 +5782,8 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch) and not _shroud_gone(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
 		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))
 	# Coverage wave: Melee-Shrouding aliases AND the melee half of composite Ranged-Shrouding
 	# aliases (Darkborn: "-2\" movement to a min. of 6\" when trying to charge").
 	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
@@ -5797,7 +5797,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 			if pen <= 0.0 or _shroud_gone(target, sp, round_now):
 				continue
 			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
-				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
+				float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in()))))
 	return rush_in
 
 
@@ -9059,7 +9059,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array) -> void:
 	var alive: Array = _deploy_models(unit)
 	if _is_regiment(unit) or models.size() != alive.size():
-		_place_unit_at(unit, spot, true)
+		_place_unit_at(unit, spot, "deploy")
 		return
 	for i in range(alive.size()):
 		var node: Node3D = (alive[i] as ModelInstance).node
@@ -10076,7 +10076,7 @@ func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, rad
 		_broadcast_positions(unit)
 		face_nearest_enemy(unit)
 	else:
-		_place_unit_at(unit, spot, true, AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT)
+		_place_unit_at(unit, spot, "arrival")
 	occupied.append({"pos": spot, "radius": radius})
 	unit.unit_properties["ambush_reserve"] = false
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the
@@ -10262,95 +10262,41 @@ func _deploy_base_radius(models: Array) -> float:
 	return r
 
 
-## The model-local XZ offsets (metres, relative to the drop anchor) that the unit's models WILL occupy at
-## deployment — the EXACT compact grid `_place_unit_at` builds, so the footprint check tests where each
-## model actually lands. Empty for a regiment (its rigid tray reforms — the footprint circle covers it).
-func _deploy_footprint_offsets(unit: GameUnit) -> Array:
-	if _is_regiment(unit):
-		return []
-	var dm := _deploy_models(unit)
-	var n: int = dm.size()
-	var offsets: Array = []
-	if n == 0:
-		return offsets
-	# SQUAREST grid + span-capped, base-aware spacing (coherency batch, deploy diagnosis runs 5-8):
-	# the fixed 5-column/4cm grid (a) left 20-model units WIDER than the engine's own MAX_CHAIN
-	# spread — link-coherent but a "Quatschformation" from the first second — and (b) OVERLAPPED
-	# huge bases (4cm centre spacing < base diameter), which the contact separation then spread
-	# right past the cap. Spacing adapts to the base, the grid to √n, and the whole footprint is
-	# shrunk under the spread cap (contact floor) so a fresh deploy always passes its own gate.
-	var base_r := _deploy_base_radius(dm)
-	var spacing: float = maxf(DEPLOY_SPACING_M, 2.0 * base_r + 0.006)
-	var cols: int = mini(n, DEPLOY_COLS) if n <= 2 * DEPLOY_COLS else int(ceil(sqrt(float(n))))
-	var rows: int = int(ceil(float(n) / float(cols)))
-	var chain_cap_in: float = RulesRegistry.book_chain_in(unit)
-	var span_cap: float = (chain_cap_in - 0.5) * INCHES_TO_METERS
-	var grid_diag: float = sqrt(pow(float(cols - 1), 2.0) + pow(float(rows - 1), 2.0))
-	if grid_diag > 0.001 and grid_diag * spacing + 2.0 * base_r > span_cap:
-		spacing = maxf(2.0 * base_r + 0.002, (span_cap - 2.0 * base_r) / grid_diag)
-	for i in range(n):
-		var col: int = i % cols
-		var row: int = i / cols
-		offsets.append(Vector2(
-			(float(col) - float(cols - 1) * 0.5) * spacing,
-			(float(row) - float(rows - 1) * 0.5) * spacing))
-	return offsets
-
-
-## Put the unit AT the spot: a regiment moves as its tray and reforms its block there; a loose unit's
-## models form a compact grid (ranks of DEPLOY_COLS). Positions broadcast so MP mirrors stay in sync.
-func _place_unit_at(unit: GameUnit, spot: Vector2, checked := false, from_epoch := AiActRecorder.EPOCH_113_ZONE_LAYOUT) -> void:
+## Put the unit AT the spot as the core lays it out (`NmlCore.place_models` / `regiment_hero_spots`): a regiment's tray
+## reforms there, its joined heroes in the core's row behind it; a loose unit (incl. joined heroes) on the footprint its
+## `leg` checked ("deploy" / "arrival", each from its epoch) or the fixed grid. Positions broadcast for the MP mirrors.
+func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
 	if army_manager != null and army_manager.regiments is Dictionary and army_manager.regiments.has(unit.unit_id):
 		var reg = army_manager.regiments[unit.unit_id]
 		if reg != null and is_instance_valid(reg.tray):
 			reg.tray.global_position = Vector3(spot.x, reg.tray.global_position.y, spot.y)
 			reg.tray.reform_from_unit(unit)
-			# Heroes attached to the regiment stand directly behind the block (coherency).
-			var back := 0.08 if spot.y > 0.0 else -0.08
-			var hi := 0
+			var riders: Array = []
 			if unit.has_method("get_attached_heroes"):
 				for h in unit.get_attached_heroes():
-					if h == null:
-						continue
-					for m in h.get_alive_models():
-						var hnode: Node3D = (m as ModelInstance).node
-						if hnode != null and is_instance_valid(hnode):
-							hnode.global_position = Vector3(spot.x + float(hi) * DEPLOY_SPACING_M, hnode.global_position.y, spot.y + back)
-							hi += 1
+					if h != null:
+						riders.append_array(h.get_alive_models())
+			var row: PackedVector2Array = _claim_core.regiment_hero_spots(spot, riders.size())
+			var hi := 0
+			for m in riders:
+				var hnode: Node3D = (m as ModelInstance).node
+				if hnode != null and is_instance_valid(hnode):
+					hnode.global_position = Vector3(row[hi].x, hnode.global_position.y, row[hi].y)
+					hi += 1
 			_broadcast_positions(unit)
 			return
 	var alive: Array = _deploy_models(unit)   # incl. attached heroes — they drop with their unit
 	var n: int = alive.size()
 	if n == 0:
 		return
-	# `checked`: a deployment or arrival spot was tested with `_deploy_footprint_offsets` - from `from_epoch` (the zone layout,
-	# or the arrival layout for a reserve unit) the models stand
-	# on exactly that footprint (whole bases in the zone, big bases apart), not on the fixed grid below.
-	var offsets: Array = _deploy_footprint_offsets(unit) if checked and AiActRecorder.rules_epoch >= from_epoch else []
-	if not offsets.is_empty() and offsets.size() != n:   # a joined hero rides along: the checked footprint is the host's
-		record_decision({"kind": "deploy", "unit": unit.get_name(), "rule": "Placement: %d models, footprint of %d - the fixed grid" % [
-			n, offsets.size()], "candidates": [], "chosen": "fixed grid", "why": "the checked footprint does not cover the group"})
-	if offsets.size() == n:
-		for i in range(n):
-			var on: Node3D = (alive[i] as ModelInstance).node
-			if on != null and is_instance_valid(on):
-				var o: Vector2 = offsets[i]
-				on.global_position = Vector3(spot.x + o.x, on.global_position.y, spot.y + o.y)
-		_broadcast_positions(unit)
-		face_nearest_enemy(unit)
-		return
-	var cols: int = mini(n, DEPLOY_COLS)
-	var rows: int = int(ceil(float(n) / float(DEPLOY_COLS)))
+	var at: PackedVector2Array = _claim_core.place_models(spot, n, _deploy_base_radius(alive),
+		str(unit.unit_properties.get("game_system", "")), _is_regiment(unit), leg, AiActRecorder.rules_epoch)
 	for i in range(n):
 		var node: Node3D = (alive[i] as ModelInstance).node
-		if node == null or not is_instance_valid(node):
-			continue
-		var col: int = i % DEPLOY_COLS
-		var row: int = i / DEPLOY_COLS
-		node.global_position = Vector3(
-			spot.x + (float(col) - float(cols - 1) * 0.5) * DEPLOY_SPACING_M,
-			node.global_position.y,
-			spot.y + (float(row) - float(rows - 1) * 0.5) * DEPLOY_SPACING_M)
+		if node != null and is_instance_valid(node):
+			node.global_position = Vector3(at[i].x, node.global_position.y, at[i].y)
 	_broadcast_positions(unit)
 	face_nearest_enemy(unit)   # deployment, Re-Deployment, Ambush arrival
 

@@ -53,3 +53,72 @@ func test_the_table_packs_a_re_deployment_return_and_a_mission_roll_for_the_door
 	assert_int(int(r3["slot"])).is_equal(1)
 	assert_array(main.call("_arrival_ready_units", r3, [back])).is_equal([back])
 	assert_int(int(main.call("_arrival_ask", 4, 1, 0, held, {}).get("slot", -1))).is_equal(2)
+
+
+## GF Advanced Rulebook v3.6.0 p.7: "On each new round the player that finished activating first on the last round gets
+## the first turn"; p.13: "starting with the player that activates next". The table hands the FACT (who took the last
+## activation) and the core names the opener; `opener` is not read then. RED on a core without `last_activator`.
+func test_the_core_names_the_opener_from_the_last_activator() -> void:
+	var held := [[{"key": "a"}], [{"key": "b"}]]
+	for stale in [0, 1, 2]:
+		assert_int(int(_turn({"round": 2, "opener": stale, "last_activator": 1, "held": held})["slot"])).is_equal(2)
+		assert_int(int(_turn({"round": 2, "opener": stale, "last_activator": 2, "held": held})["slot"])).is_equal(1)
+	assert_int(int(_turn({"round": 2, "opener": 2, "held": held})["slot"])).override_failure_message(
+		"without the fact the door still reads `opener`").is_equal(2)
+
+
+## The solo beat's opener before the door (origin/main e20ef5d05, main.gd:10924), frozen:
+## `var opener: int = hs if _solo_ai_took_last_activation else ai_slot`.
+static func _frozen_table_opener(latch: bool, hs: int, ai_slot: int) -> int:
+	return hs if latch else ai_slot
+
+
+## Drives the hand-overs the way _solo_alternate_ambush_arrivals does (the named side lands its first ready unit, then
+## `last` moves on) and returns [[slot, key, alone], ...]. `last_activator` > 0 = the door path, else `opener` is read.
+func _drive(main: Node, round_no: int, opener: int, last_activator: int, held_in: Dictionary) -> Array:
+	var held := {1: (held_in[1] as Array).duplicate(), 2: (held_in[2] as Array).duplicate()}
+	var out: Array = []
+	var last := 0
+	for _i in 12:
+		var step: Dictionary = main.call("_arrival_ask", round_no, opener, last, held, {}, last_activator)
+		var slot := int(step.get("slot", 0))
+		if slot == 0:
+			break
+		var gu: GameUnit = main.call("_arrival_ready_units", step, held[slot])[0]
+		(held[slot] as Array).erase(gu)
+		out.append([slot, gu.unit_id, bool(step["alone"])])
+		last = slot
+	return out
+
+
+## Parity witness over both facts: for each latch value, both seat assignments, rounds 2 and 3 and every mix of held
+## Ambush units and a Re-Deployment return (due in round 3) per side, the whole hand-over order through the door (`last_activator`) equals the
+## order the frozen table line produced. The inverted line must differ (the witness can fail).
+func test_the_opener_door_matches_the_frozen_table_line_over_both_facts() -> void:
+	var main: Node = auto_free(load("res://scripts/main.gd").new())
+	var mixes := [[0, 0], [1, 0], [0, 1], [1, 1], [2, 1], [1, 2], [2, 2]]
+	var cases := 0
+	var diffs: Array = []
+	var inverted_diffs := 0
+	for latch in [true, false]:
+		for seats in [[1, 2], [2, 1]]:
+			var hs: int = seats[0]
+			var ai_slot: int = seats[1]
+			for round_no in [2, 3]:
+				for mix in mixes:
+					for back_side in [0, 1, 2]:
+						var held := {1: [], 2: []}
+						for slot in [1, 2]:
+							for k in int(mix[slot - 1]):
+								var props := {"ambush_return_round": 3} if back_side == slot and k == 0 else {}
+								held[slot].append(_unit(slot, "u%d_%d" % [slot, k], props))
+						var frozen := _drive(main, round_no, _frozen_table_opener(latch, hs, ai_slot), 0, held)
+						var door := _drive(main, round_no, 0, ai_slot if latch else hs, held)
+						var inverted := _drive(main, round_no, _frozen_table_opener(not latch, hs, ai_slot), 0, held)
+						cases += 1
+						if frozen != door:
+							diffs.append([latch, seats, round_no, mix, back_side, frozen, door])
+						inverted_diffs += int(inverted != frozen)
+	print("OPENER WITNESS: %d cases, %d diffs, inverted line differs in %d" % [cases, diffs.size(), inverted_diffs])
+	assert_array(diffs).override_failure_message("door vs frozen table opener: %s" % str(diffs.slice(0, 3))).is_empty()
+	assert_int(inverted_diffs).override_failure_message("the witness cannot tell the opener apart").is_greater(0)

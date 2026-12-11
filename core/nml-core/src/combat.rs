@@ -73,6 +73,10 @@ pub const FEARLESS_RECOVER_TARGET: i64 = 4;
 pub const NO_RETREAT_SELF_WOUND_MAX: i64 = 3;
 /// `AiCombatMath.BANNER_MORALE_BONUS` :106.
 pub const BANNER_MORALE_BONUS: i64 = 1;
+/// Battleborn / Steadfast round-start recovery (army books, e.g. GF Battle Brothers: "If a unit where all models have
+/// this rule is Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken."): the target the
+/// table falls back to when a rules-map entry carries no `recover_target` (every shipped entry carries 4).
+pub const BATTLEBORN_RECOVER_TARGET: i64 = 4;
 /// `AiEv.REGENERATION_TARGET` ai_ev.gd:41 / `SELF_REPAIR_TARGET` :45.
 pub const REGENERATION_TARGET: i64 = 5;
 pub const SELF_REPAIR_TARGET: i64 = 6;

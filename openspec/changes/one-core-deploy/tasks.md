@@ -186,3 +186,16 @@ existing deployment parity suites green with zero script errors.
   whose rules map has no Reinforcement entry is no carrier for the core (band 0), as its round-start arrival already
   treated it. Proof: `test/one_core/core_reinforcement_zone_door_test.gd` (sweep against the frozen table readers),
   `core/nml-core/src/tests/deployment/reinforcement_zone.rs`, identity games. Epoch: none.
+
+## 13. Where a dropped unit's models stand through the rules core
+
+- [x] 13.1 refactor(deploy): when the table puts a unit down at its spot (`SoloController._place_unit_at`: a regiment or
+  a size mismatch after `deploy_place`, a reserve arrival without positions), the model positions come from the door
+  `NmlCore.place_models` (`deployment::place_loose_models`: the footprint the leg checked - deploy from
+  `EPOCH_113_ZONE_LAYOUT`, arrival from `EPOCH_114_ARRIVAL_LAYOUT`, shrunk under the book chain - or the fixed grid) and
+  a regiment's joined heroes from `NmlCore.regiment_hero_spots` (`deployment::regiment_hero_models`, one row behind the
+  block). The dump tools read `NmlCore.deploy_footprint`. The table's `_deploy_footprint_offsets` and its own grid are
+  gone. GF / AoF Advanced Rulebook v3.6.0 p.7 Unit Coherency ("within 1" of at least one other model, and must stay
+  within 9" of all other models"; AoF: Skirmish p.7 6"). No outcome changes. Proof:
+  `core/nml-core/src/tests/deployment/place_models.rs`, `test/one_core/core_place_models_door_test.gd` (sweep against
+  the frozen table drop, planted fault), identity games. Epoch: none.

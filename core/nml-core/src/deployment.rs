@@ -1902,6 +1902,54 @@ pub fn place_unit_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Which layout a unit put down at its spot takes (`SoloController._place_unit_at`): the footprint the deploy placer
+/// checked, the footprint a reserve arrival was checked with, or the fixed grid (an unchecked drop).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceLeg {
+    Fixed,
+    Deploy,
+    Arrival,
+}
+
+/// The checked deployment footprint of `n` models with the widest base radius `base_r` (`deploy_footprint_offsets`),
+/// shrunk under the coherency chain of `system`'s book at `rules_epoch` (6" or 9", `Book::chain_in_at`).
+pub fn deploy_footprint_for(n: usize, base_r: f64, system: &str, rules_epoch: u32) -> Vec<(f64, f64)> {
+    deploy_footprint_offsets(n, base_r, crate::rules::book(system).chain_in_at(rules_epoch) <= 6.0)
+}
+
+/// A unit's `n` models (its own and its joined heroes') put down at `spot` (`_place_unit_at`'s loose branch): the
+/// footprint its leg checked (`place_deployed_models` / `place_arrived_models`, each from its epoch) or the fixed grid.
+/// A regiment whose tray is gone has no footprint of its own (its block is the tray's) and takes the fixed grid.
+// The table drop's inputs one to one (parity-critical); a bundling struct would only rename them.
+#[allow(clippy::too_many_arguments)]
+pub fn place_loose_models(
+    spot: (f64, f64),
+    n: usize,
+    base_r: f64,
+    system: &str,
+    regiment: bool,
+    leg: PlaceLeg,
+    rules_epoch: u32,
+) -> Vec<(f64, f64)> {
+    if regiment {
+        return place_unit_models(spot, n);
+    }
+    match leg {
+        PlaceLeg::Fixed => place_unit_models(spot, n),
+        PlaceLeg::Deploy => place_deployed_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+        PlaceLeg::Arrival => place_arrived_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+    }
+}
+
+/// `_place_unit_at`'s regiment branch: the `n` models of the heroes joined to a regiment stand in one row directly
+/// behind its block, 8 cm toward the own table edge (+z when the spot lies in the +z half, else -z), `DEPLOY_SPACING_M`
+/// apart from the spot's x. GDScript doubles narrowed at the Vector3 ctor, like `place_unit_models`.
+pub fn regiment_hero_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
+    let (sx, sz) = (spot.0 as f32 as f64, spot.1 as f32 as f64);
+    let back = if sz > 0.0 { 0.08 } else { -0.08 };
+    (0..n).map(|i| ((sx + i as f64 * DEPLOY_SPACING_M) as f32 as f64, (sz + back) as f32 as f64)).collect()
+}
+
 /// One side's whole pregame (design §3.2): `deploy_begin`'s draw phases on a
 /// FRESH stream, then the queue drain — normals first, scouts last, ambush
 /// reserved — through the table's placement ladder, occupied growing from the
@@ -5422,12 +5470,15 @@ pub fn arrival_round(u: &HeldReserve) -> i64 {
 
 /// D7 — the round-start arrival hand-over the table asks about: `held` per side ([slot 1, slot 2]), `opener` = the
 /// side that activates next, `last` = the side that placed last (none at the start), `passed` = a side that said
-/// "none this round" or has no legal spot left (dry for the rest of this round).
+/// "none this round" or has no legal spot left (dry for the rest of this round). `last_activator` = the side that took
+/// the last activation of the previous round (round 1: the roll-off loser); when given, the core names the opener from
+/// it (`arrival_opener`) and `opener` is not read.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct ArrivalTurn {
     pub round: i64,
     pub opener: u8,
+    pub last_activator: Option<u8>,
     pub last: Option<u8>,
     pub held: [Vec<HeldReserve>; 2],
     pub passed: [bool; 2],
@@ -5442,6 +5493,14 @@ pub struct ArrivalStep {
     pub alone: bool,
 }
 
+/// D7 — "the player that activates next" at a round start, from the side that took the last activation of the previous
+/// round. GF v3.6 p.7: "On each new round the player that finished activating first on the last round gets the first
+/// turn"; with two players the side that did not take the last activation finished first. Round 1: the table hands the
+/// roll-off loser, so the roll-off winner ("gets the first turn", p.7) opens.
+pub fn arrival_opener(last_activator: u8) -> u8 {
+    if last_activator == 1 { 2 } else { 1 }
+}
+
 /// D7 (M1) — the ONE source of the round-start arrival order. GF v3.6 p.13: "Players alternate in placing Ambush
 /// units, starting with the player that activates next." A side with nothing that may arrive, or that passed, is
 /// skipped; both dry = done.
@@ -5453,7 +5512,11 @@ pub fn arrival_next(t: &ArrivalTurn) -> ArrivalStep {
         t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
     };
     let r = [ready(0), ready(1)];
-    let opener = if t.opener == 2 { 2 } else { 1 };
+    let opener = match t.last_activator {
+        Some(a) => arrival_opener(a),
+        None if t.opener == 2 => 2,
+        None => 1,
+    };
     match alternate(opener, t.last, [r[0].len(), r[1].len()]) {
         None => ArrivalStep::default(),
         Some((slot, _, alone)) => ArrivalStep { slot: Some(slot), ready: r[usize::from(slot - 1)].clone(), alone },

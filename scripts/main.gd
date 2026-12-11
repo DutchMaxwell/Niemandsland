@@ -6080,7 +6080,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		refs.append(hu)
 		dists.append(dist)
 		# Expected wounds of THIS weapon profile vs THIS defender — every wave-1..3 rule flows through
-		# the shared AiEv/AiCombatMath math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
+		# the shared AiEv/core math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
 		# An aircraft candidate's -12" folds into the EV distance so its range gates see the effective reach.
 		evs.append(AiEv.profile_ev(profile, att_ctx, AiEv.ctx_for(hu, in_cover, 0, _solo_unit_held(hu)),
 			dist + CoreActivation.aircraft_cut_in(solo_controller, hu), false) if not profile.is_empty() else 0.0)
@@ -6271,7 +6271,7 @@ func _solo_thrust_profile(profile: Dictionary, charging: bool) -> Dictionary:
 	if not charging or not bool(profile.get("thrust", false)):
 		return profile
 	var eff := profile.duplicate()
-	eff["ap"] = int(profile.get("ap", 0)) + AiCombatMath.THRUST_AP_BONUS
+	eff["ap"] = int(profile.get("ap", 0)) + CoreActivation.rules_core().combat_thrust_ap_bonus()
 	return eff
 
 
@@ -6727,7 +6727,7 @@ func _solo_vengeance_on_destroyed(dead: GameUnit, destroyer: GameUnit) -> void:
 ## Battle-log line naming an applied to-hit modifier and the resulting threshold (transparency: the tray
 ## shows the modified target, this line explains WHY). Silent when the net modifier is zero.
 func _solo_log_hit_mod(info: Dictionary, target: GameUnit, to_hit: int) -> void:
-	if battle_log == null or not AiCombatMath.hit_mod_worth_logging(
+	if battle_log == null or not BattleLog.hit_mod_worth_logging(
 			int(info.get("mod", 0)), str(info.get("note", ""))):
 		return
 	battle_log.log_event(BattleLog.Category.COMBAT, "To-hit vs %s: %s → hits on %d+" % [
@@ -6860,7 +6860,7 @@ func _solo_alias_family_over(dist_in: float) -> bool:
 		return true
 	if dist_in <= 0.0:
 		return false
-	return dist_in > AiCombatMath.LONG_RANGE_IN
+	return dist_in > CoreActivation.rules_core().combat_long_range_in()
 
 
 ## SHO-19 / SHO-19b (rules 3.6): the Versatile Expert pick and an Enhanced Watchborn carrier or
@@ -6888,10 +6888,8 @@ func _solo_versatile_over(unit: GameUnit, dist_in: float, charging: bool, charge
 			"Versatile Attack").any(func(e: Variant) -> bool: return bool(((e as Dictionary).get("params", {}) as Dictionary).get("closest", false))):
 		return charging and _solo_strike_closest
 	if charging:
-		var gate: float = AiCombatMath.CHARGE_LONG_RANGE_IN \
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else AiCombatMath.LONG_RANGE_IN
-		return charge_from_in > gate
-	return dist_in > AiCombatMath.LONG_RANGE_IN
+		return charge_from_in > CoreActivation.rules_core().combat_charge_gate_in(AiActRecorder.rules_epoch)
+	return dist_in > CoreActivation.rules_core().combat_long_range_in()
 
 
 ## The pick line names the BOOK rule the unit carries (Versatile Expert / Watchborn), not the primitive.
@@ -10863,10 +10861,10 @@ func _solo_battleborn_recovery() -> void:
 		var rule := _solo_round_start_recovery_rule(gu)
 		if rule.is_empty():
 			continue
-		var target: int = int(RulesRegistry.unit_param(gu, rule, "recover_target", AiCombatMath.BATTLEBORN_RECOVER_TARGET))
+		var target: int = int(RulesRegistry.unit_param(gu, rule, "recover_target", CoreActivation.rules_core().combat_battleborn_recover_target()))
 		if _solo_is_ai_unit(gu):
 			var face: Array = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
-			var recovered: bool = not face.is_empty() and AiCombatMath.battleborn_recovers(int(face[0]), target)
+			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
 			if recovered and radial_menu_controller != null:
 				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
 				_solo_mirror_shaken(gu)
@@ -10878,7 +10876,7 @@ func _solo_battleborn_recovery() -> void:
 			# locally, the remote owner's online, a visible auto-roll when the seat is empty) and logs
 			# the same one result line as the AI.
 			var face: Array = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
-			var recovered: bool = not face.is_empty() and AiCombatMath.battleborn_recovers(int(face[0]), target)
+			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
 			if recovered and radial_menu_controller != null:
 				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
 				_solo_mirror_shaken(gu)
@@ -10920,14 +10918,15 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var ai_enemies: Array = solo_controller.arrival_projection_of(solo_controller.human_slot)["enemies"]   # the core's rings
 	var ai_slot: int = solo_controller.ai_slot
 	var hs: int = solo_controller.human_slot
-	# The core door names each hand-over (arrival_turn): "the player that activates next" opens, the sides alternate,
-	# and a side that keeps waiting or finds no legal spot is passed for the rest of the round.
-	var opener: int = hs if _solo_ai_took_last_activation else ai_slot
+	# The core door names each hand-over (arrival_turn): it names "the player that activates next" from the side that
+	# took the last activation (the fact handed here), the sides alternate, and a side that keeps waiting or finds no
+	# legal spot is passed for the rest of the round.
+	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
 	var passed := {}
 	var last := 0
 	while true:
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
-		var step := _arrival_ask(round_number, opener, last, held, passed)
+		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator)
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
@@ -11013,7 +11012,9 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 
 ## D7 adapter: packs the held reserve units of each side ({slot: [GameUnit]}) for the core door arrival_turn and
 ## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
-func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary) -> Dictionary:
+## `last_activator` (> 0): the side that took the last activation; the core names the opener from it (`opener` unread).
+func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary,
+		last_activator: int = 0) -> Dictionary:
 	var sides: Array = []
 	for slot in [1, 2]:
 		var rows: Array = []
@@ -11025,6 +11026,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
+		"last_activator": last_activator if last_activator > 0 else null,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
 		push_error("arrival_turn: %s" % str(core.call("last_error")))

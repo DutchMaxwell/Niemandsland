@@ -346,10 +346,10 @@ const EPOCH_107_RUIN_LEDGES := 107
 ## The core's `EPOCH_110_EDITION_361` (acts.rs): from it the ledger carries `act_moved_round` (ruling R2).
 const EPOCH_110_EDITION_361 := 110
 ## The core's `EPOCH_113_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
-## checked (`SoloController._place_unit_at`'s `checked` leg).
+## checked (`SoloController._place_unit_at`'s "deploy" leg, `deployment::place_deployed_models`).
 const EPOCH_113_ZONE_LAYOUT := 113
 ## The core's `EPOCH_114_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
-## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg).
+## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s "arrival" leg).
 const EPOCH_114_ARRIVAL_LAYOUT := 114
 ## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
@@ -1237,9 +1237,9 @@ static func _melee_shroud_params(target: GameUnit) -> Array:
 		return []
 	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch):
 		return [float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in",
-				AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
+				CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in",
-				AiCombatMath.SHROUD_FLOOR_IN))]
+				CoreActivation.rules_core().combat_shroud_floor_in()))]
 	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
 		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
 			var ed := e as Dictionary
@@ -1250,7 +1250,7 @@ static func _melee_shroud_params(target: GameUnit) -> Array:
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
 			if pen <= 0.0:
 				continue
-			return [pen, float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN)))]
+			return [pen, float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))]
 	return []
 
 
