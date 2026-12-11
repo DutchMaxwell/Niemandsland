@@ -453,7 +453,7 @@ func test_failed_saves_follow_the_cores_rule() -> void:
 	assert_int(CoreActivation.failed_saves([5, 6, 6], 7)).is_equal(1)   # a 7+ save: only a 6 saves
 
 
-## ---- D-PAR1 cast wound allocation (run_casts, run_ai cast + volley, off-switch guard) ----
+## ---- D-PAR1 cast wound allocation (run_casts, run_ai cast + volley, off switch) ----
 
 func _cast_report(caster: GameUnit, spell: Dictionary, targets: Array, door := false) -> Dictionary:
 	var cast := {"caster": caster, "caster_unit": caster, "name": str(spell["name"]), "spell": spell,
@@ -606,9 +606,9 @@ func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved
 
 
 ## D-PAR1: mixed-loadout human defender opens `wound_alloc` in `run_casts`; multi-cast / multi-target probes skip AI
-## targets; with `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0` (switch OFF), `probe_casts`, `run_casts`, and `run_ai` respect the
-## #172 guard for damage spells against human defenders whose allocation matters (while still allowing non-damage buffs).
-func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 120000) -> void:
+## targets; with `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0` (switch OFF) nothing is probed and the core takes a damage spell at a
+## human defender whose allocation matters (P4.D-27: the interim guard that held it is retired) - it lands its automatic order.
+func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_takes_the_cast(timeout := 120000) -> void:
 	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_STAFF)
 	var squad: GameUnit = _make_mixed_human_squad(1, "Squad", 8.0)
 	var mate: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
@@ -633,24 +633,16 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 
 		"owner-chosen mixed model 7 should die first").is_false()
 	assert_int(squad.get_alive_count()).override_failure_message(
 		"3 failed saves should remove 3 of 8 models").is_equal(5)
-	# Switch OFF: #172 guard defers damage casts at a human defender whose choice matters across probe_casts, run_casts, run_ai.
+	# Switch OFF: no probe, and the dry probe takes the damage cast at the human defender as it takes a buff (no guard).
 	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": true, "strike_back": true}
 	assert_array(CoreActivation.pending_choices(_main, caster, multi_t)).is_empty()
 	var dmg_report := _cast_report(caster, PSYCHIC_BLAST, [mate])
-	var dmg_door := _cast_report(caster, PSYCHIC_BLAST, [mate], true)
 	var buff_report := _cast_report(caster, TERROR_SEEKER, [caster])
 	caster.casts_current = 3
 	var h: int = CoreActivation.capture(_main)
 	caster.spend_caster_points(1)
 	assert_bool(SoloHarness.probe_casts(_main, caster, dmg_report, h)).override_failure_message(
-		"probe_casts must decline damage cast when wound_alloc switch is OFF").is_false()
-	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
-	assert_bool(await CoreActivation.run_casts(_main, caster, dmg_report)).override_failure_message(
-		"run_casts must decline damage cast when wound_alloc switch is OFF (a HOLD: line + count, so true)").is_true()
-	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))).override_failure_message(
-		"the declined cast is not counted as held").is_equal(held_before + 1)
-	assert_bool(await CoreActivation.run_ai(_main, caster, dmg_door, null, h, [], true)).override_failure_message(
-		"run_ai must decline damage cast when wound_alloc switch is OFF").is_false()
+		"probe_casts must take a damage cast at a human defender when the wound_alloc switch is OFF").is_true()
 	assert_bool(SoloHarness.probe_casts(_main, caster, buff_report, h)).override_failure_message(
 		"probe_casts should still take non-damage buff when wound_alloc switch is OFF").is_true()
 	_main.solo_controller._core_node_ready().release(h)

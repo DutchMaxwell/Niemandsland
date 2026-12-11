@@ -11311,39 +11311,6 @@ func _solo_reset_all_fatigue() -> void:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
 
 
-## #172 — does the owner get an allocation choice? Grilled gates: interactive solo HUMAN
-## unit only (never the AI's, never batch/harness, never both-AI, never MP co-op where the
-## peer cannot drive the click), never a regiment pool (no per-model identity), never an
-## overkill wipe (no real choice) — and only when the choice can matter: a Tough model in
-## the joined chain, or mixed loadouts across the alive models.
-func _solo_wound_choice_matters(target: GameUnit, wounds: int) -> bool:
-	if _solo_batch or _solo_both_ai or _solo_is_ai_unit(target):
-		return false
-	if network_manager != null and network_manager.is_multiplayer_active():
-		return false
-	var chain: Array = _solo_joined_chain(target)
-	var alive := 0
-	var pool := 0
-	var has_tough := false
-	var loadouts := {}
-	for cu in chain:
-		var gu := cu as GameUnit
-		if gu == null:
-			continue
-		for m in gu.models:
-			var mi := m as ModelInstance
-			if mi == null or not mi.is_alive:
-				continue
-			alive += 1
-			pool += maxi(int(mi.wounds_current), 1)
-			if int(mi.wounds_max) > 1:
-				has_tough = true
-			loadouts[str(mi.properties.get("weapons", [])) + "|" + str(mi.properties.get("equipment", []))] = true
-	if alive <= 1 or wounds >= pool:
-		return false
-	return has_tough or loadouts.size() > 1
-
-
 ## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
 ## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds. A click wounds nothing - it appends the
 ## model's place among the target's living models to `collect` and previews a pip on this screen. `wounds` 0 = unknown.

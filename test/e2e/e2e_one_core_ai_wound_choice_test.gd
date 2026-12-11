@@ -120,8 +120,6 @@ func _play(mixed: bool) -> int:
 		for u in units:
 			if int((u as GameUnit).unit_properties["player_id"]) == 1:
 				alive0 += _main._solo_combined_alive(u)
-				assert_bool(_main._solo_wound_choice_matters(u, 2)).override_failure_message(
-					"the human unit's allocation choice (mixed=%s)" % mixed).is_equal(mixed)
 		_main.seed_tray_rng(s)
 		for i in 3:
 			await _main._solo_activate_one_ai()

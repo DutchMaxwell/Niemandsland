@@ -486,42 +486,8 @@ func _assert_tail(door: Dictionary, wounds_left: int) -> void:
 
 ## R-RULES F1: a planned burst of casts that fails the casts-alone call's opening guard must not vanish: the door holds the
 ## list with one line naming the reason, counts it as `held_cast`, throws no cast die and leaves the planner's spend standing.
-## The guard's two reasons are reachable from the switches: the wound-allocation choice off for a damage cast whose owner
-## picks casualties, and no dice roller. RED before F1: the guard returned false with nothing written.
-func test_a_damage_cast_with_the_wound_allocation_choice_off_is_held() -> void:
-	# The chooser only matters for a PLAYER's unit, so P2 is the player here and the foe is a Tough unit; the cast is passed
-	# to `run_casts` itself, the guard under test.
-	var caster := ParityTable._make_unit(_main, MYSTIC, STAFF)
-	var foe := ParityTable._make_unit(_main, FOE.merged({"models": 2, "tough": 2}, true), {})
-	var slots: Dictionary = (_main.solo_ai_slots as Dictionary).duplicate()
-	_main.solo_ai_slots.clear()
-	_main.solo_ai_slots[1] = true   # only P1 is the AI; the foe (P2) is a player's unit
-	_main._solo_both_ai = false
-	SoloHarness.instant(_main, false)   # the sweep flag, and the chooser is never asked in a sweep
-	CoreActivation._choice_on["wound_alloc"] = false
-	caster.casts_current = 2
-	var cast := {"caster": caster, "caster_unit": caster, "name": "Psychic Blast", "spell": PSYCHIC_BLAST, "targets": [foe],
-		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1}
-	assert_object(CoreActivation._cast_wound_chooser(_main, {"casts": [cast]})).override_failure_message("fixture: no chooser") \
-		.is_not_null()
-	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
-	var lines: Array = []
-	var tap := Harness._line_tap(lines)
-	_main.battle_log.entry_added.connect(tap)
-	var took: bool = await CoreActivation.run_casts(_main, caster, {"casts": [cast]})
-	_main.battle_log.entry_added.disconnect(tap)
-	_main.solo_ai_slots.clear()
-	for k in slots:
-		_main.solo_ai_slots[k] = slots[k]
-	_main._solo_both_ai = true
-	SoloHarness.instant(_main, true)
-	CoreActivation._choice_on.erase("wound_alloc")
-	Harness._free_units(_main, [caster, foe])
-	assert_bool(took).override_failure_message("a held list is dealt with, so the call must answer true").is_true()
-	_assert_held({"lines": lines, "rolls": [], "tokens": caster.casts_current, "takes": false},
-		held_before, "wound_alloc_off", "the target's owner picks casualties with the choice off")
-
-
+## The guard's reason is reachable from the switches: no dice roller. RED before F1: the guard returned false with nothing
+## written.
 func test_a_cast_without_a_dice_roller_is_held() -> void:
 	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 	var roller = _main.dice_roller_control
