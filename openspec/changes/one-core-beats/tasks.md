@@ -119,3 +119,18 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   (`EPOCH_119_RULE_SIGHT`; 118 is reserved). Before, they read only the `los_pairs` matrix, which no door capture sends,
   so they were open in the game. The 3.5.x Breath Attack (AoF Regiments) is gated the same way: its book text names line
   of sight.
+
+## 11. round-start
+
+- [x] 11.1 feat(core): the order of the round-start beats (growth markers, the mobile marker, Battleborn recovery, Ambush
+  arrivals, Reinforcement) is a core answer (`round::round_start_beats`, door `round_start_beats`, today's order: the book
+  fixes only Reinforcement after Ambush); `main.gd:_solo_round_start` only applies it and leaves the census group `beats`.
+  The both-AI round start runs `_solo_round_start` too (its own copy is gone); it still skips the mobile-marker beat
+  as it always did, until 11.2.
+- [x] 11.2 fix(solo): the both-AI round start walks the mobile marker (drop the skip in `SoloController.round_start_beats`);
+  changes recorded arena outcomes on VIP Escort games: rules-epoch question first.
+- [ ] 11.3 fix(core): the round-start order is the owner's dominant pick (GF / AoF Advanced Rulebook v3.6.0 p.13: the
+  player the rules affect decides the order): Shaken recovery, Ambush arrivals and Reinforcement before the growth
+  markers, so a recovered or just-arrived grower gets its marker; new rules epoch.
+- [x] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat ran on that path): it runs
+  the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).

@@ -99,3 +99,21 @@ func test_a_shaken_unit_without_a_recovery_rule_does_not_roll(timeout := 120000)
 		.override_failure_message("step 2.6b — a unit without the rule rolled a recovery") \
 		.is_equal(0)
 	await E2EBoot.settle(get_tree())
+
+
+## one-core-beats 11.4: the hot-seat Automatic round start runs the core's beat order with its growth beat, so a per-round
+## Growth rule ("Piercing Growth", gf Alien Hives) places its marker as at every other table. RED before the fix: the
+## two-human round start had no growth beat and the counter stayed 0.
+func test_a_growth_unit_ticks_at_the_hotseat_round_start(timeout := 120000) -> void:
+	var p1 := _register(1, "Rifles", Vector3(-0.3, 0.0, 0.0))
+	var p2 := _register(2, "Hive Warriors", Vector3(0.3, 0.0, 0.0), ["Piercing Growth"])
+	p2.unit_properties["game_system"] = "gf"
+	p2.unit_properties["faction_folder"] = "alien_hives"
+	_hotseat_automatic()
+	await _activate(p1)
+	await _activate(p2)   # both spent -> round 2 begins; the round-start beats run
+	assert_int(_main.opr_army_manager.current_round) \
+		.override_failure_message("the round did not advance").is_equal(2)
+	assert_int(int(p2.unit_properties.get("growth_piercing_growth", 0))) \
+		.override_failure_message("the hot-seat round start placed no growth marker").is_equal(1)
+	await E2EBoot.settle(get_tree())

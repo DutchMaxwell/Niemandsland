@@ -159,11 +159,37 @@ pub fn roll_off_traced(rng: &mut GodotRng) -> RollOff {
         let d1 = rng.randi_range(1, 6);
         let d2 = rng.randi_range(1, 6);
         attempts.push((d1, d2));
-        if d1 != d2 {
-            return RollOff { attempts, winner: if d1 > d2 { 1 } else { 2 } };
+        let winner = roll_off_winner(d1, d2);
+        if winner != 0 {
+            return RollOff { attempts, winner };
         }
     }
     RollOff { attempts, winner: 1 }
+}
+
+/// Who wins one pair of roll-off dice: side 1 rolled `a`, side 2 rolled `b`. GF / AoF Advanced Rulebook v3.6.0 p.4,
+/// ROLL-OFFS: "all players involved in the roll-off must roll one die, and then compare their results. The player with
+/// the highest result wins the roll-off, and in the event of a tie the players must re-roll until there is a winner."
+/// 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
+/// [`roll_off_traced`] judges every pair it draws with it, and the online guest judges the host's wire result with it.
+pub fn roll_off_winner(a: i64, b: i64) -> i64 {
+    if !(1..=6).contains(&a) || !(1..=6).contains(&b) || a == b {
+        0
+    } else if a > b {
+        1
+    } else {
+        2
+    }
+}
+
+/// The side that places the first Re-Deployment unit, from the deployment roll-off's `roll_off_winner` (1 or 2). The
+/// army books (3.6.1, Re-Deployment): "Players alternate in placing Re-Deployment units, starting with the player that
+/// activates next." Re-Deployment happens after deployment, before round 1, so the next activation is round 1's first
+/// turn - GF / AoF Advanced Rulebook v3.6.0 p.7: "On the first round of the game, the player that won the deployment
+/// roll-off gets the first turn." 0 when `roll_off_winner` names no side. [`redeployment_pass_from`] takes the answer
+/// as its `first_side`.
+pub fn redeploy_first_side(roll_off_winner: i64) -> i64 {
+    if roll_off_winner == 1 || roll_off_winner == 2 { roll_off_winner } else { 0 }
 }
 
 /// The roll-off on a stream the core seeds itself: `GodotRng::new(seed)` is the table's `rng.seed = seed`, so a
@@ -356,6 +382,10 @@ pub struct SideUnit {
     pub scout: bool,
     /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
     pub reserved: bool,
+    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush "May be set aside before deployment".
+    pub ambush: bool,
+    /// D7 — it stands on the table as deployed: a unit already placed was not set aside.
+    pub deployed: bool,
 }
 
 /// The transport fill's candidates (official Solo rules p.58, "the AI must always place random units in each
@@ -382,6 +412,17 @@ pub fn own_drops(units: &[SideUnit]) -> Vec<usize> {
 pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && u.scout && !u.attached && !u.reserved)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// D7 — the units set aside in Ambush reserve before deployment (GF v3.6 p.13 Ambush: "May be set aside before
+/// deployment"), indices into `units` in list order: alive, the reserve claim, not joined to a host (it deploys with
+/// it), not riding a transport ("Transports may deploy with units inside": the cargo rides its transport, S1.5), not
+/// already held, not deployed.
+pub fn ambush_set_aside(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && u.ambush && !u.attached && !u.riding && !u.reserved && !u.deployed)
         .map(|(i, _)| i)
         .collect()
 }
@@ -1859,6 +1900,54 @@ pub fn place_unit_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
             )
         })
         .collect()
+}
+
+/// Which layout a unit put down at its spot takes (`SoloController._place_unit_at`): the footprint the deploy placer
+/// checked, the footprint a reserve arrival was checked with, or the fixed grid (an unchecked drop).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceLeg {
+    Fixed,
+    Deploy,
+    Arrival,
+}
+
+/// The checked deployment footprint of `n` models with the widest base radius `base_r` (`deploy_footprint_offsets`),
+/// shrunk under the coherency chain of `system`'s book at `rules_epoch` (6" or 9", `Book::chain_in_at`).
+pub fn deploy_footprint_for(n: usize, base_r: f64, system: &str, rules_epoch: u32) -> Vec<(f64, f64)> {
+    deploy_footprint_offsets(n, base_r, crate::rules::book(system).chain_in_at(rules_epoch) <= 6.0)
+}
+
+/// A unit's `n` models (its own and its joined heroes') put down at `spot` (`_place_unit_at`'s loose branch): the
+/// footprint its leg checked (`place_deployed_models` / `place_arrived_models`, each from its epoch) or the fixed grid.
+/// A regiment whose tray is gone has no footprint of its own (its block is the tray's) and takes the fixed grid.
+// The table drop's inputs one to one (parity-critical); a bundling struct would only rename them.
+#[allow(clippy::too_many_arguments)]
+pub fn place_loose_models(
+    spot: (f64, f64),
+    n: usize,
+    base_r: f64,
+    system: &str,
+    regiment: bool,
+    leg: PlaceLeg,
+    rules_epoch: u32,
+) -> Vec<(f64, f64)> {
+    if regiment {
+        return place_unit_models(spot, n);
+    }
+    match leg {
+        PlaceLeg::Fixed => place_unit_models(spot, n),
+        PlaceLeg::Deploy => place_deployed_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+        PlaceLeg::Arrival => place_arrived_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+    }
+}
+
+/// `_place_unit_at`'s regiment branch: the `n` models of the heroes joined to a regiment stand in one row directly
+/// behind its block, 8 cm toward the own table edge (+z when the spot lies in the +z half, else -z), `DEPLOY_SPACING_M`
+/// apart from the spot's x. GDScript doubles narrowed at the Vector3 ctor, like `place_unit_models`.
+pub fn regiment_hero_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
+    let (sx, sz) = (spot.0 as f32 as f64, spot.1 as f32 as f64);
+    let back = if sz > 0.0 { 0.08 } else { -0.08 };
+    (0..n).map(|i| ((sx + i as f64 * DEPLOY_SPACING_M) as f32 as f64, (sz + back) as f32 as f64)).collect()
 }
 
 /// One side's whole pregame (design §3.2): `deploy_begin`'s draw phases on a
@@ -4578,6 +4667,112 @@ pub fn mission_recycle_due(recycle: bool, covered: bool, recycled: bool, held: b
     recycle && covered && !recycled && !held && !copy_made
 }
 
+/// D8a/D11a — a mission's reserve rule as the catalog writes it (`assets/solo/missions.json` "reserves"); a key the
+/// entry leaves out takes the table's default. GF v3.6.0 Advanced Missions p.26: The Rescue "Players may only deploy up
+/// to half of their units, and keep the other half in reserves", Last Stand "When an attacker's unit is fully destroyed
+/// for the first time, it is placed in reserves".
+#[derive(Debug, Clone, PartialEq)]
+pub struct MissionReserveRule {
+    /// The sides the rule covers: "both", "attacker" or "defender".
+    pub who: String,
+    /// Last Stand: a covered side's destroyed unit comes back once, and a side with nothing on the table loses them.
+    pub recycle: bool,
+    /// The die each held unit needs.
+    pub arrive_on: i64,
+    /// The first round a held unit rolls. The Rescue says "at the beginning of each round after the first", Last Stand
+    /// "at the beginning of each round"; both are round 2, because a Last Stand unit is destroyed in round 1 at the
+    /// earliest and so is first held at the start of round 2 (lead ruling 10.12.: one `from_round`).
+    pub from_round: i64,
+}
+
+impl Default for MissionReserveRule {
+    fn default() -> Self {
+        Self { who: "both".into(), recycle: false, arrive_on: 4, from_round: 2 }
+    }
+}
+
+/// The slots a mission reserve rule covers, attacker first: `who` "both" or the role's own name.
+pub fn mission_reserve_sides(rule: &MissionReserveRule, attacker: i64, defender: i64) -> Vec<i64> {
+    [("attacker", attacker), ("defender", defender)].into_iter()
+        .filter(|(role, _)| rule.who == "both" || rule.who == *role).map(|(_, slot)| slot).collect()
+}
+
+/// One unit of a side at a round start, in roster order: `[side, alive, mission, held]` (`mission` = set aside as a
+/// mission reserve, `held` = still off the table in reserve).
+pub type MissionUnit = (i64, bool, bool, bool);
+
+/// One covered side's mission reserves at a round start (`mission_reserve_round`); indices into the caller's rows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MissionSide {
+    pub slot: i64,
+    /// Alive mission reserves still held, in roster order.
+    pub held: Vec<usize>,
+    /// The alive units not held in reserve. A unit still held off the table (a mission reserve or an ordinary Ambush
+    /// reserve) is not "on the table" (Last Stand: "if at the beginning of a round the attacker has no units on the
+    /// table"; lead ruling 10.12. Q1: book literal).
+    pub on_table: usize,
+    /// Last Stand: "if at the beginning of a round the attacker has no units on the table, then any remaining reserves
+    /// are destroyed" (`mission_reserves_lost`, over every unit held in reserve).
+    pub lost: bool,
+    /// The units destroyed by that loss: every alive unit held in reserve, mission reserves and ordinary Ambush
+    /// reserves alike ("any remaining reserves"; lead ruling 10.12., consistent with Q1). Empty without a loss.
+    pub lost_units: Vec<usize>,
+    /// The held units that roll this round's die: none before `from_round` or after a loss. A unit whose roll
+    /// succeeded but did not land rolls again next round (ruling 10.12. Q6: every unit in reserve rolls each round).
+    pub rolls: Vec<usize>,
+}
+
+/// D8a — whether a mission's reserve arrivals are open at the start of `round_no` (dice rolled, zone and gates set).
+pub fn mission_arrivals_open(rule: &MissionReserveRule, round_no: i64) -> bool {
+    round_no >= rule.from_round
+}
+
+/// D8a/D11a — the round start of a mission's reserves, per covered side (attacker first).
+pub fn mission_reserve_round(rule: &MissionReserveRule, attacker: i64, defender: i64, units: &[MissionUnit],
+        round_no: i64) -> Vec<MissionSide> {
+    mission_reserve_sides(rule, attacker, defender).into_iter().map(|slot| {
+        let alive: Vec<usize> = (0..units.len()).filter(|&i| units[i].0 == slot && units[i].1).collect();
+        let held: Vec<usize> = alive.iter().copied().filter(|&i| units[i].2 && units[i].3).collect();
+        let reserves: Vec<usize> = alive.iter().copied().filter(|&i| units[i].3).collect();
+        let on_table = alive.len() - reserves.len();
+        let lost = mission_reserves_lost(rule.recycle, round_no, rule.from_round, on_table, reserves.len());
+        let rolls = if lost || !mission_arrivals_open(rule, round_no) { Vec::new() } else { held.clone() };
+        let lost_units = if lost { reserves } else { Vec::new() };
+        MissionSide { slot, held, on_table, lost, lost_units, rolls }
+    }).collect()
+}
+
+/// A unit a player placed from reserve: is it a mission reserve, its centre and its model bases.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedReserve {
+    pub mission: bool,
+    pub centre: (f64, f64),
+    pub models: Vec<Occupied>,
+}
+
+/// What a mission reserve placement breaks (`mission_reserve_judge`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ReserveBreak {
+    Zone,
+    Gate(GateBreak),
+}
+
+/// D8a — the first mission reserve of a player's hand-over that breaks its arrival rule, with its index: the zone
+/// first (the unit's centre, `zones_contain`; KNOWN DEVIATION Q3, the AI placer reads every base), then the mission's
+/// gates against `enemies` and `markers` (`gate_break`, no friend gate). Units that are no mission reserve are not
+/// judged. The table warns on this answer and the placement stands (maintainer ruling 29.11.: a human rule break at
+/// the table is warned and allowed).
+pub fn mission_reserve_judge(zones: &[Zone], min_from_enemy_in: f64, min_from_marker_in: f64, placed: &[PlacedReserve],
+        enemies: &[Occupied], markers: &[(f64, f64)]) -> Option<(usize, ReserveBreak)> {
+    placed.iter().enumerate().filter(|(_, u)| u.mission).find_map(|(i, u)| {
+        if !zones_contain(zones, u.centre) {
+            return Some((i, ReserveBreak::Zone));
+        }
+        gate_break(&u.models, min_from_enemy_in, min_from_marker_in, 0.0, enemies, markers, &[])
+            .map(|g| (i, ReserveBreak::Gate(g)))
+    })
+}
+
 /// Puts a parked unit back on the table at `spot`, in the round `round_no`.
 /// The STATICS ride in explicitly since the S5 template seam (SPAWN_DESIGN
 /// _2026-09-08 §3.3): the caller owns which profile's shape the unit comes
@@ -4788,6 +4983,9 @@ pub struct ReserveClaim {
     pub counts_as: String,
     /// A claiming alias rides the Infiltrate primitive (Surprise Attack): the arrival ring and label are Infiltrate's.
     pub infiltrate_alias: bool,
+    /// Rapid Ambush on the unit, own or item-granted, by its exact name (army books 3.6: "may be deployed at the start
+    /// of any round, including the first"): the held unit's arrival window opens in round 1 (`HeldReserve.rapid`).
+    pub rapid: bool,
 }
 
 /// The three names that are the reserve family by their own name (Rapid Ambush: "Counts as having Ambush").
@@ -4807,7 +5005,11 @@ pub fn reserve_claim(reg: &mut crate::rules::Registries, p: &crate::state::Profi
             names.push(n);
         }
     }
-    let mut c = ReserveClaim { reserve: names.iter().any(|n| RESERVE_LITERALS.contains(&n.as_str())), ..Default::default() };
+    let mut c = ReserveClaim {
+        reserve: names.iter().any(|n| RESERVE_LITERALS.contains(&n.as_str())),
+        rapid: names.iter().any(|n| n == "Rapid Ambush"),
+        ..Default::default()
+    };
     let map = reg.rules_for(&p.game_system);
     for primitive in ["Ambush", "Infiltrate"] {
         for n in names.iter().filter(|n| *n != "Ambush" && *n != "Infiltrate") {
@@ -5268,12 +5470,15 @@ pub fn arrival_round(u: &HeldReserve) -> i64 {
 
 /// D7 — the round-start arrival hand-over the table asks about: `held` per side ([slot 1, slot 2]), `opener` = the
 /// side that activates next, `last` = the side that placed last (none at the start), `passed` = a side that said
-/// "none this round" or has no legal spot left (dry for the rest of this round).
+/// "none this round" or has no legal spot left (dry for the rest of this round). `last_activator` = the side that took
+/// the last activation of the previous round (round 1: the roll-off loser); when given, the core names the opener from
+/// it (`arrival_opener`) and `opener` is not read.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct ArrivalTurn {
     pub round: i64,
     pub opener: u8,
+    pub last_activator: Option<u8>,
     pub last: Option<u8>,
     pub held: [Vec<HeldReserve>; 2],
     pub passed: [bool; 2],
@@ -5288,6 +5493,14 @@ pub struct ArrivalStep {
     pub alone: bool,
 }
 
+/// D7 — "the player that activates next" at a round start, from the side that took the last activation of the previous
+/// round. GF v3.6 p.7: "On each new round the player that finished activating first on the last round gets the first
+/// turn"; with two players the side that did not take the last activation finished first. Round 1: the table hands the
+/// roll-off loser, so the roll-off winner ("gets the first turn", p.7) opens.
+pub fn arrival_opener(last_activator: u8) -> u8 {
+    if last_activator == 1 { 2 } else { 1 }
+}
+
 /// D7 (M1) — the ONE source of the round-start arrival order. GF v3.6 p.13: "Players alternate in placing Ambush
 /// units, starting with the player that activates next." A side with nothing that may arrive, or that passed, is
 /// skipped; both dry = done.
@@ -5299,7 +5512,11 @@ pub fn arrival_next(t: &ArrivalTurn) -> ArrivalStep {
         t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
     };
     let r = [ready(0), ready(1)];
-    let opener = if t.opener == 2 { 2 } else { 1 };
+    let opener = match t.last_activator {
+        Some(a) => arrival_opener(a),
+        None if t.opener == 2 => 2,
+        None => 1,
+    };
     match alternate(opener, t.last, [r[0].len(), r[1].len()]) {
         None => ArrivalStep::default(),
         Some((slot, _, alone)) => ArrivalStep { slot: Some(slot), ready: r[usize::from(slot - 1)].clone(), alone },

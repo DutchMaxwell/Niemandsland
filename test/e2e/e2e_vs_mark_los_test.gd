@@ -66,11 +66,11 @@ func _bearer_and_target() -> Array:
 
 
 ## Every "grants_rule" name currently active in `member`'s once-mod chain (the seam
-## _solo_apply_vs_marks writes through _solo_record_spell_mod and _solo_mods_of_chain reads
+## _solo_apply_vs_marks writes through _solo_record_spell_mod and SoloHarness.chain_spell_records reads
 ## back — see main.gd:15050 / main.gd:3427).
 func _granted_rules(member: GameUnit) -> Array:
 	var out: Array = []
-	for m in _main._solo_mods_of_chain(member):
+	for m in SoloHarness.chain_spell_records(_main, member):
 		out.append(str((m as Dictionary).get("grants_rule", "")))
 	return out
 
@@ -79,7 +79,7 @@ func _granted_rules(member: GameUnit) -> Array:
 ## a Mark's record lands here, on the marked enemy, not on the bearer).
 func _attacker_records(member: GameUnit) -> Array:
 	var out: Array = []
-	for m in _main._solo_mods_of_chain(member):
+	for m in SoloHarness.chain_spell_records(_main, member):
 		if str((m as Dictionary).get("beneficiary", "")) == "attackers":
 			out.append(str((m as Dictionary).get("grants_rule", "")))
 	return out

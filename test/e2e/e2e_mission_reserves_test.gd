@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## enemy and marker. The phase fixture reuses the D7a e2e's shape.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 const INCH := 0.0254
 const TRAY := Vector3(5.0, 0.0, 0.0)
 
@@ -100,3 +101,143 @@ func test_the_reserve_dice_are_one_roll_per_side_and_only_a_winner_may_arrive() 
 			var tail := text.substr(text.find(line))
 			tail = tail.substr(0, tail.find("\n"))
 			assert_bool(tail.contains("arrives this round")).is_equal(wins)
+
+
+## D7-M witness: the table's mission reserve judge as it stood before the door (main.gd _solo_reserve_arrival_violation,
+## frozen verbatim but for the facade seams), the twin the door replaced.
+func _frozen_violation(placed: Array) -> String:
+	var solo_controller: SoloController = _main.solo_controller
+	var cfg := ReserveFacade.reserve_cfg(_main)
+	for g in placed:
+		var gu := g as GameUnit
+		if cfg.is_empty() or gu == null or not bool(gu.unit_properties.get("mission_reserve", false)):
+			continue
+		var c := solo_controller.unit_centre(gu)
+		if not SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, ReserveFacade.deploy_board_in(_main)), Vector2(c.x, c.z)):
+			return "%s must arrive inside the marked zone — move it, then ✓" % gu.get_name()
+		var models: Array = []
+		for m in gu.get_alive_models():
+			var mi := m as ModelInstance
+			if mi != null and mi.node != null:
+				models.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z),
+					"radius": solo_controller.model_base_radius_m(mi)})
+		var markers: Array = []
+		if _main.terrain_overlay != null:
+			for o in _main.terrain_overlay.get_objectives():
+				markers.append(Vector2(o.x, o.z))
+		var why := SoloController.gate_violation((cfg.get("gates", {}) as Dictionary), models,
+			solo_controller.bases_of_slot(solo_controller.ai_slot), [], markers)
+		if not why.is_empty():
+			return "%s %s — move it, then ✓" % [gu.get_name(), why]
+	return ""
+
+
+func _judge_key(text: String) -> String:
+	return "zone" if text.contains("marked zone") else "enemy" if text.contains("enemy") \
+		else "marker" if text.contains("objective") else "fine" if text.is_empty() else text
+
+
+## D7-M door witness: every placement of a held human reserve (alone, and behind a unit that is no mission reserve) on a
+## 2" grid over the whole table, with the fixture's gates (12"/12") and with none, gets the frozen table's answer from
+## the core door mission_reserve_judge (zone by the centre, then the gates; KNOWN DEVIATIONS Q2/Q3 kept).
+func test_the_mission_reserve_judge_door_matches_the_frozen_table_judge() -> void:
+	var both: Array = await _deploy()
+	var hu: Array = both[1]
+	var held: Array = hu.filter(func(u: GameUnit) -> bool: return bool(u.unit_properties.get("mission_reserve", false)))
+	var res := held[0] as GameUnit
+	var plain := hu[0] as GameUnit
+	var reserves: Dictionary = MissionCatalog._catalog()["reserve_fixture"]["reserves"]
+	var counts := {}
+	var n := 0
+	for gates in [reserves["gates"], {}]:
+		reserves["gates"] = gates
+		for xi in range(-19, 20):
+			for zi in range(-13, 14):
+				var p := Vector3(float(xi) * 2.0 * INCH, 0.0, float(zi) * 2.0 * INCH)
+				for m in res.models:
+					(m as ModelInstance).node.global_position = p
+				for placed in [[res], [plain, res]]:
+					var want := _frozen_violation(placed)
+					var got := ReserveFacade.reserve_arrival_violation(_main, placed)
+					n += 1
+					var key := _judge_key(want)
+					counts[key] = int(counts.get(key, 0)) + 1
+					# the wording is a warning since the warn-and-allow fix; the judged unit and the broken rule are the same
+					assert_str(_judge_key(got) + " " + got.trim_prefix("⚠ ").get_slice(" ", 0)) \
+						.override_failure_message("at %s (%s): door '%s' vs table '%s'" % [p / INCH, gates, got, want]) \
+						.is_equal(key + " " + want.get_slice(" ", 0))
+	print("MISSION JUDGE SWEEP cases=%d %s" % [n, JSON.stringify(counts)])
+	# the centre marker's 12" gate lies inside the band's own boundary on this table (the zone answers first there); the
+	# marker gate itself is pinned by the core's own cases (mission_reserve.rs)
+	for key in ["zone", "enemy", "fine"]:
+		assert_bool(counts.has(key)).override_failure_message("the sweep must reach '%s'" % key).is_true()
+
+
+## Q2 fix (maintainer ruling 29.11., RULING 09.12. CORRECTION: a human rule break at the table is warned, never refused):
+## a human mission reserve that rolled its arrival and is placed outside the marked arrival zone STANDS, with one warning
+## line in the battle log; the same unit placed inside the zone, clear of enemies and the marker, is not warned.
+func _land_held_reserve(at: Vector3) -> GameUnit:
+	var both: Array = await _deploy()
+	var res: GameUnit = (both[1] as Array).filter(func(u: GameUnit) -> bool:
+		return bool(u.unit_properties.get("mission_reserve", false)))[0]
+	res.unit_properties["mission_arrival_round"] = 2
+	_main.opr_army_manager.current_round = 2
+	ReserveFacade.open_human_ambush_prompt(_main, 2, [res])
+	await _runner.simulate_frames(4)
+	for m in res.models:
+		(m as ModelInstance).node.global_position = at
+	ReserveFacade.confirm_placed(_main)
+	await _runner.simulate_frames(8)
+	return res
+
+
+func test_a_mission_reserve_placed_outside_its_zone_stands_with_a_warning() -> void:
+	var res := await _land_held_reserve(Vector3(0.0, 0.0, 0.0))   # the table centre: outside the 12" edge band
+	var stands := not SoloController.unit_in_reserve(res)
+	if not stands:
+		ReserveFacade.keep_waiting(_main)   # the old refusal re-opened the prompt: close it
+		await _runner.simulate_frames(4)
+	assert_bool(stands).override_failure_message("the placement stands: %s" % _log_text()).is_true()
+	assert_int(_log_text().count("⚠ %s arrives outside the marked zone" % res.get_name())) \
+		.override_failure_message("one warning line: %s" % _log_text()).is_equal(1)
+
+
+func test_a_mission_reserve_placed_inside_its_zone_clear_of_enemies_is_not_warned() -> void:
+	var res := await _land_held_reserve(Vector3(-33.0 * INCH, 0.0, -21.0 * INCH))   # a corner of the edge band
+	var stands := not SoloController.unit_in_reserve(res)
+	if not stands:
+		ReserveFacade.keep_waiting(_main)
+		await _runner.simulate_frames(4)
+	assert_bool(stands).override_failure_message("the placement stands: %s" % _log_text()).is_true()
+	assert_bool(_log_text().contains("⚠ %s" % res.get_name())).override_failure_message(_log_text()).is_false()
+
+
+## A human mission reserve that has landed is an ordinary unit again, as the AI's is (_finish_reserve_arrival): the
+## mission flag goes with the reserve flag. With the flag kept, Last Stand's "fully destroyed for the first time, it is
+## placed in reserves" (GF v3.6.0 Advanced Missions p.26) never fired for it: the core read it as still held.
+func test_a_landed_human_mission_reserve_is_an_ordinary_unit_again() -> void:
+	var res := await _land_held_reserve(Vector3(-33.0 * INCH, 0.0, -21.0 * INCH))   # a corner of the edge band
+	if SoloController.unit_in_reserve(res):
+		ReserveFacade.keep_waiting(_main)
+		await _runner.simulate_frames(4)
+	assert_bool(SoloController.unit_in_reserve(res)).override_failure_message("it landed: %s" % _log_text()).is_false()
+	assert_bool(res.unit_properties.has("mission_reserve")) \
+		.override_failure_message("a landed unit is no mission reserve any more").is_false()
+
+
+func test_a_landed_human_reserve_destroyed_for_the_first_time_returns_once_in_last_stand() -> void:
+	var res := await _land_held_reserve(Vector3(-33.0 * INCH, 0.0, -21.0 * INCH))
+	if SoloController.unit_in_reserve(res):
+		ReserveFacade.keep_waiting(_main)
+		await _runner.simulate_frames(4)
+	(MissionCatalog.get_mission("reserve_fixture")["reserves"] as Dictionary)["recycle"] = true   # Last Stand's return
+	var src := res.source_data as OPRApiClient.OPRUnit   # a real profile, so the full-strength copy can be built
+	src.name = res.get_name()
+	src.size = res.models.size()
+	src.base_size_round = 25
+	src.game_system = "gf"
+	res.unit_properties["faction_folder"] = "ratmen_clans"
+	ReserveFacade.destroy_unit(_main, res)
+	var copies: Array = _main.opr_army_manager.get_game_units_for_player(1).filter(func(g: GameUnit) -> bool:
+		return bool(g.unit_properties.get("recycled", false)))
+	assert_int(copies.size()).override_failure_message("one full-strength copy in reserve: %s" % _log_text()).is_equal(1)

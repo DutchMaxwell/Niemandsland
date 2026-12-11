@@ -335,6 +335,26 @@ pub fn table_member(d: &VarDictionary) -> nml_core::unit::TableMember {
     nml_core::unit::TableMember { p: profile_of(d), alive: dint(d, "alive", 0) }
 }
 
+/// One member of the table's rules view (`AiEv.rules_view`): `alive` and the rule list, a `{"name": ...}` entry read by
+/// its name the way `GameUnit.has_special_rule` reads it (imported units carry both shapes).
+pub fn rules_member(d: &VarDictionary) -> nml_core::unit::TableMember {
+    let mut m = table_member(d);
+    m.p.special_rules = darr(d, "special_rules")
+        .iter_shared()
+        .map(|v| v.try_to::<VarDictionary>().map(|e| dtext(&e, "name")).unwrap_or_else(|_| text(&v)))
+        .collect();
+    m
+}
+
+/// The joined unit of a rules view: the host member and one member per entry of its `heroes` array.
+pub fn rules_unit(view: &VarDictionary) -> (nml_core::unit::TableMember, Vec<nml_core::unit::TableMember>) {
+    let heroes = darr(view, "heroes")
+        .iter_shared()
+        .map(|h| rules_member(&h.try_to::<VarDictionary>().unwrap_or_default()))
+        .collect();
+    (rules_member(view), heroes)
+}
+
 /// NML-1073 M2-5b — this activation's DYNAMIC profile reading per unit, in the
 /// state's own key order (= roster order).
 ///

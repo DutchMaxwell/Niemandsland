@@ -74,7 +74,7 @@ func _scene(epoch: int, cols: int, rows: int, dx: float, dz: float, along_x: boo
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
 	for _it in 3:
-		var gap := solo.nearest_melee_gap_in(hounds, target)
+		var gap := CoreActivation.melee_gap_in(hounds, target)
 		for m in hounds.models:
 			(m as ModelInstance).node.global_position.x -= (gap - 1.5) * IN2M
 	return [solo, hounds, target]
@@ -134,7 +134,7 @@ func test_a_hounds_line_with_a_far_trailing_route_charges_on_its_own_budget() ->
 	assert_dict(solo.core_move_holds).is_empty()
 	var snap_in := solo.last_core_snap_in   # the core move door's charge snap
 	assert_float(snap_in).is_greater(0.0)
-	assert_float(solo.nearest_melee_gap_in(sc[1], sc[2])).is_less_equal(EPS)
+	assert_float(CoreActivation.melee_gap_in(sc[1], sc[2])).is_less_equal(EPS)
 	var longest := _longest_walk_in(solo)
 	assert_float(longest).is_less_equal(12.0 + EPS)
 	assert_float(longest + snap_in).is_greater(12.0 + EPS)   # trailing model could not have taken the snap and stayed in band

@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, resolve_stochastic_tray_on_board, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, resolve_stochastic_tray_on_board, BandParts, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -52,8 +52,10 @@ pub enum Input {
     /// alone (the start's other trigger): the seams read an absent key as `start`, so an old transcript reads as it always did.
     /// `pre_melee` = the wounds that table part dealt [the activating unit, its charge target] before the capture (its Dangerous
     /// test, casts, beats): the board holds the losses, the melee result (rules 3.6) adds them to the core's own pre-melee tally.
-    /// [0, 0] = none.
-    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool, pre_melee: [i64; 2] },
+    /// [0, 0] = none. `wounds_start` = the activating unit's combined wounds (its models and joined heroes) at its activation start,
+    /// as the table snapshotted them (a fact; `None` = no snapshot): the core counts what the unit took since from its own board
+    /// (`taken_before_capture`), and `pre_melee[0]` is then the table's Dangerous wounds alone.
+    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool, pre_melee: [i64; 2], wounds_start: Option<i64> },
     /// The activation start alone, only directly after `Begin` and followed only by `Faces` and `Choice`: the core resolves
     /// Reanimation on the fed faces and stops (`step_activation`). Surprise Attack and the start's latch clears ride the action.
     Start,
@@ -265,6 +267,60 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     });
     let widened_by = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
     Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
+}
+
+/// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
+/// `reach` is the charge band without the target's Rapid Charge Mark (the adopted-charge re-gate band from
+/// `EPOCH_73_V36`), `charge` with it, `charge_band` that charge with the target's Melee Shrouding folded; `shroud` is
+/// the `[penalty_in, floor_in]` that applied, `None` when none did. `lines`: the band verdicts the activation logs
+/// (rules-must-log; the table writes them): Grounded Speed's terrain verdict on a board, Ethereal's (rules 3.6) unplaced
+/// band - the band read comes before the activation's before-attack placement, so no penalty rides it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActBands {
+    pub advance: f64, pub rush: f64, pub reach: f64, pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>,
+    pub lines: Vec<String>,
+}
+
+/// `si`'s `ActBands` against `ti` in `state`: the `band_parts` of each mode with the activation's choices handed in.
+/// `bounding_in` is the inches its Bounding roll gave (`unit::bounding_roll`; never rolled here), `feat` the Speed Feat
+/// `[advance, rush]` the seat chose to spend (the core's own endgame spend stays out), `vr_in` the Versatile Reach charge
+/// inches its pick took (0.0: the range half or no pick). Melee Shrouding: army books 3.6.1 (`EPOCH_110_EDITION_361`)
+/// drop it for a target that moved in its own activation this round when every shrouding row it carries says so. The
+/// Rapid Charge grant counts any attackers-side record on the target (a Mark's scope "melee" or a spell debuff's none, World
+/// of Pain / Running Shock), the table's reading. DEFECT core-rapid-charge-scope: `sim::rapid_charge_mark_bonus_in` still asks for
+/// scope "melee"; once the core counts the scope-less grant this read collapses to it.
+#[allow(clippy::too_many_arguments)]
+pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: usize, bounding_in: f64, feat: [f64; 2], vr_in: f64,
+    seams: Seams, terrain: &Terrain) -> ActBands {
+    let us = &statics[state.roster.profile[si]];
+    let granted = state.alive[ti] > 0 && state.buffs[ti].iter().any(|r| r.attackers && r.grants_rule.as_ref() == "Rapid Charge");
+    let mark_in = if granted && rule_on(seams.rules_epoch, crate::acts::EPOCH_66_DISTANCE_TRUTH) { us.rapid_charge_grant_in } else { 0.0 };
+    let part = |k: i64| BandParts {
+        feat: if k == ADVANCE { feat[0] } else { feat[1] },
+        vr: if k == CHARGE { vr_in } else { 0.0 },
+        rapid_mark: if k == CHARGE { mark_in } else { 0.0 },
+        ..band_parts(statics, state, state, si, k, Some(ti), bounding_in, Cover::Board(terrain), seams, false)
+    };
+    let (advance, rush, charge) = (part(ADVANCE), part(RUSH), part(CHARGE));
+    let moved = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && statics[state.roster.profile[ti]].melee_shroud_unmoved
+        && state.act_moved_round[ti] == state.round;
+    let shroud = state.shroud[ti].filter(|_| !moved);
+    let total = charge.total();
+    let mut lines = Vec::new();
+    if let Some(g) = us.grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
+        lines.push(if advance.gs != 0.0 || rush.gs != 0.0 {
+            format!("Grounded Speed: within {}\" of terrain -> +{}\"/+{}\"", g.terrain_within_in, g.advance_mod, g.rush_mod)
+        } else {
+            "Grounded Speed: in the open -> no bonus".to_string()
+        });
+    }
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && us.teleport.as_ref().is_some_and(|t| t.name == "Ethereal") {
+        lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
+    }
+    ActBands {
+        advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
+        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
+    }
 }
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
@@ -731,6 +787,18 @@ pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     (step, shots.take())
 }
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.10, Melee Morale: "the number of wounds each unit took during this activation", the part the
+/// activating unit `at` took before the table captured the board: the wounds its unit (the host and the host's joined heroes) lost
+/// since `start`, its combined wounds at the activation start as the table snapshotted them, or `dangerous`, what the table's
+/// Dangerous test on the move cost it, whichever is more. `None` start (no snapshot) or no unit = the Dangerous wounds alone.
+pub fn taken_before_capture(state: &State, at: Option<usize>, start: Option<i64>, dangerous: i64) -> i64 {
+    let (Some(i), Some(start)) = (at, start) else { return dangerous.max(0) };
+    let host = state.attached_to.get(i).copied().flatten().unwrap_or(i);
+    let chain = std::iter::once(host).chain(state.attached.get(host).into_iter().flatten().copied());
+    let now: i64 = chain.map(|u| state.wounds.get(u).map_or(0, |w| w.iter().sum::<i64>())).sum();
+    (start - now).max(dangerous).max(0)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool,
     shots: &std::cell::RefCell<Vec<crate::dice::VolleyShot>>) -> ActStep {
@@ -778,7 +846,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // `Input::Casts`: the table paid the start (including Surprise Attack) and the Dangerous test; the tray stops after the cast slot, before the beats.
     let casts_alone = t.get(1) == Some(&Input::Casts);
     let (paid_start, paid_dangerous, paid_beats, paid_surprise, paid_pre_melee) = match t.get(1) {
-        Some(Input::Paid { start, dangerous, beats, surprise, pre_melee }) => (*start, *dangerous, *beats, *surprise, *pre_melee),
+        Some(Input::Paid { start, dangerous, beats, surprise, pre_melee, wounds_start }) => (*start, *dangerous, *beats, *surprise,
+            [taken_before_capture(state, at, *wounds_start, pre_melee[0]), pre_melee[1]]),
         Some(Input::Casts) => (true, true, false, true, [0, 0]),
         _ => (false, false, false, false, [0, 0]),
     };
@@ -1954,7 +2023,7 @@ mod tests {
         let (st, mut statics) = mixed_line();
         statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 4, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
         let burst = |choice: Option<&str>| {
-            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0] }, intent(HOLD, None)];
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None }, intent(HOLD, None)];
             t.extend(choice.map(|o| Input::Choice { id: ID.into(), option: o.into() }));
             loop {
                 match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
@@ -1987,7 +2056,7 @@ mod tests {
     /// RED: land the beat by `land_wounds_with` alone (no `land_beat_alloc`) -> no ask, the answer changes nothing.
     fn beat_alloc_case(statics: &[UnitStatic], st: &State, id: &str) {
         let run = |choice: Option<&str>| {
-            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0] }, intent(HOLD, None)];
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }, intent(HOLD, None)];
             t.extend(choice.map(|o| Input::Choice { id: id.into(), option: o.into() }));
             loop {
                 match step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true) {
@@ -2019,7 +2088,7 @@ mod tests {
         let (st, mut statics) = mixed_line();
         statics[0].utility_buffs = vec![crate::unit::UtilityBuff { name: "Precision Debuff".into(), target: "enemy".into(), range_in: 60.0,
             max_targets: 1, hit_mod: -1, once: true, ..Default::default() }];
-        let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0] }, intent(HOLD, None)];
+        let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }, intent(HOLD, None)];
         let lines = loop {
             match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
                 ActStep::NeedRoll { faces, .. } => t.push(Faces(vec![6; faces])),
@@ -4544,6 +4613,33 @@ mod tests {
         assert_eq!(allowance(&statics, &st, 0, seams(), &Terrain::default()), want);
     }
 
+    /// The AI activation's bands door adds what the activation chose (Bounding inches, the spent Speed Feat, the Versatile
+    /// Reach pick) and what its target carries (the Rapid Charge Mark, Melee Shrouding gone once a 3.6.1 not-moved target
+    /// moved), never its own feat or witness pick (RED: drop the `feat`/`vr` override -> the core's endgame feat and VR
+    /// witness; drop the `moved` read -> 6.0 for the moved target).
+    #[test]
+    fn the_activation_bands_take_the_choices_and_read_the_target() {
+        let (mut st, mut statics) = squad_line();
+        let b = st.roster.index["b"];
+        let ab = |st: &State, statics: &[UnitStatic], bounding, feat, vr| activation_bands(statics, st, 0, b, bounding, feat, vr, seams(), &Terrain::default());
+        let plain = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!((plain.advance, plain.rush, plain.reach, plain.charge, plain.charge_band, plain.shroud), (6.0, 12.0, 12.0, 12.0, 12.0, None));
+        let chose = ab(&st, &statics, 3.0, [2.0, 4.0], 2.0);
+        assert_eq!((chose.advance, chose.rush, chose.reach, chose.charge), (11.0, 19.0, 21.0, 21.0), "D3 3 + feat 2/4 + VR 2 on the charge");
+        statics[0].rapid_charge_grant_in = 4.0;
+        st.buffs[b].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
+            range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
+        st.shroud[b] = Some([3.0, 6.0]);
+        let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
+        statics[0].melee_shroud_unmoved = true;
+        st.act_moved_round[b] = st.round;
+        assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).charge_band, 16.0, "3.6.1: the moved target's shrouding is gone");
+        assert!(plain.lines.is_empty(), "no band verdict to log: {:?}", plain.lines);
+        statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
+        assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).lines, ["Ethereal: not placed — no movement penalty this activation"]);
+    }
+
     /// Each model's horizontal straight line against the declared mode's allowance, refused with
     /// the O3 sentence when enforced (RED: drop the distance check -> 6.2" Advance and 12.2" Rush Ok).
     #[test]
@@ -4922,8 +5018,8 @@ mod tests {
         refused(&[Input::Casts], 0, "the activation was not started");
         refused(&[Begin, intent(HOLD, None), Input::Casts], 2, "the activation's casts alone are asked right after the start");
         refused(&[Begin, Input::Casts, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0] }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0] }], 2, "what the table paid is said right after the start");
+        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }], 2, "what the table paid is said right after the start");
         refused(&[Begin, Input::Casts, intent(HOLD, None)], 2, only);
         refused(&[Begin, Input::Casts, placed(vec![])], 2, only);
         refused(&[Begin, Input::Casts, Cancel], 2, only);

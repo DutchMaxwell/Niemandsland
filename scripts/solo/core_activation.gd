@@ -40,6 +40,69 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
+## its living models' positions and base radii and the models it was built with, over the controller's board read
+## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
+static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
+	if unit == null or sc == null:
+		return false
+	var rows := PackedFloat64Array()
+	for m in unit.get_alive_models():
+		var node: Node3D = (m as ModelInstance).node
+		if node != null and is_instance_valid(node):
+			var p := node.global_position
+			rows.append_array([p.x, p.y, p.z, SoloController.model_base_radius_m(m as ModelInstance)])
+	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
+
+
+## The nearest base-edge gap between two units, the rules core's measure (`NmlCore.melee_gap`,
+## nml_core::combat::contact_gap_in; GF/AoF Advanced Rulebook v3.6.0 p.5: closest model to closest model, base to base):
+## each side's living models with its joined heroes', through the measuring tool's shapes. `in_reach` counts only the
+## pairs within the epoch's vertical strike reach (p.9 Who Can Strike: 3", 4" before EPOCH_73_V36); false is the 3.6
+## charge-from distance and the height-blocked refusal's pair. `start_xz` (network id -> world XZ, FAB-B4) measures a
+## model of `a` from where it stood before a hand drag. Answers {"gap_in": INF when no pair, "height_in": that pair's}.
+## Packs the bases, decides nothing.
+static func melee_gap(a: GameUnit, b: GameUnit, in_reach := true, start_xz: Dictionary = {}) -> Dictionary:
+	var r: PackedFloat64Array = rules_core().melee_gap(_contact_rows(a, start_xz), _contact_rows(b, {}), in_reach,
+		AiActRecorder.rules_epoch)
+	return {"gap_in": r[0], "height_in": r[1]}
+
+
+## `melee_gap`'s gap within the vertical strike reach, in inches: 0 or less = touching, INF when no pair is in reach.
+static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
+	return float(melee_gap(a, b)["gap_in"])
+
+
+## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
+## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
+static func _contact_rows(unit: GameUnit, start_xz: Dictionary) -> PackedFloat64Array:
+	var rows := PackedFloat64Array()
+	if unit == null:
+		return rows
+	for m in unit.get_alive_models_with_attached():
+		var node := (m as ModelInstance).node
+		if node == null or not is_instance_valid(node):
+			continue
+		var s := SeparationChecker.shape_for_model(m as ModelInstance)
+		var was: Variant = start_xz.get(int(node.get_meta("network_id", 0)))
+		var at: Vector2 = was if was != null else s.center
+		rows.append_array([at.x, node.global_position.y, at.y, 1.0 if s.kind == SeparationChecker.BaseShape.Kind.OVAL else 0.0,
+			s.radius, s.semi_x, s.semi_z, s.yaw])
+	return rows
+
+
+## G4-T2 (the Hero rule): the member of `unit`'s joined chain that holds its models now, the rules core's answer
+## (`NmlCore.rules_chain_holder` over `AiEv.rules_view`): the unit while it has living models, else its first living
+## joined hero, else null; below EPOCH_73_V36 the unit. Maps the core's index back to the unit; decides nothing.
+static func chain_holder(unit: GameUnit) -> GameUnit:
+	if unit == null:
+		return null
+	var k := int(rules_core().rules_chain_holder(AiEv.rules_view(unit), AiActRecorder.rules_epoch))
+	if k <= 0:
+		return unit if k == 0 else null
+	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
+
+
 ## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
 ## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
@@ -176,16 +239,32 @@ static func human_seats(main) -> Array:
 
 ## The core's Speed Feat spend door (`NmlCore.speed_feat_spend`) for `gu` on the board as it stands: the unit's one feat while
 ## its once-per-game latch is open (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}`, or {} without a core.
-static func speed_feat_spend(sc: SoloController, gu: GameUnit) -> Dictionary:
+## `h`: the caller's open board (it frees it), 0 = capture one here.
+static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictionary:
 	if sc == null or gu == null:
 		return {}
-	var h := capture_sc(sc)
+	var own := h == 0
+	if own:
+		h = capture_sc(sc)
 	if h == 0:
 		return {}
 	var core: Object = sc._core_node_ready()
 	var d: Dictionary = core.speed_feat_spend(h, gu.unit_id)
-	core.release(h)
+	if own:
+		core.release(h)
 	return d if bool(d.get("ok", false)) else {}
+
+
+## The AI activation's working bands (`NmlCore.activation_bands`) of `unit` against `target` on the open board `h`: the inches
+## its Bounding roll gave, the Speed Feat it spends (`feat`: the spend door's answer, {} = none) and the Versatile Reach charge
+## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
+## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
+static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
+		vr_charge_in := 0.0) -> Dictionary:
+	if h == 0:
+		return {"ok": false, "reason": "the core could not read the board"}
+	return sc._core_node_ready().activation_bands(h, unit.unit_id, target.unit_id, bounding_in, float(feat.get("advance_mod", 0.0)),
+		float(feat.get("rush_mod", 0.0)), vr_charge_in, AiActRecorder.rules_epoch)
 
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
@@ -196,7 +275,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 		return 0
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
-		maxi(sc.game_rounds, round_no), sc.majority_in_cover, sc._has_los, sc.terrain_type_at,
+		maxi(sc.game_rounds, round_no), unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at,
 		int(sc.ai_slot) if viewer < 0 else viewer)
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
@@ -1872,7 +1951,8 @@ static func charge_refusals(_main, unit: GameUnit, report: Dictionary) -> Array:
 ## charge with its own `charge_move` (authoritative, lead decision: the planner's drop is not sent), then the snap, the pile-in, the
 ## strikes, the melee result, the loser's morale and the consolidation, and writes their lines; the delta lands Shaken, Fatigue and
 ## every moved model's end position. `pre_melee` hands over the wounds the table's part dealt before the capture (rules 3.6 tally:
-## the charger's activation wounds or its Dangerous wounds, whichever is more, and the target's since the charger's move).
+## the charger's Dangerous wounds and the target's since the charger's move), `wounds_start` the charger's activation-start wounds:
+## the core counts the charger's loss since then from its own board and keeps it or the Dangerous wounds, whichever is more.
 ## A human defender's strike-back is its owner's choice (`drive` -> `_owner_choice`). True = the core resolved it; false = HELD:
 ## one battle-log line naming the reason, nothing rolled by any table.
 static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
@@ -1889,10 +1969,10 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 		_hold_charge_beats(main, unit, report, str(why[0]))
 		return false
 	var tu: GameUnit = main._solo_combat_unit(target)
-	var pre_melee := [maxi(main._solo_activation_self_wounds(unit), int(report.get("dangerous_wounds_taken", 0))),
+	var pre_melee := [int(report.get("dangerous_wounds_taken", 0)),
 		maxi(0, int(report.get("target_wounds_start", main._solo_unit_wounds_now(tu))) - main._solo_unit_wounds_now(tu))]
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
-		"surprise": not report.has("charge_door"), "pre_melee": pre_melee},
+		"surprise": not report.has("charge_door"), "pre_melee": pre_melee}.merged(wounds_start(main, unit)),
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
@@ -2478,7 +2558,7 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 		var shot: Dictionary = shots[mini(n, shots.size() - 1)]
 		# The table's own reading (`_solo_resolve_ai_volley`): Indirect fire, own or granted, tests no sight line, so its cue
 		# draws no chalk tracer (deletion blocker before PLAN_FIRST_DELETION step 35).
-		var granted: bool = SoloController.granted_indirect_of(unit)
+		var granted := indirect_granted(unit, null)
 		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, granted, st["moved"])
 		var pairs: Array = d["pairs"]
 		main._vfx_volley(shot["member"], target, shot["profile"],
@@ -2612,7 +2692,7 @@ static func _present_human(main, unit: GameUnit, target: GameUnit, shots: Array,
 		var shot: Dictionary = shots[mini(n, shots.size() - 1)]
 		var profile: Dictionary = shot["profile"]
 		main._vfx_player_volley(shot["member"], target, profile, bool(profile.get("indirect", false))
-			or SoloController.granted_indirect_of(unit) or main._solo_target_grants_indirect(target))
+			or indirect_granted(unit, target))
 		st.merge({"n": n + 1, "open": true}, true)
 	elif ev == "thrown" and kind == "defense":
 		st["open"] = false
@@ -3897,10 +3977,22 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 static var human_charges := 0
 static var _skip_post_melee := ""
 
+## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
+## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
+## from its own board. {} = no snapshot.
+static func wounds_start(main, unit: GameUnit) -> Dictionary:
+	var host: GameUnit = main._solo_combat_unit(unit) if unit != null else null
+	if host == null or not main._solo_activation_wounds_start.has(host.get_instance_id()):
+		return {}
+	return {"wounds_start": int(main._solo_activation_wounds_start[host.get_instance_id()])}
+
 static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
 		var p: Dictionary = (t[1] as Dictionary).duplicate()
 		for k in patch:
+			if k == "wounds_start":
+				p[k] = int(patch[k])   # a fact, not a flag
+				continue
 			p[k] = [maxi(int(p.get(k, [0, 0])[0]), int(patch[k][0])), maxi(int(p.get(k, [0, 0])[1]), int(patch[k][1]))] if k == "pre_melee" else (bool(p.get(k, false)) or bool(patch[k]))
 		t[1] = p
 	else:
@@ -3934,7 +4026,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		h = temp_h
 		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
 		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
-		_merge_paid(t, {"start": true, "dangerous": true, "beats": false, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
+		var paid := {"start": true, "dangerous": true, "beats": false, "pre_melee": [0, maxi(0, pre_w - main._solo_unit_wounds_now(tu))]}
+		_merge_paid(t, paid.merged(wounds_start(main, attacker)))
 	if auto:
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
@@ -4237,19 +4330,53 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 ## Pure read.
 static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit, range_in := 0.0, with_bonus := false) -> Dictionary:
 	var out := {"bonus_in": 0.0, "reach_in": range_in, "aircraft_cut_in": 0.0, "shroud": ""}
-	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
+	var core := _reach_board(sc)
 	if core == null:
 		return out
-	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
-		var h := capture_sc(sc)   # adopts its board as the reach board
-		if h == 0:
-			return out
-		core.release(h)
 	var r: Dictionary = core.shoot_reach_board(shooter.unit_id if shooter != null else "",
 		target.unit_id if target != null else "", range_in, with_bonus, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## DOOR-I, the rules core's Indirect sight waiver (`NmlCore.indirect_waiver`), read with no board at the live rules epoch:
+## `unit`'s own Indirect weapons (with `chain`, its joined heroes' too) may fire without line of sight - the book entry's
+## `ignores_los`, and under rules 3.6 only when `held` (its action is Hold) where the entry says the waiver needs Hold.
+## Any table asks it, with or without an AI seat. Pure read.
+static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
+	if unit == null:
+		return false
+	var profiles: Array = []
+	for m in [unit] + (unit.get_attached_heroes() if chain else []):
+		var p := BattleSim._unit_profile(m as GameUnit)
+		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, p["special_rules"])   # the live reading (unit_profile_dyn)
+		profiles.append(p)
+	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
+
+
+## DOOR-I, a spell's Indirect: `unit`'s own token ("Indirect when Shooting") or `target`'s Indirect Mark, which belongs
+## to whoever shoots at it. Either may be null. The records a shot may use are the rules core's (`AiSpell.mods_for`,
+## `mods::table_matches`: a melee- or charging-scoped grant does not apply to a shot), their granted base names too
+## (`NmlCore.spell_granted_rules`, `mods::table_granted_rules`).
+static func indirect_granted(unit: GameUnit, target: GameUnit) -> bool:
+	var own: Array = AiSpell.mods_for(unit.unit_properties.get("spell_records", []), "grant", false) if unit != null else []
+	var vs: Array = AiSpell.mods_for(target.unit_properties.get("spell_records", []), "grant_vs", false) \
+		if target != null and target != unit else []
+	return AiEv.core.spell_granted_rules(own, vs, true).has("Indirect")
+
+
+## The core with `sc`'s table as its reach board (captured again when the reach inputs changed), or null.
+static func _reach_board(sc: SoloController) -> Object:
+	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
+	if core == null:
+		return null
+	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
+		var h := capture_sc(sc)   # adopts its board as the reach board
+		if h == 0:
+			return null
+		core.release(h)
+	return core
 
 
 ## `capture_sc`'s board becomes the core's reach board (`NmlCore.reach_board_adopt`: a copy kept outside the handle
@@ -4295,13 +4422,32 @@ static func range_bonus_in(sc: SoloController, unit: GameUnit) -> int:
 ## family from the rules core (`NmlCore.royal_legion_range_in`) plus the spell range tokens stamped on it
 ## (`spell_range_mod`). On the board the live answer is `range_bonus_in`.
 static func boardless_range_bonus_in(unit: GameUnit) -> int:
+	return int(unit.unit_properties.get("spell_range_mod", 0)) \
+		+ int(_boardless_core().royal_legion_range_in(_boardless_profile(unit), AiActRecorder.rules_epoch))
+
+
+## A unit's own shooting permissions with no board (`NmlCore.shoot_flags`): `{"quick_shot"` (army-book Quick Shot carried
+## and live in its book), `"versatile_reach_range_in"` (the Versatile Reach range half, 0 without the rule)`}`.
+static func shoot_flags(unit: GameUnit) -> Dictionary:
+	return _boardless_core().shoot_flags(_boardless_profile(unit), AiActRecorder.rules_epoch)
+
+
+## Quick Shot "may shoot after using Rush actions": the unit's own rule (the core's `shoot_flags`) or a spell grant it
+## holds against `target` (`AiSpell.granted_rules_of`; `target` null = its own grants only).
+static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
+	return unit != null and (bool(shoot_flags(unit)["quick_shot"]) or AiSpell.granted_rules_of(unit, target).has("Quick Shot"))
+
+
+static func _boardless_profile(unit: GameUnit) -> Dictionary:
+	return {"unit_id": unit.unit_id, "name": unit.get_name(),
+		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
+		"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)}
+
+
+static func _boardless_core() -> Object:
 	if _reach_core == null:
 		_reach_core = ClassDB.instantiate("NmlCore")
-	return int(unit.unit_properties.get("spell_range_mod", 0)) \
-		+ int(_reach_core.royal_legion_range_in({"unit_id": unit.unit_id, "name": unit.get_name(),
-			"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
-			"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)},
-			AiActRecorder.rules_epoch))
+	return _reach_core
 
 
 static var _reach_core: Object = null
@@ -4350,16 +4496,20 @@ static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, b
 ## and - when those pass - the executable corridor, on the board as it stands. `band_in` is the caller's charge reach with
 ## Melee Shrouding and the attackers-side Rapid Charge Mark folded, `gap_in` its nearest base-to-base gap. A pair with no
 ## live shapes skips the corridor, as `charge_reach` does. Answers the door's dictionary (`clause` "" = legal); `ok` false
-## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches.
-static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float, gap_in: float) -> Dictionary:
+## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches. `h`: the caller's open board (it
+## frees it), 0 = capture one here.
+static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float, gap_in: float, h := 0) -> Dictionary:
 	var nearest := sc.nearest_charge_vector(unit, target)
 	var probe: bool = float(nearest.get("gap", INF)) != INF and nearest.get("dir", Vector2.ZERO) != Vector2.ZERO
-	var h := capture_sc(sc)
+	var own := h == 0
+	if own:
+		h = capture_sc(sc)
 	var r: Dictionary = {}
 	if h != 0:
 		r = sc._core_node_ready().charge_gate(h, unit.unit_id, target.unit_id, band_in, gap_in, sc.unit_centre(unit),
 			sc.unit_centre(target), probe, AiActRecorder.rules_epoch)
-		sc._core_node_ready().release(h)
+		if own:
+			sc._core_node_ready().release(h)
 	if not bool(r.get("ok", false)):
 		return {"ok": false, "clause": "core", "probed": false, "reachable": false, "effective_band_in": band_in,
 			"reason": str(r.get("reason", "the core could not read the board"))}
@@ -4388,6 +4538,18 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 	if not d.is_empty():
 		rng.state = int(d["state"])
 	return d
+
+
+## The Bounding family's WORST (largest) activation move in inches, the core's member pick (`NmlCore.bounding_place`:
+## the carried rule, its dice and flat inches, no roll): 3" per die plus the flat; 0.0 without the family. The human's
+## move rings and strict cap show it (the player rolls the D3 by hand) and the capture's worst-case advance adds it. Pure.
+static func bounding_worst_reach_in(gu: GameUnit) -> float:
+	if gu == null:
+		return 0.0
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var d: Dictionary = _roll_core.bounding_place(_rules_profile(gu), AiActRecorder.rules_epoch)
+	return 0.0 if d.is_empty() else float(int(d["dice"]) * 3 + int(d["plus"]))
 
 
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on

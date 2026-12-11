@@ -172,7 +172,7 @@ static func _stamp_hero_aura(units: Dictionary) -> void:
 				continue
 			var hero := hu["unit"] as GameUnit
 			var q := int(hero.get_quality())
-			if hero.is_hero() and AiEv.unit_rating(hero, "Tough") >= HERO_AURA_TOUGH and q < best \
+			if hero.is_hero() and CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hero, false), "Tough") >= HERO_AURA_TOUGH and q < best \
 					and edge_gap_in(su["positions"], su["radii"], hu["positions"], hu["radii"]) <= HERO_AURA_REACH_IN:
 				best = q
 		if best < own:
@@ -607,7 +607,7 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 	var bands := SoloController.sim_move_bands(u)
 	var profile := {
 		"unit_id": u.unit_id, "name": u.get_name(), "quality": u.get_quality(),
-		"defense": u.get_defense(), "tough": maxi(AiEv.unit_rating(u, "Tough"), 1),
+		"defense": u.get_defense(), "tough": maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(u, false), "Tough"), 1),
 		# The army list's own points cost (base + selected upgrades), read the
 		# way the table reads every unit cost (GameUnit.get_cost, game_unit.gd:240).
 		# Carried so the `strength_by_points` eval arm can weight presence by price.
@@ -642,7 +642,7 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 		# NML-1073 M1-2: the two remaining registry INPUTS the flat rule list
 		# does not carry. `item_grants` feeds RulesRegistry.unit_rules_of_
 		# primitive (rules_registry.gd:167-170, item-granted rules count as the
-		# unit's own); `attached_hero_rules` feeds AiEv.rule_on_all_models
+		# unit's own); `attached_hero_rules` feeds the core's ev_rule_on_all
 		# (ai_ev.gd:79-83), which withholds a rule when an ALIVE attached hero
 		# lacks it. M2-5b: both are read at PROFILE time, i.e. once per game —
 		# a hero that dies later would keep voting here, so `unit_profile_dyn`
@@ -669,30 +669,28 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 ## reads any of these off the header answers with a deployment-time reading:
 ##   special_rules   main.gd:3761/:3775 add and remove a " (spell)"-suffixed
 ##                   rule per cast (_solo_apply_grant / _solo_revoke_grant).
-##   tough           AiEv.unit_rating over special_rules — same source, derived.
+##   tough           the core's rules_unit_rating over special_rules — same source, derived.
 ##   caster_value    get_caster_value() (game_unit.gd:382-414) answers a Caster
 ##                   Group unit with its ALIVE model count.
 ##   item_grants     unit_properties["item_grants"], the registry input of
 ##                   RulesRegistry.unit_rules_of_primitive (rules_registry.gd:167).
 ##   attached_hero_rules
 ##                   ALIVE heroes only (_attached_hero_rules below) — a hero that
-##                   falls stops voting in AiEv.rule_on_all_models (ai_ev.gd:79-83)
+##                   falls stops voting in the core's ev_rule_on_all (unit.rs table_on_all)
 ##                   and the host GAINS every unit-wide rule that hero lacked.
-##   shooting_range_bonus / max_activation_advance_bonus_in
-##                   SoloController :5218 / :5322 — both walk special_rules and
-##                   item_grants, and the first sums unit_properties
-##                   ["spell_range_mod"] verbatim.
+##   shooting_range_bonus
+##                   the core's boardless read (CoreActivation.boardless_range_bonus_in) of
+##                   special_rules and item_grants, plus unit_properties["spell_range_mod"].
 ## AiActRecorder stamps this per ACTIVATION (act line, unit key "prof"); the
 ## port and the stand-in read it there and never off the header.
 static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 	return {
 		"special_rules": AuraPicks.live_rules(u, u.get_special_rules()),   # a skirmish aura's grant ends with its bearer
-		"tough": maxi(AiEv.unit_rating(u, "Tough"), 1),
+		"tough": maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(u, false), "Tough"), 1),
 		"caster_value": u.get_caster_value(),
 		"item_grants": _granted_rules(u),
 		"attached_hero_rules": _attached_hero_rules(u),
 		"shooting_range_bonus": CoreActivation.boardless_range_bonus_in(u),
-		"max_activation_advance_bonus_in": SoloController.max_activation_advance_bonus_in(u),
 	}
 
 
@@ -706,7 +704,7 @@ static func _granted_rules(u: GameUnit) -> Array:
 	return out
 
 
-## Special rules of every ALIVE attached hero — the quantifier AiEv.rule_on_all_models
+## Special rules of every ALIVE attached hero — the quantifier the core's ev_rule_on_all
 ## (ai_ev.gd:79-83) evaluates before it lets a unit-wide rule fire.
 static func _attached_hero_rules(u: GameUnit) -> Array:
 	var out: Array = []

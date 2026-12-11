@@ -332,6 +332,7 @@ class Run:
         self.dangerous_alloc = False  # dangerous terrain wound_alloc remote peer pick + peer-drop mid-prompt fallback
         self.game_system = False  # game-system switch step 5: the table's system is host-owned and reaches a late joiner
         self.roll_off = False  # one-core-deploy/roll-off: the guest presses, the host rolls through the core, both show it
+        self.mission_reserves = False  # a roles mission online: the host rolls the mission reserves, the guest places a winner
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
         self.proxies: dict[str, StallProxy] = {}
@@ -430,6 +431,8 @@ class Run:
             cmd += ["--rules-online"]
         if self.feat_marks:
             cmd += ["--feat-marks"]
+        if self.mission_reserves:
+            cmd += ["--mission-reserves"]
         if self.one_core or self.dangerous_alloc:
             cmd += ["--one-core"]
         if self.leave:
@@ -586,6 +589,9 @@ class Run:
             return
         if self.roll_off:
             self.roll_off_scenario()
+            return
+        if self.mission_reserves:
+            self.mission_reserves_scenario()
             return
         if self.generated_board:
             self.generated_board_scenario()
@@ -1220,6 +1226,47 @@ class Run:
             raise HarnessFailure("a second press rolled again: " + repr({r: again[r].get("roll_off") for r in again}))
         print(f"[mp2] PASS roll-off (host P1 {host['p1']} - P2 {host['p2']}, P{host['winner']} on both tables)")
 
+    def mission_reserves_scenario(self) -> None:
+        """A roles mission online (GF v3.6.0 p.26, The Rescue: "At the beginning of each round after the first, the players
+        must roll one die for each unit in reserves, and on a 4+ may place it"): at the automatic round-2 start the host
+        rolls the guest's two mission reserves through the rules core, both tables hold the same rolls, the guest is
+        asked to place the winner, and the landing reaches the host; the miss stays off the table on both."""
+        mr = ("mp2_mr_a", "mp2_mr_b")
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        # Round 1 ends the production way: the host's activation hands the turn over, the guest's activation fact ends
+        # the round on the host, whose automatic round start runs the round-2 Ambush beat.
+        self.command("host", "activate", {"unit": "mp2_mr_host", "slot": 1})
+        self.wait_condition("the turn handed to P2", lambda s: all(v.get("turn") == 2 for v in s.values()))
+        self.command("guest", "activate", {"unit": "mp2_mr_guest", "slot": 2})
+        rolls = lambda s, role: [self._unit(s, role, u).get("mission_arrival_round") for u in mr]
+        states = self.wait_condition(
+            "round 2 on both peers, the host's rolls on the guest's table, the guest's reserve prompt open",
+            lambda s: all(v.get("round") == 2 for v in s.values()) and rolls(s, "host") == rolls(s, "guest")
+            and None not in rolls(s, "host") and s["guest"].get("reserve_prompt") is True,
+            diagnostic=lambda s: "round=%r rolls=%r prompt=%r" % ({r: s[r].get("round") for r in s},
+                                                                 {r: rolls(s, r) for r in s}, s["guest"].get("reserve_prompt")),
+        )
+        if rolls(states, "host") != [2, 0]:
+            raise HarnessFailure(f"the seeded dice (5, 2) must let Reserve A in and keep Reserve B out: {rolls(states, 'host')}")
+        if not any("Reserve roll: Reserve A rolls 5 (needs 4+)" in line for line in states["guest"].get("battle_log_tail", [])):
+            raise HarnessFailure("the host's roll line never reached the guest: %r" % states["guest"].get("battle_log_tail"))
+        # No checkpoint here: the host is inside its round start, the new round's token goes out once the hand-over ends.
+        self.command("guest", "place_mission_reserve")
+        states = self.wait_condition(
+            "Reserve A landed on both tables at the guest's spot, Reserve B held on both",
+            lambda s: self.require_unit_value(s, "mp2_mr_a", "in_reserve", False)
+            and self.require_unit_value(s, "mp2_mr_b", "in_reserve", True)
+            and self._unit(s, "host", "mp2_mr_a").get("positions") == self._unit(s, "guest", "mp2_mr_a").get("positions")
+            and s["guest"].get("reserve_prompt") is False and s["host"].get("turn") == s["guest"].get("turn"),
+            diagnostic=lambda s: "a=%r b=%r" % ({r: self._unit(s, r, "mp2_mr_a") for r in s},
+                                                {r: self._unit(s, r, "mp2_mr_b").get("in_reserve") for r in s}),
+        )
+        self.checkpoint("mission-reserves-landed", states)
+        print(f"[mp2] PASS mission reserves (host rolled {rolls(states, 'host')}, the guest placed Reserve A)")
+
     def generated_board_scenario(self) -> None:
         """GEN-12: the host lays a generated board (Tiefwerk, seed GEN_BOARD_SEED) through the release door; a guest that
         joins afterwards gets it through the join state (the save's table block). Both peers must name the same board
@@ -1742,6 +1789,11 @@ def parse_args() -> argparse.Namespace:
         help="Run only the roll-off scenario: the guest presses, the host rolls through the core, both tables agree.",
     )
     parser.add_argument(
+        "--mission-reserves-only",
+        action="store_true",
+        help="Run only the roles-mission scenario: the host rolls the mission reserves, the guest places the winner.",
+    )
+    parser.add_argument(
         "--game-system-only",
         action="store_true",
         help="Run only the game-system switch step 5 scenario: the host-owned table system, a guest's push ignored.",
@@ -1789,7 +1841,7 @@ def main() -> int:
                  rejoin_race: bool = False, guest_owed_cut: bool = False,
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
-                 roll_off: bool = False, dangerous_alloc: bool = False) -> list[dict]:
+                 roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -1805,6 +1857,7 @@ def main() -> int:
         run.dangerous_alloc = dangerous_alloc
         run.game_system = game_system
         run.roll_off = roll_off
+        run.mission_reserves = mission_reserves
         run.generated_board = generated_board
         try:
             print(f"[mp2] run {run_dir.name}: {run_dir}")
@@ -1848,6 +1901,10 @@ def main() -> int:
             run_once(root / "roll-off-01", False, None, roll_off=True)
             print("[mp2] RESULT PASS: roll-off")
             return 0
+        if args.mission_reserves_only:
+            run_once(root / "mission-reserves-01", False, None, mission_reserves=True)
+            print("[mp2] RESULT PASS: mission reserves")
+            return 0
         if args.generated_board_only:
             run_once(root / f"generated-board-{args.generated_board_only}", False, None, generated_board=args.generated_board_only)
             print("[mp2] RESULT PASS: generated board")
@@ -1885,6 +1942,7 @@ def main() -> int:
         if args.include_rules_online:
             for number in range(1, args.repeat + 1):
                 online_reference = run_once(root / f"rules-online-{number:02d}", True, online_reference)
+            run_once(root / "mission-reserves-01", False, None, mission_reserves=True)
         run_once(root / "leave-01", False, None, leave="menu")
         run_once(root / "close-01", False, None, leave="close")
         for role in ("host", "guest"):

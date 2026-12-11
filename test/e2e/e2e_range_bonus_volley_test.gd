@@ -108,7 +108,7 @@ func test_royal_legion_volley_fires_beyond_the_printed_range(timeout := 120000) 
 	assert_int(CoreActivation.boardless_range_bonus_in(gunner)) \
 		.override_failure_message("fixture broken: Royal Legion did not resolve to +4\"") \
 		.is_equal(4)
-	assert_float(_main.solo_controller.nearest_melee_gap_in(gunner, grunts)) \
+	assert_float(CoreActivation.melee_gap_in(gunner, grunts)) \
 		.override_failure_message("fixture broken: the shooter is not 26\" from the target") \
 		.is_equal_approx(26.0, 0.5)
 	assert_str(SoloHarness.target_check(_main, gunner, grunts)) \

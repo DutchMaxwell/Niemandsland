@@ -3,7 +3,7 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
@@ -161,14 +161,16 @@ fn input_of(v: &Variant) -> Option<Input> {
         "cast" => Input::Cast(cast_of(&d)?),
         // meleefix: `{"t": "consolidate", "unit", "planner", "task", "marker", "lane", "spread", "runners"}`; `unit` is required.
         "consolidate" => Input::Consolidate(consolidate_of(&d)?),
-        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats", "surprise", "pre_melee"}`, each flag absent = false,
-        // `surprise` absent = `start`, `pre_melee` = [own unit, charge target] wounds, absent = [0, 0].
+        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats", "surprise", "pre_melee", "wounds_start"}`, each flag absent = false,
+        // `surprise` absent = `start`, `pre_melee` = [own unit, charge target] wounds, absent = [0, 0], `wounds_start` = the own
+        // unit's combined wounds at its activation start, absent = no snapshot.
         "paid" => {
             let on = |k: &str| field(k).is_some_and(|v| plain::flag(&v));
             let surprise = field("surprise").map_or(on("start"), |v| plain::flag(&v));
             let pre: Vec<i64> = field("pre_melee").map_or(Vec::new(), |v| plain::any_array(&v).iter_shared().map(|w| plain::int(&w)).collect());
             let pre_melee = [pre.first().copied().unwrap_or(0), pre.get(1).copied().unwrap_or(0)];
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee }
+            let wounds_start = field("wounds_start").map(|v| plain::int(&v));
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start }
         }
         _ => return None,
     })
@@ -318,6 +320,27 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     d.set("rush", a.rush);
     d.set("charge", a.charge);
     d.set("widened_by", &by);
+    d
+}
+
+/// `NmlCore.activation_bands`: `nml_core::activation::activation_bands` of `unit` against `target`, or `not_ok`.
+#[allow(clippy::too_many_arguments)]
+pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, bounding_in: f64, feat: [f64; 2],
+    vr_in: f64, seams: Seams, terrain: &Terrain) -> VarDictionary {
+    let (Some(&si), Some(&ti)) = (state.roster.index.get(unit), state.roster.index.get(target)) else { return not_ok("unknown unit") };
+    let b = activation_bands(statics, state, si, ti, bounding_in, feat, vr_in, seams, terrain);
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    for (k, v) in [("advance", b.advance), ("rush", b.rush), ("reach", b.reach), ("rapid_mark_in", b.rapid_mark), ("charge", b.charge), ("charge_band", b.charge_band)] {
+        d.set(k, v);
+    }
+    let mut shroud = VarArray::new();
+    for v in b.shroud.into_iter().flatten() {
+        shroud.push(&v.to_variant());
+    }
+    d.set("shroud", &shroud);
+    let lines: VarArray = b.lines.iter().map(|l| l.as_str().to_variant()).collect();
+    d.set("lines", &lines);
     d
 }
 

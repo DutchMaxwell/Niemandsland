@@ -27,7 +27,27 @@ fn claim(system: &str, faction: &str, rules: &[&str]) -> ReserveClaim {
 }
 
 fn alias(rule: &str, counts_as: &str, infiltrate_alias: bool) -> ReserveClaim {
-    ReserveClaim { reserve: true, alias: rule.to_string(), counts_as: counts_as.to_string(), infiltrate_alias }
+    ReserveClaim { reserve: true, alias: rule.to_string(), counts_as: counts_as.to_string(), infiltrate_alias, ..Default::default() }
+}
+
+/// Army books 3.6 Rapid Ambush: "Counts as having Ambush, but may be deployed at the start of any round, including the
+/// first". The exact name, own or item-granted, rating stripped; a name that only starts with it is another rule.
+#[test]
+fn rapid_ambush_is_flagged_by_its_exact_name_own_or_granted() {
+    let mut reg = Registries::new(&repo_root());
+    for (rules, grants, want) in [
+        (&["Rapid Ambush"][..], &[][..], true),
+        (&[], &["Rapid Ambush"], true),
+        (&["Rapid Ambush(1)"], &[], true),
+        (&[" Rapid Ambush "], &[], true),
+        (&["Ambush"], &[], false),
+        (&["Infiltrate"], &[], false),
+        (&["Rapid Ambushers"], &[], false),
+    ] {
+        let c = reserve_claim(&mut reg, &profile("gf", "dark_brothers", rules, grants, &[]), CURRENT_RULES_EPOCH);
+        assert_eq!(c.rapid, want, "{rules:?} {grants:?}");
+        assert!(!want || c.reserve, "{rules:?}: Rapid Ambush counts as having Ambush");
+    }
 }
 
 #[test]

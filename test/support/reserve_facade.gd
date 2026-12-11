@@ -16,9 +16,21 @@ static func prompt_text(main: Node) -> String:
 	return main._solo_deploy_ui_label.text if main._solo_deploy_ui_label != null else ""
 
 
+## "✓ Unit placed": hands the placed reserve units over.
+static func confirm_placed(main: Node) -> void:
+	main._solo_deploy_ui_btn1.pressed.emit()
+
+
 ## "None this round - keep waiting": closes the prompt and releases the placement lock.
 static func keep_waiting(main: Node) -> void:
 	main._solo_deploy_ui_btn2.pressed.emit()
+
+
+## Every model of `gu` dies and the table hears it (the battle-log death signal, as a volley parks its casualties).
+static func destroy_unit(main: Node, gu: GameUnit) -> void:
+	for m in gu.models:
+		(m as ModelInstance).is_alive = false
+	main._on_battle_log_dead((gu.models[0] as ModelInstance).node, true)
 
 
 ## The host's set-aside of off-table Ambush units (online: both sides, the flag synced to the guest).
@@ -31,6 +43,47 @@ static func online_ambush_arrivals(main: Node, round_number: int, opener: int) -
 	await main._online_ambush_arrivals(round_number, opener)
 
 
+## D7-M: the human mission reserve judge (main.gd adapter, core door mission_reserve_judge): the refusal text, "" = fine.
+static func reserve_arrival_violation(main: Node, placed: Array) -> String:
+	return main._solo_reserve_arrival_violation(placed)
+
+
+## The catalog reserves entry of the running roles mission ({} = none) and the board size the zones are cut for.
+static func reserve_cfg(main: Node) -> Dictionary:
+	return main._solo_reserve_cfg()
+
+
+static func deploy_board_in(main: Node) -> Vector2:
+	return main._deploy_board_in()
+
+
 ## The table's Start Game / Ready button (its deployment gate and the Start-Game set-aside included).
 static func press_start(main: Node) -> void:
 	main._on_start_game_pressed()
+
+
+## The running mission by catalog id ("" = Duel), as a save or the mission picker sets it.
+static func set_mission(main: Node, mission_id: String) -> void:
+	main._solo_mission_id = mission_id
+
+
+## The online owner's side of the Ambush handshake (the host's `request_ambush_turn` arrived): its own prompt over
+## the reserves the core door arrival_turn names ready (not awaited: it waits on the buttons).
+static func online_owner_turn(main: Node, round_number: int, slot: int) -> void:
+	main._online_ambush_owner_turn({"round": round_number, "slot": slot})
+
+
+## "Unit placed" on the open reserve prompt (no prompt built: nothing to press).
+static func unit_placed(main: Node) -> void:
+	if main._solo_deploy_ui_btn1 != null:
+		main._solo_deploy_ui_btn1.pressed.emit()
+
+
+## Whether the reserve prompt stands on screen.
+static func prompt_open(main: Node) -> bool:
+	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
+
+
+## The host's Next Round (an online room: the advance and its round-start beats).
+static func next_round(main: Node) -> void:
+	await main._do_next_round()

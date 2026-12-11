@@ -130,7 +130,7 @@ func test_human_volley_drops_the_weapons_the_penalty_puts_out_of_reach(timeout :
 		[{"name": "Cannon", "range": 36, "attacks": 2}, {"name": "Rifle", "range": 24, "attacks": 2}])
 	var flyer := _armed(2, "Flyer", [Vector3(_x_for_gap(20.0), 0, 0)], [])
 	flyer.unit_properties["special_rules"] = ["Aircraft"]
-	assert_float(_main.solo_controller.nearest_melee_gap_in(gunner, flyer)) \
+	assert_float(CoreActivation.melee_gap_in(gunner, flyer)) \
 		.override_failure_message("fixture broken: the shooter is not 20\" from the aircraft") \
 		.is_equal_approx(20.0, 0.5)
 	assert_str(SoloHarness.target_check(_main, gunner, flyer)) \

@@ -296,15 +296,35 @@ impl BaseShape {
         }
     }
 
+    /// The footprint by its half-axes in metres: the recorded radius read back through [`BaseShape::semis`].
+    #[inline]
+    pub fn footprint(self, r: f64) -> Footprint {
+        match self {
+            BaseShape::Round => Footprint::Round(r),
+            BaseShape::Oval { yaw, .. } => {
+                let (sx, sz) = self.semis(r);
+                Footprint::Oval { sx, sz, yaw }
+            }
+        }
+    }
+}
+
+/// A base footprint by its half-axes in METRES, as `SeparationChecker.BaseShape` holds it (`radius`, or `semi_x` /
+/// `semi_z` / `yaw`). [`pair_gap_m`] reads a recorded [`BaseShape`] through it; a caller that has the table's own
+/// half-axes measures with [`footprint_gap_m`] directly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Footprint {
+    Round(f64),
+    Oval { sx: f64, sz: f64, yaw: f32 },
+}
+
+impl Footprint {
     /// `SeparationChecker._min_extent` :331-334.
     #[inline]
-    fn min_extent(self, r: f64) -> f64 {
+    fn min_extent(self) -> f64 {
         match self {
-            BaseShape::Round => r,
-            BaseShape::Oval { .. } => {
-                let (sx, sz) = self.semis(r);
-                sx.min(sz)
-            }
+            Footprint::Round(r) => r,
+            Footprint::Oval { sx, sz, .. } => sx.min(sz),
         }
     }
 
@@ -312,15 +332,14 @@ impl BaseShape {
     /// centre to the boundary along the unit world-XZ direction `dir`. The
     /// ellipse radius along a local direction is `(a*b) / sqrt(b^2 lx^2 + a^2 lz^2)`.
     #[inline]
-    fn support_extent(self, r: f64, dir: [f32; 2]) -> f64 {
-        let yaw = match self {
-            BaseShape::Round => return r,
-            BaseShape::Oval { yaw, .. } => yaw,
+    fn support_extent(self, dir: [f32; 2]) -> f64 {
+        let (sx, sz, yaw) = match self {
+            Footprint::Round(r) => return r,
+            Footprint::Oval { sx, sz, yaw } => (sx, sz, yaw),
         };
         // `dir.rotated(-yaw)` — a Vector2 method, so f32 like the engine's.
         let (s, c) = (-yaw).sin_cos();
         let local = [dir[0] * c - dir[1] * s, dir[0] * s + dir[1] * c];
-        let (sx, sz) = self.semis(r);
         let (lx, lz) = (local[0] as f64, local[1] as f64);
         let denom = (sz * sz * lx * lx + sx * sx * lz * lz).sqrt();
         if denom < SHAPE_EPSILON_M {
@@ -337,18 +356,24 @@ impl BaseShape {
 /// centres (:296-302), including its concentric guard.
 #[inline]
 pub fn pair_gap_m(pa: V3, ra: f64, sa: BaseShape, pb: V3, rb: f64, sb: BaseShape) -> f64 {
-    if matches!(sa, BaseShape::Round) && matches!(sb, BaseShape::Round) {
+    footprint_gap_m(pa, sa.footprint(ra), pb, sb.footprint(rb))
+}
+
+/// [`pair_gap_m`] over two footprints given by their half-axes (metres).
+#[inline]
+pub fn footprint_gap_m(pa: V3, fa: Footprint, pb: V3, fb: Footprint) -> f64 {
+    if let (Footprint::Round(ra), Footprint::Round(rb)) = (fa, fb) {
         let flat: V3 = [pa[0] - pb[0], 0.0, pa[2] - pb[2]];
         return length(flat) as f64 - ra - rb;
     }
     let d: [f32; 2] = [pb[0] - pa[0], pb[2] - pa[2]];
     let center_dist = (d[0] * d[0] + d[1] * d[1]).sqrt() as f64;
     if center_dist < SHAPE_EPSILON_M {
-        return -sa.min_extent(ra).min(sb.min_extent(rb));
+        return -fa.min_extent().min(fb.min_extent());
     }
     let cd32 = center_dist as f32;
     let dir = [d[0] / cd32, d[1] / cd32];
-    center_dist - sa.support_extent(ra, dir) - sb.support_extent(rb, [-dir[0], -dir[1]])
+    center_dist - fa.support_extent(dir) - fb.support_extent([-dir[0], -dir[1]])
 }
 
 /// `SoloController.nearest_melee_gap_in` :8536 / `nearest_charge_vector` :8560 —
@@ -407,8 +432,8 @@ mod base_shape_tests {
     /// of base than the table measures.
     #[test]
     fn the_circumscribing_circle_is_pessimistic_on_the_battle_tank_axes() {
-        let sx = TANK.support_extent(TANK_R, [1.0, 0.0]);
-        let sz = TANK.support_extent(TANK_R, [0.0, 1.0]);
+        let sx = TANK.footprint(TANK_R).support_extent([1.0, 0.0]);
+        let sz = TANK.footprint(TANK_R).support_extent([0.0, 1.0]);
         assert!((sx - 0.046).abs() < 1e-12, "short semi-axis {sx}");
         assert!((sz - 0.060).abs() < 1e-12, "long semi-axis {sz}");
         assert!((TANK_R - 0.0756042326857432).abs() < 1e-12);
@@ -460,7 +485,7 @@ mod base_shape_tests {
             d_mm: 120.0,
             yaw: std::f32::consts::FRAC_PI_2,
         };
-        let across = turned.support_extent(TANK_R, [1.0, 0.0]);
+        let across = turned.footprint(TANK_R).support_extent([1.0, 0.0]);
         assert!((across - 0.060).abs() < 1e-7, "turned short axis now reads {across}");
     }
 
