@@ -625,6 +625,7 @@
     "scripts/main.gd:_on_solo_deploy_pressed": [],
     "scripts/main.gd:_online_ambush_arrivals": [
       "scripts/main.gd:_do_next_round",
+      "scripts/main.gd:_hotseat_start_round",
       "scripts/main.gd:_online_rapid_ambush_round_one"
     ],
     "scripts/main.gd:_reinforcement_arrive_one": [
