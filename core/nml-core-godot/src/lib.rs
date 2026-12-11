@@ -635,6 +635,21 @@ impl NmlCore {
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
+    /// DOOR-I: `nml_core::sim::indirect_sight_waiver` read with no board - whether the shooter's own Indirect weapons
+    /// waive the sight test when its action is (`held`) or is not Hold. `profiles` are the table's profile dictionaries
+    /// of the shooter and (for the chain) its joined heroes, built at `rules_epoch` (`UnitStatic::build_for`).
+    #[func]
+    fn indirect_waiver(&mut self, profiles: VarArray, held: bool, rules_epoch: i64) -> bool {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = rules_epoch.max(0) as u32;
+        let statics: Vec<UnitStatic> = profiles.iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok())
+            .map(|d| UnitStatic::build_for(reg, &crate::plain::profile_of(&d), epoch))
+            .collect();
+        nml_core::sim::indirect_sight_waiver(&statics, held)
+    }
+
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
     /// executable charge corridor reaches base contact with `target` within `band_in` at `rules_epoch`.
     /// Returns `{"ok": true, "reaches", "band_in_used", "arc_in", "remaining_in", "residual_in", "failed_clauses", "reason"}`
@@ -1874,6 +1889,23 @@ impl NmlCore {
         d.set("inches", (plus + faces.iter().sum::<i64>()) as f64);
         d.set("faces", &faces.iter().copied().collect::<PackedInt64Array>());
         d.set("state", rng.state_i64());
+        d
+    }
+
+    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick`, the
+    /// pick `bounding_roll` rolls for), the maps read at `rules_epoch`: `{"rule", "dice", "plus"}`, `{}` without one. The
+    /// table's worst-case reach (3" per die plus the flat: the human's rings and strict cap, the capture's advance bonus).
+    #[func]
+    fn bounding_place(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        // The flat inches are whole (the table always read them through `int()`).
+        d.set("rule", &GString::from(&spec.name));
+        d.set("dice", spec.dice);
+        d.set("plus", spec.plus as i64);
         d
     }
 

@@ -132,7 +132,7 @@ func test_the_indirect_mark_grant_still_answers_the_targeting_gate() -> void:
 	var foe := _unit(2, "Grunts", Vector3.ZERO)
 	_main._solo_record_spell_mod(foe, "Indirect Mark", {"grants_rule": "Indirect when Shooting",
 		"beneficiary": "attackers", "duration": "once", "scope": "shooting", "no_live_grant": true})
-	assert_bool(_main._solo_target_grants_indirect(foe)) \
+	assert_bool(CoreActivation.indirect_granted(null, foe)) \
 		.override_failure_message("the Mark's Indirect must still be readable on the target") \
 		.is_true()
 

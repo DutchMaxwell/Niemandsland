@@ -29,15 +29,12 @@
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
       "scripts/main.gd:_solo_alternate_ambush_arrivals",
-      "scripts/main.gd:_solo_ambush_redeploy_execute",
       "scripts/main.gd:_solo_beacon_reads_of",
       "scripts/main.gd:_solo_mission_reserve_rolls",
       "scripts/main.gd:_solo_reserve_table_presence",
       "scripts/main.gd:_solo_stamp_rule_unit_arrival",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
-      "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
-      "scripts/solo/solo_controller.gd:human_reserve_units",
-      "scripts/solo/solo_controller.gd:unit_in_reserve"
+      "scripts/solo/solo_controller.gd:arrive_one_ambush_unit"
     ],
     "deploy_reinforcement": [
       "scripts/main.gd:_reinforcement_blockers",
@@ -60,13 +57,7 @@
     "ai_volley": [],
     "human_shoot": [
       "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_target_grants_indirect",
-      "scripts/solo/solo_controller.gd:has_indirect_ranged",
-      "scripts/solo/solo_controller.gd:indirect_ignores_los",
-      "scripts/solo/solo_controller.gd:granted_indirect_of",
-      "scripts/solo/solo_controller.gd:melee_vertical_in",
-      "scripts/solo/solo_controller.gd:indirect_needs_hold",
-      "scripts/main.gd:_solo_mods_of_chain"
+      "scripts/solo/solo_controller.gd:melee_vertical_in"
     ],
     "melee_charge": [],
     "hit_save_shared": [],
@@ -136,10 +127,7 @@
     "objectives": [],
     "movement": [
       "scripts/main.gd:solo_spend_speed_feat",
-      "scripts/solo/solo_controller.gd:bounding_worst_reach_in",
-      "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in",
       "scripts/solo/solo_controller.gd:charge_from_in",
-      "scripts/solo/solo_controller.gd:_corridor_forced_through",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:hit_and_run_move"
     ]
@@ -153,6 +141,7 @@
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
+    "scripts/solo/solo_controller.gd:_corridor_forced_through": "Whether every corridor of a charge (straight and both 4-inch doglegs) crosses Dangerous ground, read only by the AI's dangerous-toll preference (charge_dangerous_toll), which weighs a legal charge and refuses nothing a rule refuses; the charge gate and the move cap ask the rules core (NmlCore.charge_gate, NmlCore.reach_capped); no dice.",
     "scripts/solo/ai_position.gd": "Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.",
     "scripts/solo/ai_round_planner.gd": "Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.",
     "scripts/solo/solo_controller.gd:_plan_for_round": "Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.",
@@ -463,6 +452,9 @@
         "scripts/main.gd:_solo_rapid_ambush_round_one": "runs the solo round-1 arrivals through _solo_alternate_ambush_arrivals (core door arrival_turn) and names the AI reserves the core door arrival_window still opens for round 1 (the 'may' it passed up); decides nothing",
         "scripts/main.gd:_hotseat_rapid_ambush_round_one": "the hot-seat round-1 arrival beat: names the held (or, on a Manual table, still tray-standing) units the core door arrival_window opens for round 1, then a Manual table logs them and an Automatic table runs _hotseat_ambush_arrivals (core door arrival_turn); decides nothing",
         "scripts/main.gd:_online_rapid_ambush_round_one": "the online host's round-1 arrival beat: once per game at the round-1 flip it runs the set-aside (_set_aside_offtable_ambush) and the host handshake _online_ambush_arrivals (core door arrival_turn); decides nothing",
+        "scripts/main.gd:_solo_ambush_redeploy_execute": "applies a taken Ambush Re-Deployment: ambush_redeploy_withdraw lands the core door ambush_redeploy_return_round's answer, this hides the unit and writes the log line; decides nothing",
+        "scripts/solo/solo_controller.gd:human_reserve_units": "reads the human slot's living units whose reserve flag is set (the input of the core doors arrival_turn / arrival_window); decides nothing",
+        "scripts/solo/solo_controller.gd:unit_in_reserve": "reads a unit's reserve flag (written by the set-aside and arrival adapters from the core's answers); decides nothing",
         "scripts/solo/solo_controller.gd:set_aside_ambush": "packs each unit's state facts (alive, joined, riding, held, the core reserve_claim, deployed) for the core door deploy_side_units and flags the 'ambush_aside' answer held; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_spot": "packs one AI unit's deploy_place query (its base rows, the side's zone, section and gates, the discs placed so far, the enemy's bases, the objectives) with the core door deploy_unit_kind's flags (ignores_terrain, vanguard, place_in_in, skirmish) and carries the core's disc list on; a guest returns (host authority, OD-D2) and a refusal fails closed and is logged; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
@@ -522,50 +514,9 @@
       "scripts/main.gd:_solo_validate_target",
       "scripts/solo/solo_controller.gd:within_melee_height"
     ],
-    "scripts/solo/solo_controller.gd:indirect_needs_hold": [
-      "scripts/solo/solo_controller.gd:indirect_ignores_los"
-    ],
-    "scripts/solo/solo_controller.gd:indirect_ignores_los": [
-      "scripts/main.gd:_run_ai_shooting",
-      "scripts/main.gd:_solo_hover_sighted_count",
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_volley_indirect",
-      "scripts/solo/solo_controller.gd:_act_aircraft",
-      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
-    "scripts/solo/solo_controller.gd:has_indirect_ranged": [
-      "scripts/main.gd:_run_ai_shooting",
-      "scripts/main.gd:_solo_hover_sighted_count",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_volley_indirect",
-      "scripts/solo/solo_controller.gd:_act_aircraft",
-      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
-    "scripts/solo/solo_controller.gd:granted_indirect_of": [
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/solo/core_activation.gd:_present",
-      "scripts/solo/core_activation.gd:_present_human",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
     "scripts/main.gd:_solo_validate_target": [
       "scripts/main.gd:_solo_offer_split_fire",
       "scripts/main.gd:_solo_targeting_input"
-    ],
-    "scripts/main.gd:_solo_target_grants_indirect": [
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_volley_indirect",
-      "scripts/solo/core_activation.gd:_present_human"
-    ],
-    "scripts/main.gd:_solo_mods_of_chain": [
-      "scripts/main.gd:_solo_target_grants_indirect"
     ],
     "scripts/main.gd:_solo_sighted_count": [
       "scripts/main.gd:_ensure_solo_controller",
@@ -624,6 +575,7 @@
     "scripts/main.gd:_on_solo_deploy_pressed": [],
     "scripts/main.gd:_online_ambush_arrivals": [
       "scripts/main.gd:_do_next_round",
+      "scripts/main.gd:_hotseat_start_round",
       "scripts/main.gd:_online_rapid_ambush_round_one"
     ],
     "scripts/main.gd:_reinforcement_arrive_one": [
@@ -1491,9 +1443,6 @@
     "scripts/solo/solo_controller.gd:_shroud_gone": [
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
     ],
-    "scripts/solo/solo_controller.gd:bounding_worst_reach_in": [
-      "scripts/movement_range_controller.gd:_with_bounding"
-    ],
     "scripts/solo/solo_controller.gd:charge_from_in": [
       "scripts/solo/solo_controller.gd:execute_intent",
       "scripts/solo/solo_controller.gd:shoot_reach_gap_in"
@@ -1542,10 +1491,6 @@
     "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": [
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:shaken_lenders"
-    ],
-    "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
-      "scripts/solo/battle_sim.gd:unit_profile_dyn",
-      "tools/plain_state_replay.gd:_stand_in_unit"
     ],
     "scripts/solo/solo_controller.gd:melee_shroud_charge_in": [
       "scripts/solo/solo_controller.gd:_act",

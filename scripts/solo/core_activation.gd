@@ -2521,7 +2521,7 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 		var shot: Dictionary = shots[mini(n, shots.size() - 1)]
 		# The table's own reading (`_solo_resolve_ai_volley`): Indirect fire, own or granted, tests no sight line, so its cue
 		# draws no chalk tracer (deletion blocker before PLAN_FIRST_DELETION step 35).
-		var granted: bool = SoloController.granted_indirect_of(unit)
+		var granted := indirect_granted(unit, null)
 		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, granted, st["moved"])
 		var pairs: Array = d["pairs"]
 		main._vfx_volley(shot["member"], target, shot["profile"],
@@ -2655,7 +2655,7 @@ static func _present_human(main, unit: GameUnit, target: GameUnit, shots: Array,
 		var shot: Dictionary = shots[mini(n, shots.size() - 1)]
 		var profile: Dictionary = shot["profile"]
 		main._vfx_player_volley(shot["member"], target, profile, bool(profile.get("indirect", false))
-			or SoloController.granted_indirect_of(unit) or main._solo_target_grants_indirect(target))
+			or indirect_granted(unit, target))
 		st.merge({"n": n + 1, "open": true}, true)
 	elif ev == "thrown" and kind == "defense":
 		st["open"] = false
@@ -4280,19 +4280,53 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 ## Pure read.
 static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit, range_in := 0.0, with_bonus := false) -> Dictionary:
 	var out := {"bonus_in": 0.0, "reach_in": range_in, "aircraft_cut_in": 0.0, "shroud": ""}
-	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
+	var core := _reach_board(sc)
 	if core == null:
 		return out
-	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
-		var h := capture_sc(sc)   # adopts its board as the reach board
-		if h == 0:
-			return out
-		core.release(h)
 	var r: Dictionary = core.shoot_reach_board(shooter.unit_id if shooter != null else "",
 		target.unit_id if target != null else "", range_in, with_bonus, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## DOOR-I, the rules core's Indirect sight waiver (`NmlCore.indirect_waiver`), read with no board at the live rules epoch:
+## `unit`'s own Indirect weapons (with `chain`, its joined heroes' too) may fire without line of sight - the book entry's
+## `ignores_los`, and under rules 3.6 only when `held` (its action is Hold) where the entry says the waiver needs Hold.
+## Any table asks it, with or without an AI seat. Pure read.
+static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
+	if unit == null:
+		return false
+	var profiles: Array = []
+	for m in [unit] + (unit.get_attached_heroes() if chain else []):
+		var p := BattleSim._unit_profile(m as GameUnit)
+		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, p["special_rules"])   # the live reading (unit_profile_dyn)
+		profiles.append(p)
+	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
+
+
+## DOOR-I, a spell's Indirect: `unit`'s own token ("Indirect when Shooting") or `target`'s Indirect Mark, which belongs
+## to whoever shoots at it. Either may be null. The records a shot may use are the rules core's (`AiSpell.mods_for`,
+## `mods::table_matches`: a melee- or charging-scoped grant does not apply to a shot), their granted base names too
+## (`NmlCore.spell_granted_rules`, `mods::table_granted_rules`).
+static func indirect_granted(unit: GameUnit, target: GameUnit) -> bool:
+	var own: Array = AiSpell.mods_for(unit.unit_properties.get("spell_records", []), "grant", false) if unit != null else []
+	var vs: Array = AiSpell.mods_for(target.unit_properties.get("spell_records", []), "grant_vs", false) \
+		if target != null and target != unit else []
+	return AiEv.core.spell_granted_rules(own, vs, true).has("Indirect")
+
+
+## The core with `sc`'s table as its reach board (captured again when the reach inputs changed), or null.
+static func _reach_board(sc: SoloController) -> Object:
+	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
+	if core == null:
+		return null
+	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
+		var h := capture_sc(sc)   # adopts its board as the reach board
+		if h == 0:
+			return null
+		core.release(h)
+	return core
 
 
 ## `capture_sc`'s board becomes the core's reach board (`NmlCore.reach_board_adopt`: a copy kept outside the handle
@@ -4454,6 +4488,18 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 	if not d.is_empty():
 		rng.state = int(d["state"])
 	return d
+
+
+## The Bounding family's WORST (largest) activation move in inches, the core's member pick (`NmlCore.bounding_place`:
+## the carried rule, its dice and flat inches, no roll): 3" per die plus the flat; 0.0 without the family. The human's
+## move rings and strict cap show it (the player rolls the D3 by hand) and the capture's worst-case advance adds it. Pure.
+static func bounding_worst_reach_in(gu: GameUnit) -> float:
+	if gu == null:
+		return 0.0
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var d: Dictionary = _roll_core.bounding_place(_rules_profile(gu), AiActRecorder.rules_epoch)
+	return 0.0 if d.is_empty() else float(int(d["dice"]) * 3 + int(d["plus"]))
 
 
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on

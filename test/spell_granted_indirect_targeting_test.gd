@@ -31,22 +31,22 @@ func test_the_shooters_own_indirect_grant_waives_the_los_gate() -> void:
 	# targeting time — no target needed, no per-target bridge.
 	var shooter := _unit()
 	shooter.unit_properties["spell_records"] = [_granted("Indirect")]
-	assert_bool(CONTROLLER.granted_indirect_of(shooter)).is_true()
+	assert_bool(CoreActivation.indirect_granted(shooter, null)).is_true()
 
 
 func test_indirect_when_shooting_names_the_same_rule() -> void:
 	# The AoF encoding ("Indirect when Shooting") strips to the base name, like bridge_flag_for.
 	var shooter := _unit()
 	shooter.unit_properties["spell_records"] = [_granted("Indirect when Shooting")]
-	assert_bool(CONTROLLER.granted_indirect_of(shooter)).is_true()
+	assert_bool(CoreActivation.indirect_granted(shooter, null)).is_true()
 
 
 func test_a_shooter_without_the_token_stays_without_the_grant() -> void:
 	# No token → no waiver; a melee-scoped grant must not fire a shooting read either.
 	var shooter := _unit()
 	shooter.unit_properties["spell_records"] = [_granted("Indirect", "", "melee")]
-	assert_bool(CONTROLLER.granted_indirect_of(shooter)).is_false()
-	assert_bool(CONTROLLER.granted_indirect_of(_unit())).is_false()
+	assert_bool(CoreActivation.indirect_granted(shooter, null)).is_false()
+	assert_bool(CoreActivation.indirect_granted(_unit(), null)).is_false()
 
 
 func test_an_attackers_side_record_on_the_shooter_does_not_self_benefit() -> void:
@@ -54,4 +54,4 @@ func test_an_attackers_side_record_on_the_shooter_does_not_self_benefit() -> voi
 	# IT — the shooter must not read its own debuff as a grant (mirror of the query's filter).
 	var shooter := _unit()
 	shooter.unit_properties["spell_records"] = [_granted("Indirect", "attackers")]
-	assert_bool(CONTROLLER.granted_indirect_of(shooter)).is_false()
+	assert_bool(CoreActivation.indirect_granted(shooter, null)).is_false()

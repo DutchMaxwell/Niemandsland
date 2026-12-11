@@ -89,10 +89,10 @@ func _bearer_and_target() -> Array:
 
 
 ## The grants of the mark path exactly where #845 option (b) puts them: attacker-side records
-## on the TARGET (read back through _solo_mods_of_chain, the seam the consumers use).
+## on the TARGET (read back through SoloHarness.chain_spell_records).
 func _attacker_records(member: GameUnit) -> Array:
 	var out: Array = []
-	for m in _main._solo_mods_of_chain(member):
+	for m in SoloHarness.chain_spell_records(_main, member):
 		if str((m as Dictionary).get("beneficiary", "")) == "attackers":
 			out.append(str((m as Dictionary).get("grants_rule", "")))
 	return out
