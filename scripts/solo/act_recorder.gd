@@ -996,7 +996,7 @@ static func _charge_illegal_matrix(state: Dictionary) -> Dictionary:
 ##                       capture (:1176) writes the unit's OWN alive models, the gate measures
 ##                       unit + attached heroes and floors at DEFAULT_BASE_RADIUS_M.
 ##   charge_no_difficult has_special_rule("Strider"/"Flying") — the p.13 difficult exemption.
-##   shroud              [penalty_in, floor_in] of melee_shroud_charge_in (:5150); absent when
+##   shroud              [penalty_in, floor_in] the core applies (activation::target_shroud); absent when
 ##                       the victim carries no rule of the Melee-Shrouding family.
 ## Per ACT, not in the once-written header: all three drift in a live game (models die, an
 ## attached hero joins or falls), and the gate reads them fresh on every activation.
@@ -1234,8 +1234,8 @@ static func _move_base_radius_of(u: GameUnit) -> float:
 	return r
 
 
-## The [penalty_in, floor_in] SoloController.melee_shroud_charge_in (:5150) would apply against
-## `target`, resolved in the SAME order: the named rule first, then the DATA aliases of the
+## The [penalty_in, floor_in] the core's charge band (activation::target_shroud) applies against
+## `target`, resolved in this order: the named rule first, then the DATA aliases of the
 ## Melee-/Ranged-Shrouding primitives. [] = no rule of the family fires (reach = the raw band).
 static func _melee_shroud_params(target: GameUnit) -> Array:
 	if target == null:

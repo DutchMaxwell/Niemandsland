@@ -174,21 +174,24 @@ func test_shrouded_registry_reach_floors_and_joined_model_gates() -> void:
 	for context in [["gf", "dark_brothers"], ["gf", "dark_prime_brothers"],
 			["aof", "shadow_stalkers"], ["aof", "wood_elves"]]:
 		var target := _armed(2, context[1], [Vector3.ZERO], [])
+		var charger := _armed(1, "Charger_" + context[1], [Vector3(0.5, 0, 0)], [])
+		var band := func(band_in: float) -> float:
+			return float(CoreActivation.charge_band_vs(_main.solo_controller, charger, target, band_in)["charge_band"])
 		target.unit_properties["game_system"] = context[0]
 		target.unit_properties["faction_folder"] = context[1]
 		target.unit_properties["special_rules"] = ["Shrouded"]
 		assert_bool(RulesRegistry.has_primitive(context[0], context[1], "Shrouded")).is_true()
 		assert_float(CoreActivation.reach_vs(_main.solo_controller, 24.0, target)).is_equal(20.0)
-		assert_float(SoloController.melee_shroud_charge_in(12.0, target)).is_equal(10.0)
+		assert_float(band.call(12.0)).is_equal(10.0)
 		assert_float(CoreActivation.reach_vs(_main.solo_controller, 7.0, target)).is_equal(6.0)
-		assert_float(SoloController.melee_shroud_charge_in(7.0, target)).is_equal(6.0)
+		assert_float(band.call(7.0)).is_equal(6.0)
 		var hero := _armed(2, "Hero_" + context[1], [Vector3.ZERO], [])
 		target.unit_properties["attached_heroes"] = [hero]
 		assert_float(CoreActivation.reach_vs(_main.solo_controller, 24.0, target)).is_equal(24.0)
-		assert_float(SoloController.melee_shroud_charge_in(12.0, target)).is_equal(12.0)
+		assert_float(band.call(12.0)).is_equal(12.0)
 		hero.unit_properties["special_rules"] = ["Shrouded"]
 		assert_float(CoreActivation.reach_vs(_main.solo_controller, 24.0, target)).is_equal(20.0)
-		assert_float(SoloController.melee_shroud_charge_in(12.0, target)).is_equal(10.0)
+		assert_float(band.call(12.0)).is_equal(10.0)
 
 
 func test_shrouded_real_volley_gate() -> void:

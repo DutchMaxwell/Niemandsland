@@ -636,6 +636,16 @@ impl NmlCore {
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
+    /// `unit`'s charge band against `target` on the reach board (`nml_core::activation::charge_vs`): `band_in` plus the target's
+    /// attackers-side Rapid Charge grant as the core's charge reads it, then the target's Melee Shrouding, at `rules_epoch`.
+    /// Answers `{"ok": true, "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or []}` or
+    /// `{"ok": false, "reason"}` (no reach board, an unknown unit).
+    #[func]
+    fn charge_vs_board(&mut self, unit: GString, target: GString, band_in: f64, rules_epoch: i64) -> VarDictionary {
+        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
+        actcall::charge_vs_of(statics, st, &unit.to_string(), &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// DOOR-I: `nml_core::sim::indirect_sight_waiver` read with no board - whether the shooter's own Indirect weapons
     /// waive the sight test when its action is (`held`) or is not Hold. `profiles` are the table's profile dictionaries
     /// of the shooter and (for the chain) its joined heroes, built at `rules_epoch` (`UnitStatic::build_for`).

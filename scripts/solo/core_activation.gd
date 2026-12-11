@@ -4308,6 +4308,21 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 	return out
 
 
+## `unit`'s charge band against `target` (`NmlCore.charge_vs_board`, on the reach board): `band_in` plus the target's
+## attackers-side Rapid Charge grant as the core's charge reads it (`rapid_mark_in`; a Mark, or a spell debuff such as World
+## of Pain), then the target's Melee Shrouding (`charge_band`; `shroud` = [penalty_in, floor_in] or []). The reach board
+## carries spell records, the moved-this-round stamp and the round. No board: `band_in` unchanged.
+static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
+	var out := {"rapid_mark_in": 0.0, "charge": band_in, "charge_band": band_in, "shroud": []}
+	var core := _reach_board(sc) if unit != null and target != null else null
+	if core == null:
+		return out
+	var r: Dictionary = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
+	if bool(r.get("ok", false)):
+		out.merge(r, true)
+	return out
+
+
 ## DOOR-I, the rules core's Indirect sight waiver (`NmlCore.indirect_waiver`), read with no board at the live rules epoch:
 ## `unit`'s own Indirect weapons (with `chain`, its joined heroes' too) may fire without line of sight - the book entry's
 ## `ignores_los`, and under rules 3.6 only when `held` (its action is Hold) where the entry says the waiver needs Hold.
@@ -4462,7 +4477,7 @@ static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, b
 
 ## The charge declaration gate (`NmlCore.charge_gate`): the rules core judges Aircraft, the band, the p.11 difficult cap
 ## and - when those pass - the executable corridor, on the board as it stands. `band_in` is the caller's charge reach with
-## Melee Shrouding and the attackers-side Rapid Charge Mark folded, `gap_in` its nearest base-to-base gap. A pair with no
+## Melee Shrouding and the attackers-side Rapid Charge grant folded (`charge_band_vs` / `activation_bands`), `gap_in` its nearest base-to-base gap. A pair with no
 ## live shapes skips the corridor, as `charge_reach` does. Answers the door's dictionary (`clause` "" = legal); `ok` false
 ## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches. `h`: the caller's open board (it
 ## frees it), 0 = capture one here.

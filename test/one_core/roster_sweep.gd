@@ -503,7 +503,7 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 	var band := float(opts["band_in"]) if opts.has("band_in") else float(MovementRangeController.move_bands_for_props(att.unit_properties).get("charge", 12.0))
 	if bool(opts.get("body_move", false)):
 		_ledger_ids(([att, foe] + extra))
-	sc._charge_move(att, foe, sc.melee_shroud_charge_in(band, foe))
+	sc._charge_move(att, foe, float(CoreActivation.charge_band_vs(sc, att, foe, band)["charge_band"]))
 	att.unit_properties["moved_round"] = 1
 	if bool(opts.get("body_move", false)):
 		_ledger_charge_move(main, att)

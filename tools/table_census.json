@@ -99,8 +99,6 @@
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
       "scripts/solo/solo_controller.gd:combined_alive",
-      "scripts/solo/solo_controller.gd:_shroud_gone",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/solo_controller.gd:within_melee_height"
     ],
     "cover": [],
@@ -1420,9 +1418,6 @@
       "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
       "scripts/solo/solo_controller.gd:_ai_pick_flank"
     ],
-    "scripts/solo/solo_controller.gd:_shroud_gone": [
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
-    ],
     "scripts/solo/solo_controller.gd:charge_from_in": [
       "scripts/solo/solo_controller.gd:execute_intent",
       "scripts/solo/solo_controller.gd:shoot_reach_gap_in"
@@ -1471,13 +1466,6 @@
     "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": [
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:shaken_lenders"
-    ],
-    "scripts/solo/solo_controller.gd:melee_shroud_charge_in": [
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:_commander_close_order",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:charge_illegal_why",
-      "scripts/solo/solo_controller.gd:player_intent"
     ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
       "scripts/main.gd:_solo_end_round"
