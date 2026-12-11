@@ -14,9 +14,6 @@ extends Node
 signal ai_unit_activated(unit: GameUnit)   # emitted after the AI moves + activates a unit (for UI/log)
 
 const BOUNDS_MARGIN_M := 0.02   # keep models a hair inside the table edge
-## #215: only a clamp that actually MOVED a model (> 1 cm) is worth a battle-log line — the routine
-## margin nudge at the very edge is not news.
-const BOARD_CLAMP_NOTE_EPS_M := 0.01
 const INCHES_TO_METERS := 0.0254
 const OBJECTIVE_CONTROL_IN := 3.0   # OPR objective seize/hold radius (Solo & Co-Op v3.5.0 p.6)
 
@@ -287,12 +284,6 @@ const FLANK_RANGE_SLACK_IN := 2.0
 const FLANK_EV_BONUS_PER_90 := 0.15
 
 # --- Hard final placement gate (field-test findings 3 + 6; real-game loose-unit path only) ---
-const OVERLAP_GATE_PASSES := 4        # Gauss-Seidel passes of the per-model absolute overlap resolution
-const COH_SHORTEN_BISECT := 16        # bisection depth of the coherency move-shorten (2^-16 ≈ 0.0015%)
-const TERRAIN_OUT_STEP_M := 0.01      # radial search granularity when projecting a model OUT of impassable
-const TERRAIN_OUT_MAX_M := 0.20       # max radial reach of the impassable-out projection (~8")
-const TERRAIN_OUT_DIRS := 16          # compass directions sampled for the impassable-out projection
-const OVERLAP_EPS_M := 0.0005         # sub-0.5 mm world moves are noise (matches the animation snap tolerance)
 ## NML-230 Breach A: free epsilon (inches) on top of a model's band slack for the gate's physical
 ## corrections — packed formations sit at edge ≈ 0 by design, so a full-band mover ALWAYS needs a
 ## mm-scale un-stack nudge; a strict slack=0 cap would route every packed full-band move into the
@@ -377,9 +368,6 @@ var core_move_holds: Dictionary = {}
 ## main's battle log for a door hold (one line, whatever moved the unit); unset = the activation's board notes.
 var move_log: Callable = Callable()
 var _door_kind := CoreActivation.CAP_ADVANCE   # the move door's kind of a plain move (separate_from_melee sets its own)
-## NML-230: model indices whose gate correction was clamped to the band slack during the LAST
-## _finalize_placement call — the accepted gate call's count feeds the one-line battle log.
-var _gate_clamped_models: Dictionary = {}
 ## #215: one line per activation whose planned positions had to be pulled back onto the table. main
 ## prints these to the battle log (its single printing point, next to the rule notes) — a silent
 ## correction reads like a broken game, and the reporter of #215 should see the fix work.
@@ -2695,7 +2683,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
 const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_dangerous_dice", "last_dangerous_unstable_unit",
-	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "board_clamp_notes", "_gate_clamped_models", "_rest_walls_cache",
+	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "board_clamp_notes", "_rest_walls_cache",
 	"_rest_walls_frame", "_move_extra", "_sidestep_budget"]
 
 
@@ -2865,36 +2853,34 @@ func _book_attack_claims(unit: GameUnit, report: Dictionary) -> void:
 ## after the move like any advancing unit (targets get their range against IT reduced, not the reverse).
 ## The open choice — WHICH straight lane — is filled by the EV metric: the heading whose endpoint offers
 ## the best expected volley (a strafing run), with "stay away from the edges" as the no-shot fallback.
-## REGROUP action (GF v3.5.1 p.7): a casualty-torn unit spends its activation gathering back into
-## coherency. The stragglers are pulled into the largest link component via the canonical placement
-## legaliser (_finalize_placement runs the per-model straggler pull for a torn config), the move is
-## applied + broadcast + drawn, and — because an Advance may always shoot — the post-move retarget still
-## lets it fire on anything it can now reach. No charge/objective this activation; coherency comes first.
+## REGROUP action (GF / AoF 3.6 p.7): "If a model is not in coherency with its unit at the beginning of its activation,
+## then you must use an action so that the model gets back into coherency." The gather is the rules core's
+## (`NmlCore.unit_move` on the torn unit asked to stay put, rules epoch 133: the straggler pull capped by the action's band
+## and the Difficult 6", short of an enemy's 1", as close as possible); which action carries it is the AI's pick
+## (`_regroup_pick`: an Advance, or a Rush when the Advance gather stays torn). It lands through the move door's writer
+## without a `move` record: the `regroup` action record below names it. An Advance may still shoot after (post-move
+## retarget); a Rush may not. A gather the core refuses holds the unit with one line. No charge/objective this activation.
 func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 	var models := _moving_models(unit)
-	var positions := _positions_of(models)
-	# planned == current positions → _finalize_placement legalises the torn config by pulling stragglers.
-	var gathered := _finalize_placement(unit, models, positions, positions.duplicate(), false, null)
-	_apply_model_positions(models, gathered)
-	_broadcast_positions(unit)
-	var radii := _model_radius_map(models)
-	last_move_paths = []
-	for i in range(mini(models.size(), gathered.size())):
-		last_move_paths.append({"model": models[i], "path": [positions[i], gathered[i]],
-			"radius_m": float(radii.get(models[i], SeparationChecker.DEFAULT_BASE_RADIUS_M))})
-	report["action"] = AiDecision.Action.ADVANCE   # a MOVE action → shooting after is allowed (post-move retarget)
-	report["moved"] = true
+	var goal := MoveIntent.anchor_of(_positions_of(models))
+	var pick := _regroup_pick(unit, goal)
+	var rush := int(pick["kind"]) == CoreActivation.CAP_RUSH
+	var r := _regroup_land(unit, pick, goal)
+	report["action"] = AiDecision.Action.RUSH if rush else AiDecision.Action.ADVANCE   # a MOVE action
+	report["moved"] = true   # a move action, as `_act` reads it (Indirect after moving)
 	report["regroup"] = true
+	report["dangerous_models"] = int(r.get("dangerous", 0))
+	report["dangerous_dice"] = last_dangerous_dice
 	# G4R3 F-T-REGROUP-LOG (EPOCH_73_V36): the Regroup rule names itself — it used to act silently.
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		_rule_note(report, "Regroup: %s starts its activation out of coherency — it gathers back first" % unit.get_name(), false)
-	var chain_in: float = RulesRegistry.book_chain_in(unit)
+		_rule_note(report, "Regroup: %s starts its activation out of coherency — it gathers back first%s" % [unit.get_name(),
+			" (a Rush: an Advance cannot close the gap)" if rush else ""], false)
 	record_decision({"kind": "action", "unit": unit.get_name(),
 		"rule": "%s: a unit out of coherency at activation start MUST act to regroup — gather the stragglers before anything else" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
-		"candidates": [], "chosen": "regroup", "why": "torn at activation start (casualties)",
-		"data": {"models": models.size(), "now_coherent": _config_coherent_world(models, gathered, chain_in)}})
+		"candidates": [], "chosen": "regroup (rush)" if rush else "regroup", "why": "torn at activation start (casualties)",
+		"data": {"models": models.size(), "now_coherent": bool(r.get("ok", false)) and not bool(r.get("torn", true))}})
 	# Post-move shooting: an Advance may fire — open the gate against whatever is now reachable.
-	var shoot_range := _gate_reach_in(unit)
+	var shoot_range := _gate_reach_in(unit) if not rush else 0
 	if shoot_range > 0:
 		var retgt := best_shoot_target_now(unit, false)   # a regroup move never Holds
 		if retgt != null:
@@ -2904,6 +2890,56 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 	if not casts.is_empty():
 		report["casts"] = casts
 	return report
+
+
+## The Regroup's action, the AI's pick (ai_layer; the core answers the legal gather per band, it never picks the action): an
+## Advance (it may shoot after), unless the core says the Advance gather is refused or leaves the unit torn, then a Rush
+## when the core lands that one. Both on one capture of the board; the bands are the unit's Advance / Rush moves (with a
+## Musician's bonus). Returns {answer, kind, band_in}.
+func _regroup_pick(unit: GameUnit, goal: Vector3) -> Dictionary:
+	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
+	var musician_in := musician_move_bonus_in(unit)
+	var advance_in := float(bands.get("advance", 6)) + musician_in
+	var rush_in := float(bands.get("rush", 12)) + musician_in
+	var h := CoreActivation.move_board(self)
+	if h == 0:
+		return {"answer": {"ok": false, "reason": "the core could not read the board"}, "kind": CoreActivation.CAP_ADVANCE,
+			"band_in": advance_in}
+	var pick := {"answer": CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, advance_in),
+		"kind": CoreActivation.CAP_ADVANCE, "band_in": advance_in}
+	var adv: Dictionary = pick["answer"]
+	if (not bool(adv.get("ok", false)) or bool(adv.get("torn", false))) and rush_in > advance_in:
+		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, rush_in)
+		if bool(rush.get("ok", false)):
+			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": rush_in}
+	_core_node_ready().release(h)
+	return pick
+
+
+## Lands the Regroup gather the core answered for the picked band through the move door's writer (no `move` record; the
+## `regroup` action record names it), or holds the unit when the core refused it. Returns the landed answer.
+func _regroup_land(unit: GameUnit, pick: Dictionary, goal: Vector3) -> Dictionary:
+	var r: Dictionary = pick["answer"]
+	last_move_paths = []
+	if not bool(r.get("ok", false)):
+		_regroup_hold(unit, r)
+		return r
+	core_move_landed += 1
+	return CoreActivation.land_move(self, unit, r, float(pick["band_in"]), goal, false, false)
+
+
+## A Regroup gather the rules core refused (D-PAR1: an illegal step is not landed): the unit holds, with one line naming
+## the core's reason, counted with the move door's holds.
+func _regroup_hold(unit: GameUnit, r: Dictionary) -> void:
+	var illegal: Array = r.get("illegal", [])
+	var cls := str(r.get("reason", "no reason given")) if illegal.is_empty() \
+		else "illegal %s" % str((illegal[0] as Dictionary).get("kind", "?"))
+	core_move_holds[cls] = int(core_move_holds.get(cls, 0)) + 1
+	var line := "%s holds: the rules core refused the regroup (%s)" % [unit.get_name(), cls]
+	if move_log.is_valid():
+		move_log.call(line)
+	else:
+		board_clamp_notes.append(line)
 
 
 func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
@@ -6137,383 +6173,6 @@ func _on_army_phase_changed(phase: int) -> void:
 		face_army_at_enemy()
 
 
-## Plan the per-model destination positions for a move by rigid `delta`. A regiment keeps the rigid tray
-## slide (documented gap: its block is not obstacle-planned). A LOOSE unit plans base-aware: walls are
-## inflated by the moving base's radius (no clipping, no edge-shaving), every OTHER unit's models —
-## XZ distance (metres) between two world points — the gate's displacement measure (Y is height).
-static func _xz_dist_m(a: Vector3, b: Vector3) -> float:
-	return Vector2(a.x - b.x, a.z - b.z).length()
-
-
-## Truncate one gate correction to the model's band-slack circle around its planned endpoint (XZ, Y
-## kept). Marks the model in _gate_clamped_models when the truncation actually bit (the accepted gate
-## call's count feeds the one-line battle log — rules-must-log doctrine).
-func _cap_gate_disp(cand: Vector3, planned: Vector3, cap_m: float, idx: int) -> Vector3:
-	var off := Vector2(cand.x - planned.x, cand.z - planned.z)
-	if off.length() <= cap_m:
-		return cand
-	_gate_clamped_models[idx] = true
-	var lim := off.normalized() * cap_m
-	return Vector3(planned.x + lim.x, cand.y, planned.z + lim.y)
-
-
-## Resolve the placement invariants for one loose move. `start_world` = the coherent, overlap-free pre-move
-## positions (a legal fallback the coherency-shorten can always retreat to); `planned_world` = the solver's
-## output. Returns NEW world positions. Reads live obstacle node positions; mutates nothing on the scene.
-func _finalize_placement(unit: GameUnit, models: Array, start_world: Array, planned_world: Array,
-		allow_contact: bool, _charge_target: GameUnit, disp_caps_m: Array = []) -> Array:
-	var cfg: Array = planned_world.duplicate()
-	var n := models.size()
-	_gate_clamped_models = {}
-	if n == 0:
-		return cfg
-	# BELT AND BRACES (#215). The planner is axis-correct now, but this gate is the LAST seam before a plan
-	# becomes real positions, and it only ever clamped its OWN correction candidates — an incoming plan was
-	# taken on trust. Clamp it per axis FIRST, so no future planner regression can put a model off the table
-	# again, and every later correction starts from a legal configuration. Same rule the rest of the
-	# controller applies (_clamp_to_bounds keeps models a hair inside the edge).
-	var clamped_by_m := 0.0
-	for i in range(cfg.size()):
-		var inb := _clamp_to_bounds(cfg[i] as Vector3)
-		clamped_by_m = maxf(clamped_by_m, _xz_dist_m(inb, cfg[i] as Vector3))
-		cfg[i] = inb
-	if clamped_by_m > BOARD_CLAMP_NOTE_EPS_M:
-		board_clamp_notes.append("AI path clamped to the table edge (%s)" % unit.get_name())
-	var gate_flying := unit.has_special_rule("Flying")   # Bug 20: wall clamp must not revert legal fly-overs
-	var gate_traversal := is_traversal(unit)   # Traversal: the gate chord may cut through another unit's base; walls/terrain still clamp
-	var obstacles := _external_obstacle_shapes(unit)
-	# The wall board, captured ONCE for this gate call and handed to the coherency repair (terrain rest
-	# checks + projections). Empty when no provider is wired; identical to the repair's own cache read.
-	var gate_walls: Array = _rest_walls()
-	# NML-230 Breach A: the gate's physical corrections (terrain projection + overlap push + straggler
-	# pull) share ONE per-model displacement budget — the band slack the walked route left over
-	# (disp_caps_m, metres, from _gate_disp_caps_m) — because _retrace_to appends the total
-	# planned→final displacement to the walked trail (probe games: models at band+2.0" exactly).
-	# A charge passes none (its contact push owns the endpoint and pushes back off the target); the
-	# regroup legaliser passes none (regroup is un-banded gathering, its own action).
-	var caps: Array = disp_caps_m if (not allow_contact and disp_caps_m.size() == n) else []
-	# (terrain) Project every model out of forbidden terrain (impassable CONTAINER/RUINS + DANGEROUS — a model
-	# should not REST in either). A charge keeps its CONTACT models untouched (base contact owns their
-	# spot), but every NON-contact model still may not rest inside a container (container wave: a charge
-	# next to a box parked bases edge-in — "may never move through", and resting inside is worse).
-	if not allow_contact:
-		for i in range(n):
-			var proj := _project_out_forbidden_world(cfg[i], model_base_radius_m(models[i] as ModelInstance))
-			if not caps.is_empty() and _xz_dist_m(proj, planned_world[i] as Vector3) > float(caps[i]):
-				# Projection beyond the band slack: keep the route-true spot (a PARTIAL projection would
-				# still rest in forbidden ground) — the predicates below hand the debt to the
-				# shorten/ladder at a shorter reach (the wall-clamp discipline: route truth wins).
-				_gate_clamped_models[i] = true
-			else:
-				cfg[i] = proj
-	elif _charge_target != null:
-		var eps_m: float = SeparationChecker.BASE_CONTACT_EPSILON_INCHES * INCHES_TO_METERS
-		for i in range(n):
-			var mi := models[i] as ModelInstance
-			var in_contact := false
-			for tm in _moving_models(_charge_target):
-				var tmi := tm as ModelInstance
-				if tmi == null or tmi.node == null or not is_instance_valid(tmi.node):
-					continue
-				var gap: float = (cfg[i] as Vector3).distance_to(tmi.node.global_position) \
-					- model_base_radius_m(mi) - model_base_radius_m(tmi)
-				if gap <= eps_m * 4.0:
-					in_contact = true
-					break
-			if not in_contact:
-				cfg[i] = _project_out_forbidden_world(cfg[i], model_base_radius_m(mi))
-	# (overlap) Push every base off every other base — own unit, other units, enemies (SeparationResolver,
-	# escape-scan-guaranteed to edge ≥ 0). On a charge this pushes exactly to CONTACT with the target, never through.
-	_resolve_overlaps_world(models, cfg, obstacles, planned_world if not caps.is_empty() else [], caps)
-	if allow_contact or n == 1:
-		if allow_contact and n > 1:
-			# CHARGE COHERENCY (GF v3.5.1 p.9, wording verified: "…whilst still maintaining unit
-			# coherency" — live-test audit act37/42): a charge is NOT exempt from the chain. The
-			# straggler pull walks non-contact models back into link range; contact models are the
-			# largest component and stay put, so the reached contact is never undone.
-			var charge_chain: float = RulesRegistry.book_chain_in(unit)
-			if not _config_coherent_world(models, cfg, charge_chain):
-				_pull_stragglers_coherent_world(models, cfg, obstacles, charge_chain, [], [], gate_walls)
-		return _clamp_gate_walls(planned_world, cfg, models, gate_flying, gate_traversal, obstacles)   # charge: contact reached; single model: done
-	# (coherency) If the unit is coherent AND overlap-free, keep the full move. Otherwise shorten the whole
-	# move back along its taut line toward the coherent, overlap-free START until BOTH hold — the unit began
-	# legal, so a legal factor always exists (t = 0), and the search takes the largest one (GF/AoF v3.5.1 p.7:
-	# "or as close as possible"). Making the shorten OVERLAP-AWARE stops the coherency pull-back from dragging a
-	# model back INTO a friendly unit near its start (self-play: the residual inter/intra overlap after v1).
-	var max_chain: float = RulesRegistry.book_chain_in(unit)
-	if _config_coherent_world(models, cfg, max_chain) and _config_overlap_free(models, cfg, obstacles) \
-			and _config_terrain_clear(models, cfg, gate_walls):
-		return _clamp_gate_walls_keep_coherent(planned_world, cfg, models, gate_flying, gate_traversal, obstacles, start_world, max_chain)
-	# MINIMAL per-model coherency repair FIRST (field-test round 6 findings 2/3): pull only the stragglers into
-	# the coherent set, leaving the models that advanced correctly at their FULL move. The whole-unit shorten
-	# below blends the ENTIRE unit back toward the start, which systematically under-moved the advance (and so
-	# left the unit short of shooting range — finding 3). With finding 7's sequential flow the unit usually
-	# arrives coherent, so this rarely fires; when it does it is a nudge, not a retreat. Fall back to the
-	# whole-unit shorten only if the minimal repair can't restore a legal config (guarantees coherency: t=0 is
-	# the coherent start).
-	_pull_stragglers_coherent_world(models, cfg, obstacles, max_chain, planned_world if not caps.is_empty() else [], caps, gate_walls)
-	if _config_coherent_world(models, cfg, max_chain) and _config_overlap_free(models, cfg, obstacles) \
-			and _config_terrain_clear(models, cfg, gate_walls):
-		return _clamp_gate_walls_keep_coherent(planned_world, cfg, models, gate_flying, gate_traversal, obstacles, start_world, max_chain)
-	return _clamp_gate_walls_keep_coherent(planned_world, _shorten_world_to_legal(start_world, cfg, models, obstacles, max_chain, gate_walls),
-		models, gate_flying, gate_traversal, obstacles, start_world, max_chain)
-
-
-## The wall clamp for a REPAIRED gate result, with a coherency guard (Stalkers coherency hold, playtest 1116). The
-## strict clamp reverts every model whose planned -> repaired chord crosses a wall to its FULL-plan endpoint; mixed
-## with repaired peers that can tear the chain again, and the collapse ladder then holds the unit. When the strict
-## result is torn, retry as a PARTIAL revert (a model keeps its repaired endpoint when its straight start -> endpoint
-## chord keeps clear of every wall, so it is no tunnel) and take that only if it is coherent. Never worse: a
-## coherent strict result is returned untouched, and a still-torn partial falls back to the strict one.
-func _clamp_gate_walls_keep_coherent(planned_world: Array, cfg: Array, models: Array, flying: bool,
-		traversal: bool, obstacles: Array, start_world: Array, max_chain: float) -> Array:
-	var strict := _clamp_gate_walls(planned_world, cfg.duplicate(), models, flying, traversal, obstacles)
-	if _config_coherent_world(models, strict, max_chain):
-		return strict
-	var partial := _clamp_gate_walls(planned_world, cfg.duplicate(), models, flying, traversal, obstacles, start_world)
-	return partial if _config_coherent_world(models, partial, max_chain) else strict
-
-
-## GATE CLAMP on the placement gate (watch-loop bug 12a; bases: NML-009): the gate's own displacements —
-## overlap pushes, straggler pulls and especially the whole-unit shorten, which blends along straight
-## CHORDS rather than the planned route — could drag a model THROUGH a ruin/container wall (the wall
-## audit's 0.0cm trail crossings) or THROUGH another unit's base (ladder g51003: a Gene-Warriors charger
-## kissed its neighbour at the planner endpoint, then the gate chord cut across a Storm Troopers base to
-## its rest spot — the one passthrough in 83 movers). No gate step may tunnel: a model whose gate
-## displacement (planned → final) crosses a wall segment or cuts through an external base is reverted to
-## its planned (route-true, legal) endpoint. The residual overlap/coherency debt is the caller ladder's
-## to settle at a shorter reach — route truth wins.
-## With `start_world` (PARTIAL REVERT, see _clamp_gate_walls_keep_coherent) a model whose straight start -> endpoint
-## chord keeps clear of every wall keeps its endpoint instead of snapping back to the full plan; without it the revert is strict.
-func _clamp_gate_walls(planned_world: Array, cfg: Array, models: Array = [], flying: bool = false,
-		traversal: bool = false, obstacles: Array = [], start_world: Array = []) -> Array:
-	if flying:
-		return cfg   # Flying crosses walls legally (GF v3.5.1) — a wall-crossing gate push is no tunnel
-	var walls := _rest_walls()
-	if walls.is_empty() and obstacles.is_empty():
-		return cfg
-	for i in range(mini(planned_world.size(), cfg.size())):
-		var a: Vector3 = planned_world[i]
-		var b: Vector3 = cfg[i]
-		if ((b - a) as Vector3).length() <= 0.0005:
-			continue
-		# EDGE-AWARE (five-game study E1): crossing alone missed the last leg SLIDING ALONG a wall inside
-		# the base radius (grazes of 0-2.4cm on 1.6-3cm bases). The displacement segment must keep the
-		# base radius clear of every wall, not merely not cross one.
-		var r_m: float = model_base_radius_m(models[i] as ModelInstance) if i < models.size() else 0.0
-		var a2 := Vector2(a.x, a.z)
-		var b2 := Vector2(b.x, b.z)
-		var clamped := not _chord_clear_of_walls(a2, b2, r_m, walls)
-		if clamped and i < start_world.size():
-			var s0: Vector3 = start_world[i]
-			clamped = not _chord_clear_of_walls(Vector2(s0.x, s0.z), b2, r_m, walls)   # partial revert: keep `b`
-		if clamped:
-			cfg[i] = a
-		elif not traversal and gate_chord_crosses_base(a2, b2, r_m, obstacles):
-			cfg[i] = a   # Traversal: a base-crossing chord is legal (walls above still clamped it)
-	return cfg
-
-
-## True when the chord a -> b keeps `r_m` (+1 mm) clear of every wall segment — neither crossing nor sliding along one.
-static func _chord_clear_of_walls(a: Vector2, b: Vector2, r_m: float, walls: Array) -> bool:
-	for wseg in walls:
-		if Geom2D.seg_seg_distance(a, b, wseg[0] as Vector2, wseg[1] as Vector2) < r_m + 0.001:
-			return false
-	return true
-
-
-## NML-009 — does the straight gate chord a→b (a base of radius r_m, metres) cut THROUGH one of the
-## external bases? "Through" means the chord dips deeper into a base than legal contact ever reaches:
-## a chord that merely ENDS in base contact touches at edge ≈ -epsilon and stays outside the slackened
-## limit; a passthrough crosses near the centre. A chord STARTING inside a base is the overlap push
-## escaping — outward motion is exactly the gate's job, so it never counts. Pure + unit-tested with
-## the real g51003 geometry.
-static func gate_chord_crosses_base(a: Vector2, b: Vector2, r_m: float, obstacles: Array) -> bool:
-	var slack_m: float = SeparationChecker.BASE_CONTACT_EPSILON_INCHES * INCHES_TO_METERS * 4.0
-	for o in obstacles:
-		var sh := o as SeparationChecker.BaseShape
-		if sh == null:
-			continue
-		var lim: float = r_m + sh.bounding_radius() - slack_m
-		if lim <= 0.0:
-			continue
-		if a.distance_to(sh.center) < lim:
-			continue   # started overlapping this base — the gate push is ESCAPING it
-		if Geom2D.point_seg_distance(sh.center, a, b) < lim:
-			return true
-	return false
-
-
-## The indices of the LARGEST 1"-edge-link component among `shapes` (CoherencyChecker's link graph, BFS).
-func _largest_link_component_world(shapes: Array) -> Array:
-	var n := shapes.size()
-	var best: Array = []
-	var seen: Array[bool] = []
-	seen.resize(n)
-	seen.fill(false)
-	for start in range(n):
-		if seen[start]:
-			continue
-		var comp: Array = [start]
-		var queue: Array = [start]
-		seen[start] = true
-		while not queue.is_empty():
-			var cur: int = queue.pop_back()
-			for other in range(n):
-				if seen[other]:
-					continue
-				if SeparationChecker.edge_distance(shapes[cur], shapes[other]) <= CoherencyChecker.COHERENCY_DISTANCE_INCHES:
-					seen[other] = true
-					queue.append(other)
-					comp.append(other)
-		if comp.size() > best.size():
-			best = comp
-	return best
-
-
-const COH_REPAIR_PASSES := 12   # bounded per-model coherency-repair sweeps (finding 2 minimal-shorten)
-
-## Pull only the STRAGGLERS into coherency (field-test round 6 findings 2/3): each model outside the unit's
-## largest 1"-link component is stepped toward its nearest in-component neighbour (stopping at a 1" edge link
-## so no overlap is created), and the single model furthest from the centroid is pulled in when the unit
-## over-spreads. Every nudge is table-clamped and projected out of forbidden terrain; a final overlap pass
-## clears any residual stack. A MINIMAL correction — the models that advanced correctly keep their full move
-## (unlike the whole-unit shorten). Mutates `cfg`; returns true when it ends coherent.
-func _pull_stragglers_coherent_world(models: Array, cfg: Array, obstacles: Array, max_chain: float,
-		planned_world: Array = [], disp_caps_m: Array = [], walls: Array = []) -> bool:
-	var n := models.size()
-	if n <= 1:
-		return true
-	# NML-230 Breach A: a pull is a gate correction too — it may not displace a model past its band
-	# slack (up to 12 × 1" cumulative in pathological configs; the retrace appends the displacement).
-	# A true straggler lags its route and so carries LARGE slack — the cap rarely bites here.
-	var capped: bool = planned_world.size() == n and disp_caps_m.size() == n
-	var link_step: float = CoherencyChecker.COHERENCY_DISTANCE_INCHES * INCHES_TO_METERS
-	for _pass in range(COH_REPAIR_PASSES):
-		if _config_coherent_world(models, cfg, max_chain):
-			return true
-		var shapes := _moving_shapes_at(models, cfg)
-		var main := _largest_link_component_world(shapes)
-		var in_main := {}
-		for k in main:
-			in_main[k] = true
-		var moved := false
-		# (a) Reconnect: each out-of-component model steps toward its nearest in-component neighbour, capped so
-		# it stops at ~a 1" edge link (never overshoots into an overlap).
-		for i in range(n):
-			if in_main.has(i):
-				continue
-			var nearest := -1
-			var nd := INF
-			for m in main:
-				var d: float = SeparationChecker.edge_distance(shapes[i], shapes[m])
-				if d < nd:
-					nd = d
-					nearest = m
-			if nearest < 0:
-				continue
-			var pi := Vector2((cfg[i] as Vector3).x, (cfg[i] as Vector3).z)
-			var pn := Vector2((cfg[nearest] as Vector3).x, (cfg[nearest] as Vector3).z)
-			var to_n := pn - pi
-			var dist := to_n.length()
-			if dist < OVERLAP_EPS_M:
-				continue
-			# Close the edge gap to the 1" link, capped at one link_step per pass (bounded, monotonic-inward).
-			var close: float = minf(minf(nd - CoherencyChecker.COHERENCY_DISTANCE_INCHES * INCHES_TO_METERS, dist), link_step)
-			if close <= OVERLAP_EPS_M:
-				continue
-			var cand := _clamp_to_bounds(Vector3((cfg[i] as Vector3).x + to_n.x / dist * close,
-				(cfg[i] as Vector3).y, (cfg[i] as Vector3).z + to_n.y / dist * close))
-			cand = _project_out_forbidden_world(cand, model_base_radius_m(models[i] as ModelInstance), walls)
-			if capped:
-				cand = _cap_gate_disp(cand, planned_world[i] as Vector3, float(disp_caps_m[i]), i)
-				if _xz_dist_m(cand, cfg[i] as Vector3) <= OVERLAP_EPS_M:
-					continue   # the band leaves no room to pull this model — the shorten/ladder settles it
-			cfg[i] = cand
-			moved = true
-		# (b) Over-spread: pull the model furthest from the centroid inward.
-		if _config_overspread_world(shapes, max_chain):
-			var c := _config_centroid_world(cfg)
-			var far := _furthest_from_world(cfg, c)
-			if far >= 0:
-				var pf := Vector2((cfg[far] as Vector3).x, (cfg[far] as Vector3).z)
-				var to_c := Vector2(c.x, c.z) - pf
-				var dc := to_c.length()
-				if dc > OVERLAP_EPS_M:
-					var stepc: float = minf(link_step, dc)
-					var cand := _clamp_to_bounds(Vector3((cfg[far] as Vector3).x + to_c.x / dc * stepc,
-						(cfg[far] as Vector3).y, (cfg[far] as Vector3).z + to_c.y / dc * stepc))
-					cand = _project_out_forbidden_world(cand, model_base_radius_m(models[far] as ModelInstance), walls)
-					if capped:
-						cand = _cap_gate_disp(cand, planned_world[far] as Vector3, float(disp_caps_m[far]), far)
-					if not capped or _xz_dist_m(cand, cfg[far] as Vector3) > OVERLAP_EPS_M:
-						cfg[far] = cand
-						moved = true
-		if not moved:
-			break
-	# Clear any residual overlap the inward pulls introduced, then report the final coherency.
-	_resolve_overlaps_world(models, cfg, obstacles, planned_world if capped else [], disp_caps_m if capped else [])
-	return _config_coherent_world(models, cfg, max_chain)
-
-
-## True when the widest edge-to-edge spread of `shapes` exceeds `max_chain` (the unit over-spreads, p.7).
-func _config_overspread_world(shapes: Array, max_chain: float) -> bool:
-	for i in range(shapes.size()):
-		for j in range(i + 1, shapes.size()):
-			if SeparationChecker.edge_distance(shapes[i], shapes[j]) > max_chain:
-				return true
-	return false
-
-
-## Centroid (world) of a config's XZ positions (Y from the first entry).
-func _config_centroid_world(cfg: Array) -> Vector3:
-	if cfg.is_empty():
-		return Vector3.ZERO
-	var s := Vector2.ZERO
-	for p in cfg:
-		s += Vector2((p as Vector3).x, (p as Vector3).z)
-	s /= float(cfg.size())
-	return Vector3(s.x, (cfg[0] as Vector3).y, s.y)
-
-
-## Index of the config model furthest (centre distance) from `c`.
-func _furthest_from_world(cfg: Array, c: Vector3) -> int:
-	var far := -1
-	var fd := -1.0
-	for i in range(cfg.size()):
-		var d: float = Vector2((cfg[i] as Vector3).x, (cfg[i] as Vector3).z).distance_to(Vector2(c.x, c.z))
-		if d > fd:
-			fd = d
-			far = i
-	return far
-
-
-## Every OTHER on-table unit's alive-model BaseShapes (at their live positions) — the obstacle set the
-## moving unit's bases may never overlap. Excludes the moving unit + its attached heroes (coherency owns
-## their internal spacing) and any Ambush-reserve unit (off-table — GF/AoF v3.5.1 p.13). Enemies AND
-## friendlies both count: the no-through rule binds against any base (p.7).
-func _external_obstacle_shapes(unit: GameUnit) -> Array:
-	var out: Array = []
-	if army_manager == null:
-		return out
-	var own := {unit: true}
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			if h != null:
-				own[h] = true
-	for g in army_manager.get_all_game_units():
-		var gu := g as GameUnit
-		if gu == null or own.has(gu) or unit_in_reserve(gu):
-			continue
-		if is_aircraft(gu):
-			continue   # an Aircraft's base blocks nothing on the ground (GF v3.5.1 — only the model counts)
-		for m in gu.get_alive_models():
-			var sh := SeparationChecker.shape_for_model(m as ModelInstance)
-			if sh != null:
-				out.append(sh)
-	return out
-
-
 ## BaseShapes for the moving models re-centred at the config positions `cfg` (world). The shape kind /
 ## extents / yaw come from each live model (round exact, oval/rect circumscribed); only the centre is
 ## overridden to the planned XZ, so the overlap + coherency math runs on the REAL base footprints.
@@ -6526,62 +6185,6 @@ func _moving_shapes_at(models: Array, cfg: Array) -> Array:
 		sh.center = Vector2((cfg[i] as Vector3).x, (cfg[i] as Vector3).z)
 		out.append(sh)
 	return out
-
-
-## Push every moving model out until NO base overlaps another (own unit, other units, enemies) — the
-## ported SeparationResolver.resolve_overlaps applied per model (Gauss-Seidel: each model treated as the
-## item, all OTHER bases as obstacles), a few passes so mutual pushes converge. Writes the cleared centres
-## back into `cfg`. resolve_overlaps' escape-scan guarantees a finite obstacle set is always cleared.
-func _resolve_overlaps_world(models: Array, cfg: Array, external_obstacles: Array,
-		planned_world: Array = [], disp_caps_m: Array = []) -> void:
-	var n := models.size()
-	if n == 0:
-		return
-	var shapes := _moving_shapes_at(models, cfg)
-	# NML-230 Breach A: with band budgets the push is SLACK-AWARE — models with remaining slack resolve
-	# first (the un-stack lands on a party that can still legally move), a model at its cap is frozen
-	# (it stays in every neighbour's obstacle set, so the crowd walks around it), and each push is
-	# truncated to the cap circle around the planned endpoint so the retraced trail stays within the
-	# band (p.7 distance truth). Residual overlap between two capped models is deliberately LEFT: the
-	# gate predicates fail and the shorten/ladder settles it at a shorter reach (the wall clamp's
-	# residual-debt discipline) — the physical nudge is never a free distance bonus.
-	var capped: bool = planned_world.size() == n and disp_caps_m.size() == n
-	for _pass in range(OVERLAP_GATE_PASSES):
-		var moved := false
-		var order: Array = range(n)
-		if capped:
-			var rem: Array = []
-			for i in range(n):
-				rem.append(float(disp_caps_m[i]) - (shapes[i] as SeparationChecker.BaseShape).center.distance_to(
-					Vector2((planned_world[i] as Vector3).x, (planned_world[i] as Vector3).z)))
-			order.sort_custom(func(a: int, b: int) -> bool:
-				if absf(float(rem[a]) - float(rem[b])) > OVERLAP_EPS_M:
-					return float(rem[a]) > float(rem[b])
-				return a < b)
-		for i in order:
-			var sh := shapes[i] as SeparationChecker.BaseShape
-			if capped:
-				var pl := Vector2((planned_world[i] as Vector3).x, (planned_world[i] as Vector3).z)
-				if float(disp_caps_m[i]) - sh.center.distance_to(pl) <= OVERLAP_EPS_M:
-					continue   # band-frozen: stays put; the pass resolves its neighbours around it
-			var obstacles: Array = external_obstacles.duplicate()
-			for j in range(n):
-				if j != i:
-					obstacles.append(shapes[j])
-			var delta := SeparationResolver.resolve_overlaps([sh], obstacles)
-			if delta.length_squared() > 0.0:
-				moved = true
-				if capped:
-					var pl2 := Vector2((planned_world[i] as Vector3).x, (planned_world[i] as Vector3).z)
-					var off: Vector2 = sh.center - pl2
-					if off.length() > float(disp_caps_m[i]):
-						sh.center = pl2 + off.normalized() * float(disp_caps_m[i])
-						_gate_clamped_models[i] = true
-		if not moved:
-			break
-	for i in range(n):
-		cfg[i] = Vector3((shapes[i] as SeparationChecker.BaseShape).center.x, (cfg[i] as Vector3).y,
-			(shapes[i] as SeparationChecker.BaseShape).center.y)
 
 
 ## True when a model's BASE (radius `radius_m`) OVERLAPS forbidden-to-rest terrain it must not END on:
@@ -6620,31 +6223,6 @@ func _world_forbidden(pos: Vector3, radius_m: float = 0.0, walls: Array = []) ->
 	return false
 
 
-## Project a model (base radius `radius_m`) resting in / OVERLAPPING forbidden terrain out to the nearest spot
-## whose whole BASE is clear (16 compass directions × expanding 1 cm rings; edge-aware — finding 6), world-frame
-## tie-break within a ring for determinism. A model with no clear point in range is left where it is (the
-## overlap pass + coherency-shorten still act on it). No-op when the base is already clear.
-func _project_out_forbidden_world(pos: Vector3, radius_m: float = 0.0, walls: Array = []) -> Vector3:
-	if not _world_forbidden(pos, radius_m, walls):
-		return pos
-	var dist := TERRAIN_OUT_STEP_M
-	while dist <= TERRAIN_OUT_MAX_M + OVERLAP_EPS_M:
-		var best := pos
-		var found := false
-		for k in range(TERRAIN_OUT_DIRS):
-			var ang := TAU * float(k) / float(TERRAIN_OUT_DIRS)
-			var c := _clamp_to_bounds(pos + Vector3(cos(ang) * dist, 0.0, sin(ang) * dist))
-			if _world_forbidden(c, radius_m, walls):
-				continue
-			if not found or (c.x < best.x - OVERLAP_EPS_M or (absf(c.x - best.x) <= OVERLAP_EPS_M and c.z < best.z - OVERLAP_EPS_M)):
-				best = c
-				found = true
-		if found:
-			return best
-		dist += TERRAIN_OUT_STEP_M
-	return pos
-
-
 ## OPR coherency of a config (GF/AoF v3.5.1 p.7), measured on REAL base geometry exactly as the audit's
 ## CoherencyChecker does: models LINK when their bases are within COHERENCY_DISTANCE (1") edge-to-edge, the
 ## link graph must be a SINGLE connected chain, and the widest edge-to-edge spread must be ≤ `max_chain`
@@ -6678,66 +6256,6 @@ func _config_coherent_world(models: Array, cfg: Array, max_chain: float) -> bool
 			if SeparationChecker.edge_distance(shapes[i], shapes[j]) > max_chain:
 				return false
 	return true
-
-
-## True when NO model in the config has its BASE in forbidden terrain (impassable + dangerous), edge-aware:
-## each model is tested at its real base radius (finding 6), so a base whose edge overlaps a container counts.
-func _config_terrain_clear(models: Array, cfg: Array, walls: Array = []) -> bool:
-	for i in range(cfg.size()):
-		var r: float = model_base_radius_m(models[i] as ModelInstance) if i < models.size() else 0.0
-		if _world_forbidden(cfg[i] as Vector3, r, walls):
-			return false
-	return true
-
-
-## True when NO moving base overlaps another moving base or any external obstacle base (edge ≥ 0, within a
-## tiny epsilon so base CONTACT is allowed). The audit's no-stack invariant (GF/AoF v3.5.1 p.7), shape-exact.
-func _config_overlap_free(models: Array, cfg: Array, obstacles: Array) -> bool:
-	var n := models.size()
-	var shapes := _moving_shapes_at(models, cfg)
-	var tol := -SeparationResolver.RESOLVE_EPSILON_INCHES
-	for i in range(n):
-		for j in range(i + 1, n):
-			if SeparationChecker.edge_distance(shapes[i], shapes[j]) < tol:
-				return false
-		for o in obstacles:
-			if SeparationChecker.edge_distance(shapes[i], o as SeparationChecker.BaseShape) < tol:
-				return false
-	return true
-
-
-## Shorten a move back along its taut line toward the legal START until the unit is BOTH coherent AND
-## overlap-free (findings 3 + 6). Bisects the whole-unit blend factor: t = 0 is the start (coherent and
-## overlap-free by the move invariant), t = 1 the planned config (illegal here), so the search always returns
-## a legal placement, as far forward as the rules allow and no further ("or as close as possible" — GF/AoF
-## v3.5.1 p.7). Retreating toward the start also moves the unit AWAY from whatever it overlapped, so making
-## the predicate overlap-aware stops the pull-back from dragging a model back into a friendly unit.
-func _shorten_world_to_legal(start_world: Array, cfg: Array, models: Array, obstacles: Array, max_chain: float,
-		walls: Array = []) -> Array:
-	if _config_coherent_world(models, cfg, max_chain) and _config_overlap_free(models, cfg, obstacles) \
-			and _config_terrain_clear(models, cfg, walls):
-		return cfg.duplicate()
-	var lo := 0.0
-	var hi := 1.0
-	for _b in range(COH_SHORTEN_BISECT):
-		var mid := (lo + hi) * 0.5
-		var blended := _blend_world(start_world, cfg, mid)
-		if _config_coherent_world(models, blended, max_chain) and _config_overlap_free(models, blended, obstacles) \
-				and _config_terrain_clear(models, blended, walls):
-			lo = mid
-		else:
-			hi = mid
-	return _blend_world(start_world, cfg, lo)
-
-
-## Per-model linear blend of two same-length world-position arrays at t (0 = a, 1 = b); Y from `a`.
-func _blend_world(a: Array, b: Array, t: float) -> Array:
-	var out: Array = []
-	for i in range(a.size()):
-		var pa: Vector3 = a[i]
-		var pb: Vector3 = b[i]
-		out.append(Vector3(lerpf(pa.x, pb.x, t), pa.y, lerpf(pa.z, pb.z, t)))
-	return out
 
 
 ## Straight one-leg trails for a rigid slide (start → end per model).

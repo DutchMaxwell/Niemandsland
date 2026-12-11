@@ -45,12 +45,12 @@ formation path as before. No signature or environment default changes.
 For every recorded case a separate formation comparison also calls the ordinary
 seam and `MovementPlanner.plan_unit_step` with the original captured input.
 
-Adding `diag=1` to the Godot command makes the reference probe record the
-table's own final-placement, overlap-push and whole-unit-shorten calls (input,
-output, caps) into each row's `diag`. It is off by default and changes no
-measured value; `endpoint_localisation.json` is a verbatim slice of it, replayed
-by `mv::gate::endpoint_localisation` to attribute an accepted endpoint
-difference to a single stage.
+`endpoint_localisation.json` is a verbatim slice of the reference probe's former
+`diag=1` trace of the table's final-placement, overlap-push and whole-unit-shorten
+calls, replayed by `mv::gate::endpoint_localisation` to attribute an accepted
+endpoint difference to a single stage. The table gate it traced was deleted with
+the Regroup door (the gather is the core's), so the trace option is gone and the
+slice stays as the frozen record.
 
 ## Coverage and equality
 
@@ -111,8 +111,9 @@ matching reports and an explicit reason; normal CI launches three fresh runs.
 
 `whole_unit_shorten.json` captures production `_shorten_world_to_legal` call 1
 from unchanged `recorded-003`: original start, post-repair candidate, actual
-moving/external base shapes, terrain, and table output. Both Rust and gdUnit
-read these values. The 16-step bisection selects 33129/65536; the next factor
+moving/external base shapes, terrain, and table output. Rust reads these values;
+the table function it captured was deleted with the Regroup door, so the capture
+stays as the frozen record. The 16-step bisection selects 33129/65536; the next factor
 breaks the one-inch coherency link. Its 1e-5-inch tolerance is narrower than the
 existing accepted endpoint residuals and does not change the corpus gate.
 
