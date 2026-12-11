@@ -218,7 +218,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
 ## The rule gates that name line of sight asking the core's per-model sight on the live board are stamped 119 with
 ## EPOCH_119_RULE_SIGHT (118 is reserved by the move-door trim).
-static var rules_epoch: int = 132
+static var rules_epoch: int = 136
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -357,6 +357,9 @@ const EPOCH_113_CHARGE_CLOSE_IN := 113
 ## The core's `EPOCH_114_DELAYED_ACTION` (pass_turn.rs): from it the core's own alternation (selfplay `_play_round`)
 ## carries the Delayed Action pass step this table plays at every epoch (`main._solo_run_both_ai_round`).
 const EPOCH_114_DELAYED_ACTION := 114
+## The core's `EPOCH_136_ROUND_START_ORDER` (acts.rs): from it the round start runs recovery and the arrivals before the
+## growth sweep (`NmlCore.round_start_beats`), round 1 included (`NmlCore.opening_growth_after_arrivals`).
+const EPOCH_136_ROUND_START_ORDER := 136
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000

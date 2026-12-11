@@ -1415,9 +1415,14 @@ func _solo_ensure_playing_phase() -> void:
 		_solo_log_scout_deployment()
 		opr_army_manager.start_game()
 		_solo_run_redeployment()
-		if not solo_ai_slots.is_empty():
-			_solo_growth_round_one()   # G4R6 R22: round 1's Growth sweep, before the Rapid Ambush beat
+		if not solo_ai_slots.is_empty():   # G4R6 R22: round 1's Growth sweep; the core names its moment (EPOCH_136)
+			if SoloController.opening_growth_after_arrivals():
+				_solo_growth_one_owed = true
+			else:
+				_solo_growth_round_one()   # below 136: before the Rapid Ambush beat
 		_solo_begin_rapid_ambush_round_one()
+		if not _solo_ai_busy:
+			_solo_growth_round_one_owed()   # no Rapid Ambush beat is running: the owed sweep now
 
 
 ## Re-Deployment at the game-start transition: the rules core re-places the AI side's units (up to two, alternating,
@@ -1491,6 +1496,7 @@ func _solo_rapid_ambush_round_one() -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: reserves may arrive at the start of round 1 (after deployment and the Scout phase)", true)
 	await _solo_alternate_ambush_arrivals(1)
+	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
 	# the passed-up arrival is not silent (rules-must-log).
 	var waiting: PackedStringArray = []
@@ -2416,17 +2422,33 @@ func _solo_side_has_eligible(slot: int) -> bool:
 
 
 ## G4R6 R22 (EPOCH_73_V36): a per-round Growth rule places its marker at the start of EACH round the unit is on the
-## table, round 1 included, so the opening sweeps once BEFORE any Rapid Ambush arrival (every later round runs growth,
-## then arrivals). Below 73 the first sweep stays round 2's. The existing line names the rule per carrier.
+## table, round 1 included: below EPOCH_136 the opening sweeps once BEFORE any Rapid Ambush arrival, from 136 after
+## them (the core's order). Below 73 the first sweep stays round 2's. The existing line names the rule per carrier.
 func _solo_growth_round_one() -> void:
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 		_solo_growth_round_start()
 
 
-## The both-AI loop's round-1 opening: the Growth sweep, then the Rapid Ambush arrivals.
+## EPOCH_136_ROUND_START_ORDER: the round-1 Growth sweep the human-vs-AI opening still owes after its Rapid Ambush beat.
+var _solo_growth_one_owed := false
+
+
+## The owed round-1 Growth sweep, once (the beat's end or, with no beat running, the opening itself).
+func _solo_growth_round_one_owed() -> void:
+	if _solo_growth_one_owed:
+		_solo_growth_one_owed = false
+		_solo_growth_round_one()
+
+
+## The both-AI loop's round-1 opening: the Growth sweep and the Rapid Ambush arrivals, in the order the rules core names
+## (below EPOCH_136 growth first; from 136 the arrivals first, the owner's order of GF / AoF v3.6.0 p.13).
 func _solo_both_ai_opening() -> void:
-	_solo_growth_round_one()
+	var after := SoloController.opening_growth_after_arrivals()
+	if not after:
+		_solo_growth_round_one()
 	await _solo_both_ai_rapid_round_one()
+	if after:
+		_solo_growth_round_one()
 
 
 ## The self-play twin of _solo_begin_rapid_ambush_round_one: with both sides on the AI, round 1's

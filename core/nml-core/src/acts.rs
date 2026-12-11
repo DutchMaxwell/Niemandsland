@@ -1074,7 +1074,18 @@ pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 ///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
 ///   The Repel Ambushers and Ambush Beacon rings are untouched.
 pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
-pub const CURRENT_RULES_EPOCH: u32 = 132;
+/// EPOCH 136 (the round-start order is the owner's): `CURRENT_RULES_EPOCH` is bumped to 136 and the recorder mirror
+/// (`act_recorder.gd`) stamps 136 in the same change. Records stamped 135 or below replay byte-exact.
+/// - GF / AoF Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which
+///   should be done first, if all the rules affect only one player, then that player may decide the order." Growth places
+///   its marker "at the beginning of each round if it's on the table and isn't Shaken" (army book 3.5.3); Battleborn /
+///   Steadfast recovery, Ambush and Reinforcement arrivals happen at the same moment. A marker only helps its owner, so the
+///   owner's order is recovery and arrivals first, growth last. Below 136 the growth sweep ran first (a unit that recovered
+///   or arrived at that round start got no marker); from 136 `round::round_start_beats` names recovery -> Ambush ->
+///   Reinforcement -> growth, the round-1 opening sweeps growth after the Rapid Ambush arrivals, and `io.rs` derives a unit
+///   that arrived this round as swept.
+pub const EPOCH_136_ROUND_START_ORDER: u32 = 136;
+pub const CURRENT_RULES_EPOCH: u32 = 136;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2473,7 +2484,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 132, "the live epoch is EPOCH_132_INFILTRATE_AURA_RING");
+        assert_eq!(CURRENT_RULES_EPOCH, 136, "the live epoch is EPOCH_136_ROUND_START_ORDER");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
