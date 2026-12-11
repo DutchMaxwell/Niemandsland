@@ -1801,14 +1801,14 @@ mod tests {
 
     /// EPOCH_136_ROUND_START_ORDER: from 136 the round start sweeps the growth markers AFTER the Ambush / Reinforcement
     /// arrivals (`round::round_start_beats`), so a grower that arrived THIS round was swept with the rest; below 136 it was
-    /// not (old leg pinned at 132).
+    /// not (old leg pinned at 135).
     #[test]
     fn an_arrival_this_round_reads_as_swept_from_epoch_136_only() {
         let header = read_act_header(LEDGER_HEADER).expect("header");
         let plain = LEDGER_PLAIN.replacen("\"ambush_arrived_round\":-1", "\"ambush_arrived_round\":2", 1);
         let mut cache = ProfileCache::new(header.profiles.clone());
         let mut roster = None;
-        let old = super::state_from_json_with_epoch(&plain, &mut cache, &mut roster, crate::acts::EPOCH_132_INFILTRATE_AURA_RING)
+        let old = super::state_from_json_with_epoch(&plain, &mut cache, &mut roster, crate::acts::EPOCH_135_MISSION_RESERVE_BASE)
             .expect("state");
         assert_eq!(old.growth_round[0], -1, "below 136 the sweep ran before the arrival");
         let mut cache = ProfileCache::new(header.profiles);

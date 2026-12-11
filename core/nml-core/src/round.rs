@@ -440,9 +440,9 @@ mod tests {
 
     #[test]
     fn the_round_start_beats_below_epoch_136_keep_the_tables_old_order() {
-        let old = round_start_beats(crate::acts::EPOCH_132_INFILTRATE_AURA_RING);
+        let old = round_start_beats(crate::acts::EPOCH_135_MISSION_RESERVE_BASE);
         assert_eq!(old, ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"]);
-        assert!(!opening_growth_after_arrivals(crate::acts::EPOCH_132_INFILTRATE_AURA_RING), "round 1: growth, then Rapid Ambush");
+        assert!(!opening_growth_after_arrivals(crate::acts::EPOCH_135_MISSION_RESERVE_BASE), "round 1: growth, then Rapid Ambush");
     }
 
     #[test]
