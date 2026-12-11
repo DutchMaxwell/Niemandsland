@@ -1322,7 +1322,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	var base_range: int = _gate_reach_in(ai_unit)
 	if base_range <= 0:
 		return null
-	var indirect := CoreActivation.indirect_waives(self, ai_unit, held)
+	var indirect := CoreActivation.indirect_waives(ai_unit, held)
 	var from := unit_centre(ai_unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.profiles_in_range(weapons, 0.0)), ai_unit)
 	var us := AiEv.ctx_for(ai_unit, majority_in_cover(ai_unit), counter_models_of(ai_unit), held)
@@ -2634,7 +2634,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, "Artillery: moves like any unit under rules 3.6", true)
 	report["can_shoot"] = (do_shoot or (quick_shot and action == AiDecision.Action.RUSH)) \
 		and shoot_range_in > 0 and shoot_reach_gap_in(unit, target, d2) <= shoot_range_in \
-		and (_has_los(unit, target) or CoreActivation.indirect_waives(self, unit, action == AiDecision.Action.HOLD) \
+		and (_has_los(unit, target) or CoreActivation.indirect_waives(unit, action == AiDecision.Action.HOLD) \
 			or CoreActivation.indirect_granted(unit, target))   # GH #325 own token, wave 6 the target's Indirect Mark
 	if bool(report["can_shoot"]) and target != null:
 		_note_nearest_model_reach(report, unit, target, shoot_range_in)
@@ -2927,7 +2927,7 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	report["dist_in"] = d2
 	report["shoot"] = shoot_range > 0
 	report["can_shoot"] = shoot_range > 0 and d2 <= float(shoot_range) \
-		and (_has_los(unit, target_unit) or CoreActivation.indirect_waives(self, unit, false))
+		and (_has_los(unit, target_unit) or CoreActivation.indirect_waives(unit, false))
 	# Post-move retarget for the strafing aircraft too (Bug 27/28): after the mandatory straight run its
 	# decided target may be out of arc — fire on whatever it CAN now reach.
 	if not bool(report["can_shoot"]) and shoot_range > 0 and best_shoot_target_now(unit, false) != null:
@@ -3416,7 +3416,7 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, _weapons: Array, a
 	var held: int = _current_round() - since + 1
 	# Does the unit have a REAL shot from HERE right now (range + LOS, or Indirect waives LOS)?
 	var has_shot: bool = shoot_range > 0.0 and enemy_dist <= shoot_range \
-			and (_has_los(unit, target) or CoreActivation.indirect_waives(self, unit, true))
+			and (_has_los(unit, target) or CoreActivation.indirect_waives(unit, true))
 	if not has_shot:
 		# LANE HOLD (battle log 2026-09-21): no target in range/LOS AND none within even two full
 		# rushes — walking toward a firing lane we cannot reach is pure exposure (the line rushed

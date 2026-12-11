@@ -635,17 +635,19 @@ impl NmlCore {
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
-    /// DOOR-I: `nml_core::sim::indirect_sight_waiver` on the reach board - whether `shooter`'s own Indirect weapons (with
-    /// `chain`, its joined heroes' too) waive the sight test when its action is (`held`) or is not Hold.
-    /// `{"ok": true, "waives"}`, or `{"ok": false, "reason"}` (no reach board, unknown unit).
+    /// DOOR-I: `nml_core::sim::indirect_sight_waiver` read with no board - whether the shooter's own Indirect weapons
+    /// waive the sight test when its action is (`held`) or is not Hold. `profiles` are the table's profile dictionaries
+    /// of the shooter and (for the chain) its joined heroes, built at `rules_epoch` (`UnitStatic::build_for`).
     #[func]
-    fn indirect_board(&mut self, shooter: GString, held: bool, chain: bool) -> VarDictionary {
-        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
-        let Some(&si) = st.roster.index.get(&shooter.to_string()) else { return actcall::not_ok(&format!("unknown unit {shooter}")) };
-        let mut d = VarDictionary::new();
-        d.set("ok", true);
-        d.set("waives", nml_core::sim::indirect_sight_waiver(statics, st, si, held, chain));
-        d
+    fn indirect_waiver(&mut self, profiles: VarArray, held: bool, rules_epoch: i64) -> bool {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = rules_epoch.max(0) as u32;
+        let statics: Vec<UnitStatic> = profiles.iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok())
+            .map(|d| UnitStatic::build_for(reg, &crate::plain::profile_of(&d), epoch))
+            .collect();
+        nml_core::sim::indirect_sight_waiver(&statics, held)
     }
 
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s

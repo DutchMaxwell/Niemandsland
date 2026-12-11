@@ -32,7 +32,8 @@
   volley profile and the core already do; the AI target pick, its post-move shot gates, the hover count, the
   volley's sight waiver and the "did not Hold" note now agree with the volley.
 - [x] D4 refactor(shoot): whether a shooter may fire without line of sight is the core's answer: its own Indirect
-  weapons through `NmlCore.indirect_board` (`sim::indirect_sight_waiver` on the reach board: the statics' Indirect flag,
+  weapons through `NmlCore.indirect_waiver` (`sim::indirect_sight_waiver`, read with no board at the live rules epoch so a
+  table without an AI seat asks it too: the statics' Indirect flag,
   the book entry's `ignores_los` and the rules 3.6 needs-Hold stamp, the shooter alone or with its joined heroes), a
   spell's Indirect (the shooter's own token, the target's Indirect Mark) through `NmlCore.spell_granted_rules`; asked
   through `CoreActivation.indirect_waives` / `indirect_granted` by the AI planner, the previews, the overlay pick, the

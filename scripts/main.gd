@@ -4990,8 +4990,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
 		return
-	if bool(report.get("moved", false)) and battle_log != null and CoreActivation.indirect_waives(solo_controller, unit, true, true) \
-			and not CoreActivation.indirect_waives(solo_controller, unit, false, true):
+	if bool(report.get("moved", false)) and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
+			and not CoreActivation.indirect_waives(unit, false, true):
 		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
 	# Target validity is PER MODEL (GF v3.5.1 p.8): the shot's MEMBER needs a model with range+LOS.
@@ -5222,7 +5222,7 @@ func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Diction
 		granted_indirect: bool, moved: bool = false) -> Dictionary:
 	var pairs: Array = []
 	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
-	var waive_los: bool = (bool(profile.get("indirect", false)) and CoreActivation.indirect_waives(solo_controller, member, not moved, true)) \
+	var waive_los: bool = (bool(profile.get("indirect", false)) and CoreActivation.indirect_waives(member, not moved, true)) \
 		or granted_indirect or CoreActivation.indirect_granted(null, target)   # GH #325
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
 	if sighted == 0 and _solo_own_gap_refused(member, target, reach_in, waive_los):
@@ -6035,7 +6035,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# or shrouded unit next to it may not be.
 		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
-				and CoreActivation.indirect_waives(solo_controller, attacker, held, true)) or CoreActivation.indirect_granted(null, hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
+				and CoreActivation.indirect_waives(attacker, held, true)) or CoreActivation.indirect_granted(null, hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
 		var dist := MoveIntent.distance_inches(from, solo_controller.unit_centre(hu))
 		var in_cover := _solo_majority_in_cover(hu)
@@ -10188,7 +10188,7 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 		return _solo_combined_alive(attacker) if legal.has(hovered) else 0
 	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
 	return _solo_sighted_count(attacker, hovered, rng_in,
-		CoreActivation.indirect_waives(solo_controller, attacker, _solo_unit_held(attacker), true))
+		CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true))
 
 
 ## Resolve the player's declared attack — the mirror of the AI flow: your groups (unit + heroes, own
@@ -10544,7 +10544,7 @@ func _solo_volley_sighted(attacker: GameUnit, target: GameUnit, pairs_out = null
 ## The volley's Indirect waiver (#182): an Indirect gun the unit may fire blind, or the target's
 ## Indirect Mark — the sight test goes, the range gate stays.
 func _solo_volley_indirect(attacker: GameUnit, target: GameUnit) -> bool:
-	return CoreActivation.indirect_waives(solo_controller, attacker, _solo_unit_held(attacker), true) \
+	return CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true) \
 		or CoreActivation.indirect_granted(null, target)   # wave 6 — the Indirect Mark's once-grant
 
 

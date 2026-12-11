@@ -4263,16 +4263,19 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 	return out
 
 
-## DOOR-I, the rules core's Indirect sight waiver (`NmlCore.indirect_board`) on the board as it stands: `unit`'s own
-## Indirect weapons (with `chain`, its joined heroes' too) may fire without line of sight - the book entry's `ignores_los`,
-## and under rules 3.6 only when `held` (its action is Hold) where the entry says the waiver needs Hold. No board: no
-## waiver. Pure read.
-static func indirect_waives(sc: SoloController, unit: GameUnit, held: bool, chain := false) -> bool:
-	var core: Object = _reach_board(sc) if unit != null else null
-	if core == null:
+## DOOR-I, the rules core's Indirect sight waiver (`NmlCore.indirect_waiver`), read with no board at the live rules epoch:
+## `unit`'s own Indirect weapons (with `chain`, its joined heroes' too) may fire without line of sight - the book entry's
+## `ignores_los`, and under rules 3.6 only when `held` (its action is Hold) where the entry says the waiver needs Hold.
+## Any table asks it, with or without an AI seat. Pure read.
+static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
+	if unit == null:
 		return false
-	var r: Dictionary = core.indirect_board(unit.unit_id, held, chain)
-	return bool(r.get("ok", false)) and bool(r["waives"])
+	var profiles: Array = []
+	for m in [unit] + (unit.get_attached_heroes() if chain else []):
+		var p := BattleSim._unit_profile(m as GameUnit)
+		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, p["special_rules"])   # the live reading (unit_profile_dyn)
+		profiles.append(p)
+	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
 
 
 ## DOOR-I, a spell's Indirect: `unit`'s own token ("Indirect when Shooting") or `target`'s Indirect Mark, which belongs

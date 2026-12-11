@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## DOOR-I parity witness: the table's Indirect reads as they stood on main before the door, FROZEN verbatim below (only
 ## renamed `frozen_*`; main.gd's `_solo_mods_of_chain` read through `SoloHarness.chain_spell_records`), against the rules
-## core's answers the door asks: `CoreActivation.indirect_waives` (`NmlCore.indirect_board` on the reach board) for the
+## core's answers the door asks: `CoreActivation.indirect_waives` (`NmlCore.indirect_waiver`, no board) for the
 ## weapon waiver, `CoreActivation.indirect_granted` (`AiSpell.mods_for` + `NmlCore.spell_granted_rules`) for the spell
 ## grants. Domain: every (system, faction) of the five mechanics maps whose book prints an Indirect-family rule (plus two
 ## plain factions and an unknown one) x no rule / "Indirect when Shooting" / each such rule, on the unit and on a joined
@@ -162,7 +162,7 @@ func test_the_core_answers_every_indirect_read_as_the_frozen_table_did() -> void
 				for chain in [true, false]:
 					var weapons: Array = SoloHarness.all_weapons(_main, u) if chain else sc._unit_weapons(u)
 					var t: bool = frozen_has_indirect_ranged(weapons, u) and frozen_indirect_ignores_los(u, held)
-					var core: bool = CoreActivation.indirect_waives(sc, u, held, chain)
+					var core: bool = CoreActivation.indirect_waives(u, held, chain)
 					calls += 1
 					positives += int(t)
 					if t == core:

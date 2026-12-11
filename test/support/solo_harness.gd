@@ -323,8 +323,9 @@ static func land_vs_mark(main: Node, bearer: GameUnit, target: GameUnit) -> void
 		main._solo_record_spell_mod(target, mark, effect)
 
 
-## The live spell records of `member` and of the host it joined (a joined hero shares its unit's tokens), in store
-## order: the chain read the tests used to take from main.gd's deleted `_solo_mods_of_chain`.
+## The live spell records of `member` and of the host it joined (a joined hero shares its unit's
+## tokens), in store order: the chain read the tests used to take from main.gd's deleted
+## `_solo_mods_of_chain`.
 static func chain_spell_records(main: Node, member: GameUnit) -> Array:
 	var out: Array = []
 	for u in [member, member.get_attached_to() if member != null else null]:
@@ -515,7 +516,8 @@ static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: 
 	main._solo_record_spell_mod(unit, spell, effect)
 
 
-## Sets `unit`'s live spell records to `records` as given (none erases them), without the placement seam's log.
+## Sets `unit`'s live spell records to `records` as given (none erases them), without the
+## placement seam's log.
 static func set_spell_mods(main: Node, unit: GameUnit, records: Array) -> void:
 	if records.is_empty():
 		main._solo_spell_mods.erase(unit.get_instance_id())

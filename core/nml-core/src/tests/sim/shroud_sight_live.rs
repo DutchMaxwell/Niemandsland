@@ -105,21 +105,19 @@ fn the_reach_door_reads_the_volley_gate() {
 }
 
 /// DOOR-I: `indirect_sight_waiver` reads the profile flags the volley's sight seam reads - Indirect, the entry's
-/// `ignores_los`, the 3.6 needs-Hold stamp - over the shooter alone or its joined heroes too (`chain`).
+/// `ignores_los`, the 3.6 needs-Hold stamp - over the shooter alone or its joined heroes too (the members given).
 #[test]
 fn the_indirect_door_reads_the_volley_waiver() {
-    let (mut st, mut statics) = shrouded_line(false);
-    let w = |st: &State, s: &[UnitStatic], held: bool, chain: bool| indirect_sight_waiver(s, st, 0, held, chain);
-    assert!(!w(&st, &statics, true, true), "a plain rifle never waives the sight test");
+    let (_, mut statics) = shrouded_line(false);
+    let w = |s: &[UnitStatic], held: bool, chain: bool| indirect_sight_waiver(if chain { &s[..2] } else { &s[..1] }, held);
+    assert!(!w(&statics, true, true), "a plain rifle never waives the sight test");
     statics[0].shoot[0].indirect = true;
-    assert!(w(&st, &statics, true, false) && w(&st, &statics, false, false), "Indirect, no needs-Hold stamp: held or not");
+    assert!(w(&statics, true, false) && w(&statics, false, false), "Indirect, no needs-Hold stamp: held or not");
     statics[0].shoot[0].indirect_los_needs_hold = true;
-    assert!(w(&st, &statics, true, false) && !w(&st, &statics, false, false), "3.6 needs-Hold: only a held shooter");
+    assert!(w(&statics, true, false) && !w(&statics, false, false), "3.6 needs-Hold: only a held shooter");
     statics[0].shoot[0].indirect_ignores_los = Some(false);
-    assert!(!w(&st, &statics, true, false), "the entry's ignores_los false keeps the sight test");
+    assert!(!w(&statics, true, false), "the entry's ignores_los false keeps the sight test");
     statics[0].shoot[0] = ShootProfile { name: "rifle".into(), attacks: 2, count: 1, range: 24, ..Default::default() };
     statics[1].shoot = vec![ShootProfile { name: "mortar".into(), attacks: 1, count: 1, range: 30, indirect: true, ..Default::default() }];
-    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
-    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
-    assert!(w(&st, &statics, false, true) && !w(&st, &statics, false, false), "a joined hero's mortar counts only with the chain");
+    assert!(w(&statics, false, true) && !w(&statics, false, false), "a joined hero's mortar counts only with the chain");
 }

@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## DOOR-I: whether a shooter may fire without line of sight is the rules core's answer. Its own Indirect weapons:
-## `CoreActivation.indirect_waives` over `NmlCore.indirect_board` (the statics' Indirect flag, the book entry's
+## `CoreActivation.indirect_waives` over `NmlCore.indirect_waiver` (the statics' Indirect flag, the book entry's
 ## `ignores_los` and the rules 3.6 needs-Hold stamp the volley's own sight seam reads); a spell's Indirect:
 ## `CoreActivation.indirect_granted` over `NmlCore.spell_granted_rules` (the shooter's own token, the target's Indirect
 ## Mark). The AI planner, the previews, the AI volley's shot rows and the tracers ask these; the table's copies are gone.
@@ -57,7 +57,7 @@ func _armed(pid: int, faction: String, rules: Array, weapons: Array) -> GameUnit
 
 
 func _waives(u: GameUnit, held: bool, chain := false) -> bool:
-	return CoreActivation.indirect_waives(_main.solo_controller, u, held, chain)
+	return CoreActivation.indirect_waives(u, held, chain)
 
 
 ## The weapon's exact rule name waives the sight test (NML-1112); a rule that only labels a grant, a melee weapon with

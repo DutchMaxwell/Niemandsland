@@ -1519,8 +1519,8 @@ func test_the_table_indirect_reads_are_gone() -> void:
 	var mn := _source(MAIN)
 	for gone in ["func _solo_target_grants_indirect(", "func _solo_mods_of_chain("]:
 		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
-	assert_bool(_span(_source(ACTIVATION), "static func indirect_waives(").contains("core.indirect_board(")) \
-		.override_failure_message("CoreActivation.indirect_waives must ask NmlCore.indirect_board").is_true()
+	assert_bool(_span(_source(ACTIVATION), "static func indirect_waives(").contains(".indirect_waiver(")) \
+		.override_failure_message("CoreActivation.indirect_waives must ask NmlCore.indirect_waiver").is_true()
 
 
 ## DROP-R: the AI, the previews, the recorder and the tools read the shooting reach from the core (`NmlCore.shoot_reach`,
