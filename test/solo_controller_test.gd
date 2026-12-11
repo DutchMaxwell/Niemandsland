@@ -1398,12 +1398,6 @@ func test_hold_and_shoot_overlay_names_relentless_or_indirect() -> void:
 	assert_str(SoloController.hold_and_shoot_rule([_weapon(0, ["Indirect"])], true)).is_equal("")
 
 
-func test_has_indirect_ranged_ignores_melee_weapons() -> void:
-	assert_bool(SoloController.has_indirect_ranged([_weapon(24, ["Indirect"])])).is_true()
-	assert_bool(SoloController.has_indirect_ranged([_weapon(0, ["Indirect"]), _weapon(24, ["AP(1)"])])).is_false()
-	assert_bool(SoloController.has_indirect_ranged([])).is_false()
-
-
 func test_musician_grants_one_inch_on_move_bands() -> void:
 	# Musician (wave 5, core rule — data-derived +1" on move actions). A plain unit gets nothing.
 	var mus := _unit(2, [Vector3.ZERO])

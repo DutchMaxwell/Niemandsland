@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## MOR-15b e2e — the durable `spell_records` mirror is never behind the live
-## `_solo_mods_of_chain` fold at epochs 72 and 73. Joins the caster to a host, records a
+## joined-chain record fold (`SoloHarness.chain_spell_records`) at epochs 72 and 73. Joins the caster to a host, records a
 ## round casting modifier on the host and the real once casting debuff on the caster (Burn the
 ## Heretic, blessed_sisters), spends the once record through the real resolver, and compares
 ## `SoloController.caster_casting_net` against the fold the human cast block used. A Shaken
@@ -58,7 +58,7 @@ func _unit(unit_name: String, rules: Array, pos: Vector3) -> GameUnit:
 
 func _old_fold_net(caster: GameUnit) -> int:
 	var net := 0
-	for rd in AiSpell.mods_for(_main._solo_mods_of_chain(caster), "casting", false):
+	for rd in AiSpell.mods_for(SoloHarness.chain_spell_records(_main, caster), "casting", false):
 		net += int((rd as Dictionary).get("casting_mod", 0))
 	return net
 
@@ -87,7 +87,7 @@ func test_the_mirror_never_lags_the_live_fold_at_72_and_73(timeout := 180000) ->
 	_assert_mirror_matches(caster, 73, -4)
 
 	_main._solo_spend_once_mods(caster, ["casting"], false)
-	assert_array(_main._solo_mods_of_chain(caster)) \
+	assert_array(SoloHarness.chain_spell_records(_main, caster)) \
 		.override_failure_message("the once record survived its spend").has_size(1)
 	_assert_mirror_matches(caster, 72, -1)
 	_assert_mirror_matches(caster, 73, -1)

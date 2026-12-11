@@ -617,6 +617,19 @@ impl NmlCore {
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
+    /// DOOR-I: `nml_core::sim::indirect_sight_waiver` on the reach board - whether `shooter`'s own Indirect weapons (with
+    /// `chain`, its joined heroes' too) waive the sight test when its action is (`held`) or is not Hold.
+    /// `{"ok": true, "waives"}`, or `{"ok": false, "reason"}` (no reach board, unknown unit).
+    #[func]
+    fn indirect_board(&mut self, shooter: GString, held: bool, chain: bool) -> VarDictionary {
+        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
+        let Some(&si) = st.roster.index.get(&shooter.to_string()) else { return actcall::not_ok(&format!("unknown unit {shooter}")) };
+        let mut d = VarDictionary::new();
+        d.set("ok", true);
+        d.set("waives", nml_core::sim::indirect_sight_waiver(statics, st, si, held, chain));
+        d
+    }
+
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
     /// executable charge corridor reaches base contact with `target` within `band_in` at `rules_epoch`.
     /// Returns `{"ok": true, "reaches", "band_in_used", "arc_in", "remaining_in", "residual_in", "failed_clauses", "reason"}`

@@ -1322,7 +1322,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	var base_range: int = _gate_reach_in(ai_unit)
 	if base_range <= 0:
 		return null
-	var indirect: bool = has_indirect_ranged(weapons, ai_unit) and indirect_ignores_los(ai_unit, held)
+	var indirect := CoreActivation.indirect_waives(self, ai_unit, held)
 	var from := unit_centre(ai_unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.profiles_in_range(weapons, 0.0)), ai_unit)
 	var us := AiEv.ctx_for(ai_unit, majority_in_cover(ai_unit), counter_models_of(ai_unit), held)
@@ -1345,7 +1345,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 		if d > float(reach):
 			continue
 		if not indirect and not _has_los(ai_unit, hu) \
-				and not grants_indirect_to_attackers(hu):   # wave 6 — the Indirect Mark's once-grant
+				and not CoreActivation.indirect_granted(null, hu):   # wave 6 — the Indirect Mark's once-grant
 			continue
 		var them := AiEv.ctx_for(hu, majority_in_cover(hu), counter_models_of(hu), _held_now(hu))
 		var ev: float = AiEv.shoot_ev(profiles, us, them, d) if not profiles.is_empty() else (100.0 - d)
@@ -2613,7 +2613,6 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	# Shooting eligibility is measured AFTER the move; only actions the tree marked shoot=true actually
 	# fire. Indirect (wave 5) may target enemies out of line of sight, so an Indirect ranged weapon
 	# waives the LOS gate here (the volley's per-model sighting then counts range-only for it).
-	var weapons := _unit_weapons(unit)
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target)) if target != null else INF
 	report["dist_in"] = d2
 	report["charge_from_in"] = charge_from   # pre-move distance — the charge gates' measure (edge gap from 73)
@@ -2644,9 +2643,8 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, "Artillery: moves like any unit under rules 3.6", true)
 	report["can_shoot"] = (do_shoot or (quick_shot and action == AiDecision.Action.RUSH)) \
 		and shoot_range_in > 0 and shoot_reach_gap_in(unit, target, d2) <= shoot_range_in \
-		and (_has_los(unit, target) or (has_indirect_ranged(weapons, unit) and indirect_ignores_los(unit, action == AiDecision.Action.HOLD)) \
-			or granted_indirect_of(unit)   # GH #325 — the shooter's own Indirect token
-			or grants_indirect_to_attackers(target))   # wave 6 — the Indirect Mark's once-grant
+		and (_has_los(unit, target) or CoreActivation.indirect_waives(self, unit, action == AiDecision.Action.HOLD) \
+			or CoreActivation.indirect_granted(unit, target))   # GH #325 own token, wave 6 the target's Indirect Mark
 	if bool(report["can_shoot"]) and target != null:
 		_note_nearest_model_reach(report, unit, target, shoot_range_in)
 		_note_chain_reach(report, unit, target)
@@ -2939,7 +2937,7 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	report["dist_in"] = d2
 	report["shoot"] = shoot_range > 0
 	report["can_shoot"] = shoot_range > 0 and d2 <= float(shoot_range) \
-		and (_has_los(unit, target_unit) or (has_indirect_ranged(weapons, unit) and indirect_ignores_los(unit, false)))
+		and (_has_los(unit, target_unit) or CoreActivation.indirect_waives(self, unit, false))
 	# Post-move retarget for the strafing aircraft too (Bug 27/28): after the mandatory straight run its
 	# decided target may be out of arc — fire on whatever it CAN now reach.
 	if not bool(report["can_shoot"]) and shoot_range > 0 and best_shoot_target_now(unit, false) != null:
@@ -3397,7 +3395,7 @@ static func lane_within_two_moves(enemy_dist: float, shoot_range: float, rush_in
 ## (rekrut) never. Never overrides a CHARGE (melee-connects stays) and NEVER touches the FINAL round (markers
 ## are all that scores then — decisiveness/urgency win). Empty return ⇒ no override (null-AI: diff==null).
 ## Returns {} to leave the plan, or {"why": ...} to force HOLD + shoot toward the enemy.
-func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, action: int,
+func _commander_ranged_hold(unit: GameUnit, target: GameUnit, _weapons: Array, action: int,
 		toward: int, shoot_range: float, enemy_dist: float, ctx: Dictionary, diff: SoloDifficulty,
 		rush_in: float) -> Dictionary:
 	if diff == null or target == null:
@@ -3428,7 +3426,7 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, ac
 	var held: int = _current_round() - since + 1
 	# Does the unit have a REAL shot from HERE right now (range + LOS, or Indirect waives LOS)?
 	var has_shot: bool = shoot_range > 0.0 and enemy_dist <= shoot_range \
-			and (_has_los(unit, target) or (has_indirect_ranged(weapons, unit) and indirect_ignores_los(unit)))
+			and (_has_los(unit, target) or CoreActivation.indirect_waives(self, unit, true))
 	if not has_shot:
 		# LANE HOLD (battle log 2026-09-21): no target in range/LOS AND none within even two full
 		# rushes — walking toward a firing lane we cannot reach is pure exposure (the line rushed
@@ -7123,81 +7121,6 @@ static func hold_and_shoot_rule(weapons: Array, enemy_in_range: bool, unit: Game
 	return ""
 
 
-## Whether any RANGED weapon carries Indirect (wave 5: "may target enemies that are not in line of
-## sight") — the LOS waiver for the post-move can_shoot gate. Accepts OPRWeapon objects.
-## With `unit`, a ranged weapon in `weapons` also counts when its bearer (the unit or a joined hero) carries the
-## unit-level "Indirect when Shooting" (army book, e.g. High Elves 3.5.3: "This model gets Indirect when shooting.";
-## an "Indirect when Shooting Aura" reaches every member through the import's aura pass) — the member-wise stamp of
-## AiEv's volley profiles and of the core's unit.rs build_for epoch-6 walk.
-static func has_indirect_ranged(weapons: Array, unit: GameUnit = null) -> bool:
-	for w in weapons:
-		var rng_in: int = int((w as Object).range_value) if (w is Object and (w as Object).get("range_value") != null) else 0
-		if rng_in <= 0:
-			continue
-		var rules: Array = (w as Object).special_rules if (w is Object and (w as Object).get("special_rules") != null) else []
-		for r in rules:
-			if GameUnit.rule_name_matches(str(r), "Indirect"):
-				return true
-	if unit == null:
-		return false
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var gu := m as GameUnit
-		if gu == null or not (gu.source_data is OPRApiClient.OPRUnit) \
-				or not RulesRegistry.unit_rule_active(gu, "Indirect when Shooting"):
-			continue
-		for w in (gu.source_data as OPRApiClient.OPRUnit).weapons:
-			if (w as OPRApiClient.OPRWeapon).range_value > 0 and weapons.has(w):
-				return true
-	return false
-
-
-## GH #325 — the shooter's OWN spell-token store grants Indirect ("Indirect when Shooting" —
-## Ancestral Guidance): the targeting-time seam reads the attacker's own `spell_records` mirror,
-## NOT a per-target bridge (the volley's target does not exist yet — the issue's chicken-egg).
-## An `beneficiary: "attackers"` record on the unit's own store names the units attacking IT,
-## never the unit itself; a melee-scoped grant stays out of the shooting read.
-static func granted_indirect_of(unit: GameUnit) -> bool:
-	if unit == null:
-		return false
-	for rd in (unit.unit_properties.get("spell_records", []) as Array):
-		var rec := rd as Dictionary
-		if str(rec.get("beneficiary", "")) == "attackers" or str(rec.get("scope", "")) == "melee":
-			continue
-		var base := RulesRegistry.base_rule_name(str(rec.get("grants_rule", "")))
-		var cut := base.find(" when ")
-		if cut >= 0:
-			base = base.substr(0, cut)
-		if base == "Indirect":
-			return true
-	return false
-
-
-## Indirect Mark (wave 6) — the mark-family consumer the pick was missing: the once-record
-## `_solo_apply_vs_marks` lands on the MARKED ENEMY (beneficiary "attackers", the entry's own
-## scope) names "Indirect", so every friendly unit's shooting at THIS target is Indirect — the
-## LOS waiver at the targeting seams here, the volley facets (cover ignored, moved -1, per-model
-## sight waiver) ride the profile bridge (AiSpell.BRIDGE_FLAGS). Target-aware mirror of
-## `granted_indirect_of`'s own-store read, reading the durable NML-949 mirror; the way the core
-## consumes the mark (`mods::granted_vs(state, ti, "Indirect")`, sim.rs AI targeting gate).
-static func grants_indirect_to_attackers(target: GameUnit) -> bool:
-	if target == null:
-		return false
-	for rd in (target.unit_properties.get("spell_records", []) as Array):
-		var rec := rd as Dictionary
-		if str(rec.get("beneficiary", "")) != "attackers" or str(rec.get("scope", "")) == "melee":
-			continue
-		var base := RulesRegistry.base_rule_name(str(rec.get("grants_rule", "")))
-		var cut := base.find(" when ")
-		if cut >= 0:
-			base = base.substr(0, cut)
-		if base == "Indirect":
-			return true
-	return false
-
-
 ## Hold-only unit rules (GF/AoF Advanced Rules v3.5.1 p.13): Immobile — "may only use Hold actions";
 ## Artillery — "May only use Hold actions." (its solo overlay p.57 adds "If they are in range of enemies,
 ## they always use Hold and shoot", which the caller honours by keeping the shoot flag). Pure predicate on
@@ -7239,29 +7162,6 @@ static func hold_only_param(unit: GameUnit) -> bool:
 			return bool(RulesRegistry.unit_param(unit, "Immobile", "hold_only", true))
 		if GameUnit.rule_name_matches(str(r), "Artillery"):
 			return bool(RulesRegistry.unit_param(unit, "Artillery", "hold_only", true))
-	return true
-
-
-## The Indirect LOS-waiver half: the entry's ignores_los param (default true) gates the
-## WEAPON-INDIRECT term only — spell/mark grants stay unconditional (core:
-## `(p.indirect && indirect_ignores_los.unwrap_or(true)) || mark_indirect`).
-## Rules 3.6 (SHO-01a): `held` = the activation's action is Hold (the waiver may need it, see below).
-static func indirect_ignores_los(unit: GameUnit, held: bool = true) -> bool:
-	if unit == null:
-		return true
-	return bool(RulesRegistry.unit_param(unit, "Indirect", "ignores_los", true)) \
-		and (held or not indirect_needs_hold(unit, "los_needs_hold"))
-
-
-## Rules 3.6 (SHO-01a): an Indirect waiver needs Hold when the "Indirect" entry's `key` says so and no
-## Indirect-family rule of the unit prints it false. Core twin: unit.rs build_for's EPOCH_73_V36 stamp.
-static func indirect_needs_hold(unit: GameUnit, key: String) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or unit == null \
-			or not bool(RulesRegistry.unit_param(unit, "Indirect", key, false)):
-		return false
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Indirect"):
-		if ((e as Dictionary).get("params", {}) as Dictionary).get(key, true) == false:
-			return false
 	return true
 
 
