@@ -41,7 +41,6 @@
     "deploy_placement": [
       "scripts/solo/solo_controller.gd:DEPLOY_COLS",
       "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M",
-      "scripts/solo/solo_controller.gd:redeploy_carrier_of",
       "scripts/solo/solo_controller.gd:redeployment_pass"
     ],
     "marker_setup": [],
@@ -953,11 +952,6 @@
       "scripts/main.gd:_solo_alternate_ambush_arrivals"
     ],
     "scripts/solo/solo_controller.gd:redeployment_pass": [
-      "@deploy_sequence",
-      "scripts/main.gd:_solo_run_redeployment"
-    ],
-    "scripts/solo/solo_controller.gd:redeploy_carrier_of": [
-      "@deploy_placement",
       "@deploy_sequence",
       "scripts/main.gd:_solo_run_redeployment"
     ],

@@ -6426,7 +6426,8 @@ fn ambush_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ambu
 /// (`RulesRegistry.unit_param(gu, "Re-Deployment", "max_units", 2)`,
 /// solo_controller.gd:9642). Gated `rule_on(rules_epoch,
 /// EPOCH_7_TABLE_RULES)` — the epoch-7 frozen constants gate every new read.
-fn re_deployment_max_units_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> i64 {
+/// `pub(crate)` for `deployment::redeploy_carrier`, the table's door read.
+pub(crate) fn re_deployment_max_units_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> i64 {
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         return 0;
     }
