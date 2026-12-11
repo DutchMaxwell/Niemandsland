@@ -30,7 +30,7 @@ fn the_door_agrees_with_the_internal_carrier_reads() {
     for (system, faction, rules) in [("gf", "dark_brothers", vec!["Re-Deployment".to_string()]),
             ("gf", "alien_hives", vec!["Re-Deployment".to_string()]), ("aof", "orcs", vec!["Re-Deployment".to_string()]),
             ("gf", "dark_brothers", vec!["Fearless".to_string()])] {
-        let p = profile(&system, &faction, &rules.iter().map(String::as_str).collect::<Vec<_>>(), &[]);
+        let p = profile(system, faction, &rules.iter().map(String::as_str).collect::<Vec<_>>(), &[]);
         let active = unit_rule_active(reg, &p, "Re-Deployment");
         let (member, max_units) = redeploy_carrier(reg, &p, epoch);
         assert_eq!(member, if active { 0 } else { -1 }, "{system}/{faction} {rules:?}: the door names the host where the internal read does");
