@@ -1253,14 +1253,14 @@ class Run:
             raise HarnessFailure(f"the seeded dice (5, 2) must let Reserve A in and keep Reserve B out: {rolls(states, 'host')}")
         if not any("Reserve roll: Reserve A rolls 5 (needs 4+)" in line for line in states["guest"].get("battle_log_tail", [])):
             raise HarnessFailure("the host's roll line never reached the guest: %r" % states["guest"].get("battle_log_tail"))
-        self.checkpoint("mission-reserves-rolled", states)
+        # No checkpoint here: the host is inside its round start, the new round's token goes out once the hand-over ends.
         self.command("guest", "place_mission_reserve")
         states = self.wait_condition(
             "Reserve A landed on both tables at the guest's spot, Reserve B held on both",
             lambda s: self.require_unit_value(s, "mp2_mr_a", "in_reserve", False)
             and self.require_unit_value(s, "mp2_mr_b", "in_reserve", True)
             and self._unit(s, "host", "mp2_mr_a").get("positions") == self._unit(s, "guest", "mp2_mr_a").get("positions")
-            and s["guest"].get("reserve_prompt") is False,
+            and s["guest"].get("reserve_prompt") is False and s["host"].get("turn") == s["guest"].get("turn"),
             diagnostic=lambda s: "a=%r b=%r" % ({r: self._unit(s, r, "mp2_mr_a") for r in s},
                                                 {r: self._unit(s, r, "mp2_mr_b").get("in_reserve") for r in s}),
         )
