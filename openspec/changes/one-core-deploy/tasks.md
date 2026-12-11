@@ -43,6 +43,11 @@ existing deployment parity suites green with zero script errors.
   human placement is refused, the zone reads the centre, the gates read the AI's side) scheduled as fixes. Proof:
   `test/one_core/core_mission_reserve_round_door_test.gd` (frozen table filters, state sweep), the judge witness in
   `test/e2e/e2e_mission_reserves_test.gd`, `core/nml-core/src/tests/deployment/mission_reserve.rs`. Epoch: none.
+- [x] 3.4 fix(deploy): a human mission reserve that lands is an ordinary unit again (its `mission_reserve` flag goes
+  with the reserve flag, as `_finish_reserve_arrival` does for the AI's), so a landed Last Stand attacker that is
+  destroyed for the first time returns once like any other (GF Advanced 3.6.0 p.26 Last Stand "When an attacker's unit
+  is fully destroyed for the first time, it is placed in reserves"). Proof: `test/e2e/e2e_mission_reserves_test.gd`.
+  Epoch: none (only the human hand-over lands a unit this way).
 
 ## 4. Hand placement judged by the rules core
 

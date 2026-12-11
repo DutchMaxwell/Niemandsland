@@ -7754,6 +7754,12 @@ static func pending_replies_at_round_start(ai_opens: bool) -> int:
 	return 1 if ai_opens else 0
 
 
+## The beats of a round start after the first, in the order the rules core names (`NmlCore.round_start_beats`), the same
+## for every table that runs `_solo_round_start` (solo and both-AI).
+static func round_start_beats() -> Array:
+	return Array((ClassDB.instantiate("NmlCore") as Object).call("round_start_beats"))
+
+
 # === PRIMITIVE "Pass Turn" + its first user, Delayed Action ====================================
 #
 # THE PRIMITIVE. "Pass Turn" is the missing step in the alternation: the side whose turn it is
