@@ -3394,7 +3394,10 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 ## 3.4b: this machine OWNs `slot` — run its own Ambush prompt, then tell the host it is done.
 ## Started fire-and-forget from _on_network_command (a bare statement); the host waits on the answer.
 func _online_ambush_owner_turn(payload: Dictionary) -> void:
-	if not _online_turn_room() or solo_controller == null:
+	if not _online_turn_room():
+		return
+	_ensure_solo_controller()   # the owner's geometry controller: a guest that has not acted yet holds none
+	if solo_controller == null:
 		return
 	var slot := int(payload.get("slot", 0))
 	var round_number := int(payload.get("round", 0))

@@ -66,9 +66,10 @@ static func online_owner_turn(main: Node, round_number: int, slot: int) -> void:
 	main._online_ambush_owner_turn({"round": round_number, "slot": slot})
 
 
-## "Unit placed" on the open reserve prompt.
+## "Unit placed" on the open reserve prompt (no prompt built: nothing to press).
 static func unit_placed(main: Node) -> void:
-	main._solo_deploy_ui_btn1.pressed.emit()
+	if main._solo_deploy_ui_btn1 != null:
+		main._solo_deploy_ui_btn1.pressed.emit()
 
 
 ## Whether the reserve prompt stands on screen.
