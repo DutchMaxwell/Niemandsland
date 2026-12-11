@@ -88,7 +88,7 @@ func test_issue_183_blocked_corridor_is_rejected_before_activation_is_spent() ->
 	_arm(attacker, [{"name": "CCW", "range": 0, "attacks": 2}])
 	var target := _unit(1, "Target", [Vector3(0.28, 0, 0)])
 	var solo := _controller([attacker, target], FULL_HEIGHT_WALL)
-	assert_float(solo.nearest_melee_gap_in(attacker, target)).is_less(12.0)
+	assert_float(CoreActivation.melee_gap_in(attacker, target)).is_less(12.0)
 	assert_str(solo.charge_illegal_why(attacker, target, 12.0)).contains("corridor")
 	var position_before := attacker.models[0].node.global_position
 	var report := solo._act(attacker)
@@ -113,7 +113,7 @@ func test_clean_lane_and_in_band_detour_remain_reachable() -> void:
 	assert_bool(bool(probe["reachable"])).is_true()
 	var report := detour._act(detour_attacker)
 	assert_int(int(report.get("action", -1))).is_equal(AiDecision.Action.CHARGE)
-	assert_float(detour.nearest_melee_gap_in(detour_attacker, detour_target)) \
+	assert_float(CoreActivation.melee_gap_in(detour_attacker, detour_target)) \
 		.is_less_equal(SeparationChecker.BASE_CONTACT_EPSILON_INCHES)
 
 
@@ -122,7 +122,7 @@ func test_oval_target_uses_live_base_shape_in_corridor_probe() -> void:
 	var target := _unit(1, "Land Train", [Vector3(0.31, 0, 0)],
 		{"oval": true, "width_mm": 50, "depth_mm": 100})
 	var solo := _controller([attacker, target], FULL_HEIGHT_WALL)
-	assert_float(solo.nearest_melee_gap_in(attacker, target)).is_less(12.0)
+	assert_float(CoreActivation.melee_gap_in(attacker, target)).is_less(12.0)
 	var probe := _probe(solo, attacker, target)
 	assert_bool(bool(probe.get("missing", false))).is_false()
 	assert_bool(bool(probe["reachable"])).is_false()

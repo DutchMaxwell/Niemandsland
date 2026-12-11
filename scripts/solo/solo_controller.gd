@@ -704,7 +704,7 @@ func activate_next_ai_unit() -> GameUnit:
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
-			and nearest_melee_gap_in(unit, foe) <= MELEE_ENGAGE_IN else null)
+			and CoreActivation.melee_gap_in(unit, foe) <= MELEE_ENGAGE_IN else null)
 	if last_move_paths.is_empty():
 		var standing: Dictionary = _dangerous_standing_counts(unit)
 		last_report["dangerous_models"] = int(standing["models"])
@@ -782,7 +782,7 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 			"dist_in": INF, "dangerous_models": 0}
 	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE,
 		"toward": AiDecision.Toward.ENEMY, "shoot": true, "can_shoot": true,
-		"dist_in": nearest_melee_gap_in(unit, foe), "dangerous_models": 0}
+		"dist_in": CoreActivation.melee_gap_in(unit, foe), "dangerous_models": 0}
 
 
 func eligible_ai_units() -> Array:
@@ -917,7 +917,7 @@ func activation_payoff(unit: GameUnit) -> float:
 		if shoot_range > 0 and dist - advance <= float(shoot_range) and not profiles.is_empty():
 			var them := AiEv.ctx_for(enemy, CoreActivation.unit_in_cover(enemy, self), 0, _held_now(enemy))
 			score = maxf(score, minf(AiEv.shoot_ev(profiles, us, them, maxf(dist - advance, 0.0)), pool_cap) * denial)
-		var gap := nearest_melee_gap_in(unit, enemy)
+		var gap := CoreActivation.melee_gap_in(unit, enemy)
 		# #845 option (b): an enemy carrying the attackers-side Rapid Charge grant is in charge
 		# range for the lookahead at the extended band too (the same fold _act performs).
 		var enemy_band := float(bands.get("charge", rush)) + rapid_charge_reach_bonus_in(unit, enemy)
@@ -993,7 +993,7 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 		var gu := u as GameUnit
 		if gu == null or gu == bearer:
 			continue
-		if nearest_melee_gap_in(bearer, gu) <= range_in:
+		if CoreActivation.melee_gap_in(bearer, gu) <= range_in:
 			out.append(gu)
 	return out
 
@@ -1117,7 +1117,7 @@ func ebr_relay_has_hero(relay: GameUnit, hero_link_in: float) -> bool:
 			continue
 		if not gu2.is_hero():
 			continue
-		if nearest_melee_gap_in(relay, gu2) <= hero_link_in:
+		if CoreActivation.melee_gap_in(relay, gu2) <= hero_link_in:
 			return true
 	return false
 
@@ -1420,7 +1420,7 @@ func nearest_human_unit(ai_unit: GameUnit) -> GameUnit:
 			else:
 				td["ev"] = AiEv.charge_score(our_melee, us,
 					AiEv.stamp_sergeant(filter_limited(hu, AiShooting.melee_profiles(_unit_weapons(hu))), hu), them,
-					nearest_melee_gap_in(ai_unit, hu))
+					CoreActivation.melee_gap_in(ai_unit, hu))
 		var diff := active_difficulty()
 		if tied.size() == 1:
 			pass   # single candidate: EV computed for the log, selection trivial
@@ -1641,7 +1641,7 @@ const FUTILE_CHARGE_EV := 0.2
 ## Futility and the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
 ## overrule those knowingly; it may never break a rule.
 func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String:
-	var gap := nearest_melee_gap_in(unit, tgt)
+	var gap := CoreActivation.melee_gap_in(unit, tgt)
 	# #845 option (b): the target's attackers-side Rapid Charge grant (Mark record) extends the
 	# band for THIS charge by the granting rule's own rush_mod.
 	var band := melee_shroud_charge_in(band_in + rapid_charge_reach_bonus_in(unit, tgt), tgt, _round_now())
@@ -1664,7 +1664,7 @@ func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
 		return false
 	var us := AiEv.ctx_for(unit, false, 0)
 	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit))
-	return AiEv.melee_ev(our_melee, us, them, true, nearest_melee_gap_in(unit, target_unit)) < FUTILE_CHARGE_EV
+	return AiEv.melee_ev(our_melee, us, them, true, CoreActivation.melee_gap_in(unit, target_unit)) < FUTILE_CHARGE_EV
 
 
 ## The nearest living enemy this unit's melee CAN plausibly hurt (same exclusions as
@@ -1809,7 +1809,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# The charge gate measures the REAL base-to-base gap, not the coarse centre-to-centre distance (finding
 	# 3): a wide/offset unit whose centres are >12" apart can still have bases inside the 12" charge band —
 	# and must never DECLARE a charge whose true gap exceeds the band (GF/AoF v3.5.1 p.8).
-	var charge_gap := nearest_melee_gap_in(unit, target_unit)
+	var charge_gap := CoreActivation.melee_gap_in(unit, target_unit)
 	# Versatile Reach (wahl-effect wave — official text: "When this unit is activated, pick one effect:
 	# until the end of the activation all models with this rule in it either get +4\" range when
 	# shooting, or move +2\" when charging."): the AI picks the CHARGE mode exactly when the +2" turns
@@ -2224,7 +2224,7 @@ func _ai_versatile_reach_picks_charge(unit: GameUnit, target_unit: GameUnit, wea
 	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit), _held_now(target_unit))
 	var our_melee: Array = AiEv.stamp_sergeant(filter_limited(unit, AiShooting.melee_profiles(weapons)), unit)
 	var their_melee: Array = AiEv.stamp_sergeant(filter_limited(target_unit, AiShooting.melee_profiles(_unit_weapons(target_unit))), target_unit)
-	var charge_ev := AiEv.charge_score(our_melee, us, their_melee, them, nearest_melee_gap_in(unit, target_unit))
+	var charge_ev := AiEv.charge_score(our_melee, us, their_melee, them, CoreActivation.melee_gap_in(unit, target_unit))
 	var boosted: Array = []
 	for pr in AiEv.stamp_sergeant(filter_limited(unit, AiShooting.profiles_in_range(weapons, 0.0)), unit):
 		var bp := (pr as Dictionary).duplicate()
@@ -2809,7 +2809,7 @@ func _nearest_enemy_where(unit: GameUnit, accept: Callable) -> GameUnit:
 			continue
 		if not accept.call(gu):
 			continue
-		var d := nearest_melee_gap_in(unit, gu)
+		var d := CoreActivation.melee_gap_in(unit, gu)
 		if d < best_d:
 			best_d = d
 			best = gu
@@ -3318,8 +3318,8 @@ func _commander_close_order(unit: GameUnit, default_target: GameUnit, prev: Dict
 		# range at the extended band (per-target, the same fold _act performs).
 		var fresh_band := rush + rapid_charge_reach_bonus_in(unit, default_target)
 		var standing_band := rush + rapid_charge_reach_bonus_in(unit, pu)
-		if nearest_melee_gap_in(unit, default_target) <= melee_shroud_charge_in(fresh_band, default_target, _round_now()) \
-				and nearest_melee_gap_in(unit, pu) > melee_shroud_charge_in(standing_band, pu, _round_now()):
+		if CoreActivation.melee_gap_in(unit, default_target) <= melee_shroud_charge_in(fresh_band, default_target, _round_now()) \
+				and CoreActivation.melee_gap_in(unit, pu) > melee_shroud_charge_in(standing_band, pu, _round_now()):
 			return {"target": default_target, "continuity": "abort",
 				"why": "abort standing close order: a certain charge on a nearer enemy beats closing on the far one"}
 	return {"target": pu, "continuity": "continue",
@@ -3511,7 +3511,7 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 		filter_limited(unit, AiShooting.melee_profiles(_unit_weapons(unit))), unit)
 	var their_melee: Array = AiEv.stamp_sergeant(
 		filter_limited(target_unit, AiShooting.melee_profiles(_unit_weapons(target_unit))), target_unit)
-	out["cev"] = AiEv.charge_score(our_melee, us, their_melee, them, nearest_melee_gap_in(unit, target_unit))
+	out["cev"] = AiEv.charge_score(our_melee, us, their_melee, them, CoreActivation.melee_gap_in(unit, target_unit))
 	out["refused"] = float(out["toll"]) >= float(out["cev"])
 	return out
 
@@ -4535,7 +4535,7 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 			continue
 		for e in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			var sp: Dictionary = (e as Dictionary).get("params", {})
-			if nearest_melee_gap_in(cu, unit) > float(sp.get("range_in", 12.0)):
+			if CoreActivation.melee_gap_in(cu, unit) > float(sp.get("range_in", 12.0)):
 				continue
 			if bool(sp.get("requires_not_shaken", true)) and cu.is_shaken:
 				shaken.append({"rule": e, "unit": cu})
@@ -4776,7 +4776,7 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 		# not the shared hardcoded battery constant (same number today, a
 		# divergence the moment the registry value moves; fallback keeps the
 		# pre-map byte-identical behaviour).
-		if nearest_melee_gap_in(unit, co) <= float(RulesRegistry.unit_param(co,
+		if CoreActivation.melee_gap_in(unit, co) <= float(RulesRegistry.unit_param(co,
 				"Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN)):
 			origins.append(co)
 	var out: Array = []
@@ -4796,7 +4796,7 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			var reachable := false
 			for o in origins:
 				var ou := o as GameUnit
-				if cu == ou or (nearest_melee_gap_in(ou, cu) <= range_in \
+				if cu == ou or (CoreActivation.melee_gap_in(ou, cu) <= range_in \
 						and (not sight_required or _has_los(ou, cu))):
 					reachable = true
 					break
@@ -5571,7 +5571,7 @@ static func sim_move_bands(unit: GameUnit) -> Dictionary:
 static func musician_move_bonus_in(unit: GameUnit) -> float:
 	if unit == null or not RulesRegistry.unit_rule_active(unit, "Musician"):
 		return 0.0
-	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", AiCombatMath.MUSICIAN_MOVE_BONUS_IN))
+	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", CoreActivation.rules_core().combat_musician_move_bonus_in()))
 
 
 ## The Bounding family's carried rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...), [] without one.
@@ -5622,7 +5622,7 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 			continue
 		if RulesRegistry.unit_rule_active(member, "Banner"):
 			var plain := int(RulesRegistry.unit_param(member, "Banner", "morale_bonus",
-				AiCombatMath.BANNER_MORALE_BONUS))
+				CoreActivation.rules_core().combat_banner_morale_bonus()))
 			if plain > best:
 				best = plain
 				best_name = "Banner"
@@ -5782,8 +5782,8 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch) and not _shroud_gone(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
 		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))
 	# Coverage wave: Melee-Shrouding aliases AND the melee half of composite Ranged-Shrouding
 	# aliases (Darkborn: "-2\" movement to a min. of 6\" when trying to charge").
 	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
@@ -5797,7 +5797,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 			if pen <= 0.0 or _shroud_gone(target, sp, round_now):
 				continue
 			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
-				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
+				float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in()))))
 	return rush_in
 
 
@@ -7800,7 +7800,7 @@ func delayed_action_pass_choice() -> Dictionary:
 	var threat_gap := 0.0
 	for e in opp_pool:
 		var eu := e as GameUnit
-		var gap := nearest_melee_gap_in(eu, prize)
+		var gap := CoreActivation.melee_gap_in(eu, prize)
 		if delayed_action_threatened(gap, delayed_action_reach_in(eu), _has_los(eu, prize)):
 			threat = eu
 			threat_gap = gap
@@ -8246,55 +8246,13 @@ func unit_centre(unit: GameUnit) -> Vector3:
 	return MoveIntent.anchor_of(pts)
 
 
-## Nearest base-to-base pair between ANY alive model of `a` (incl. attached heroes) and ANY of `b`, via
-## the shared SeparationChecker shapes. `honor_height_reach` applies GF p.9's 4" vertical melee reach
-## (false is used only to phrase a height-blocked refusal — see nearest_melee_gap_in below). Returns
-## {"gap_in": edge gap or INF, "height_in": that pair's vertical separation in inches}. `start_xz` (network id ->
-## world XZ, FAB-B4) measures a model of `a` from where it stood before a hand drag: same shape, moved centre.
-func nearest_melee_pair_info(a: GameUnit, b: GameUnit, honor_height_reach: bool, start_xz: Dictionary = {}) -> Dictionary:
-	var a_models := _moving_models(a)
-	var b_models := _moving_models(b)
-	var out := {"gap_in": INF, "height_in": 0.0}
-	if a_models.is_empty() or b_models.is_empty():
-		return out
-	for am in a_models:
-		var ashape := SeparationChecker.shape_for_model(am as ModelInstance)
-		if ashape == null:
-			continue
-		var was: Variant = start_xz.get(int((am as ModelInstance).node.get_meta("network_id", 0)))
-		if was != null:
-			ashape.center = was
-		var ay: float = (am as ModelInstance).node.global_position.y
-		for bm in b_models:
-			var bshape := SeparationChecker.shape_for_model(bm as ModelInstance)
-			if bshape == null:
-				continue
-			var by: float = (bm as ModelInstance).node.global_position.y
-			if honor_height_reach and not within_melee_height(ay, by):
-				continue
-			var gap := SeparationChecker.edge_distance(ashape, bshape)
-			if gap < out["gap_in"]:
-				out["gap_in"] = gap
-				out["height_in"] = absf(ay - by) / INCHES_TO_METERS
-	return out
-
-
-## Smallest base-to-base EDGE gap (inches) between ANY alive model of `a` (incl. attached heroes) and ANY
-## of `b`, honoring GF p.9's 4" vertical melee reach — the TRUE melee-contact measure via the shared
-## SeparationChecker shapes, replacing the coarse unit-centre distance that missed base contact for
-## wide/multi-model units (field-test finding 5: the player could not attack an enemy his models were
-## touching). 0 = touching/overlapping; INF when either side has no live models, or no pair is in reach.
-func nearest_melee_gap_in(a: GameUnit, b: GameUnit) -> float:
-	return nearest_melee_pair_info(a, b, true)["gap_in"]
-
-
 ## D-GATE6 (rules 3.6): the distance a charge is measured from — before any model moves, closest model to
 ## closest model, base edge to base edge (the core's `modifier_distance_in`, no height filter). Below
 ## EPOCH_73_V36 the intent's unit-centre distance `centre_in` stands; a pair with no live shapes keeps it too.
 func charge_from_in(unit: GameUnit, target: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
 	if target == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return centre_in
-	var gap: float = nearest_melee_pair_info(unit, target, false, start_xz)["gap_in"]
+	var gap: float = CoreActivation.melee_gap(unit, target, false, start_xz)["gap_in"]
 	return gap if gap != INF else centre_in
 
 
@@ -9059,7 +9017,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array) -> void:
 	var alive: Array = _deploy_models(unit)
 	if _is_regiment(unit) or models.size() != alive.size():
-		_place_unit_at(unit, spot, true)
+		_place_unit_at(unit, spot, "deploy")
 		return
 	for i in range(alive.size()):
 		var node: Node3D = (alive[i] as ModelInstance).node
@@ -9874,7 +9832,7 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 	var gap := INF
 	var enemy := _nearest_enemy_of(gu)
 	if enemy != null:
-		gap = nearest_melee_gap_in(gu, enemy)
+		gap = CoreActivation.melee_gap_in(gu, enemy)
 	var holds := false
 	var centre := unit_centre(gu)
 	for o in _deploy_objectives:
@@ -10076,7 +10034,7 @@ func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, rad
 		_broadcast_positions(unit)
 		face_nearest_enemy(unit)
 	else:
-		_place_unit_at(unit, spot, true, AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT)
+		_place_unit_at(unit, spot, "arrival")
 	occupied.append({"pos": spot, "radius": radius})
 	unit.unit_properties["ambush_reserve"] = false
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the
@@ -10262,95 +10220,41 @@ func _deploy_base_radius(models: Array) -> float:
 	return r
 
 
-## The model-local XZ offsets (metres, relative to the drop anchor) that the unit's models WILL occupy at
-## deployment — the EXACT compact grid `_place_unit_at` builds, so the footprint check tests where each
-## model actually lands. Empty for a regiment (its rigid tray reforms — the footprint circle covers it).
-func _deploy_footprint_offsets(unit: GameUnit) -> Array:
-	if _is_regiment(unit):
-		return []
-	var dm := _deploy_models(unit)
-	var n: int = dm.size()
-	var offsets: Array = []
-	if n == 0:
-		return offsets
-	# SQUAREST grid + span-capped, base-aware spacing (coherency batch, deploy diagnosis runs 5-8):
-	# the fixed 5-column/4cm grid (a) left 20-model units WIDER than the engine's own MAX_CHAIN
-	# spread — link-coherent but a "Quatschformation" from the first second — and (b) OVERLAPPED
-	# huge bases (4cm centre spacing < base diameter), which the contact separation then spread
-	# right past the cap. Spacing adapts to the base, the grid to √n, and the whole footprint is
-	# shrunk under the spread cap (contact floor) so a fresh deploy always passes its own gate.
-	var base_r := _deploy_base_radius(dm)
-	var spacing: float = maxf(DEPLOY_SPACING_M, 2.0 * base_r + 0.006)
-	var cols: int = mini(n, DEPLOY_COLS) if n <= 2 * DEPLOY_COLS else int(ceil(sqrt(float(n))))
-	var rows: int = int(ceil(float(n) / float(cols)))
-	var chain_cap_in: float = RulesRegistry.book_chain_in(unit)
-	var span_cap: float = (chain_cap_in - 0.5) * INCHES_TO_METERS
-	var grid_diag: float = sqrt(pow(float(cols - 1), 2.0) + pow(float(rows - 1), 2.0))
-	if grid_diag > 0.001 and grid_diag * spacing + 2.0 * base_r > span_cap:
-		spacing = maxf(2.0 * base_r + 0.002, (span_cap - 2.0 * base_r) / grid_diag)
-	for i in range(n):
-		var col: int = i % cols
-		var row: int = i / cols
-		offsets.append(Vector2(
-			(float(col) - float(cols - 1) * 0.5) * spacing,
-			(float(row) - float(rows - 1) * 0.5) * spacing))
-	return offsets
-
-
-## Put the unit AT the spot: a regiment moves as its tray and reforms its block there; a loose unit's
-## models form a compact grid (ranks of DEPLOY_COLS). Positions broadcast so MP mirrors stay in sync.
-func _place_unit_at(unit: GameUnit, spot: Vector2, checked := false, from_epoch := AiActRecorder.EPOCH_113_ZONE_LAYOUT) -> void:
+## Put the unit AT the spot as the core lays it out (`NmlCore.place_models` / `regiment_hero_spots`): a regiment's tray
+## reforms there, its joined heroes in the core's row behind it; a loose unit (incl. joined heroes) on the footprint its
+## `leg` checked ("deploy" / "arrival", each from its epoch) or the fixed grid. Positions broadcast for the MP mirrors.
+func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
 	if army_manager != null and army_manager.regiments is Dictionary and army_manager.regiments.has(unit.unit_id):
 		var reg = army_manager.regiments[unit.unit_id]
 		if reg != null and is_instance_valid(reg.tray):
 			reg.tray.global_position = Vector3(spot.x, reg.tray.global_position.y, spot.y)
 			reg.tray.reform_from_unit(unit)
-			# Heroes attached to the regiment stand directly behind the block (coherency).
-			var back := 0.08 if spot.y > 0.0 else -0.08
-			var hi := 0
+			var riders: Array = []
 			if unit.has_method("get_attached_heroes"):
 				for h in unit.get_attached_heroes():
-					if h == null:
-						continue
-					for m in h.get_alive_models():
-						var hnode: Node3D = (m as ModelInstance).node
-						if hnode != null and is_instance_valid(hnode):
-							hnode.global_position = Vector3(spot.x + float(hi) * DEPLOY_SPACING_M, hnode.global_position.y, spot.y + back)
-							hi += 1
+					if h != null:
+						riders.append_array(h.get_alive_models())
+			var row: PackedVector2Array = _claim_core.regiment_hero_spots(spot, riders.size())
+			var hi := 0
+			for m in riders:
+				var hnode: Node3D = (m as ModelInstance).node
+				if hnode != null and is_instance_valid(hnode):
+					hnode.global_position = Vector3(row[hi].x, hnode.global_position.y, row[hi].y)
+					hi += 1
 			_broadcast_positions(unit)
 			return
 	var alive: Array = _deploy_models(unit)   # incl. attached heroes — they drop with their unit
 	var n: int = alive.size()
 	if n == 0:
 		return
-	# `checked`: a deployment or arrival spot was tested with `_deploy_footprint_offsets` - from `from_epoch` (the zone layout,
-	# or the arrival layout for a reserve unit) the models stand
-	# on exactly that footprint (whole bases in the zone, big bases apart), not on the fixed grid below.
-	var offsets: Array = _deploy_footprint_offsets(unit) if checked and AiActRecorder.rules_epoch >= from_epoch else []
-	if not offsets.is_empty() and offsets.size() != n:   # a joined hero rides along: the checked footprint is the host's
-		record_decision({"kind": "deploy", "unit": unit.get_name(), "rule": "Placement: %d models, footprint of %d - the fixed grid" % [
-			n, offsets.size()], "candidates": [], "chosen": "fixed grid", "why": "the checked footprint does not cover the group"})
-	if offsets.size() == n:
-		for i in range(n):
-			var on: Node3D = (alive[i] as ModelInstance).node
-			if on != null and is_instance_valid(on):
-				var o: Vector2 = offsets[i]
-				on.global_position = Vector3(spot.x + o.x, on.global_position.y, spot.y + o.y)
-		_broadcast_positions(unit)
-		face_nearest_enemy(unit)
-		return
-	var cols: int = mini(n, DEPLOY_COLS)
-	var rows: int = int(ceil(float(n) / float(DEPLOY_COLS)))
+	var at: PackedVector2Array = _claim_core.place_models(spot, n, _deploy_base_radius(alive),
+		str(unit.unit_properties.get("game_system", "")), _is_regiment(unit), leg, AiActRecorder.rules_epoch)
 	for i in range(n):
 		var node: Node3D = (alive[i] as ModelInstance).node
-		if node == null or not is_instance_valid(node):
-			continue
-		var col: int = i % DEPLOY_COLS
-		var row: int = i / DEPLOY_COLS
-		node.global_position = Vector3(
-			spot.x + (float(col) - float(cols - 1) * 0.5) * DEPLOY_SPACING_M,
-			node.global_position.y,
-			spot.y + (float(row) - float(rows - 1) * 0.5) * DEPLOY_SPACING_M)
+		if node != null and is_instance_valid(node):
+			node.global_position = Vector3(at[i].x, node.global_position.y, at[i].y)
 	_broadcast_positions(unit)
 	face_nearest_enemy(unit)   # deployment, Re-Deployment, Ambush arrival
 

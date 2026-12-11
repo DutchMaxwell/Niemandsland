@@ -317,7 +317,7 @@ func test_mods_for_spell_source_keeps_only_the_unscoped_defense_mods() -> void:
 	# A spell hit is neither a shot nor a melee attack, so a token whose own text scopes ITSELF to an
 	# attack stays out — while the one without a clause applies, because the block step is neutral.
 	var spell_read: Array = AiSpell.mods_for(_mods_scoped_defense(), "defense", false,
-		AiCombatMath.HIT_SOURCE_SPELL).map(func(r): return r["spell"])
+		"spell").map(func(r): return r["spell"])
 	assert_array(spell_read).contains(["Warding Chant"])
 	assert_array(spell_read).not_contains(["Shield Wall"])
 	assert_array(spell_read).not_contains(["Flak Field"])

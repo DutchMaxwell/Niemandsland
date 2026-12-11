@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
-## The table's twin of the core's zone layout: a deployed loose unit (`_place_unit_at`'s `checked` leg) stands on the
-## footprint the placer checked (`_deploy_footprint_offsets`) from `EPOCH_113_ZONE_LAYOUT`; below it, and on every
-## unchecked placement, the fixed 5-per-rank, 4 cm grid stays. Real: the main scene, the solo controller, a 16-model unit.
-## RED: the `checked` leg dropped -> the 113 placement is the fixed grid (5 per rank, 20 cm wide).
+## The zone layout through the table's drop: a deployed loose unit (`_place_unit_at`'s "deploy" leg, the core's
+## `NmlCore.place_models`) stands on the footprint the placer checked (`NmlCore.deploy_footprint`) from
+## `EPOCH_113_ZONE_LAYOUT`; below it, and on every unchecked placement, the fixed 5-per-rank, 4 cm grid stays. Real: the
+## main scene, the solo controller, a 16-model unit. RED: the "deploy" leg dropped -> the 113 placement is the fixed grid.
 
 const SPOT := Vector2(0.1, -0.4)
 
@@ -19,10 +19,12 @@ func _xs_at(epoch: int, checked: bool) -> Array:
 	AiActRecorder.rules_epoch = epoch
 	var sc: SoloController = SoloHarness.start(_t.main)
 	var u := _t.unit("gf", 2, "Mob", 16, 1, 0.0, 0.0)
-	sc._place_unit_at(u, SPOT, checked)
+	sc._place_unit_at(u, SPOT, "deploy" if checked else "")
 	var at: Array = u.get_alive_models().map(func(m: ModelInstance) -> Vector2:
 		return Vector2(m.node.global_position.x, m.node.global_position.z))
-	var want: Array = sc._deploy_footprint_offsets(u).map(func(o: Vector2) -> Vector2: return SPOT + o)
+	var fp: PackedVector2Array = ClassDB.instantiate("NmlCore").call("deploy_footprint", 16,
+		sc._deploy_base_radius(sc._deploy_models(u)), "gf", epoch)
+	var want: Array = Array(fp).map(func(o: Vector2) -> Vector2: return SPOT + o)
 	return [at, want]
 
 
