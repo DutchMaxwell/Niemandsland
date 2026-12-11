@@ -1321,12 +1321,6 @@ func test_hold_and_shoot_overlay_names_relentless_or_indirect() -> void:
 	assert_str(SoloController.hold_and_shoot_rule([_weapon(0, ["Indirect"])], true)).is_equal("")
 
 
-func test_has_indirect_ranged_ignores_melee_weapons() -> void:
-	assert_bool(SoloController.has_indirect_ranged([_weapon(24, ["Indirect"])])).is_true()
-	assert_bool(SoloController.has_indirect_ranged([_weapon(0, ["Indirect"]), _weapon(24, ["AP(1)"])])).is_false()
-	assert_bool(SoloController.has_indirect_ranged([])).is_false()
-
-
 func test_musician_grants_one_inch_on_move_bands() -> void:
 	# Musician (wave 5, core rule — data-derived +1" on move actions). A plain unit gets nothing.
 	var mus := _unit(2, [Vector3.ZERO])
@@ -1647,7 +1641,6 @@ func test_teleport_reposition_does_not_extend_the_rush_band() -> void:
 	assert_object(solo.activate_next_ai_unit()).is_equal(ai)
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.RUSH)
 	assert_float(ai.models[0].node.global_position.x).is_equal_approx(0.1952, 0.004)
-	assert_float(SoloController.max_activation_advance_bonus_in(ai)).is_equal(3.0)
 
 
 ## NML-938 -- Traversal ("may move through friendly and enemy units") is registry-gated the same way

@@ -821,12 +821,34 @@ func test_the_table_bounding_dice_parse_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_dice_count(")).override_failure_message(
 		"bounding_dice_count still in solo_controller.gd").is_empty()
-	for fn in ["static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
-		assert_str(_span(src, fn)).override_failure_message("%s does not ask the core" % fn).contains(
-			"CoreActivation.bounding_dice(")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_dice")).override_failure_message(
 		"NmlCore.bounding_dice is missing").is_true()
+
+
+## move1 door: the Bounding family's worst-case activation move is the core's member pick (`NmlCore.bounding_place`, read by
+## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings and the capture's worst-case
+## advance ask the core. RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
+func test_the_table_bounding_worst_reach_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
+		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
+	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_bounding(")).contains(
+		"CoreActivation.bounding_worst_reach_in(")
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(
+		"NmlCore.bounding_place is missing").is_true()
+
+
+## move1 drop: the worst-case activation advance (Bounding + once-per-game Quick + Teleport) fed only the act line's
+## `prof` key, which no core function parses; the function, the key and the replay stand-in's check are gone together.
+## RED: bring `static func max_activation_advance_bonus_in(` back, or stamp the key in `unit_profile_dyn`.
+func test_the_worst_case_advance_bonus_is_gone() -> void:
+	assert_str(_span(_source(CONTROLLER), "static func max_activation_advance_bonus_in(")).override_failure_message(
+		"max_activation_advance_bonus_in still in solo_controller.gd").is_empty()
+	assert_str(_span(_source("res://scripts/solo/battle_sim.gd"), "static func unit_profile_dyn(")).not_contains(
+		"max_activation_advance_bonus_in")
+	assert_str(_source("res://tools/plain_state_replay.gd")).not_contains("max_activation_advance_bonus_in")
 
 
 ## The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's action in `_act` ask the core
@@ -1527,6 +1549,21 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
 	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
+
+
+## DOOR-I: the AI planner, the previews, the AI volley's shot rows and the tracers ask the rules core whether a shooter
+## may fire without line of sight (`CoreActivation.indirect_waives` / `indirect_granted`), so the table's Indirect reads
+## are deleted. RED: bring one back.
+func test_the_table_indirect_reads_are_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["func has_indirect_ranged(", "func indirect_ignores_los(", "func indirect_needs_hold(",
+			"func granted_indirect_of(", "func grants_indirect_to_attackers("]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	var mn := _source(MAIN)
+	for gone in ["func _solo_target_grants_indirect(", "func _solo_mods_of_chain("]:
+		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
+	assert_bool(_span(_source(ACTIVATION), "static func indirect_waives(").contains(".indirect_waiver(")) \
+		.override_failure_message("CoreActivation.indirect_waives must ask NmlCore.indirect_waiver").is_true()
 
 
 ## DROP-R: the AI, the previews, the recorder and the tools read the shooting reach from the core (`NmlCore.shoot_reach`,

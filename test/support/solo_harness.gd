@@ -323,6 +323,17 @@ static func land_vs_mark(main: Node, bearer: GameUnit, target: GameUnit) -> void
 		main._solo_record_spell_mod(target, mark, effect)
 
 
+## The live spell records of `member` and of the host it joined (a joined hero shares its unit's
+## tokens), in store order: the chain read the tests used to take from main.gd's deleted
+## `_solo_mods_of_chain`.
+static func chain_spell_records(main: Node, member: GameUnit) -> Array:
+	var out: Array = []
+	for u in [member, member.get_attached_to() if member != null else null]:
+		if u != null:
+			out.append_array(main._solo_spell_mods.get((u as GameUnit).get_instance_id(), []))
+	return out
+
+
 ## The owner's #172 wound prompt (`_solo_prompt_wound_allocation`) waiting for a click:
 ## click `target`'s model `index` (-1 = right-click, which ends the list).
 ## False when no click is waiting.
@@ -503,6 +514,30 @@ static func hold_ai_reply(main: Node, on := true) -> void:
 ## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
 static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: Dictionary) -> void:
 	main._solo_record_spell_mod(unit, spell, effect)
+
+
+## Sets `unit`'s live spell records to `records` as given (none erases them), without the
+## placement seam's log.
+static func set_spell_mods(main: Node, unit: GameUnit, records: Array) -> void:
+	if records.is_empty():
+		main._solo_spell_mods.erase(unit.get_instance_id())
+	else:
+		main._solo_spell_mods[unit.get_instance_id()] = records
+
+
+## The weapons of `unit` and its joined heroes (`_solo_all_weapons`).
+static func all_weapons(main: Node, unit: GameUnit) -> Array:
+	return main._solo_all_weapons(unit)
+
+
+## Whether `unit`'s action this round counts as Hold (`_solo_unit_held`).
+static func unit_held(main: Node, unit: GameUnit) -> bool:
+	return main._solo_unit_held(unit)
+
+
+## The drag lines' Indirect waiver of `attacker` against `target` (`_solo_volley_indirect`).
+static func volley_indirect(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
+	return main._solo_volley_indirect(attacker, target)
 
 
 ## Clears all live spell / beat buff records on the table between isolated probes.
