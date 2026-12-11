@@ -4593,6 +4593,106 @@ pub fn mission_recycle_due(recycle: bool, covered: bool, recycled: bool, held: b
     recycle && covered && !recycled && !held && !copy_made
 }
 
+/// D8a/D11a — a mission's reserve rule as the catalog writes it (`assets/solo/missions.json` "reserves"); a key the
+/// entry leaves out takes the table's default. GF v3.6.0 Advanced Missions p.26: The Rescue "Players may only deploy up
+/// to half of their units, and keep the other half in reserves", Last Stand "When an attacker's unit is fully destroyed
+/// for the first time, it is placed in reserves".
+#[derive(Debug, Clone, PartialEq)]
+pub struct MissionReserveRule {
+    /// The sides the rule covers: "both", "attacker" or "defender".
+    pub who: String,
+    /// Last Stand: a covered side's destroyed unit comes back once, and a side with nothing on the table loses them.
+    pub recycle: bool,
+    /// The die each held unit needs.
+    pub arrive_on: i64,
+    /// The first round a held unit rolls. The Rescue says "at the beginning of each round after the first", Last Stand
+    /// "at the beginning of each round"; both are round 2, because a Last Stand unit is destroyed in round 1 at the
+    /// earliest and so is first held at the start of round 2 (lead ruling 10.12.: one `from_round`).
+    pub from_round: i64,
+}
+
+impl Default for MissionReserveRule {
+    fn default() -> Self {
+        Self { who: "both".into(), recycle: false, arrive_on: 4, from_round: 2 }
+    }
+}
+
+/// The slots a mission reserve rule covers, attacker first: `who` "both" or the role's own name.
+pub fn mission_reserve_sides(rule: &MissionReserveRule, attacker: i64, defender: i64) -> Vec<i64> {
+    [("attacker", attacker), ("defender", defender)].into_iter()
+        .filter(|(role, _)| rule.who == "both" || rule.who == *role).map(|(_, slot)| slot).collect()
+}
+
+/// One unit of a side at a round start, in roster order: `[side, alive, mission, held]` (`mission` = set aside as a
+/// mission reserve, `held` = still off the table in reserve).
+pub type MissionUnit = (i64, bool, bool, bool);
+
+/// One covered side's mission reserves at a round start (`mission_reserve_round`); indices into the caller's rows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MissionSide {
+    pub slot: i64,
+    /// Alive mission reserves still held, in roster order.
+    pub held: Vec<usize>,
+    /// Every other alive unit. KNOWN DEVIATION (Q1, fix after this door): an ordinary Ambush reserve counts here,
+    /// although the book's "no units on the table" would not count it.
+    pub on_table: usize,
+    /// Last Stand: "if at the beginning of a round the attacker has no units on the table, then any remaining reserves
+    /// are destroyed" (`mission_reserves_lost`).
+    pub lost: bool,
+    /// The held units that roll this round's die: none before `from_round` or after a loss. A unit whose roll
+    /// succeeded but did not land rolls again next round (ruling 10.12. Q6: every unit in reserve rolls each round).
+    pub rolls: Vec<usize>,
+}
+
+/// D8a — whether a mission's reserve arrivals are open at the start of `round_no` (dice rolled, zone and gates set).
+pub fn mission_arrivals_open(rule: &MissionReserveRule, round_no: i64) -> bool {
+    round_no >= rule.from_round
+}
+
+/// D8a/D11a — the round start of a mission's reserves, per covered side (attacker first).
+pub fn mission_reserve_round(rule: &MissionReserveRule, attacker: i64, defender: i64, units: &[MissionUnit],
+        round_no: i64) -> Vec<MissionSide> {
+    mission_reserve_sides(rule, attacker, defender).into_iter().map(|slot| {
+        let alive: Vec<usize> = (0..units.len()).filter(|&i| units[i].0 == slot && units[i].1).collect();
+        let held: Vec<usize> = alive.iter().copied().filter(|&i| units[i].2 && units[i].3).collect();
+        let on_table = alive.len() - held.len();
+        let lost = mission_reserves_lost(rule.recycle, round_no, rule.from_round, on_table, held.len());
+        let rolls = if lost || !mission_arrivals_open(rule, round_no) { Vec::new() } else { held.clone() };
+        MissionSide { slot, held, on_table, lost, rolls }
+    }).collect()
+}
+
+/// A unit a player placed from reserve: is it a mission reserve, its centre and its model bases.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedReserve {
+    pub mission: bool,
+    pub centre: (f64, f64),
+    pub models: Vec<Occupied>,
+}
+
+/// What a mission reserve placement breaks (`mission_reserve_judge`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ReserveBreak {
+    Zone,
+    Gate(GateBreak),
+}
+
+/// D8a — the first mission reserve of a player's hand-over that breaks its arrival rule, with its index: the zone
+/// first (the unit's centre, `zones_contain`; KNOWN DEVIATION Q3, the AI placer reads every base), then the mission's
+/// gates against `enemies` and `markers` (`gate_break`, no friend gate). Units that are no mission reserve are not
+/// judged. The table warns on this answer and the placement stands (maintainer ruling 29.11.: a human rule break at
+/// the table is warned and allowed).
+pub fn mission_reserve_judge(zones: &[Zone], min_from_enemy_in: f64, min_from_marker_in: f64, placed: &[PlacedReserve],
+        enemies: &[Occupied], markers: &[(f64, f64)]) -> Option<(usize, ReserveBreak)> {
+    placed.iter().enumerate().filter(|(_, u)| u.mission).find_map(|(i, u)| {
+        if !zones_contain(zones, u.centre) {
+            return Some((i, ReserveBreak::Zone));
+        }
+        gate_break(&u.models, min_from_enemy_in, min_from_marker_in, 0.0, enemies, markers, &[])
+            .map(|g| (i, ReserveBreak::Gate(g)))
+    })
+}
+
 /// Puts a parked unit back on the table at `spot`, in the round `round_no`.
 /// The STATICS ride in explicitly since the S5 template seam (SPAWN_DESIGN
 /// _2026-09-08 §3.3): the caller owns which profile's shape the unit comes

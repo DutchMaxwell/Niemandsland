@@ -169,7 +169,7 @@ func test_core_exposes_arrive_one_and_table_routes_exclusively_through_it() -> v
 	var main_src := FileAccess.get_file_as_string("res://scripts/main.gd")
 	var viol_body := _span(main_src, "func _solo_reserve_arrival_violation(")
 	assert_str(viol_body).is_not_empty()
-	assert_bool(viol_body.contains("SoloController.point_in_deploy_zone(")) \
+	assert_bool(viol_body.contains("\"mission_reserve_judge\"")) \
 		.override_failure_message("_solo_reserve_arrival_violation must delegate the zone test to the core").is_true()
 	assert_bool(viol_body.contains("DeploymentCatalog.in_zone(")) \
 		.override_failure_message("_solo_reserve_arrival_violation must not test the zone in GDScript").is_false()
