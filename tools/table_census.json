@@ -137,10 +137,8 @@
     "objectives": [],
     "movement": [
       "scripts/main.gd:solo_spend_speed_feat",
-      "scripts/solo/solo_controller.gd:bounding_worst_reach_in",
       "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in",
       "scripts/solo/solo_controller.gd:charge_from_in",
-      "scripts/solo/solo_controller.gd:_corridor_forced_through",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:hit_and_run_move"
     ]
@@ -154,6 +152,7 @@
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
+    "scripts/solo/solo_controller.gd:_corridor_forced_through": "Whether every corridor of a charge (straight and both 4-inch doglegs) crosses Dangerous ground, read only by the AI's dangerous-toll preference (charge_dangerous_toll), which weighs a legal charge and refuses nothing a rule refuses; the charge gate and the move cap ask the rules core (NmlCore.charge_gate, NmlCore.reach_capped); no dice.",
     "scripts/solo/ai_position.gd": "Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.",
     "scripts/solo/ai_round_planner.gd": "Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.",
     "scripts/solo/solo_controller.gd:_plan_for_round": "Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.",
@@ -1492,9 +1491,6 @@
     ],
     "scripts/solo/solo_controller.gd:_shroud_gone": [
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
-    ],
-    "scripts/solo/solo_controller.gd:bounding_worst_reach_in": [
-      "scripts/movement_range_controller.gd:_with_bounding"
     ],
     "scripts/solo/solo_controller.gd:charge_from_in": [
       "scripts/solo/solo_controller.gd:execute_intent",

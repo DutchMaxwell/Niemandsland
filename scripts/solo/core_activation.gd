@@ -4456,6 +4456,18 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 	return d
 
 
+## The Bounding family's WORST (largest) activation move in inches, the core's member pick (`NmlCore.bounding_place`:
+## the carried rule, its dice and flat inches, no roll): 3" per die plus the flat; 0.0 without the family. The human's
+## move rings and strict cap show it (the player rolls the D3 by hand) and the capture's worst-case advance adds it. Pure.
+static func bounding_worst_reach_in(gu: GameUnit) -> float:
+	if gu == null:
+		return 0.0
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var d: Dictionary = _roll_core.bounding_place(_rules_profile(gu), AiActRecorder.rules_epoch)
+	return 0.0 if d.is_empty() else float(int(d["dice"]) * 3 + int(d["plus"]))
+
+
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
 ## the AI's picked `action`, the core's (`NmlCore.action_gate`): `{"action", "shoot", "rule"}` with `rule` the name
 ## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome.
