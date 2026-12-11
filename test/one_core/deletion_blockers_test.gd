@@ -837,12 +837,24 @@ func test_the_table_bounding_dice_parse_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_dice_count(")).override_failure_message(
 		"bounding_dice_count still in solo_controller.gd").is_empty()
-	for fn in ["static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
-		assert_str(_span(src, fn)).override_failure_message("%s does not ask the core" % fn).contains(
-			"CoreActivation.bounding_dice(")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_dice")).override_failure_message(
 		"NmlCore.bounding_dice is missing").is_true()
+
+
+## move1 door: the Bounding family's worst-case activation move is the core's member pick (`NmlCore.bounding_place`, read by
+## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings and the capture's worst-case
+## advance ask the core. RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
+func test_the_table_bounding_worst_reach_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
+		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
+	assert_str(_span(src, "static func max_activation_advance_bonus_in(")).contains("CoreActivation.bounding_worst_reach_in(")
+	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_bounding(")).contains(
+		"CoreActivation.bounding_worst_reach_in(")
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(
+		"NmlCore.bounding_place is missing").is_true()
 
 
 ## The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's action in `_act` ask the core

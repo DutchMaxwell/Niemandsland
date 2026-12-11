@@ -3266,8 +3266,10 @@ func _hotseat_start_round(opener: int) -> void:
 				pass   # no two-human prompt for the defender's walk yet: the players move the VIP marker by hand
 			"recovery":
 				await _solo_battleborn_recovery()
-			"ambush":   # both human sides are asked, the opener's side first
-				if round_no >= 2:
+			"ambush":   # both human sides are asked, the opener's side first (online: the host's handshake with the owners)
+				if round_no >= 2 and _online_turn_room():
+					await _online_ambush_arrivals(round_no, opener)
+				elif round_no >= 2:
 					await _hotseat_ambush_arrivals(round_no, opener)
 			"reinforcement":   # a due promise is placed or lost, never skipped
 				if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
@@ -3352,6 +3354,9 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 		return
 	if round_number < 1:   # round 1: only Rapid Ambush is ready (the core door's arrival window)
 		return
+	_ensure_solo_controller()   # the geometry controller of an agreed room (a released AI seat took its own along)
+	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
+		await _solo_mission_reserve_rolls(round_number)
 	for slot in [opener, 3 - opener]:
 		if not _online_side_has_reserve(slot):
 			continue
@@ -3378,7 +3383,10 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 ## 3.4b: this machine OWNs `slot` — run its own Ambush prompt, then tell the host it is done.
 ## Started fire-and-forget from _on_network_command (a bare statement); the host waits on the answer.
 func _online_ambush_owner_turn(payload: Dictionary) -> void:
-	if not _online_turn_room() or solo_controller == null:
+	if not _online_turn_room():
+		return
+	_ensure_solo_controller()   # the owner's geometry controller: a guest that has not acted yet holds none
+	if solo_controller == null:
 		return
 	var slot := int(payload.get("slot", 0))
 	var round_number := int(payload.get("round", 0))
@@ -4410,6 +4418,8 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
+				if network_manager != null:
+					network_manager.broadcast_model_wounds(m as ModelInstance)   # online: the guest's copy is lost too
 			_solo_set_unit_visible(gu as GameUnit, false)
 		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost: %s" % [
 			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
