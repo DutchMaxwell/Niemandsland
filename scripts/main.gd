@@ -10610,7 +10610,7 @@ func _solo_round_start(round_number: int) -> void:
 		return
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
-	for beat in SoloController.round_start_beats(_solo_both_ai):
+	for beat in SoloController.round_start_beats():
 		match str(beat):
 			"growth":
 				_solo_growth_round_start()

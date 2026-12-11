@@ -126,8 +126,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   arrivals, Reinforcement) is a core answer (`round::round_start_beats`, door `round_start_beats`, today's order: the book
   fixes only Reinforcement after Ambush); `main.gd:_solo_round_start` only applies it and leaves the census group `beats`.
   The both-AI round start runs `_solo_round_start` too (its own copy is gone); it still skips the mobile-marker beat
-  (`SoloController.round_start_beats(true)`), as it always did, until 11.2.
-- [ ] 11.2 fix(solo): the both-AI round start walks the mobile marker (drop the skip in `SoloController.round_start_beats`);
+  as it always did, until 11.2.
+- [x] 11.2 fix(solo): the both-AI round start walks the mobile marker (drop the skip in `SoloController.round_start_beats`);
   changes recorded arena outcomes on VIP Escort games: rules-epoch question first.
 - [ ] 11.3 fix(core): the round-start order is the owner's dominant pick (GF / AoF Advanced Rulebook v3.6.0 p.13: the
   player the rules affect decides the order): Shaken recovery, Ambush arrivals and Reinforcement before the growth
