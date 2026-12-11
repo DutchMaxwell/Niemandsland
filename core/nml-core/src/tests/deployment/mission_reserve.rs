@@ -129,7 +129,7 @@ mod round_and_judge {
 mod whole_base {
     //! Q3 (RULING A1): one zone test for both seats - the AI's mission reserve stands wholly in its shape from
     //! EPOCH_135_MISSION_RESERVE_BASE (the human judge's test), below it the model centres as recorded games played it.
-    use crate::acts::{EPOCH_132_INFILTRATE_AURA_RING as BELOW, EPOCH_135_MISSION_RESERVE_BASE as WHOLE};
+    use crate::acts::{EPOCH_134_SPELL_RAPID_CHARGE as BELOW, EPOCH_135_MISSION_RESERVE_BASE as WHOLE};
     use crate::deployment::{arrive_one_plan, zones_contain, zones_contain_base, ArrivalZone, Occupied};
     use crate::objectives::Zone;
 
