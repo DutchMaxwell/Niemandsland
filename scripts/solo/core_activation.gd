@@ -55,6 +55,42 @@ static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
 	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
 
 
+## The nearest base-edge gap between two units, the rules core's measure (`NmlCore.melee_gap`,
+## nml_core::combat::contact_gap_in; GF/AoF Advanced Rulebook v3.6.0 p.5: closest model to closest model, base to base):
+## each side's living models with its joined heroes', through the measuring tool's shapes. `in_reach` counts only the
+## pairs within the epoch's vertical strike reach (p.9 Who Can Strike: 3", 4" before EPOCH_73_V36); false is the 3.6
+## charge-from distance and the height-blocked refusal's pair. `start_xz` (network id -> world XZ, FAB-B4) measures a
+## model of `a` from where it stood before a hand drag. Answers {"gap_in": INF when no pair, "height_in": that pair's}.
+## Packs the bases, decides nothing.
+static func melee_gap(a: GameUnit, b: GameUnit, in_reach := true, start_xz: Dictionary = {}) -> Dictionary:
+	var r: PackedFloat64Array = rules_core().melee_gap(_contact_rows(a, start_xz), _contact_rows(b, {}), in_reach,
+		AiActRecorder.rules_epoch)
+	return {"gap_in": r[0], "height_in": r[1]}
+
+
+## `melee_gap`'s gap within the vertical strike reach, in inches: 0 or less = touching, INF when no pair is in reach.
+static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
+	return float(melee_gap(a, b)["gap_in"])
+
+
+## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
+## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
+static func _contact_rows(unit: GameUnit, start_xz: Dictionary) -> PackedFloat64Array:
+	var rows := PackedFloat64Array()
+	if unit == null:
+		return rows
+	for m in unit.get_alive_models_with_attached():
+		var node := (m as ModelInstance).node
+		if node == null or not is_instance_valid(node):
+			continue
+		var s := SeparationChecker.shape_for_model(m as ModelInstance)
+		var was: Variant = start_xz.get(int(node.get_meta("network_id", 0)))
+		var at: Vector2 = was if was != null else s.center
+		rows.append_array([at.x, node.global_position.y, at.y, 1.0 if s.kind == SeparationChecker.BaseShape.Kind.OVAL else 0.0,
+			s.radius, s.semi_x, s.semi_z, s.yaw])
+	return rows
+
+
 ## G4-T2 (the Hero rule): the member of `unit`'s joined chain that holds its models now, the rules core's answer
 ## (`NmlCore.rules_chain_holder` over `AiEv.rules_view`): the unit while it has living models, else its first living
 ## joined hero, else null; below EPOCH_73_V36 the unit. Maps the core's index back to the unit; decides nothing.

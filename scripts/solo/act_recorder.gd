@@ -274,7 +274,7 @@ const EPOCH_84_IGNORE_GROUPS := 84
 ## volley, as the table's per-shot sight count does. Nothing in the table gates on it.
 const EPOCH_85_INDIRECT_GATE := 85
 ## The core's frozen `EPOCH_86_VOLLEY_HEIGHT_REACH` (acts.rs): the core measures the played volley's modifier distance with the table's vertical
-## reach (`nearest_melee_gap_in`). Nothing in the table gates on it.
+## reach (`CoreActivation.melee_gap_in`). Nothing in the table gates on it.
 const EPOCH_86_VOLLEY_HEIGHT_REACH := 86
 ## The core's frozen `EPOCH_87_WALKED_DANGEROUS` (acts.rs): `SoloController._execute_move` counts the Dangerous test on the walked (retraced) route.
 const EPOCH_87_WALKED_DANGEROUS := 87
@@ -676,7 +676,7 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 			# NML-1129: the ENGAGE half of that same fold — whether THIS game's imagination
 			# measured a landed charge's engage gap over both sides' models INCLUDING attached
 			# heroes (BattleSim._engage_gap_in, battle_sim.gd:791), the way the table does
-			# (main.gd:7970 -> SoloController.nearest_melee_gap_in). It rides `hero_attach` and
+			# (main.gd:7970 -> CoreActivation.melee_gap_in). It rides `hero_attach` and
 			# has no switch of its own, so this stamp IS that reading. The Rust twin's own
 			# `engage_fold` (core/nml-core/src/acts.rs) reads an ABSENT key as OFF — a header
 			# that predates this key was recorded before the fold existed (the same reading

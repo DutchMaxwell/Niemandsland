@@ -432,6 +432,40 @@ pub fn striking_models(striker: &[[f64; 3]], enemy: &[[f64; 3]], rules_epoch: u3
         .count() as i64
 }
 
+/// One model for [`contact_gap_in`]: its centre and standing height (world metres, `[x, y, z]`) and its footprint by
+/// its half-axes (metres).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContactBase {
+    pub at: [f64; 3],
+    pub foot: crate::geom::Footprint,
+}
+
+/// The nearest base-edge gap between two units in inches, and the height between that pair in inches. GF/AoF Advanced
+/// Rulebook v3.6.0 p.5: "When measuring the distance between two models you always measure from/to the closest point of
+/// their bases. When measuring the distance between two units you always measure from/to the closest model in each
+/// unit." p.9 Who Can Strike: "All models that are within 3" of an enemy model from the target unit (horizontally or
+/// vertically), may attack it." Each side is one unit's living models with its joined heroes' (the Hero rule: a joined
+/// Hero is part of the unit). `vertical_in` Some: only the pairs within that height count (the epoch's strike reach,
+/// [`melee_reach_in`]); None: every pair (the 3.6 charge-from distance). Each pair is the shared footprint measure
+/// (`geom::footprint_gap_m`, an overlap reads negative); the first strictly nearer pair wins. No pair: `(INFINITY, 0.0)`.
+/// The table's former `SoloController.nearest_melee_pair_info`, pair for pair.
+pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<f64>) -> (f64, f64) {
+    let mut out = (f64::INFINITY, 0.0);
+    for pa in a {
+        for pb in b {
+            if vertical_in.is_some_and(|v| !within_melee_height(pa.at[1], pb.at[1], v)) {
+                continue;
+            }
+            let gap = crate::geom::footprint_gap_m(crate::geom::to_f32(pa.at), pa.foot, crate::geom::to_f32(pb.at), pb.foot)
+                / crate::IN2M;
+            if gap < out.0 {
+                out = (gap, (pa.at[1] - pb.at[1]).abs() / crate::IN2M);
+            }
+        }
+    }
+    out
+}
+
 /// `AiEv.block_chance` ai_ev.gd:441-446 — one save die at Defense+AP; Bane
 /// re-rolls the defender's unmodified 6s once.
 #[inline]
@@ -1285,5 +1319,58 @@ mod tests {
         let p = ShootProfile { attacks: 10, range: 24, precise: true, ..Default::default() };
         assert!((profile_ev(&p, 10, &att, &old, 12.0, false) - 10.0 * (2.0 / 6.0) * 0.5).abs() < 1e-9, "below the gate: 5+");
         assert!((profile_ev(&p, 10, &att, &new, 12.0, false) - 10.0 * (1.0 / 6.0) * 0.5).abs() < 1e-9, "from the gate: 6+");
+    }
+}
+
+#[cfg(test)]
+mod contact_gap_tests {
+    use super::*;
+    use crate::geom::Footprint;
+
+    const R: f64 = 0.0127; // a 25 mm base, in metres (rounded)
+
+    fn base(x_in: f64, y_in: f64, z_in: f64) -> ContactBase {
+        ContactBase { at: [x_in * crate::IN2M, y_in * crate::IN2M, z_in * crate::IN2M], foot: Footprint::Round(R) }
+    }
+
+    /// p.5: the nearest pair of the two units, base edge to base edge.
+    #[test]
+    fn the_gap_is_the_nearest_pair_edge_to_edge() {
+        let a = [base(0.0, 0.0, 0.0), base(10.0, 0.0, 0.0)];
+        let b = [base(14.0, 0.0, 0.0), base(30.0, 0.0, 0.0)];
+        let (gap, height) = contact_gap_in(&a, &b, None);
+        assert!((gap - (4.0 - 2.0 * R / crate::IN2M)).abs() < 1e-5, "{gap}");
+        assert_eq!(height, 0.0);
+    }
+
+    /// p.9: with the vertical reach only the pairs within it count; a unit with none in reach reads INFINITY, and the
+    /// unfiltered read still names the nearest pair and its height (the height-blocked refusal).
+    #[test]
+    fn the_vertical_reach_drops_the_pairs_above_it() {
+        let (_, v36) = melee_reach_in(crate::acts::EPOCH_73_V36);
+        let (_, v35) = melee_reach_in(crate::acts::EPOCH_73_V36 - 1);
+        let a = [base(0.0, 0.0, 0.0)];
+        let up = [base(2.0, 3.5, 0.0)];
+        assert_eq!(contact_gap_in(&a, &up, Some(v36)), (f64::INFINITY, 0.0));
+        assert!(contact_gap_in(&a, &up, Some(v35)).0.is_finite(), "4\" reach before EPOCH_73_V36");
+        let (gap, height) = contact_gap_in(&a, &up, None);
+        assert!(gap.is_finite() && (height - 3.5).abs() < 1e-9, "{gap} {height}");
+        let near = [base(2.0, 3.5, 0.0), base(6.0, 0.0, 0.0)];
+        let (gap, height) = contact_gap_in(&a, &near, Some(v36));
+        assert!((gap - (6.0 - 2.0 * R / crate::IN2M)).abs() < 1e-5 && height == 0.0, "{gap} {height}");
+    }
+
+    /// An oval measures its support along the centre line; an empty side reads INFINITY.
+    #[test]
+    fn an_oval_reads_its_axis_and_an_empty_side_is_infinite() {
+        let (sx, sz): (f64, f64) = (0.06, 0.03);
+        let oval = ContactBase { at: [0.0, 0.0, 0.0], foot: Footprint::Oval { sx, sz, yaw: 0.0 } };
+        let along_x = [base(10.0, 0.0, 0.0)];
+        let along_z = [base(0.0, 0.0, 10.0)];
+        let gx = contact_gap_in(&[oval], &along_x, None).0;
+        let gz = contact_gap_in(&[oval], &along_z, None).0;
+        assert!((gx - (10.0 - (sx + R) / crate::IN2M)).abs() < 1e-4, "{gx}");
+        assert!((gz - (10.0 - (sz + R) / crate::IN2M)).abs() < 1e-4, "{gz}");
+        assert_eq!(contact_gap_in(&[], &along_x, None), (f64::INFINITY, 0.0));
     }
 }

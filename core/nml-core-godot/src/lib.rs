@@ -1934,6 +1934,27 @@ impl NmlCore {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// The nearest base-edge gap between two units (`nml_core::combat::contact_gap_in`, GF/AoF Advanced Rulebook v3.6.0
+    /// p.5 closest model to closest model, base to base; p.9 the vertical strike reach). `a` / `b`: each unit's living
+    /// models with its joined heroes' as 8-number rows `[x, y, z, oval (0 / 1), radius, semi_x, semi_z, yaw]` (world
+    /// metres and radians, `SeparationChecker.shape_for_model`). `in_reach`: only the pairs within the epoch's vertical
+    /// reach (`combat::melee_reach_in`) count. Answers `[gap_in (INF = no pair), height_in of that pair]`.
+    #[func]
+    fn melee_gap(&self, a: PackedFloat64Array, b: PackedFloat64Array, in_reach: bool, rules_epoch: i64) -> PackedFloat64Array {
+        use nml_core::combat::{contact_gap_in, melee_reach_in, ContactBase};
+        use nml_core::geom::Footprint;
+        // The table's own half-axes and yaw, as they are: the core measures the very footprint the table built.
+        let bases = |rows: &PackedFloat64Array| -> Vec<ContactBase> {
+            rows.as_slice().as_chunks::<8>().0.iter().map(|m| ContactBase {
+                at: [m[0], m[1], m[2]],
+                foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
+            }).collect()
+        };
+        let vertical = in_reach.then(|| melee_reach_in(u32::try_from(rules_epoch).unwrap_or(0)).1);
+        let (gap, height) = contact_gap_in(&bases(&a), &bases(&b), vertical);
+        PackedFloat64Array::from(&[gap, height][..])
+    }
+
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
