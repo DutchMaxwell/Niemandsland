@@ -6463,21 +6463,6 @@ func _solo_snapshot_activation_wounds(unit: GameUnit) -> void:
 	_solo_activation_wounds_start[id] = _solo_unit_wounds_now(host)
 
 
-## Wounds the unit lost since its activation start (Dangerous move, a spell, Hazardous earlier in the
-## activation, ...). Read BEFORE the melee strikes so only pre-melee wounds enter the tally; the
-## melee's own Hazardous ones keep their separate `_solo_hazard_self` leg.
-func _solo_activation_self_wounds(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	var host := _solo_combat_unit(unit)
-	if host == null:
-		return 0
-	var d: Dictionary = _solo_activation_wounds_start
-	if not d.has(host.get_instance_id()):
-		return 0
-	return maxi(0, int(d[host.get_instance_id()]) - _solo_unit_wounds_now(host))
-
-
 ## NML-927 — write a HIDDEN per-unit state (`value == null` erases it) AND push the delta to the
 ## peers in the same breath.
 ##

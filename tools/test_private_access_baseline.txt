@@ -157,7 +157,6 @@ _sight_fan_unit 6
 _solo_act_flags 6
 _solo_activate_one_ai 27
 _solo_activate_one_ai_body 2
-_solo_activation_self_wounds 1
 _solo_activation_wounds_start 1
 _solo_after_activation 1
 _solo_ai_banner 5

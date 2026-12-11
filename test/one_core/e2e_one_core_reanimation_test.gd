@@ -519,7 +519,11 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 	assert_bool(ok2).is_true()
 	assert_int(u.get_alive_count()).override_failure_message("re-Activate after damage must restore").is_equal(4)
 	assert_bool(CoreActivation.can_cancel(u.unit_id)).override_failure_message("Reanimation roll must lock Cancel").is_false()
-	assert_int(int(_main.call("_solo_activation_self_wounds", u))).override_failure_message("Cancel must clear prior activation-wounds snapshot").is_equal(0)
+	var wounds_now := 0
+	for m in u.models:
+		wounds_now += (m as ModelInstance).wounds_current if (m as ModelInstance).is_alive else 0
+	var start: Dictionary = CoreActivation.wounds_start(_main, u)
+	assert_int(int(start.get("wounds_start", wounds_now)) - wounds_now).override_failure_message("Cancel must clear prior activation-wounds snapshot").is_less_equal(0)
 	# 3. Refused check_begin (another unit's session is already open) must NOT fire Reanimation on second unit.
 	var built_b := _make_reanim_unit({"player": 1, "unit_name": "SecondRean", "models": 4, "dead": 2, "x_in": -12.0})
 	var ub: GameUnit = built_b["unit"]
