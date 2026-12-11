@@ -945,6 +945,23 @@ func test_the_ai_activation_bands_are_the_cores() -> void:
 		"NmlCore.activation_bands is missing").is_true()
 
 
+## one-core-deploy (deploy_placement): where a unit's models stand when the table puts it down is the core's
+## (`NmlCore.place_models`, `NmlCore.regiment_hero_spots`); the table's checked footprint, its fixed grid and the heroes'
+## row behind a regiment are gone, and the dump tools read the core's footprint. RED: put the table's own layout back.
+func test_the_drop_layout_is_the_cores() -> void:
+	var sc := _source(CONTROLLER)
+	assert_bool(sc.contains("func _deploy_footprint_offsets(")).override_failure_message(
+		"solo_controller.gd still holds _deploy_footprint_offsets").is_false()
+	var place := _span(sc, "func _place_unit_at(")
+	assert_str(place).override_failure_message("_place_unit_at is gone").is_not_empty()
+	for token in [".place_models(", ".regiment_hero_spots("]:
+		assert_bool(place.contains(token)).override_failure_message("_place_unit_at does not ask the core: %s" % token).is_true()
+	for token in ["DEPLOY_COLS", "DEPLOY_SPACING_M", "EPOCH_113", "EPOCH_114", "book_chain_in", "0.08"]:
+		assert_bool(place.contains(token)).override_failure_message("_place_unit_at lays the models out itself: %s" % token).is_false()
+	for path in ["res://tools/pregame_dump.gd", "res://tools/ambush_arrival_dump.gd"]:
+		assert_bool(_source(path).contains("_deploy_footprint_offsets(")).override_failure_message(
+			"%s reads the table's footprint" % path).is_false()
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:

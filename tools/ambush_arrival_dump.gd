@@ -14,6 +14,7 @@ extends SceneTree
 ## committed fixture by ambush_arrival_corpus.py's --gap flag).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const PregameDump := preload("res://tools/pregame_dump.gd")
 
 ## [case name, arriver's rule, enemies [[rule or "", Vector3 pos], ...], objective Vector2,
 ##  occupied [[Vector2 pos, radius], ...]]
@@ -64,5 +65,5 @@ func _run_case(spec: Array, zone: Rect2) -> Dictionary:
 	return {"case": spec[0], "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y], "objectives": [[(spec[3] as Vector2).x, (spec[3] as Vector2).y]],
 		"occupied": occupied.map(func(o): return {"pos": [(o["pos"] as Vector2).x, (o["pos"] as Vector2).y], "radius": float(o["radius"])}),
 		"enemies": enemies.map(func(e): return {"pos": [(e["pos"] as Vector2).x, (e["pos"] as Vector2).y], "min_dist_m": float(e["min_dist_m"]), "pad_m": float(e["pad_m"])}),
-		"own_ring_m": float(SoloController.arrival_rings_of(arriver)["ring_m"]), "footprint": _solo._deploy_footprint_offsets(arriver).map(func(v): return [(v as Vector2).x, (v as Vector2).y]),
+		"own_ring_m": float(SoloController.arrival_rings_of(arriver)["ring_m"]), "footprint": PregameDump.core_footprint(_solo, arriver).map(func(v): return [(v as Vector2).x, (v as Vector2).y]),
 		"base_r": _solo._deploy_base_radius(_solo._deploy_models(arriver)), "flying": false, "spot": spot}

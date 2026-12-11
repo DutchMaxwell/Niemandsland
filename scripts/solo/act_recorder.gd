@@ -346,10 +346,10 @@ const EPOCH_107_RUIN_LEDGES := 107
 ## The core's `EPOCH_110_EDITION_361` (acts.rs): from it the ledger carries `act_moved_round` (ruling R2).
 const EPOCH_110_EDITION_361 := 110
 ## The core's `EPOCH_113_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
-## checked (`SoloController._place_unit_at`'s `checked` leg).
+## checked (`SoloController._place_unit_at`'s "deploy" leg, `deployment::place_deployed_models`).
 const EPOCH_113_ZONE_LAYOUT := 113
 ## The core's `EPOCH_114_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
-## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg).
+## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s "arrival" leg).
 const EPOCH_114_ARRIVAL_LAYOUT := 114
 ## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).

@@ -2058,6 +2058,50 @@ impl NmlCore {
             .collect()
     }
 
+    /// Where a unit's `n` models (its own and its joined heroes') stand when it is put down at `spot`
+    /// (`deployment::place_loose_models`), in metres: `leg` "deploy" / "arrival" = on the footprint the deploy placer /
+    /// the reserve arrival checked (from `EPOCH_113_ZONE_LAYOUT` / `EPOCH_114_ARRIVAL_LAYOUT`), anything else = the fixed
+    /// grid; `system` the unit's game_system (its book chain shrinks the footprint); a `regiment` whose tray is gone takes
+    /// the fixed grid. The rule is the core's; this only converts.
+    // The table drop's inputs one to one (parity-critical), like `deployment::place_loose_models`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn place_models(&self, spot: Vector2, n: i64, base_r: f64, system: GString, regiment: bool, leg: GString, rules_epoch: i64) -> PackedVector2Array {
+        use nml_core::deployment::PlaceLeg;
+        let leg = match leg.to_string().as_str() {
+            "deploy" => PlaceLeg::Deploy,
+            "arrival" => PlaceLeg::Arrival,
+            _ => PlaceLeg::Fixed,
+        };
+        let (n, epoch) = (usize::try_from(n).unwrap_or(0), u32::try_from(rules_epoch).unwrap_or(0));
+        nml_core::deployment::place_loose_models((f64::from(spot.x), f64::from(spot.y)), n, base_r, &system.to_string(), regiment, leg, epoch)
+            .iter()
+            .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
+    /// Where the `n` models of the heroes joined to a regiment stand when the regiment is put down at `spot`
+    /// (`deployment::regiment_hero_models`: one row behind its block), in metres.
+    #[func]
+    fn regiment_hero_spots(&self, spot: Vector2, n: i64) -> PackedVector2Array {
+        nml_core::deployment::regiment_hero_models((f64::from(spot.x), f64::from(spot.y)), usize::try_from(n).unwrap_or(0))
+            .iter()
+            .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
+    /// The checked deployment footprint of `n` models (`deployment::deploy_footprint_for`: base radius `base_r`, the
+    /// chain of `system`'s book at `rules_epoch`), offsets in metres from the drop anchor - what the pregame and
+    /// arrival dump tools record.
+    #[func]
+    fn deploy_footprint(&self, n: i64, base_r: f64, system: GString, rules_epoch: i64) -> PackedVector2Array {
+        let (n, epoch) = (usize::try_from(n).unwrap_or(0), u32::try_from(rules_epoch).unwrap_or(0));
+        nml_core::deployment::deploy_footprint_for(n, base_r, &system.to_string(), epoch)
+            .iter()
+            .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
     /// The epoch's Scout band and Scout gap in inches (`deployment::scout_band_in` / `scout_gap_in`):
     /// `{"band_in": 9 | 12, "gap_in": 9 | 0}`.
     #[func]
