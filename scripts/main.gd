@@ -5543,11 +5543,12 @@ func _solo_place_spell_tokens(spell_name: String, targets: Array, effect: Dictio
 
 ## NML-936 (v3.5.3 audit, rules-must-log) — name every spell-token battery that stayed out of
 ## `slot`'s casting pool because it is Shaken ("Friendly casters may only use this rule if this
-## unit isn't Shaken"). Reads the very predicate the pool filters on, so the line cannot drift.
+## unit isn't Shaken"). The core names the refused batteries (`NmlCore.shaken_spell_lenders`);
+## this only writes the line.
 func _solo_log_shaken_lenders(slot: int) -> void:
 	if battle_log == null or solo_controller == null:
 		return
-	for e in solo_controller.shaken_lenders(slot):
+	for e in CoreActivation.shaken_spell_lenders(solo_controller, slot):
 		var ed := e as Dictionary
 		var lender := ed["unit"] as GameUnit
 		_log_rule_event(BattleLog.Category.COMBAT,

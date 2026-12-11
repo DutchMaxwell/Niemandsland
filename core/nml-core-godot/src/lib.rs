@@ -978,6 +978,20 @@ impl NmlCore {
         }
     }
 
+    /// NML-936: the keys of `side`'s Shaken `Spell Accumulator` batteries whose tokens cannot feed
+    /// friendly casters (`nml_core::sim::shaken_spell_lenders`, `solo_controller.shaken_lenders`'s
+    /// twin). Table order; empty for an unknown handle.
+    #[func]
+    fn shaken_spell_lenders(&mut self, h: i64, side: i64) -> PackedStringArray {
+        self.last_error.clear();
+        let Some(i) = self.index(h) else { return PackedStringArray::new() };
+        let slot = self.slab[i].as_ref().unwrap();
+        nml_core::sim::shaken_spell_lenders(&slot.statics, &slot.cap.state, side)
+            .iter()
+            .map(|&u| GString::from(slot.cap.state.key(u)))
+            .collect()
+    }
+
     /// The SHIPPED leaf evaluator: the game reads the packed model with
     /// FileAccess and hands the bytes over (an export has no file on disk).
     /// Validates now — a bad file returns false with the loader's reason in

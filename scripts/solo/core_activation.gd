@@ -103,6 +103,29 @@ static func chain_holder(unit: GameUnit) -> GameUnit:
 	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
 
 
+## NML-936 (GF/AoF v3.5.3) — the Shaken `Spell Accumulator` batteries of `slot` whose tokens cannot
+## feed friendly casters ("Friendly casters may only use this rule if this unit isn't Shaken").
+## `NmlCore.shaken_spell_lenders` answers both the units and the rule decision; this maps the keys
+## back to the table's GameUnits and nothing else. [{unit, rule}], table order.
+static func shaken_spell_lenders(sc: SoloController, slot: int) -> Array:
+	var out: Array = []
+	if sc == null or sc.army_manager == null:
+		return out
+	var core: Object = sc._core_node_ready()
+	if core == null:
+		return out
+	var h := capture_sc(sc)
+	if h == 0:
+		return out
+	var keys := PackedStringArray(core.shaken_spell_lenders(h, slot))
+	core.release(h)
+	for key in keys:
+		var u: GameUnit = sc.army_manager.get_game_unit_by_id(str(key))
+		if u != null:
+			out.append({"unit": u, "rule": "Spell Accumulator"})
+	return out
+
+
 ## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
 ## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
