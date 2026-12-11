@@ -18,7 +18,6 @@
   "groups": {
     "deploy_sequence": [
       "scripts/deployment_roll_off.gd:core_roll",
-      "scripts/main.gd:_on_solo_deploy_pressed",
       "scripts/main.gd:_solo_deploy_done_tail",
       "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases"
@@ -26,7 +25,6 @@
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
-      "scripts/main.gd:_solo_beacon_reads_of",
       "scripts/main.gd:_solo_mission_reserve_rolls",
       "scripts/main.gd:_solo_reserve_table_presence",
       "scripts/main.gd:_solo_stamp_rule_unit_arrival"
@@ -264,12 +262,14 @@
         "scripts/main.gd:_on_deployment_flip_toggled": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_on_deployment_type_changed": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_on_deployment_zones_visibility_toggled": "deployment panel: shows a prompt and relays the click",
+        "scripts/main.gd:_on_solo_deploy_pressed": "starts the guided deployment: guards its AI seat and phase, hands the mission, seed and table size to the flow and opens the roll-off prompt; decides nothing",
         "scripts/main.gd:_reinforcement_human_ghost": "placement ghost for the returning unit: the player picks, the ghost refuses blocked spots",
         "scripts/main.gd:_reinforcement_owner_spots": "asks the owning peer for a placement and returns it, else the core's spots",
         "scripts/main.gd:_reinforcement_round_start": "asks the core door reinforcement_round_start and lands its answer (arrive / lost / AI withdraw)",
         "scripts/main.gd:_reinforcement_lost": "lands the core's lost return: clears the promise and logs the rule line",
         "scripts/main.gd:_solo_ambush_arrival_text": "builds a log or prompt text from values other functions decided",
         "scripts/main.gd:_solo_await_resolution_idle": "waits for an open prompt to close, decides nothing",
+        "scripts/main.gd:_solo_beacon_reads_of": "packs a unit's and its attached heroes' model positions and hands them with the core's beacon points to SoloController.beacon_reads_of (the core door beacon_reads); decides nothing",
         "scripts/main.gd:_solo_deploy_panel_relayout": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_side_prompt": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_drag": "deployment panel: shows a prompt and relays the click",
