@@ -342,6 +342,20 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
     d
 }
 
+/// `NmlCore.charge_vs_board`: `nml_core::activation::charge_vs` of `unit` against `target`, or `not_ok`.
+pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, band_in: f64, rules_epoch: u32) -> VarDictionary {
+    let (Some(&si), Some(&ti)) = (state.roster.index.get(unit), state.roster.index.get(target)) else { return not_ok("unknown unit") };
+    let c = nml_core::activation::charge_vs(statics, state, si, ti, band_in, rules_epoch);
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band)] {
+        d.set(k, v);
+    }
+    let shroud: VarArray = c.shroud.into_iter().flatten().map(|v| v.to_variant()).collect();
+    d.set("shroud", &shroud);
+    d
+}
+
 /// `NmlCore.speed_feat_spend`: `unit`'s open Speed Feat at `rules_epoch` (`nml_core::sim::speed_feat_open`), or `open` false.
 pub fn speed_feat_spend_of(statics: &[UnitStatic], state: &State, unit: &str, rules_epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };

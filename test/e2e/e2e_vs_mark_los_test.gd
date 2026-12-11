@@ -270,6 +270,11 @@ func test_an_aircraft_target_is_visible_from_inside_the_container() -> void:
 # the volley that placed the mark (main.gd: _solo_apply_vs_marks, then _solo_consume_once_mods
 # with melee=false at the end of the SAME exchange) must not spend it — otherwise no friendly
 # charge can ever read it and the Mark is dead on the table. The charge's melee exchange spends it.
+## The Rapid Charge inches `charger` gets against `target`, as the core's charge band door reads them.
+func _rapid_charge_in(charger: GameUnit, target: GameUnit) -> float:
+	return float(CoreActivation.charge_band_vs(_main.solo_controller, charger, target, 12.0)["rapid_mark_in"])
+
+
 func test_the_real_rapid_charge_mark_survives_the_volley_and_is_spent_by_the_charge() -> void:
 	var bearer := E2EBoot.make_unit(_main, 1, "Bearer", [Vector3(-0.3, 0, 0)])
 	bearer.unit_properties["game_system"] = "aof"
@@ -282,16 +287,17 @@ func test_the_real_rapid_charge_mark_survives_the_volley_and_is_spent_by_the_cha
 	ally.unit_properties["game_system"] = "aof"
 	ally.unit_properties["faction_folder"] = "dark_elves"
 	_main.opr_army_manager.game_units[target.unit_id] = target   # the NML-949 mirror walks the manager
+	_main.opr_army_manager.game_units[ally.unit_id] = ally   # the core's charge band reads the board
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.land_vs_mark(_main, bearer, target)
 	_main._solo_consume_once_mods(bearer, target, false)   # the marking volley's own consumption
-	assert_float(SoloController.rapid_charge_reach_bonus_in(ally, target)) \
+	assert_float(_rapid_charge_in(ally, target)) \
 		.override_failure_message("#845 — the marking VOLLEY spent the Rapid Charge Mark (target records " +
 			"after the volley: %s); the book spends it the next time the effect would apply, a charge" \
 			% str(_attacker_records(target))) \
 		.is_equal(4.0)
 	_main._solo_consume_once_mods(ally, target, true)   # the friendly charge's melee exchange
-	assert_float(SoloController.rapid_charge_reach_bonus_in(ally, target)) \
+	assert_float(_rapid_charge_in(ally, target)) \
 		.override_failure_message("#845 — the charge's melee exchange must spend the once-grant") \
 		.is_equal(0.0)
 	assert_str(_log_text()).contains("\"Rapid Charge Mark\" on Target is consumed (applies once)")

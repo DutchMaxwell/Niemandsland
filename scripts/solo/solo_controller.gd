@@ -918,10 +918,9 @@ func activation_payoff(unit: GameUnit) -> float:
 			var them := AiEv.ctx_for(enemy, majority_in_cover(enemy), 0, _held_now(enemy))
 			score = maxf(score, minf(AiEv.shoot_ev(profiles, us, them, maxf(dist - advance, 0.0)), pool_cap) * denial)
 		var gap := nearest_melee_gap_in(unit, enemy)
-		# #845 option (b): an enemy carrying the attackers-side Rapid Charge grant is in charge
-		# range for the lookahead at the extended band too (the same fold _act performs).
-		var enemy_band := float(bands.get("charge", rush)) + rapid_charge_reach_bonus_in(unit, enemy)
-		if gap <= melee_shroud_charge_in(enemy_band, enemy, _round_now()) and not is_aircraft(enemy):
+		# The core's charge band against this enemy (its Rapid Charge grant, its Melee Shrouding), the fold _act reads.
+		if gap <= float(CoreActivation.charge_band_vs(self, unit, enemy, float(bands.get("charge", rush)))["charge_band"]) \
+				and not is_aircraft(enemy):
 			var melee := AiEv.stamp_sergeant(filter_limited(unit, AiShooting.melee_profiles(weapons)), unit)
 			if not melee.is_empty():
 				var their_melee := AiEv.stamp_sergeant(filter_limited(enemy, AiShooting.melee_profiles(_unit_weapons(enemy))), enemy)
@@ -1642,9 +1641,8 @@ const FUTILE_CHARGE_EV := 0.2
 ## overrule those knowingly; it may never break a rule.
 func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String:
 	var gap := nearest_melee_gap_in(unit, tgt)
-	# #845 option (b): the target's attackers-side Rapid Charge grant (Mark record) extends the
-	# band for THIS charge by the granting rule's own rush_mod.
-	var band := melee_shroud_charge_in(band_in + rapid_charge_reach_bonus_in(unit, tgt), tgt, _round_now())
+	# The core's charge band against the target: its Rapid Charge grant added, its Melee Shrouding cut.
+	var band := float(CoreActivation.charge_band_vs(self, unit, tgt, band_in)["charge_band"])
 	var gate := CoreActivation.charge_gate(self, unit, tgt, band, gap)
 	match str(gate["clause"]):
 		"": return ""
@@ -2760,7 +2758,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			# call site, :2226, passes the same pre-adjustment band) — passing it the ALREADY-adjusted
 			# charge_band_in would double-count both. The intent's execution band still gets the full
 			# adjustment; only the legality check reads the raw pre-adjustment band.
-			var charge_band_in := melee_shroud_charge_in(charge + rapid_charge_reach_bonus_in(unit, target), target, _round_now())
+			var charge_band_in := float(CoreActivation.charge_band_vs(self, unit, target, charge)["charge_band"])
 			var deny := charge_illegal_why(unit, target, charge)
 			if deny != "":
 				return {"refused": deny}
@@ -3316,12 +3314,9 @@ func _commander_close_order(unit: GameUnit, default_target: GameUnit, prev: Dict
 	if default_target != null and default_target != pu:
 		var bands: Dictionary = move_bands_for_unit(unit, movement_range)
 		var rush: float = float(bands.get("charge", bands.get("rush", 12)))
-		# #845 option (b): an enemy carrying the attackers-side Rapid Charge grant is in charge
-		# range at the extended band (per-target, the same fold _act performs).
-		var fresh_band := rush + rapid_charge_reach_bonus_in(unit, default_target)
-		var standing_band := rush + rapid_charge_reach_bonus_in(unit, pu)
-		if nearest_melee_gap_in(unit, default_target) <= melee_shroud_charge_in(fresh_band, default_target, _round_now()) \
-				and nearest_melee_gap_in(unit, pu) > melee_shroud_charge_in(standing_band, pu, _round_now()):
+		# The core's charge band against each enemy (its Rapid Charge grant, its Melee Shrouding), the fold _act reads.
+		if nearest_melee_gap_in(unit, default_target) <= float(CoreActivation.charge_band_vs(self, unit, default_target, rush)["charge_band"]) \
+				and nearest_melee_gap_in(unit, pu) > float(CoreActivation.charge_band_vs(self, unit, pu, rush)["charge_band"]):
 			return {"target": default_target, "continuity": "abort",
 				"why": "abort standing close order: a certain charge on a nearer enemy beats closing on the far one"}
 	return {"target": pu, "continuity": "continue",
@@ -5799,62 +5794,6 @@ static func is_traversal(unit: GameUnit) -> bool:
 ## keep the old walker routing.
 static func flies_through_units(unit: GameUnit) -> bool:
 	return unit != null and unit.has_special_rule("Flying") and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_75_TABLE_FIXES
-
-
-## #845 option (b) — the ONE-charge reach bonus a friendly unit gets against a TARGET carrying an
-## attackers-side "Rapid Charge" grant (the Mark's record on the marked enemy): the granting rule's
-## own registry `rush_mod` for the CHARGER's book, never a literal 4. 0.0 when the target carries
-## none. Target-aware only: callers fold it into the one charge's working reach, never into the
-## permanent bands / the shared spell_move_mod stamp / the human UI rings.
-static func rapid_charge_reach_bonus_in(unit: GameUnit, target: GameUnit) -> float:
-	if unit == null or target == null:
-		return 0.0
-	var records: Array = target.unit_properties.get("spell_records", [])
-	if not AiSpell.attacker_grants_from_target(records).has("Rapid Charge"):
-		return 0.0
-	var system := RulesRegistry.system_of_unit(unit)
-	var faction := RulesRegistry.faction_of_unit(unit)
-	return float(RulesRegistry.lookup(system, faction, "Rapid Charge").get("params", {}).get("rush_mod", 0))
-
-
-## Army books 3.6.1 (EPOCH_110_EDITION_361): a not-moved shrouding row (`unmoved`) is gone for the round once the target
-## activated and moved in its OWN activation (`act_moved_round` == `round_now`, lead ruling R2; the core's melee_shroud_unmoved).
-## `round_now` < 0 = no round known: the penalty stands.
-static func _shroud_gone(target: GameUnit, params: Dictionary, round_now: int) -> bool:
-	return round_now >= 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361 and bool(params.get("unmoved", false)) \
-		and int(target.unit_properties.get("act_moved_round", -1)) == round_now
-
-
-## The round the not-moved rows compare against (-1 without an army manager).
-func _round_now() -> int:
-	return army_manager.current_round if army_manager != null else -1
-
-
-## Melee Shrouding (army-book: "-3\" movement to a min. of 6\" when trying to charge units where all
-## models have this rule"): the working charge reach against `target`.
-static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now := -1) -> float:
-	if target == null:
-		return rush_in
-	if AiEv.most_models_family_on(target, "Melee Shrouding") and not _shroud_gone(target, RulesRegistry.lookup(
-			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
-		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
-	# Coverage wave: Melee-Shrouding aliases AND the melee half of composite Ranged-Shrouding
-	# aliases (Darkborn: "-2\" movement to a min. of 6\" when trying to charge").
-	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
-		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not AiEv.rule_on_all_models(target, n):
-				continue
-			var sp: Dictionary = ed.get("params", {})
-			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
-			if pen <= 0.0 or _shroud_gone(target, sp, round_now):
-				continue
-			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
-				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
-	return rush_in
 
 
 ## The AI's fixed aircraft move length (inches) — the solo-AI section pins aircraft at a straight 30"

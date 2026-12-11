@@ -89,9 +89,9 @@ func test_the_shared_reach_seams_read_the_new_numbers() -> void:
 	for ctx: Array in MELEE_SEAM_BOOKS:
 		var ms := _carrier(ctx[0], ctx[1], "Melee Shrouding")
 		var where := "%s/%s" % [ctx[0], ctx[1]]
-		assert_float(SoloController.melee_shroud_charge_in(12.0, ms)) \
+		assert_float(ChargeBandProbe.band(self, ms, 12.0)) \
 			.override_failure_message("%s: charge band against Melee Shrouding" % where).is_equal_approx(10.0, 0.001)
-		assert_float(SoloController.melee_shroud_charge_in(7.0, ms)) \
+		assert_float(ChargeBandProbe.band(self, ms, 7.0)) \
 			.override_failure_message("%s: the 6\" floor" % where).is_equal_approx(6.0, 0.001)
 		assert_array(AiActRecorder._melee_shroud_params(ms)) \
 			.override_failure_message("%s: recorded shroud pair" % where).is_equal([2.0, 6.0])
@@ -110,5 +110,5 @@ func test_control_the_composite_names_keep_four_and_two() -> void:
 			assert_float(float(params.get(key, -1.0))).override_failure_message(
 				"%s: %s = %s" % [where, key, params.get(key)]).is_equal_approx(want, 0.001)
 		var u := _carrier(row[0], row[1], row[2])
-		assert_float(SoloController.melee_shroud_charge_in(12.0, u)).override_failure_message(where) \
+		assert_float(ChargeBandProbe.band(self, u, 12.0)).override_failure_message(where) \
 			.is_equal_approx(10.0, 0.001)

@@ -147,8 +147,6 @@
       "scripts/solo/solo_controller.gd:nearest_melee_gap_in",
       "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
       "scripts/solo/solo_controller.gd:combined_alive",
-      "scripts/solo/solo_controller.gd:_shroud_gone",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/solo_controller.gd:within_melee_height"
     ],
     "cover": [
@@ -1225,7 +1223,6 @@
       "@planner_shared",
       "scripts/main.gd:_solo_rule_on_all_models",
       "scripts/solo/act_recorder.gd:_melee_shroud_params",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/ai_ev.gd:ctx_for"
     ],
     "scripts/solo/ai_ev.gd:rule_on_most_models": [
@@ -1241,7 +1238,6 @@
     "scripts/solo/ai_ev.gd:most_models_family_on": [
       "@planner_shared",
       "scripts/solo/act_recorder.gd:_melee_shroud_params",
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/ai_ev.gd:ctx_for"
     ],
     "scripts/solo/ai_ev.gd:has_exact_rule": [
@@ -1587,9 +1583,6 @@
     "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world": [
       "scripts/solo/solo_controller.gd:_finalize_placement"
     ],
-    "scripts/solo/solo_controller.gd:_shroud_gone": [
-      "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
-    ],
     "scripts/solo/solo_controller.gd:bounding_worst_reach_in": [
       "scripts/movement_range_controller.gd:_with_bounding"
     ],
@@ -1666,13 +1659,6 @@
     "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
       "scripts/solo/battle_sim.gd:unit_profile_dyn",
       "tools/plain_state_replay.gd:_stand_in_unit"
-    ],
-    "scripts/solo/solo_controller.gd:melee_shroud_charge_in": [
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:_commander_close_order",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:charge_illegal_why",
-      "scripts/solo/solo_controller.gd:player_intent"
     ],
     "scripts/solo/solo_controller.gd:model_in_cover": [
       "scripts/main.gd:_solo_model_in_cover"

@@ -886,6 +886,25 @@ func test_the_ai_activation_bands_are_the_cores() -> void:
 		"NmlCore.activation_bands is missing").is_true()
 
 
+## The charge band against a target outside `_act` is the core's (`NmlCore.charge_vs_board`): the target's Rapid Charge grant
+## as the core's charge reads it and its Melee Shrouding. The table's twins are gone and every table charge read asks the door.
+## RED: bring `rapid_charge_reach_bonus_in(` or `melee_shroud_charge_in(` back, or let a caller fold either itself.
+func test_the_table_charge_band_against_a_target_is_the_cores() -> void:
+	var src := _source(CONTROLLER)
+	for gone in ["static func rapid_charge_reach_bonus_in(", "static func melee_shroud_charge_in(", "static func _shroud_gone(",
+			"func _round_now("]:
+		assert_str(_span(src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	for caller in ["func activation_payoff(", "func charge_illegal_why(", "func player_intent(", "func _commander_close_order("]:
+		var body := _span(src, caller)
+		assert_str(body).override_failure_message("%s does not ask the core's charge band" % caller).contains(
+			"CoreActivation.charge_band_vs(self, unit, ")
+		for fold in ["rapid_charge", "shroud", "spell_records"]:
+			assert_str(body).override_failure_message("%s folds %s itself" % [caller, fold]).not_contains(fold)
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("charge_vs_board")).override_failure_message(
+		"NmlCore.charge_vs_board is missing").is_true()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
