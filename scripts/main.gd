@@ -403,6 +403,7 @@ var _volley_losses = null
 ## One-core P3 step 27: true while the core driver removes models whose loss line the core already said
 ## (CoreActivation.land_step); _on_battle_log_dead then writes no "loses" / "destroyed" line of its own.
 var _core_said_losses := false
+var _mission_judge_core: Object = null   # one NmlCore for the mission reserve judge (asked once per placed unit)
 var _solo_relic_drop_gen := 0
 var _solo_vip_pick: Dictionary = {}   # D14.4: the human VIP defender's one click {spot}
 var _solo_secret_pick: Dictionary = {}   # D12a-2: the human defender's two clicks {relic, trap} (marker indexes)
@@ -1498,13 +1499,12 @@ func _solo_rapid_ambush_round_one() -> void:
 	await _solo_alternate_ambush_arrivals(1)
 	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
-	# the passed-up arrival is not silent (rules-must-log).
+	# the passed-up arrival is not silent (rules-must-log). Who could have landed now is the core door arrival_window's.
 	var waiting: PackedStringArray = []
 	if solo_controller != null:
 		for u in solo_controller.ambush_reserve:
 			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 \
-					and SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH):
+			if gu != null and gu.get_alive_count() > 0 and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
 				waiting.append(gu.get_name())
 	if not waiting.is_empty() and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -4340,14 +4340,14 @@ func _solo_reserve_cfg() -> Dictionary:
 	return MissionCatalog.get_mission(_solo_mission_id).get("reserves", {})
 
 
-## The slots whose leftover units a reserve rule covers.
+## D8a adapter: the slots the core door mission_reserve_sides says a reserve rule covers (attacker first).
 func _solo_reserve_slots(cfg: Dictionary) -> Array:
-	var who := str(cfg.get("who", "both"))
-	var out: Array = []
-	for role in ["attacker", "defender"]:
-		if who == "both" or who == role:
-			out.append(int(SoloController.mission_roles[role]))
-	return out
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var ans: Dictionary = core.call("mission_reserve_sides", JSON.stringify(cfg),
+		int(SoloController.mission_roles.get("attacker", 0)), int(SoloController.mission_roles.get("defender", 0)))
+	if ans.is_empty():
+		push_error("NmlCore.mission_reserve_sides refused: %s" % str(core.call("last_error")))
+	return Array(ans.get("sides", PackedInt64Array()))
 
 
 ## D8a: after the last phase, whatever a covered side has not deployed is set aside in reserve (the AI's
@@ -4413,58 +4413,51 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 		gu.get_name(), int(cfg.get("arrive_on", 6)), int(cfg.get("from_round", 2))], pid == solo_controller.ai_slot)
 
 
-## D11a: at a round start with no unit of a covering side left on the table, that side's reserves are lost.
+## D11a adapter: a covered side the core door mission_reserve_round says has no unit on the table at this round start
+## loses the reserves the core names (mission and Ambush reserves); the table removes them and names them in the log.
 func _solo_recycle_reserves_lost(round_number: int) -> void:
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
 		return
-	var core: Object = ClassDB.instantiate("NmlCore")
-	for slot in _solo_reserve_slots(cfg):
-		var held: Array = []
-		var on_table := 0
-		for u in opr_army_manager.get_game_units_for_player(slot):
-			var gu := u as GameUnit
-			if gu == null or gu.is_destroyed():
-				continue
-			if bool(gu.unit_properties.get("mission_reserve", false)) and bool(gu.unit_properties.get("ambush_reserve", false)):
-				held.append(gu)
-			else:
-				on_table += 1
-		if not bool(core.call("mission_reserves_lost", bool(cfg.get("recycle", false)), round_number,
-				int(cfg.get("from_round", 2)), on_table, held.size())):
+	for side: Dictionary in solo_controller.mission_reserve_round(cfg, round_number)["sides"]:
+		if not bool(side["lost"]):
 			continue
+		var slot := int(side["slot"])
+		var held: Array = side["lost_units"]
+		var names: PackedStringArray = []
 		for gu in held:
+			names.append((gu as GameUnit).get_name())
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
 			(gu as GameUnit).unit_properties.erase("mission_reserve")
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
 			_solo_set_unit_visible(gu as GameUnit, false)
-		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost" % [
-			_solo_player_label(slot), round_number, held.size()], slot == solo_controller.ai_slot)
+		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost: %s" % [
+			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
 
 
-## D8a: the round's reserve rolls — ONE tray roll per side with a held unit (a die each, recorded by the
-## dice recorder), then the arrival zone and gates are handed to the controller for the arrivals that follow.
+## D8a adapter: the round's reserve rolls — ONE tray roll per side the core door mission_reserve_round names units to
+## roll for (a die each, recorded by the dice recorder), then, once the core opens the arrivals, the arrival zone and
+## gates are handed to the controller for the arrivals that follow.
 func _solo_mission_reserve_rolls(round_number: int) -> void:
 	_solo_recycle_reserves_lost(round_number)
 	var cfg := _solo_reserve_cfg()
-	if cfg.is_empty() or round_number < int(cfg.get("from_round", 2)):
+	if cfg.is_empty():
 		return
-	var on: int = int(cfg.get("arrive_on", 4))
-	for slot in _solo_reserve_slots(cfg):
-		var held := 0
-		for u in opr_army_manager.get_game_units_for_player(slot):
-			var gu := u as GameUnit
-			if gu != null and not gu.is_destroyed() and bool(gu.unit_properties.get("mission_reserve", false)) \
-					and bool(gu.unit_properties.get("ambush_reserve", false)):
-				held += 1
-		if held == 0:
+	var ask: Dictionary = solo_controller.mission_reserve_round(cfg, round_number)
+	if not bool(ask.get("open", false)):
+		return
+	var on: int = int(ask["arrive_on"])
+	for side: Dictionary in ask["sides"]:
+		var slot := int(side["slot"])
+		var held: Array = side["rolls"]
+		if held.is_empty():
 			continue
-		var faces: Array = await _solo_tray_roll(held, on, _solo_player_label(slot), "attack",
+		var faces: Array = await _solo_tray_roll(held.size(), on, _solo_player_label(slot), "attack",
 			"%s: reserve arrival (%d+)" % [_solo_player_label(slot), on])
 		var queue: Array = faces.duplicate()
-		var rolled: Array = solo_controller.mission_arrival_rolls(slot, round_number, int(cfg.get("from_round", 2)), on,
+		var rolled: Array = solo_controller.mission_arrival_rolls(held, round_number, int(ask["from_round"]), on,
 			func() -> int: return int(queue.pop_front()))
 		for e in rolled:
 			_log_rule_event(BattleLog.Category.GENERAL, "Reserve roll: %s rolls %d (needs %d+) — %s" % [
@@ -4474,32 +4467,43 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 		(cfg.get("gates", {}) as Dictionary))
 
 
-## D8a: the first rule a human reserve placement breaks (zone, then the gates), "" when fine or when none
-## of the placed units is a mission reserve.
+## D8a adapter: packs the placed units, the AI's bases and the markers for the core door mission_reserve_judge and words
+## its answer as a warning (warn and allow, ruling 29.11.): the first rule a mission reserve breaks, "" when none.
 func _solo_reserve_arrival_violation(placed: Array) -> String:
 	var cfg := _solo_reserve_cfg()
+	if cfg.is_empty():
+		return ""
+	var base := func(b: Dictionary) -> Array: return [(b["pos"] as Vector2).x, (b["pos"] as Vector2).y, float(b["radius"])]
+	var units: Array = []
+	var centres := PackedVector2Array()
 	for g in placed:
 		var gu := g as GameUnit
-		if cfg.is_empty() or gu == null or not bool(gu.unit_properties.get("mission_reserve", false)):
-			continue
-		var c := solo_controller.unit_centre(gu)
-		if not SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()), Vector2(c.x, c.z)):
-			return "%s must arrive inside the marked zone — move it, then ✓" % gu.get_name()
 		var models: Array = []
-		for m in gu.get_alive_models():
+		var c: Vector3 = solo_controller.unit_centre(gu) if gu != null else Vector3.ZERO
+		for m in (gu.get_alive_models() if gu != null else []):
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null:
-				models.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z),
-					"radius": solo_controller.model_base_radius_m(mi)})
-		var markers: Array = []
-		if terrain_overlay != null:
-			for o in terrain_overlay.get_objectives():
-				markers.append(Vector2(o.x, o.z))
-		var why := SoloController.gate_violation((cfg.get("gates", {}) as Dictionary), models,
-			solo_controller.bases_of_slot(solo_controller.ai_slot), [], markers)
-		if not why.is_empty():
-			return "%s %s — move it, then ✓" % [gu.get_name(), why]
-	return ""
+				models.append([mi.node.global_position.x, mi.node.global_position.z, solo_controller.model_base_radius_m(mi)])
+		units.append({"mission": gu != null and bool(gu.unit_properties.get("mission_reserve", false)), "models": models})
+		centres.append(Vector2(c.x, c.z))
+	var markers: Array = []
+	if terrain_overlay != null:
+		for o in terrain_overlay.get_objectives():
+			markers.append([o.x, o.z])
+	var q := {"reserves": cfg, "zones": DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()),
+		"units": units, "enemies": solo_controller.bases_of_slot(solo_controller.ai_slot).map(base), "markers": markers}
+	if _mission_judge_core == null:
+		_mission_judge_core = ClassDB.instantiate("NmlCore")
+	var why: Dictionary = _mission_judge_core.call("mission_reserve_judge", JSON.stringify(q), centres)
+	if why.is_empty():
+		push_error("NmlCore.mission_reserve_judge refused: %s" % str(_mission_judge_core.call("last_error")))
+	var i := int(why.get("unit", -1))
+	if i < 0:
+		return ""
+	var unit_name := (placed[i] as GameUnit).get_name()
+	if str(why["kind"]) == "zone":
+		return "⚠ %s arrives outside the marked zone — mission reserves must arrive inside it; the placement stands" % unit_name
+	return "⚠ %s arrives against the mission's gate — it %s; the placement stands" % [unit_name, SoloController.gate_words(why)]
 
 
 ## D7d: a phase's own distance gates (an optional 4th element of the catalog entry), else the role's.
@@ -5017,7 +5021,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
 		return
-	if bool(report.get("moved", false)) and battle_log != null and SoloController.has_indirect_ranged(_solo_all_weapons(unit)) \
+	if bool(report.get("moved", false)) and battle_log != null and SoloController.has_indirect_ranged(_solo_all_weapons(unit), unit) \
 			and SoloController.indirect_ignores_los(unit) and not SoloController.indirect_ignores_los(unit, false):
 		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
@@ -6274,9 +6278,9 @@ static func blast_log_text(x: int, hits: int, boosted: int, models_in_target: in
 
 
 ## Rating X of a unit-level "Name(X)" special rule (0 if absent), e.g. Impact(3) / Fear(2) — the shared
-## AiEv.unit_rating reader (one truth between the dice resolution and the EV metric).
+## core's rules_unit_rating reader (one truth between the dice resolution and the EV metric).
 func _solo_unit_rating(unit: GameUnit, rule_name: String) -> int:
-	return AiEv.unit_rating(unit, rule_name)
+	return CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(unit, false), rule_name)
 
 
 # === NML-937: Retaliate, per carrier and per wound (v3.5.3) ===================================
@@ -6300,15 +6304,15 @@ enum SoloStrike { ALL, COUNTER_ONLY, NON_COUNTER }
 
 
 ## Whether ALL models of a unit carry `rule` — the trigger form of Stealth / Evasive / Shielded. The
-## shared AiEv.rule_on_all_models reader (one truth between the dice resolution and the EV metric).
+## core's ev_rule_on_all reader (one truth between the dice resolution and the EV metric).
 func _solo_rule_on_all_models(unit: GameUnit, rule: String) -> bool:
 	# TC-023 — Takedown's unit of [1] (GF v3.5.1 p.14): while the picked model is being resolved, only ITS
 	# OWN unit is polled. The "all models" quantifier is a UNIT trigger; for a unit of [1] the rest of the
 	# joined chain neither grants the rule (a Stealth squad hiding a plain hero) nor withholds it (the
 	# rulebook's own example: a Stealth hero inside a non-Stealth unit still gives -1 to hit). The collapse
-	# itself lives in AiEv so it stays ONE truth — and one tested one.
-	return AiEv.rule_on_all_models(unit, rule,
-		not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"))
+	# itself is a view without the heroes (AiEv.rules_view); the read is the core's.
+	return CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(unit,
+		_solo_takedown_solo.is_empty() or unit == null or unit != _solo_takedown_solo.get("unit")), rule)
 
 
 ## Rules 3.6 (ruling D-MOST): whether MOST living models of a unit carry `rule` — a strict majority, a joined hero
@@ -6316,12 +6320,12 @@ func _solo_rule_on_all_models(unit: GameUnit, rule: String) -> bool:
 func _solo_rule_on_most_models(unit: GameUnit, rule: String) -> bool:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return _solo_rule_on_all_models(unit, rule)
-	return AiEv.rule_on_most_models(unit, rule,
-		not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"))
+	return CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit,
+		_solo_takedown_solo.is_empty() or unit == null or unit != _solo_takedown_solo.get("unit")), rule)
 
 
 ## Rules 3.6 rules-must-log: (living models of the joined unit that carry `rule`, all living models), a joined hero
-## one model, for a most-models rule's battle-log line. The decision itself stays AiEv.rule_on_most_models.
+## one model, for a most-models rule's battle-log line. The decision itself stays the core's ev_rule_on_most.
 func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 	var alive := unit.get_alive_count()
 	var counts := Vector2i(alive if unit.has_special_rule(rule) else 0, alive)
@@ -6695,10 +6699,10 @@ func _solo_unpredictable_rule(striker: GameUnit, melee: bool, target: GameUnit =
 	if melee and (_solo_rule_on_all_models(striker, "Unpredictable Fighter")
 			or AiSpell.granted_rules_of(striker, target, false).has("Unpredictable Fighter")):
 		return "Unpredictable Fighter"
-	if AiEv.has_exact_rule(striker, "Unpredictable") and RulesRegistry.unit_rule_active(striker, "Unpredictable"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(striker, false), "Unpredictable") and RulesRegistry.unit_rule_active(striker, "Unpredictable"):
 		return "Unpredictable"
 	# Unpredictable Shooter (autonomous wave 2026-07-19): the SHOOTING-only half of the same die.
-	if not melee and ((AiEv.has_exact_rule(striker, "Unpredictable Shooter") \
+	if not melee and ((CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(striker, false), "Unpredictable Shooter") \
 			and RulesRegistry.unit_rule_active(striker, "Unpredictable Shooter"))
 			or AiSpell.granted_rules_of(striker, target, true).has("Unpredictable Shooter")):
 		return "Unpredictable Shooter"
@@ -6932,9 +6936,9 @@ func _solo_versatile_no_gate(unit: GameUnit) -> bool:
 	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return false
 	for n in ["Versatile Expert"]:
-		if AiEv.has_exact_rule(unit, n):
+		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), n):
 			return true
-	if AiEv.has_exact_rule(unit, "Enhanced Watchborn"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), "Enhanced Watchborn"):
 		return true
 	return AiSpell.granted_rules_of(unit, null, true).has("Enhanced Watchborn") \
 		or AiSpell.granted_rules_of(unit, null, false).has("Enhanced Watchborn")
@@ -7092,7 +7096,7 @@ func _solo_stamp_unit_shred(prof: Dictionary, member: GameUnit, facet_range: int
 
 func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
 	for e in RulesRegistry.unit_rules_of_primitive(member, "Shred"):
-		if AiEv.facet_applies((e as Dictionary).get("params", {}), profile_range):
+		if CoreActivation.rules_core().rules_facet_applies((e as Dictionary).get("params", {}), profile_range):
 			return str((e as Dictionary).get("name", "Shred"))
 	return ""
 
@@ -9558,8 +9562,7 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 		return false
 	var quick := verb == AiDecision.Action.RUSH
 	# The test player_intent uses (solo_controller.gd), with no target yet: the rule active, or spell-granted.
-	if quick and not ((unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-			or AiSpell.granted_rules_of(unit, null).has("Quick Shot")):
+	if quick and not CoreActivation.quick_shot(unit, null):
 		return false
 	var label := "Quick Shot" if quick else "Advance & Shoot"
 	var lit: Array = drag_line_targets(unit).filter(func(e: GameUnit) -> bool: return _solo_volley_sighted(unit, e) > 0)
@@ -10226,7 +10229,7 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 		return _solo_combined_alive(attacker) if legal.has(hovered) else 0
 	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
 	return _solo_sighted_count(attacker, hovered, rng_in,
-		SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
+		SoloController.has_indirect_ranged(_solo_all_weapons(attacker), attacker) \
 			and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)))
 
 
@@ -10583,7 +10586,7 @@ func _solo_volley_sighted(attacker: GameUnit, target: GameUnit, pairs_out = null
 ## The volley's Indirect waiver (#182): an Indirect gun the unit may fire blind, or the target's
 ## Indirect Mark — the sight test goes, the range gate stays.
 func _solo_volley_indirect(attacker: GameUnit, target: GameUnit) -> bool:
-	return (SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
+	return (SoloController.has_indirect_ranged(_solo_all_weapons(attacker), attacker) \
 		and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker))) \
 		or _solo_target_grants_indirect(target)   # wave 6 — the Indirect Mark's once-grant
 
@@ -11104,7 +11107,7 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 	var note: String = solo_controller.last_arrival_note
 	if not note.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, note, ai_side)
-	if round_number < 2 and SoloController.unit_carries_rule(unit, SoloController.RULE_RAPID_AMBUSH):
+	if round_number < 2 and bool(SoloController.reserve_claim_of(unit)["rapid"]):
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: %s arrives at the start of round 1 (base Ambush allows round 2+)" % unit.get_name(), ai_side)
 	# Rules-must-log: an ALIAS carrier (Surprise Attack, …) rides the family's reserve handling —
@@ -11255,12 +11258,10 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			_solo_unlock_table()
 			_solo_deploy_ui_hide()
 			return await _solo_ambush_human_turn(round_number, pool)
-		var broken := _solo_reserve_arrival_violation(placed)   # D8a: a mission reserve's own zone and gates
-		if not broken.is_empty():
-			_solo_show_toast(broken)
-			_solo_unlock_table()
-			_solo_deploy_ui_hide()
-			return await _solo_ambush_human_turn(round_number, pool)
+		for g in placed:   # D8a: a mission reserve's own zone and gates - warned, the placement stands (ruling 29.11.)
+			var broken := _solo_reserve_arrival_violation([g])
+			if not broken.is_empty():
+				_warn_table_rule(broken)
 		for p in partial:
 			var pe2 := p as Dictionary
 			if battle_log != null:
@@ -11270,6 +11271,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		for g in placed:
 			var gu := g as GameUnit
 			gu.unit_properties["ambush_reserve"] = false
+			gu.unit_properties.erase("mission_reserve")   # D8a: on the table now, an ordinary unit (as _finish_reserve_arrival)
 			_sync_unit_property(gu, "ambush_arrived_round", opr_army_manager.current_round)   # MP: the table that ends the round reads the seize lock
 			_sync_unit_property(gu, "ambush_return_round", null)   # a Re-Deployment return date is spent
 			_solo_set_unit_visible(gu, true)
@@ -17118,15 +17120,10 @@ func _set_aside_offtable_ambush() -> void:
 		return
 	var trect := _table_rect()
 	var by_slot := {}
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or SoloController.unit_in_reserve(gu) or _solo_is_ai_unit(gu):
-			continue
-		if (gu.has_method("is_attached") and gu.is_attached()) or opr_army_manager.transport_of(gu) != null:
-			continue   # joined heroes deploy with the host; embarked cargo rides its transport (S1.5, #160), models on the tray
-		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
-			continue
-		gu.unit_properties["ambush_reserve"] = true
+	var humans: Array = opr_army_manager.get_all_game_units().filter(func(u: Variant) -> bool:
+		return u is GameUnit and not _solo_is_ai_unit(u as GameUnit))   # the AI's own set-aside is deploy_begin's
+	for gu: GameUnit in SoloController.set_aside_ambush(opr_army_manager, humans,
+			func(g: GameUnit) -> bool: return not _unit_is_off_table(g, trect)):
 		if online:
 			network_manager.broadcast_unit_visible(gu, true)   # the guest's copy carries the same reserve flag
 		var slot := unit_owner_slot(gu.unit_properties)
@@ -17394,9 +17391,9 @@ func _hotseat_rapid_ambush_round_one() -> void:
 	var carriers: PackedStringArray = []
 	for u in opr_army_manager.get_all_game_units():
 		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed() and SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH) \
-				and (SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, trect)):
-			carriers.append(gu.get_name())
+		if gu != null and not gu.is_destroyed() and (SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, trect)) \
+				and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
+			carriers.append(gu.get_name())   # held (or still on the tray of a Manual table); the core opens its window
 	if carriers.is_empty():
 		return
 	_solo_rapid_round_one_done = true
