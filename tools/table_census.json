@@ -46,8 +46,6 @@
     "deploy_placement": [
       "scripts/solo/solo_controller.gd:DEPLOY_COLS",
       "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M",
-      "scripts/solo/solo_controller.gd:_deploy_footprint_offsets",
-      "scripts/solo/solo_controller.gd:_place_unit_at",
       "scripts/solo/solo_controller.gd:redeploy_carrier_of",
       "scripts/solo/solo_controller.gd:redeployment_pass"
     ],
@@ -356,6 +354,7 @@
         "scripts/solo/solo_controller.gd:_deploy_base_rows": "marshals each model's base into the core deployment doors' query rows (deploy_place, deploy_settle); decides nothing",
         "scripts/solo/solo_controller.gd:_gate_in": "formats a distance for a refusal text",
         "scripts/solo/solo_controller.gd:_land_core_models": "moves the models onto the positions the core door deploy_place returned",
+        "scripts/solo/solo_controller.gd:_place_unit_at": "packs the unit (model count, widest base, game system, regiment) and the leg for the core doors place_models / regiment_hero_spots and stands the models on their answer (a regiment's tray moves to the spot and reforms itself); broadcasts the positions and faces the unit; decides nothing",
         "scripts/solo/deployment_catalog.gd:IN2M": "the inches-to-metres factor of the catalog polygons: a unit conversion, decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_gates": "holds the mission gates the query of the core door deploy_place carries; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_zone_shapes": "holds the catalog zone shape the query of the core door deploy_place carries; decides nothing",
@@ -783,11 +782,6 @@
     ],
     "scripts/solo/solo_controller.gd:_deploy_base_radius": [
       "@deploy_arrival",
-      "@deploy_placement",
-      "tools/ambush_arrival_dump.gd:_run_case",
-      "tools/pregame_dump.gd:write"
-    ],
-    "scripts/solo/solo_controller.gd:_deploy_footprint_offsets": [
       "@deploy_placement",
       "tools/ambush_arrival_dump.gd:_run_case",
       "tools/pregame_dump.gd:write"

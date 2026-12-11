@@ -1876,6 +1876,52 @@ pub fn place_unit_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Which layout a unit put down at its spot takes (`SoloController._place_unit_at`): the footprint the deploy placer
+/// checked, the footprint a reserve arrival was checked with, or the fixed grid (an unchecked drop).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceLeg {
+    Fixed,
+    Deploy,
+    Arrival,
+}
+
+/// The checked deployment footprint of `n` models with the widest base radius `base_r` (`deploy_footprint_offsets`),
+/// shrunk under the coherency chain of `system`'s book at `rules_epoch` (6" or 9", `Book::chain_in_at`).
+pub fn deploy_footprint_for(n: usize, base_r: f64, system: &str, rules_epoch: u32) -> Vec<(f64, f64)> {
+    deploy_footprint_offsets(n, base_r, crate::rules::book(system).chain_in_at(rules_epoch) <= 6.0)
+}
+
+/// A unit's `n` models (its own and its joined heroes') put down at `spot` (`_place_unit_at`'s loose branch): the
+/// footprint its leg checked (`place_deployed_models` / `place_arrived_models`, each from its epoch) or the fixed grid.
+/// A regiment whose tray is gone has no footprint of its own (its block is the tray's) and takes the fixed grid.
+pub fn place_loose_models(
+    spot: (f64, f64),
+    n: usize,
+    base_r: f64,
+    system: &str,
+    regiment: bool,
+    leg: PlaceLeg,
+    rules_epoch: u32,
+) -> Vec<(f64, f64)> {
+    if regiment {
+        return place_unit_models(spot, n);
+    }
+    match leg {
+        PlaceLeg::Fixed => place_unit_models(spot, n),
+        PlaceLeg::Deploy => place_deployed_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+        PlaceLeg::Arrival => place_arrived_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+    }
+}
+
+/// `_place_unit_at`'s regiment branch: the `n` models of the heroes joined to a regiment stand in one row directly
+/// behind its block, 8 cm toward the own table edge (+z when the spot lies in the +z half, else -z), `DEPLOY_SPACING_M`
+/// apart from the spot's x. GDScript doubles narrowed at the Vector3 ctor, like `place_unit_models`.
+pub fn regiment_hero_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
+    let (sx, sz) = (spot.0 as f32 as f64, spot.1 as f32 as f64);
+    let back = if sz > 0.0 { 0.08 } else { -0.08 };
+    (0..n).map(|i| ((sx + i as f64 * DEPLOY_SPACING_M) as f32 as f64, (sz + back) as f32 as f64)).collect()
+}
+
 /// One side's whole pregame (design §3.2): `deploy_begin`'s draw phases on a
 /// FRESH stream, then the queue drain — normals first, scouts last, ambush
 /// reserved — through the table's placement ladder, occupied growing from the
