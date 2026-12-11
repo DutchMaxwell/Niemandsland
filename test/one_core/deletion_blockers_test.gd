@@ -833,12 +833,22 @@ func test_the_table_bounding_worst_reach_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
 		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
-	assert_str(_span(src, "static func max_activation_advance_bonus_in(")).contains("CoreActivation.bounding_worst_reach_in(")
 	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_bounding(")).contains(
 		"CoreActivation.bounding_worst_reach_in(")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(
 		"NmlCore.bounding_place is missing").is_true()
+
+
+## move1 drop: the worst-case activation advance (Bounding + once-per-game Quick + Teleport) fed only the act line's
+## `prof` key, which no core function parses; the function, the key and the replay stand-in's check are gone together.
+## RED: bring `static func max_activation_advance_bonus_in(` back, or stamp the key in `unit_profile_dyn`.
+func test_the_worst_case_advance_bonus_is_gone() -> void:
+	assert_str(_span(_source(CONTROLLER), "static func max_activation_advance_bonus_in(")).override_failure_message(
+		"max_activation_advance_bonus_in still in solo_controller.gd").is_empty()
+	assert_str(_span(_source("res://scripts/solo/battle_sim.gd"), "static func unit_profile_dyn(")).not_contains(
+		"max_activation_advance_bonus_in")
+	assert_str(_source("res://tools/plain_state_replay.gd")).not_contains("max_activation_advance_bonus_in")
 
 
 ## The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's action in `_act` ask the core

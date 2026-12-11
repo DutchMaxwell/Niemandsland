@@ -128,7 +128,6 @@
     "objectives": [],
     "movement": [
       "scripts/main.gd:solo_spend_speed_feat",
-      "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in",
       "scripts/solo/solo_controller.gd:charge_from_in",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:hit_and_run_move"
@@ -1493,10 +1492,6 @@
     "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": [
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:shaken_lenders"
-    ],
-    "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
-      "scripts/solo/battle_sim.gd:unit_profile_dyn",
-      "tools/plain_state_replay.gd:_stand_in_unit"
     ],
     "scripts/solo/solo_controller.gd:melee_shroud_charge_in": [
       "scripts/solo/solo_controller.gd:_act",

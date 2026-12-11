@@ -1681,7 +1681,6 @@ func test_teleport_reposition_does_not_extend_the_rush_band() -> void:
 	assert_object(solo.activate_next_ai_unit()).is_equal(ai)
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.RUSH)
 	assert_float(ai.models[0].node.global_position.x).is_equal_approx(0.1952, 0.004)
-	assert_float(SoloController.max_activation_advance_bonus_in(ai)).is_equal(3.0)
 
 
 ## NML-938 -- Traversal ("may move through friendly and enemy units") is registry-gated the same way
