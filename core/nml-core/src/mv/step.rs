@@ -3146,6 +3146,30 @@ pub(crate) mod tests {
         assert!(widest_link_in(&land.end) <= 1.0 + 1e-3, "a 12\" band reaches the 1\" link, widest {}\"", widest_link_in(&land.end));
     }
 
+    /// EPOCH 133 (p.7, "or as close as possible", and no base may overlap another): two stragglers 8" out pull toward
+    /// the same neighbour and both reach their 3" band cap 1.5" apart, so their 2" bases overlap and the capped overlap
+    /// push leaves it. One backs off along its own pull until clear; neither returns to its start. Red without the
+    /// settle: the landing kept the overlap, a step the move door refuses, so the unit held torn.
+    #[test]
+    fn red_two_capped_regroup_stragglers_settle_without_overlap() {
+        let (r, s) = (IN2M, IN2M as f32);
+        let pos = vec![vec![[0.0, 0.0, 0.0], [2.5 * s, 0.0, 0.0], [5.0 * s, 0.0, 0.0], [15.0 * s, 0.0, 1.1 * s],
+            [15.0 * s, 0.0, -1.1 * s]]];
+        let state = units_state(pos, vec![vec![r; 5]], vec![vec![]]);
+        let t = board(vec![]);
+        let land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 3.0);
+        for i in 0..5 {
+            for j in i + 1..5 {
+                let d = geom::length(geom::sub(land.end[i], land.end[j])) as f64 / IN2M;
+                assert!(d >= 2.0 - 1e-3, "models {i} and {j} overlap: centres {d:.3}\" apart (2\" bases)");
+            }
+        }
+        for i in 3..5 {
+            let moved = geom::length(geom::sub(land.end[i], pos_of(&state, Mover { unit: 0, model: i }))) as f64 / IN2M;
+            assert!(moved > 1.0, "straggler {i} keeps its best effort, moved {moved:.2}\"");
+        }
+    }
+
     /// EPOCH 133 (p.7, "never within 1" of models from other units"): the gather spot of a 3" straggler lies 0.7" from an
     /// enemy base, so the pull stops short of the enemy's 1" (about 1.35" left to the link) instead of landing inside it.
     /// Red at 132: the straggler ended 0.7" from the enemy, a landing the move door refuses, so the unit held at its start.

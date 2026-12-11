@@ -975,6 +975,10 @@ pub fn finalize_placement(
         cfg = shorten_to_legal(flags.start_world, &cfg, external, board_in, terrain, max_chain);
         rep.coherent = config_coherent(&cfg, max_chain);
     }
+    if flags.regroup_enemies.is_some() && n > 1 && flags.start_world.len() == n {
+        settle_regroup(&mut cfg, flags.start_world, external, board_in, terrain);
+        rep.coherent = config_coherent(&cfg, max_chain);
+    }
     clamp_gate_walls(&mut cfg, &goal, external, flags, terrain, &mut rep);
     #[cfg(test)] { for (i, c) in cfg.iter().enumerate() { tr(format!("gate out {i} c={:?} reverted={}", c.c, rep.reverted[i])); } }
     let out = (0..n)
@@ -1062,6 +1066,36 @@ fn blend_from_start(start_world: &[geom::V3], cfg: &[Disc], factor: f64,
         }
         blended
     }).collect()
+}
+
+/// `EPOCH_133_REGROUP_BEST_EFFORT`: the Regroup leg's legal landing without the whole-unit shorten. The pull leaves the
+/// overlap between two capped models for a shorter reach to settle (`overlap_pass`); here each model that still overlaps
+/// a base or rests on forbidden ground backs off along its own start -> pulled segment to the farthest clear spot, the
+/// rest of the unit as it stands. The torn start stood legal, so a model's walk ends there at the latest.
+fn settle_regroup(cfg: &mut [Disc], start_world: &[geom::V3], external: &[Disc], board_in: [f64; 2],
+                  terrain: Option<&Terrain>) {
+    let n = cfg.len();
+    let clear = |cfg: &[Disc], i: usize, d: &Disc| (0..n).all(|j| j == i || edge(d, &cfg[j]) >= -RESOLVE_EPS_IN)
+        && external.iter().all(|o| edge(d, o) >= -RESOLVE_EPS_IN)
+        && terrain.is_none_or(|t| !rest_forbidden(d.c, d.r, t));
+    for _ in 0..n {
+        let mut changed = false;
+        for i in 0..n {
+            if clear(cfg, i, &cfg[i]) {
+                continue;
+            }
+            let back = (0..REGROUP_BACKOFF_STEPS).rev()
+                .map(|k| blend_from_start(start_world, cfg, k as f64 / REGROUP_BACKOFF_STEPS as f64, board_in)[i])
+                .find(|d| clear(cfg, i, d));
+            if let Some(d) = back {
+                cfg[i] = d;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
 }
 
 /// `_shorten_world_to_legal`: the largest tested legal whole-unit blend toward
