@@ -131,7 +131,7 @@ func test_family_9_hit_and_run_fighter_passes_the_gate_the_mover_actually_checks
 	# SoloController.hit_and_run_move asks EXACTLY this conjunction before it moves the unit. The
 	# aofs/crazed_zealots book granted the name without owning the rule, so the second half said no.
 	var u := _aura_carrier("Hit & Run Fighter", "aofs", "crazed_zealots")
-	assert_bool(AiEv.has_exact_rule(u, "Hit & Run Fighter")).is_true()
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(u, false), "Hit & Run Fighter")).is_true()
 	assert_bool(RulesRegistry.unit_rule_active(u, "Hit & Run Fighter")) \
 		.override_failure_message("aofs/crazed_zealots: the granted Hit & Run Fighter still resolves nowhere").is_true()
 	assert_float(float(RulesRegistry.unit_param(u, "Hit & Run Fighter", "move_in", 0.0))).is_equal_approx(3.0, 0.001)
@@ -190,19 +190,19 @@ func test_effect_rending_facet_lands_on_the_shooting_profile_only() -> void:
 func test_effect_facet_gate_is_one_truth_for_both_halves() -> void:
 	# The gate every unit-level stamp now shares. Before this wave `shooting_only` was read in exactly
 	# ONE place in the engine, so a shooting-gated rule still fired in melee everywhere else.
-	assert_bool(AiEv.facet_applies({"melee_only": true}, 0)).is_true()
-	assert_bool(AiEv.facet_applies({"melee_only": true}, 24)).is_false()
-	assert_bool(AiEv.facet_applies({"shooting_only": true}, 24)).is_true()
-	assert_bool(AiEv.facet_applies({"shooting_only": true}, 0)).is_false()
-	assert_bool(AiEv.facet_applies({}, 0)).is_true()          # ungated rules keep applying to both
-	assert_bool(AiEv.facet_applies({}, 24)).is_true()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies({"melee_only": true}, 0)).is_true()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies({"melee_only": true}, 24)).is_false()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies({"shooting_only": true}, 24)).is_true()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies({"shooting_only": true}, 0)).is_false()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies({}, 0)).is_true()          # ungated rules keep applying to both
+	assert_bool(CoreActivation.rules_core().rules_facet_applies({}, 24)).is_true()
 	# The live params, not invented ones: the two Shred halves must answer opposite questions.
 	var shooting: Dictionary = RulesRegistry.lookup("aof", "", "Shred when Shooting").get("params", {})
 	var melee: Dictionary = RulesRegistry.lookup("aof", "", "Shred in Melee").get("params", {})
-	assert_bool(AiEv.facet_applies(shooting, 24)).is_true()
-	assert_bool(AiEv.facet_applies(shooting, 0)).is_false()
-	assert_bool(AiEv.facet_applies(melee, 0)).is_true()
-	assert_bool(AiEv.facet_applies(melee, 24)).is_false()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies(shooting, 24)).is_true()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies(shooting, 0)).is_false()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies(melee, 0)).is_true()
+	assert_bool(CoreActivation.rules_core().rules_facet_applies(melee, 24)).is_false()
 
 
 func test_effect_predator_shooter_no_longer_spawns_its_extra_attack_in_melee() -> void:

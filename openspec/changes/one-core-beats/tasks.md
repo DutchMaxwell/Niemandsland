@@ -119,3 +119,10 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   (`EPOCH_119_RULE_SIGHT`; 118 is reserved). Before, they read only the `los_pairs` matrix, which no door capture sends,
   so they were open in the game. The 3.5.x Breath Attack (AoF Regiments) is gated the same way: its book text names line
   of sight.
+
+## 11. round-start
+
+- [ ] 11.1 feat(core): the order of the round-start beats (growth markers, the mobile marker, Battleborn recovery, Ambush
+  arrivals, Reinforcement) is a core answer; `main.gd:_solo_round_start` then only applies it and leaves the census
+  group `beats`. The both-AI round start (`_solo_both_ai_round_start`) has no mobile-marker beat today (the VIP marker
+  does not walk in both-AI games); the same door gives it the one order.

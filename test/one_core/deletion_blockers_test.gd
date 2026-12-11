@@ -1158,6 +1158,32 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
+## Round flow: the game length, the side on turn at a round start and the walking mission markers are the rules core's
+## (`NmlCore.final_round`, `first_turn`, `marker_walks`); the table only asks. RED: the table's own `current_round >=`
+## game-end compare, its `opener if ... else NONE` start, or its mobile/edge/defender marker filter back.
+func test_the_round_flow_asks_the_core() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	for door in ["final_round", "first_turn", "marker_walks"]:
+		assert_bool(core.has_method(door)).override_failure_message("the core has no %s door" % door).is_true()
+	var mn := _source("res://scripts/main.gd")
+	for fn in ["func _solo_end_round(", "func _hotseat_end_round(", "func _solo_final_round_active(", "func _solo_run_both_ai_game("]:
+		var body := _span(mn, fn)
+		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
+		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
+			.override_failure_message("%s keeps its own game end" % fn).is_false()
+	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
+		.override_failure_message("the solo round start does not ask first_turn").is_true()
+	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \
+		.override_failure_message("the dead round gate is back").is_false()
+	var walk := _span(mn, "func _solo_mobile_marker_round_start(")
+	assert_bool(walk.contains("\"marker_walks\"")).override_failure_message("the marker walk does not ask the core").is_true()
+	assert_bool(walk.contains("!= defender")).override_failure_message("the table's own marker filter is back").is_false()
+	var turn := _span(_source("res://scripts/two_human_turn.gd"), "func start_round(")
+	assert_bool(turn.contains("\"first_turn\"")).override_failure_message("the hot-seat start does not ask the core").is_true()
+	assert_bool(turn.contains("> 0 else NONE")).override_failure_message("the table's own first turn is back").is_false()
+	assert_bool(bool(core.call("final_round", 4, 4)) and not bool(core.call("final_round", 3, 4))).is_true()
+
+
 ## Round flow: the dormant turn engine is gone. `TurnManager.start_game` never ran, so its alternation never decided a
 ## turn; the round opener is the core's (`round_begin`). RED: put scripts/solo/turn_manager.gd or its wiring back.
 func test_the_table_has_no_dormant_turn_engine() -> void:
@@ -1525,3 +1551,23 @@ func test_the_table_quick_shot_and_versatile_range_reads_are_gone() -> void:
 		var src := _source(path)
 		for gone in ['RulesRegistry.unit_rule_active(unit, "Quick Shot")', '"Versatile Reach", "range_bonus_in"']:
 			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
+
+
+## Code Red d2b (planner family): the table's rule reads - the all / most / MOR-06 family quantifiers, the exact-name
+## check, the Name(X) rating and the melee/shooting facet gate - are the core's (`NmlCore.ev_rule_on_all` / `_most` /
+## `_family`, `rules_has_exact`, `rules_unit_rating`, `rules_facet_applies`). RED: put a twin back.
+func test_the_rule_reads_are_the_cores() -> void:
+	var ev := _source("res://scripts/solo/ai_ev.gd")
+	for gone in ["static func rule_on_all_models(", "static func rule_on_most_models(", "static func most_models_of(",
+			"static func most_models_family_on(", "const MOST_MODELS_MOR06", "static func has_exact_rule(",
+			"static func unit_rating(", "static func facet_applies("]:
+		assert_bool(ev.contains(gone)).override_failure_message("ai_ev.gd still holds %s" % gone).is_false()
+	assert_bool(_source(CONTROLLER).contains("static func has_exact_rule(")) \
+		.override_failure_message("solo_controller.gd still reads the exact rule name itself").is_false()
+	var ctx := _span(ev, "static func ctx_for(")
+	for door in ["core.ev_rule_on_all(", "core.ev_rule_on_most(", "core.ev_rule_on_family(", "core.rules_unit_rating("]:
+		assert_bool(ctx.contains(door)).override_failure_message("ctx_for does not ask %s" % door).is_true()
+	assert_bool(_span(_source(MAIN), "func _solo_rule_on_all_models(").contains(".ev_rule_on_all(")) \
+		.override_failure_message("the dice path's all-models read does not ask the core").is_true()
+	assert_bool(_span(_source(CONTROLLER), "static func reinforcement_offered(").contains(".rules_has_exact(")) \
+		.override_failure_message("the Reinforcement entry does not ask the core").is_true()
