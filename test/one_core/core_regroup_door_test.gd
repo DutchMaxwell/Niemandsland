@@ -69,7 +69,7 @@ func test_a_short_gap_regroups_with_an_advance_inside_its_band(timeout := 60000)
 	assert_bool(sc.unit_coherent_now(ai)).is_false()
 	var before := _positions(ai)
 	var landed := sc.core_move_landed
-	var done: GameUnit = await _main._solo_activate_one_ai()
+	var done: GameUnit = await SoloHarness.activate_one_ai(_main)
 	assert_object(done).is_equal(ai)
 	var text := _log_text()
 	assert_str(text).contains("Regroup: Cyborgs starts its activation out of coherency")
@@ -90,7 +90,7 @@ func test_a_9in_straggler_regroups_with_a_rush_the_core_lands(timeout := 60000) 
 	assert_bool(sc.unit_coherent_now(ai)).is_false()
 	var before := _positions(ai)
 	var landed := sc.core_move_landed
-	var done: GameUnit = await _main._solo_activate_one_ai()
+	var done: GameUnit = await SoloHarness.activate_one_ai(_main)
 	assert_object(done).is_equal(ai)
 	var text := _log_text()
 	assert_str(text).override_failure_message("an Advance cannot gather a 9.5in straggler: the AI picks a Rush (log: %s)"
