@@ -779,6 +779,22 @@ func test_the_table_hero_morale_aura_is_gone() -> void:
 	assert_bool(probes.contains("_solo_aura_hero_for_morale(")).is_false()
 
 
+# ---- D7 arrival opener (deploy_arrival): the core names "the player that activates next" -------------------------------
+
+## GF Advanced Rulebook v3.6.0 p.13 Ambush "starting with the player that activates next" (p.7: the player that finished
+## activating first). The solo beat hands the FACT (the side that took the last activation) to `NmlCore.arrival_turn`
+## (`last_activator`); the core names the opener. RED: put `var opener ... if _solo_ai_took_last_activation` back.
+func test_no_table_code_names_the_ambush_opener() -> void:
+	var beat := _span(_source(MAIN), "func _solo_alternate_ambush_arrivals(")
+	assert_str(beat).override_failure_message("_solo_alternate_ambush_arrivals not found: the scan is blind").is_not_empty()
+	assert_bool(beat.contains("var opener")).override_failure_message("the solo beat names the Ambush opener itself").is_false()
+	assert_bool(beat.contains("last_activator)")).override_failure_message("the solo beat does not hand the fact to the core").is_true()
+	assert_bool(_span(_source(MAIN), "func _arrival_ask(").contains("\"last_activator\":")) \
+		.override_failure_message("_arrival_ask does not pack last_activator for the core").is_true()
+
+# ---- end D7 arrival opener ------------------------------------------------------------------------------------------
+
+
 ## movement lane PR-1: the table's charge snap is gone; a charge lands on the core move door's snap (`NmlCore.unit_move`
 ## snap_in), the preview and the position-parity tool read that answer. RED: bring the table translation back.
 func test_the_table_charge_snap_is_gone() -> void:
