@@ -9,6 +9,7 @@
 use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_132_INFILTRATE_AURA_RING,
+    EPOCH_135_MISSION_RESERVE_BASE,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -4476,11 +4477,13 @@ pub fn arrive_one(
 ) -> (f64, f64) {
     arrive_one_in(
         zone, None, objectives, occupied, enemies, beacons, own_ring_m, board, radius, footprint, base_r, flying,
+        crate::acts::CURRENT_RULES_EPOCH,
     )
 }
 
 /// D8b: `arrive_one` inside a catalog zone SHAPE (a disc, a frame): every footprint base must stand in
-/// it, on top of `zone`'s own law (the rect only bounds the search). `None` = `arrive_one`.
+/// it, on top of `zone`'s own law (the rect only bounds the search). `None` = `arrive_one`. From
+/// `EPOCH_135_MISSION_RESERVE_BASE` every base stands wholly in the shape, below it the model centres (a regiment: its tray).
 #[allow(clippy::too_many_arguments)]
 pub fn arrive_one_in(
     zone: &ArrivalZone,
@@ -4495,9 +4498,11 @@ pub fn arrive_one_in(
     footprint: &[(f64, f64)],
     base_r: f64,
     flying: bool,
+    rules_epoch: u32,
 ) -> (f64, f64) {
     arrive_one_with_beacon(
         zone, shape, objectives, occupied, enemies, beacons, own_ring_m, 0.0, board, radius, footprint, base_r, flying,
+        rules_epoch,
     )
     .0
 }
@@ -4508,13 +4513,17 @@ pub fn arrive_one_in(
 fn arrive_one_with_beacon(
     zone: &ArrivalZone, shape: Option<&[Zone]>, objectives: &[(f64, f64)], occupied: &mut Vec<Occupied>,
     enemies: &[ArrivalEnemy], beacons: &[ArrivalBeacon], own_ring_m: f64, min_from_marker_m: f64,
-    board: &Terrain, radius: f64, footprint: &[(f64, f64)], base_r: f64, flying: bool,
+    board: &Terrain, radius: f64, footprint: &[(f64, f64)], base_r: f64, flying: bool, rules_epoch: u32,
 ) -> ((f64, f64), Option<usize>) {
+    // Q3 (GF v3.6.0 Advanced p.6 "fully within 12\"", Core Rules "within 12\"" for the same placement): from 135 a
+    // mission reserve stands wholly in its shape, the human judge's test too (`mission_reserve_judge`).
+    let whole = rule_on(rules_epoch, EPOCH_135_MISSION_RESERVE_BASE);
+    let in_shape = |z: &[Zone], q: (f64, f64), r: f64| if whole { zones_contain_base(z, q, r) } else { zones_contain(z, q) };
     let blocked = |p: (f64, f64)| {
         !zone.admits(p, radius, footprint, base_r)
             || shape.is_some_and(|z| {
-                if footprint.is_empty() { !zones_contain(z, p) }
-                else { footprint.iter().any(|o| !zones_contain(z, (p.0 + o.0, p.1 + o.1))) }
+                if footprint.is_empty() { !in_shape(z, p, radius) }
+                else { footprint.iter().any(|o| !in_shape(z, (p.0 + o.0, p.1 + o.1), base_r)) }
             })
             || spot_blocked(board, p, flying, radius, footprint, base_r)
     };
@@ -4568,7 +4577,7 @@ pub fn arrive_one_plan(
     let footprint = if regiment { Vec::new() } else { deploy_footprint_offsets(model_count, base_r, skirmish) };
     let (spot, beacon_index) = arrive_one_with_beacon(
         zone, shape, objectives, occupied, enemies, beacons, own_ring_m, min_from_marker_m,
-        board, radius, &footprint, base_r, flying,
+        board, radius, &footprint, base_r, flying, rules_epoch,
     );
     if !spot.0.is_finite() || !spot.1.is_finite() { return None; }
     let positions = if regiment { Vec::new() } else { place_arrived_models(spot, model_count, &footprint, rules_epoch) };
@@ -4758,14 +4767,17 @@ pub enum ReserveBreak {
 }
 
 /// D8a — the first mission reserve of a player's hand-over that breaks its arrival rule, with its index: the zone
-/// first (the unit's centre, `zones_contain`; KNOWN DEVIATION Q3, the AI placer reads every base), then the mission's
-/// gates against `enemies` and `markers` (`gate_break`, no friend gate). Units that are no mission reserve are not
-/// judged. The table warns on this answer and the placement stands (maintainer ruling 29.11.: a human rule break at
+/// first (every model base wholly inside, `zones_contain_base`, the AI placer's test from EPOCH_135; GF v3.6.0
+/// Advanced p.6 "fully within 12\"" = Core Rules "within 12\"" for a placed unit; a unit without models: its centre),
+/// then the mission's gates against `enemies` and `markers` (`gate_break`, no friend gate). Units that are no mission
+/// reserve are not judged. The table warns on this answer and the placement stands (maintainer ruling 29.11.: a human rule break at
 /// the table is warned and allowed).
 pub fn mission_reserve_judge(zones: &[Zone], min_from_enemy_in: f64, min_from_marker_in: f64, placed: &[PlacedReserve],
         enemies: &[Occupied], markers: &[(f64, f64)]) -> Option<(usize, ReserveBreak)> {
     placed.iter().enumerate().filter(|(_, u)| u.mission).find_map(|(i, u)| {
-        if !zones_contain(zones, u.centre) {
+        let outside = if u.models.is_empty() { !zones_contain(zones, u.centre) }
+            else { u.models.iter().any(|m| !zones_contain_base(zones, m.pos, m.radius)) };
+        if outside {
             return Some((i, ReserveBreak::Zone));
         }
         gate_break(&u.models, min_from_enemy_in, min_from_marker_in, 0.0, enemies, markers, &[])
