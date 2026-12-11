@@ -403,6 +403,7 @@ var _volley_losses = null
 ## One-core P3 step 27: true while the core driver removes models whose loss line the core already said
 ## (CoreActivation.land_step); _on_battle_log_dead then writes no "loses" / "destroyed" line of its own.
 var _core_said_losses := false
+var _mission_judge_core: Object = null   # one NmlCore for the mission reserve judge (asked once per placed unit)
 var _solo_relic_drop_gen := 0
 var _solo_vip_pick: Dictionary = {}   # D14.4: the human VIP defender's one click {spot}
 var _solo_secret_pick: Dictionary = {}   # D12a-2: the human defender's two clicks {relic, trap} (marker indexes)
@@ -2290,7 +2291,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		var core_h := _solo_core_round_end()
 		if not referee_pre.is_empty() and terrain_overlay != null:
 			AiActRecorder.round_end(round_no, referee_pre, terrain_overlay.get_objective_owners())
-		if round_no >= _solo_total_rounds():
+		if bool(ClassDB.instantiate("NmlCore").call("final_round", round_no, _solo_total_rounds())):
 			if core_h > 0:
 				solo_controller._core_node_ready().release(core_h)
 			PhaseTimer.mark("round", _prof_rd_t0)
@@ -2578,14 +2579,16 @@ func _solo_mobile_marker_round_start() -> void:
 	if terrain_overlay == null or not SoloController.mission_roles.has("defender"):
 		return
 	var defender := int(SoloController.mission_roles["defender"])
+	var attacker := int(SoloController.mission_roles.get("attacker", 0))
 	var owners: Array = terrain_overlay.get_objective_owners()
 	var human_moves := solo_controller != null and defender == solo_controller.human_slot \
 		and not _solo_batch and not _solo_both_ai
 	for i in range(SoloController.mission_markers.size()):
 		var mk: Dictionary = SoloController.mission_markers[i]
 		var edge := int(mk.get("deploy_edge", 0))
-		if not bool(mk.get("mobile", false)) or edge == 0 or i >= owners.size() or int(owners[i]) != defender:
-			continue
+		if i >= owners.size() or not bool(ClassDB.instantiate("NmlCore").call("marker_walks", bool(mk.get("mobile", false)),
+				bool(mk.get("destroyed", false)), edge, int(owners[i]), attacker)):
+			continue   # the rules core names the markers that walk (mission::marker_walks)
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
 		var depth_in: float = table.table_size.y * 12.0
 		var to := Vector3(from.x, from.y, float(ClassDB.instantiate("NmlCore").call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
@@ -2609,7 +2612,7 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 func _solo_end_round() -> void:
 	var core_h := _solo_core_round_end()
-	if opr_army_manager.current_round >= _solo_total_rounds():
+	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
@@ -2634,12 +2637,12 @@ func _solo_end_round() -> void:
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# The rules core names the opener AFTER the round-start arrivals landed (`round_opener`). A new round owes NO carried-over
+	# The rules core names the first turn AFTER the round-start arrivals landed (`first_turn`). A new round owes NO carried-over
 	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
 	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
-	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener",
+	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn",
 		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
-	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
+	var ai_opens: bool = first == solo_controller.ai_slot   # the core's first turn (0 = nobody has a unit on the table)
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
@@ -3235,7 +3238,7 @@ func _hotseat_end_round() -> void:
 	if opr_army_manager == null:
 		return
 	var core_h := _solo_core_round_end()
-	if opr_army_manager.current_round >= _solo_total_rounds():
+	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
@@ -3284,10 +3287,7 @@ func _hotseat_start_round(opener: int) -> void:
 	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
 		_ensure_solo_controller(true)
 		await _reinforcement_round_start(opr_army_manager.current_round)
-	var counts := _hotseat_eligible_counts()
-	opener = int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", opener,
-		int(counts.get(opener, 0)) > 0, int(counts.get(_hotseat_turn.other(opener), 0)) > 0))
-	_hotseat_turn.start_round(opener, counts)
+	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
 
@@ -4330,14 +4330,14 @@ func _solo_reserve_cfg() -> Dictionary:
 	return MissionCatalog.get_mission(_solo_mission_id).get("reserves", {})
 
 
-## The slots whose leftover units a reserve rule covers.
+## D8a adapter: the slots the core door mission_reserve_sides says a reserve rule covers (attacker first).
 func _solo_reserve_slots(cfg: Dictionary) -> Array:
-	var who := str(cfg.get("who", "both"))
-	var out: Array = []
-	for role in ["attacker", "defender"]:
-		if who == "both" or who == role:
-			out.append(int(SoloController.mission_roles[role]))
-	return out
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var ans: Dictionary = core.call("mission_reserve_sides", JSON.stringify(cfg),
+		int(SoloController.mission_roles.get("attacker", 0)), int(SoloController.mission_roles.get("defender", 0)))
+	if ans.is_empty():
+		push_error("NmlCore.mission_reserve_sides refused: %s" % str(core.call("last_error")))
+	return Array(ans.get("sides", PackedInt64Array()))
 
 
 ## D8a: after the last phase, whatever a covered side has not deployed is set aside in reserve (the AI's
@@ -4403,26 +4403,17 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 		gu.get_name(), int(cfg.get("arrive_on", 6)), int(cfg.get("from_round", 2))], pid == solo_controller.ai_slot)
 
 
-## D11a: at a round start with no unit of a covering side left on the table, that side's reserves are lost.
+## D11a adapter: a covered side the core door mission_reserve_round says has no unit on the table at this round start
+## loses its held reserves; the table removes them and writes the log line.
 func _solo_recycle_reserves_lost(round_number: int) -> void:
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
 		return
-	var core: Object = ClassDB.instantiate("NmlCore")
-	for slot in _solo_reserve_slots(cfg):
-		var held: Array = []
-		var on_table := 0
-		for u in opr_army_manager.get_game_units_for_player(slot):
-			var gu := u as GameUnit
-			if gu == null or gu.is_destroyed():
-				continue
-			if bool(gu.unit_properties.get("mission_reserve", false)) and bool(gu.unit_properties.get("ambush_reserve", false)):
-				held.append(gu)
-			else:
-				on_table += 1
-		if not bool(core.call("mission_reserves_lost", bool(cfg.get("recycle", false)), round_number,
-				int(cfg.get("from_round", 2)), on_table, held.size())):
+	for side: Dictionary in solo_controller.mission_reserve_round(cfg, round_number)["sides"]:
+		if not bool(side["lost"]):
 			continue
+		var slot := int(side["slot"])
+		var held: Array = side["held"]
 		for gu in held:
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
 			(gu as GameUnit).unit_properties.erase("mission_reserve")
@@ -4434,27 +4425,27 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 			_solo_player_label(slot), round_number, held.size()], slot == solo_controller.ai_slot)
 
 
-## D8a: the round's reserve rolls — ONE tray roll per side with a held unit (a die each, recorded by the
-## dice recorder), then the arrival zone and gates are handed to the controller for the arrivals that follow.
+## D8a adapter: the round's reserve rolls — ONE tray roll per side the core door mission_reserve_round names units to
+## roll for (a die each, recorded by the dice recorder), then, once the core opens the arrivals, the arrival zone and
+## gates are handed to the controller for the arrivals that follow.
 func _solo_mission_reserve_rolls(round_number: int) -> void:
 	_solo_recycle_reserves_lost(round_number)
 	var cfg := _solo_reserve_cfg()
-	if cfg.is_empty() or round_number < int(cfg.get("from_round", 2)):
+	if cfg.is_empty():
 		return
-	var on: int = int(cfg.get("arrive_on", 4))
-	for slot in _solo_reserve_slots(cfg):
-		var held := 0
-		for u in opr_army_manager.get_game_units_for_player(slot):
-			var gu := u as GameUnit
-			if gu != null and not gu.is_destroyed() and bool(gu.unit_properties.get("mission_reserve", false)) \
-					and bool(gu.unit_properties.get("ambush_reserve", false)):
-				held += 1
-		if held == 0:
+	var ask: Dictionary = solo_controller.mission_reserve_round(cfg, round_number)
+	if not bool(ask.get("open", false)):
+		return
+	var on: int = int(ask["arrive_on"])
+	for side: Dictionary in ask["sides"]:
+		var slot := int(side["slot"])
+		var held: Array = side["rolls"]
+		if held.is_empty():
 			continue
-		var faces: Array = await _solo_tray_roll(held, on, _solo_player_label(slot), "attack",
+		var faces: Array = await _solo_tray_roll(held.size(), on, _solo_player_label(slot), "attack",
 			"%s: reserve arrival (%d+)" % [_solo_player_label(slot), on])
 		var queue: Array = faces.duplicate()
-		var rolled: Array = solo_controller.mission_arrival_rolls(slot, round_number, int(cfg.get("from_round", 2)), on,
+		var rolled: Array = solo_controller.mission_arrival_rolls(held, round_number, int(ask["from_round"]), on,
 			func() -> int: return int(queue.pop_front()))
 		for e in rolled:
 			_log_rule_event(BattleLog.Category.GENERAL, "Reserve roll: %s rolls %d (needs %d+) — %s" % [
@@ -4464,32 +4455,43 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 		(cfg.get("gates", {}) as Dictionary))
 
 
-## D8a: the first rule a human reserve placement breaks (zone, then the gates), "" when fine or when none
-## of the placed units is a mission reserve.
+## D8a adapter: packs the placed units, the AI's bases and the markers for the core door mission_reserve_judge and words
+## its answer as a warning (warn and allow, ruling 29.11.): the first rule a mission reserve breaks, "" when none.
 func _solo_reserve_arrival_violation(placed: Array) -> String:
 	var cfg := _solo_reserve_cfg()
+	if cfg.is_empty():
+		return ""
+	var base := func(b: Dictionary) -> Array: return [(b["pos"] as Vector2).x, (b["pos"] as Vector2).y, float(b["radius"])]
+	var units: Array = []
+	var centres := PackedVector2Array()
 	for g in placed:
 		var gu := g as GameUnit
-		if cfg.is_empty() or gu == null or not bool(gu.unit_properties.get("mission_reserve", false)):
-			continue
-		var c := solo_controller.unit_centre(gu)
-		if not SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()), Vector2(c.x, c.z)):
-			return "%s must arrive inside the marked zone — move it, then ✓" % gu.get_name()
 		var models: Array = []
-		for m in gu.get_alive_models():
+		var c: Vector3 = solo_controller.unit_centre(gu) if gu != null else Vector3.ZERO
+		for m in (gu.get_alive_models() if gu != null else []):
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null:
-				models.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z),
-					"radius": solo_controller.model_base_radius_m(mi)})
-		var markers: Array = []
-		if terrain_overlay != null:
-			for o in terrain_overlay.get_objectives():
-				markers.append(Vector2(o.x, o.z))
-		var why := SoloController.gate_violation((cfg.get("gates", {}) as Dictionary), models,
-			solo_controller.bases_of_slot(solo_controller.ai_slot), [], markers)
-		if not why.is_empty():
-			return "%s %s — move it, then ✓" % [gu.get_name(), why]
-	return ""
+				models.append([mi.node.global_position.x, mi.node.global_position.z, solo_controller.model_base_radius_m(mi)])
+		units.append({"mission": gu != null and bool(gu.unit_properties.get("mission_reserve", false)), "models": models})
+		centres.append(Vector2(c.x, c.z))
+	var markers: Array = []
+	if terrain_overlay != null:
+		for o in terrain_overlay.get_objectives():
+			markers.append([o.x, o.z])
+	var q := {"reserves": cfg, "zones": DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()),
+		"units": units, "enemies": solo_controller.bases_of_slot(solo_controller.ai_slot).map(base), "markers": markers}
+	if _mission_judge_core == null:
+		_mission_judge_core = ClassDB.instantiate("NmlCore")
+	var why: Dictionary = _mission_judge_core.call("mission_reserve_judge", JSON.stringify(q), centres)
+	if why.is_empty():
+		push_error("NmlCore.mission_reserve_judge refused: %s" % str(_mission_judge_core.call("last_error")))
+	var i := int(why.get("unit", -1))
+	if i < 0:
+		return ""
+	var unit_name := (placed[i] as GameUnit).get_name()
+	if str(why["kind"]) == "zone":
+		return "⚠ %s arrives outside the marked zone — mission reserves must arrive inside it; the placement stands" % unit_name
+	return "⚠ %s arrives against the mission's gate — it %s; the placement stands" % [unit_name, SoloController.gate_words(why)]
 
 
 ## D7d: a phase's own distance gates (an optional 4th element of the catalog entry), else the role's.
@@ -9538,8 +9540,7 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 		return false
 	var quick := verb == AiDecision.Action.RUSH
 	# The test player_intent uses (solo_controller.gd), with no target yet: the rule active, or spell-granted.
-	if quick and not ((unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-			or AiSpell.granted_rules_of(unit, null).has("Quick Shot")):
+	if quick and not CoreActivation.quick_shot(unit, null):
 		return false
 	var label := "Quick Shot" if quick else "Advance & Shoot"
 	var lit: Array = drag_line_targets(unit).filter(func(e: GameUnit) -> bool: return _solo_volley_sighted(unit, e) > 0)
@@ -10622,8 +10623,7 @@ func _solo_round_start(round_number: int) -> void:
 	await _solo_battleborn_recovery()
 	# Ambush arrivals happen at the start of ANY round after the first (GF/AoF v3.5.1 p.13), so a unit
 	# with no clear spot in round 2 gets another chance later. B12: players ALTERNATE placing them.
-	if round_number >= 2:
-		await _solo_alternate_ambush_arrivals(round_number)
+	await _solo_alternate_ambush_arrivals(round_number)   # its only caller runs it after advance_round: round >= 2
 	# Reinforcement copies land AFTER the Ambushers, exactly as the rule orders it ("at the beginning
 	# of the next round AFTER Ambushers have been deployed"). Awaited like the ambush beat, so every
 	# arrival is on the table before _solo_end_round takes its one-shot eligibility read.
@@ -11229,12 +11229,10 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			_solo_unlock_table()
 			_solo_deploy_ui_hide()
 			return await _solo_ambush_human_turn(round_number, pool)
-		var broken := _solo_reserve_arrival_violation(placed)   # D8a: a mission reserve's own zone and gates
-		if not broken.is_empty():
-			_solo_show_toast(broken)
-			_solo_unlock_table()
-			_solo_deploy_ui_hide()
-			return await _solo_ambush_human_turn(round_number, pool)
+		for g in placed:   # D8a: a mission reserve's own zone and gates - warned, the placement stands (ruling 29.11.)
+			var broken := _solo_reserve_arrival_violation([g])
+			if not broken.is_empty():
+				_warn_table_rule(broken)
 		for p in partial:
 			var pe2 := p as Dictionary
 			if battle_log != null:
@@ -12289,7 +12287,7 @@ static func next_round_confirm_body(current_round: int, final_round: bool) -> St
 func _solo_final_round_active() -> bool:
 	return _solo_alternation_active() and solo_controller != null \
 		and solo_controller.game_rounds > 0 and opr_army_manager != null \
-		and opr_army_manager.current_round >= solo_controller.game_rounds
+		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, solo_controller.game_rounds))
 
 
 ## Updates the Next Round button to name the round it moves ONTO (GitHub #161).

@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, resolve_stochastic_tray_on_board, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, resolve_stochastic_tray_on_board, BandParts, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -265,6 +265,60 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     });
     let widened_by = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
     Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
+}
+
+/// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
+/// `reach` is the charge band without the target's Rapid Charge Mark (the adopted-charge re-gate band from
+/// `EPOCH_73_V36`), `charge` with it, `charge_band` that charge with the target's Melee Shrouding folded; `shroud` is
+/// the `[penalty_in, floor_in]` that applied, `None` when none did. `lines`: the band verdicts the activation logs
+/// (rules-must-log; the table writes them): Grounded Speed's terrain verdict on a board, Ethereal's (rules 3.6) unplaced
+/// band - the band read comes before the activation's before-attack placement, so no penalty rides it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActBands {
+    pub advance: f64, pub rush: f64, pub reach: f64, pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>,
+    pub lines: Vec<String>,
+}
+
+/// `si`'s `ActBands` against `ti` in `state`: the `band_parts` of each mode with the activation's choices handed in.
+/// `bounding_in` is the inches its Bounding roll gave (`unit::bounding_roll`; never rolled here), `feat` the Speed Feat
+/// `[advance, rush]` the seat chose to spend (the core's own endgame spend stays out), `vr_in` the Versatile Reach charge
+/// inches its pick took (0.0: the range half or no pick). Melee Shrouding: army books 3.6.1 (`EPOCH_110_EDITION_361`)
+/// drop it for a target that moved in its own activation this round when every shrouding row it carries says so. The
+/// Rapid Charge grant counts any attackers-side record on the target (a Mark's scope "melee" or a spell debuff's none, World
+/// of Pain / Running Shock), the table's reading. DEFECT core-rapid-charge-scope: `sim::rapid_charge_mark_bonus_in` still asks for
+/// scope "melee"; once the core counts the scope-less grant this read collapses to it.
+#[allow(clippy::too_many_arguments)]
+pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: usize, bounding_in: f64, feat: [f64; 2], vr_in: f64,
+    seams: Seams, terrain: &Terrain) -> ActBands {
+    let us = &statics[state.roster.profile[si]];
+    let granted = state.alive[ti] > 0 && state.buffs[ti].iter().any(|r| r.attackers && r.grants_rule.as_ref() == "Rapid Charge");
+    let mark_in = if granted && rule_on(seams.rules_epoch, crate::acts::EPOCH_66_DISTANCE_TRUTH) { us.rapid_charge_grant_in } else { 0.0 };
+    let part = |k: i64| BandParts {
+        feat: if k == ADVANCE { feat[0] } else { feat[1] },
+        vr: if k == CHARGE { vr_in } else { 0.0 },
+        rapid_mark: if k == CHARGE { mark_in } else { 0.0 },
+        ..band_parts(statics, state, state, si, k, Some(ti), bounding_in, Cover::Board(terrain), seams, false)
+    };
+    let (advance, rush, charge) = (part(ADVANCE), part(RUSH), part(CHARGE));
+    let moved = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && statics[state.roster.profile[ti]].melee_shroud_unmoved
+        && state.act_moved_round[ti] == state.round;
+    let shroud = state.shroud[ti].filter(|_| !moved);
+    let total = charge.total();
+    let mut lines = Vec::new();
+    if let Some(g) = us.grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
+        lines.push(if advance.gs != 0.0 || rush.gs != 0.0 {
+            format!("Grounded Speed: within {}\" of terrain -> +{}\"/+{}\"", g.terrain_within_in, g.advance_mod, g.rush_mod)
+        } else {
+            "Grounded Speed: in the open -> no bonus".to_string()
+        });
+    }
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && us.teleport.as_ref().is_some_and(|t| t.name == "Ethereal") {
+        lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
+    }
+    ActBands {
+        advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
+        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
+    }
 }
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
@@ -4542,6 +4596,33 @@ mod tests {
         let (st, statics) = squad_line();
         let want = Allowance { advance: 6.0, rush: 12.0, charge: 12.0, widened_by: vec![] };
         assert_eq!(allowance(&statics, &st, 0, seams(), &Terrain::default()), want);
+    }
+
+    /// The AI activation's bands door adds what the activation chose (Bounding inches, the spent Speed Feat, the Versatile
+    /// Reach pick) and what its target carries (the Rapid Charge Mark, Melee Shrouding gone once a 3.6.1 not-moved target
+    /// moved), never its own feat or witness pick (RED: drop the `feat`/`vr` override -> the core's endgame feat and VR
+    /// witness; drop the `moved` read -> 6.0 for the moved target).
+    #[test]
+    fn the_activation_bands_take_the_choices_and_read_the_target() {
+        let (mut st, mut statics) = squad_line();
+        let b = st.roster.index["b"];
+        let ab = |st: &State, statics: &[UnitStatic], bounding, feat, vr| activation_bands(statics, st, 0, b, bounding, feat, vr, seams(), &Terrain::default());
+        let plain = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!((plain.advance, plain.rush, plain.reach, plain.charge, plain.charge_band, plain.shroud), (6.0, 12.0, 12.0, 12.0, 12.0, None));
+        let chose = ab(&st, &statics, 3.0, [2.0, 4.0], 2.0);
+        assert_eq!((chose.advance, chose.rush, chose.reach, chose.charge), (11.0, 19.0, 21.0, 21.0), "D3 3 + feat 2/4 + VR 2 on the charge");
+        statics[0].rapid_charge_grant_in = 4.0;
+        st.buffs[b].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
+            range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
+        st.shroud[b] = Some([3.0, 6.0]);
+        let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
+        statics[0].melee_shroud_unmoved = true;
+        st.act_moved_round[b] = st.round;
+        assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).charge_band, 16.0, "3.6.1: the moved target's shrouding is gone");
+        assert!(plain.lines.is_empty(), "no band verdict to log: {:?}", plain.lines);
+        statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
+        assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).lines, ["Ethereal: not placed — no movement penalty this activation"]);
     }
 
     /// Each model's horizontal straight line against the declared mode's allowance, refused with

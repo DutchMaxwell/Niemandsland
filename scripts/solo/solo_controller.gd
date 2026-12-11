@@ -1715,35 +1715,24 @@ func _act(unit: GameUnit) -> Dictionary:
 	if target_unit == null:
 		return report
 	var weapons := _unit_weapons(unit)
-	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
-	var advance := float(bands.get("advance", 6))
-	var rush := float(bands.get("rush", 12))
-	# Musician (wave 5, system-scoped via RulesRegistry — the full games grant the bearer's unit +1" on
-	# move actions; GFF/AoFS scope it to the bearer + up to 3 picked units, of which the automation
-	# applies the bearer facet): +1" on every move band (Advance AND Rush/Charge are move actions).
-	var musician_in := musician_move_bonus_in(unit)
-	if musician_in > 0.0:
-		advance += musician_in
-		rush += musician_in
-	# Read the permanent charge band before applying activation bonuses.
-	var charge_reach := float(bands.get("charge", bands.get("rush", 12))) + musician_in
+	# The activation's ONE core board: the bands door, the Speed Feat door and the charge gate read it; it is freed right
+	# after the charge gate (no return in between).
+	var board := CoreActivation.capture_sc(self)
 	# Bounding (army books 3.6: "When this unit is activated, you may move all models with this rule in it by up to
 	# D3+1\""; Wolfborn / Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): valued as a move-band bonus on the WHOLE
 	# plan, so the EV solver, the decision tree and the executor all see the longer reach. Which member moves the unit and
 	# its dice are the core's (`NmlCore.bounding_roll`), rolled on the controller's seeded stream; the records stay here.
 	var bounding := CoreActivation.bounding_roll(unit, _rng)
+	var bounding_in := 0.0
 	if not bounding.is_empty():
 		var bounding_rule := str(bounding["rule"])
 		var bounding_dice := int(bounding["dice"])
 		var bounding_plus := int(bounding["plus"])
-		var bounding_in := float(bounding["inches"])
+		bounding_in = float(bounding["inches"])
 		var bounding_faces: Array = Array(bounding["faces"])
 		if _rng_trace_enabled:
 			for face in bounding_faces:
 				record_decision({"kind": "rng", "tag": "bounding_d3", "value": int(face), "lo": 1, "hi": 3})
-		advance += bounding_in
-		rush += bounding_in
-		charge_reach += bounding_in
 		var die_text := "%s%s" % ["%dD3" % bounding_dice if bounding_dice > 1 else "D3",
 			("+%d" % bounding_plus if bounding_plus > 0 else "")]
 		# Rules 3.6 (EPOCH_73_V36, UX-17/UX-18): every Bounding-primitive carrier MOVES the rolled
@@ -1768,18 +1757,22 @@ func _act(unit: GameUnit) -> Dictionary:
 	# feat, EPOCH_130_SPEED_FEAT_FAMILY). E2 (EPOCH_76_MOVE_FIXES): the bonus still rides the planning bands, but the spend
 	# waits for the settled action (_settle_speed_feat) — a later re-gate may still turn this activation into a Hold.
 	var feats_pending: Array = []
-	var feat := CoreActivation.speed_feat_spend(self, unit) if _rounds_left() <= 2 else {}
+	var feat := CoreActivation.speed_feat_spend(self, unit, board) if _rounds_left() <= 2 else {}
 	if bool(feat.get("open", false)):
-		var adv_b := float(feat["advance_mod"])
-		var rush_b := float(feat["rush_mod"])
-		advance += adv_b
-		rush += rush_b
-		charge_reach += rush_b
-		var taken := {"name": str(feat["name"]), "advance": adv_b, "rush": rush_b}
+		var taken := {"name": str(feat["name"]), "advance": float(feat["advance_mod"]), "rush": float(feat["rush_mod"])}
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_76_MOVE_FIXES:
 			feats_pending.append(taken)
 		else:
 			_spend_speed_feat(unit, report, taken)
+	# The working bands are the core's (`NmlCore.activation_bands`): the printed bands with every band rule (Musician,
+	# Grounded Speed, granted moves ...), the rolled Bounding inches and the spent feat; the target's Rapid Charge Mark
+	# and Melee Shrouding below. `charge_reach` is the charge band before the Mark.
+	var bands := CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat)
+	for line in bands.get("lines", []):   # the core's band verdicts (Grounded Speed, Ethereal) - rules-must-log
+		_rule_note(report, "%s — %s" % [unit.get_name(), str(line)], false)
+	var advance := float(bands.get("advance", 0.0))
+	var rush := float(bands.get("rush", 0.0))
+	var charge_reach := float(bands.get("reach", 0.0))
 	# Teleport (cut C — "once per activation, before attacking, place this model within 3\" of its
 	# position on Advance/Charge actions, or within 6\" on Rush actions"): this is a
 	# separate before-attack reposition, never extra movement in the action band.
@@ -1825,7 +1818,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# reach seam so Aircraft/Shrouding penalties apply to the boosted base).
 	if RulesRegistry.unit_rule_active(unit, "Versatile Reach"):
 		var vr_charge_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "charge_bonus_in", 2.0))
-		var vr_range_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "range_bonus_in", 4.0))
+		var vr_range_in := float(CoreActivation.shoot_flags(unit)["versatile_reach_range_in"])
 		var vr_unlocks: bool = charge_gap > charge_reach and charge_gap <= charge_reach + vr_charge_in \
 				and not AiShooting.melee_profiles(weapons).is_empty()
 		# Maintainer live-test finding (2026-07-19): the unlock must not blindly flip the plan into a
@@ -1837,7 +1830,7 @@ func _act(unit: GameUnit) -> Dictionary:
 			vr_charge_better = _ai_versatile_reach_picks_charge(unit, target_unit, weapons, report, charge_gap,
 				enemy_dist, advance, vr_charge_in, vr_range_in)
 		if vr_unlocks and vr_charge_better:
-			charge_reach += vr_charge_in
+			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
 		elif shoot_range > 0:
 			shoot_range = int(CoreActivation.reach_vs(self,
 				float(_gate_reach_in(unit)) + vr_range_in, target_unit))
@@ -1846,17 +1839,14 @@ func _act(unit: GameUnit) -> Dictionary:
 					"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
 					"candidates": [], "chosen": "+%.0f\" range" % vr_range_in, "why": "versatile reach: range mode",
 					"data": {"shoot_range_in": shoot_range}})
-	# Melee Shrouding on the TARGET shortens the working charge band (-3" to a min. of 6") — every
-	# charge gate below measures against this target, so the denial folds into the band once, here.
-	# #845 option (b): a target carrying the attackers-side Rapid Charge grant (Mark record) first
-	# extends THIS charge's reach by the granting rule's own registry rush_mod — target-aware, so
-	# the shared bands and the human's UI rings never move.
-	var rcm_bonus := rapid_charge_reach_bonus_in(unit, target_unit)
+	# The core folds the target's attackers-side Rapid Charge grant (Mark record, #845 option (b): this charge only) and
+	# its Melee Shrouding (-3" to a min. of 6") into the working charge band; the table names both.
+	var rcm_bonus := float(bands.get("rapid_mark_in", 0.0))
+	charge_reach = float(bands.get("charge", 0.0))
 	if rcm_bonus > 0.0:
-		charge_reach += rcm_bonus
 		_rule_note(report, "Rapid Charge: %s gains %+.0f\" charge reach against the marked %s" % [
 			unit.get_name(), rcm_bonus, target_unit.get_name()], true)   # dice-less reach grant — travels
-	var charge_band := melee_shroud_charge_in(charge_reach, target_unit, _round_now())
+	var charge_band := float(bands.get("charge_band", 0.0))
 	if charge_band < charge_reach and charge_gap <= charge_reach and charge_gap > charge_band:
 		_rule_note(report, "Melee Shrouding: %s denies the charge — band %.0f\" instead of %.0f\" (gap %.1f\")" % [
 			target_unit.get_name(), charge_band, charge_reach, charge_gap], true)   # dice-less refusal — travels
@@ -1864,7 +1854,9 @@ func _act(unit: GameUnit) -> Dictionary:
 	# target crosses difficult terrain would be CAPPED SHORT — it is no legal intent, so the tree never
 	# sees it as available (the wasted "charge falls short" activations from the live tests).
 	# The rules core judges the cap and the corridor (`CoreActivation.charge_gate`), each clause on its own.
-	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, charge_band, charge_gap)
+	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, charge_band, charge_gap, board)
+	if board != 0:
+		_core_node_ready().release(board)
 	var charge_capped := bool(charge_gate.get("difficult", false))
 	if charge_capped and charge_gap <= charge_band:
 		record_decision({"kind": "mission", "unit": unit.get_name(),
@@ -1880,8 +1872,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# move-and-shoot band is its RUSH distance, so the tree, the solver and the post-move gates all
 	# measure the same working reach. GH #325 — a spell-granted Quick Shot (the target's
 	# attackers-side token, e.g. Combat Ecstasy) reaches the same seam via the shared query.
-	var quick_shot: bool = (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-		or AiSpell.granted_rules_of(unit, target_unit).has("Quick Shot")
+	var quick_shot := CoreActivation.quick_shot(unit, target_unit)
 	var refusals := _ai_charge_refusals(unit, target_unit, report, charge_gap, charge_band, target_is_aircraft,
 		charge_capped, centre, tcentre)
 	var charge_futile: bool = refusals["futile"]
@@ -2044,7 +2035,7 @@ func _act(unit: GameUnit) -> Dictionary:
 			# G4-T7 (EPOCH_73_V36): an adopted CHARGE is measured against the unit's CHARGE band (the
 			# declaration probe's `charge_reach`; charge_illegal_why re-adds the Rapid Charge bonus itself),
 			# not the rush band; below 73 the rush band stands.
-			var regate_band: float = rush if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 else charge_reach - rcm_bonus
+			var regate_band: float = rush if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 else float(bands.get("reach", 0.0))
 			var charge_deny := charge_illegal_why(unit, target_unit, regate_band)
 			if charge_deny != "":
 				action = AiDecision.Action.RUSH
@@ -2090,7 +2081,7 @@ func _act(unit: GameUnit) -> Dictionary:
 				"remaining_in": float(charge_probe.get("remaining_in", -1.0)),
 				"residual_in": float(charge_probe.get("residual_in", -1.0)),
 				"failed_clauses": str(charge_probe.get("failed_clauses", ""))}})
-	_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist, musician_in)
+	_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist)
 	report["action"] = action
 	report["shoot"] = do_shoot
 	report["toward"] = int(dec["toward"])
@@ -2134,7 +2125,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
 	var band_in: float = (rush if action == AiDecision.Action.RUSH
 		else (advance if action == AiDecision.Action.ADVANCE else 0.0))
-	var charge_band_in := melee_shroud_charge_in(charge_reach, target_unit, _round_now())
+	var charge_band_in := charge_band
 	if planned_verb >= 0 and action != planned_verb:
 		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
 	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
@@ -2410,15 +2401,15 @@ func _ai_pick_flank(unit: GameUnit, target_unit: GameUnit, dec: Dictionary, ctx:
 
 ## The decision record of the AI's settled action (developer mode): the tree's inputs and the reason.
 func _ai_record_action(unit: GameUnit, archetype: int, ctx: Dictionary, dec: Dictionary, action: int,
-		action_why: String, enemy_dist: float, charge_gap: float, obj_dist: float, musician_in: float) -> void:
+		action_why: String, enemy_dist: float, charge_gap: float, obj_dist: float) -> void:
 	var action_data := {"arch": archetype, "role": archetype_role_label(archetype),
 		"objective": bool(ctx["objective"]), "in_way": bool(ctx["in_way"]),
 		"enemy_in_charge": bool(ctx["enemy_in_charge"]), "shoot_after_advance": bool(ctx["shoot_after_advance"]),
 		"enemy_dist_in": enemy_dist, "charge_gap_in": charge_gap, "obj_dist_in": obj_dist,
 		"toward_objective": int(dec["toward"]) == AiDecision.Toward.OBJECTIVE}
-	if musician_in > 0.0:
+	if musician_move_bonus_in(unit) > 0.0:
 		# Dev-mode visibility (wave 5): the Musician bonus changed this unit's move reach.
-		action_data["musician_bonus_in"] = musician_in
+		action_data["musician_bonus_in"] = musician_move_bonus_in(unit)
 	record_decision({"kind": "action", "unit": unit.get_name(),
 		"rule": "Solo v3.5.0 decision tree (archetype branch; EV fills the p.1 'better than')",
 		"candidates": [], "chosen": AiDecision.action_name(action), "why": action_why, "data": action_data})
@@ -2754,8 +2745,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			"source": "player", "why": "player intent: rushes to a point" if rushes else "player intent: advances to a point"})
 	var shoot_range_in := CoreActivation.reach_vs(self, float(_gate_reach_in(unit)), target)
 	var enemy_dist_in := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target))
-	var quick_shot: bool = (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-		or AiSpell.granted_rules_of(unit, target).has("Quick Shot")
+	var quick_shot := CoreActivation.quick_shot(unit, target)
 	var extra := {"shoot_range_in": shoot_range_in, "enemy_dist_in": enemy_dist_in, "quick_shot": quick_shot,
 		"to_objective": false, "to_flank": false, "source": "player",
 		"why": "player intent: " + AiDecision.action_name(verb)}
@@ -4411,8 +4401,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 		"toward": Vector2(naive_goal.x, naive_goal.z),
 		"advance_m": advance * INCHES_TO_METERS,
 		"rush_m": rush * INCHES_TO_METERS,
-		"quick_shot": (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-			or AiSpell.granted_rules_of(unit, primary_target).has("Quick Shot"),   # GH #325 spell grant
+		"quick_shot": CoreActivation.quick_shot(unit, primary_target),   # GH #325 spell grant included
 		"our_profiles": our_profiles, "our_ctx": our_ctx, "shoot_range_in": base_range_in,
 		"targets": targets, "threats": threats, "in_per_m": in_per_m, "is_shooter": is_shooter,
 		"objective": ({"pos": Vector2(obj_pos.x, obj_pos.z),
@@ -9308,7 +9297,11 @@ static func gate_violation(gates: Dictionary, models: Array, enemy: Array, frien
 	var base := func(b: Dictionary) -> Array: return [(b["pos"] as Vector2).x, (b["pos"] as Vector2).y, float(b["radius"])]
 	var q := {"unit": models.map(base), "enemies": enemy.map(base), "friends": friends.map(base),
 		"markers": markers.map(func(p: Vector2) -> Array: return [p.x, p.y]), "gates": gates}
-	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_gate_break", JSON.stringify(q))
+	return gate_words((ClassDB.instantiate("NmlCore") as Object).call("deploy_gate_break", JSON.stringify(q)))
+
+
+## The refusal text of a core gate answer {kind, limit_in} ("" = no gate broken).
+static func gate_words(why: Dictionary) -> String:
 	var limit := _gate_in(float(why.get("limit_in", 0.0)))
 	match str(why.get("kind", "")):
 		"enemy":
@@ -9892,20 +9885,37 @@ func mission_reserve_set(units: Array) -> void:
 			ambush_reserve.append(gu)
 
 
-## Roll the round's arrival die once for every held mission reserve of `slot` (from `from_round` on):
-## `die` is Callable() -> int (the real tray in a game). Returns [{unit, roll, arrives}] in held order.
-func mission_arrival_rolls(slot: int, round_number: int, from_round: int, arrive_on: int, die: Callable) -> Array:
+## D8a/D11a adapter: packs every unit of both slots as `[side, alive, mission reserve, held]` for the core door
+## mission_reserve_round and returns its answer with the row indices turned into units: {"arrive_on", "from_round",
+## "open", "sides": [{"slot", "held", "on_table", "lost", "rolls"}]} (attacker first).
+func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
+	var units: Array = []
+	var rows: Array = []
+	for slot in [1, 2]:
+		for u in (army_manager.get_game_units_for_player(slot) if army_manager != null else []):
+			var gu := u as GameUnit
+			if gu != null:
+				units.append(gu)
+				rows.append([slot, not gu.is_destroyed(), bool(gu.unit_properties.get("mission_reserve", false)), unit_in_reserve(gu)])
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var ans: Dictionary = core.call("mission_reserve_round", JSON.stringify({"reserves": cfg, "round": round_number,
+		"attacker": int(mission_roles.get("attacker", 0)), "defender": int(mission_roles.get("defender", 0)), "units": rows}))
+	if ans.is_empty():
+		push_error("NmlCore.mission_reserve_round refused: %s" % str(core.call("last_error")))
+		return {"sides": []}
+	for side: Dictionary in ans["sides"]:
+		for k in ["held", "rolls"]:
+			side[k] = Array(side[k]).map(func(i: int) -> GameUnit: return units[i])
+	return ans
+
+
+## D8a adapter: throws the round's arrival die once for every unit in `held` (the core's `rolls`; `die` is
+## Callable() -> int, the real tray in a game), asks the core door mission_arrivals who arrives and stamps the answer.
+## Returns [{unit, roll, arrives}] in held order.
+func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arrive_on: int, die: Callable) -> Array:
 	var out: Array = []
-	if round_number < from_round or army_manager == null:
-		return out
-	var held: Array = []
 	var faces := PackedInt64Array()
-	for u in army_manager.get_game_units_for_player(slot):
-		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or not bool(gu.unit_properties.get("mission_reserve", false)) \
-				or not bool(gu.unit_properties.get("ambush_reserve", false)):
-			continue
-		held.append(gu)
+	for gu in held:
 		faces.append(int(die.call()))   # the tray throws; the rules core says who arrives
 	var arrives: Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
 	for i in held.size():
