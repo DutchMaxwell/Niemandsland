@@ -17,11 +17,9 @@
   ],
   "groups": {
     "deploy_sequence": [
-      "scripts/deployment_roll_off.gd:_valid",
       "scripts/deployment_roll_off.gd:core_roll",
       "scripts/main.gd:_on_solo_deploy_pressed",
       "scripts/main.gd:_solo_deploy_done_tail",
-      "scripts/main.gd:_solo_run_redeployment",
       "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases"
     ],
@@ -409,6 +407,8 @@
         "scripts/deployment_roll_off.gd:_init": "wires the command channel, the host test and the apply Callables of the roll-off relay; decides nothing",
         "scripts/deployment_roll_off.gd:_pairs": "reshapes the core door's flat dice list into pairs; decides nothing",
         "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
+        "scripts/deployment_roll_off.gd:_valid": "the online guest's check of the host's wire result: asks the core door roll_off_winner for the two dice and accepts the result only when its winner is the core's; decides nothing",
+        "scripts/main.gd:_solo_run_redeployment": "hands the roll-off winner (a fact: the both-AI launcher's opener or the guided deployment's record) to the core door redeploy_first_side, runs the core's Re-Deployment pass (redeployment_pass -> deploy_redeploy) from the side it names, logs each re-placed unit, and for a human army logs the hint when redeploy_carrier_of names a carrier among its live, not attached units; decides nothing",
         "scripts/main.gd:_solo_deploy_roll_off": "carries out the core door roll_off_seeded's answer (through from_seed): shows the dice, logs, and routes the core's winner to the AI's side and role pick or to the player's prompt; decides nothing",
         "scripts/solo/solo_controller.gd:arrival_rings_of": "packs the unit's profile for the core door arrival_rings and returns its answer; decides nothing",
         "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing",
@@ -1012,11 +1012,13 @@
       "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:redeployment_pass": [
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_run_redeployment"
     ],
     "scripts/solo/solo_controller.gd:redeploy_carrier_of": [
       "@deploy_placement",
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_run_redeployment"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_copy_rules": [
       "@deploy_reinforcement",

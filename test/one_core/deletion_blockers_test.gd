@@ -919,6 +919,27 @@ func test_the_ai_activation_bands_are_the_cores() -> void:
 		"NmlCore.activation_bands is missing").is_true()
 
 
+## Roll-off winner and the first Re-Deployment side (deploy_sequence): the online guest's check of the host's
+## roll-off asks the core who won those two dice (`NmlCore.roll_off_winner`), and the Re-Deployment pass starts with the
+## side the core names from the roll-off winner (`NmlCore.redeploy_first_side`). RED: compare the dice in `_valid`
+## again, or pick the first side (or the hint's "the AI" / "you") from `winner_is_ai` in `_solo_run_redeployment`.
+func test_no_table_code_names_a_roll_off_winner_or_the_first_re_deployment_side() -> void:
+	var valid := _span(_source("res://scripts/deployment_roll_off.gd"), "static func _valid(")
+	assert_str(valid).override_failure_message("_valid not found: the scan is blind").is_not_empty()
+	assert_str(valid).override_failure_message("_valid does not ask the core who won").contains(".call(\"roll_off_winner\"")
+	for gone in ["a > b", "a != b", "clampi(", "1 if "]:
+		assert_str(valid).override_failure_message("_valid judges the dice itself: %s" % gone).not_contains(gone)
+	var redeploy := _span(_source(MAIN), "func _solo_run_redeployment(")
+	assert_str(redeploy).override_failure_message("_solo_run_redeployment not found: the scan is blind").is_not_empty()
+	assert_str(redeploy).override_failure_message("Re-Deployment does not ask the core for its first side") \
+		.contains(".call(\"redeploy_first_side\", winner)")
+	assert_str(redeploy).override_failure_message("the pass does not start from the core's side").contains("redeployment_pass(first)")
+	for gone in ["var winner_is_ai", "if winner_is_ai", "var first: int = opener"]:
+		assert_str(redeploy).override_failure_message("_solo_run_redeployment names the first side itself: %s" % gone).not_contains(gone)
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	for door in ["roll_off_winner", "redeploy_first_side"]:
+		assert_bool(core != null and core.has_method(door)).override_failure_message("NmlCore.%s is missing" % door).is_true()
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:

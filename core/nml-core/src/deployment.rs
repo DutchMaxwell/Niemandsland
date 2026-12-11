@@ -159,11 +159,37 @@ pub fn roll_off_traced(rng: &mut GodotRng) -> RollOff {
         let d1 = rng.randi_range(1, 6);
         let d2 = rng.randi_range(1, 6);
         attempts.push((d1, d2));
-        if d1 != d2 {
-            return RollOff { attempts, winner: if d1 > d2 { 1 } else { 2 } };
+        let winner = roll_off_winner(d1, d2);
+        if winner != 0 {
+            return RollOff { attempts, winner };
         }
     }
     RollOff { attempts, winner: 1 }
+}
+
+/// Who wins one pair of roll-off dice: side 1 rolled `a`, side 2 rolled `b`. GF / AoF Advanced Rulebook v3.6.0 p.4,
+/// ROLL-OFFS: "all players involved in the roll-off must roll one die, and then compare their results. The player with
+/// the highest result wins the roll-off, and in the event of a tie the players must re-roll until there is a winner."
+/// 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
+/// [`roll_off_traced`] judges every pair it draws with it, and the online guest judges the host's wire result with it.
+pub fn roll_off_winner(a: i64, b: i64) -> i64 {
+    if !(1..=6).contains(&a) || !(1..=6).contains(&b) || a == b {
+        0
+    } else if a > b {
+        1
+    } else {
+        2
+    }
+}
+
+/// The side that places the first Re-Deployment unit, from the deployment roll-off's `roll_off_winner` (1 or 2). The
+/// army books (3.6.1, Re-Deployment): "Players alternate in placing Re-Deployment units, starting with the player that
+/// activates next." Re-Deployment happens after deployment, before round 1, so the next activation is round 1's first
+/// turn - GF / AoF Advanced Rulebook v3.6.0 p.7: "On the first round of the game, the player that won the deployment
+/// roll-off gets the first turn." 0 when `roll_off_winner` names no side. [`redeployment_pass_from`] takes the answer
+/// as its `first_side`.
+pub fn redeploy_first_side(roll_off_winner: i64) -> i64 {
+    if roll_off_winner == 1 || roll_off_winner == 2 { roll_off_winner } else { 0 }
 }
 
 /// The roll-off on a stream the core seeds itself: `GodotRng::new(seed)` is the table's `rng.seed = seed`, so a

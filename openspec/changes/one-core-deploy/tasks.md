@@ -158,6 +158,14 @@ existing deployment parity suites green with zero script errors.
   `deploy_settle` and read no rule name, registry entry or book chain themselves. No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/deploy_unit_kind.rs`, `test/one_core/core_deploy_unit_kind_door_test.gd`
   (registry and in-repo list sweep against the frozen table reading), identity games.
+- [x] 10.8 refactor(deploy): who wins a pair of roll-off dice (`NmlCore.roll_off_winner`, `deployment::roll_off_winner`,
+  which `roll_off_traced` judges every pair with) and which side places the first Re-Deployment unit
+  (`NmlCore.redeploy_first_side`, `deployment::redeploy_first_side`) are the core's: the online guest checks the host's
+  result against the core's winner, and `main._solo_run_redeployment` hands the roll-off winner and runs the pass from
+  the core's side. Rule: GF Advanced Rulebook 3.6.0 p.4 ROLL-OFFS, p.7 (the roll-off winner gets round 1's first
+  turn); army books 3.6.1 Re-Deployment ("starting with the player that activates next"). No outcome changes. Proof:
+  `core/nml-core/src/tests/deployment/roll_off_order.rs`, `test/one_core/core_roll_off_order_door_test.gd` (sweep
+  against the frozen table code, a planted inverted rule goes red), identity games.
 
 ## 11. Attack & Defend phase zones judged base-edge (behaviour change, human hand-over only)
 

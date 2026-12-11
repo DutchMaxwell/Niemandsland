@@ -2210,6 +2210,20 @@ impl NmlCore {
         d
     }
 
+    /// Who wins one pair of roll-off dice (`deployment::roll_off_winner`, GF / AoF Advanced Rulebook v3.6.0 p.4): 1 or 2
+    /// for the higher die, 0 for a tie or a value that is no die result. The online guest judges the host's result with it.
+    #[func]
+    fn roll_off_winner(&self, a: i64, b: i64) -> i64 {
+        nml_core::deployment::roll_off_winner(a, b)
+    }
+
+    /// The side that places the first Re-Deployment unit (`deployment::redeploy_first_side`): the player that activates
+    /// next, i.e. round 1's first turn, which the deployment roll-off's winner holds (p.7). 0 when the winner is no side.
+    #[func]
+    fn redeploy_first_side(&self, roll_off_winner: i64) -> i64 {
+        nml_core::deployment::redeploy_first_side(roll_off_winner)
+    }
+
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
     /// inches in `level_in`), `lots`, `arteries`, `connectors` (all `Ladder`, with `edge_in`), `landmarks` (kind, footprint, core
     /// `terrain` class, `solid`), `problems` (empty = accepted).

@@ -74,6 +74,7 @@
     mod place_no_stack;
     mod cargo_aboard;
     mod coherency_height;
+    mod roll_off_order;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle
     /// zone clamps its bounding square against (the driver's own read,

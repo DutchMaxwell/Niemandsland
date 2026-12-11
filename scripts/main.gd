@@ -1427,8 +1427,11 @@ func _solo_ensure_playing_phase() -> void:
 func _solo_run_redeployment(opener: int = 0) -> void:
 	if solo_controller == null:
 		return
-	var winner_is_ai := bool(_solo_deploy_fsm.get("winner_is_ai", true))
-	var first: int = opener if opener == 1 or opener == 2 else (solo_controller.ai_slot if winner_is_ai else solo_controller.human_slot)
+	# The roll-off winner is a FACT: the both-AI launcher hands it as `opener`, the guided deployment keeps it in its FSM.
+	# The rules core names the side that places the first Re-Deployment unit from it (`NmlCore.redeploy_first_side`).
+	var winner: int = opener if opener == 1 or opener == 2 \
+		else (solo_controller.ai_slot if bool(_solo_deploy_fsm.get("winner_is_ai", true)) else solo_controller.human_slot)
+	var first := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_first_side", winner))
 	for r in solo_controller.redeployment_pass(first):
 		var rd := r as Dictionary
 		if battle_log != null:
@@ -1448,7 +1451,7 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
 				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
 				+ "Move them by hand - the game does not check this yet.")
-				% [carrier.get_name(), "the AI" if winner_is_ai else "you"], false)
+				% [carrier.get_name(), "the AI" if first == solo_controller.ai_slot else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,
