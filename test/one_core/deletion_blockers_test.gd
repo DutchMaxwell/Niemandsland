@@ -929,6 +929,18 @@ func test_the_ai_activation_bands_are_the_cores() -> void:
 		"NmlCore.activation_bands is missing").is_true()
 
 
+## P4.D-27 retired: the interim wound-prompt guard is deleted. With the wound_alloc choice switch OFF it kept a volley, a cast
+## or a split whose human target had a casualty choice off the core (`_solo_wound_choice_matters` through
+## `_cast_wound_chooser`); the core decides where an owner has a choice (sim.rs `open_alloc_id`), and with the switch OFF it
+## lands its automatic order. RED: either function, a call to one, or the guard's hold reason back in the table.
+func test_the_interim_wound_prompt_guard_is_gone() -> void:
+	for path in [MAIN, ACTIVATION]:
+		var code: Array = Array(_source(path).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+		for name in ["_solo_wound_choice_matters(", "_cast_wound_chooser(", "\"wound_alloc_off\""]:
+			var hits: Array = code.filter(func(l: String) -> bool: return l.contains(name))
+			assert_array(hits).override_failure_message("%s still has or calls %s: %s" % [path, name, hits]).is_empty()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
