@@ -7,9 +7,15 @@ extends GdUnitTestSuite
 const SPOT := Vector2(0.1, -0.4)
 
 var _t: SkirmishTable
+var _epoch_before: int
+
+
+func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
 	if _t != null:
 		_t.teardown()
 	_t = null
