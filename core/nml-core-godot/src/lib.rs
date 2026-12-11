@@ -425,6 +425,24 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
+    /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
+    /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
+    /// true, "advance", "rush", "reach", "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or [], "lines": the band verdicts to log}`
+    /// or `{"ok": false, "reason"}`. One board serves the whole band block: the caller frees `h`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: f64, feat_advance_in: f64, feat_rush_in: f64,
+        vr_charge_in: f64, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = Seams { rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), ..self.seams_for_step() };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::activation_bands_of(&slot.statics, &slot.cap.state, &unit.to_string(), &target.to_string(), bounding_in,
+            [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
+    }
+
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
     /// inches and `"widened_by"` (the rules that add to the printed band). Empty, with `last_error()` set, for an
     /// unknown handle or unit. A `done` step_activation answer also carries `"delta"` (what changed, per unit).
@@ -1434,6 +1452,19 @@ impl NmlCore {
         nml_core::unit::royal_legion_range_in(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32)
     }
 
+    /// PR-4: a unit's own shooting permissions (`nml_core::unit::shoot_flags`) off the table's profile dictionary, read with
+    /// no board: `{"quick_shot", "versatile_reach_range_in"}`.
+    #[func]
+    fn shoot_flags(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let f = nml_core::unit::shoot_flags(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("quick_shot", f.quick_shot);
+        d.set("versatile_reach_range_in", f.versatile_reach_range_in);
+        d
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
@@ -1466,7 +1497,8 @@ impl NmlCore {
     }
 
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
-    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias"}`. GF v3.6 Ambush: "May be set aside before deployment".
+    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias", "rapid"}`. GF v3.6 Ambush: "May be set aside before
+    /// deployment"; `rapid` = Rapid Ambush ("including the first" round).
     #[func]
     fn reserve_claim(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
@@ -1477,6 +1509,7 @@ impl NmlCore {
         d.set("alias", &GString::from(&c.alias));
         d.set("counts_as", &GString::from(&c.counts_as));
         d.set("infiltrate_alias", c.infiltrate_alias);
+        d.set("rapid", c.rapid);
         d
     }
 
@@ -1492,6 +1525,22 @@ impl NmlCore {
         d.set("ring_m", r.ring_m);
         d.set("repel_m", r.repel_m);
         d.set("beacon_m", r.beacon_m);
+        d
+    }
+
+    /// How the deployment doors treat the unit `profile` (the table's profile dictionary; `deployment::deploy_unit_kind`):
+    /// `{"ignores_terrain"` (Strider / Flying), `"vanguard"`, `"place_in_in"` (the Vanguard entry's reach, 9" default),
+    /// `"skirmish"` (book chain at or under 6")`}`. The rule is the core's; this only converts.
+    #[func]
+    fn deploy_unit_kind(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let k = nml_core::deployment::deploy_unit_kind(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("ignores_terrain", k.ignores_terrain);
+        d.set("vanguard", k.vanguard);
+        d.set("place_in_in", k.place_in_in);
+        d.set("skirmish", k.skirmish);
         d
     }
 

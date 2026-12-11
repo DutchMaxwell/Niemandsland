@@ -265,6 +265,27 @@ fn scouts_set_aside_keeps_living_unjoined_scouts_out_of_reserve() {
     assert!(deployment::scouts_set_aside(&[]).is_empty());
 }
 
+/// D7 — the Ambush set-aside (`set_aside_human_ambush` and `_set_aside_offtable_ambush`'s old filters): alive, the
+/// reserve claim, not joined, not riding a transport (S1.5: cargo rides its transport), not held, not deployed.
+#[test]
+fn ambush_set_aside_holds_back_living_unplaced_claimants_only() {
+    use deployment::SideUnit;
+    let u = |alive, attached, riding, reserved, deployed| SideUnit {
+        alive, attached, riding, reserved, deployed, ambush: true, ..SideUnit::default()
+    };
+    let side = [
+        u(true, false, false, false, false),  // 0 an Ambush squad on its tray: set aside
+        SideUnit { ambush: false, ..u(true, false, false, false, false) }, // 1 no claim
+        u(false, false, false, false, false), // 2 destroyed
+        u(true, true, false, false, false),   // 3 a joined hero: deploys with its host
+        u(true, false, true, false, false),   // 4 riding a transport: cargo
+        u(true, false, false, true, false),   // 5 already held
+        u(true, false, false, false, true),   // 6 deployed on the table
+    ];
+    assert_eq!(deployment::ambush_set_aside(&side), vec![0]);
+    assert!(deployment::ambush_set_aside(&[]).is_empty());
+}
+
 /// The main stage (`_deployed_count` / `_solo_human_main_units`' old filter): alive, not joined, not a Scout, not in
 /// reserve; a unit riding a transport still counts (the table never asked whether it rides).
 #[test]

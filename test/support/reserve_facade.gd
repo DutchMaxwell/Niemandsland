@@ -48,3 +48,8 @@ static func reserve_cfg(main: Node) -> Dictionary:
 
 static func deploy_board_in(main: Node) -> Vector2:
 	return main._deploy_board_in()
+
+
+## The table's Start Game / Ready button (its deployment gate and the Start-Game set-aside included).
+static func press_start(main: Node) -> void:
+	main._on_start_game_pressed()
