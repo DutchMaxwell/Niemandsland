@@ -40,6 +40,33 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
+## its living models' positions and base radii and the models it was built with, over the controller's board read
+## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
+static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
+	if unit == null or sc == null:
+		return false
+	var rows := PackedFloat64Array()
+	for m in unit.get_alive_models():
+		var node: Node3D = (m as ModelInstance).node
+		if node != null and is_instance_valid(node):
+			var p := node.global_position
+			rows.append_array([p.x, p.y, p.z, SoloController.model_base_radius_m(m as ModelInstance)])
+	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
+
+
+## G4-T2 (the Hero rule): the member of `unit`'s joined chain that holds its models now, the rules core's answer
+## (`NmlCore.rules_chain_holder` over `AiEv.rules_view`): the unit while it has living models, else its first living
+## joined hero, else null; below EPOCH_73_V36 the unit. Maps the core's index back to the unit; decides nothing.
+static func chain_holder(unit: GameUnit) -> GameUnit:
+	if unit == null:
+		return null
+	var k := int(rules_core().rules_chain_holder(AiEv.rules_view(unit), AiActRecorder.rules_epoch))
+	if k <= 0:
+		return unit if k == 0 else null
+	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
+
+
 ## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
 ## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
@@ -212,7 +239,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 		return 0
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
-		maxi(sc.game_rounds, round_no), sc.majority_in_cover, sc._has_los, sc.terrain_type_at,
+		maxi(sc.game_rounds, round_no), unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at,
 		int(sc.ai_slot) if viewer < 0 else viewer)
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)

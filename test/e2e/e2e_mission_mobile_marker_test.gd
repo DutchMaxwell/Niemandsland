@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## flag yet (D14.4), so the markers are set directly.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -72,6 +73,15 @@ func test_ai_defender_walks_the_marker_and_logs_it() -> void:
 	_main._solo_mobile_marker_round_start()
 	assert_float(_z_in()).is_equal_approx(-12.0, 0.01)
 	assert_str(str(_main.battle_log.entries().back().get("text", ""))).contains("moves the marker")
+
+
+## one-core-beats 11.2: the both-AI round start runs the core's beat order with the mobile marker in it, so the defender's
+## AI walks the VIP marker in an AI-vs-AI game as in a solo game. RED before the fix: the both-AI round start skipped it.
+func test_the_both_ai_round_start_walks_the_marker() -> void:
+	SoloHarness.start(_main, [2], 1)
+	_main.set_both_ai(true)
+	await ArrivalFacade.round_start(_main, 2)
+	assert_float(_z_in()).override_failure_message("the both-AI round start left the VIP marker still").is_equal_approx(-12.0, 0.01)
 
 
 func test_a_marker_the_attacker_holds_stays_put() -> void:

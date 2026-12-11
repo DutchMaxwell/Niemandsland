@@ -1064,6 +1064,31 @@ pub fn base_in_terrain(centre: V3, radius: f64, t: &Terrain, class_check: fn(i32
     false
 }
 
+/// Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12, D15): one base FULLY inside cover terrain - its centre AND 8 rim
+/// points at `r` all give cover; `r <= 0` reads the centre alone ("mostly inside"). `type_at` is the board read.
+pub fn base_fully_in_cover(p: V3, r: f64, type_at: &impl Fn(V3) -> i32) -> bool {
+    gives_cover(type_at(p))
+        && (r <= 0.0
+            || (0..8).all(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 8.0;
+                gives_cover(type_at(crate::geom::add(p, [(a.cos() * r) as f32, 0.0, (a.sin() * r) as f32])))
+            }))
+}
+
+/// Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12): "If the majority of models in a unit are fully inside a piece of
+/// Cover terrain [...] (for multi-model units), or that are mostly inside Cover terrain [...] (for single-model units), they
+/// get +1 to Defense rolls when blocking hits from shooting attacks." One unit's living models at `positions` (base radius
+/// `radii[k]`, the default base when missing): a unit BUILT with one model (`built_models <= 1`, not one survivor of a
+/// squad) by its centre, a squad when strictly more than half of its bases lie fully inside. No model: not in cover.
+pub fn majority_in_cover(positions: &[V3], radii: &[f64], built_models: usize, type_at: impl Fn(V3) -> i32) -> bool {
+    let single = built_models <= 1;
+    let fully = positions.iter().enumerate().filter(|&(k, &p)| {
+        let r = if single { 0.0 } else { radii.get(k).copied().unwrap_or(crate::sim::DEFAULT_BASE_RADIUS_M) };
+        base_fully_in_cover(p, r, &type_at)
+    });
+    fully.count() * 2 > positions.len()
+}
+
 /// Test board of the heightfield steps: an `nx` x `nz` tier grid of 3 in cells on a table of the same size (yaw 0,
 /// board-centred), no painted terrain. `level_in` is row-major; `ladders` are `[low, high]` cell indices.
 #[cfg(test)]
