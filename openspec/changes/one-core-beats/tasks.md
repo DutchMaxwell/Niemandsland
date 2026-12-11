@@ -132,4 +132,5 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [ ] 11.3 fix(core): the round-start order is the owner's dominant pick (GF / AoF Advanced Rulebook v3.6.0 p.13: the
   player the rules affect decides the order): Shaken recovery, Ambush arrivals and Reinforcement before the growth
   markers, so a recovered or just-arrived grower gets its marker; new rules epoch.
-- [ ] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat runs on that path today).
+- [x] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat ran on that path): it runs
+  the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).
