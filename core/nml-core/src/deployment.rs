@@ -1894,6 +1894,8 @@ pub fn deploy_footprint_for(n: usize, base_r: f64, system: &str, rules_epoch: u3
 /// A unit's `n` models (its own and its joined heroes') put down at `spot` (`_place_unit_at`'s loose branch): the
 /// footprint its leg checked (`place_deployed_models` / `place_arrived_models`, each from its epoch) or the fixed grid.
 /// A regiment whose tray is gone has no footprint of its own (its block is the tray's) and takes the fixed grid.
+// The table drop's inputs one to one (parity-critical); a bundling struct would only rename them.
+#[allow(clippy::too_many_arguments)]
 pub fn place_loose_models(
     spot: (f64, f64),
     n: usize,

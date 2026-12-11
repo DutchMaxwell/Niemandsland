@@ -2063,7 +2063,9 @@ impl NmlCore {
     /// the reserve arrival checked (from `EPOCH_113_ZONE_LAYOUT` / `EPOCH_114_ARRIVAL_LAYOUT`), anything else = the fixed
     /// grid; `system` the unit's game_system (its book chain shrinks the footprint); a `regiment` whose tray is gone takes
     /// the fixed grid. The rule is the core's; this only converts.
+    // The table drop's inputs one to one (parity-critical), like `deployment::place_loose_models`.
     #[func]
+    #[allow(clippy::too_many_arguments)]
     fn place_models(&self, spot: Vector2, n: i64, base_r: f64, system: GString, regiment: bool, leg: GString, rules_epoch: i64) -> PackedVector2Array {
         use nml_core::deployment::PlaceLeg;
         let leg = match leg.to_string().as_str() {
