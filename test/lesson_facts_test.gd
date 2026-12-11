@@ -29,8 +29,7 @@ class FakeDock extends Node:
 		return presented
 
 class FakeSC extends Node:
-	func nearest_melee_gap_in(_a: GameUnit, _b: GameUnit) -> float:
-		return 3.0
+	pass
 
 class FakeLog extends Node:
 	signal entry_added(entry: Dictionary)
@@ -275,7 +274,7 @@ func test_card_presented_reads_the_unit_dock() -> void:
 	assert_bool(facts.snapshot().get("card_presented", false)).is_true()
 
 
-func test_enemy_gap_in_reads_the_solo_controller() -> void:
+func test_enemy_gap_in_reads_the_core_gap() -> void:
 	var sc: FakeSC = auto_free(FakeSC.new())
 	add_child(sc)
 	var main: FakeMain = auto_free(FakeMain.new())
@@ -289,8 +288,10 @@ func test_enemy_gap_in_reads_the_solo_controller() -> void:
 	var facts := Facts.new()
 	facts.setup({"army_manager": army, "main": main})
 	var snap := facts.snapshot()
-	assert_float(snap.tags.alpha.enemy_gap_in).is_equal(3.0)
-	assert_float(snap.tags.target.enemy_gap_in).is_equal(3.0)
+	# One metre apart, two default bases (no unit properties): the rules core's base-edge gap.
+	var gap := (1.0 - 2.0 * SeparationChecker.DEFAULT_BASE_RADIUS_M) / 0.0254
+	assert_float(snap.tags.alpha.enemy_gap_in).is_equal_approx(gap, 1e-4)
+	assert_float(snap.tags.target.enemy_gap_in).is_equal_approx(gap, 1e-4)
 
 
 func test_battle_log_marks_pile_in_and_consolidation() -> void:

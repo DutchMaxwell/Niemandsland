@@ -163,3 +163,17 @@ func test_export_to_file_writes_and_returns_absolute_path() -> void:
 	assert_bool(FileAccess.file_exists(path)).is_true()
 	assert_str(FileAccess.get_file_as_string(path)).contains("Battle started")
 	DirAccess.remove_absolute(path)   # clean up the temp export
+
+
+## #314 — the to-hit breakdown must print whenever ANY rule spoke, even at NET 0: Artillery +1 and "Indirect moved -1"
+## cancelled to 0 and the old mod==0 guard swallowed both lines.
+func test_hit_mod_worth_logging_prints_cancelled_modifiers() -> void:
+	assert_bool(BattleLog.hit_mod_worth_logging(0, "Artillery +1, Indirect moved -1")).is_true()
+	assert_bool(BattleLog.hit_mod_worth_logging(0, "Artillery: no +1 (target within 9\")")).is_true()
+	assert_bool(BattleLog.hit_mod_worth_logging(1, "Artillery +1")).is_true()
+
+
+## Unmodified shots stay silent — no note, no net modifier, no line (spam guard).
+func test_hit_mod_worth_logging_stays_silent_without_notes() -> void:
+	assert_bool(BattleLog.hit_mod_worth_logging(0, "")).is_false()
+	assert_bool(BattleLog.hit_mod_worth_logging(0, "   ")).is_false()

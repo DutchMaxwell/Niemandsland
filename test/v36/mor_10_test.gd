@@ -72,7 +72,7 @@ func _aura_lines(t: Dictionary) -> Array:
 ## The fixture measures the gap it claims: the two engines agree on the 5" / 7" cases through this number.
 func test_the_fixture_gap_is_the_base_edge_gap() -> void:
 	var t := _table(5.0)
-	assert_float(float(t["solo"].nearest_melee_gap_in(t["squad"], t["hero"]))).is_equal_approx(5.0, 0.05)
+	assert_float(float(CoreActivation.melee_gap_in(t["squad"], t["hero"]))).is_equal_approx(5.0, 0.05)
 
 
 ## RED on origin/main: the squad tests on its own Q5 whatever stands next to it.
