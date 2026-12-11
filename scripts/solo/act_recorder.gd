@@ -1237,9 +1237,9 @@ static func _melee_shroud_params(target: GameUnit) -> Array:
 		return []
 	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch):
 		return [float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in",
-				AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
+				CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in",
-				AiCombatMath.SHROUD_FLOOR_IN))]
+				CoreActivation.rules_core().combat_shroud_floor_in()))]
 	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
 		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
 			var ed := e as Dictionary
@@ -1250,7 +1250,7 @@ static func _melee_shroud_params(target: GameUnit) -> Array:
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
 			if pen <= 0.0:
 				continue
-			return [pen, float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN)))]
+			return [pen, float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))]
 	return []
 
 

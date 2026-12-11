@@ -963,9 +963,9 @@ func test_attention_beat_is_named_and_fast_ai_compresses_it() -> void:
 # === Blast(X) + Reliable (GF v3.5.1) ===
 
 func test_reliable_shoots_at_quality_2() -> void:
-	assert_int(AiCombatMath.reliable_quality(4, true)).is_equal(2)
-	assert_int(AiCombatMath.reliable_quality(4, false)).is_equal(4)
-	assert_int(AiCombatMath.reliable_quality(2, true)).is_equal(2)
+	assert_int(AiEv.core.combat_reliable_quality(4, true)).is_equal(2)
+	assert_int(AiEv.core.combat_reliable_quality(4, false)).is_equal(4)
+	assert_int(AiEv.core.combat_reliable_quality(2, true)).is_equal(2)
 
 
 func test_shooting_profile_threads_blast_reliable_and_deadly() -> void:

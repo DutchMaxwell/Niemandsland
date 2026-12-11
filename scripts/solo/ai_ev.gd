@@ -1,7 +1,7 @@
 class_name AiEv
 extends RefCounted
 ## Solo-AI capstone — the EXPECTED-VALUE metric that fills exactly the decision points the official OPR
-## Solo & Co-Op rules leave undefined, computed from the SAME rule-aware AiCombatMath helpers the dice
+## Solo & Co-Op rules leave undefined, computed from the SAME rule-aware core `combat_*` doors the dice
 ## resolution uses (one math, no second truth). Pure + deterministic: probabilities, never dice — same
 ## inputs, same decision (the deterministic-tree philosophy, docs/SOLO_AI_PLAN.md "hybrid policy").
 ##
@@ -212,7 +212,7 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 		morale_bonus = SoloController.morale_bonus_of(unit) - SoloController.morale_rating_of(unit)
 	elif RulesRegistry.unit_rule_active(unit, "Banner"):
-		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", AiCombatMath.BANNER_MORALE_BONUS))
+		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", core.combat_banner_morale_bonus()))
 	# The unit's defence, evasion, Brace, Parry, wound-ignore and Aircraft facts are the core's (unit::table_unit_facts).
 	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
 	var rv := rules_view(unit)
@@ -260,8 +260,7 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		# SHO-17e (rules 3.6): the Guarded family's charge-leg gate — the shared 6" charge threshold
 		# from EPOCH_73_V36, 0.0 below it (the old estimate numbers). The melee EV reads the W1.5b
 		# pre-charge gap against it; the shot leg keeps the over-9" gate.
-		"guarded_charge_over_in": AiCombatMath.CHARGE_LONG_RANGE_IN \
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0,
+		"guarded_charge_over_in": core.combat_charge_over_in(AiActRecorder.rules_epoch),
 		"ranged_shrouding": core.ev_rule_on_family(rv, "Ranged Shrouding", AiActRecorder.rules_epoch),
 		"shielded": facts["shielded"],
 		"in_cover": in_cover,
@@ -588,7 +587,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 
 ## Expected wounds ONE weapon profile (AiShooting profile dict) deals to `def_ctx`, mirroring the real
 ## resolution step for step — to-hit modifiers, per-6 bonus hits, Blast, the Rending AP(+4) sub-batch,
-## Bane save re-rolls, Deadly's Tough cap and the defender's Regeneration all use the same AiCombatMath
+## Bane save re-rolls, Deadly's Tough cap and the defender's Regeneration all use the same core `combat_*`
 ## rules as the dice path. `dist_in` gates the over-9" rules (ranged); melee is profile range 0.
 ## SHO-18e (rules 3.6): the offensive Surge/Shred alias families pay only from a shot over 9" or
 ## a charge over 6". `dist_in` is the distance `melee_ev` hands in (the W1.5b charge gap, 0.0 off
@@ -598,7 +597,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 static func _alias_gate_fires(melee: bool, dist_in: float) -> bool:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return true
-	return dist_in > (AiCombatMath.CHARGE_LONG_RANGE_IN if melee else AiCombatMath.LONG_RANGE_IN)
+	return dist_in > (core.combat_charge_gate_in(AiActRecorder.rules_epoch) if melee else core.combat_long_range_in())
 
 
 static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary, dist_in: float, charging: bool) -> float:
@@ -638,16 +637,16 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 					melee_mod = 0
 			target = target - melee_mod
 	else:
-		target = AiCombatMath.reliable_quality(quality, bool(profile.get("reliable", false)))
+		target = core.combat_reliable_quality(quality, bool(profile.get("reliable", false)))
 		# SHO-05 (rules 3.6): gate the shooter's own Artillery +1 the way the dice path does — a
 		# Hold and a target past `shooter_over_in` (0/false below 73 = the over-9" gate alone).
-		var art_bonus: int = AiCombatMath.ARTILLERY_SHOOTER_HIT_BONUS
+		var art_bonus: int = core.combat_artillery_shooter_hit_bonus()
 		var art_over := float(att.get("artillery_shooter_over_in", 0.0))
 		if bool(att.get("artillery", false)) and (
 				(bool(att.get("artillery_shooter_needs_hold", false)) and not bool(att.get("held", true)))
 				or (art_over > 0.0 and dist_in <= art_over)):
 			art_bonus = 0
-		var art_own: int = art_bonus if (bool(att.get("artillery", false)) and dist_in > AiCombatMath.LONG_RANGE_IN) else 0
+		var art_own: int = art_bonus if (bool(att.get("artillery", false)) and dist_in > core.combat_long_range_in()) else 0
 		# SHO-06e (rules 3.6): the target-side Artillery penalty is -1 past `target_over_in`, only
 		# while most models carry the rule and the target has NOT moved this round (`held` is the
 		# same per-unit no-move stamp SHO-05 reads). Below 73 the keys stamp 0/0/false: old leg.
@@ -658,7 +657,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 			art_target_on = bool(def_ctx.get("artillery_target_most_models", false)) \
 				and bool(def_ctx.get("held", true))
 		var art_target_pen: int = int(def_ctx.get("artillery_target_hit_penalty_v36", 1))
-		var target_pen_arg: int = art_target_pen if art_target_v36 else AiCombatMath.ARTILLERY_TARGET_HIT_PENALTY
+		var target_pen_arg: int = art_target_pen if art_target_v36 else core.combat_artillery_target_hit_penalty()
 		var enemy_mod: int = core.combat_shooting_hit_modifier(dist_in,
 			bool(att.get("artillery", false)), bool(def_ctx.get("stealth", false)),
 			art_target_on if not art_target_v36 else false, bool(def_ctx.get("evasive", false)),
@@ -684,9 +683,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var versatile := {}
 	# Rules 3.6 (SHO-19): the map's no-gate switch lifts the band for Versatile Expert; a
 	# CHARGE measures the 6\" band from EPOCH_73_V36 (twin: combat.rs charge_gate_in), a shot 9\".
-	var gate_in: float = AiCombatMath.LONG_RANGE_IN
-	if melee and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		gate_in = AiCombatMath.CHARGE_LONG_RANGE_IN
+	var gate_in: float = core.combat_charge_gate_in(AiActRecorder.rules_epoch) if melee else core.combat_long_range_in()
 	if bool(profile.get("versatile_attack", false)) \
 			and (bool(profile.get("versatile_no_gate", false)) or dist_in > gate_in) \
 			and (not melee or charging):
@@ -708,7 +705,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var fatigue_mutes := melee and bool(att.get("fatigued", false)) \
 		and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
 	# — Per-unmodified-6 bonus hits (expected +attacks/6 each; "only the original hit counts as a 6") —
-	if not melee and bool(profile.get("relentless", false)) and dist_in > AiCombatMath.LONG_RANGE_IN:
+	if not melee and bool(profile.get("relentless", false)) and dist_in > core.combat_long_range_in():
 		hits += attacks * SIX_P
 	if not fatigue_mutes and bool(profile.get("surge", false)) \
 			and (not bool(profile.get("surge_alias", false)) or alias_gate_fires \
@@ -727,7 +724,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	#   resolution's rending_ap_hits cap convention). Fallback keeps Rending/Destructive byte-identical.
 	var on6_ap := int(profile.get("on6_ap", 0))
 	if on6_ap == 0 and (bool(profile.get("rending", false)) or bool(profile.get("destructive", false))):
-		on6_ap = AiCombatMath.RENDING_AP_BONUS
+		on6_ap = core.combat_rending_ap_bonus()
 	# MEL-09e / MEL-09e-fix (rules 3.6): a Fatigued melee striker's sixes still hit but
 	# fire no rule, so the whole on-6 AP sub-batch is priced at zero — the resolver's
 	# `on6 = 0` twin.
@@ -762,7 +759,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	# Guarded (rules 3.6): the +1 needs the attack to cross the stamped gate — the shot distance
 	# over 9", or (SHO-17e) the W1.5b pre-charge gap over the 6" charge gate; 0.0 below the epoch
 	# keeps the old melee number. The charge side rides `melee_ev`'s `charge_dist_in`.
-	var guard_gate: float = AiCombatMath.LONG_RANGE_IN if not melee \
+	var guard_gate: float = core.combat_long_range_in() if not melee \
 		else float(def_ctx.get("guarded_charge_over_in", 0.0))
 	if guard_gate > 0.0:
 		defense = core.combat_guarded_defense(defense,
@@ -805,7 +802,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var deadly_cap := maxi(int(def_ctx.get("tough", 1)), 1)
 	var deadly_unsaved := unsaved   # A4: the raw unsaved count, before ×X
 	if deadly > 0:
-		unsaved *= float(AiCombatMath.deadly_multiplier(deadly, deadly_cap))
+		unsaved *= float(core.combat_deadly_multiplier(deadly, deadly_cap))
 	# — Shred (wave 5): every save die (one per hit) that lands a natural 1 deals +1 wound — expected
 	#   +hits/6, NOT Deadly-multiplied (mirrors the dice path's save-step reading) —
 	if bool(profile.get("shred", false)) \
@@ -823,7 +820,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 		# worth more than the capped X × keep above. Below it nothing changes (byte-identical). The core's
 		# twin (combat.rs) reads the frozen EPOCH_72_PLAYTEST_RULES, so this mirror does too.
 		if deadly > deadly_cap and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_72_PLAYTEST_RULES:
-			unsaved += deadly_unsaved * (AiCombatMath.deadly_regen_dealt(deadly, deadly_cap, keep) - float(deadly_cap) * keep)
+			unsaved += deadly_unsaved * (core.combat_deadly_regen_dealt(deadly, deadly_cap, keep) - float(deadly_cap) * keep)
 	return unsaved
 
 
@@ -839,12 +836,12 @@ static func block_chance(defense: int, ap: int, bane: bool) -> float:
 ## The widened Bane window (rules 3.6 spell tokens): every successful unmodified save at or above
 ## `from` re-rolls once, in addition to the base sixes. `from >= 6` is exactly block_chance.
 static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> float:
-	if from >= AiCombatMath.UNMODIFIED_SIX:
+	if from >= core.combat_unmodified_six():
 		return block_chance(defense, ap, bane)
 	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
 	if bane:
-		var target := clampi(int(core.combat_save_target(defense, ap)), AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX)
-		var first := maxi(clampi(from, AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX), target)
+		var target: int = core.combat_modified_hit_target(core.combat_save_target(defense, ap), 0)
+		var first := maxi(core.combat_modified_hit_target(from, 0), target)
 		p -= float(7 - first) / 6.0 * (1.0 - p)
 	return clampf(p, 0.0, 1.0)
 
@@ -876,7 +873,7 @@ static func shoot_ev(profiles: Array, att: Dictionary, def_ctx: Dictionary, dist
 		# Ranged Shrouding on the DEFENDER shortens every profile's working range (-6" min 6") before
 		# the in-range gate — so the AI never counts EV a shrouded target's denial would deny.
 		var reach: float = core.combat_shrouded_reach(float(profile.get("range", 0)),
-			AiCombatMath.SHROUD_RANGE_PENALTY_IN, AiCombatMath.SHROUD_FLOOR_IN) if shrouded \
+			core.combat_shroud_range_penalty_in(), core.combat_shroud_floor_in()) if shrouded \
 			else float(profile.get("range", 0))
 		if reach >= ceilf(dist_in) and int(profile.get("range", 0)) > 0:
 			total += profile_ev(profile, att, def_ctx, dist_in, false)
@@ -907,7 +904,7 @@ static func ravage_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	var dice := int(att.get("ravage", 0)) * maxi(int(att.get("models", 0)), 0)
 	if dice <= 0:
 		return 0.0
-	var wounds: float = float(dice) * core.combat_success_chance(AiCombatMath.RAVAGE_WOUND_TARGET)
+	var wounds: float = float(dice) * core.combat_success_chance(core.combat_ravage_wound_target())
 	if bool(def_ctx.get("regeneration", false)):
 		wounds *= 1.0 - core.combat_success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
 	return wounds
@@ -931,10 +928,10 @@ static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	var heavy_raw := int(att.get("heavy_impact", 0)) * models
 	var heavy_cut := mini(counter, heavy_raw)
 	var heavy_dice := heavy_raw - heavy_cut
-	var dice := AiCombatMath.impact_total_dice(int(att.get("impact", 0)), models, counter - heavy_cut)
+	var dice: int = core.combat_impact_total_dice(int(att.get("impact", 0)), models, counter - heavy_cut)
 	if dice + heavy_dice <= 0:
 		return 0.0
-	var p_hit: float = core.combat_success_chance(AiCombatMath.IMPACT_HIT_TARGET)
+	var p_hit: float = core.combat_success_chance(core.combat_impact_hit_target())
 	var defense: int = core.combat_shielded_defense(int(def_ctx.get("defense", 4)), bool(def_ctx.get("shielded", false)))
 	# Rules 3.6 (maintainer ruling): Parry reduces the hits of ordinary melee attacks only, so Impact hits
 	# (the Heavy Impact pool too) go straight to the saves. The table's dice path never parried them.
@@ -976,7 +973,7 @@ static func charge_score(our_profiles: Array, us: Dictionary, their_profiles: Ar
 	# Valiant-family share drops; a plain Banner keeps its +1. Negative distance = unknown.
 	var morale_bonus := int(us.get("morale_bonus", 0))
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and charge_dist_in >= 0.0 and charge_dist_in <= AiCombatMath.CHARGE_LONG_RANGE_IN:
+			and charge_dist_in >= 0.0 and charge_dist_in <= core.combat_charge_gate_in(AiActRecorder.rules_epoch):
 		morale_bonus -= mini(int(us.get("valiant_bonus", 0)), morale_bonus)
 	risk_weight *= maxf(0.0, 1.0 - float(morale_bonus) * SIX_P)
 	return dealt - taken * risk_weight

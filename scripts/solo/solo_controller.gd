@@ -5573,7 +5573,7 @@ static func sim_move_bands(unit: GameUnit) -> Dictionary:
 static func musician_move_bonus_in(unit: GameUnit) -> float:
 	if unit == null or not RulesRegistry.unit_rule_active(unit, "Musician"):
 		return 0.0
-	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", AiCombatMath.MUSICIAN_MOVE_BONUS_IN))
+	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", CoreActivation.rules_core().combat_musician_move_bonus_in()))
 
 
 ## The Bounding family's carried rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...), [] without one.
@@ -5642,7 +5642,7 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 			continue
 		if RulesRegistry.unit_rule_active(member, "Banner"):
 			var plain := int(RulesRegistry.unit_param(member, "Banner", "morale_bonus",
-				AiCombatMath.BANNER_MORALE_BONUS))
+				CoreActivation.rules_core().combat_banner_morale_bonus()))
 			if plain > best:
 				best = plain
 				best_name = "Banner"
@@ -5838,8 +5838,8 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch) and not _shroud_gone(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
 		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))
 	# Coverage wave: Melee-Shrouding aliases AND the melee half of composite Ranged-Shrouding
 	# aliases (Darkborn: "-2\" movement to a min. of 6\" when trying to charge").
 	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
@@ -5853,7 +5853,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 			if pen <= 0.0 or _shroud_gone(target, sp, round_now):
 				continue
 			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
-				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
+				float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in()))))
 	return rush_in
 
 

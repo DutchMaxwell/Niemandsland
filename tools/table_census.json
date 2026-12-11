@@ -86,7 +86,6 @@
       "scripts/solo/ai_spell.gd:COIN_FLIP_P"
     ],
     "planner_shared": [
-      "scripts/solo/ai_combat_math.gd",
       "scripts/solo/ai_ev.gd:aura_granted_rules",
       "scripts/solo/ai_ev.gd:aura_granted_rule",
       "scripts/solo/ai_ev.gd:brace_unit_rule"
@@ -1750,11 +1749,6 @@
   },
   "tag_vocabulary": "erlkoenig live_helper table_live tree gd_search table_dead tools_only test_only dead",
   "planner_tags": {
-    "scripts/solo/ai_combat_math.gd": {
-      "table_dead": "hit_mod_worth_logging",
-      "table_live": "battleborn_recovers deadly_multiplier deadly_regen_dealt reliable_quality",
-      "tree": "impact_total_dice"
-    },
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "",
       "live_helper": "aura_granted_rule aura_granted_rules",
