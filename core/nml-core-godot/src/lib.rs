@@ -2301,6 +2301,27 @@ impl NmlCore {
         out
     }
 
+    /// D8a: the slots a mission's reserve rule (`reserves_json` = the catalog entry) covers, attacker first
+    /// (`deployment::mission_reserve_sides`). Returns `{"sides"}`; `{}` + `last_error()` on a malformed entry.
+    #[func]
+    fn mission_reserve_sides(&mut self, reserves_json: GString, attacker: i64, defender: i64) -> VarDictionary {
+        self.deploy_call("mission_reserve_sides", || deploycall::reserve_sides(&reserves_json.to_string(), attacker, defender))
+    }
+
+    /// D8a/D11a: a mission's reserves at a round start, per covered side (`deployment::mission_reserve_round`): see
+    /// `deploycall::reserve_round`.
+    #[func]
+    fn mission_reserve_round(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("mission_reserve_round", || deploycall::reserve_round(&query_json.to_string()))
+    }
+
+    /// D8a: the first mission reserve a player's hand-over places against its rule (`deployment::mission_reserve_judge`):
+    /// see `deploycall::reserve_judge`.
+    #[func]
+    fn mission_reserve_judge(&mut self, query_json: GString, centres: PackedVector2Array) -> VarDictionary {
+        self.deploy_call("mission_reserve_judge", || deploycall::reserve_judge(&query_json.to_string(), centres.as_slice()))
+    }
+
     /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
     /// `deploy_edge`, up to 12", stopping 6" short of it (`mission::vip_walk_z`).
     #[func]

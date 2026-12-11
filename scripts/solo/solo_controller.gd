@@ -9391,7 +9391,11 @@ static func gate_violation(gates: Dictionary, models: Array, enemy: Array, frien
 	var base := func(b: Dictionary) -> Array: return [(b["pos"] as Vector2).x, (b["pos"] as Vector2).y, float(b["radius"])]
 	var q := {"unit": models.map(base), "enemies": enemy.map(base), "friends": friends.map(base),
 		"markers": markers.map(func(p: Vector2) -> Array: return [p.x, p.y]), "gates": gates}
-	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_gate_break", JSON.stringify(q))
+	return gate_words((ClassDB.instantiate("NmlCore") as Object).call("deploy_gate_break", JSON.stringify(q)))
+
+
+## The refusal text of a core gate answer {kind, limit_in} ("" = no gate broken).
+static func gate_words(why: Dictionary) -> String:
 	var limit := _gate_in(float(why.get("limit_in", 0.0)))
 	match str(why.get("kind", "")):
 		"enemy":
@@ -9975,20 +9979,37 @@ func mission_reserve_set(units: Array) -> void:
 			ambush_reserve.append(gu)
 
 
-## Roll the round's arrival die once for every held mission reserve of `slot` (from `from_round` on):
-## `die` is Callable() -> int (the real tray in a game). Returns [{unit, roll, arrives}] in held order.
-func mission_arrival_rolls(slot: int, round_number: int, from_round: int, arrive_on: int, die: Callable) -> Array:
+## D8a/D11a adapter: packs every unit of both slots as `[side, alive, mission reserve, held]` for the core door
+## mission_reserve_round and returns its answer with the row indices turned into units: {"arrive_on", "from_round",
+## "open", "sides": [{"slot", "held", "on_table", "lost", "rolls"}]} (attacker first).
+func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
+	var units: Array = []
+	var rows: Array = []
+	for slot in [1, 2]:
+		for u in (army_manager.get_game_units_for_player(slot) if army_manager != null else []):
+			var gu := u as GameUnit
+			if gu != null:
+				units.append(gu)
+				rows.append([slot, not gu.is_destroyed(), bool(gu.unit_properties.get("mission_reserve", false)), unit_in_reserve(gu)])
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var ans: Dictionary = core.call("mission_reserve_round", JSON.stringify({"reserves": cfg, "round": round_number,
+		"attacker": int(mission_roles.get("attacker", 0)), "defender": int(mission_roles.get("defender", 0)), "units": rows}))
+	if ans.is_empty():
+		push_error("NmlCore.mission_reserve_round refused: %s" % str(core.call("last_error")))
+		return {"sides": []}
+	for side: Dictionary in ans["sides"]:
+		for k in ["held", "rolls"]:
+			side[k] = Array(side[k]).map(func(i: int) -> GameUnit: return units[i])
+	return ans
+
+
+## D8a adapter: throws the round's arrival die once for every unit in `held` (the core's `rolls`; `die` is
+## Callable() -> int, the real tray in a game), asks the core door mission_arrivals who arrives and stamps the answer.
+## Returns [{unit, roll, arrives}] in held order.
+func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arrive_on: int, die: Callable) -> Array:
 	var out: Array = []
-	if round_number < from_round or army_manager == null:
-		return out
-	var held: Array = []
 	var faces := PackedInt64Array()
-	for u in army_manager.get_game_units_for_player(slot):
-		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or not bool(gu.unit_properties.get("mission_reserve", false)) \
-				or not bool(gu.unit_properties.get("ambush_reserve", false)):
-			continue
-		held.append(gu)
+	for gu in held:
 		faces.append(int(die.call()))   # the tray throws; the rules core says who arrives
 	var arrives: Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
 	for i in held.size():

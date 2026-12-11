@@ -1159,14 +1159,37 @@ func test_no_table_code_decides_the_mission_reserve_rules() -> void:
 	var mn := _source("res://scripts/main.gd")
 	var rolls := _span(sc, "func mission_arrival_rolls(")
 	var quota := _span(sc, "static func phase_quota(")
-	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var lost := _span(sc, "func mission_reserve_round(")
 	var due := _span(mn, "func _solo_recycle_if_due(")
 	for pair: Array in [[rolls, "\"mission_arrivals\"", ">= arrive_on"], [quota, "\"deploy_phase_quota\"", "match share"],
-			[lost, "\"mission_reserves_lost\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
+			[lost, "\"mission_reserve_round\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
 		var body: String = pair[0]
 		assert_str(body).is_not_empty()
 		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
 		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
+
+## D7-M (mission reserve door): who a reserve rule covers, which units are held, roll, are lost, and what a human mission
+## reserve placement breaks are the core's (mission_reserve_sides, mission_reserve_round, mission_reserve_judge); the
+## table packs facts, throws the tray dice and words the answer. RED: put a role match, a held/on-table filter, a
+## round gate or a zone/gate judge back into these functions.
+func test_no_table_code_filters_or_judges_the_mission_reserves() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	var mn := _source("res://scripts/main.gd")
+	var slots := _span(mn, "func _solo_reserve_slots(")
+	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var rolls := _span(mn, "func _solo_mission_reserve_rolls(")
+	var judge := _span(mn, "func _solo_reserve_arrival_violation(")
+	var stamp := _span(sc, "func mission_arrival_rolls(")
+	for pair: Array in [[slots, "\"mission_reserve_sides\"", "who == role"],
+			[lost, "mission_reserve_round(", "on_table += 1"], [lost, "mission_reserve_round(", "get_game_units_for_player"],
+			[rolls, "mission_reserve_round(", "get_game_units_for_player"], [rolls, "mission_reserve_round(", "round_number < "],
+			[judge, "\"mission_reserve_judge\"", "point_in_deploy_zone("], [judge, "\"mission_reserve_judge\"", "gate_violation("],
+			[stamp, "\"mission_arrivals\"", "get_game_units_for_player"], [stamp, "\"mission_arrivals\"", "round_number < from_round"]]:
+		var body: String = pair[0]
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
+		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
+
 
 ## one-core-deploy 4.1: a human placement pick is judged by the rules core. `PlacementGhost.validate` asks
 ## `NmlCore.ghost_legal`; the deployment phase's zone check asks `deploy_break` (every base fully within the phase zone).
