@@ -26,7 +26,7 @@ use crate::geom::{self, V3};
 use crate::state::State;
 use crate::terrain::{self, Terrain};
 use crate::IN2M;
-use crate::acts::{rule_on, EPOCH_6_TABLE_RULES, EPOCH_74_CLIMB_COST, EPOCH_8_PLANNER_MENU, EPOCH_73_V36, EPOCH_77_CHARGE_CAP,
+use crate::acts::{rule_on, EPOCH_133_REGROUP_BEST_EFFORT, EPOCH_6_TABLE_RULES, EPOCH_74_CLIMB_COST, EPOCH_8_PLANNER_MENU, EPOCH_73_V36, EPOCH_77_CHARGE_CAP,
     EPOCH_78_FLIER_CUT, EPOCH_87_WALKED_DANGEROUS, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER, EPOCH_94_PARITY_BATCH};
 
 use super::cost::{ledge_cost, trim_polyline_priced, CellSet, Grid, Ledge, Wall, Zone};
@@ -56,6 +56,8 @@ const OVERLAP_EPS_M: f64 = 0.0005;
 /// `SoloController.GATE_SLACK_EPS_IN` :159 — the packed-contact epsilon every
 /// gate displacement budget carries on top of its band slack.
 const GATE_SLACK_EPS_IN: f64 = 0.05;
+/// `mv::legal`'s base contact with an enemy (`CONTACT_IN`): a unit this close fights in melee and keeps no 1".
+const REGROUP_CONTACT_IN: f64 = 0.05;
 /// The furthest a model's landed trail may run past its band: the trim leaves `OVERLAP_EPS_M` (`trim_to_band`) and the
 /// gate may still displace a full-band mover by `GATE_SLACK_EPS_IN` (`gate_caps`). The activation step's distance check
 /// (`activation::check_move`) accepts exactly this, so a move this door lands is never refused there.
@@ -948,6 +950,26 @@ fn external_discs(&self) -> Vec<super::gate::Disc> {
     out
 }
 
+/// `EPOCH_133_REGROUP_BEST_EFFORT`: every on-table enemy base, in the planner's inch frame, that the Regroup pull keeps
+/// 1" from (p.7). A unit already in base contact with an enemy (`mv::legal`'s melee reading) keeps no such distance.
+fn enemy_discs(&self) -> Vec<super::gate::Disc> {
+    let state = self.state;
+    let mut out = Vec::new();
+    for gu in (0..state.units()).filter(|&u| state.player[u] != state.player[self.si] && !state.dormant[u] && state.alive[u] > 0) {
+        for model in 0..state.positions[gu].len() {
+            let mv = Mover { unit: gu, model };
+            let c = self.t.to_inch(pos_of(state, mv));
+            out.push(super::gate::Disc { c: [c[0] as f64, c[1] as f64], r: radius_of(state, mv) / IN2M, shape: state.base_shape(gu) });
+        }
+    }
+    let own: Vec<super::gate::Disc> = self.movers.iter().map(|&m| {
+        let c = self.t.to_inch(pos_of(state, m));
+        super::gate::Disc { c: [c[0] as f64, c[1] as f64], r: radius_of(state, m) / IN2M, shape: state.base_shape(m.unit) }
+    }).collect();
+    let engaged = own.iter().any(|a| out.iter().any(|b| super::gate::edge_in(a, b) <= REGROUP_CONTACT_IN));
+    if engaged { Vec::new() } else { out }
+}
+
 /// `_has_lateral_room`: an eight-point perimeter probe around the original anchor.
 /// Own models move together; attached units are absent from the obstacle list.
 fn has_lateral_room(&self, reach_in: f64) -> bool {
@@ -1226,6 +1248,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         && rule_on(self.rules_epoch, EPOCH_73_V36)
         && !self.allow_contact
         && self.starts_torn(&starts, radii_m);
+    let regroup_133 = regroup && rule_on(self.rules_epoch, EPOCH_133_REGROUP_BEST_EFFORT);
     let stirred = walked || regroup;
     // :4884-4885 — THE HARD FINAL PLACEMENT GATE, applied HERE, after the trim,
     // so the trim can never cut a gate-corrected endpoint off its trail. Passes
@@ -1248,12 +1271,13 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         } else {
             super::MAX_CHAIN_IN
         };
+        let enemies = regroup_133.then(|| self.enemy_discs());
         let flags = super::gate::GateFlags { shapes: &shapes, radii_m,
-            planned_world: &planned_world,
+            planned_world: &planned_world, regroup_enemies: enemies.as_deref(),
             charge_targets: self.allow_contact.then_some(targets.as_slice()),
             chain_in: chain, coherent_chain_in: chain, ..self.gate_flags() };
         let caps = self.gate_caps(&trails, radii_m, budget_in);
-        let (fixed, _rep) = super::gate::finalize_placement(
+        let (mut fixed, _rep) = super::gate::finalize_placement(
             &planned,
             &radii_in,
             &ext,
@@ -1262,6 +1286,25 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             Some(t),
             flags,
         );
+        // EPOCH_133_REGROUP_BEST_EFFORT (GF / AoF 3.6 p.12): a Regroup pull IS the unit's move; the planner never ran
+        // on the zero delta, so `trails` held only zero-length start legs. Read each pull segment with the move's own
+        // Difficult check and cap the whole regroup band at 6" when any pull enters Difficult terrain.
+        if regroup_133 && !self.ignores_difficult && budget_in > DIFFICULT_MOVE_CAP_IN {
+            let pulls: Vec<Vec<V2>> = starts.iter().zip(&fixed).map(|(&a, &b)| vec![a, b]).collect();
+            if trails_cross_difficult(&pulls, radii_m, t) {
+                budget_in = budget_in.min(DIFFICULT_MOVE_CAP_IN);
+                let caps = self.gate_caps(&trails, radii_m, budget_in);
+                fixed = super::gate::finalize_placement(
+                    &planned,
+                    &radii_in,
+                    &ext,
+                    &caps,
+                    t.board_in(),
+                    Some(t),
+                    flags,
+                ).0;
+            }
+        }
         if self.allow_contact { pre_gate = std::mem::replace(&mut planned, fixed); } else { planned = fixed; }
         // :4890-4931 GATE-COLLAPSE LADDER (S6): re-plan shorter when the gate
         // nearly erased pass 1 (`rescue_should_fire`); a coherent rung always
@@ -1449,7 +1492,13 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         notes.charge_torn = !super::gate::coherent_placement(&planned, &radii_in,
             super::gate::GateFlags { shapes: &shapes, coherent_chain_in: chain, ..Default::default() });
     }
-    if walked {
+    if regroup_133 {
+        // EPOCH_133_REGROUP_BEST_EFFORT (GF / AoF 3.6 p.12): `dangerous` above read the zero-length start trails;
+        // re-read it over the settled pull segments now that `wall_true` has finalised `planned`.
+        dangerous = starts.iter().zip(&planned).enumerate().map(|(i, (&a, &b))|
+            self.crosses_dangerous(&[a, b], radii_m.get(i).copied().unwrap_or(0.0))).collect();
+    }
+    if walked || (regroup_133 && arc_in * IN2M > OVERLAP_EPS_M) {
         self.danger_notes(&mut notes, route.as_ref().unwrap_or(&trails), radii_m);
     }
     let end: Vec<V3> = self
@@ -3069,6 +3118,180 @@ pub(crate) mod tests {
         let (state, t) = torn_row();
         let land = stay_put(EPOCH_73_V36 - 1, &state, &t);
         assert!(widest_link_in(&land.end) > 2.9, "epoch 72 is byte-identical: the early return before the gate stands");
+    }
+
+    /// `stay_put` with an action band of `band_in` (an Advance 6", a Rush 12").
+    fn stay_put_band(rules_epoch: u32, state: &State, t: &Terrain, band_in: f64) -> Landing {
+        let here = geom::centre(&state.positions[0]);
+        MoveRules { rules_epoch }
+            .plain_move(state, t, 0, here, band_in, true, true, crate::mv::FAST_PLANNER_GUARD)
+            .expect("the board is real and the unit has models")
+    }
+
+    /// Three 1" bases at 0, 2.5 and 12.5": the straggler stands 8" past its neighbour's edge, more than an Advance.
+    fn far_torn_row(enemy: Option<[f32; 2]>) -> State {
+        let (r, s) = (IN2M, IN2M as f32);
+        let mut pos = vec![vec![[0.0, 0.0, 0.0], [2.5 * s, 0.0, 0.0], [12.5 * s, 0.0, 0.0]]];
+        let mut radii = vec![vec![r, r, r]];
+        if let Some(e) = enemy {
+            pos[0][2] = [7.5 * s, 0.0, 0.0];
+            pos.push(vec![[e[0] * s, 0.0, e[1] * s]]);
+            radii.push(vec![r]);
+        }
+        let attached = vec![vec![]; pos.len()];
+        units_state(pos, radii, attached)
+    }
+
+    /// EPOCH 133 (GF / AoF 3.6 p.7, back into coherency "or as close as possible"; "no part of their bases move further
+    /// than the total movement distance"): an Advance gathers the 8" straggler as far as its 6" band allows, the unit
+    /// stays torn by about 2" and the models in the chain stay put. Red at 132: the gate shortened the whole unit back to
+    /// the torn start, so nobody moved.
+    #[test]
+    fn red_an_advance_regroup_pulls_the_straggler_as_far_as_its_band() {
+        let (state, t) = (far_torn_row(None), board(vec![]));
+        let start = pos_of(&state, Mover { unit: 0, model: 2 });
+        let land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 6.0);
+        let pulled = geom::length(geom::sub(land.end[2], start)) as f64 / IN2M;
+        assert!((5.5..=6.06).contains(&pulled), "the straggler walks its band toward the unit, moved {pulled:.2}\"");
+        let link = widest_link_in(&land.end);
+        assert!((1.9..=2.6).contains(&link), "as close as possible: the gap shrinks from 8\" to about 2\", got {link:.2}\"");
+        for i in 0..2 {
+            let off = geom::length(geom::sub(land.end[i], pos_of(&state, Mover { unit: 0, model: i }))) as f64 / IN2M;
+            assert!(off < 0.05, "model {i} moved {off}\"");
+        }
+        let old = stay_put_band(crate::acts::EPOCH_132_INFILTRATE_AURA_RING, &state, &t, 6.0);
+        assert!(widest_link_in(&old.end) > 7.9, "132 replays the old gate: the whole unit holds at its torn start");
+    }
+
+    /// The same unit asked for a Rush band (the AI's pick when the Advance stays torn) closes the gap: the band is the
+    /// caller's, so the 12" pull reaches the link (already so at 132; the AI's escalation leans on it).
+    #[test]
+    fn a_rush_regroup_closes_the_8in_gap() {
+        let (state, t) = (far_torn_row(None), board(vec![]));
+        let land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 12.0);
+        assert!(widest_link_in(&land.end) <= 1.0 + 1e-3, "a 12\" band reaches the 1\" link, widest {}\"", widest_link_in(&land.end));
+    }
+
+    /// EPOCH 133 (p.7, "or as close as possible", and no base may overlap another): two stragglers 8" out pull toward
+    /// the same neighbour and both reach their 3" band cap 1.5" apart, so their 2" bases overlap and the capped overlap
+    /// push leaves it. One backs off along its own pull until clear; neither returns to its start. Red without the
+    /// settle: the landing kept the overlap, a step the move door refuses, so the unit held torn.
+    #[test]
+    fn red_two_capped_regroup_stragglers_settle_without_overlap() {
+        let (r, s) = (IN2M, IN2M as f32);
+        let pos = vec![vec![[0.0, 0.0, 0.0], [2.5 * s, 0.0, 0.0], [5.0 * s, 0.0, 0.0], [15.0 * s, 0.0, 1.1 * s],
+            [15.0 * s, 0.0, -1.1 * s]]];
+        let state = units_state(pos, vec![vec![r; 5]], vec![vec![]]);
+        let t = board(vec![]);
+        let land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 3.0);
+        for i in 0..5 {
+            for j in i + 1..5 {
+                let d = geom::length(geom::sub(land.end[i], land.end[j])) as f64 / IN2M;
+                assert!(d >= 2.0 - 1e-3, "models {i} and {j} overlap: centres {d:.3}\" apart (2\" bases)");
+            }
+        }
+        for i in 3..5 {
+            let moved = geom::length(geom::sub(land.end[i], pos_of(&state, Mover { unit: 0, model: i }))) as f64 / IN2M;
+            assert!(moved > 1.0, "straggler {i} keeps its best effort, moved {moved:.2}\"");
+        }
+    }
+
+    /// EPOCH 133 (p.7, "never within 1" of models from other units"): the gather spot of a 3" straggler lies 0.7" from an
+    /// enemy base, so the pull stops short of the enemy's 1" (about 1.35" left to the link) instead of landing inside it.
+    /// Red at 132: the straggler ended 0.7" from the enemy, a landing the move door refuses, so the unit held at its start.
+    #[test]
+    fn red_a_regroup_pull_stops_short_of_an_enemys_inch() {
+        let (state, t) = (far_torn_row(Some([4.5, 2.7])), board(vec![]));
+        let enemy = pos_of(&state, Mover { unit: 1, model: 0 });
+        let gap = |p: V3| geom::length(geom::sub(p, enemy)) as f64 / IN2M - 2.0;
+        let land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 6.0);
+        assert!(gap(land.end[2]) >= 1.0, "the straggler keeps 1\" from the enemy, got {:.2}\"", gap(land.end[2]));
+        let x = land.end[2][0] as f64 / IN2M;
+        assert!((5.8..=6.2).contains(&x), "it walks as far as the enemy's inch allows: x={x:.2}\"");
+        let old = stay_put_band(crate::acts::EPOCH_132_INFILTRATE_AURA_RING, &state, &t, 6.0);
+        assert!(gap(old.end[2]) < 1.0, "132 replays the old pull into the enemy's inch, got {:.2}\"", gap(old.end[2]));
+    }
+
+    /// A 6x4 ft board with ONE painted terrain cell `(cx, cy)` of `kind` (cell `[15, 15]` covers x 0..3", z 0..3").
+    fn cell_board(cx: f64, cy: f64, kind: i32) -> Terrain {
+        Terrain::build(&PlainTerrain {
+            cells: vec![[cx, cy, kind as f64]],
+            sandbox: Vec::<Obb>::new(),
+            pieces: Vec::new(),
+            containers: Vec::new(),
+            walls: vec![],
+            cell_params: CellParams {
+                table_size_feet: [6.0, 4.0],
+                grid_rotation_degrees: 0.0,
+                grid_size_inches: 3.0,
+                inches_to_meters: IN2M,
+            },
+            ..Default::default()
+        })
+    }
+
+    /// EPOCH 133 (GF / AoF 3.6 p.12, "If any model moves in or through difficult terrain, then the unit may not move
+    /// more than 6\""): two stragglers start 8" out on clear ground (x = -10" and x = 12.5"), while a Forest cell at
+    /// [17, 15] (x 6..9") sits in the east straggler's pull path. On a 12" Rush band, the pull segment through Forest
+    /// caps the WHOLE unit's regroup band at 6", so both stragglers stop at ~6" instead of pulling 7" to the 1" link.
+    /// Strider ignores Difficult and keeps its 12" band; epoch 132 replays the old pull unchanged.
+    #[test]
+    fn red_a_regroup_pull_through_difficult_caps_the_whole_band_at_6in() {
+        let (r, s) = (IN2M, IN2M as f32);
+        let pos = vec![vec![[-10.0 * s, 0.0, 0.0], [0.0, 0.0, 0.0], [2.5 * s, 0.0, 0.0], [12.5 * s, 0.0, 0.0]]];
+        let state = units_state(pos, vec![vec![r; 4]], vec![vec![]]);
+        let t = cell_board(17.0, 15.0, terrain::FOREST);
+        let pulled = |land: &Landing, i: usize| {
+            geom::length(geom::sub(land.end[i], pos_of(&state, Mover { unit: 0, model: i }))) as f64 / IN2M
+        };
+        let land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 12.0);
+        assert_eq!(land.budget_in, DIFFICULT_MOVE_CAP_IN, "entering Difficult must cap the regroup budget at 6\"");
+        for i in [0usize, 3] {
+            let d = pulled(&land, i);
+            assert!((5.5..=6.06).contains(&d), "straggler {i} must be capped at 6\" (whole unit), moved {d:.2}\"");
+        }
+        assert!(widest_link_in(&land.end) > 1.5, "capped at 6\", the 8\" stragglers cannot close the 7\" pull");
+        // Strider ignores Difficult terrain (p.13): keeps the 12" band and closes both 7" pulls.
+        let mut strider = state.clone();
+        let mut sp = strider.profiles.list[0].clone();
+        sp.special_rules = vec!["Strider".into()];
+        strider.profiles = Rc::new(Profiles { list: vec![sp], index: HashMap::new() });
+        let s_land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &strider, &t, 12.0);
+        assert_eq!(s_land.budget_in, 12.0, "Strider keeps its 12\" regroup band through Forest");
+        assert!(widest_link_in(&s_land.end) <= 1.0 + 1e-3, "Strider closes the 8\" gap through Forest");
+        // Epoch 132 replays the old gate: the pull segment was not read for Difficult.
+        let old = stay_put_band(crate::acts::EPOCH_132_INFILTRATE_AURA_RING, &state, &t, 12.0);
+        assert_eq!(old.budget_in, 12.0, "132 keeps the old uncapped pull");
+        assert!(widest_link_in(&old.end) <= 1.0 + 1e-3, "132 replays the old 7\" pull through Forest");
+    }
+
+    /// EPOCH 133 (GF / AoF 3.6 p.12, Dangerous terrain): a straggler pulled from clear ground through a Dangerous cell
+    /// at [17, 15] (x 6..9") triggers the Dangerous test on both `Landing::dangerous` (sim) and `Landing::notes` (move
+    /// door), with one die per remaining wound of the whole unit at rules 3.6; Flying ignores terrain while moving and
+    /// epoch 132 replays the old zero-length start trail check.
+    #[test]
+    fn red_a_regroup_pull_through_dangerous_sets_the_dangerous_test() {
+        let (state, t) = (far_torn_row(None), cell_board(17.0, 15.0, terrain::DANGEROUS));
+        let rush = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 12.0);
+        assert_eq!(rush.budget_in, 12.0, "Dangerous alone does not cap the regroup band");
+        assert_eq!(rush.dangerous, vec![false, false, true], "the straggler's pull crosses Dangerous");
+        assert_eq!((rush.notes.dangerous_models, rush.notes.stood, rush.notes.dangerous_dice, rush.notes.unstable),
+            (1, 0, 3, false), "move-door notes count the straggler and roll 1 die per wound left: {:?}", rush.notes);
+        let adv = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 6.0);
+        assert_eq!(adv.dangerous, vec![false, false, true], "a 6\" Advance pull into Dangerous also tests");
+        assert_eq!((adv.notes.dangerous_models, adv.notes.dangerous_dice), (1, 3), "Advance notes: {:?}", adv.notes);
+        // Flying ignores terrain effects while moving (p.13): no Dangerous test on a pull through Dangerous.
+        let mut flyer = state.clone();
+        let mut fp = flyer.profiles.list[0].clone();
+        fp.special_rules = vec!["Flying".into()];
+        flyer.profiles = Rc::new(Profiles { list: vec![fp], index: HashMap::new() });
+        let f_land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &flyer, &t, 12.0);
+        assert_eq!(f_land.dangerous, vec![false, false, false], "Flying takes no Dangerous test");
+        assert_eq!(f_land.notes.dangerous_models, 0, "Flying notes report 0 dangerous models");
+        // Epoch 132 replays the old zero-length start trail check: no Dangerous test from the pull segment.
+        let old = stay_put_band(crate::acts::EPOCH_132_INFILTRATE_AURA_RING, &state, &t, 12.0);
+        assert_eq!(old.dangerous, vec![false, false, false], "132 replays the old zero-length trail check");
+        assert_eq!(old.notes.dangerous_models, 0, "132 keeps notes.dangerous_models at 0");
     }
 
     #[test]

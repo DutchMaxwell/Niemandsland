@@ -1427,8 +1427,11 @@ func _solo_ensure_playing_phase() -> void:
 func _solo_run_redeployment(opener: int = 0) -> void:
 	if solo_controller == null:
 		return
-	var winner_is_ai := bool(_solo_deploy_fsm.get("winner_is_ai", true))
-	var first: int = opener if opener == 1 or opener == 2 else (solo_controller.ai_slot if winner_is_ai else solo_controller.human_slot)
+	# The roll-off winner is a FACT: the both-AI launcher hands it as `opener`, the guided deployment keeps it in its FSM.
+	# The rules core names the side that places the first Re-Deployment unit from it (`NmlCore.redeploy_first_side`).
+	var winner: int = opener if opener == 1 or opener == 2 \
+		else (solo_controller.ai_slot if bool(_solo_deploy_fsm.get("winner_is_ai", true)) else solo_controller.human_slot)
+	var first := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_first_side", winner))
 	for r in solo_controller.redeployment_pass(first):
 		var rd := r as Dictionary
 		if battle_log != null:
@@ -1448,7 +1451,7 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
 				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
 				+ "Move them by hand - the game does not check this yet.")
-				% [carrier.get_name(), "the AI" if winner_is_ai else "you"], false)
+				% [carrier.get_name(), "the AI" if first == solo_controller.ai_slot else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,
@@ -1639,7 +1642,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer)
 	if receiver == null:
 		return
-	var gap: float = solo_controller.nearest_melee_gap_in(bearer, receiver)
+	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 	solo_controller.coordinate_hand_off(receiver)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -1693,7 +1696,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
 	receiver.mark_activated_via_coordinate()
 	_solo_coordinate_hold_id = receiver.get_instance_id()
 	if battle_log != null:
-		var gap: float = solo_controller.nearest_melee_gap_in(bearer, receiver)
+		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()])
@@ -5009,8 +5012,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
 		return
-	if bool(report.get("moved", false)) and battle_log != null and SoloController.has_indirect_ranged(_solo_all_weapons(unit), unit) \
-			and SoloController.indirect_ignores_los(unit) and not SoloController.indirect_ignores_los(unit, false):
+	if bool(report.get("moved", false)) and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
+			and not CoreActivation.indirect_waives(unit, false, true):
 		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
 	# Target validity is PER MODEL (GF v3.5.1 p.8): the shot's MEMBER needs a model with range+LOS.
@@ -5241,8 +5244,8 @@ func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Diction
 		granted_indirect: bool, moved: bool = false) -> Dictionary:
 	var pairs: Array = []
 	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
-	var waive_los: bool = (bool(profile.get("indirect", false)) and SoloController.indirect_ignores_los(member, not moved)) \
-		or granted_indirect or _solo_target_grants_indirect(target)   # GH #325
+	var waive_los: bool = (bool(profile.get("indirect", false)) and CoreActivation.indirect_waives(member, not moved, true)) \
+		or granted_indirect or CoreActivation.indirect_granted(null, target)   # GH #325
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
 	if sighted == 0 and _solo_own_gap_refused(member, target, reach_in, waive_los):
 		_solo_log_own_gap_refusal(member, target, str(profile.get("name", "?")))
@@ -5741,16 +5744,6 @@ func _solo_refresh_spell_stamps(tu: GameUnit) -> void:
 		_sync_unit_property(gu, "spell_range_mod", null if rng == 0 else rng)
 
 
-## The active mod records of a unit AND its host (a joined hero shares the unit's tokens).
-func _solo_mods_of_chain(member: GameUnit) -> Array:
-	var out: Array = []
-	for u in [member, member.get_attached_to() if (member != null and member.has_method("get_attached_to")) else null]:
-		var uu := u as GameUnit
-		if uu != null:
-			out.append_array(_solo_spell_mods.get(uu.get_instance_id(), []))
-	return out
-
-
 ## F4 — "once" consumption (book wording: the modifier applies to ONE attack exchange): after a
 ## resolved exchange, spend every once-mod that was AVAILABLE to it — the attacker's own hit mods,
 ## the defender's attackers-beneficiary mods and the defender's def mods (role- and scope-matched).
@@ -6065,7 +6058,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# or shrouded unit next to it may not be.
 		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
-				and SoloController.indirect_ignores_los(attacker, held)) or _solo_target_grants_indirect(hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
+				and CoreActivation.indirect_waives(attacker, held, true)) or CoreActivation.indirect_granted(null, hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
 		var dist := MoveIntent.distance_inches(from, solo_controller.unit_centre(hu))
 		var holder: GameUnit = CoreActivation.chain_holder(hu)   # G4-T2: cover and Armor(X) read the member holding the models
@@ -6087,7 +6080,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		refs.append(hu)
 		dists.append(dist)
 		# Expected wounds of THIS weapon profile vs THIS defender — every wave-1..3 rule flows through
-		# the shared AiEv/AiCombatMath math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
+		# the shared AiEv/core math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
 		# An aircraft candidate's -12" folds into the EV distance so its range gates see the effective reach.
 		evs.append(AiEv.profile_ev(profile, att_ctx, AiEv.ctx_for(hu, in_cover, 0, _solo_unit_held(hu)),
 			dist + CoreActivation.aircraft_cut_in(solo_controller, hu), false) if not profile.is_empty() else 0.0)
@@ -6278,7 +6271,7 @@ func _solo_thrust_profile(profile: Dictionary, charging: bool) -> Dictionary:
 	if not charging or not bool(profile.get("thrust", false)):
 		return profile
 	var eff := profile.duplicate()
-	eff["ap"] = int(profile.get("ap", 0)) + AiCombatMath.THRUST_AP_BONUS
+	eff["ap"] = int(profile.get("ap", 0)) + CoreActivation.rules_core().combat_thrust_ap_bonus()
 	return eff
 
 
@@ -6471,21 +6464,6 @@ func _solo_snapshot_activation_wounds(unit: GameUnit) -> void:
 	if _solo_activation_wounds_start.has(id):
 		return
 	_solo_activation_wounds_start[id] = _solo_unit_wounds_now(host)
-
-
-## Wounds the unit lost since its activation start (Dangerous move, a spell, Hazardous earlier in the
-## activation, ...). Read BEFORE the melee strikes so only pre-melee wounds enter the tally; the
-## melee's own Hazardous ones keep their separate `_solo_hazard_self` leg.
-func _solo_activation_self_wounds(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	var host := _solo_combat_unit(unit)
-	if host == null:
-		return 0
-	var d: Dictionary = _solo_activation_wounds_start
-	if not d.has(host.get_instance_id()):
-		return 0
-	return maxi(0, int(d[host.get_instance_id()]) - _solo_unit_wounds_now(host))
 
 
 ## NML-927 — write a HIDDEN per-unit state (`value == null` erases it) AND push the delta to the
@@ -6734,7 +6712,7 @@ func _solo_vengeance_on_destroyed(dead: GameUnit, destroyer: GameUnit) -> void:
 ## Battle-log line naming an applied to-hit modifier and the resulting threshold (transparency: the tray
 ## shows the modified target, this line explains WHY). Silent when the net modifier is zero.
 func _solo_log_hit_mod(info: Dictionary, target: GameUnit, to_hit: int) -> void:
-	if battle_log == null or not AiCombatMath.hit_mod_worth_logging(
+	if battle_log == null or not BattleLog.hit_mod_worth_logging(
 			int(info.get("mod", 0)), str(info.get("note", ""))):
 		return
 	battle_log.log_event(BattleLog.Category.COMBAT, "To-hit vs %s: %s → hits on %d+" % [
@@ -6867,7 +6845,7 @@ func _solo_alias_family_over(dist_in: float) -> bool:
 		return true
 	if dist_in <= 0.0:
 		return false
-	return dist_in > AiCombatMath.LONG_RANGE_IN
+	return dist_in > CoreActivation.rules_core().combat_long_range_in()
 
 
 ## SHO-19 / SHO-19b (rules 3.6): the Versatile Expert pick and an Enhanced Watchborn carrier or
@@ -6895,10 +6873,8 @@ func _solo_versatile_over(unit: GameUnit, dist_in: float, charging: bool, charge
 			"Versatile Attack").any(func(e: Variant) -> bool: return bool(((e as Dictionary).get("params", {}) as Dictionary).get("closest", false))):
 		return charging and _solo_strike_closest
 	if charging:
-		var gate: float = AiCombatMath.CHARGE_LONG_RANGE_IN \
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else AiCombatMath.LONG_RANGE_IN
-		return charge_from_in > gate
-	return dist_in > AiCombatMath.LONG_RANGE_IN
+		return charge_from_in > CoreActivation.rules_core().combat_charge_gate_in(AiActRecorder.rules_epoch)
+	return dist_in > CoreActivation.rules_core().combat_long_range_in()
 
 
 ## The pick line names the BOOK rule the unit carries (Versatile Expert / Watchborn), not the primitive.
@@ -8963,7 +8939,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		if unit.is_destroyed():
 			return
 	if verb == AiDecision.Action.CHARGE:
-		var gap_in: float = solo_controller.nearest_melee_gap_in(unit, target)
+		var gap_in: float = CoreActivation.melee_gap_in(unit, target)
 		if gap_in <= SoloController.MELEE_ENGAGE_IN:
 			await _run_human_attack(unit, target, true, true)   # the core's charge, activation, AI reply
 			return
@@ -9832,11 +9808,11 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		# not the unit-centre distance (which failed for wide/multi-model units the player had in contact).
 		# Within MELEE_ENGAGE_IN of an enemy base counts as chargeable — the snap on confirm closes it to
 		# clean contact (GF/AoF v3.5.1 p.9 "Who Can Strike": base contact folds into the 2" strike reach).
-		var gap := solo_controller.nearest_melee_gap_in(attacker, target)
+		var gap := CoreActivation.melee_gap_in(attacker, target)
 		if gap <= SoloController.MELEE_ENGAGE_IN:
 			return ""
 		if is_inf(gap):
-			var info := solo_controller.nearest_melee_pair_info(attacker, target, false)
+			var info := CoreActivation.melee_gap(attacker, target, false)
 			if info["gap_in"] <= SoloController.MELEE_ENGAGE_IN:
 				return "%.1f\" above — melee reaches %.0f\" up (%s)" \
 					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
@@ -9853,7 +9829,7 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 		return ""
 	if v.has("refused"):
 		return str(v["refused"])
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target)
+	var dist := CoreActivation.melee_gap_in(attacker, target)
 	if dist == INF:
 		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
 	var shots: Array = v.get("shots", [])
@@ -10116,8 +10092,7 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 		return _solo_combined_alive(attacker) if legal.has(hovered) else 0
 	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
 	return _solo_sighted_count(attacker, hovered, rng_in,
-		SoloController.has_indirect_ranged(_solo_all_weapons(attacker), attacker) \
-			and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)))
+		CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true))
 
 
 ## Resolve the player's declared attack — the mirror of the AI flow: your groups (unit + heroes, own
@@ -10473,9 +10448,8 @@ func _solo_volley_sighted(attacker: GameUnit, target: GameUnit, pairs_out = null
 ## The volley's Indirect waiver (#182): an Indirect gun the unit may fire blind, or the target's
 ## Indirect Mark — the sight test goes, the range gate stays.
 func _solo_volley_indirect(attacker: GameUnit, target: GameUnit) -> bool:
-	return (SoloController.has_indirect_ranged(_solo_all_weapons(attacker), attacker) \
-		and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker))) \
-		or _solo_target_grants_indirect(target)   # wave 6 — the Indirect Mark's once-grant
+	return CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true) \
+		or CoreActivation.indirect_granted(null, target)   # wave 6 — the Indirect Mark's once-grant
 
 
 ## Mark a unit (and its attached heroes — they fought too) Fatigued after its first melee this round
@@ -10872,10 +10846,10 @@ func _solo_battleborn_recovery() -> void:
 		var rule := _solo_round_start_recovery_rule(gu)
 		if rule.is_empty():
 			continue
-		var target: int = int(RulesRegistry.unit_param(gu, rule, "recover_target", AiCombatMath.BATTLEBORN_RECOVER_TARGET))
+		var target: int = int(RulesRegistry.unit_param(gu, rule, "recover_target", CoreActivation.rules_core().combat_battleborn_recover_target()))
 		if _solo_is_ai_unit(gu):
 			var face: Array = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
-			var recovered: bool = not face.is_empty() and AiCombatMath.battleborn_recovers(int(face[0]), target)
+			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
 			if recovered and radial_menu_controller != null:
 				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
 				_solo_mirror_shaken(gu)
@@ -10887,7 +10861,7 @@ func _solo_battleborn_recovery() -> void:
 			# locally, the remote owner's online, a visible auto-roll when the seat is empty) and logs
 			# the same one result line as the AI.
 			var face: Array = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
-			var recovered: bool = not face.is_empty() and AiCombatMath.battleborn_recovers(int(face[0]), target)
+			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
 			if recovered and radial_menu_controller != null:
 				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
 				_solo_mirror_shaken(gu)
@@ -10929,14 +10903,15 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var ai_enemies: Array = solo_controller.arrival_projection_of(solo_controller.human_slot)["enemies"]   # the core's rings
 	var ai_slot: int = solo_controller.ai_slot
 	var hs: int = solo_controller.human_slot
-	# The core door names each hand-over (arrival_turn): "the player that activates next" opens, the sides alternate,
-	# and a side that keeps waiting or finds no legal spot is passed for the rest of the round.
-	var opener: int = hs if _solo_ai_took_last_activation else ai_slot
+	# The core door names each hand-over (arrival_turn): it names "the player that activates next" from the side that
+	# took the last activation (the fact handed here), the sides alternate, and a side that keeps waiting or finds no
+	# legal spot is passed for the rest of the round.
+	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
 	var passed := {}
 	var last := 0
 	while true:
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
-		var step := _arrival_ask(round_number, opener, last, held, passed)
+		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator)
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
@@ -11022,7 +10997,9 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 
 ## D7 adapter: packs the held reserve units of each side ({slot: [GameUnit]}) for the core door arrival_turn and
 ## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
-func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary) -> Dictionary:
+## `last_activator` (> 0): the side that took the last activation; the core names the opener from it (`opener` unread).
+func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary,
+		last_activator: int = 0) -> Dictionary:
 	var sides: Array = []
 	for slot in [1, 2]:
 		var rows: Array = []
@@ -11034,6 +11011,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
+		"last_activator": last_activator if last_activator > 0 else null,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
 		push_error("arrival_turn: %s" % str(core.call("last_error")))
@@ -11259,7 +11237,7 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	var enemies: Array = []
 	for e in solo_controller.arrival_projection_of(solo_controller.ai_slot)["enemy_units"]:
 		var eu := e as GameUnit
-		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
+		enemies.append([CoreActivation.melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
 	var reads: Dictionary = _solo_beacon_reads_of(gu)
 	var cover: Dictionary = reads["cover"]
 	var warning: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_warning", own_in, enemies, not cover.is_empty())
@@ -11321,39 +11299,6 @@ func _solo_reset_all_fatigue() -> void:
 			cleared += 1
 	if cleared > 0 and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
-
-
-## #172 — does the owner get an allocation choice? Grilled gates: interactive solo HUMAN
-## unit only (never the AI's, never batch/harness, never both-AI, never MP co-op where the
-## peer cannot drive the click), never a regiment pool (no per-model identity), never an
-## overkill wipe (no real choice) — and only when the choice can matter: a Tough model in
-## the joined chain, or mixed loadouts across the alive models.
-func _solo_wound_choice_matters(target: GameUnit, wounds: int) -> bool:
-	if _solo_batch or _solo_both_ai or _solo_is_ai_unit(target):
-		return false
-	if network_manager != null and network_manager.is_multiplayer_active():
-		return false
-	var chain: Array = _solo_joined_chain(target)
-	var alive := 0
-	var pool := 0
-	var has_tough := false
-	var loadouts := {}
-	for cu in chain:
-		var gu := cu as GameUnit
-		if gu == null:
-			continue
-		for m in gu.models:
-			var mi := m as ModelInstance
-			if mi == null or not mi.is_alive:
-				continue
-			alive += 1
-			pool += maxi(int(mi.wounds_current), 1)
-			if int(mi.wounds_max) > 1:
-				has_tough = true
-			loadouts[str(mi.properties.get("weapons", [])) + "|" + str(mi.properties.get("equipment", []))] = true
-	if alive <= 1 or wounds >= pool:
-		return false
-	return has_tough or loadouts.size() > 1
 
 
 ## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
@@ -18442,7 +18387,7 @@ func _solo_ebr_relay_gap(relay: GameUnit, target: GameUnit) -> float:
 	var params := SoloController.ebr_params_of(target)
 	if params.is_empty():
 		return -1.0   # the TARGET must carry the rule itself — it is "this unit" in the wording
-	var gap: float = solo_controller.nearest_melee_gap_in(relay, target)
+	var gap: float = CoreActivation.melee_gap_in(relay, target)
 	var ok := SoloController.ebr_relay_ok(true, SoloController.unit_carries_ebr(relay),
 		solo_controller.ebr_relay_has_hero(relay, float(params["hero_link_in"])),
 		gap, float(params["relay_range_in"]))
@@ -18623,29 +18568,6 @@ func _solo_takedown_bonus_groups(unit: GameUnit, melee: bool) -> Array:
 func _solo_unit_held(unit: GameUnit) -> bool:
 	return opr_army_manager == null or unit == null \
 		or int(unit.unit_properties.get("moved_round", -1)) != opr_army_manager.current_round
-
-
-## Indirect Mark (wave 6) — the mark-family consumer (the #936 twin of the Piercing-Mark grant
-## read, main.gd:6465-6470): the mark's once-record on the TARGET (beneficiary "attackers", the
-## entry's own scope) names "Indirect", so friendly attackers' shooting at THIS target is
-## Indirect ONCE — the LOS waiver at the targeting-time gates here; cover ignored, moved -1 and
-## the volley's per-model sight waiver ride the profile bridge (AiSpell.BRIDGE_FLAGS "indirect").
-## The once-record is spent with the exchange (_solo_consume_once_mods) and its consumption is
-## logged (rules-must-log). The way the core consumes the mark:
-## mods::granted_vs(state, ti, "Indirect") — volley sight seam + AI targeting gate (EPOCH_6).
-func _solo_target_grants_indirect(target: GameUnit) -> bool:
-	if target == null:
-		return false
-	for rd in AiSpell.mods_for(_solo_mods_of_chain(target), "grant_vs", false):
-		if str((rd as Dictionary).get("beneficiary", "")) != "attackers":
-			continue
-		var base := RulesRegistry.base_rule_name(str((rd as Dictionary).get("grants_rule", "")))
-		var cut := base.find(" when ")
-		if cut >= 0:
-			base = base.substr(0, cut)
-		if base == "Indirect":
-			return true
-	return false
 
 
 ## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.

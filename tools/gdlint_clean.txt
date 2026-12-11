@@ -138,7 +138,6 @@ test/pinned_ruler_test.gd
 test/player_identity_test.gd
 test/position_parity_charge_test.gd
 test/position_parity_shapes_test.gd
-test/position_parity_shorten_test.gd
 test/precision_markers_table_test.gd
 test/privacy_published_facts_test.gd
 test/radial_menu_test.gd

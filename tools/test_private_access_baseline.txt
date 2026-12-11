@@ -157,7 +157,6 @@ _sight_fan_unit 6
 _solo_act_flags 6
 _solo_activate_one_ai 27
 _solo_activate_one_ai_body 2
-_solo_activation_self_wounds 1
 _solo_activation_wounds_start 1
 _solo_after_activation 1
 _solo_ai_banner 5
@@ -344,7 +343,6 @@ _solo_versatile_latch_read 1
 _solo_vip_setup 1
 _solo_volley_sighted 7
 _solo_warn_ambush_proximity 4
-_solo_wound_choice_matters 8
 _solo_wound_models 1
 _start_game_button 1
 _start_tutorial 1

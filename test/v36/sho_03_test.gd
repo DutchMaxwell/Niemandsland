@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## weapons ignore line of sight even when the unit did NOT Hold; the map entry carries the lift as
 ## `los_needs_hold` false on an Indirect-family entry, which the controller already reads. Seven units
 ## carry it in the four book sections that carried the old name. The cover waiver is untouched.
+## The waiver a bearer gets from it is the rules core's answer (test/one_core/core_indirect_door_test.gd).
 
 const BOOKS := [
 	["gf", "human_inquisition"],
@@ -68,21 +69,3 @@ func test_the_four_books_resolve_quick_throw_as_an_indirect_entry_without_a_hold
 				lifted = true
 		assert_bool(lifted) \
 			.override_failure_message("%s: the bearer's Quick Throw resolves for its section" % where).is_true()
-
-
-func test_a_moved_quick_throw_bearer_waives_sight_without_holding_at_epoch_73() -> void:
-	var u := _unit("gf", "human_inquisition", ["Quick Throw"])
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	assert_bool(SoloController.indirect_ignores_los(u, false)) \
-		.override_failure_message("Quick Throw lifts the Hold need: a moved bearer keeps the sight waiver") \
-		.is_true()
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	assert_bool(SoloController.indirect_ignores_los(u, false)) \
-		.override_failure_message("epoch 72 keeps the 3.5 waiver for every Indirect bearer").is_true()
-
-
-func test_control_a_moved_plain_indirect_unit_still_needs_sight_at_epoch_73() -> void:
-	var u := _unit("gf", "human_inquisition", [])
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	assert_bool(SoloController.indirect_ignores_los(u, false)) \
-		.override_failure_message("without Quick Throw a moved Indirect unit still needs a Hold").is_false()

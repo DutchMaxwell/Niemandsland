@@ -927,7 +927,7 @@ func test_the_versatile_reach_note_is_created_unflagged(timeout := 120000) -> vo
 	opr.weapons = ws
 	vr.source_type = "opr"
 	vr.source_data = opr
-	var gap: float = _main.solo_controller.nearest_melee_gap_in(vr, _main.opr_army_manager.game_units["e2e_p1_Grenzer"])
+	var gap: float = CoreActivation.melee_gap_in(vr, _main.opr_army_manager.game_units["e2e_p1_Grenzer"])
 	assert_bool(gap > 12.0 and gap <= 14.0) \
 		.override_failure_message("fixture: the gap (%.2f\") must sit in the +2\" unlock window (12, 14]" % gap) \
 		.is_true()

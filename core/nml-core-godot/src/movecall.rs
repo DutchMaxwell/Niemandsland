@@ -62,6 +62,8 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     d.set("close_in", close_in as i64);
     d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &illegal)));
     d.set("illegal_kept", kept.len() as i64);
+    // The Regroup's AI pick (Advance, then Rush) asks whether the landing leaves the unit out of coherency, kept or new.
+    d.set("torn", kept.iter().chain(&illegal).any(|i| i.kind == "coherency"));
     d.set("ok", illegal.is_empty());
     d.set("reason", if illegal.is_empty() { "" } else { "the landing breaks a rule" });
     d

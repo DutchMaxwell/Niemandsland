@@ -44,8 +44,8 @@ static func _shroud_frozen(rush_in: float, target: GameUnit, round_now := -1) ->
 			and not _shroud_gone_frozen(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
 		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
+			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))
 	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
 		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
 			var ed := e as Dictionary
@@ -57,7 +57,7 @@ static func _shroud_frozen(rush_in: float, target: GameUnit, round_now := -1) ->
 			if pen <= 0.0 or _shroud_gone_frozen(target, sp, round_now):
 				continue
 			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
-				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
+				float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in()))))
 	return rush_in
 
 

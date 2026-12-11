@@ -273,13 +273,11 @@ func _tag_for_name(unit_name: String) -> String:
 	return ""
 
 
-## Base-to-base gap (inches) from `unit` to its nearest enemy, via the solo controller's own melee
-## geometry. INF when there is no controller or no enemy, so a gap gate can never fake completion.
+## Base-to-base gap (inches) from `unit` to its nearest enemy, the rules core's melee measure
+## (CoreActivation.melee_gap_in). INF when there is no solo controller or no enemy, so a gap gate can never fake
+## completion.
 func _enemy_gap_in(unit: GameUnit, all_units: Array) -> float:
-	if _main == null or not ("solo_controller" in _main):
-		return INF
-	var sc: Node = _main.solo_controller
-	if sc == null or not sc.has_method("nearest_melee_gap_in"):
+	if _main == null or not ("solo_controller" in _main) or _main.solo_controller == null:
 		return INF
 	var pid := int(unit.unit_properties.get("player_id", 0))
 	var best := INF
@@ -288,7 +286,7 @@ func _enemy_gap_in(unit: GameUnit, all_units: Array) -> float:
 			continue
 		if int(other.unit_properties.get("player_id", 0)) == pid:
 			continue
-		best = minf(best, float(sc.nearest_melee_gap_in(unit, other)))
+		best = minf(best, CoreActivation.melee_gap_in(unit, other))
 	return best
 
 

@@ -94,7 +94,7 @@ fn running_shock_lands_a_fourteen_inch_charge_from_epoch_134() {
 /// The old leg: a record stamped below 134 replays without the scope-less grant, 2" short of the 14" charge.
 #[test]
 fn a_spell_rapid_charge_grant_is_not_read_at_epoch_132_or_133() {
-    for rules_epoch in [132, crate::acts::EPOCH_134_SPELL_RAPID_CHARGE - 1] {
+    for rules_epoch in [132, crate::acts::EPOCH_133_REGROUP_BEST_EFFORT] {
         for (system, faction, spell) in [("aof", "dark_elves", "World of Pain"), ("gff", "city_runners", "Running Shock")] {
             let (gap, log) = spell_grant_charge(system, faction, spell, rules_epoch);
             assert!(!lands(gap, &log) && gap > 1.5, "{spell} at {rules_epoch}: the 12\" band stays 2\" short (gap {gap}): {log:?}");

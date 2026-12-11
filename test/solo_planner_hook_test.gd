@@ -344,7 +344,7 @@ func _regate_scene(epoch: int) -> Dictionary:
 		"action": {"kind": AiDecision.Action.CHARGE}, "expectation": {"before": 0.4, "after": 0.5},   # ignored: round 1 != 0)
 		"why": "adopted charge"}
 	var bands: Dictionary = SoloController.move_bands_for_unit(taker, null)
-	var gap: float = sc.nearest_melee_gap_in(taker, enemy)
+	var gap: float = CoreActivation.melee_gap_in(taker, enemy)
 	var report := sc._act(taker)
 	AiActRecorder.rules_epoch = epoch0
 	return {"report": report, "bands": bands, "gap": gap}
