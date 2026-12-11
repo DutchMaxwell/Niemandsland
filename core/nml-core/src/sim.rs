@@ -11653,7 +11653,7 @@ fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&
 /// The attackers-side grant on the target, priced by the charger's own
 /// registry stamp. One matching record grants the book's +4" once, never once
 /// per duplicate mark; the old epoch remains untouched.
-fn rapid_charge_mark_bonus_in(
+pub(crate) fn rapid_charge_mark_bonus_in(
     statics: &[UnitStatic], state: &State, si: usize, ci: Option<usize>,
     kind: i64, rules_epoch: u32,
 ) -> f64 {

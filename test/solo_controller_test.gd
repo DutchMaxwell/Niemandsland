@@ -1516,15 +1516,16 @@ func test_torn_unit_regroups_at_activation_start() -> void:
 	assert_bool(solo.unit_coherent_now(ai)).is_true()
 
 
-## Shrouding family (quick-win wave): the registry-aware charge seam. Melee Shrouding trims the charge band -3" (min 6");
-## a plain target leaves it untouched. The ranged half is the core's (`NmlCore.shoot_reach`, core_shoot_reach_door_test).
+## Shrouding family (quick-win wave): the charge band the core's door answers (`CoreActivation.charge_band_vs`). Melee
+## Shrouding trims the charge band -3" (min 6"); a plain target leaves it untouched. The ranged half is the core's
+## (`NmlCore.shoot_reach`, core_shoot_reach_door_test).
 func test_shroud_reach_seams() -> void:
 	var plain := _unit(1, [Vector3.ZERO])
 	var ms := _unit(1, [Vector3.ZERO])
 	ms.unit_properties["special_rules"] = ["Melee Shrouding"]
-	assert_float(SoloController.melee_shroud_charge_in(12.0, plain)).is_equal_approx(12.0, 0.001)
-	assert_float(SoloController.melee_shroud_charge_in(12.0, ms)).is_equal_approx(9.0, 0.001)
-	assert_float(SoloController.melee_shroud_charge_in(8.0, ms)).is_equal_approx(6.0, 0.001)
+	assert_float(ChargeBandProbe.band(self, plain, 12.0)).is_equal_approx(12.0, 0.001)
+	assert_float(ChargeBandProbe.band(self, ms, 12.0)).is_equal_approx(9.0, 0.001)
+	assert_float(ChargeBandProbe.band(self, ms, 8.0)).is_equal_approx(6.0, 0.001)
 
 
 ## Vanguard (wahl-wave follow-up): after deploying, the unit is pushed up to 9" toward the table
