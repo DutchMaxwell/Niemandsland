@@ -4633,12 +4633,16 @@ pub struct MissionSide {
     pub slot: i64,
     /// Alive mission reserves still held, in roster order.
     pub held: Vec<usize>,
-    /// Every other alive unit. KNOWN DEVIATION (Q1, fix after this door): an ordinary Ambush reserve counts here,
-    /// although the book's "no units on the table" would not count it.
+    /// The alive units not held in reserve. A unit still held off the table (a mission reserve or an ordinary Ambush
+    /// reserve) is not "on the table" (Last Stand: "if at the beginning of a round the attacker has no units on the
+    /// table"; lead ruling 10.12. Q1: book literal).
     pub on_table: usize,
     /// Last Stand: "if at the beginning of a round the attacker has no units on the table, then any remaining reserves
-    /// are destroyed" (`mission_reserves_lost`).
+    /// are destroyed" (`mission_reserves_lost`, over every unit held in reserve).
     pub lost: bool,
+    /// The units destroyed by that loss: every alive unit held in reserve, mission reserves and ordinary Ambush
+    /// reserves alike ("any remaining reserves"; lead ruling 10.12., consistent with Q1). Empty without a loss.
+    pub lost_units: Vec<usize>,
     /// The held units that roll this round's die: none before `from_round` or after a loss. A unit whose roll
     /// succeeded but did not land rolls again next round (ruling 10.12. Q6: every unit in reserve rolls each round).
     pub rolls: Vec<usize>,
@@ -4655,10 +4659,12 @@ pub fn mission_reserve_round(rule: &MissionReserveRule, attacker: i64, defender:
     mission_reserve_sides(rule, attacker, defender).into_iter().map(|slot| {
         let alive: Vec<usize> = (0..units.len()).filter(|&i| units[i].0 == slot && units[i].1).collect();
         let held: Vec<usize> = alive.iter().copied().filter(|&i| units[i].2 && units[i].3).collect();
-        let on_table = alive.len() - held.len();
-        let lost = mission_reserves_lost(rule.recycle, round_no, rule.from_round, on_table, held.len());
+        let reserves: Vec<usize> = alive.iter().copied().filter(|&i| units[i].3).collect();
+        let on_table = alive.len() - reserves.len();
+        let lost = mission_reserves_lost(rule.recycle, round_no, rule.from_round, on_table, reserves.len());
         let rolls = if lost || !mission_arrivals_open(rule, round_no) { Vec::new() } else { held.clone() };
-        MissionSide { slot, held, on_table, lost, rolls }
+        let lost_units = if lost { reserves } else { Vec::new() };
+        MissionSide { slot, held, on_table, lost, lost_units, rolls }
     }).collect()
 }
 

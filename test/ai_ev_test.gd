@@ -480,10 +480,10 @@ func test_has_exact_rule_rejects_prefix_match() -> void:
 	var u := GameUnit.new()
 	u.unit_properties = {"player_id": 2, "name": "U", "quality": 4,
 		"special_rules": ["Unpredictable Fighter", "Impact(3)"]}
-	assert_bool(AiEv.has_exact_rule(u, "Unpredictable Fighter")).is_true()
-	assert_bool(AiEv.has_exact_rule(u, "Unpredictable")).is_false()
-	assert_bool(AiEv.has_exact_rule(u, "Impact")).is_true()
-	assert_bool(AiEv.has_exact_rule(null, "Impact")).is_false()
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(u, false), "Unpredictable Fighter")).is_true()
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(u, false), "Unpredictable")).is_false()
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(u, false), "Impact")).is_true()
+	assert_bool(CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(null, false), "Impact")).is_false()
 
 
 func test_ferocious_stamps_surge_onto_every_profile() -> void:
