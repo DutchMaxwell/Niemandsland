@@ -1,8 +1,7 @@
 extends GdUnitTestSuite
 ## The Bounding family's worst-case activation move is the core's pick (`NmlCore.bounding_place`, `unit::bounding_place_pick`,
 ## read by `CoreActivation.bounding_worst_reach_in`): 3" per die plus the member's flat inches. The human's move rings and
-## strict cap (`MovementRangeController._with_bounding`) and the capture's worst-case advance
-## (`SoloController.max_activation_advance_bonus_in`) read it; the table's own walk (`SoloController.bounding_worst_reach_in`)
+## strict cap (`MovementRangeController._with_bounding`) read it; the table's own walk (`SoloController.bounding_worst_reach_in`)
 ## is deleted.
 ## Witness: `_frozen_table_worst` is that deleted table function, verbatim. The sweep builds one unit per Bounding-family rule
 ## of every faction of the five mechanics maps, plus one unit per faction carrying the whole family at once, and asks both.
@@ -90,9 +89,8 @@ func test_named_bounding_is_d3_plus_one_and_an_alias_is_its_dice_only() -> void:
 	assert_int(int(d.get("dice", 0))).is_equal(2)
 
 
-func test_the_capture_worst_advance_and_the_human_rings_read_the_core_pick() -> void:
+func test_the_human_rings_read_the_core_pick() -> void:
 	var gu := _unit("gf", "wolf_brothers", ["Wolfborn"])
-	assert_float(SoloController.max_activation_advance_bonus_in(gu)).is_equal(3.0)
 	var bands := MovementRangeController._with_bounding({"advance": 6, "rush": 12, "charge": 12}, gu)
 	assert_int(int(bands["advance"])).is_equal(9)
 	assert_int(int(bands["rush"])).is_equal(15)

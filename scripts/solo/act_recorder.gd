@@ -998,7 +998,7 @@ static func _charge_illegal_matrix(state: Dictionary) -> Dictionary:
 ##
 ## NML-1073 M2-5b: `prof` joins them — BattleSim.unit_profile_dyn, the DYNAMIC half of the
 ## header profile (special_rules, tough, caster_value, item_grants, attached_hero_rules,
-## shooting_range_bonus, max_activation_advance_bonus_in). Same argument, one level up: the
+## shooting_range_bonus). Same argument, one level up: the
 ## header is written once per GAME, and a hero that dies mid-game silently froze the host's
 ## inherited rules in it. Written for EVERY unit of every act, so a reader never has to guess
 ## whether an absent key means "unchanged" or "not recorded".

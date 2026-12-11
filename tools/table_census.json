@@ -57,13 +57,7 @@
     "ai_volley": [],
     "human_shoot": [
       "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_target_grants_indirect",
-      "scripts/solo/solo_controller.gd:has_indirect_ranged",
-      "scripts/solo/solo_controller.gd:indirect_ignores_los",
-      "scripts/solo/solo_controller.gd:granted_indirect_of",
-      "scripts/solo/solo_controller.gd:melee_vertical_in",
-      "scripts/solo/solo_controller.gd:indirect_needs_hold",
-      "scripts/main.gd:_solo_mods_of_chain"
+      "scripts/solo/solo_controller.gd:melee_vertical_in"
     ],
     "melee_charge": [],
     "hit_save_shared": [],
@@ -132,7 +126,6 @@
     "objectives": [],
     "movement": [
       "scripts/main.gd:solo_spend_speed_feat",
-      "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in",
       "scripts/solo/solo_controller.gd:charge_from_in",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:hit_and_run_move"
@@ -520,50 +513,9 @@
       "scripts/main.gd:_solo_validate_target",
       "scripts/solo/solo_controller.gd:within_melee_height"
     ],
-    "scripts/solo/solo_controller.gd:indirect_needs_hold": [
-      "scripts/solo/solo_controller.gd:indirect_ignores_los"
-    ],
-    "scripts/solo/solo_controller.gd:indirect_ignores_los": [
-      "scripts/main.gd:_run_ai_shooting",
-      "scripts/main.gd:_solo_hover_sighted_count",
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_volley_indirect",
-      "scripts/solo/solo_controller.gd:_act_aircraft",
-      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
-    "scripts/solo/solo_controller.gd:has_indirect_ranged": [
-      "scripts/main.gd:_run_ai_shooting",
-      "scripts/main.gd:_solo_hover_sighted_count",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_volley_indirect",
-      "scripts/solo/solo_controller.gd:_act_aircraft",
-      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
-    "scripts/solo/solo_controller.gd:granted_indirect_of": [
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/solo/core_activation.gd:_present",
-      "scripts/solo/core_activation.gd:_present_human",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
     "scripts/main.gd:_solo_validate_target": [
       "scripts/main.gd:_solo_offer_split_fire",
       "scripts/main.gd:_solo_targeting_input"
-    ],
-    "scripts/main.gd:_solo_target_grants_indirect": [
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_volley_indirect",
-      "scripts/solo/core_activation.gd:_present_human"
-    ],
-    "scripts/main.gd:_solo_mods_of_chain": [
-      "scripts/main.gd:_solo_target_grants_indirect"
     ],
     "scripts/main.gd:_solo_sighted_count": [
       "scripts/main.gd:_ensure_solo_controller",
@@ -1538,10 +1490,6 @@
     "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": [
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:shaken_lenders"
-    ],
-    "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
-      "scripts/solo/battle_sim.gd:unit_profile_dyn",
-      "tools/plain_state_replay.gd:_stand_in_unit"
     ],
     "scripts/solo/solo_controller.gd:melee_shroud_charge_in": [
       "scripts/solo/solo_controller.gd:_act",
