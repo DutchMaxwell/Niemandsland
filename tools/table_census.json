@@ -122,17 +122,7 @@
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/solo_controller.gd:within_melee_height"
     ],
-    "cover": [
-      "scripts/main.gd:_solo_majority_in_cover",
-      "scripts/main.gd:_solo_model_in_cover",
-      "scripts/main.gd:_solo_armored_defense",
-      "scripts/main.gd:_solo_armor_rating",
-      "scripts/main.gd:_solo_defense_holder",
-      "scripts/main.gd:_solo_unit_tough",
-      "scripts/main.gd:_solo_unit_rating",
-      "scripts/solo/solo_controller.gd:majority_in_cover",
-      "scripts/solo/solo_controller.gd:model_in_cover"
-    ],
+    "cover": [],
     "wounds": [
       "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
@@ -1394,23 +1384,6 @@
       "scripts/main.gd:_solo_core_morale_test",
       "scripts/solo/core_activation.gd:_step_effect"
     ],
-    "scripts/main.gd:_solo_armor_rating": [
-      "scripts/main.gd:_solo_armored_defense",
-      "scripts/main.gd:_solo_log_armor"
-    ],
-    "scripts/main.gd:_solo_armored_defense": [
-      "scripts/main.gd:_solo_log_armor",
-      "scripts/main.gd:_solo_pick_overlay_target"
-    ],
-    "scripts/main.gd:_solo_defense_holder": [
-      "scripts/main.gd:_solo_armored_defense",
-      "scripts/main.gd:_solo_defense_signer",
-      "scripts/main.gd:_solo_log_armor",
-      "scripts/main.gd:_solo_log_save_threshold",
-      "scripts/main.gd:_solo_majority_in_cover",
-      "scripts/main.gd:_solo_regen_pick",
-      "scripts/main.gd:_solo_unit_base_radius_m"
-    ],
     "scripts/main.gd:_solo_end_round": [
       "scripts/main.gd:_do_next_round",
       "scripts/main.gd:_solo_after_activation"
@@ -1431,11 +1404,6 @@
       "scripts/main.gd:_solo_los_blockers",
       "scripts/main.gd:_solo_sighted_count"
     ],
-    "scripts/main.gd:_solo_majority_in_cover": [
-      "scripts/main.gd:_solo_majority_in_cover",
-      "scripts/main.gd:_solo_pick_overlay_target",
-      "scripts/main.gd:_solo_regen_pick"
-    ],
     "scripts/main.gd:_solo_mission_rounds": [
       "scripts/main.gd:_ensure_solo_controller",
       "scripts/main.gd:_solo_apply_mission_if_chosen",
@@ -1443,9 +1411,6 @@
     ],
     "scripts/main.gd:_solo_mobile_marker_round_start": [
       "scripts/main.gd:_solo_round_start"
-    ],
-    "scripts/main.gd:_solo_model_in_cover": [
-      "scripts/main.gd:_solo_majority_in_cover"
     ],
     "scripts/main.gd:_solo_prompt_wound_allocation": [
       "scripts/main.gd:_solo_pick_wound_slots"
@@ -1481,12 +1446,6 @@
       "scripts/main.gd:_vfx_hit_strip",
       "scripts/main.gd:_vfx_unit_eye",
       "scripts/main.gd:_vfx_volley"
-    ],
-    "scripts/main.gd:_solo_unit_rating": [
-      "scripts/main.gd:_solo_armor_rating"
-    ],
-    "scripts/main.gd:_solo_unit_tough": [
-      "scripts/main.gd:_solo_pick_overlay_target"
     ],
     "scripts/main.gd:_solo_unit_wounds_now": [
       "scripts/main.gd:_solo_activate_one_ai_body",
@@ -1586,27 +1545,6 @@
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:shaken_lenders"
     ],
-    "scripts/solo/solo_controller.gd:majority_in_cover": [
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:_aircraft_heading",
-      "scripts/solo/solo_controller.gd:_book_attack_claims",
-      "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack",
-      "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense",
-      "scripts/solo/solo_controller.gd:_flank_goal",
-      "scripts/solo/solo_controller.gd:_modifier_delta",
-      "scripts/solo/solo_controller.gd:_modifier_value_on_attack",
-      "scripts/solo/solo_controller.gd:_modifier_value_on_defense",
-      "scripts/solo/solo_controller.gd:_overlay_descriptor",
-      "scripts/solo/solo_controller.gd:_shoot_ev_now",
-      "scripts/solo/solo_controller.gd:_solve_position",
-      "scripts/solo/solo_controller.gd:_terrain_meter",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
-      "scripts/solo/solo_controller.gd:melee_futile_against",
-      "scripts/solo/solo_controller.gd:nearest_human_unit",
-      "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
-    ],
     "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
       "scripts/solo/battle_sim.gd:unit_profile_dyn",
       "tools/plain_state_replay.gd:_stand_in_unit"
@@ -1617,9 +1555,6 @@
       "scripts/solo/solo_controller.gd:activation_payoff",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:player_intent"
-    ],
-    "scripts/solo/solo_controller.gd:model_in_cover": [
-      "scripts/main.gd:_solo_model_in_cover"
     ],
     "scripts/solo/solo_controller.gd:nearest_melee_gap_in": [
       "scripts/lesson_facts.gd:_enemy_gap_in",
