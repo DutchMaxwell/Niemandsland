@@ -423,7 +423,7 @@ func test_trace_rides_on_the_act_line_and_is_read_once() -> void:
 
 
 ## NML-1073 M2-5b: a hero that FALLS stops lending its rules to the unit it
-## joined. `AiEv.rule_on_all_models` (ai_ev.gd:79-83) only asks the ALIVE
+## joined. the core's `ev_rule_on_all` (unit.rs table_on_all) only asks the ALIVE
 ## attached heroes, so the host GAINS every unit-wide rule the dead hero lacked
 ## — and the recorder has to say so on the very next activation, not at the next
 ## game. The header's copy is taken once and cannot.
@@ -437,13 +437,13 @@ func test_a_dead_attached_hero_drops_out_of_the_per_act_profile() -> void:
 
 	var alive := BattleSim.unit_profile_dyn(host)
 	assert_array(alive["attached_hero_rules"] as Array).is_equal([["Hero", "Tough(3)"]])
-	assert_bool(AiEv.rule_on_all_models(host, "Shielded")).is_false()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(host), "Shielded")).is_false()
 
 	for m in hero.models:
 		(m as ModelInstance).is_alive = false
 	var fallen := BattleSim.unit_profile_dyn(host)
 	assert_array(fallen["attached_hero_rules"] as Array).is_empty()
-	assert_bool(AiEv.rule_on_all_models(host, "Shielded")).is_true()
+	assert_bool(CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(host), "Shielded")).is_true()
 	# and the STATIC half is untouched by the death — it is the same unit
 	assert_array(fallen["special_rules"] as Array).is_equal(["Shielded"])
 

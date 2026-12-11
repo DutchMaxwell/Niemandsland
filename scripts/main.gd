@@ -4383,7 +4383,7 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 
 
 ## D11a adapter: a covered side the core door mission_reserve_round says has no unit on the table at this round start
-## loses its held reserves; the table removes them and writes the log line.
+## loses the reserves the core names (mission and Ambush reserves); the table removes them and names them in the log.
 func _solo_recycle_reserves_lost(round_number: int) -> void:
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
@@ -4392,16 +4392,18 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 		if not bool(side["lost"]):
 			continue
 		var slot := int(side["slot"])
-		var held: Array = side["held"]
+		var held: Array = side["lost_units"]
+		var names: PackedStringArray = []
 		for gu in held:
+			names.append((gu as GameUnit).get_name())
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
 			(gu as GameUnit).unit_properties.erase("mission_reserve")
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
 			_solo_set_unit_visible(gu as GameUnit, false)
-		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost" % [
-			_solo_player_label(slot), round_number, held.size()], slot == solo_controller.ai_slot)
+		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost: %s" % [
+			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
 
 
 ## D8a adapter: the round's reserve rolls — ONE tray roll per side the core door mission_reserve_round names units to
@@ -6245,9 +6247,9 @@ static func blast_log_text(x: int, hits: int, boosted: int, models_in_target: in
 
 
 ## Rating X of a unit-level "Name(X)" special rule (0 if absent), e.g. Impact(3) / Fear(2) — the shared
-## AiEv.unit_rating reader (one truth between the dice resolution and the EV metric).
+## core's rules_unit_rating reader (one truth between the dice resolution and the EV metric).
 func _solo_unit_rating(unit: GameUnit, rule_name: String) -> int:
-	return AiEv.unit_rating(unit, rule_name)
+	return CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(unit, false), rule_name)
 
 
 # === NML-937: Retaliate, per carrier and per wound (v3.5.3) ===================================
@@ -6271,15 +6273,15 @@ enum SoloStrike { ALL, COUNTER_ONLY, NON_COUNTER }
 
 
 ## Whether ALL models of a unit carry `rule` — the trigger form of Stealth / Evasive / Shielded. The
-## shared AiEv.rule_on_all_models reader (one truth between the dice resolution and the EV metric).
+## core's ev_rule_on_all reader (one truth between the dice resolution and the EV metric).
 func _solo_rule_on_all_models(unit: GameUnit, rule: String) -> bool:
 	# TC-023 — Takedown's unit of [1] (GF v3.5.1 p.14): while the picked model is being resolved, only ITS
 	# OWN unit is polled. The "all models" quantifier is a UNIT trigger; for a unit of [1] the rest of the
 	# joined chain neither grants the rule (a Stealth squad hiding a plain hero) nor withholds it (the
 	# rulebook's own example: a Stealth hero inside a non-Stealth unit still gives -1 to hit). The collapse
-	# itself lives in AiEv so it stays ONE truth — and one tested one.
-	return AiEv.rule_on_all_models(unit, rule,
-		not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"))
+	# itself is a view without the heroes (AiEv.rules_view); the read is the core's.
+	return CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(unit,
+		_solo_takedown_solo.is_empty() or unit == null or unit != _solo_takedown_solo.get("unit")), rule)
 
 
 ## Rules 3.6 (ruling D-MOST): whether MOST living models of a unit carry `rule` — a strict majority, a joined hero
@@ -6287,12 +6289,12 @@ func _solo_rule_on_all_models(unit: GameUnit, rule: String) -> bool:
 func _solo_rule_on_most_models(unit: GameUnit, rule: String) -> bool:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return _solo_rule_on_all_models(unit, rule)
-	return AiEv.rule_on_most_models(unit, rule,
-		not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"))
+	return CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit,
+		_solo_takedown_solo.is_empty() or unit == null or unit != _solo_takedown_solo.get("unit")), rule)
 
 
 ## Rules 3.6 rules-must-log: (living models of the joined unit that carry `rule`, all living models), a joined hero
-## one model, for a most-models rule's battle-log line. The decision itself stays AiEv.rule_on_most_models.
+## one model, for a most-models rule's battle-log line. The decision itself stays the core's ev_rule_on_most.
 func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 	var alive := unit.get_alive_count()
 	var counts := Vector2i(alive if unit.has_special_rule(rule) else 0, alive)
@@ -6666,10 +6668,10 @@ func _solo_unpredictable_rule(striker: GameUnit, melee: bool, target: GameUnit =
 	if melee and (_solo_rule_on_all_models(striker, "Unpredictable Fighter")
 			or AiSpell.granted_rules_of(striker, target, false).has("Unpredictable Fighter")):
 		return "Unpredictable Fighter"
-	if AiEv.has_exact_rule(striker, "Unpredictable") and RulesRegistry.unit_rule_active(striker, "Unpredictable"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(striker, false), "Unpredictable") and RulesRegistry.unit_rule_active(striker, "Unpredictable"):
 		return "Unpredictable"
 	# Unpredictable Shooter (autonomous wave 2026-07-19): the SHOOTING-only half of the same die.
-	if not melee and ((AiEv.has_exact_rule(striker, "Unpredictable Shooter") \
+	if not melee and ((CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(striker, false), "Unpredictable Shooter") \
 			and RulesRegistry.unit_rule_active(striker, "Unpredictable Shooter"))
 			or AiSpell.granted_rules_of(striker, target, true).has("Unpredictable Shooter")):
 		return "Unpredictable Shooter"
@@ -6903,9 +6905,9 @@ func _solo_versatile_no_gate(unit: GameUnit) -> bool:
 	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return false
 	for n in ["Versatile Expert"]:
-		if AiEv.has_exact_rule(unit, n):
+		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), n):
 			return true
-	if AiEv.has_exact_rule(unit, "Enhanced Watchborn"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), "Enhanced Watchborn"):
 		return true
 	return AiSpell.granted_rules_of(unit, null, true).has("Enhanced Watchborn") \
 		or AiSpell.granted_rules_of(unit, null, false).has("Enhanced Watchborn")
@@ -7063,7 +7065,7 @@ func _solo_stamp_unit_shred(prof: Dictionary, member: GameUnit, facet_range: int
 
 func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
 	for e in RulesRegistry.unit_rules_of_primitive(member, "Shred"):
-		if AiEv.facet_applies((e as Dictionary).get("params", {}), profile_range):
+		if CoreActivation.rules_core().rules_facet_applies((e as Dictionary).get("params", {}), profile_range):
 			return str((e as Dictionary).get("name", "Shred"))
 	return ""
 
