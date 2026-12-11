@@ -3364,6 +3364,9 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 		return
 	if round_number < 1:   # round 1: only Rapid Ambush is ready (the core door's arrival window)
 		return
+	_ensure_solo_controller()   # the geometry controller of an agreed room (a released AI seat took its own along)
+	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
+		await _solo_mission_reserve_rolls(round_number)
 	for slot in [opener, 3 - opener]:
 		if not _online_side_has_reserve(slot):
 			continue
@@ -4420,6 +4423,8 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
+				if network_manager != null:
+					network_manager.broadcast_model_wounds(m as ModelInstance)   # online: the guest's copy is lost too
 			_solo_set_unit_visible(gu as GameUnit, false)
 		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost" % [
 			_solo_player_label(slot), round_number, held.size()], slot == solo_controller.ai_slot)

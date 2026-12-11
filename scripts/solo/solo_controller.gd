@@ -9993,8 +9993,8 @@ func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
 
 
 ## D8a adapter: throws the round's arrival die once for every unit in `held` (the core's `rolls`; `die` is
-## Callable() -> int, the real tray in a game), asks the core door mission_arrivals who arrives and stamps the answer.
-## Returns [{unit, roll, arrives}] in held order.
+## Callable() -> int, the real tray in a game), asks the core door mission_arrivals who arrives and stamps the answer
+## (online the stamp rides the wire: the host rolls, the owner's hand-over reads it). Returns [{unit, roll, arrives}].
 func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arrive_on: int, die: Callable) -> Array:
 	var out: Array = []
 	var faces := PackedInt64Array()
@@ -10003,7 +10003,7 @@ func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arri
 	var arrives: Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
 	for i in held.size():
 		var ok: bool = i < arrives.size() and bool(arrives[i])
-		(held[i] as GameUnit).unit_properties["mission_arrival_round"] = round_number if ok else 0
+		_sync_unit_latch(held[i] as GameUnit, "mission_arrival_round", round_number if ok else 0)
 		out.append({"unit": held[i], "roll": int(faces[i]), "arrives": ok})
 	return out
 
