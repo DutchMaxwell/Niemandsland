@@ -71,8 +71,7 @@
     ],
     "planner_shared": [
       "scripts/solo/ai_ev.gd:aura_granted_rules",
-      "scripts/solo/ai_ev.gd:aura_granted_rule",
-      "scripts/solo/ai_ev.gd:brace_unit_rule"
+      "scripts/solo/ai_ev.gd:aura_granted_rule"
     ],
     "move_executor": [],
     "move_tree": [
@@ -1157,10 +1156,6 @@
       "@planner_shared",
       "scripts/solo/ai_ev.gd:stamp_sergeant"
     ],
-    "scripts/solo/ai_ev.gd:brace_unit_rule": [
-      "@planner_shared",
-      "scripts/main.gd:_solo_brace_models"
-    ],
     "scripts/solo/ai_ev.gd:_parry_cancels": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev"
@@ -1564,7 +1559,7 @@
       "erlkoenig": "",
       "live_helper": "aura_granted_rule aura_granted_rules",
       "table_dead": "",
-      "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance brace_unit_rule ctx_for lacerate_only over_in_gate profile_ev rules_view stamp_sergeant takedown_rule_for_profile versatile_best_mode",
+      "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance ctx_for lacerate_only over_in_gate profile_ev rules_view stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {

@@ -1549,6 +1549,24 @@ impl NmlCore {
         d
     }
 
+    /// The unit-rule leg of one member's Brace cut (`unit::table_brace_unit_rule`, the old `AiEv.brace_unit_rule`): the
+    /// first UNIT rule resolving to the Brace primitive, `{"x": X, "rule": book name}`; `{}` without one. `view` is the
+    /// member dictionary (`plain::profile_of`); the Brace weapon leg stays the caller's. The rule is the core's; this
+    /// only converts.
+    #[func]
+    fn ev_brace_unit_rule(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let p = crate::plain::profile_of(&view);
+        let mut d = VarDictionary::new();
+        if let Some((name, x)) = nml_core::unit::table_brace_unit_rule(reg, &p) {
+            d.set("x", x);
+            d.set("rule", name);
+        }
+        d
+    }
+
     /// Whether EVERY living member of the joined unit carries `rule` (`unit::table_rule_on`, All). `view` is
     /// `AiEv.rules_view`: `alive`, `special_rules` and `heroes` (one such member per attached hero; none for Takedown's
     /// unit of [1]). The rule is the core's; this only converts.

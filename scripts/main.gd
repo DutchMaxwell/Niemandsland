@@ -6834,7 +6834,7 @@ func _solo_brace_models(unit: GameUnit) -> int:
 					_solo_brace_rule = "Brace"
 				best = maxi(best, maxi(AiShooting._rating_of(w, "Brace"), 1))
 				break
-		var unit_rule: Dictionary = AiEv.brace_unit_rule(member)
+		var unit_rule: Dictionary = CoreActivation.rules_core().ev_brace_unit_rule(AiEv._facts_member(member), AiActRecorder.rules_epoch)
 		if int(unit_rule.get("x", 0)) > best:
 			best = int(unit_rule["x"])
 			_solo_brace_rule = str(unit_rule["rule"])
