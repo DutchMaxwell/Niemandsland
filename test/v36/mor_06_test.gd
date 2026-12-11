@@ -66,6 +66,12 @@ func _squad_with_plain_hero(rules: Array, models: int, faction: String = "") -> 
 	return squad
 
 
+## The core's 12" charge band against `target` from an enemy charger (`CoreActivation.charge_band_vs`).
+func _charge_band(target: GameUnit) -> float:
+	var charger := _unit(2, "Charger", "battle_brothers", [], 1, Vector3(-0.4, 0.0, 0.2))
+	return float(CoreActivation.charge_band_vs(_main.solo_controller, charger, target, 12.0)["charge_band"])
+
+
 func _set_epoch(epoch: int) -> void:
 	AiActRecorder.rules_epoch = epoch
 
@@ -133,14 +139,14 @@ func test_table_steadfast_recovery_needs_every_model_at_epoch_72() -> void:
 func test_table_melee_shrouding_keeps_with_a_plain_joined_hero_at_epoch_73() -> void:
 	_set_epoch(AiActRecorder.EPOCH_73_V36)
 	var squad := _squad_with_plain_hero(["Melee Shrouding"], 5, "battle_brothers")
-	assert_float(SoloController.melee_shroud_charge_in(12.0, squad)) \
+	assert_float(_charge_band(squad)) \
 		.override_failure_message("five of six models carry Melee Shrouding: the charge penalty stays").is_equal(10.0)
 
 
 func test_table_melee_shrouding_needs_every_model_at_epoch_72() -> void:
 	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
 	var squad := _squad_with_plain_hero(["Melee Shrouding"], 5, "battle_brothers")
-	assert_float(SoloController.melee_shroud_charge_in(12.0, squad)) \
+	assert_float(_charge_band(squad)) \
 		.override_failure_message("the old reading: one plain hero strips the charge penalty").is_equal(12.0)
 
 
