@@ -251,8 +251,8 @@ use crate::rules::Registries;
     }
 
     /// D-PAR1: the Crossing Attack's wounds are the target owner's to place (`wound_alloc:a:b:crossing`). "b" is two Tough(3)
-    /// models with mixed kits on the lane; both crossing dice wound (6, 6, no save). Offered with an answer, the named slots take
-    /// one wound each; not offered, the automatic order piles both on one model. RED: land by `land_wounds_with` alone -> the
+    /// models with mixed kits on the lane; both crossing dice wound (6, 6, no save). Offered with an answer, the named slot takes
+    /// both wounds; not offered, the automatic order piles both on the other model. RED: land by `land_wounds_with` alone -> the
     /// answer changes nothing.
     #[test]
     fn crossing_attack_lands_on_the_target_owners_picks() {
@@ -277,12 +277,19 @@ use crate::rules::Registries;
                 &crate::terrain::Terrain::default(), seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
             assert!(shot.log.iter().any(|l| l.contains("Crossing Attack") && l.contains("2 of 2 dice wound")), "{:?}", shot.log);
             let reached = tray.feed().map(|f| f.wound_choices.iter().any(|c| c.reached.is_some())).unwrap_or(false);
-            (next.wounds[1].clone(), reached)
+            let refused = tray.feed().is_some_and(|f| f.wound_choices.iter().any(|c| c.bad.is_some()));
+            (next.wounds[1].clone(), reached, refused)
         };
-        let (auto, _) = run(None);
+        let (auto, ..) = run(None);
         assert_eq!(auto.iter().sum::<i64>(), 4, "fixture: two wounds land: {auto:?}");
         assert_ne!(auto, vec![2, 2], "fixture: the automatic order piles them on one model");
-        let (picked, reached) = run(Some(vec![0, 1]));
-        assert!(reached, "the crossing landing reaches the offered choice");
-        assert_eq!(picked, vec![2, 2], "the owner's answer spreads the two wounds");
+        // p.15 (`EPOCH_137_TOUGH_OWNER_PICKS`): the owner piles them on the model the automatic order spares; spreading them
+        // over two Tough models is refused.
+        let spared = auto.iter().position(|&w| w == 3).expect("the automatic order spares one model");
+        let (picked, reached, refused) = run(Some(vec![spared, spared]));
+        assert!(reached && !refused, "the crossing landing reaches the offered choice");
+        let mut want = vec![3, 3];
+        want[spared] = 1;
+        assert_eq!(picked, want, "the owner's answer piles the two wounds on the spared model");
+        assert!(run(Some(vec![0, 1])).2, "spreading over two Tough models is refused");
     }

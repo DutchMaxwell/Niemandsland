@@ -294,7 +294,7 @@ pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &Mora
         (run, shot, crate::dangerous::pending_alloc(tray, &alloc_id))
     }, |(_, s, _)| &s.rolls) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, .. } => MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines },
-        Step::Done((_, _, Some(Err(bad))), ..) => MoraleStep::Refused(format!("slot:{bad} is not an option of {alloc_id}")),
+        Step::Done((_, _, Some(Err(bad))), ..) => MoraleStep::Refused(bad),
         Step::Done((r, _, Some(Ok(ask))), ..) => {
             let (options, lines, landings) = *ask;
             MoraleStep::NeedChoice { id: alloc_id, options, owner: key.into(), wounds: r.self_wounds, lines, landings }

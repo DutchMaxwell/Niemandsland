@@ -624,7 +624,7 @@ func test_a_malformed_split_is_refused_not_dropped() -> void:
 ## ---- P4.D-22: the wound-allocation choice through the binding ----
 ## "a" (3 models, a 24" Rifle) shoots "b": two Tough(3) models at 12" and 14" carrying a Rifle and a Pistol (a mixed
 ## loadout), under a stamped header of epoch 76. Every attack hits and every save fails: 3 unsaved wounds, a pool of 6.
-func _alloc_handle(core: Object) -> int:
+func _alloc_handle(core: Object, rules_epoch := 76) -> int:
 	var a := _unit(1, [Vector3.ZERO, Vector3(1.0 * IN2M, 0, 0), Vector3(2.0 * IN2M, 0, 0)], "a")
 	var b := _unit(2, [Vector3(12.0 * IN2M, 0, 0), Vector3(14.0 * IN2M, 0, 0)], "b")
 	for u in [a, b]:
@@ -647,7 +647,7 @@ func _alloc_handle(core: Object) -> int:
 	army.game_units = {"a": a, "b": b}
 	var state := BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 1, 4)
 	var head: Dictionary = AiActRecorder._header_line(state, Callable())
-	(head["knobs"] as Dictionary)["rules_epoch"] = 76
+	(head["knobs"] as Dictionary)["rules_epoch"] = rules_epoch
 	assert_bool(core.set_game_header(head)).override_failure_message("set_game_header: " + str(core.last_error())).is_true()
 	return core.capture_plain(BattleSim.state_to_plain(state))
 
@@ -696,6 +696,22 @@ func test_the_wound_allocation_choice_is_asked_and_answered_through_the_binding(
 		assert_str(str(done.get("step"))).override_failure_message("%s: %s" % [option, done]).is_equal("done")
 		assert_int(_alive_of_b(core, done)).override_failure_message(str(option)).is_equal(2)
 		assert_array(_wounds_of_b(core, done)).override_failure_message(str(option)).is_equal([2, 1])
+
+
+## p.15 Tough at the recorder's epoch (137 on): the same answer the epoch-76 case above lands - one wound on slot 0, then two
+## on slot 1 - starts a second Tough model while slot 0 is wounded; the core refuses it and the binding hands the table the
+## reason, in every answer form. Finishing slot 1 first is answered. RED: below the gate (76) the same answers land.
+func test_a_pick_against_the_tough_order_is_refused_with_the_reason_through_the_binding() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var h := _alloc_handle(core, AiActRecorder.rules_epoch)
+	for option in [[0, 1, 1], "slot:0,slot:1,slot:1", PackedInt32Array([0, 1, 1])]:
+		var r := _alloc_step(core, h, {"option": option})
+		assert_str(str(r.get("step"))).override_failure_message("%s: %s" % [option, r]).is_equal("refused")
+		assert_str(str(r.get("reason"))).override_failure_message(str(r)).contains("slot:1 is refused for wound_alloc:a:b:0")
+		assert_str(str(r.get("reason"))).contains("p.15")
+	var done := _alloc_step(core, h, {"option": "slot:1,slot:1,slot:1"})
+	assert_str(str(done.get("step"))).override_failure_message(str(done)).is_equal("done")
+	assert_int(_alive_of_b(core, done)).is_equal(1)
 
 
 func test_a_wrong_slot_or_a_malformed_answer_is_refused_not_dropped() -> void:

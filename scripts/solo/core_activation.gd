@@ -1063,10 +1063,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			spot.erase(str(picks[int(r["index"]) - transcript.size()]["id"]))
 			continue
 		# Step 29e-1: a push spot the core refuses is said once and asked again (the dice are in the transcript, nothing rerolls).
+		# A wound allocation the core refuses (p.15 Tough: the wounded Tough model first) is said and asked again the same way.
 		if str(r["step"]) == "refused" and int(r["index"]) < transcript.size():
 			var bad: Dictionary = transcript[int(r["index"])]
-			if str(bad.get("t", "")) == "choice" and str(bad.get("id", "")).get_slice(":", 0) in ["push_to", "push_replace", "post_melee"]:
-				main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]), ai)
+			var bad_kind := str(bad.get("id", "")).get_slice(":", 0)
+			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "post_melee", "wound_alloc"]:
+				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
+					str(r["reason"]), ai)
 				main._show_toast(str(r["reason"]))
 				transcript.remove_at(int(r["index"]))
 				probes.append(str(bad["id"]))

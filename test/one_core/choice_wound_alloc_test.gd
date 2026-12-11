@@ -12,7 +12,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const GUEST_PEER := 42
-const ALLOC := "slot:2,slot:2,slot:1"
+const ALLOC := "slot:2,slot:2,slot:2"   # p.15 Tough: the owner finishes the model it started on
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
 	"faction_folder": "robot_legions", "rules": []}
 const CAST_SEED := 76   # PCG32 faces: cast=4 (passes 4+), next6=[6,6,6,4,4,5] (3 failed 6+ saves / 6 hits at 2+)
@@ -252,7 +252,8 @@ func test_the_remote_owner_is_asked_and_its_answer_lands_once(timeout := 120000)
 	_main._rpc_roll_result(req, [ALLOC])
 	_main._rpc_roll_result(req, ["slot:0,slot:0,slot:0"])   # a stale second answer: refused, the first stands
 	await _finish(sc, out)
-	assert_array(_wounds(target)).override_failure_message("the owner's list did not land: %s" % str(_wounds(target))).is_equal([3, 2, 1])
+	assert_array(_alive(target)).override_failure_message("the owner's list did not land: %s" % str(_alive(target))).is_equal([true, true, false])
+	assert_array(_wounds(target)).is_equal([3, 3])
 	assert_int(_frames_asking_for_the_choice().size()).override_failure_message("the choice was asked twice").is_equal(1)
 	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool:
 		return str(e["t"]) == "choice" and str(e["option"]) == ALLOC)).override_failure_message("the answer is not in the transcript").is_true()
@@ -338,13 +339,13 @@ func _alive(target: GameUnit) -> Array:
 
 
 ## A human on THIS machine owns the target: each click only previews (no wound while the prompt waits), the clicked models
-## in order are the answer, and the core lands exactly those wounds (slot 2 twice, slot 1 once).
+## in order are the answer, and the core lands exactly those wounds (slot 2 three times: the automatic order kills slot 0).
 func test_a_local_owner_previews_each_click_and_the_core_lands_the_clicked_models(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(1)
 	var target: GameUnit = sc["target"]
 	var seen: Array = []
-	_feed_clicks(target, [2, 2, 1, -1], seen)
+	_feed_clicks(target, [2, 2, 2, -1], seen)
 	var out := {}
 	_start(sc, out)
 	await _finish(sc, out)
@@ -352,10 +353,10 @@ func test_a_local_owner_previews_each_click_and_the_core_lands_the_clicked_model
 	for state in seen:
 		assert_array(state).override_failure_message("a click wounded a model before the core landed it: %s" % str(seen)).is_equal([3, 3, 3])
 	assert_array(_requests()).override_failure_message("a local owner was asked over the wire").is_empty()
-	assert_array(_wounds(target)).override_failure_message("the clicked models did not take the wounds: %s" % str(_wounds(target))).is_equal([3, 2, 1])
-	assert_array(_alive(target)).is_equal([true, true, true])
+	assert_array(_wounds(target)).override_failure_message("the clicked models did not take the wounds: %s" % str(_wounds(target))).is_equal([3, 3])
+	assert_array(_alive(target)).is_equal([true, true, false])
 	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool:
-		return str(e["t"]) == "choice" and str(e["option"]) == "slot:2,slot:2,slot:1")).is_true()
+		return str(e["t"]) == "choice" and str(e["option"]) == "slot:2,slot:2,slot:2")).is_true()
 
 
 ## A right-click ends the list: the clicked wounds land first, the core's order takes the rest (the wounded model dies).
@@ -370,6 +371,26 @@ func test_a_right_click_ends_the_list_and_the_core_lands_the_rest(timeout := 120
 	assert_array(_alive(target)).override_failure_message("the clicked model must take the wounds first").is_equal([true, true, false])
 	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool:
 		return str(e["t"]) == "choice" and str(e["option"]) == "slot:2,slot:2")).is_true()
+
+
+## p.15 Tough (rules epoch 137): a list that starts a second Tough model while the first one stands wounded is refused by the
+## core; the driver says the core's reason once and asks again; a right-click then leaves the automatic landing. RED: the
+## driver keeps no refused wound allocation -> the activation ends refused and nothing lands.
+func test_a_list_the_core_refuses_is_said_and_asked_again(timeout := 120000) -> void:
+	_session({GUEST_PEER: 2})
+	var sc := _scenario(1)
+	var since: int = _main.battle_log.entries().size()
+	var seen: Array = []
+	_feed_clicks(sc["target"], [2, 2, 1, -1, -1], seen)
+	var out := {}
+	_start(sc, out)
+	await _finish(sc, out)
+	assert_int(seen.size()).override_failure_message("the prompt did not open twice: %s" % str(seen)).is_equal(5)
+	var text := _log_text(since)
+	assert_int(text.count("slot:1 is refused for wound_alloc:")).override_failure_message(text).is_equal(1)
+	assert_str(text).contains("p.15")
+	assert_array(_alive(sc["target"])).override_failure_message("the automatic order stands").is_equal([false, true, true])
+	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "choice")).is_false()
 
 
 ## No click at all (right-click at once): no answer, the core's automatic order, as before this step.
@@ -577,7 +598,7 @@ func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved
 			if ask.has("choice"):
 				var ch: Dictionary = ask["choice"]
 				choices.append({"id": str(ch["id"]), "wounds": int(ch.get("wounds", -1))})
-				var ans := "slot:2,slot:2" if choices.size() == 1 else "slot:1"
+				var ans := "slot:2,slot:2" if choices.size() == 1 else "slot:2"   # p.15: the wounded slot 2 first
 				SoloHarness.owner_roll_result(_main, req, [ans])
 			else:
 				defense_rolls += 1
@@ -601,8 +622,9 @@ func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved
 			"wound_alloc:%s:%s:0" % [caster.unit_id, wall.unit_id])
 		assert_int(int((choices[1] as Dictionary)["wounds"])).override_failure_message(
 			"volley wound_alloc must not double-count cast saves: %s" % str(choices)).is_equal(1)
-	assert_array(_wounds(wall)).override_failure_message(
-		"chosen slots did not land across cast + volley: %s" % str(_wounds(wall))).is_equal([3, 2, 1])
+	assert_array(_alive(wall)).override_failure_message(
+		"chosen slots did not land across cast + volley: %s" % str(_wounds(wall))).is_equal([true, true, false])
+	assert_array(_wounds(wall)).is_equal([3, 3])
 
 
 ## D-PAR1: mixed-loadout human defender opens `wound_alloc` in `run_casts`; multi-cast / multi-target probes skip AI

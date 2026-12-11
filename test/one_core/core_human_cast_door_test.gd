@@ -783,7 +783,7 @@ func test_hotseat_damage_cast_opens_local_wound_alloc_and_lands_pick(timeout := 
 		if rolls[0] == 2:
 			SoloHarness.instant(_main, false)
 	_main.dice_roller_control.roll_finnished.connect(on_roll)
-	var clicks := [2, 2, 1, -1]
+	var clicks := [2, 2, 2, -1]   # p.15 Tough: finish slot 2 before the next Tough model
 	var timer := Timer.new()
 	timer.wait_time = 0.05
 	_main.add_child(timer)
@@ -809,8 +809,9 @@ func test_hotseat_damage_cast_opens_local_wound_alloc_and_lands_pick(timeout := 
 		. override_failure_message(
 			"local wound_alloc pick did not land on Tough(3) defender: %s" % str(_wounds(wall))
 		)
-		. is_equal([3, 2, 1])
+		. is_equal([3, 3])
 	)
+	assert_bool((wall.models[2] as ModelInstance).is_alive).override_failure_message("the picked slot 2 must die, not the automatic slot 0").is_false()
 
 
 ## Online connected peer: remote peer 42 answers BOTH `interference:0:<caster>:2` and `wound_alloc:<caster>:<target>:cast:0`
@@ -855,7 +856,7 @@ func test_online_connected_peer_answers_interference_and_cast_wound_alloc(
 					if cid.begins_with("interference:"):
 						SoloHarness.owner_roll_result(_main, req, ["1"])
 					elif cid.begins_with("wound_alloc:"):
-						SoloHarness.owner_roll_result(_main, req, ["slot:2,slot:2,slot:1"])
+						SoloHarness.owner_roll_result(_main, req, ["slot:2,slot:2,slot:2"])   # p.15 Tough: finish slot 2
 						SoloHarness.owner_roll_result(_main, req, ["slot:0,slot:0,slot:0"])
 				else:
 					SoloHarness.owner_roll_result(_main, req, [1, 1, 1, 6, 6, 6])
@@ -886,8 +887,9 @@ func test_online_connected_peer_answers_interference_and_cast_wound_alloc(
 	(
 		assert_array(_wounds(wall))
 		. override_failure_message("remote wound_alloc pick did not land: %s" % str(_wounds(wall)))
-		. is_equal([3, 2, 1])
+		. is_equal([3, 3])
 	)
+	assert_bool((wall.models[2] as ModelInstance).is_alive).override_failure_message("the picked slot 2 must die, not the automatic slot 0").is_false()
 
 
 ## Online peer drop mid-choice: while awaiting remote `wound_alloc:<caster>:<target>:cast:0`, peer 42 drops

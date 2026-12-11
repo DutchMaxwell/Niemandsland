@@ -339,12 +339,20 @@ impl Tray {
         c.reached = Some((feed.next, options.clone(), owner.to_string()));
         c.order = feed.choice_seq;
         feed.choice_seq += 1;
-        c.bad = c.answer.as_ref().and_then(|a| a.iter().find(|s| !options.contains(s)).copied());
+        c.bad = c.answer.as_ref().and_then(|a| a.iter().find(|s| !options.contains(s))).map(|s| format!("slot:{s} is not an option of {id}"));
         if c.answer.is_none() {
             c.lines = self.lines.iter().map(|(_, l)| l.clone()).collect();
             c.landings = self.landings.iter().map(|(_, l)| l.clone()).collect();
         }
         c.answer.clone().filter(|_| c.bad.is_none())
+    }
+
+    /// The landing refuses the answer to choice `id` with `why` (a pick against the casualty rules); the first reason stands.
+    /// The step API refuses the choice's input with it. A seeded tray ignores the call.
+    pub fn refuse_wound_alloc(&mut self, id: &str, why: String) {
+        if let Some(c) = self.feed.as_mut().and_then(|f| f.wound_choices.iter_mut().find(|c| c.id == id)) {
+            c.bad.get_or_insert(why);
+        }
     }
 
     /// CC-9c: the transcript names an interference choice `id` (`interference:<seq>:<caster>:<slot>`, answered when
@@ -694,14 +702,15 @@ pub struct Feed {
 
 /// The step API's wound-allocation choice as the volley's landing sees it. `answer` = the
 /// owner's ordered capture slots (`None` = only asked). `reached` = (draws so far, options, owner) once a group's
-/// landing came to it; `bad` = the first answered slot that is no option. CC-9a: `lines` and `landings` hold
+/// landing came to it; `bad` = why the answer is refused (the first answered slot that is no option, or a pick the landing
+/// refused: `Tray::refuse_wound_alloc`). CC-9a: `lines` and `landings` hold
 /// everything said/landed on this tray BEFORE this choice was reached (when `answer` is `None`).
 #[derive(Debug, Clone)]
 pub struct WoundChoice {
     pub id: String,
     pub answer: Option<Vec<usize>>,
     pub reached: Option<(usize, Vec<usize>, String)>,
-    pub bad: Option<usize>,
+    pub bad: Option<String>,
     pub lines: Vec<LogLine>,
     pub landings: Vec<Landing>,
     pub order: usize,

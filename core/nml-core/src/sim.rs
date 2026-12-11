@@ -36,7 +36,7 @@ use crate::acts::{
     EPOCH_66_DISTANCE_TRUTH, EPOCH_67_MARKERS_BURSTS, EPOCH_68_MODIFIER_SUM,
     EPOCH_71_RAPID_CHARGE_MARK, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
-    EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES,
+    EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
 };
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
@@ -552,6 +552,7 @@ fn land_wounds_in_order(state: &mut State, ti: usize, mut left: i64, mut order: 
 /// it: ordered capture slots, first the Deadly wounds' picks, then the pool's. `at` = the models' positions when the
 /// choice opened (a landing never moves a survivor), so a slot's model is found again after any inline landing.
 pub(crate) struct AllocPicks {
+    id: String,
     picks: std::vec::IntoIter<usize>,
     slots: Vec<usize>,
     units: Vec<usize>,
@@ -574,6 +575,20 @@ impl AllocPicks {
         self.used += found.is_some() as usize;
         found
     }
+
+    /// The capture slot of `unit`'s model `m` as it stands now (the slot the owner's answer names).
+    fn slot_of(&self, state: &State, unit: usize, m: usize) -> Option<usize> {
+        let p = state.positions[unit].get(m)?;
+        (0..self.slots.len()).find(|&k| self.units[k] == unit && self.at[k] == *p).map(|k| self.slots[k])
+    }
+}
+
+/// GF/AoF Advanced Rulebook 3.6.0 p.15, Tough(X): the model of `ti` (its own models, never a joined hero) whose wounds must
+/// be finished first - the lead of its automatic casualty order when that lead is an already-wounded Tough model. The one
+/// reading the Deadly picks are forced by and, from `EPOCH_137_TOUGH_OWNER_PICKS`, the owner's pool picks. `None` = none.
+fn wounded_tough_lead(state: &State, ti: usize, rules_epoch: u32) -> Option<usize> {
+    let j = crate::casualty::chain_casualty_order(state, ti, Some(1), rules_epoch)?.first().copied()?;
+    state.kits[ti].get(j).is_some_and(|k| k.wounds_max > 1 && state.wounds[ti][j] < k.wounds_max).then_some(j)
 }
 
 /// Group `gi`'s wound-allocation choice (`_solo_wound_choice_matters`, main.gd:16939), opened where the group's landing
@@ -588,7 +603,7 @@ fn open_alloc(state: &State, si: usize, ti: usize, gi: usize, counts: (i64, i64)
 /// offers `id`; returns the wounds left for the automatic landing (all of them when nothing is offered or nothing to choose).
 fn land_beat_alloc(state: &mut State, ti: usize, id: &str, landed: i64, seams: Seams, tray: &mut Tray) -> i64 {
     let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, id, (landed, 0), tray) } else { None };
-    alloc.as_mut().map_or(landed, |a| land_pool_picked(state, ti, landed, a, tray))
+    alloc.as_mut().map_or(landed, |a| land_pool_picked(state, ti, landed, a, tray, seams.rules_epoch))
 }
 
 /// Wound-allocation choice for an explicit `id` (volley group, cast `seq` or melee phase) over `ti` and its living joined heroes.
@@ -620,7 +635,7 @@ pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i6
         return None;
     }
     let picks = tray.wound_alloc(id, slots.clone(), state.key(ti))?;
-    Some(AllocPicks { picks: picks.into_iter(), slots, units, at, used: 0 })
+    Some(AllocPicks { id: id.to_string(), picks: picks.into_iter(), slots, units, at, used: 0 })
 }
 
 /// `land_deadly_wounds` for the wounds the owner places (`SoloController.deadly_pick`, main.gd:10661): a
@@ -629,8 +644,7 @@ pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i6
 fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams: Seams, alloc: &mut AllocPicks, forced_n: &mut i64) -> i64 {
     let mut dealt = 0;
     for _ in 0..unsaved.max(0) {
-        let lead = crate::casualty::chain_casualty_order(state, ti, Some(1), seams.rules_epoch).and_then(|o| o.first().copied());
-        let forced = lead.is_some_and(|j| state.kits[ti].get(j).is_some_and(|k| k.wounds_max > 1 && state.wounds[ti][j] < k.wounds_max));
+        let forced = wounded_tough_lead(state, ti, seams.rules_epoch).is_some();
         if x <= 0 {
             // an all-ignored wound: the pick is made (a forced one is counted), nothing lands
             if forced {
@@ -661,11 +675,20 @@ fn land_deadly_group(state: &mut State, ti: usize, unsaved: i64, x: i64, seams: 
 }
 
 /// The pool's `w` wounds, one per remaining pick (landed first); the caller lands the rest by `casualty_order`
-/// and gets the count left. Says the group's one allocation line.
-pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut AllocPicks, tray: &mut Tray) -> i64 {
+/// and gets the count left. Says the group's one allocation line. From `EPOCH_137_TOUGH_OWNER_PICKS` a pick on another Tough
+/// model of `ti` while its wounded Tough model stands (p.15) is refused on the choice (`Tray::refuse_wound_alloc`, the step
+/// API's `Refused`) and the wound lands on the wounded model.
+pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut AllocPicks, tray: &mut Tray, rules_epoch: u32) -> i64 {
     let mut left = w;
     while left > 0 {
-        let Some((u, i)) = alloc.next(state, ti) else { break };
+        let Some((u, mut i)) = alloc.next(state, ti) else { break };
+        let lead = if u == ti && rule_on(rules_epoch, EPOCH_137_TOUGH_OWNER_PICKS) { wounded_tough_lead(state, ti, rules_epoch) } else { None };
+        if let Some(j) = lead.filter(|&j| j != i && state.kits[ti].get(i).is_some_and(|k| k.wounds_max > 1)) {
+            let slot = |m: usize| alloc.slot_of(state, ti, m).map_or("?".into(), |s| s.to_string());
+            tray.refuse_wound_alloc(&alloc.id, format!("slot:{} is refused for {}: the wounded Tough model at slot:{} takes the wounds until \
+                it is killed, before the next Tough model (Tough, GF/AoF Advanced Rulebook 3.6.0 p.15)", slot(i), alloc.id, slot(j)));
+            i = j;
+        }
         left -= 1 - land_wounds_in_order(state, u, 1, vec![i]);
     }
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
@@ -676,7 +699,7 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
 /// Opens wound allocation `id` for `w` pool wounds on `ti`; lands picked wounds first, then any remainder automatically.
 fn land_picked_or_auto(state: &mut State, ti: usize, id: &str, (w, exact): (i64, bool), seams: Seams, tray: &mut Tray, log: &mut Vec<String>) {
     let left = match open_alloc_id(state, ti, id, (w, 0), tray) {
-        Some(mut a) => land_pool_picked(state, ti, w, &mut a, tray),
+        Some(mut a) => land_pool_picked(state, ti, w, &mut a, tray, seams.rules_epoch),
         None => w,
     };
     if left > 0 {
@@ -8218,7 +8241,7 @@ fn strike_phase_closest(
     dealt += deadly_dealt;
     if seams.tray_exact {
         let left = match alloc.as_mut() {
-            Some(a) => land_pool_picked(next, ti, w, a, tray),
+            Some(a) => land_pool_picked(next, ti, w, a, tray, seams.rules_epoch),
             None => w,
         };
         if left > 0 {
@@ -9055,7 +9078,7 @@ pub(crate) fn tray_morale_step(
     let before = if land { chain_snapshot(state, i, tray) } else { None };
     if land {
         let left = match open_alloc_id(state, i, &format!("wound_alloc:morale:{}:0", state.key(i)), (self_wounds, 0), tray) {
-            Some(mut a) => land_pool_picked(state, i, self_wounds, &mut a, tray),
+            Some(mut a) => land_pool_picked(state, i, self_wounds, &mut a, tray, seams.rules_epoch),
             None => self_wounds,
         };
         if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
@@ -10772,7 +10795,7 @@ fn tray_spell_damage(
             }
         }
     }
-    let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray)) } else { w };
+    let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
     land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
     spend_protection_feat(statics, state, ti, def_incoming, seams.rules_epoch);
@@ -13259,7 +13282,7 @@ fn resolve_with(
                     // R3-X2a (`EPOCH_73_V36`, lead ruling 2): the surplus wounds the host's models cannot soak go on to the
                     // joined hero (heroes last); below 73 `land_pool_wounds` drops them as before.
                     let left = open_alloc_id(&next, si, &format!("wound_alloc:dangerous:{}:0", next.key(si)), (w, 0), tray)
-                        .map_or(w, |mut a| land_pool_picked(&mut next, si, w, &mut a, tray));
+                        .map_or(w, |mut a| land_pool_picked(&mut next, si, w, &mut a, tray, seams.rules_epoch));
                     if left > 0 { land_pool_wounds(&mut next, si, left, seams.tray_exact, seams, &mut shot.log); }
                     // One-core P3 step 59: one landing per changed chain member, stamped right after the test's draw.
                     for (u, at, wounds) in chain_before.into_iter().flatten() {
@@ -14215,7 +14238,7 @@ fn resolve_with(
                                 deadly_dealt += d;
                             }
                             if seams.tray_exact {
-                                let left = alloc.as_mut().map_or(w, |a| land_pool_picked(&mut next, g.ti, w, a, tray));
+                                let left = alloc.as_mut().map_or(w, |a| land_pool_picked(&mut next, g.ti, w, a, tray, seams.rules_epoch));
                                 land_pool_wounds(&mut next, g.ti, left, true, seams, &mut shot.log);
                             }
                             // One-core P3 steps 7/25/27: the landing's lines and its landings, stamped BEFORE the group's morale test below draws.
@@ -14914,7 +14937,7 @@ pub(crate) fn tray_effect_hits(
         let before = chain_snapshot(next, ti, tray);
         let mut left = res.wounds;
         if let Some(mut alloc) = open_alloc_id(next, ti, choice_id, (left, 0), tray) {
-            left = land_pool_picked(next, ti, left, &mut alloc, tray);
+            left = land_pool_picked(next, ti, left, &mut alloc, tray, seams.rules_epoch);
         }
         if left > 0 {
             land_pool_wounds(next, ti, left, false, seams, &mut shot.log);
