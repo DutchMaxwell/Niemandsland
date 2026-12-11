@@ -9220,11 +9220,10 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	var marks: Array = []
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
+	var kind := deploy_unit_kind(unit)
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
-			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
-			"vanguard": RulesRegistry.unit_rule_active(unit, "Vanguard") or not RulesRegistry.unit_rules_of_primitive(unit, "Vanguard").is_empty(),
-			"place_in_in": float(RulesRegistry.unit_param(unit, "Vanguard", "place_in", 9.0)),
-			"regiment": _is_regiment(unit), "skirmish": RulesRegistry.book_chain_in(unit) <= 6.0,
+			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
+			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
 			"facing_rad": first.rotation.y if first != null and is_instance_valid(first) else 0.0},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
@@ -9293,10 +9292,10 @@ func deploy_finish() -> void:
 			pos.append([(m as ModelInstance).node.global_position.x, (m as ModelInstance).node.global_position.z])
 		var zone: Rect2 = _deploy_zone_of.get(unit, Rect2(-half, half * 2.0))
 		var pid := int(unit.unit_properties.get("player_id", 0))
+		var kind := deploy_unit_kind(unit)
 		rows.append({"models": _deploy_base_rows(ms), "pos": pos, "zone": [zone.position.x, zone.position.y,
 			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
-			"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
-			"skirmish": RulesRegistry.book_chain_in(unit) <= 6.0, "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
+			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"], "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -9547,6 +9546,14 @@ static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 	return _claim_core.arrival_rings(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
 
 
+## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
+## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, skirmish}.
+static func deploy_unit_kind(gu: GameUnit) -> Dictionary:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.deploy_unit_kind(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
+
+
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
 static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
@@ -9784,7 +9791,6 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
 const RULE_INFILTRATE := "Infiltrate"
-const RULE_RAPID_AMBUSH := "Rapid Ambush"
 
 
 ## Whether `gu` carries EXACTLY `rule_name` — on its own rule line or through an item/upgrade grant.
@@ -9895,7 +9901,7 @@ static func nearest_enemy_gap_in(pos: Vector2, enemy_positions: Array) -> float:
 ## D7 adapter: the held unit's row for the core's arrival doors (arrival_window, arrival_turn): its Rapid Ambush flag
 ## (list data), its Ambush Re-Deployment return date and its mission roll (stamps the table wrote). Decides nothing.
 static func held_reserve_row(gu: GameUnit) -> Dictionary:
-	return {"key": str(gu.get_instance_id()), "rapid": unit_carries_rule(gu, RULE_RAPID_AMBUSH),
+	return {"key": str(gu.get_instance_id()), "rapid": bool(reserve_claim_of(gu)["rapid"]),
 		"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
 		"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
 			if bool(gu.unit_properties.get("mission_reserve", false)) else null}
@@ -10290,25 +10296,38 @@ func human_reserve_units() -> Array:
 	return out
 
 
-## Set aside the human's Ambush-rule units into reserve (GF/AoF v3.5.1 p.13: "May be set aside before
-## deployment"), mirroring the AI's deploy_army handling so the human gets the same off-table reserve and
-## round-2+ arrival prompt. Skips attached heroes (they deploy with their host) and already-reserved units.
-## Returns the units newly set aside; the caller hides them + syncs. Idempotent.
+## Set aside the human's Ambush-rule units into reserve (GF/AoF v3.5.1 p.13: "May be set aside before deployment"),
+## the same off-table reserve and round-2+ arrival prompt the AI's get. The guided deployment asks at the side pick,
+## before it placed any unit of the side: "nothing deployed yet" (KNOWN DEVIATION D7: a unit the player put on the
+## table earlier is not measured). Returns the units newly set aside; the caller hides them + syncs. Idempotent.
 func set_aside_human_ambush() -> Array:
-	var out: Array = []
 	if army_manager == null:
-		return out
-	for u in army_manager.get_game_units_for_player(human_slot):
+		return []
+	return set_aside_ambush(army_manager, army_manager.get_game_units_for_player(human_slot),
+		func(_gu: GameUnit) -> bool: return false)
+
+
+## D7 adapter: the units of `units` set aside in Ambush reserve before deployment, asked of the core door
+## deploy_side_units ("ambush_aside": alive, the reserve claim, not joined to a host, not riding a transport, not
+## already held, not deployed). `deployed` = Callable(GameUnit) -> bool, whether the unit stands on the table (player
+## input). Flags the answer held (`ambush_reserve`) and returns it in list order; [] (pushed) when the core refuses.
+static func set_aside_ambush(am: OPRArmyManager, units: Array, deployed: Callable) -> Array:
+	var rows: Array = []
+	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if army_manager.transport_of(gu) != null:
-			continue   # S1.5 (community #160): embarked cargo rides its transport's reserve
-		if bool(reserve_claim_of(gu)["reserve"]):
-			gu.unit_properties["ambush_reserve"] = true
-			out.append(gu)
+		rows.append([false, false, false, 0, false, false, false, false] if gu == null else [gu.get_alive_count() > 0,
+			gu.has_method("is_attached") and gu.is_attached(), am.transport_of(gu) != null, am.transport_capacity(gu),
+			unit_has_scout(gu), unit_in_reserve(gu), bool(reserve_claim_of(gu)["reserve"]), bool(deployed.call(gu))])
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", JSON.stringify(rows))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	var out: Array = []
+	for i in picked["ambush_aside"]:
+		var gu := units[i] as GameUnit
+		gu.unit_properties["ambush_reserve"] = true
+		out.append(gu)
 	return out
 
 

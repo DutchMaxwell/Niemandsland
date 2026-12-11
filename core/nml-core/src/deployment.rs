@@ -356,6 +356,10 @@ pub struct SideUnit {
     pub scout: bool,
     /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
     pub reserved: bool,
+    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush "May be set aside before deployment".
+    pub ambush: bool,
+    /// D7 — it stands on the table as deployed: a unit already placed was not set aside.
+    pub deployed: bool,
 }
 
 /// The transport fill's candidates (official Solo rules p.58, "the AI must always place random units in each
@@ -382,6 +386,17 @@ pub fn own_drops(units: &[SideUnit]) -> Vec<usize> {
 pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && u.scout && !u.attached && !u.reserved)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// D7 — the units set aside in Ambush reserve before deployment (GF v3.6 p.13 Ambush: "May be set aside before
+/// deployment"), indices into `units` in list order: alive, the reserve claim, not joined to a host (it deploys with
+/// it), not riding a transport ("Transports may deploy with units inside": the cargo rides its transport, S1.5), not
+/// already held, not deployed.
+pub fn ambush_set_aside(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && u.ambush && !u.attached && !u.riding && !u.reserved && !u.deployed)
         .map(|(i, _)| i)
         .collect()
 }
@@ -4893,6 +4908,9 @@ pub struct ReserveClaim {
     pub counts_as: String,
     /// A claiming alias rides the Infiltrate primitive (Surprise Attack): the arrival ring and label are Infiltrate's.
     pub infiltrate_alias: bool,
+    /// Rapid Ambush on the unit, own or item-granted, by its exact name (army books 3.6: "may be deployed at the start
+    /// of any round, including the first"): the held unit's arrival window opens in round 1 (`HeldReserve.rapid`).
+    pub rapid: bool,
 }
 
 /// The three names that are the reserve family by their own name (Rapid Ambush: "Counts as having Ambush").
@@ -4912,7 +4930,11 @@ pub fn reserve_claim(reg: &mut crate::rules::Registries, p: &crate::state::Profi
             names.push(n);
         }
     }
-    let mut c = ReserveClaim { reserve: names.iter().any(|n| RESERVE_LITERALS.contains(&n.as_str())), ..Default::default() };
+    let mut c = ReserveClaim {
+        reserve: names.iter().any(|n| RESERVE_LITERALS.contains(&n.as_str())),
+        rapid: names.iter().any(|n| n == "Rapid Ambush"),
+        ..Default::default()
+    };
     let map = reg.rules_for(&p.game_system);
     for primitive in ["Ambush", "Infiltrate"] {
         for n in names.iter().filter(|n| *n != "Ambush" && *n != "Infiltrate") {
@@ -5102,6 +5124,36 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         } else {
             0.0
         },
+    }
+}
+
+/// How the deployment doors treat one unit (`deploy_unit_kind`), read off its rules and its book.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct DeployUnitKind {
+    /// Strider or Flying: the placement and the finish let it stand in difficult / dangerous terrain.
+    pub ignores_terrain: bool,
+    /// Vanguard, by name where the book fields it or through any rule riding the Vanguard primitive (Drakesworn, Fanatic,
+    /// Union Assault), own or item-granted.
+    pub vanguard: bool,
+    /// The registry's Vanguard `place_in` in inches (9" when the book does not field it).
+    pub place_in_in: f64,
+    /// The unit's book keeps a coherency chain of 6" or less (the skirmish systems).
+    pub skirmish: bool,
+}
+
+/// The deployment facts of the unit `p` at `rules_epoch`, the one reading the AI placement (`deploy_place`) and the
+/// finish (`deploy_settle`) are fed: Strider / Flying (direct rules), Vanguard as `RulesRegistry.unit_rule_active` or any
+/// effective rule on the Vanguard primitive, the Vanguard entry's `place_in` (default 9"), and the book chain
+/// (`rules::book(system).chain_in_at`) at or under 6". The rule is the core's; the table only packs the profile.
+pub fn deploy_unit_kind(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> DeployUnitKind {
+    use crate::rules::has_special_rule;
+    use crate::unit::{carries_primitive, unit_param_f, unit_rule_active};
+    reg.set_rules_epoch(rules_epoch);
+    DeployUnitKind {
+        ignores_terrain: has_special_rule(&p.special_rules, "Strider") || has_special_rule(&p.special_rules, "Flying"),
+        vanguard: unit_rule_active(reg, p, "Vanguard") || carries_primitive(reg, p, "Vanguard"),
+        place_in_in: unit_param_f(reg, p, "Vanguard", "place_in", 9.0),
+        skirmish: crate::rules::book(&p.game_system).chain_in_at(rules_epoch) <= 6.0,
     }
 }
 

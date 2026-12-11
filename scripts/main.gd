@@ -1492,13 +1492,12 @@ func _solo_rapid_ambush_round_one() -> void:
 			"Rapid Ambush: reserves may arrive at the start of round 1 (after deployment and the Scout phase)", true)
 	await _solo_alternate_ambush_arrivals(1)
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
-	# the passed-up arrival is not silent (rules-must-log).
+	# the passed-up arrival is not silent (rules-must-log). Who could have landed now is the core door arrival_window's.
 	var waiting: PackedStringArray = []
 	if solo_controller != null:
 		for u in solo_controller.ambush_reserve:
 			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 \
-					and SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH):
+			if gu != null and gu.get_alive_count() > 0 and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
 				waiting.append(gu.get_name())
 	if not waiting.is_empty() and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -11094,7 +11093,7 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 	var note: String = solo_controller.last_arrival_note
 	if not note.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, note, ai_side)
-	if round_number < 2 and SoloController.unit_carries_rule(unit, SoloController.RULE_RAPID_AMBUSH):
+	if round_number < 2 and bool(SoloController.reserve_claim_of(unit)["rapid"]):
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: %s arrives at the start of round 1 (base Ambush allows round 2+)" % unit.get_name(), ai_side)
 	# Rules-must-log: an ALIAS carrier (Surprise Attack, …) rides the family's reserve handling —
@@ -13514,7 +13513,7 @@ func table_warn_at_end(gu: GameUnit) -> void:
 			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	if gu.get_alive_models_with_attached().size() <= 1:
 		return
-	var res := CoherencyChecker.check_unit_coherency(gu, RulesRegistry.is_skirmish(gu))
+	var res := CoherencyChecker.check_unit_coherency(gu)
 	if res.valid:
 		return
 	var why: PackedStringArray = []
@@ -17108,15 +17107,10 @@ func _set_aside_offtable_ambush() -> void:
 		return
 	var trect := _table_rect()
 	var by_slot := {}
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or SoloController.unit_in_reserve(gu) or _solo_is_ai_unit(gu):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
-			continue
-		gu.unit_properties["ambush_reserve"] = true
+	var humans: Array = opr_army_manager.get_all_game_units().filter(func(u: Variant) -> bool:
+		return u is GameUnit and not _solo_is_ai_unit(u as GameUnit))   # the AI's own set-aside is deploy_begin's
+	for gu: GameUnit in SoloController.set_aside_ambush(opr_army_manager, humans,
+			func(g: GameUnit) -> bool: return not _unit_is_off_table(g, trect)):
 		if online:
 			network_manager.broadcast_unit_visible(gu, true)   # the guest's copy carries the same reserve flag
 		var slot := unit_owner_slot(gu.unit_properties)
@@ -17384,9 +17378,9 @@ func _hotseat_rapid_ambush_round_one() -> void:
 	var carriers: PackedStringArray = []
 	for u in opr_army_manager.get_all_game_units():
 		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed() and SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH) \
-				and (SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, trect)):
-			carriers.append(gu.get_name())
+		if gu != null and not gu.is_destroyed() and (SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, trect)) \
+				and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
+			carriers.append(gu.get_name())   # held (or still on the tray of a Manual table); the core opens its window
 	if carriers.is_empty():
 		return
 	_solo_rapid_round_one_done = true
@@ -17821,7 +17815,7 @@ func _check_coherency_for_selected_units() -> void:
 			# Show coherency visualization for this unit. animate=false: this runs
 			# live (~15 Hz) while dragging, so re-running the fade/pulse each frame
 			# would make the lines flicker.
-			coherency_visualizer.show_coherency(game_unit, RulesRegistry.is_skirmish(game_unit), false)
+			coherency_visualizer.show_coherency(game_unit, false)
 
 
 ## ============================================================================

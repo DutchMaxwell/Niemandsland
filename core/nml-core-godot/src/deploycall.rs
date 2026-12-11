@@ -31,16 +31,31 @@ pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     d
 }
 
-/// `deployment::fill_candidates`, `deployment::own_drops` and `deployment::scouts_set_aside` for one side: `units_json`
-/// = one `[alive, attached, riding, capacity, scout, reserved]` row per game unit in list order. Returns `{"fill",
-/// "drops", "scouts_aside", "main"}` (indices into the rows); the AI side asks before the fill (`fill`) and again after
-/// the cargo embarked (`drops`), the player's side for the units the Scout stage holds back (`scouts_aside`), either side
-/// for its main-stage units (`main`: `deployment::main_stage_units`).
+/// One `deploy_side_units` row: the six deployment columns, optionally followed by the Ambush set-aside pair
+/// `[ambush, deployed]` (absent = no reserve claim).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SideRow {
+    SetAside((bool, bool, bool, i64, bool, bool, bool, bool)),
+    Deploy((bool, bool, bool, i64, bool, bool)),
+}
+
+/// `deployment::fill_candidates`, `deployment::own_drops`, `deployment::scouts_set_aside` and
+/// `deployment::ambush_set_aside` for one side: `units_json` = one `[alive, attached, riding, capacity, scout, reserved]`
+/// row per game unit in list order, optionally with `[ambush, deployed]` appended. Returns `{"fill", "drops",
+/// "scouts_aside", "main", "ambush_aside"}` (indices into the rows); the AI side asks before the fill (`fill`) and again
+/// after the cargo embarked (`drops`), the player's side for the units the Scout stage holds back (`scouts_aside`), either
+/// side for its main-stage units (`main`: `deployment::main_stage_units`) and its Ambush set-aside (`ambush_aside`).
 pub fn side_units(units_json: &str) -> Result<VarDictionary, String> {
-    let rows: Vec<(bool, bool, bool, i64, bool, bool)> = parse(units_json)?;
+    let rows: Vec<SideRow> = parse(units_json)?;
     let units: Vec<deployment::SideUnit> = rows.iter()
-        .map(|&(alive, attached, riding, capacity, scout, reserved)| deployment::SideUnit {
-            alive, attached, riding, capacity, scout, reserved,
+        .map(|r| match *r {
+            SideRow::SetAside((alive, attached, riding, capacity, scout, reserved, ambush, deployed)) => deployment::SideUnit {
+                alive, attached, riding, capacity, scout, reserved, ambush, deployed,
+            },
+            SideRow::Deploy((alive, attached, riding, capacity, scout, reserved)) => deployment::SideUnit {
+                alive, attached, riding, capacity, scout, reserved, ..Default::default()
+            },
         })
         .collect();
     let ids = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<PackedInt64Array>();
@@ -49,6 +64,7 @@ pub fn side_units(units_json: &str) -> Result<VarDictionary, String> {
     d.set("drops", &ids(deployment::own_drops(&units)));
     d.set("scouts_aside", &ids(deployment::scouts_set_aside(&units)));
     d.set("main", &ids(deployment::main_stage_units(&units)));
+    d.set("ambush_aside", &ids(deployment::ambush_set_aside(&units)));
     Ok(d)
 }
 
