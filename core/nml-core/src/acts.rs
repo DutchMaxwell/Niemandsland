@@ -1074,7 +1074,15 @@ pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 ///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
 ///   The Repel Ambushers and Ambush Beacon rings are untouched.
 pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
-pub const CURRENT_RULES_EPOCH: u32 = 132;
+/// EPOCH 135 (a mission reserve arrives wholly inside its zone): `CURRENT_RULES_EPOCH` is bumped to 135 and the recorder
+/// mirror (`act_recorder.gd`) stamps 135 in the same change. Records stamped 134 or below replay byte-exact.
+/// - GF Advanced Rulebook 3.6.0 p.26 (The Rescue, Last Stand): a reserve "may place it within 12" of any table edge";
+///   p.6 Deploying Armies: "places one unit fully within 12" of their table edge", which the Core Rules 3.6.0 write as
+///   plain "within 12"" (lead ruling Q3 A1: one test for both seats, every base fully within). The AI's mission reserve
+///   search (`deployment::arrive_one_plan`, self-play's `arrive_one(zones=...)`) tested the model centres against the
+///   mission shape; from 135 every base stands wholly inside it (`zones_contain_base`), the human judge's test.
+pub const EPOCH_135_MISSION_RESERVE_BASE: u32 = 135;
+pub const CURRENT_RULES_EPOCH: u32 = 135;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2473,7 +2481,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 132, "the live epoch is EPOCH_132_INFILTRATE_AURA_RING");
+        assert_eq!(CURRENT_RULES_EPOCH, 135, "the live epoch is EPOCH_135_MISSION_RESERVE_BASE");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2483,11 +2491,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":132}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":135}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 132"
+            "a fresh play_game() now stamps the bumped epoch, 135"
         );
     }
 

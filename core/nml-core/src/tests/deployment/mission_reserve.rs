@@ -31,7 +31,7 @@ fn a_destroyed_unit_comes_back_once() {
 
 mod round_and_judge {
     //! D8a/D11a door (D7-M): who a mission reserve rule covers, the round start of its reserves and the human placement
-    //! judge — the table's filters, frozen at parity (KNOWN DEVIATIONS Q1-Q3 pinned as they stand).
+    //! judge — the table's filters, frozen at parity (KNOWN DEVIATIONS Q1-Q2 pinned as they stand; Q3 fixed: whole base).
     use crate::deployment::{
         mission_arrivals_open, mission_reserve_judge, mission_reserve_round, mission_reserve_sides, GateBreak,
         MissionReserveRule, Occupied, PlacedReserve, ReserveBreak,
@@ -90,7 +90,7 @@ mod round_and_judge {
     }
 
     #[test]
-    fn the_judge_reads_the_zone_by_the_centre_then_the_gates() {
+    fn the_judge_reads_the_zone_by_every_whole_base_then_the_gates() {
         let zones = [Zone::Disc { c: [0.0, 0.0], r: 10.0 }];
         let inch = crate::IN2M;
         let enemy = [Occupied { pos: (0.0, 20.0 * inch), radius: 0.0125 }];
@@ -105,8 +105,42 @@ mod round_and_judge {
         // a unit that is no mission reserve is not judged; the first mission reserve that breaks is named
         let both = [placed(false, 50.0, 50.0), placed(true, 0.0, 0.0), placed(true, 30.0, 0.0)];
         assert_eq!(mission_reserve_judge(&zones, 0.0, 0.0, &both, &enemy, &marker), Some((2, ReserveBreak::Zone)));
-        // KNOWN DEVIATION Q3: the centre stands inside, the base hangs out -> no break (the AI placer reads the base)
+        // Q3 (GF v3.6.0 Advanced p.6 "fully within"): the centre stands inside, a base hangs out -> the zone breaks
         let edge = PlacedReserve { mission: true, centre: (9.99 * inch, 0.0), models: vec![Occupied { pos: (9.99 * inch, 0.0), radius: 0.5 }] };
-        assert_eq!(mission_reserve_judge(&zones, 0.0, 0.0, &[edge], &enemy, &marker), None);
+        assert_eq!(mission_reserve_judge(&zones, 0.0, 0.0, &[edge], &enemy, &marker), Some((0, ReserveBreak::Zone)));
+        // the unit's centre inside, one of its two bases over the line -> the zone breaks too
+        let pair = PlacedReserve { mission: true, centre: (0.0, 0.0), models: vec![Occupied { pos: (-9.0 * inch, 0.0), radius: 0.0125 },
+            Occupied { pos: (9.9 * inch, 0.0), radius: 0.0125 }] };
+        assert_eq!(mission_reserve_judge(&zones, 0.0, 0.0, &[pair], &enemy, &marker), Some((0, ReserveBreak::Zone)));
+    }
+}
+
+mod whole_base {
+    //! Q3 (RULING A1): one zone test for both seats - the AI's mission reserve stands wholly in its shape from
+    //! EPOCH_135_MISSION_RESERVE_BASE (the human judge's test), below it the model centres as recorded games played it.
+    use crate::acts::{EPOCH_132_INFILTRATE_AURA_RING as BELOW, EPOCH_135_MISSION_RESERVE_BASE as WHOLE};
+    use crate::deployment::{arrive_one_plan, zones_contain, zones_contain_base, ArrivalZone, Occupied};
+    use crate::objectives::Zone;
+
+    #[test]
+    fn a_mission_reserve_lands_wholly_inside_its_shape_from_epoch_135() {
+        let board = super::super::empty_board();
+        let table = super::super::table_rect_of(&board);
+        let c = table.centre();
+        let inch = crate::IN2M;
+        let shape = [Zone::Disc { c: [c.0 / inch, c.1 / inch], r: 6.0 }];
+        let base_r = 0.02;
+        let obj = [(c.0 + 7.0 * inch, c.1)];   // just outside the disc: the search leans to its rim
+        let land = |epoch: u32| {
+            let mut occ: Vec<Occupied> = Vec::new();
+            arrive_one_plan(&ArrivalZone::Rect(table), Some(&shape), &obj, &mut occ, &[], &[], 0.0, 0.0, &board, 3, base_r,
+                false, false, "gf", epoch).expect("the disc offers a spot")
+        };
+        let now = land(WHOLE);
+        assert!(now.positions.iter().all(|&p| zones_contain_base(&shape, p, base_r)), "every base inside: {:?}", now.positions);
+        let old = land(BELOW);
+        assert!(old.positions.iter().all(|&p| zones_contain(&shape, p)), "below 135 the model centres: {:?}", old.positions);
+        assert!(old.positions.iter().any(|&p| !zones_contain_base(&shape, p, base_r)),
+            "below 135 a base may hang over the rim (recorded games replay unchanged): {:?}", old.positions);
     }
 }

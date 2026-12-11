@@ -147,6 +147,13 @@ existing deployment parity suites green with zero script errors.
   (area "style", every base fully within) instead of testing the unit's centre point; the refusal is logged. Rule: GF
   Core Rules 3.6.0 Deployment ("the players alternate in placing one unit each within 12" of their table edge"), the
   same base-edge judgement the style zones use. Proof: `test/e2e/e2e_deploy_phase_zone_edge_test.gd`, identity games.
+- [x] 11.2 fix(deploy): a mission reserve (The Rescue, Last Stand) arrives with every base fully inside its zone, one
+  test for both seats: the human judge (`deployment::mission_reserve_judge`) reads every model base instead of the
+  unit's centre, and the AI placer's shape test (`arrive_one_with_beacon`) reads `zone_admits_base` at the rules epoch
+  instead of the model centres (below `EPOCH_135_MISSION_RESERVE_BASE` the centres, as recorded games played). Rule: GF
+  Advanced 3.6.0 p.26 "within 12" of any table edge", read as p.6 "fully within 12"" (Core Rules 3.6.0 write plain
+  "within" for the same placement). Proof: `core/nml-core/src/tests/deployment/mission_reserve.rs`,
+  `test/e2e/e2e_mission_reserves_test.gd`, identity games incl. The Rescue and Last Stand. Epoch: 135.
 
 ## 12. The Reinforcement landing zone through the rules core
 

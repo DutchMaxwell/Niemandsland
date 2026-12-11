@@ -104,7 +104,8 @@ func test_the_reserve_dice_are_one_roll_per_side_and_only_a_winner_may_arrive() 
 
 
 ## D7-M witness: the table's mission reserve judge as it stood before the door (main.gd _solo_reserve_arrival_violation,
-## frozen verbatim but for the facade seams), the twin the door replaced.
+## frozen verbatim but for the facade seams), the twin the door replaced. Q3 (RULING A1, GF v3.6.0 Advanced p.6 "fully
+## within"): the zone reads every model base - its centre and eight rim points - instead of the unit's centre.
 func _frozen_violation(placed: Array) -> String:
 	var solo_controller: SoloController = _main.solo_controller
 	var cfg := ReserveFacade.reserve_cfg(_main)
@@ -112,9 +113,15 @@ func _frozen_violation(placed: Array) -> String:
 		var gu := g as GameUnit
 		if cfg.is_empty() or gu == null or not bool(gu.unit_properties.get("mission_reserve", false)):
 			continue
-		var c := solo_controller.unit_centre(gu)
-		if not SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, ReserveFacade.deploy_board_in(_main)), Vector2(c.x, c.z)):
-			return "%s must arrive inside the marked zone — move it, then ✓" % gu.get_name()
+		var shapes := DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, ReserveFacade.deploy_board_in(_main))
+		for m in gu.get_alive_models():
+			var mi := m as ModelInstance
+			var r := solo_controller.model_base_radius_m(mi)
+			var at := Vector2(mi.node.global_position.x, mi.node.global_position.z)
+			for k in range(-1, 8):
+				var rim := Vector2.ZERO if k < 0 else Vector2.from_angle(float(k) * TAU / 8.0) * r
+				if not SoloController.point_in_deploy_zone(shapes, at + rim):
+					return "%s must arrive inside the marked zone — move it, then ✓" % gu.get_name()
 		var models: Array = []
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
@@ -139,7 +146,7 @@ func _judge_key(text: String) -> String:
 
 ## D7-M door witness: every placement of a held human reserve (alone, and behind a unit that is no mission reserve) on a
 ## 2" grid over the whole table, with the fixture's gates (12"/12") and with none, gets the frozen table's answer from
-## the core door mission_reserve_judge (zone by the centre, then the gates; KNOWN DEVIATIONS Q2/Q3 kept).
+## the core door mission_reserve_judge (zone by every whole base, then the gates).
 func test_the_mission_reserve_judge_door_matches_the_frozen_table_judge() -> void:
 	var both: Array = await _deploy()
 	var hu: Array = both[1]
@@ -200,6 +207,16 @@ func test_a_mission_reserve_placed_outside_its_zone_stands_with_a_warning() -> v
 	assert_bool(stands).override_failure_message("the placement stands: %s" % _log_text()).is_true()
 	assert_int(_log_text().count("⚠ %s arrives outside the marked zone" % res.get_name())) \
 		.override_failure_message("one warning line: %s" % _log_text()).is_equal(1)
+
+
+## Q3 (RULING A1): the unit's centre 0.2" inside the band, its bases hanging over the 12" line - outside the zone.
+func test_a_mission_reserve_whose_base_hangs_over_the_zone_line_is_warned() -> void:
+	var res := await _land_held_reserve(Vector3(0.0, 0.0, -12.2 * INCH))
+	if SoloController.unit_in_reserve(res):
+		ReserveFacade.keep_waiting(_main)
+		await _runner.simulate_frames(4)
+	assert_int(_log_text().count("⚠ %s arrives outside the marked zone" % res.get_name())) \
+		.override_failure_message("the whole base must stand in the zone: %s" % _log_text()).is_equal(1)
 
 
 func test_a_mission_reserve_placed_inside_its_zone_clear_of_enemies_is_not_warned() -> void:

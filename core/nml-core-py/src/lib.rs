@@ -2953,7 +2953,7 @@ fn no_terrain() -> Terrain {
 /// `_finish_reserve_arrival`), and the caller reads the booking back off the
 /// returned list so the next unit of the same alternating round sees it.
 #[pyfunction]
-#[pyo3(signature = (zone, objectives, occupied, enemies, own_ring_m, radius, footprint, base_r, flying, board=None, beacons=None, edge_band_m=None, zones=None))]
+#[pyo3(signature = (zone, objectives, occupied, enemies, own_ring_m, radius, footprint, base_r, flying, board=None, beacons=None, edge_band_m=None, zones=None, rules_epoch=None))]
 #[allow(clippy::too_many_arguments)]
 fn arrive_one(
     py: Python<'_>,
@@ -2970,6 +2970,7 @@ fn arrive_one(
     beacons: Option<&Bound<'_, PyAny>>,
     edge_band_m: Option<f64>,
     zones: Option<&Bound<'_, PyAny>>,
+    rules_epoch: Option<u32>,
 ) -> PyResult<Py<PyAny>> {
     let shape = zones.map(zone_shape).transpose()?;
     let z: [f64; 4] = json_of(zone, "zone")?;
@@ -3007,6 +3008,7 @@ fn arrive_one(
         &fp.iter().map(|o| (o[0], o[1])).collect::<Vec<_>>(),
         base_r,
         flying,
+        rules_epoch.unwrap_or(CURRENT_RULES_EPOCH),
     );
     if !spot.0.is_finite() {
         return Ok(py.None());

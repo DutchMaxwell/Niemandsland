@@ -2682,7 +2682,7 @@ fn leftover_units_are_reserved_and_an_arrival_stays_in_the_zone_shape() {
     let fp = deployment::deploy_footprint_offsets(2, r, false);
     let radius = deployment::deploy_footprint_radius(2, r);
     let mut occ = Vec::new();
-    let spot = deployment::arrive_one_in(&zone, Some(&disc), &objs, &mut occ, &enemy, &[], 12.0 * IN2M, &empty_board(), radius, &fp, r, false);
+    let spot = deployment::arrive_one_in(&zone, Some(&disc), &objs, &mut occ, &enemy, &[], 12.0 * IN2M, &empty_board(), radius, &fp, r, false, nml_core::acts::CURRENT_RULES_EPOCH);
     assert!(spot.0.is_finite(), "a legal spot exists inside the disc");
     assert!(fp.iter().all(|o| deployment::zones_contain(&disc, (spot.0 + o.0, spot.1 + o.1))), "every base in the disc: {spot:?}");
     assert!(((spot.0 - 6.0 * IN2M).hypot(spot.1)) > 12.0 * IN2M, "outside the 12\" ring: {spot:?}");
