@@ -120,3 +120,24 @@ func test_one_attacker_standing_keeps_the_reserves() -> void:
 	assert_bool(SoloController.unit_in_reserve(_copies_of("Runners")[0])) \
 		.override_failure_message("a unit on the table keeps the side's reserves").is_true()
 	assert_bool(keep.is_destroyed()).is_false()
+
+
+## Lead ruling 10.12. Q1 (GF Advanced 3.6.0 p.26 Last Stand: "if at the beginning of a round the attacker has no units on
+## the table, then any remaining reserves are destroyed"): an ordinary Ambush unit still held off the table is not on
+## the table, so it does not keep the recycled copies - and it is one of the "remaining reserves", so it is destroyed
+## with them, each named in the log.
+func test_a_held_ambush_unit_does_not_keep_the_reserves_and_is_lost_with_them() -> void:
+	var lurk := _on_table(2, "Lurkers", 1)
+	lurk.unit_properties["ambush_reserve"] = true   # set aside with Ambush, still waiting off the table
+	var a := _on_table(2, "Raiders", 2)
+	_kill(a)
+	ReserveFacade.reserves_lost(_main, 2)
+	assert_bool(SoloController.unit_in_reserve(_copies_of("Raiders")[0])) \
+		.override_failure_message("a held Ambush unit is not on the table: the copy is lost").is_false()
+	assert_bool(lurk.is_destroyed()).override_failure_message("the held Ambush unit is a remaining reserve").is_true()
+	assert_bool(SoloController.unit_in_reserve(lurk)).is_false()
+	var text := ""
+	for e in _main.battle_log.entries():
+		text += str((e as Dictionary)["text"]) + "\n"
+	assert_str(text).contains("reserve unit(s) are lost: ")
+	assert_str(text).contains("Lurkers")

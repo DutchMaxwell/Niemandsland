@@ -26,12 +26,16 @@ func other(slot: int) -> int:
 	return slot_b if slot == slot_a else slot_a
 
 
-## Begin a round. `opener` is the rules core's (`round_opener`, asked after the
-## round-start arrivals): it already yields to the other side when it has no unit;
-## NONE when the opener has no unit either.
+## Begin a round. `opener` = the side that finished activating first last round. The side
+## on turn is the rules core's `first_turn`, asked after the round-start arrivals: the
+## opener, the other side when the opener has no unit, NONE when neither side has one.
 func start_round(opener: int, eligible_counts: Dictionary) -> void:
 	_last_activator = NONE
-	side_on_turn = opener if _count(eligible_counts, opener) > 0 else NONE
+	var has_opener := _count(eligible_counts, opener) > 0
+	var has_other := _count(eligible_counts, other(opener)) > 0
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var first := int(core.call("first_turn", opener, has_opener, has_other))
+	side_on_turn = first if first != 0 else NONE
 
 
 ## Only the side on turn may activate.

@@ -130,7 +130,7 @@ pub fn end_round_full(statics: &[UnitStatic], state: &mut State, words: &RoundWo
         let mut memo = state.vp_memo.as_deref().and_then(Value::as_object).cloned().unwrap_or_default();
         let flavour = state.vp_flavour.as_deref().cloned().unwrap_or(Value::Null);
         vp_score_round(&owners, &mut vp, &flavour, &mut memo, &state.markers_meta);
-        if state.round >= state.rounds_total {
+        if final_round(state.round, state.rounds_total) {
             vp_score_end(&owners, &mut vp, &flavour);
         }
         state.vp = Some(Rc::new(json!([vp[0], vp[1]])));
@@ -187,6 +187,34 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
 /// reserve is not there. The table asks it after the round-start arrivals have landed (`round_opener` door).
 pub fn round_opener(finished_first: i64, has_first: bool, has_other: bool) -> i64 {
     if !has_first && has_other { 3 - finished_first } else { finished_first }
+}
+
+/// Who is on turn at a round start, asked after the round-start arrivals landed: `round_opener`, or 0 when neither side
+/// has a unit on the table (GF / AoF Advanced Rulebook v3.6.0, "Playing the Game": "This continues until all units have
+/// activated, at which point the round ends"; nobody can activate, so nobody is on turn).
+pub fn first_turn(finished_first: i64, has_first: bool, has_other: bool) -> i64 {
+    if has_first || has_other { round_opener(finished_first, has_first, has_other) } else { 0 }
+}
+
+/// The beats at the start of every round after the first, in the order the table runs them (the round-1 opening is its
+/// own path). The book fixes one step of it: Reinforcement places its copy "at the beginning of the next round after
+/// Ambushers have been deployed" (army book, Reinforcement, 3.5.3). The rest happen "at the beginning of each round"
+/// (Growth, Battleborn / Steadfast, the VIP Escort marker, Ambush "at the start of any round after the first"); GF / AoF
+/// Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which should be
+/// done first, if all the rules affect only one player, then that player may decide the order." This is the order the
+/// table has always run (growth markers, the mobile marker, Shaken recovery, Ambush arrivals, Reinforcement); one source
+/// for every seat that runs a round start.
+pub const ROUND_START_BEATS: [&str; 5] = ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"];
+
+/// The round-start beat order (`ROUND_START_BEATS`), asked by the table through the `round_start_beats` door.
+pub fn round_start_beats() -> &'static [&'static str] {
+    &ROUND_START_BEATS
+}
+
+/// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
+/// count): whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does.
+pub fn final_round(round: i64, rounds_total: i64) -> bool {
+    round >= rounds_total
 }
 
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
@@ -293,7 +321,7 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{begin_round, end_round, next_on_turn, round_opener, RoundWords};
+    use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, RoundWords};
     use crate::state::{Objective, State};
     use crate::unit::UnitStatic;
     use crate::IN2M;
@@ -387,6 +415,30 @@ mod tests {
         assert_eq!(next_on_turn(2, 0, 1), 1);
         assert_eq!(next_on_turn(1, 2, 0), 1, "the other side has no unit left: the same side keeps going");
         assert_eq!(next_on_turn(2, 0, 0), 0, "nobody left: the round is over");
+    }
+
+    #[test]
+    fn the_first_turn_is_the_openers_and_nobody_is_on_turn_without_a_unit() {
+        assert_eq!(first_turn(1, true, true), 1);
+        assert_eq!(first_turn(2, true, false), 2);
+        assert_eq!(first_turn(1, false, true), 2, "a wiped opener yields the first turn");
+        assert_eq!(first_turn(2, false, true), 1);
+        assert_eq!(first_turn(1, false, false), 0, "neither side has a unit: nobody is on turn");
+    }
+
+    #[test]
+    fn the_round_start_beats_run_in_one_order_with_reinforcement_after_ambush() {
+        assert_eq!(round_start_beats(), ["growth", "mobile_marker", "recovery", "ambush", "reinforcement"]);
+        let at = |b: &str| round_start_beats().iter().position(|x| *x == b).unwrap();
+        assert!(at("ambush") < at("reinforcement"), "a Reinforcement copy is placed after Ambushers have been deployed");
+    }
+
+    #[test]
+    fn the_game_ends_with_its_last_round() {
+        assert!(!final_round(3, 4));
+        assert!(final_round(4, 4), "After 4 rounds have been played, the game ends");
+        assert!(final_round(5, 4));
+        assert!(!final_round(4, 6) && final_round(6, 6), "a mission's own round count");
     }
 
     #[test]

@@ -1237,7 +1237,7 @@ static func _move_base_radius_of(u: GameUnit) -> float:
 static func _melee_shroud_params(target: GameUnit) -> Array:
 	if target == null:
 		return []
-	if AiEv.most_models_family_on(target, "Melee Shrouding"):
+	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch):
 		return [float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in",
 				AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in",
@@ -1246,7 +1246,7 @@ static func _melee_shroud_params(target: GameUnit) -> Array:
 		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
 			var ed := e as Dictionary
 			var n := str(ed["name"])
-			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not AiEv.rule_on_all_models(target, n):
+			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(target), n):
 				continue
 			var sp: Dictionary = ed.get("params", {})
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
