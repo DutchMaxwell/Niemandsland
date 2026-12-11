@@ -2277,7 +2277,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		var round_no: int = opr_army_manager.current_round
 		var _prof_rd_t0 := PhaseTimer.start()   # NML-1072: round-transition bookkeeping
 		if round_no >= 2:
-			await _solo_both_ai_round_start(round_no)
+			await _solo_round_start(round_no)   # the one round start, in the core's beat order
 		PhaseTimer.mark("round", _prof_rd_t0)
 		var last_side: int = await _solo_run_both_ai_round(opener)
 		# The side that did NOT take the last activation opens the next round (GF/AoF v3.5.1 round-opener rule;
@@ -2413,27 +2413,6 @@ func _solo_side_has_eligible(slot: int) -> bool:
 	solo_controller.ai_slot = prev_ai
 	solo_controller.human_slot = prev_human
 	return has
-
-
-## Both-AI round-start bookkeeping (round ≥2): Battleborn Shaken-recovery for every side, then Ambush
-## reserve arrivals for each AI side (the arrival's >9" check reads the OTHER side as the enemy).
-## Rapid Ambush carriers already came in during round 1 (_solo_both_ai_rapid_round_one) — the arrival
-## gate keeps every other reserve waiting for round 2, so this pass is unchanged for them.
-func _solo_both_ai_round_start(round_number: int) -> void:
-	# NML-1003 (audit 10.08.): this path had DRIFTED from the canonical
-	# single-AI round start — the overkill ledger, marker runners and the
-	# sidestep budget were never reset, growth never ticked, Reinforcement
-	# copies never returned. Keep this list in lockstep with _solo_round_start.
-	if solo_controller != null:
-		solo_controller.reset_round_claims()
-	_solo_growth_round_start()
-	await _solo_battleborn_recovery()
-	if round_number >= 2:
-		for slot in [1, 2]:
-			_solo_set_active_side(slot)
-			# The alternator degrades to AI-only arrivals here (the "human" slot is AI → no prompts).
-			await _solo_alternate_ambush_arrivals(round_number)
-	await _reinforcement_round_start(round_number)
 
 
 ## G4R6 R22 (EPOCH_73_V36): a per-round Growth rule places its marker at the start of EACH round the unit is on the
@@ -4404,7 +4383,7 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 
 
 ## D11a adapter: a covered side the core door mission_reserve_round says has no unit on the table at this round start
-## loses its held reserves; the table removes them and writes the log line.
+## loses the reserves the core names (mission and Ambush reserves); the table removes them and names them in the log.
 func _solo_recycle_reserves_lost(round_number: int) -> void:
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
@@ -4413,16 +4392,18 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 		if not bool(side["lost"]):
 			continue
 		var slot := int(side["slot"])
-		var held: Array = side["held"]
+		var held: Array = side["lost_units"]
+		var names: PackedStringArray = []
 		for gu in held:
+			names.append((gu as GameUnit).get_name())
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
 			(gu as GameUnit).unit_properties.erase("mission_reserve")
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
 			_solo_set_unit_visible(gu as GameUnit, false)
-		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost" % [
-			_solo_player_label(slot), round_number, held.size()], slot == solo_controller.ai_slot)
+		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost: %s" % [
+			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
 
 
 ## D8a adapter: the round's reserve rolls — ONE tray roll per side the core door mission_reserve_round names units to
@@ -6266,9 +6247,9 @@ static func blast_log_text(x: int, hits: int, boosted: int, models_in_target: in
 
 
 ## Rating X of a unit-level "Name(X)" special rule (0 if absent), e.g. Impact(3) / Fear(2) — the shared
-## AiEv.unit_rating reader (one truth between the dice resolution and the EV metric).
+## core's rules_unit_rating reader (one truth between the dice resolution and the EV metric).
 func _solo_unit_rating(unit: GameUnit, rule_name: String) -> int:
-	return AiEv.unit_rating(unit, rule_name)
+	return CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(unit, false), rule_name)
 
 
 # === NML-937: Retaliate, per carrier and per wound (v3.5.3) ===================================
@@ -6292,15 +6273,15 @@ enum SoloStrike { ALL, COUNTER_ONLY, NON_COUNTER }
 
 
 ## Whether ALL models of a unit carry `rule` — the trigger form of Stealth / Evasive / Shielded. The
-## shared AiEv.rule_on_all_models reader (one truth between the dice resolution and the EV metric).
+## core's ev_rule_on_all reader (one truth between the dice resolution and the EV metric).
 func _solo_rule_on_all_models(unit: GameUnit, rule: String) -> bool:
 	# TC-023 — Takedown's unit of [1] (GF v3.5.1 p.14): while the picked model is being resolved, only ITS
 	# OWN unit is polled. The "all models" quantifier is a UNIT trigger; for a unit of [1] the rest of the
 	# joined chain neither grants the rule (a Stealth squad hiding a plain hero) nor withholds it (the
 	# rulebook's own example: a Stealth hero inside a non-Stealth unit still gives -1 to hit). The collapse
-	# itself lives in AiEv so it stays ONE truth — and one tested one.
-	return AiEv.rule_on_all_models(unit, rule,
-		not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"))
+	# itself is a view without the heroes (AiEv.rules_view); the read is the core's.
+	return CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(unit,
+		_solo_takedown_solo.is_empty() or unit == null or unit != _solo_takedown_solo.get("unit")), rule)
 
 
 ## Rules 3.6 (ruling D-MOST): whether MOST living models of a unit carry `rule` — a strict majority, a joined hero
@@ -6308,12 +6289,12 @@ func _solo_rule_on_all_models(unit: GameUnit, rule: String) -> bool:
 func _solo_rule_on_most_models(unit: GameUnit, rule: String) -> bool:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return _solo_rule_on_all_models(unit, rule)
-	return AiEv.rule_on_most_models(unit, rule,
-		not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"))
+	return CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit,
+		_solo_takedown_solo.is_empty() or unit == null or unit != _solo_takedown_solo.get("unit")), rule)
 
 
 ## Rules 3.6 rules-must-log: (living models of the joined unit that carry `rule`, all living models), a joined hero
-## one model, for a most-models rule's battle-log line. The decision itself stays AiEv.rule_on_most_models.
+## one model, for a most-models rule's battle-log line. The decision itself stays the core's ev_rule_on_most.
 func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 	var alive := unit.get_alive_count()
 	var counts := Vector2i(alive if unit.has_special_rule(rule) else 0, alive)
@@ -6687,10 +6668,10 @@ func _solo_unpredictable_rule(striker: GameUnit, melee: bool, target: GameUnit =
 	if melee and (_solo_rule_on_all_models(striker, "Unpredictable Fighter")
 			or AiSpell.granted_rules_of(striker, target, false).has("Unpredictable Fighter")):
 		return "Unpredictable Fighter"
-	if AiEv.has_exact_rule(striker, "Unpredictable") and RulesRegistry.unit_rule_active(striker, "Unpredictable"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(striker, false), "Unpredictable") and RulesRegistry.unit_rule_active(striker, "Unpredictable"):
 		return "Unpredictable"
 	# Unpredictable Shooter (autonomous wave 2026-07-19): the SHOOTING-only half of the same die.
-	if not melee and ((AiEv.has_exact_rule(striker, "Unpredictable Shooter") \
+	if not melee and ((CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(striker, false), "Unpredictable Shooter") \
 			and RulesRegistry.unit_rule_active(striker, "Unpredictable Shooter"))
 			or AiSpell.granted_rules_of(striker, target, true).has("Unpredictable Shooter")):
 		return "Unpredictable Shooter"
@@ -6924,9 +6905,9 @@ func _solo_versatile_no_gate(unit: GameUnit) -> bool:
 	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return false
 	for n in ["Versatile Expert"]:
-		if AiEv.has_exact_rule(unit, n):
+		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), n):
 			return true
-	if AiEv.has_exact_rule(unit, "Enhanced Watchborn"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), "Enhanced Watchborn"):
 		return true
 	return AiSpell.granted_rules_of(unit, null, true).has("Enhanced Watchborn") \
 		or AiSpell.granted_rules_of(unit, null, false).has("Enhanced Watchborn")
@@ -7084,7 +7065,7 @@ func _solo_stamp_unit_shred(prof: Dictionary, member: GameUnit, facet_range: int
 
 func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
 	for e in RulesRegistry.unit_rules_of_primitive(member, "Shred"):
-		if AiEv.facet_applies((e as Dictionary).get("params", {}), profile_range):
+		if CoreActivation.rules_core().rules_facet_applies((e as Dictionary).get("params", {}), profile_range):
 			return str((e as Dictionary).get("name", "Shred"))
 	return ""
 
@@ -10620,27 +10601,32 @@ func _on_solo_round_advanced(_round_number: int) -> void:
 	# the activation pump.
 
 
-## The solo ROUND-START sequence (GF/AoF v3.5.1 p.13), run at the start of every new round BEFORE any
-## activation and AWAITED by _solo_end_round: the AI's Battleborn Shaken-recovery (wave 4), then — from round 2
-## — Ambush reserve arrivals (AI, paced) and the human's reserve deployment prompt. Sequencing it here (rather
-## than off the round_advanced signal) is finding 4: reserves are on the table and the prompt resolved before
-## the opener activates, and a just-arrived reserve is counted in this round's alternation.
+## The ROUND-START sequence of every round after the first, for a table with an AI seat (solo and both-AI), run BEFORE
+## any activation and AWAITED by its caller (finding 4: reserves are on the table and the prompt resolved before the
+## opener activates). The rules core names the beat order (`round_start_beats`); the table runs each beat. The callers
+## run it after advance_round, so the round is >= 2 (Ambush: "at the start of any round after the first").
 func _solo_round_start(round_number: int) -> void:
-	if solo_ai_slots.is_empty():
+	if solo_ai_slots.is_empty() and not _solo_both_ai:
 		return
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
-	_solo_growth_round_start()   # coverage wave: per-round growth markers tick before anyone acts
-	_solo_mobile_marker_round_start()
-	await _solo_battleborn_recovery()
-	# Ambush arrivals happen at the start of ANY round after the first (GF/AoF v3.5.1 p.13), so a unit
-	# with no clear spot in round 2 gets another chance later. B12: players ALTERNATE placing them.
-	await _solo_alternate_ambush_arrivals(round_number)   # its only caller runs it after advance_round: round >= 2
-	# Reinforcement copies land AFTER the Ambushers, exactly as the rule orders it ("at the beginning
-	# of the next round AFTER Ambushers have been deployed"). Awaited like the ambush beat, so every
-	# arrival is on the table before _solo_end_round takes its one-shot eligibility read.
-	# ...and only then do NACHTMAHR's carriers step off the table this round (the core's withdraw half).
-	await _reinforcement_round_start(round_number)
+	for beat in SoloController.round_start_beats():
+		match str(beat):
+			"growth":
+				_solo_growth_round_start()
+			"mobile_marker":
+				_solo_mobile_marker_round_start()
+			"recovery":
+				await _solo_battleborn_recovery()
+			"ambush":   # B12: players alternate; both-AI asks each AI side in turn (no prompts)
+				for slot in ([1, 2] if _solo_both_ai else [0]):
+					if slot != 0:
+						_solo_set_active_side(slot)
+					await _solo_alternate_ambush_arrivals(round_number)
+			"reinforcement":   # the core's arrivals, losses and AI withdrawals
+				await _reinforcement_round_start(round_number)
+			_:
+				push_error("round start: the rules core named an unknown beat '%s'" % beat)
 
 
 # === Reinforcement (army-book v3.5.3) ==========================================================

@@ -1544,7 +1544,7 @@ func _all_weapon_rules(unit: GameUnit) -> Array:
 ## tiers are not representable in this data (flagged in docs/SOLO_AI_RULES_COVERAGE.md) → defaults.
 func _overlay_descriptor(td: Dictionary) -> Dictionary:
 	var hu := td["unit"] as GameUnit
-	var tough: int = maxi(AiEv.unit_rating(hu, "Tough"), 1)
+	var tough: int = maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hu, false), "Tough"), 1)
 	var alive: int = maxi(hu.get_alive_count(), 1)
 	return {"dist": float(td["d"]), "activated": bool(td.get("activated", false)),
 		"in_cover": majority_in_cover(hu), "defense": hu.get_defense(),
@@ -5630,7 +5630,7 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 	var members: Array = [unit]
 	if unit != null and unit.has_method("get_attached_heroes"):
 		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = AiEv.rule_on_most_models(unit, "Valiant")
+	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
 	for m in members:
 		var member := m as GameUnit
 		if member == null or member.get_alive_count() == 0:
@@ -5673,7 +5673,7 @@ static func valiant_bonus_of(unit: GameUnit) -> int:
 	var members: Array = [unit]
 	if unit != null and unit.has_method("get_attached_heroes"):
 		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = AiEv.rule_on_most_models(unit, "Valiant")
+	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
 	for m in members:
 		var member := m as GameUnit
 		if member == null or member.get_alive_count() == 0:
@@ -5824,18 +5824,6 @@ static func combined_alive(unit: GameUnit) -> int:
 # that new models may only be restored if they can be placed in coherency with non-restored models."
 
 
-## Exact-name rule check — NEVER GameUnit.has_special_rule here: that one is PREFIX based, so a unit
-## carrying only "Reanimation Aura" would answer true for "Reanimation" and the aura could never end.
-static func has_exact_rule(unit: GameUnit, rule_name: String) -> bool:
-	if unit == null:
-		return false
-	for r in unit.get_special_rules():
-		var n := str(r) if r is String else str((r as Dictionary).get("name", ""))
-		if n.strip_edges() == rule_name:
-			return true
-	return false
-
-
 # === Reinforcement (army-book, v3.5.3 — byte-identical in all 12 books that field it) ===========
 # "When a unit where all models have this rule is Shaken or fully destroyed, you may remove it from
 # the table as destroyed and place a new copy of it fully within 12" of any table edge at the
@@ -5885,7 +5873,7 @@ static func reinforcement_zone_text(zone: Dictionary) -> String:
 ## that cannot use it right now still shows the entry and is refused with a reason (#224 transparency:
 ## an entry that vanishes reads exactly like a missing rule).
 static func reinforcement_offered(unit: GameUnit) -> bool:
-	return has_exact_rule(unit, REINFORCEMENT_RULE)
+	return CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), REINFORCEMENT_RULE)
 
 
 ## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim. D7 (D4): the rules
@@ -7705,6 +7693,12 @@ static func pending_replies_at_round_start(ai_opens: bool) -> int:
 	return 1 if ai_opens else 0
 
 
+## The beats of a round start after the first, in the order the rules core names (`NmlCore.round_start_beats`), the same
+## for every table that runs `_solo_round_start` (solo and both-AI).
+static func round_start_beats() -> Array:
+	return Array((ClassDB.instantiate("NmlCore") as Object).call("round_start_beats"))
+
+
 # === PRIMITIVE "Pass Turn" + its first user, Delayed Action ====================================
 #
 # THE PRIMITIVE. "Pass Turn" is the missing step in the alternation: the side whose turn it is
@@ -9520,11 +9514,11 @@ func _hit_and_run_pick(unit: GameUnit, after_shoot: bool) -> String:
 	# only after shooting, "Hit & Run Fighter" only after melee). EXACT names — has_special_rule
 	# matches by prefix, so a Shooter unit must never pass as the full rule (the Ferocious lesson).
 	var rule := ""
-	if AiEv.has_exact_rule(unit, "Hit & Run") and RulesRegistry.unit_rule_active(unit, "Hit & Run"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), "Hit & Run") and RulesRegistry.unit_rule_active(unit, "Hit & Run"):
 		rule = "Hit & Run"
 	else:
 		var half := "Hit & Run Shooter" if after_shoot else "Hit & Run Fighter"
-		if AiEv.has_exact_rule(unit, half) and RulesRegistry.unit_rule_active(unit, half):
+		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), half) and RulesRegistry.unit_rule_active(unit, half):
 			rule = half
 	if rule.is_empty():
 		# Coverage wave: DATA aliases of the full rule (Harassing, Guerrilla — byte-identical text)
@@ -9926,7 +9920,7 @@ func mission_reserve_set(units: Array) -> void:
 
 ## D8a/D11a adapter: packs every unit of both slots as `[side, alive, mission reserve, held]` for the core door
 ## mission_reserve_round and returns its answer with the row indices turned into units: {"arrive_on", "from_round",
-## "open", "sides": [{"slot", "held", "on_table", "lost", "rolls"}]} (attacker first).
+## "open", "sides": [{"slot", "held", "on_table", "lost", "lost_units", "rolls"}]} (attacker first).
 func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
 	var units: Array = []
 	var rows: Array = []
@@ -9943,7 +9937,7 @@ func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
 		push_error("NmlCore.mission_reserve_round refused: %s" % str(core.call("last_error")))
 		return {"sides": []}
 	for side: Dictionary in ans["sides"]:
-		for k in ["held", "rolls"]:
+		for k in ["held", "lost_units", "rolls"]:
 			side[k] = Array(side[k]).map(func(i: int) -> GameUnit: return units[i])
 	return ans
 

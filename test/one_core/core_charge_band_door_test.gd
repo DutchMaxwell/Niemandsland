@@ -40,7 +40,8 @@ static func _shroud_gone_frozen(target: GameUnit, params: Dictionary, round_now:
 static func _shroud_frozen(rush_in: float, target: GameUnit, round_now := -1) -> float:
 	if target == null:
 		return rush_in
-	if AiEv.most_models_family_on(target, "Melee Shrouding") and not _shroud_gone_frozen(target, RulesRegistry.lookup(
+	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch) \
+			and not _shroud_gone_frozen(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
 		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
@@ -49,7 +50,7 @@ static func _shroud_frozen(rush_in: float, target: GameUnit, round_now := -1) ->
 		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
 			var ed := e as Dictionary
 			var n := str(ed["name"])
-			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not AiEv.rule_on_all_models(target, n):
+			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(target), n):
 				continue
 			var sp: Dictionary = ed.get("params", {})
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))

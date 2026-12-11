@@ -782,6 +782,13 @@ impl NmlCore {
         nml_core::round::first_turn(finished_first, has_first, has_other)
     }
 
+    /// The order of the beats at the start of every round after the first (`round::round_start_beats`): "growth",
+    /// "mobile_marker", "recovery", "ambush", "reinforcement". The table runs each beat in this order.
+    #[func]
+    fn round_start_beats(&self) -> PackedStringArray {
+        nml_core::round::round_start_beats().iter().map(|b| GString::from(*b)).collect()
+    }
+
     /// Whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does (`round::final_round`).
     #[func]
     fn final_round(&self, round: i64, rounds_total: i64) -> bool {
@@ -1517,6 +1524,54 @@ impl NmlCore {
         d.set("regen_target_spell", f.regen_target_spell);
         d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
         d
+    }
+
+    /// Whether EVERY living member of the joined unit carries `rule` (`unit::table_rule_on`, All). `view` is
+    /// `AiEv.rules_view`: `alive`, `special_rules` and `heroes` (one such member per attached hero; none for Takedown's
+    /// unit of [1]). The rule is the core's; this only converts.
+    #[func]
+    fn ev_rule_on_all(&self, view: VarDictionary, rule: GString) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::All, 0)
+    }
+
+    /// Whether MOST living models of the joined unit carry `rule` (`unit::table_rule_on`, Most; ruling D-MOST): a
+    /// strict majority, each living joined hero one model. `view` as in `ev_rule_on_all`.
+    #[func]
+    fn ev_rule_on_most(&self, view: VarDictionary, rule: GString) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
+    }
+
+    /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,
+    /// Family). `view` as in `ev_rule_on_all`.
+    #[func]
+    fn ev_rule_on_family(&self, view: VarDictionary, rule: GString, rules_epoch: i64) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Family,
+            rules_epoch.max(0) as u32)
+    }
+
+    /// The rating X of the host's unit-level "Name(X)" rule (`rules::unit_rating`), 0 when absent. `view` is
+    /// `AiEv.rules_view` (its `special_rules`; a `{"name": ...}` entry carries no rating, as on the table).
+    #[func]
+    fn rules_unit_rating(&self, view: VarDictionary, rule_name: GString) -> i64 {
+        nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
+    }
+
+    /// Whether the host carries `rule` by its EXACT name, rating stripped (`unit::has_exact_rule`). `view` is
+    /// `AiEv.rules_view`.
+    #[func]
+    fn rules_has_exact(&self, view: VarDictionary, rule: GString) -> bool {
+        nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
+    }
+
+    /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
+    /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
+    #[func]
+    fn rules_facet_applies(&self, params: VarDictionary, profile_range: i64) -> bool {
+        let flag = |k: &str| crate::plain::flag(&params.get(k).unwrap_or_default());
+        nml_core::unit::facet_applies(flag("melee_only"), flag("shooting_only"), profile_range)
     }
 
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):

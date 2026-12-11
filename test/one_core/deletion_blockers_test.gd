@@ -1155,7 +1155,7 @@ func test_the_reinforcement_round_start_asks_the_core() -> void:
 	var mn := _source("res://scripts/main.gd")
 	assert_bool(_span(mn, "func _reinforcement_round_start(").contains("\"reinforcement_round_start\"")) \
 		.override_failure_message("the beat does not ask the core").is_true()
-	for fn in ["func _solo_round_start(", "func _solo_both_ai_round_start("]:
+	for fn in ["func _solo_round_start("]:   # the both-AI round start runs _solo_round_start too (one-core-beats 11.1)
 		var body := _span(mn, fn)
 		assert_bool(body.contains("_reinforcement_round_start(")).override_failure_message("%s skips the door" % fn).is_true()
 		assert_bool(body.contains("_reinforcement_arrivals(") or body.contains("_solo_reinforcement_ai_offers(")) \
@@ -1570,3 +1570,39 @@ func test_the_table_quick_shot_and_versatile_range_reads_are_gone() -> void:
 		var src := _source(path)
 		for gone in ['RulesRegistry.unit_rule_active(unit, "Quick Shot")', '"Versatile Reach", "range_bonus_in"']:
 			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
+
+
+## Code Red d2b (planner family): the table's rule reads - the all / most / MOR-06 family quantifiers, the exact-name
+## check, the Name(X) rating and the melee/shooting facet gate - are the core's (`NmlCore.ev_rule_on_all` / `_most` /
+## `_family`, `rules_has_exact`, `rules_unit_rating`, `rules_facet_applies`). RED: put a twin back.
+func test_the_rule_reads_are_the_cores() -> void:
+	var ev := _source("res://scripts/solo/ai_ev.gd")
+	for gone in ["static func rule_on_all_models(", "static func rule_on_most_models(", "static func most_models_of(",
+			"static func most_models_family_on(", "const MOST_MODELS_MOR06", "static func has_exact_rule(",
+			"static func unit_rating(", "static func facet_applies("]:
+		assert_bool(ev.contains(gone)).override_failure_message("ai_ev.gd still holds %s" % gone).is_false()
+	assert_bool(_source(CONTROLLER).contains("static func has_exact_rule(")) \
+		.override_failure_message("solo_controller.gd still reads the exact rule name itself").is_false()
+	var ctx := _span(ev, "static func ctx_for(")
+	for door in ["core.ev_rule_on_all(", "core.ev_rule_on_most(", "core.ev_rule_on_family(", "core.rules_unit_rating("]:
+		assert_bool(ctx.contains(door)).override_failure_message("ctx_for does not ask %s" % door).is_true()
+	assert_bool(_span(_source(MAIN), "func _solo_rule_on_all_models(").contains(".ev_rule_on_all(")) \
+		.override_failure_message("the dice path's all-models read does not ask the core").is_true()
+	assert_bool(_span(_source(CONTROLLER), "static func reinforcement_offered(").contains(".rules_has_exact(")) \
+		.override_failure_message("the Reinforcement entry does not ask the core").is_true()
+
+
+## one-core-beats 11.1: the order of the round-start beats is the rules core's (`NmlCore.round_start_beats`); both the solo
+## and the both-AI round start run `_solo_round_start`, which takes its beats from the door. RED: the both-AI copy of the
+## sequence back, or a beat call in `_solo_round_start` outside the core's list.
+func test_the_round_start_beat_order_asks_the_core() -> void:
+	assert_bool((ClassDB.instantiate("NmlCore") as Object).has_method("round_start_beats")) \
+		.override_failure_message("the core has no round_start_beats door").is_true()
+	var mn := _source("res://scripts/main.gd")
+	assert_bool(mn.contains("func _solo_both_ai_round_start(")).override_failure_message("the both-AI copy of the round start is back").is_false()
+	var body := _span(mn, "func _solo_round_start(")
+	assert_bool(body.contains("SoloController.round_start_beats(")).override_failure_message("the round start does not ask the core").is_true()
+	assert_bool(_span(mn, "func _solo_run_both_ai_game(").contains("_solo_round_start(")) \
+		.override_failure_message("the both-AI game does not run the one round start").is_true()
+	var ctl := _span(_source(CONTROLLER), "static func round_start_beats(")
+	assert_bool(ctl.contains("\"round_start_beats\"")).override_failure_message("the controller does not ask the core door").is_true()
