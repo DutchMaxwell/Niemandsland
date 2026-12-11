@@ -1844,6 +1844,23 @@ impl NmlCore {
         d
     }
 
+    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick`, the
+    /// pick `bounding_roll` rolls for), the maps read at `rules_epoch`: `{"rule", "dice", "plus"}`, `{}` without one. The
+    /// table's worst-case reach (3" per die plus the flat: the human's rings and strict cap, the capture's advance bonus).
+    #[func]
+    fn bounding_place(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        // The flat inches are whole (the table always read them through `int()`).
+        d.set("rule", &GString::from(&spec.name));
+        d.set("dice", spec.dice);
+        d.set("plus", spec.plus as i64);
+        d
+    }
+
     /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
     /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
     /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.
