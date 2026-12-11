@@ -425,6 +425,24 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
+    /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
+    /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
+    /// true, "advance", "rush", "reach", "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or [], "lines": the band verdicts to log}`
+    /// or `{"ok": false, "reason"}`. One board serves the whole band block: the caller frees `h`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: f64, feat_advance_in: f64, feat_rush_in: f64,
+        vr_charge_in: f64, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = Seams { rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), ..self.seams_for_step() };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::activation_bands_of(&slot.statics, &slot.cap.state, &unit.to_string(), &target.to_string(), bounding_in,
+            [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
+    }
+
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
     /// inches and `"widened_by"` (the rules that add to the printed band). Empty, with `last_error()` set, for an
     /// unknown handle or unit. A `done` step_activation answer also carries `"delta"` (what changed, per unit).
@@ -1432,6 +1450,19 @@ impl NmlCore {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         nml_core::unit::royal_legion_range_in(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32)
+    }
+
+    /// PR-4: a unit's own shooting permissions (`nml_core::unit::shoot_flags`) off the table's profile dictionary, read with
+    /// no board: `{"quick_shot", "versatile_reach_range_in"}`.
+    #[func]
+    fn shoot_flags(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let f = nml_core::unit::shoot_flags(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("quick_shot", f.quick_shot);
+        d.set("versatile_reach_range_in", f.versatile_reach_range_in);
+        d
     }
 
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's

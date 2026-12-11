@@ -870,6 +870,22 @@ func test_the_ai_bounding_roll_is_the_cores() -> void:
 		"a unit without the family rolls nothing").is_true()
 
 
+## The AI activation's working bands in `_act` are the core's (`NmlCore.activation_bands`) on ONE board per activation,
+## which the Speed Feat door and the charge gate share and `_act` frees; the table's own band reads and inch adds are gone.
+func test_the_ai_activation_bands_are_the_cores() -> void:
+	var act := _span(_source(CONTROLLER), "func _act(")
+	assert_int(act.count("CoreActivation.capture_sc(self)")).override_failure_message("_act must capture ONE board").is_equal(1)
+	assert_str(act).override_failure_message("_act does not ask the core for its bands").contains("CoreActivation.activation_bands(self, board,")
+	for shared in ["CoreActivation.speed_feat_spend(self, unit, board)", "charge_gap, board)", ".release(board)", "bands.get(\"lines\""]:
+		assert_str(act).override_failure_message("_act does not share its board: %s" % shared).contains(shared)
+	for gone in ["move_bands_for_unit(", "musician_move_bonus_in(", "rapid_charge_reach_bonus_in(", "melee_shroud_charge_in(",
+			"advance += ", "rush += ", "charge_reach += "]:
+		assert_str(act).override_failure_message("%s is still in _act" % gone).not_contains(gone)
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("activation_bands")).override_failure_message(
+		"NmlCore.activation_bands is missing").is_true()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
@@ -1499,3 +1515,13 @@ func test_the_ambush_set_aside_and_the_rapid_flag_are_the_cores() -> void:
 		assert_bool(_span(mn, fn).contains("arrival_window_of(gu, 1)")) \
 			.override_failure_message("%s does not ask the arrival window" % fn).is_true()
 		assert_bool(_span(mn, fn).contains("unit_carries_rule")).override_failure_message("%s reads the rule name" % fn).is_false()
+
+
+## PR-4 (act doors B6 range leg, B9): Quick Shot and the Versatile Reach range inches are the core's
+## (`CoreActivation.quick_shot` / `shoot_flags` over `NmlCore.shoot_flags`); the table's four inline Quick Shot reads and
+## its Versatile Reach `range_bonus_in` read are gone. RED: bring one back.
+func test_the_table_quick_shot_and_versatile_range_reads_are_gone() -> void:
+	for path in [CONTROLLER, MAIN]:
+		var src := _source(path)
+		for gone in ['RulesRegistry.unit_rule_active(unit, "Quick Shot")', '"Versatile Reach", "range_bonus_in"']:
+			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
