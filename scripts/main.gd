@@ -403,6 +403,7 @@ var _volley_losses = null
 ## One-core P3 step 27: true while the core driver removes models whose loss line the core already said
 ## (CoreActivation.land_step); _on_battle_log_dead then writes no "loses" / "destroyed" line of its own.
 var _core_said_losses := false
+var _mission_judge_core: Object = null   # one NmlCore for the mission reserve judge (asked once per placed unit)
 var _solo_relic_drop_gen := 0
 var _solo_vip_pick: Dictionary = {}   # D14.4: the human VIP defender's one click {spot}
 var _solo_secret_pick: Dictionary = {}   # D12a-2: the human defender's two clicks {relic, trap} (marker indexes)
@@ -4460,8 +4461,8 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 		(cfg.get("gates", {}) as Dictionary))
 
 
-## D8a adapter: packs the placed units (mission reserve or not, centre, bases), the AI's bases and the markers for the
-## core door mission_reserve_judge and words its answer: the first rule a mission reserve breaks, "" when none.
+## D8a adapter: packs the placed units, the AI's bases and the markers for the core door mission_reserve_judge and words
+## its answer as a warning (warn and allow, ruling 29.11.): the first rule a mission reserve breaks, "" when none.
 func _solo_reserve_arrival_violation(placed: Array) -> String:
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
@@ -4485,17 +4486,18 @@ func _solo_reserve_arrival_violation(placed: Array) -> String:
 			markers.append([o.x, o.z])
 	var q := {"reserves": cfg, "zones": DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()),
 		"units": units, "enemies": solo_controller.bases_of_slot(solo_controller.ai_slot).map(base), "markers": markers}
-	var core: Object = ClassDB.instantiate("NmlCore")
-	var why: Dictionary = core.call("mission_reserve_judge", JSON.stringify(q), centres)
+	if _mission_judge_core == null:
+		_mission_judge_core = ClassDB.instantiate("NmlCore")
+	var why: Dictionary = _mission_judge_core.call("mission_reserve_judge", JSON.stringify(q), centres)
 	if why.is_empty():
-		push_error("NmlCore.mission_reserve_judge refused: %s" % str(core.call("last_error")))
+		push_error("NmlCore.mission_reserve_judge refused: %s" % str(_mission_judge_core.call("last_error")))
 	var i := int(why.get("unit", -1))
 	if i < 0:
 		return ""
 	var unit_name := (placed[i] as GameUnit).get_name()
 	if str(why["kind"]) == "zone":
-		return "%s must arrive inside the marked zone — move it, then ✓" % unit_name
-	return "%s %s — move it, then ✓" % [unit_name, SoloController.gate_words(why)]
+		return "⚠ %s arrives outside the marked zone — mission reserves must arrive inside it; the placement stands" % unit_name
+	return "⚠ %s arrives against the mission's gate — it %s; the placement stands" % [unit_name, SoloController.gate_words(why)]
 
 
 ## D7d: a phase's own distance gates (an optional 4th element of the catalog entry), else the role's.
@@ -5013,7 +5015,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
 		return
-	if bool(report.get("moved", false)) and battle_log != null and SoloController.has_indirect_ranged(_solo_all_weapons(unit)) \
+	if bool(report.get("moved", false)) and battle_log != null and SoloController.has_indirect_ranged(_solo_all_weapons(unit), unit) \
 			and SoloController.indirect_ignores_los(unit) and not SoloController.indirect_ignores_los(unit, false):
 		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
@@ -10221,7 +10223,7 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 		return _solo_combined_alive(attacker) if legal.has(hovered) else 0
 	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
 	return _solo_sighted_count(attacker, hovered, rng_in,
-		SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
+		SoloController.has_indirect_ranged(_solo_all_weapons(attacker), attacker) \
 			and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)))
 
 
@@ -10578,7 +10580,7 @@ func _solo_volley_sighted(attacker: GameUnit, target: GameUnit, pairs_out = null
 ## The volley's Indirect waiver (#182): an Indirect gun the unit may fire blind, or the target's
 ## Indirect Mark — the sight test goes, the range gate stays.
 func _solo_volley_indirect(attacker: GameUnit, target: GameUnit) -> bool:
-	return (SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
+	return (SoloController.has_indirect_ranged(_solo_all_weapons(attacker), attacker) \
 		and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker))) \
 		or _solo_target_grants_indirect(target)   # wave 6 — the Indirect Mark's once-grant
 
@@ -11246,12 +11248,10 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			_solo_unlock_table()
 			_solo_deploy_ui_hide()
 			return await _solo_ambush_human_turn(round_number, pool)
-		var broken := _solo_reserve_arrival_violation(placed)   # D8a: a mission reserve's own zone and gates
-		if not broken.is_empty():
-			_solo_show_toast(broken)
-			_solo_unlock_table()
-			_solo_deploy_ui_hide()
-			return await _solo_ambush_human_turn(round_number, pool)
+		for g in placed:   # D8a: a mission reserve's own zone and gates - warned, the placement stands (ruling 29.11.)
+			var broken := _solo_reserve_arrival_violation([g])
+			if not broken.is_empty():
+				_warn_table_rule(broken)
 		for p in partial:
 			var pe2 := p as Dictionary
 			if battle_log != null:

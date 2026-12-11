@@ -16,6 +16,11 @@ static func prompt_text(main: Node) -> String:
 	return main._solo_deploy_ui_label.text if main._solo_deploy_ui_label != null else ""
 
 
+## "✓ Unit placed": hands the placed reserve units over.
+static func confirm_placed(main: Node) -> void:
+	main._solo_deploy_ui_btn1.pressed.emit()
+
+
 ## "None this round - keep waiting": closes the prompt and releases the placement lock.
 static func keep_waiting(main: Node) -> void:
 	main._solo_deploy_ui_btn2.pressed.emit()
