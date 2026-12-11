@@ -732,6 +732,27 @@ func test_the_conditional_ap_twins_are_gone() -> void:
 		.override_failure_message("stamp_conditional_ap still in ai_ev.gd").is_empty()
 
 
+## Code Red cover group: Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) and the joined chain's model holder are the
+## core's (`NmlCore.cover_majority_in`, `rules_chain_holder` through CoreActivation.unit_in_cover / chain_holder); the
+## table's readers and the AI pick's Tough / Armor(X) twins are gone. RED: put one back, or read cover without the core.
+func test_the_table_cover_and_holder_readers_are_gone() -> void:
+	var main_src := _source(MAIN)
+	for gone in ["func _solo_majority_in_cover(", "func _solo_model_in_cover(", "func _solo_armored_defense(",
+			"func _solo_armor_rating(", "func _solo_defense_holder(", "func _solo_unit_tough(", "func _solo_unit_rating(",
+			"func _solo_log_armor("]:
+		assert_str(_span(main_src, gone)).override_failure_message("%s still in main.gd" % gone).is_empty()
+	var sc_src := _source("res://scripts/solo/solo_controller.gd")
+	for gone in ["func majority_in_cover(", "func model_in_cover("]:
+		assert_str(_span(sc_src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	assert_str(_span(_source("res://scripts/solo/terrain_rules.gd"), "static func base_fully_in_cover(")) \
+		.override_failure_message("the table's fully-inside probe is back").is_empty()
+	var ca_src := _source("res://scripts/solo/core_activation.gd")
+	assert_bool(_span(ca_src, "static func unit_in_cover(").contains("cover_majority_in(")) \
+		.override_failure_message("unit_in_cover must ask the core").is_true()
+	assert_bool(_span(ca_src, "static func chain_holder(").contains("rules_chain_holder(")) \
+		.override_failure_message("chain_holder must ask the core").is_true()
+
+
 ## Code Red d3 (planner family): a unit's weapon profiles are the core's (`NmlCore.weapon_profiles`); AiShooting's own
 ## builder, merge and rule readers are gone. RED: put one back.
 func test_the_weapon_profile_builder_twins_are_gone() -> void:

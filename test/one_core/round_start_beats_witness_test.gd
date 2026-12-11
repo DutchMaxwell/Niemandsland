@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## (frozen below from scripts/main.gd at 155912967, `_solo_round_start` and `_solo_both_ai_round_start`, each beat call
 ## replaced by the name of its beat) against the order the table runs now (`SoloController.round_start_beats`, the core
 ## door `round_start_beats`). 0 differences = the door changed no order. The both-AI round start never walked the mobile
-## marker; that drift is kept on purpose here and fixed on its own.
+## marker; since one-core-beats 11.2 it runs the solo order, so its one difference to the frozen copy is that beat.
 
 
 ## main.gd _solo_round_start at 155912967 (the guard and reset_round_claims are not beats).
@@ -27,15 +27,18 @@ static func _frozen_both_ai(seq: Array, round_number: int) -> void:
 func test_the_solo_round_start_runs_the_frozen_order() -> void:
 	var frozen: Array = []
 	_frozen_solo(frozen)
-	assert_array(SoloController.round_start_beats(false)).is_equal(frozen)
+	assert_array(SoloController.round_start_beats()).is_equal(frozen)
 
 
-func test_the_both_ai_round_start_runs_the_frozen_order() -> void:
+## The both-AI table runs the same order; against its frozen copy the only difference is the mobile marker (11.2).
+func test_the_both_ai_round_start_differs_from_its_frozen_copy_only_by_the_marker() -> void:
 	for round_number in [2, 3, 4, 5, 6]:
 		var frozen: Array = []
 		_frozen_both_ai(frozen, round_number)
-		assert_array(SoloController.round_start_beats(true)).override_failure_message(
-			"round %d: %s, frozen %s" % [round_number, SoloController.round_start_beats(true), frozen]).is_equal(frozen)
+		var now: Array = SoloController.round_start_beats()
+		assert_array(now.filter(func(b: String) -> bool: return b != "mobile_marker")).override_failure_message(
+			"round %d: %s, frozen %s" % [round_number, now, frozen]).is_equal(frozen)
+		assert_array(now).contains(["mobile_marker"])
 
 
 ## The core's own answer: one order, Reinforcement after the Ambush arrivals (army book, Reinforcement: "at the beginning
