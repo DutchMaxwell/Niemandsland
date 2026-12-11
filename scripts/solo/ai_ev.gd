@@ -91,98 +91,19 @@ static func aura_granted_rule(gu: GameUnit, rule: String) -> String:
 	return base
 
 
-## Whether ALL living models of `unit` carry `rule` — the trigger form of Stealth / Evasive / Fortified / …, and
-## the ONE truth between the EV metric and the dice resolution. `solo` collapses the quantifier to a unit of
-## [1] (TC-023, Takedown, GF v3.5.1 p.14 "resolved as if it was a unit of [1]"): the picked model's own unit
-## answers alone, so the joined chain's other members neither withhold the rule (a Fortified squad's sniped
-## trooper keeps his AP(-1) under a non-Fortified attached hero) nor grant it.
-static func rule_on_all_models(unit: GameUnit, rule: String, solo: bool = false) -> bool:
+## The rules view of `unit` the core's rule-reading doors take (`ev_rule_on_all` / `_most` / `_family`,
+## `rules_unit_rating`, `rules_has_exact`): each member's living model count and rule list, one member per attached
+## hero unless `heroes` is false (Takedown's unit of [1], or a host-only read). Reads the unit; decides nothing.
+## A null unit is the empty view, which every door answers with no / 0.
+static func rules_view(unit: GameUnit, heroes: bool = true) -> Dictionary:
 	if unit == null:
-		return false
-	if solo:
-		return unit.get_alive_count() > 0 and unit.has_special_rule(rule)
-	var found := false
-	if unit.get_alive_count() > 0:
-		found = true
-		if not unit.has_special_rule(rule):
-			return false
-	if unit.has_method("get_attached_heroes"):
+		return {}
+	var hs: Array = []
+	if heroes:
 		for h in unit.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0:
-				found = true
-				if not hero.has_special_rule(rule):
-					return false
-	return found
-
-
-## Whether MOST living models of `unit` carry `rule` — the rules 3.6 majority form (ruling D-MOST): a strict
-## majority, models not wounds, every living joined hero one model however Tough. Rules live per unit, so every
-## living host model carries the host's rules and every living joined hero its own. `solo` is the same
-## unit-of-[1] collapse as in rule_on_all_models: the picked model's own unit answers alone.
-static func rule_on_most_models(unit: GameUnit, rule: String, solo: bool = false) -> bool:
-	if unit == null:
-		return false
-	var alive := unit.get_alive_count()
-	var with_count := alive if unit.has_special_rule(rule) else 0
-	if solo:
-		return with_count > 0
-	var total := alive
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0:
-				total += 1
-				if hero.has_special_rule(rule):
-					with_count += 1
-	return most_models_of(with_count, total)
-
-
-## The ONE strict-majority test every "most models" read shares (ruling D-MOST): more than half, so an exact
-## half and an empty unit are both false. The core's twin is unit.rs `most_models_of`.
-static func most_models_of(with_count: int, total: int) -> bool:
-	return with_count * 2 > total
-
-
-## Row MOR-06 (D-MOST) — the names whose 3.6 text counts most models; the core's twin is unit.rs MOST_MODELS_MOR06.
-const MOST_MODELS_MOR06 := ["Steadfast", "Battleborn", "Honor Code", "Vale Oath",
-	"Enhanced Vale Oath", "Unmovable", "Evasive", "Melee Evasion", "Melee Shrouding",
-	"Ranged Shrouding", "Precision Growth", "Piercing Frenzy", "Regenerative Strength",
-	"Precision Frenzy", "Fortified Growth", "Defensive Frenzy", "Piercing Growth", "Defensive Growth"]
-
-
-## Most models for the names above from EPOCH_73_V36, else every model; core twin: unit.rs `most_models_family_on`.
-static func most_models_family_on(unit: GameUnit, rule: String, solo: bool = false) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and rule in MOST_MODELS_MOR06:
-		return rule_on_most_models(unit, rule, solo)
-	return rule_on_all_models(unit, rule, solo)
-
-
-## EXACT unit-rule check — has_special_rule matches by PREFIX, so "Unpredictable" would false-positive
-## on an "Unpredictable Fighter" unit (the Ferocious-vs-"Ferocious Boost" lesson). Rating stripped.
-static func has_exact_rule(unit: GameUnit, rule: String) -> bool:
-	if unit == null:
-		return false
-	for r in unit.get_special_rules():
-		var name: String = (str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
-		if name.strip_edges().get_slice("(", 0).strip_edges() == rule:
-			return true
-	return false
-
-
-## THE melee/shooting gate of a unit-level facet — one truth for every stamp that reads the registry's
-## `melee_only` / `shooting_only` params. `profile_range` is the weapon profile's reach in inches, so 0
-## means a melee profile. A rule with neither flag applies to both halves, as it always did.
-## Dead-aura wave: `shooting_only` used to be read in exactly ONE place in the whole engine (the Rending
-## loop in stamp_sergeant), so every other stamp let a shooting-gated rule fire in melee — and no stamp
-## outside stamp_sergeant honoured `melee_only` either, so "Shred in Melee" / "Good Fighter" fired when
-## shooting. Both halves are the same question, so they are now the same function.
-static func facet_applies(params: Dictionary, profile_range: int) -> bool:
-	if bool(params.get("melee_only", false)) and profile_range > 0:
-		return false
-	if bool(params.get("shooting_only", false)) and profile_range <= 0:
-		return false
-	return true
+			if h is GameUnit:
+				hs.append({"alive": h.get_alive_count(), "special_rules": h.get_special_rules()})
+	return {"alive": unit.get_alive_count(), "special_rules": unit.get_special_rules(), "heroes": hs}
 
 
 ## A1 (play test 29.10.2026): the profile prints Lacerate and no Bane. AiShooting folds Lacerate into the
@@ -213,7 +134,7 @@ static func _stamp_weapon_bane_alias(fpd: Dictionary, unit: GameUnit) -> void:
 		var e := RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n)
 		var p: Dictionary = e.get("params", {})
 		if str(e.get("primitive", "")) != "Bane" or not bool(p.get("reroll_save_sixes", false)) \
-				or n.begins_with("Bane") or n.ends_with("Aura") or not facet_applies(p, int(fpd.get("range", 0))):
+				or n.begins_with("Bane") or n.ends_with("Aura") or not core.rules_facet_applies(p, int(fpd.get("range", 0))):
 			continue
 		fpd["bane"] = true
 		fpd["bypass_regen"] = bool(fpd.get("bypass_regen", false)) or bool(p.get("bypass_regen", false))
@@ -236,7 +157,7 @@ static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
 		var n := RulesRegistry.base_rule_name(str(r))
 		var e := RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n)
 		var p: Dictionary = e.get("params", {})
-		var prim := str(e.get("primitive", "")) if facet_applies(p, rng) else ""
+		var prim := str(e.get("primitive", "")) if core.rules_facet_applies(p, rng) else ""
 		if prim == "Indirect" and n != "Indirect" and rng > 0 and p.get("cover_only", false) and p.get("ignores_cover", false):
 			fpd["ignores_cover"] = true
 			fpd["cover_rule"] = n
@@ -249,19 +170,6 @@ static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
 			if str(e["name"]) != "Indirect" and ep.get("cover_only", false) and ep.get("ignores_cover", false):
 				fpd["cover_rule"] = str(e["name"])
 				break
-
-
-## Rating X of a unit-level "Name(X)" special rule (0 if absent) — type-safe against label-only shapes
-## (the wave-1 _rule_to_string lesson).
-static func unit_rating(unit: GameUnit, rule_name: String) -> int:
-	if unit == null:
-		return 0
-	var prefix := rule_name + "("
-	for r in unit.get_special_rules():
-		var s := str(r).strip_edges()
-		if s.begins_with(prefix) and s.ends_with(")"):
-			return maxi(int(s.substr(prefix.length(), s.length() - prefix.length() - 1).replace("+", "")), 0)
-	return 0
 
 
 ## AI-G2 (EPOCH_73_V36): the Brace a member carries as a UNIT rule the map resolves to the Brace primitive
@@ -307,13 +215,14 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", AiCombatMath.BANNER_MORALE_BONUS))
 	# The unit's defence, evasion, Brace, Parry, wound-ignore and Aircraft facts are the core's (unit::table_unit_facts).
 	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
+	var rv := rules_view(unit)
 	return {
 		"quality": unit.get_quality(),
 		"defense": int(core.combat_armored_defense(unit.get_defense(),
-			unit_rating(unit, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
+			core.rules_unit_rating(rv, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
 		"morale_bonus": morale_bonus,
 		"valiant_bonus": SoloController.valiant_bonus_of(unit) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
-		"tough": maxi(unit_rating(unit, "Tough"), 1),
+		"tough": maxi(core.rules_unit_rating(rv, "Tough"), 1),
 		"models": maxi(unit.get_alive_count(), 1),
 		# Rules 3.6 (SHO-09s): the two TARGET-STATE facts, on the same basis as BattleSim._below_half
 		# so the snapshot ctx and this live ctx stay dict-identical (sim_parity_core_test).
@@ -334,16 +243,16 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		"artillery_target_hit_penalty_v36": 0 if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
 			else int(RulesRegistry.unit_param(unit, "Artillery", "target_hit_penalty_v36", 1)),
 		"artillery_target_most_models": AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and rule_on_most_models(unit, "Artillery"),
+			and core.ev_rule_on_most(rv, "Artillery"),
 		"held": held,
 		"furious": unit.has_special_rule("Furious"),
-		"fearless": rule_on_all_models(unit, "Fearless"),
-		"impact": unit_rating(unit, "Impact"),
-		"heavy_impact": unit_rating(unit, "Heavy Impact"),
-		"ravage": unit_rating(unit, "Ravage"),
-		"stealth": rule_on_most_models(unit, "Stealth") if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			else rule_on_all_models(unit, "Stealth"),
-		"evasive": most_models_family_on(unit, "Evasive"),
+		"fearless": core.ev_rule_on_all(rv, "Fearless"),
+		"impact": core.rules_unit_rating(rv, "Impact"),
+		"heavy_impact": core.rules_unit_rating(rv, "Heavy Impact"),
+		"ravage": core.rules_unit_rating(rv, "Ravage"),
+		"stealth": core.ev_rule_on_most(rv, "Stealth") if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
+			else core.ev_rule_on_all(rv, "Stealth"),
+		"evasive": core.ev_rule_on_family(rv, "Evasive", AiActRecorder.rules_epoch),
 		"melee_evasion": facts["melee_evasion"],
 		"fortified": facts["fortified"],
 		"fortified_over_in": facts["fortified_over_in"],
@@ -353,7 +262,7 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		# pre-charge gap against it; the shot leg keeps the over-9" gate.
 		"guarded_charge_over_in": AiCombatMath.CHARGE_LONG_RANGE_IN \
 			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0,
-		"ranged_shrouding": most_models_family_on(unit, "Ranged Shrouding"),
+		"ranged_shrouding": core.ev_rule_on_family(rv, "Ranged Shrouding", AiActRecorder.rules_epoch),
 		"shielded": facts["shielded"],
 		"in_cover": in_cover,
 		"counter_models": counter_models,
@@ -413,7 +322,7 @@ static func _below_half_live(unit: GameUnit) -> bool:
 static func takedown_rule_for_profile(unit: GameUnit, profile_range: int) -> String:
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Takedown"):
 		var sp: Dictionary = (e as Dictionary).get("params", {})
-		if int(sp.get("extra_attack_q", 0)) <= 0 and facet_applies(sp, profile_range):
+		if int(sp.get("extra_attack_q", 0)) <= 0 and core.rules_facet_applies(sp, profile_range):
 			return str((e as Dictionary).get("name", ""))
 	return ""
 
@@ -527,7 +436,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 			var fpd := fp as Dictionary
 			# Dead-aura wave: the shooting half of the gate was missing here, so "Predator Shooter"
 			# (Surge, shooting_only) also spawned its extra attack in melee.
-			if not facet_applies(scope, int(fpd.get("range", 0))):
+			if not core.rules_facet_applies(scope, int(fpd.get("range", 0))):
 				continue
 			if bool(sp.get("extra_attack", false)):
 				fpd["surge_attack"] = true
@@ -567,7 +476,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 		var ed := e as Dictionary
 		var sp: Dictionary = ed.get("params", {})
 		var base_rule := str(sp.get("upgrades", ""))
-		if base_rule.is_empty() or not has_exact_rule(unit, base_rule):
+		if base_rule.is_empty() or not core.rules_has_exact(rules_view(unit, false), base_rule):
 			continue
 		for fp in profiles:
 			var fpd := fp as Dictionary
@@ -592,14 +501,14 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 		var spr: Dictionary = edr.get("params", {})
 		for fp in profiles:
 			var fpd := fp as Dictionary
-			if not facet_applies(spr, int(fpd.get("range", 0))):
+			if not core.rules_facet_applies(spr, int(fpd.get("range", 0))):
 				continue
 			fpd["rending"] = true
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Shred"):
 		var sp: Dictionary = (e as Dictionary).get("params", {})
 		for fp in profiles:
 			var fpd := fp as Dictionary
-			if facet_applies(sp, int(fpd.get("range", 0))):
+			if core.rules_facet_applies(sp, int(fpd.get("range", 0))):
 				fpd["shred"] = true
 				fpd["shred_alias"] = true
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Bane"):
@@ -610,7 +519,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 			continue
 		for fp in profiles:
 			var fpd := fp as Dictionary
-			if not facet_applies(sp, int(fpd.get("range", 0))):
+			if not core.rules_facet_applies(sp, int(fpd.get("range", 0))):
 				continue
 			var existing_bypass := bool(fpd.get("bane", false)) and bool(fpd.get("bypass_regen", not lacerate_only(fpd)))
 			fpd["bane"] = true
@@ -620,7 +529,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 		var bp: Dictionary = (e as Dictionary).get("params", {})
 		var low := maxi(int(bp.get("reroll_save_low", 0)), int(bp.get("reroll_save_from", 0)))
 		if low <= 1 or not bp.has("condition") or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-				or not has_exact_rule(unit, str(bp.get("upgrades", ""))):
+				or not core.rules_has_exact(rules_view(unit, false), str(bp.get("upgrades", ""))):
 			continue
 		for fp in profiles:
 			fp["bane_condition"] = {"condition": str(bp["condition"]), "threshold": int(bp.get("threshold", 0))}

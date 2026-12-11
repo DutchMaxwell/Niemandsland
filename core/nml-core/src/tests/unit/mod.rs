@@ -905,6 +905,30 @@
         UnitStatic::build_for(&mut reg, p, epoch)
     }
 
+    /// PR-4: the board-less shooting flags read the book the way the statics do - Quick Shot only where the book
+    /// defines it (the statics' `quick_shot_active`), the Versatile Reach range half at the entry's 4", nothing for a
+    /// carrier whose book lacks the rule or a unit without it.
+    #[test]
+    fn the_boardless_shoot_flags_read_the_book() {
+        let flags = |rule: &str, system: &str, faction: &str| {
+            let tpl = WAVE3_HEADER
+                .replace("\"special_rules\":[]", &format!("\"special_rules\":[\"{rule}\"]"))
+                .replace("\"game_system\":\"gf\"", &format!("\"game_system\":\"{system}\""))
+                .replace("\"faction_folder\":\"robot_legions\"", &format!("\"faction_folder\":\"{faction}\""));
+            let header = read_act_header(&tpl).expect("header");
+            let mut reg = Registries::new(&repo_root());
+            let p = header.profiles.get("carrier").expect("carrier");
+            let f = shoot_flags(&mut reg, p, CURRENT_RULES_EPOCH);
+            assert_eq!(f.quick_shot, UnitStatic::build_for(&mut reg, p, CURRENT_RULES_EPOCH).quick_shot_active, "{rule} {faction}");
+            (f.quick_shot, f.versatile_reach_range_in)
+        };
+        assert_eq!(flags("Quick Shot", "aof", "wood_elves"), (true, 0.0));
+        assert_eq!(flags("Quick Shot", "gf", "battle_brothers"), (false, 0.0));
+        assert_eq!(flags("Versatile Reach", "gf", "battle_brothers"), (false, 4.0));
+        assert_eq!(flags("Versatile Reach", "aof", "wood_elves"), (false, 0.0));
+        assert_eq!(flags("", "gf", "robot_legions"), (false, 0.0));
+    }
+
     // One name per test: the effect PRESENT at epoch 6, ABSENT at epoch 5 or
     // without the rule. Epoch LITERALS (never CURRENT_RULES_EPOCH) so the
     // assertions keep their meaning after the next epoch bump — the fold is
@@ -1054,3 +1078,4 @@ mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
 mod table_unit_facts;
+mod table_rule_on;

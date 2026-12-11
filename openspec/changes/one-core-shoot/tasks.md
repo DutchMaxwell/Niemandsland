@@ -24,3 +24,10 @@
   board-less bonus through `NmlCore.royal_legion_range_in`.
 - [x] X3 refactor(shoot): the table's reach maths (`effective_shoot_reach_in`, `ranged_shroud_reach_in`,
   `ranged_shroud_spec`, `target_range_penalty_in`, `shooting_range_bonus`, `RulesRegistry.best_primitive_param`) is deleted.
+
+## S4. the AI and the previews read the core's Indirect sight waiver
+
+- [x] F4 fix(shoot): the table's Indirect weapon read (`SoloController.has_indirect_ranged`, given the shooter) counts
+  a ranged weapon whose bearer carries the unit-level "Indirect when Shooting" (or gets it from an Aura), as the
+  volley profile and the core already do; the AI target pick, its post-move shot gates, the hover count, the
+  volley's sight waiver and the "did not Hold" note now agree with the volley.
