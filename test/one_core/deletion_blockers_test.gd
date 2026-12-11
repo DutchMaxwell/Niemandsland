@@ -1515,3 +1515,13 @@ func test_the_ambush_set_aside_and_the_rapid_flag_are_the_cores() -> void:
 		assert_bool(_span(mn, fn).contains("arrival_window_of(gu, 1)")) \
 			.override_failure_message("%s does not ask the arrival window" % fn).is_true()
 		assert_bool(_span(mn, fn).contains("unit_carries_rule")).override_failure_message("%s reads the rule name" % fn).is_false()
+
+
+## PR-4 (act doors B6 range leg, B9): Quick Shot and the Versatile Reach range inches are the core's
+## (`CoreActivation.quick_shot` / `shoot_flags` over `NmlCore.shoot_flags`); the table's four inline Quick Shot reads and
+## its Versatile Reach `range_bonus_in` read are gone. RED: bring one back.
+func test_the_table_quick_shot_and_versatile_range_reads_are_gone() -> void:
+	for path in [CONTROLLER, MAIN]:
+		var src := _source(path)
+		for gone in ['RulesRegistry.unit_rule_active(unit, "Quick Shot")', '"Versatile Reach", "range_bonus_in"']:
+			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()

@@ -9549,8 +9549,7 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 		return false
 	var quick := verb == AiDecision.Action.RUSH
 	# The test player_intent uses (solo_controller.gd), with no target yet: the rule active, or spell-granted.
-	if quick and not ((unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-			or AiSpell.granted_rules_of(unit, null).has("Quick Shot")):
+	if quick and not CoreActivation.quick_shot(unit, null):
 		return false
 	var label := "Quick Shot" if quick else "Advance & Shoot"
 	var lit: Array = drag_line_targets(unit).filter(func(e: GameUnit) -> bool: return _solo_volley_sighted(unit, e) > 0)

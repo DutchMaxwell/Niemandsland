@@ -1452,6 +1452,19 @@ impl NmlCore {
         nml_core::unit::royal_legion_range_in(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32)
     }
 
+    /// PR-4: a unit's own shooting permissions (`nml_core::unit::shoot_flags`) off the table's profile dictionary, read with
+    /// no board: `{"quick_shot", "versatile_reach_range_in"}`.
+    #[func]
+    fn shoot_flags(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let f = nml_core::unit::shoot_flags(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("quick_shot", f.quick_shot);
+        d.set("versatile_reach_range_in", f.versatile_reach_range_in);
+        d
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
