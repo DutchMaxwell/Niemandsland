@@ -1074,6 +1074,35 @@ pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 ///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
 ///   The Repel Ambushers and Ambush Beacon rings are untouched.
 pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
+/// EPOCH 133 (the Regroup gather is a legal action, as close as possible): `CURRENT_RULES_EPOCH` is bumped to 133 and the
+/// recorder mirror (`act_recorder.gd`) stamps 133 in the same change. Records stamped 132 or below replay byte-exact.
+/// - GF / AoF 3.6.0 Advanced Rulebook p.7: "If a model is not in coherency with its unit at the beginning of its
+///   activation, then you must use an action so that the model gets back into coherency."; same page: models stay in
+///   coherency "(or as close as possible)", "no part of their bases move further than the total movement distance" and
+///   "Models may never be within 1" of models from other units, unless they are using a Charge action".
+/// - The Regroup leg of `mv::step` (a torn unit asked to stay put, G4-C7b) answers the gather for ONE given action band:
+///   the straggler pull stays capped by that band (and by the p.12 Difficult 6"), a pull stops short of 1" of every enemy
+///   base (`gate::GateFlags::regroup_enemies`), and the gate keeps that best effort instead of the whole-unit shorten
+///   back to the torn start, which moved nobody (parity sweep 10.12.: 95 of 510 torn units held where they stood). A
+///   model the pull leaves overlapping a base (two band-capped stragglers) backs off along its own pull until clear.
+///   Which action (Advance, or Rush when the Advance gather stays torn) is the AI's pick, not the core's.
+pub const EPOCH_133_REGROUP_BEST_EFFORT: u32 = 133;
+/// EPOCH 134 (a spell's scope-less Rapid Charge grant counts on the charge): `CURRENT_RULES_EPOCH` is bumped to 134 and
+/// the recorder mirror (`act_recorder.gd`) stamps 134 in the same change. Records stamped 133 or below replay byte-exact.
+/// - Army books 3.6 (no page), AoF Dark Elves "World of Pain" and GFF City Runners "Running Shock": "Pick up to two enemy
+///   units within 18" in line of sight, which friendly units gets Rapid Charge against once (next time the effect would
+///   apply)."; Rapid Charge: "This model moves +4" when using Charge actions." The spell rows record the grant on the
+///   target with `beneficiary: "attackers"` and no `scope`; the core's charge read (`sim::rapid_charge_mark_bonus_in`)
+///   counted only the Mark's `scope: "melee"` record. From 134 the scope-less spell record counts too.
+pub const EPOCH_134_SPELL_RAPID_CHARGE: u32 = 134;
+/// EPOCH 135 (a mission reserve arrives wholly inside its zone): `CURRENT_RULES_EPOCH` is bumped to 135 and the recorder
+/// mirror (`act_recorder.gd`) stamps 135 in the same change. Records stamped 134 or below replay byte-exact.
+/// - GF Advanced Rulebook 3.6.0 p.26 (The Rescue, Last Stand): a reserve "may place it within 12" of any table edge";
+///   p.6 Deploying Armies: "places one unit fully within 12" of their table edge", which the Core Rules 3.6.0 write as
+///   plain "within 12"" (lead ruling Q3 A1: one test for both seats, every base fully within). The AI's mission reserve
+///   search (`deployment::arrive_one_plan`, self-play's `arrive_one(zones=...)`) tested the model centres against the
+///   mission shape; from 135 every base stands wholly inside it (`zones_contain_base`), the human judge's test.
+pub const EPOCH_135_MISSION_RESERVE_BASE: u32 = 135;
 /// EPOCH 136 (the round-start order is the owner's): `CURRENT_RULES_EPOCH` is bumped to 136 and the recorder mirror
 /// (`act_recorder.gd`) stamps 136 in the same change. Records stamped 135 or below replay byte-exact.
 /// - GF / AoF Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which

@@ -30,7 +30,7 @@ extends GdUnitTestSuite
 ## real SoloController, the real AiShooting weapon profile, the real dice tray (batch faces), the real
 ## battle log. Constructed: the GameUnits and their model nodes, the shot list (the shape
 ## `_run_ai_shooting` builds at main.gd:2831-2833), and the synthetic wound picks — the click raycast
-## itself is already covered by e2e_wound_allocation_test / e2e_one_core_reanimation_test.
+## itself is already covered by choice_wound_alloc_test / e2e_one_core_reanimation_test.
 ##
 ## NO ASSERTION SITS BEHIND A DIE. `_solo_batch = true` draws tray faces from the GLOBAL RNG instead of
 ## awaiting the physics tray, so `seed(VOLLEY_SEED)` pins every die of a run. On top of that each case
@@ -140,7 +140,7 @@ func _on_pump() -> void:
 	outcome.append({"unit": on, "index": 0})
 	_picks_fed += 1
 	if _picks_fed == 1:
-		# The click gate (_solo_wound_choice_matters) is behind us; the morale die that follows the
+		# The click prompt is open (the core asked the owner); the morale die that follows the
 		# landing needs the batch tray again, and the pacing holds must stay inert.
 		SoloHarness.instant(_main)
 
@@ -273,11 +273,6 @@ func test_hero_click_allocation_volley_triggers_half_strength_morale(timeout := 
 	assert_int(SoloController.combined_total(squad)) \
 		.override_failure_message("fixture: the joined chain must count 2 models (trooper + hero)") \
 		.is_equal(2)
-	SoloHarness.instant(_main, false)
-	assert_bool(_main._solo_wound_choice_matters(squad, 3)) \
-		.override_failure_message("fixture: the Tough hero in the chain must open the click prompt") \
-		.is_true()
-	SoloHarness.instant(_main)
 
 	seed(VOLLEY_SEED)
 	_main.seed_tray_rng(VOLLEY_SEED)   # NML-1076: the batch tray reads its own RNG, not the global one
@@ -326,11 +321,6 @@ func test_deadly_only_volley_triggers_half_strength_morale(timeout := 120000) ->
 		Vector3(0.15, 0.0, 0.03), Vector3(0.15, 0.0, 0.06)])
 	# Same click-gate precondition as the control case: no Tough model, one shared (empty) loadout —
 	# structurally automatic allocation, so a clicked pick can never confound this fixture either.
-	SoloHarness.instant(_main, false)
-	assert_bool(_main._solo_wound_choice_matters(squad, 2)) \
-		.override_failure_message("fixture: a uniform non-Tough squad must allocate automatically") \
-		.is_false()
-	SoloHarness.instant(_main)
 
 	seed(DEADLY_SEED)
 	_main.seed_tray_rng(DEADLY_SEED)   # NML-1076: the batch tray reads its own RNG, not the global one

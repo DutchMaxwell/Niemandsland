@@ -678,10 +678,9 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 ##                   ALIVE heroes only (_attached_hero_rules below) — a hero that
 ##                   falls stops voting in the core's ev_rule_on_all (unit.rs table_on_all)
 ##                   and the host GAINS every unit-wide rule that hero lacked.
-##   shooting_range_bonus / max_activation_advance_bonus_in
-##                   SoloController :5218 / :5322 — both walk special_rules and
-##                   item_grants, and the first sums unit_properties
-##                   ["spell_range_mod"] verbatim.
+##   shooting_range_bonus
+##                   the core's boardless read (CoreActivation.boardless_range_bonus_in) of
+##                   special_rules and item_grants, plus unit_properties["spell_range_mod"].
 ## AiActRecorder stamps this per ACTIVATION (act line, unit key "prof"); the
 ## port and the stand-in read it there and never off the header.
 static func unit_profile_dyn(u: GameUnit) -> Dictionary:
@@ -692,7 +691,6 @@ static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 		"item_grants": _granted_rules(u),
 		"attached_hero_rules": _attached_hero_rules(u),
 		"shooting_range_bonus": CoreActivation.boardless_range_bonus_in(u),
-		"max_activation_advance_bonus_in": SoloController.max_activation_advance_bonus_in(u),
 	}
 
 

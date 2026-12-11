@@ -303,7 +303,7 @@ func test_the_ai_plan_refreshes_the_board_too() -> void:
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 5, "x_in": 12.0}), {})
 	var sc := _main.solo_controller as SoloController
 	var state := BattleSim.capture(_main.opr_army_manager, sc.objectives_provider, sc.objective_owner_of, 1, 4,
-		sc.majority_in_cover, sc._has_los, sc.terrain_type_at, int(sc.ai_slot))
+		CoreActivation.unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at, int(sc.ai_slot))
 	assert_int(_held_pieces()).is_equal(1)   # the header's board, before the plan
 	sc._core_plan(state, 1)
 	assert_int(_held_pieces()).is_equal(0)

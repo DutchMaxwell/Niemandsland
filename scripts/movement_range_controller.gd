@@ -323,7 +323,7 @@ static func _with_human_move_rules(bands: Dictionary, unit: GameUnit) -> Diction
 ## The Bounding family's best roll on every band: the player rolls the D3 by hand, so the ring and the
 ## strict cap show the largest reach (the AI's own reach gates price the same worst case).
 static func _with_bounding(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	var reach := int(SoloController.bounding_worst_reach_in(unit))
+	var reach := int(CoreActivation.bounding_worst_reach_in(unit))
 	if reach <= 0:
 		return bands
 	var out := bands.duplicate()

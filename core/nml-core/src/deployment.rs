@@ -9,6 +9,7 @@
 use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_132_INFILTRATE_AURA_RING,
+    EPOCH_135_MISSION_RESERVE_BASE,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -159,11 +160,37 @@ pub fn roll_off_traced(rng: &mut GodotRng) -> RollOff {
         let d1 = rng.randi_range(1, 6);
         let d2 = rng.randi_range(1, 6);
         attempts.push((d1, d2));
-        if d1 != d2 {
-            return RollOff { attempts, winner: if d1 > d2 { 1 } else { 2 } };
+        let winner = roll_off_winner(d1, d2);
+        if winner != 0 {
+            return RollOff { attempts, winner };
         }
     }
     RollOff { attempts, winner: 1 }
+}
+
+/// Who wins one pair of roll-off dice: side 1 rolled `a`, side 2 rolled `b`. GF / AoF Advanced Rulebook v3.6.0 p.4,
+/// ROLL-OFFS: "all players involved in the roll-off must roll one die, and then compare their results. The player with
+/// the highest result wins the roll-off, and in the event of a tie the players must re-roll until there is a winner."
+/// 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
+/// [`roll_off_traced`] judges every pair it draws with it, and the online guest judges the host's wire result with it.
+pub fn roll_off_winner(a: i64, b: i64) -> i64 {
+    if !(1..=6).contains(&a) || !(1..=6).contains(&b) || a == b {
+        0
+    } else if a > b {
+        1
+    } else {
+        2
+    }
+}
+
+/// The side that places the first Re-Deployment unit, from the deployment roll-off's `roll_off_winner` (1 or 2). The
+/// army books (3.6.1, Re-Deployment): "Players alternate in placing Re-Deployment units, starting with the player that
+/// activates next." Re-Deployment happens after deployment, before round 1, so the next activation is round 1's first
+/// turn - GF / AoF Advanced Rulebook v3.6.0 p.7: "On the first round of the game, the player that won the deployment
+/// roll-off gets the first turn." 0 when `roll_off_winner` names no side. [`redeployment_pass_from`] takes the answer
+/// as its `first_side`.
+pub fn redeploy_first_side(roll_off_winner: i64) -> i64 {
+    if roll_off_winner == 1 || roll_off_winner == 2 { roll_off_winner } else { 0 }
 }
 
 /// The roll-off on a stream the core seeds itself: `GodotRng::new(seed)` is the table's `rng.seed = seed`, so a
@@ -1874,6 +1901,54 @@ pub fn place_unit_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
             )
         })
         .collect()
+}
+
+/// Which layout a unit put down at its spot takes (`SoloController._place_unit_at`): the footprint the deploy placer
+/// checked, the footprint a reserve arrival was checked with, or the fixed grid (an unchecked drop).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceLeg {
+    Fixed,
+    Deploy,
+    Arrival,
+}
+
+/// The checked deployment footprint of `n` models with the widest base radius `base_r` (`deploy_footprint_offsets`),
+/// shrunk under the coherency chain of `system`'s book at `rules_epoch` (6" or 9", `Book::chain_in_at`).
+pub fn deploy_footprint_for(n: usize, base_r: f64, system: &str, rules_epoch: u32) -> Vec<(f64, f64)> {
+    deploy_footprint_offsets(n, base_r, crate::rules::book(system).chain_in_at(rules_epoch) <= 6.0)
+}
+
+/// A unit's `n` models (its own and its joined heroes') put down at `spot` (`_place_unit_at`'s loose branch): the
+/// footprint its leg checked (`place_deployed_models` / `place_arrived_models`, each from its epoch) or the fixed grid.
+/// A regiment whose tray is gone has no footprint of its own (its block is the tray's) and takes the fixed grid.
+// The table drop's inputs one to one (parity-critical); a bundling struct would only rename them.
+#[allow(clippy::too_many_arguments)]
+pub fn place_loose_models(
+    spot: (f64, f64),
+    n: usize,
+    base_r: f64,
+    system: &str,
+    regiment: bool,
+    leg: PlaceLeg,
+    rules_epoch: u32,
+) -> Vec<(f64, f64)> {
+    if regiment {
+        return place_unit_models(spot, n);
+    }
+    match leg {
+        PlaceLeg::Fixed => place_unit_models(spot, n),
+        PlaceLeg::Deploy => place_deployed_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+        PlaceLeg::Arrival => place_arrived_models(spot, n, &deploy_footprint_for(n, base_r, system, rules_epoch), rules_epoch),
+    }
+}
+
+/// `_place_unit_at`'s regiment branch: the `n` models of the heroes joined to a regiment stand in one row directly
+/// behind its block, 8 cm toward the own table edge (+z when the spot lies in the +z half, else -z), `DEPLOY_SPACING_M`
+/// apart from the spot's x. GDScript doubles narrowed at the Vector3 ctor, like `place_unit_models`.
+pub fn regiment_hero_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
+    let (sx, sz) = (spot.0 as f32 as f64, spot.1 as f32 as f64);
+    let back = if sz > 0.0 { 0.08 } else { -0.08 };
+    (0..n).map(|i| ((sx + i as f64 * DEPLOY_SPACING_M) as f32 as f64, (sz + back) as f32 as f64)).collect()
 }
 
 /// One side's whole pregame (design §3.2): `deploy_begin`'s draw phases on a
@@ -4402,11 +4477,13 @@ pub fn arrive_one(
 ) -> (f64, f64) {
     arrive_one_in(
         zone, None, objectives, occupied, enemies, beacons, own_ring_m, board, radius, footprint, base_r, flying,
+        crate::acts::CURRENT_RULES_EPOCH,
     )
 }
 
 /// D8b: `arrive_one` inside a catalog zone SHAPE (a disc, a frame): every footprint base must stand in
-/// it, on top of `zone`'s own law (the rect only bounds the search). `None` = `arrive_one`.
+/// it, on top of `zone`'s own law (the rect only bounds the search). `None` = `arrive_one`. From
+/// `EPOCH_135_MISSION_RESERVE_BASE` every base stands wholly in the shape, below it the model centres (a regiment: its tray).
 #[allow(clippy::too_many_arguments)]
 pub fn arrive_one_in(
     zone: &ArrivalZone,
@@ -4421,9 +4498,11 @@ pub fn arrive_one_in(
     footprint: &[(f64, f64)],
     base_r: f64,
     flying: bool,
+    rules_epoch: u32,
 ) -> (f64, f64) {
     arrive_one_with_beacon(
         zone, shape, objectives, occupied, enemies, beacons, own_ring_m, 0.0, board, radius, footprint, base_r, flying,
+        rules_epoch,
     )
     .0
 }
@@ -4434,13 +4513,17 @@ pub fn arrive_one_in(
 fn arrive_one_with_beacon(
     zone: &ArrivalZone, shape: Option<&[Zone]>, objectives: &[(f64, f64)], occupied: &mut Vec<Occupied>,
     enemies: &[ArrivalEnemy], beacons: &[ArrivalBeacon], own_ring_m: f64, min_from_marker_m: f64,
-    board: &Terrain, radius: f64, footprint: &[(f64, f64)], base_r: f64, flying: bool,
+    board: &Terrain, radius: f64, footprint: &[(f64, f64)], base_r: f64, flying: bool, rules_epoch: u32,
 ) -> ((f64, f64), Option<usize>) {
+    // Q3 (GF v3.6.0 Advanced p.6 "fully within 12\"", Core Rules "within 12\"" for the same placement): from 135 a
+    // mission reserve stands wholly in its shape, the human judge's test too (`mission_reserve_judge`).
+    let whole = rule_on(rules_epoch, EPOCH_135_MISSION_RESERVE_BASE);
+    let in_shape = |z: &[Zone], q: (f64, f64), r: f64| if whole { zones_contain_base(z, q, r) } else { zones_contain(z, q) };
     let blocked = |p: (f64, f64)| {
         !zone.admits(p, radius, footprint, base_r)
             || shape.is_some_and(|z| {
-                if footprint.is_empty() { !zones_contain(z, p) }
-                else { footprint.iter().any(|o| !zones_contain(z, (p.0 + o.0, p.1 + o.1))) }
+                if footprint.is_empty() { !in_shape(z, p, radius) }
+                else { footprint.iter().any(|o| !in_shape(z, (p.0 + o.0, p.1 + o.1), base_r)) }
             })
             || spot_blocked(board, p, flying, radius, footprint, base_r)
     };
@@ -4494,7 +4577,7 @@ pub fn arrive_one_plan(
     let footprint = if regiment { Vec::new() } else { deploy_footprint_offsets(model_count, base_r, skirmish) };
     let (spot, beacon_index) = arrive_one_with_beacon(
         zone, shape, objectives, occupied, enemies, beacons, own_ring_m, min_from_marker_m,
-        board, radius, &footprint, base_r, flying,
+        board, radius, &footprint, base_r, flying, rules_epoch,
     );
     if !spot.0.is_finite() || !spot.1.is_finite() { return None; }
     let positions = if regiment { Vec::new() } else { place_arrived_models(spot, model_count, &footprint, rules_epoch) };
@@ -4684,14 +4767,17 @@ pub enum ReserveBreak {
 }
 
 /// D8a — the first mission reserve of a player's hand-over that breaks its arrival rule, with its index: the zone
-/// first (the unit's centre, `zones_contain`; KNOWN DEVIATION Q3, the AI placer reads every base), then the mission's
-/// gates against `enemies` and `markers` (`gate_break`, no friend gate). Units that are no mission reserve are not
-/// judged. The table warns on this answer and the placement stands (maintainer ruling 29.11.: a human rule break at
+/// first (every model base wholly inside, `zones_contain_base`, the AI placer's test from EPOCH_135; GF v3.6.0
+/// Advanced p.6 "fully within 12\"" = Core Rules "within 12\"" for a placed unit; a unit without models: its centre),
+/// then the mission's gates against `enemies` and `markers` (`gate_break`, no friend gate). Units that are no mission
+/// reserve are not judged. The table warns on this answer and the placement stands (maintainer ruling 29.11.: a human rule break at
 /// the table is warned and allowed).
 pub fn mission_reserve_judge(zones: &[Zone], min_from_enemy_in: f64, min_from_marker_in: f64, placed: &[PlacedReserve],
         enemies: &[Occupied], markers: &[(f64, f64)]) -> Option<(usize, ReserveBreak)> {
     placed.iter().enumerate().filter(|(_, u)| u.mission).find_map(|(i, u)| {
-        if !zones_contain(zones, u.centre) {
+        let outside = if u.models.is_empty() { !zones_contain(zones, u.centre) }
+            else { u.models.iter().any(|m| !zones_contain_base(zones, m.pos, m.radius)) };
+        if outside {
             return Some((i, ReserveBreak::Zone));
         }
         gate_break(&u.models, min_from_enemy_in, min_from_marker_in, 0.0, enemies, markers, &[])
@@ -5396,12 +5482,15 @@ pub fn arrival_round(u: &HeldReserve) -> i64 {
 
 /// D7 — the round-start arrival hand-over the table asks about: `held` per side ([slot 1, slot 2]), `opener` = the
 /// side that activates next, `last` = the side that placed last (none at the start), `passed` = a side that said
-/// "none this round" or has no legal spot left (dry for the rest of this round).
+/// "none this round" or has no legal spot left (dry for the rest of this round). `last_activator` = the side that took
+/// the last activation of the previous round (round 1: the roll-off loser); when given, the core names the opener from
+/// it (`arrival_opener`) and `opener` is not read.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct ArrivalTurn {
     pub round: i64,
     pub opener: u8,
+    pub last_activator: Option<u8>,
     pub last: Option<u8>,
     pub held: [Vec<HeldReserve>; 2],
     pub passed: [bool; 2],
@@ -5416,6 +5505,14 @@ pub struct ArrivalStep {
     pub alone: bool,
 }
 
+/// D7 — "the player that activates next" at a round start, from the side that took the last activation of the previous
+/// round. GF v3.6 p.7: "On each new round the player that finished activating first on the last round gets the first
+/// turn"; with two players the side that did not take the last activation finished first. Round 1: the table hands the
+/// roll-off loser, so the roll-off winner ("gets the first turn", p.7) opens.
+pub fn arrival_opener(last_activator: u8) -> u8 {
+    if last_activator == 1 { 2 } else { 1 }
+}
+
 /// D7 (M1) — the ONE source of the round-start arrival order. GF v3.6 p.13: "Players alternate in placing Ambush
 /// units, starting with the player that activates next." A side with nothing that may arrive, or that passed, is
 /// skipped; both dry = done.
@@ -5427,7 +5524,11 @@ pub fn arrival_next(t: &ArrivalTurn) -> ArrivalStep {
         t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
     };
     let r = [ready(0), ready(1)];
-    let opener = if t.opener == 2 { 2 } else { 1 };
+    let opener = match t.last_activator {
+        Some(a) => arrival_opener(a),
+        None if t.opener == 2 => 2,
+        None => 1,
+    };
     match alternate(opener, t.last, [r[0].len(), r[1].len()]) {
         None => ArrivalStep::default(),
         Some((slot, _, alone)) => ArrivalStep { slot: Some(slot), ready: r[usize::from(slot - 1)].clone(), alone },

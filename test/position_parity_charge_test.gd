@@ -100,7 +100,7 @@ func _table_charge(fixture: Dictionary) -> Dictionary:
 	var target: GameUnit = units[action["target"]]
 	solo._charge_move(actor,target,float(action["band_in"]))
 	var snap: Variant = null
-	if solo.nearest_melee_gap_in(actor,target) <= SoloController.MELEE_ENGAGE_IN:
+	if CoreActivation.melee_gap_in(actor,target) <= SoloController.MELEE_ENGAGE_IN:
 		snap = solo.last_core_snap_in   # the core move door's charge snap
 	var result := {
 		"end": solo._positions_of(solo._moving_models(actor)),

@@ -585,7 +585,8 @@ impl NmlCore {
     /// core's own executor and checked by its legality checker before the table lands it. `kind` 3 = a charge on `target`
     /// (`charge_move`, then the snap; `dest` unread); any other kind (an Advance, a Rush, a move away, a consolidation, a
     /// separation, Hit & Run) = a plain move toward `dest` (world metres) within `band_in` inches. `fast` / `guard` are the
-    /// planner's per-game statics. Answers `movecall::unit_move_of` (`ok` false + `reason` + `illegal` = the table holds).
+    /// planner's per-game statics. Answers `movecall::unit_move_of` (`ok` false + `reason` + `illegal` = the table holds;
+    /// `torn` = the landing leaves the unit out of coherency).
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn unit_move(&mut self, h: i64, unit: GString, kind: i64, dest: Vector3, target: GString, band_in: f64, fast: bool,
@@ -633,6 +634,21 @@ impl NmlCore {
         -> VarDictionary {
         let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
+    }
+
+    /// DOOR-I: `nml_core::sim::indirect_sight_waiver` read with no board - whether the shooter's own Indirect weapons
+    /// waive the sight test when its action is (`held`) or is not Hold. `profiles` are the table's profile dictionaries
+    /// of the shooter and (for the chain) its joined heroes, built at `rules_epoch` (`UnitStatic::build_for`).
+    #[func]
+    fn indirect_waiver(&mut self, profiles: VarArray, held: bool, rules_epoch: i64) -> bool {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = rules_epoch.max(0) as u32;
+        let statics: Vec<UnitStatic> = profiles.iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok())
+            .map(|d| UnitStatic::build_for(reg, &crate::plain::profile_of(&d), epoch))
+            .collect();
+        nml_core::sim::indirect_sight_waiver(&statics, held)
     }
 
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
@@ -1563,6 +1579,32 @@ impl NmlCore {
         nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
     }
 
+    /// G4-T2 (`unit::chain_holder`): which member of the joined unit `view` (`AiEv.rules_view`) holds its models now -
+    /// 0 the host, k the k-th entry of its `heroes`, -1 nobody. `rules_epoch` is the game's (`AiActRecorder.rules_epoch`).
+    #[func]
+    fn rules_chain_holder(&self, view: VarDictionary, rules_epoch: i64) -> i64 {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::unit::chain_holder(host.alive, heroes.iter().map(|h| h.alive), epoch).map_or(-1, |k| k as i64)
+    }
+
+    /// Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12, `terrain::majority_in_cover`): one unit's living models as
+    /// 4-number rows `[x, y, z, base radius m]`, `built_models` the models it was built with, `type_at` the board read
+    /// (`SoloController.terrain_type_at`, Vector3 -> terrain type). An invalid Callable reads no cover.
+    #[func]
+    fn cover_majority_in(&self, rows: PackedFloat64Array, built_models: i64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let (at, radii): (Vec<[f32; 3]>, Vec<f64>) =
+            rows.as_slice().as_chunks::<4>().0.iter().map(|m| ([m[0] as f32, m[1] as f32, m[2] as f32], m[3])).unzip();
+        let built = usize::try_from(built_models).unwrap_or(0);
+        nml_core::terrain::majority_in_cover(&at, &radii, built, |p| {
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        })
+    }
+
     /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
     /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
     #[func]
@@ -1858,6 +1900,23 @@ impl NmlCore {
         d
     }
 
+    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick`, the
+    /// pick `bounding_roll` rolls for), the maps read at `rules_epoch`: `{"rule", "dice", "plus"}`, `{}` without one. The
+    /// table's worst-case reach (3" per die plus the flat: the human's rings and strict cap, the capture's advance bonus).
+    #[func]
+    fn bounding_place(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        // The flat inches are whole (the table always read them through `int()`).
+        d.set("rule", &GString::from(&spec.name));
+        d.set("dice", spec.dice);
+        d.set("plus", spec.plus as i64);
+        d
+    }
+
     /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
     /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
     /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.
@@ -1881,6 +1940,27 @@ impl NmlCore {
     #[func]
     fn book_chain_in(&self, system: GString, rules_epoch: i64) -> f64 {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The nearest base-edge gap between two units (`nml_core::combat::contact_gap_in`, GF/AoF Advanced Rulebook v3.6.0
+    /// p.5 closest model to closest model, base to base; p.9 the vertical strike reach). `a` / `b`: each unit's living
+    /// models with its joined heroes' as 8-number rows `[x, y, z, oval (0 / 1), radius, semi_x, semi_z, yaw]` (world
+    /// metres and radians, `SeparationChecker.shape_for_model`). `in_reach`: only the pairs within the epoch's vertical
+    /// reach (`combat::melee_reach_in`) count. Answers `[gap_in (INF = no pair), height_in of that pair]`.
+    #[func]
+    fn melee_gap(&self, a: PackedFloat64Array, b: PackedFloat64Array, in_reach: bool, rules_epoch: i64) -> PackedFloat64Array {
+        use nml_core::combat::{contact_gap_in, melee_reach_in, ContactBase};
+        use nml_core::geom::Footprint;
+        // The table's own half-axes and yaw, as they are: the core measures the very footprint the table built.
+        let bases = |rows: &PackedFloat64Array| -> Vec<ContactBase> {
+            rows.as_slice().as_chunks::<8>().0.iter().map(|m| ContactBase {
+                at: [m[0], m[1], m[2]],
+                foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
+            }).collect()
+        };
+        let vertical = in_reach.then(|| melee_reach_in(u32::try_from(rules_epoch).unwrap_or(0)).1);
+        let (gap, height) = contact_gap_in(&bases(&a), &bases(&b), vertical);
+        PackedFloat64Array::from(&[gap, height][..])
     }
 
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
@@ -2002,6 +2082,50 @@ impl NmlCore {
         let n = usize::try_from(n).unwrap_or(0);
         let fp = nml_core::deployment::deploy_footprint_offsets(n, base_r, false);
         nml_core::deployment::place_arrived_models((f64::from(spot.x), f64::from(spot.y)), n, &fp, u32::try_from(rules_epoch).unwrap_or(0))
+            .iter()
+            .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
+    /// Where a unit's `n` models (its own and its joined heroes') stand when it is put down at `spot`
+    /// (`deployment::place_loose_models`), in metres: `leg` "deploy" / "arrival" = on the footprint the deploy placer /
+    /// the reserve arrival checked (from `EPOCH_113_ZONE_LAYOUT` / `EPOCH_114_ARRIVAL_LAYOUT`), anything else = the fixed
+    /// grid; `system` the unit's game_system (its book chain shrinks the footprint); a `regiment` whose tray is gone takes
+    /// the fixed grid. The rule is the core's; this only converts.
+    // The table drop's inputs one to one (parity-critical), like `deployment::place_loose_models`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn place_models(&self, spot: Vector2, n: i64, base_r: f64, system: GString, regiment: bool, leg: GString, rules_epoch: i64) -> PackedVector2Array {
+        use nml_core::deployment::PlaceLeg;
+        let leg = match leg.to_string().as_str() {
+            "deploy" => PlaceLeg::Deploy,
+            "arrival" => PlaceLeg::Arrival,
+            _ => PlaceLeg::Fixed,
+        };
+        let (n, epoch) = (usize::try_from(n).unwrap_or(0), u32::try_from(rules_epoch).unwrap_or(0));
+        nml_core::deployment::place_loose_models((f64::from(spot.x), f64::from(spot.y)), n, base_r, &system.to_string(), regiment, leg, epoch)
+            .iter()
+            .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
+    /// Where the `n` models of the heroes joined to a regiment stand when the regiment is put down at `spot`
+    /// (`deployment::regiment_hero_models`: one row behind its block), in metres.
+    #[func]
+    fn regiment_hero_spots(&self, spot: Vector2, n: i64) -> PackedVector2Array {
+        nml_core::deployment::regiment_hero_models((f64::from(spot.x), f64::from(spot.y)), usize::try_from(n).unwrap_or(0))
+            .iter()
+            .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
+    /// The checked deployment footprint of `n` models (`deployment::deploy_footprint_for`: base radius `base_r`, the
+    /// chain of `system`'s book at `rules_epoch`), offsets in metres from the drop anchor - what the pregame and
+    /// arrival dump tools record.
+    #[func]
+    fn deploy_footprint(&self, n: i64, base_r: f64, system: GString, rules_epoch: i64) -> PackedVector2Array {
+        let (n, epoch) = (usize::try_from(n).unwrap_or(0), u32::try_from(rules_epoch).unwrap_or(0));
+        nml_core::deployment::deploy_footprint_for(n, base_r, &system.to_string(), epoch)
             .iter()
             .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
             .collect()
@@ -2174,6 +2298,20 @@ impl NmlCore {
         d
     }
 
+    /// Who wins one pair of roll-off dice (`deployment::roll_off_winner`, GF / AoF Advanced Rulebook v3.6.0 p.4): 1 or 2
+    /// for the higher die, 0 for a tie or a value that is no die result. The online guest judges the host's result with it.
+    #[func]
+    fn roll_off_winner(&self, a: i64, b: i64) -> i64 {
+        nml_core::deployment::roll_off_winner(a, b)
+    }
+
+    /// The side that places the first Re-Deployment unit (`deployment::redeploy_first_side`): the player that activates
+    /// next, i.e. round 1's first turn, which the deployment roll-off's winner holds (p.7). 0 when the winner is no side.
+    #[func]
+    fn redeploy_first_side(&self, roll_off_winner: i64) -> i64 {
+        nml_core::deployment::redeploy_first_side(roll_off_winner)
+    }
+
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
     /// inches in `level_in`), `lots`, `arteries`, `connectors` (all `Ladder`, with `edge_in`), `landmarks` (kind, footprint, core
     /// `terrain` class, `solid`), `problems` (empty = accepted).
@@ -2340,7 +2478,9 @@ impl NmlCore {
     }
 
     /// D7 — whose round-start arrival it is (GF v3.6 p.13: "Players alternate in placing Ambush units, starting with
-    /// the player that activates next"). `query_json`: `round`, `opener`, `last` (slot or null), `held` ([slot 1,
+    /// the player that activates next"). `query_json`: `round`, `opener`, `last_activator` (slot or null: the side that
+    /// took the last activation; when given the core names the opener, `deployment::arrival_opener`, and `opener` is not
+    /// read), `last` (slot or null), `held` ([slot 1,
     /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
     /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
     #[func]
@@ -2668,6 +2808,130 @@ impl NmlCore {
     #[func]
     fn combat_shrouded_reach(&self, reach_in: f64, penalty_in: f64, floor_in: f64) -> f64 {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
+    }
+
+    // ------------------------------------------------------------ combat rule numbers --
+    // The rule numbers the table and the AI estimate read, each the core constant or helper it names
+    // (`nml_core::combat`): one typed door per number, so a caller never carries its own copy.
+
+    /// The over-9" range gate of Stealth / Relentless / Guarded / Versatile Attack (`combat::LONG_RANGE_IN`).
+    #[func]
+    fn combat_long_range_in(&self) -> f64 {
+        nml_core::combat::LONG_RANGE_IN
+    }
+
+    /// The pre-charge gap a charge's range gate measures against: 6" from `EPOCH_73_V36`, 9" below (`combat::charge_gate_in`).
+    #[func]
+    fn combat_charge_gate_in(&self, rules_epoch: i64) -> f64 {
+        nml_core::combat::charge_gate_in(u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The Guarded family's charge band: 6" from `EPOCH_73_V36`, 0.0 below (`combat::charge_over_in`).
+    #[func]
+    fn combat_charge_over_in(&self, rules_epoch: i64) -> f64 {
+        nml_core::combat::charge_over_in(u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// A charging Thrust weapon's AP(+1) (`combat::THRUST_AP_BONUS`).
+    #[func]
+    fn combat_thrust_ap_bonus(&self) -> i64 {
+        nml_core::combat::THRUST_AP_BONUS
+    }
+
+    /// Rending's AP(+4) on unmodified sixes (`combat::RENDING_AP_BONUS`).
+    #[func]
+    fn combat_rending_ap_bonus(&self) -> i64 {
+        nml_core::combat::RENDING_AP_BONUS
+    }
+
+    /// Artillery's own +1 to hit (`combat::ARTILLERY_SHOOTER_HIT_BONUS`).
+    #[func]
+    fn combat_artillery_shooter_hit_bonus(&self) -> i64 {
+        nml_core::combat::ARTILLERY_SHOOTER_HIT_BONUS
+    }
+
+    /// The -2 to hit against an Artillery target (`combat::ARTILLERY_TARGET_HIT_PENALTY`).
+    #[func]
+    fn combat_artillery_target_hit_penalty(&self) -> i64 {
+        nml_core::combat::ARTILLERY_TARGET_HIT_PENALTY
+    }
+
+    /// The Impact die target, 2+ (`combat::IMPACT_HIT_TARGET`).
+    #[func]
+    fn combat_impact_hit_target(&self) -> i64 {
+        nml_core::combat::IMPACT_HIT_TARGET
+    }
+
+    /// The Ravage die target, 6+ (`combat::RAVAGE_WOUND_TARGET`).
+    #[func]
+    fn combat_ravage_wound_target(&self) -> i64 {
+        nml_core::combat::RAVAGE_WOUND_TARGET
+    }
+
+    /// The unmodified six (`combat::UNMODIFIED_SIX`).
+    #[func]
+    fn combat_unmodified_six(&self) -> i64 {
+        nml_core::combat::UNMODIFIED_SIX
+    }
+
+    /// Ranged Shrouding's -6" range (`combat::SHROUD_RANGE_PENALTY_IN`).
+    #[func]
+    fn combat_shroud_range_penalty_in(&self) -> f64 {
+        nml_core::combat::SHROUD_RANGE_PENALTY_IN
+    }
+
+    /// Melee Shrouding's -3" charge (`combat::SHROUD_CHARGE_PENALTY_IN`).
+    #[func]
+    fn combat_shroud_charge_penalty_in(&self) -> f64 {
+        nml_core::combat::SHROUD_CHARGE_PENALTY_IN
+    }
+
+    /// The Shrouding family's 6" floor (`combat::SHROUD_FLOOR_IN`).
+    #[func]
+    fn combat_shroud_floor_in(&self) -> f64 {
+        nml_core::combat::SHROUD_FLOOR_IN
+    }
+
+    /// Banner's +1 to morale test rolls (`combat::BANNER_MORALE_BONUS`).
+    #[func]
+    fn combat_banner_morale_bonus(&self) -> i64 {
+        nml_core::combat::BANNER_MORALE_BONUS
+    }
+
+    /// Musician's +1" on move actions (`sim::MUSICIAN_MOVE_IN`).
+    #[func]
+    fn combat_musician_move_bonus_in(&self) -> f64 {
+        nml_core::sim::MUSICIAN_MOVE_IN
+    }
+
+    /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
+    #[func]
+    fn combat_battleborn_recover_target(&self) -> i64 {
+        nml_core::combat::BATTLEBORN_RECOVER_TARGET
+    }
+
+    /// Impact dice of a charge: X per charging model minus the cut, never negative (`combat::impact_total_dice`).
+    #[func]
+    fn combat_impact_total_dice(&self, impact_x: i64, charging_models: i64, counter_models: i64) -> i64 {
+        nml_core::combat::impact_total_dice(impact_x, charging_models, counter_models)
+    }
+
+    /// Reliable's Quality 2+ (`combat::reliable_quality`).
+    #[func]
+    fn combat_reliable_quality(&self, quality: i64, is_reliable: bool) -> i64 {
+        nml_core::combat::reliable_quality(quality, is_reliable)
+    }
+
+    /// Deadly(X)'s multiplier, capped at the target's Tough (1 without) (`combat::deadly_multiplier`).
+    #[func]
+    fn combat_deadly_multiplier(&self, deadly_x: i64, target_tough: i64) -> i64 {
+        nml_core::combat::deadly_multiplier(deadly_x, target_tough)
+    }
+
+    /// The expected wounds one unsaved Deadly(X) wound deals against the Regeneration family (`combat::deadly_regen_dealt`).
+    #[func]
+    fn combat_deadly_regen_dealt(&self, deadly_x: i64, target_tough: i64, keep: f64) -> f64 {
+        nml_core::combat::deadly_regen_dealt(deadly_x, target_tough, keep)
     }
 
     /// Stamps the table's weapon `profiles` (dictionaries with `name`, `range`, `attacks`, `count`, `rules`) of the unit
@@ -3484,7 +3748,7 @@ mod tests {
         let run = |s: Seams| -> Vec<String> {
             let mut t = vec![
                 Input::Begin,
-                Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0] },
+                Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0], wounds_start: None },
                 Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None },
             ];
             loop {

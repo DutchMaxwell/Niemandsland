@@ -40,6 +40,69 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
+## its living models' positions and base radii and the models it was built with, over the controller's board read
+## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
+static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
+	if unit == null or sc == null:
+		return false
+	var rows := PackedFloat64Array()
+	for m in unit.get_alive_models():
+		var node: Node3D = (m as ModelInstance).node
+		if node != null and is_instance_valid(node):
+			var p := node.global_position
+			rows.append_array([p.x, p.y, p.z, SoloController.model_base_radius_m(m as ModelInstance)])
+	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
+
+
+## The nearest base-edge gap between two units, the rules core's measure (`NmlCore.melee_gap`,
+## nml_core::combat::contact_gap_in; GF/AoF Advanced Rulebook v3.6.0 p.5: closest model to closest model, base to base):
+## each side's living models with its joined heroes', through the measuring tool's shapes. `in_reach` counts only the
+## pairs within the epoch's vertical strike reach (p.9 Who Can Strike: 3", 4" before EPOCH_73_V36); false is the 3.6
+## charge-from distance and the height-blocked refusal's pair. `start_xz` (network id -> world XZ, FAB-B4) measures a
+## model of `a` from where it stood before a hand drag. Answers {"gap_in": INF when no pair, "height_in": that pair's}.
+## Packs the bases, decides nothing.
+static func melee_gap(a: GameUnit, b: GameUnit, in_reach := true, start_xz: Dictionary = {}) -> Dictionary:
+	var r: PackedFloat64Array = rules_core().melee_gap(_contact_rows(a, start_xz), _contact_rows(b, {}), in_reach,
+		AiActRecorder.rules_epoch)
+	return {"gap_in": r[0], "height_in": r[1]}
+
+
+## `melee_gap`'s gap within the vertical strike reach, in inches: 0 or less = touching, INF when no pair is in reach.
+static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
+	return float(melee_gap(a, b)["gap_in"])
+
+
+## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
+## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
+static func _contact_rows(unit: GameUnit, start_xz: Dictionary) -> PackedFloat64Array:
+	var rows := PackedFloat64Array()
+	if unit == null:
+		return rows
+	for m in unit.get_alive_models_with_attached():
+		var node := (m as ModelInstance).node
+		if node == null or not is_instance_valid(node):
+			continue
+		var s := SeparationChecker.shape_for_model(m as ModelInstance)
+		var was: Variant = start_xz.get(int(node.get_meta("network_id", 0)))
+		var at: Vector2 = was if was != null else s.center
+		rows.append_array([at.x, node.global_position.y, at.y, 1.0 if s.kind == SeparationChecker.BaseShape.Kind.OVAL else 0.0,
+			s.radius, s.semi_x, s.semi_z, s.yaw])
+	return rows
+
+
+## G4-T2 (the Hero rule): the member of `unit`'s joined chain that holds its models now, the rules core's answer
+## (`NmlCore.rules_chain_holder` over `AiEv.rules_view`): the unit while it has living models, else its first living
+## joined hero, else null; below EPOCH_73_V36 the unit. Maps the core's index back to the unit; decides nothing.
+static func chain_holder(unit: GameUnit) -> GameUnit:
+	if unit == null:
+		return null
+	var k := int(rules_core().rules_chain_holder(AiEv.rules_view(unit), AiActRecorder.rules_epoch))
+	if k <= 0:
+		return unit if k == 0 else null
+	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
+
+
 ## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
 ## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
@@ -212,7 +275,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 		return 0
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
-		maxi(sc.game_rounds, round_no), sc.majority_in_cover, sc._has_los, sc.terrain_type_at,
+		maxi(sc.game_rounds, round_no), unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at,
 		int(sc.ai_slot) if viewer < 0 else viewer)
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
@@ -1764,25 +1827,6 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 			or rest.any(func(p: Dictionary) -> bool: return not is_plain_target(p["target"])) \
 			or parts.any(func(p: Dictionary) -> bool: return not CoreSlice.pair_refusals(unit, p["target"]).is_empty()):
 		return false
-	# #172 interim: the core lands its own casualty order, so a human owner who has a wound-allocation choice (a Tough
-	# model, or mixed loadouts among the alive models) would never be asked. That volley stays on the table, which
-	# prompts. The real wound count is unknown before the roll: one wound keeps the Tough and loadout checks. With the
-	# wound_alloc switch ON (P4.D-26) the core asks the allocation as a NeedChoice and the owner's prompt answers it, so the
-	# guard applies only with the switch OFF; the guard and the switch go together (P4.D-27).
-	var chooser: Array = [] if choice_enabled("wound_alloc") else parts.filter(
-		func(p: Dictionary) -> bool: return p["target"] != null and main._solo_wound_choice_matters(p["target"], 1))
-	if not choice_enabled("wound_alloc") and report.has("core_surprise") and chooser.is_empty():
-		var side := int(unit.unit_properties.get("player_id", 0))
-		for u in main.opr_army_manager.game_units.values():
-			if int((u as GameUnit).unit_properties.get("player_id", 0)) != side and main._solo_wound_choice_matters(u, 1):
-				chooser.append({"target": u})
-				break
-	var cast_chooser: GameUnit = _cast_wound_chooser(main, report) if cast_taken else null
-	if not chooser.is_empty() or cast_chooser != null:
-		var who: GameUnit = chooser[0]["target"] if not chooser.is_empty() else cast_chooser
-		main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s's owner chooses the casualties - the table resolves this volley" % [
-			unit.get_name(), who.get_name()], true)
-		return false
 	var t: Array = ai_transcript(main, unit, report, target, aim)
 	if cast_taken:
 		t.append_array(cast_inputs(report))   # CC-12: the planned casts, after the intent and before the first faces
@@ -1888,7 +1932,8 @@ static func charge_refusals(_main, unit: GameUnit, report: Dictionary) -> Array:
 ## charge with its own `charge_move` (authoritative, lead decision: the planner's drop is not sent), then the snap, the pile-in, the
 ## strikes, the melee result, the loser's morale and the consolidation, and writes their lines; the delta lands Shaken, Fatigue and
 ## every moved model's end position. `pre_melee` hands over the wounds the table's part dealt before the capture (rules 3.6 tally:
-## the charger's activation wounds or its Dangerous wounds, whichever is more, and the target's since the charger's move).
+## the charger's Dangerous wounds and the target's since the charger's move), `wounds_start` the charger's activation-start wounds:
+## the core counts the charger's loss since then from its own board and keeps it or the Dangerous wounds, whichever is more.
 ## A human defender's strike-back is its owner's choice (`drive` -> `_owner_choice`). True = the core resolved it; false = HELD:
 ## one battle-log line naming the reason, nothing rolled by any table.
 static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
@@ -1905,10 +1950,10 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 		_hold_charge_beats(main, unit, report, str(why[0]))
 		return false
 	var tu: GameUnit = main._solo_combat_unit(target)
-	var pre_melee := [maxi(main._solo_activation_self_wounds(unit), int(report.get("dangerous_wounds_taken", 0))),
+	var pre_melee := [int(report.get("dangerous_wounds_taken", 0)),
 		maxi(0, int(report.get("target_wounds_start", main._solo_unit_wounds_now(tu))) - main._solo_unit_wounds_now(tu))]
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
-		"surprise": not report.has("charge_door"), "pre_melee": pre_melee},
+		"surprise": not report.has("charge_door"), "pre_melee": pre_melee}.merged(wounds_start(main, unit)),
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
@@ -2068,38 +2113,13 @@ static func note_cast_not_asked(main, unit: GameUnit, report: Dictionary) -> voi
 	cast_not_asked[why] = int(cast_not_asked.get(why, 0)) + 1
 
 
-## #172 interim (switch OFF): a damage cast's target whose owner chooses its casualties stays on the table until the
-## wound_alloc switch and guard are retired together. Null when the switch is ON or no damage cast hits such a target.
-static func _cast_wound_chooser(main, report: Dictionary) -> GameUnit:
-	if choice_enabled("wound_alloc"):
-		return null
-	for c in report.get("casts", []):
-		var cast := c as Dictionary
-		if str(((cast.get("spell", {}) as Dictionary).get("effect", {}) as Dictionary).get("kind", "")) != "damage":
-			continue
-		for t in cast.get("targets", []):
-			if not t is GameUnit:
-				continue
-			if main._solo_wound_choice_matters(t, 1):
-				return t
-			if RulesRegistry.is_skirmish(t):
-				var side := int((t as GameUnit).unit_properties.get("player_id", 0))
-				for u in main.opr_army_manager.game_units.values():
-					var gu := u as GameUnit
-					if gu != null and gu != t and gu.get_alive_count() > 0 \
-							and int(gu.unit_properties.get("player_id", 0)) == side \
-							and main._solo_wound_choice_matters(gu, 1):
-						return gu
-	return null
-
-
 ## CC-13a: the dry probe at the body's cast slot: the activation's placement, intent and cast inputs, no faces. The core checks every
 ## planned cast (keys, spell, kind, target rule, interference choice) BEFORE it rolls anything, so a refusal costs no die and the
 ## table then pays the Dangerous test and resolves the casts in its own order; anything else (the first die asked, a choice,
 ## done) is a taken activation. A `done` answer holds a board: released here.
 static func probe_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	var h: int = main._solo_core_ai_h
-	if h == 0 or _cast_wound_chooser(main, report) != null:
+	if h == 0:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var t: Array = ai_transcript(main, unit, report, null) + cast_inputs(report)
@@ -2131,7 +2151,7 @@ static var cast_sub_reasons: Array = []
 ## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
 ## dealt with: the core resolved the casts, or the list was HELD with one line and a count (the core's reason; R-RULES F1 adds
-## the guard's own reasons: no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
+## the guard's own reason: no_roller), or the caster died to its Dangerous test and only the
 ## table's cast-leg tail was written (F3). False only when nothing was planned, so a caller has no fallback left to run.
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
@@ -2141,8 +2161,6 @@ static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 		return true
 	if main.dice_roller_control == null:
 		return _hold_casts(main, unit, report, "no_roller")
-	if _cast_wound_chooser(main, report) != null:
-		return _hold_casts(main, unit, report, "wound_alloc_off")
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so
 	# the core pays each token once (`spend_cast_tokens`). Synchronous: the table's counts are back before anything else runs.
@@ -2494,7 +2512,7 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 		var shot: Dictionary = shots[mini(n, shots.size() - 1)]
 		# The table's own reading (`_solo_resolve_ai_volley`): Indirect fire, own or granted, tests no sight line, so its cue
 		# draws no chalk tracer (deletion blocker before PLAN_FIRST_DELETION step 35).
-		var granted: bool = SoloController.granted_indirect_of(unit)
+		var granted := indirect_granted(unit, null)
 		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, granted, st["moved"])
 		var pairs: Array = d["pairs"]
 		main._vfx_volley(shot["member"], target, shot["profile"],
@@ -2628,7 +2646,7 @@ static func _present_human(main, unit: GameUnit, target: GameUnit, shots: Array,
 		var shot: Dictionary = shots[mini(n, shots.size() - 1)]
 		var profile: Dictionary = shot["profile"]
 		main._vfx_player_volley(shot["member"], target, profile, bool(profile.get("indirect", false))
-			or SoloController.granted_indirect_of(unit) or main._solo_target_grants_indirect(target))
+			or indirect_granted(unit, target))
 		st.merge({"n": n + 1, "open": true}, true)
 	elif ev == "thrown" and kind == "defense":
 		st["open"] = false
@@ -3876,12 +3894,6 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	var aim := split_aim(parts)
 	if aim.is_empty() or _aim_ambiguous(aim):
 		return false
-	var chooser: Array = [] if choice_enabled("wound_alloc") else parts.filter(
-		func(p: Dictionary) -> bool: return main._solo_wound_choice_matters(p["target"], 1))
-	if not chooser.is_empty():
-		main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s's owner chooses the casualties - the table resolves this split" % [
-			attacker.get_name(), chooser[0]["target"].get_name()], true)
-		return false
 	var t: Array = (s["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": mode, "shoot": target_a.unit_id, "split": aim, "no_step": true})
 	var sts: Array = parts.map(func(p: Dictionary) -> Dictionary: return {"n": 0, "open": false, "result": false})
@@ -3913,10 +3925,22 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 static var human_charges := 0
 static var _skip_post_melee := ""
 
+## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
+## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
+## from its own board. {} = no snapshot.
+static func wounds_start(main, unit: GameUnit) -> Dictionary:
+	var host: GameUnit = main._solo_combat_unit(unit) if unit != null else null
+	if host == null or not main._solo_activation_wounds_start.has(host.get_instance_id()):
+		return {}
+	return {"wounds_start": int(main._solo_activation_wounds_start[host.get_instance_id()])}
+
 static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
 		var p: Dictionary = (t[1] as Dictionary).duplicate()
 		for k in patch:
+			if k == "wounds_start":
+				p[k] = int(patch[k])   # a fact, not a flag
+				continue
 			p[k] = [maxi(int(p.get(k, [0, 0])[0]), int(patch[k][0])), maxi(int(p.get(k, [0, 0])[1]), int(patch[k][1]))] if k == "pre_melee" else (bool(p.get(k, false)) or bool(patch[k]))
 		t[1] = p
 	else:
@@ -3950,7 +3974,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		h = temp_h
 		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
 		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
-		_merge_paid(t, {"start": true, "dangerous": true, "beats": false, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
+		var paid := {"start": true, "dangerous": true, "beats": false, "pre_melee": [0, maxi(0, pre_w - main._solo_unit_wounds_now(tu))]}
+		_merge_paid(t, paid.merged(wounds_start(main, attacker)))
 	if auto:
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
@@ -4183,17 +4208,35 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	var h := capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
-		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
-			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+	var h := move_board(sc)
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
-	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
-		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
-	core.release(h)
+	var r := ask_move(sc, h, unit, kind, goal, target, band_in, player)
+	sc._core_node_ready().release(h)
 	if not bool(r.get("ok", false)):
 		return r
+	return land_move(sc, unit, r, band_in, goal, player)
+
+
+## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
+## The caller releases it.
+static func move_board(sc: SoloController) -> int:
+	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
+		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+
+
+## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).
+static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
+		player := false) -> Dictionary:
+	return sc._core_node_ready().unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
+		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
+
+
+## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
+## own action record names the move). Returns `r` plus "dangerous".
+static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in: float, goal: Vector3, player := false,
+		record := true) -> Dictionary:
 	var alive := {}
 	for member in [unit] + unit.get_attached_heroes():
 		alive[(member as GameUnit).unit_id] = (member as GameUnit).get_alive_models()
@@ -4239,6 +4282,8 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 		data["dangerous_why"] = dangerous_why(n)
 	data.merge(sc._move_extra, true)
 	sc._move_extra = {}
+	if not record:
+		return r
 	var why := "difficult cap" if float(r["budget_in"]) + 0.01 < band_in else "core move door"
 	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": why,
 		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
@@ -4253,19 +4298,53 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 ## Pure read.
 static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit, range_in := 0.0, with_bonus := false) -> Dictionary:
 	var out := {"bonus_in": 0.0, "reach_in": range_in, "aircraft_cut_in": 0.0, "shroud": ""}
-	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
+	var core := _reach_board(sc)
 	if core == null:
 		return out
-	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
-		var h := capture_sc(sc)   # adopts its board as the reach board
-		if h == 0:
-			return out
-		core.release(h)
 	var r: Dictionary = core.shoot_reach_board(shooter.unit_id if shooter != null else "",
 		target.unit_id if target != null else "", range_in, with_bonus, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## DOOR-I, the rules core's Indirect sight waiver (`NmlCore.indirect_waiver`), read with no board at the live rules epoch:
+## `unit`'s own Indirect weapons (with `chain`, its joined heroes' too) may fire without line of sight - the book entry's
+## `ignores_los`, and under rules 3.6 only when `held` (its action is Hold) where the entry says the waiver needs Hold.
+## Any table asks it, with or without an AI seat. Pure read.
+static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
+	if unit == null:
+		return false
+	var profiles: Array = []
+	for m in [unit] + (unit.get_attached_heroes() if chain else []):
+		var p := BattleSim._unit_profile(m as GameUnit)
+		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, p["special_rules"])   # the live reading (unit_profile_dyn)
+		profiles.append(p)
+	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
+
+
+## DOOR-I, a spell's Indirect: `unit`'s own token ("Indirect when Shooting") or `target`'s Indirect Mark, which belongs
+## to whoever shoots at it. Either may be null. The records a shot may use are the rules core's (`AiSpell.mods_for`,
+## `mods::table_matches`: a melee- or charging-scoped grant does not apply to a shot), their granted base names too
+## (`NmlCore.spell_granted_rules`, `mods::table_granted_rules`).
+static func indirect_granted(unit: GameUnit, target: GameUnit) -> bool:
+	var own: Array = AiSpell.mods_for(unit.unit_properties.get("spell_records", []), "grant", false) if unit != null else []
+	var vs: Array = AiSpell.mods_for(target.unit_properties.get("spell_records", []), "grant_vs", false) \
+		if target != null and target != unit else []
+	return AiEv.core.spell_granted_rules(own, vs, true).has("Indirect")
+
+
+## The core with `sc`'s table as its reach board (captured again when the reach inputs changed), or null.
+static func _reach_board(sc: SoloController) -> Object:
+	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
+	if core == null:
+		return null
+	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
+		var h := capture_sc(sc)   # adopts its board as the reach board
+		if h == 0:
+			return null
+		core.release(h)
+	return core
 
 
 ## `capture_sc`'s board becomes the core's reach board (`NmlCore.reach_board_adopt`: a copy kept outside the handle
@@ -4427,6 +4506,18 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 	if not d.is_empty():
 		rng.state = int(d["state"])
 	return d
+
+
+## The Bounding family's WORST (largest) activation move in inches, the core's member pick (`NmlCore.bounding_place`:
+## the carried rule, its dice and flat inches, no roll): 3" per die plus the flat; 0.0 without the family. The human's
+## move rings and strict cap show it (the player rolls the D3 by hand) and the capture's worst-case advance adds it. Pure.
+static func bounding_worst_reach_in(gu: GameUnit) -> float:
+	if gu == null:
+		return 0.0
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var d: Dictionary = _roll_core.bounding_place(_rules_profile(gu), AiActRecorder.rules_epoch)
+	return 0.0 if d.is_empty() else float(int(d["dice"]) * 3 + int(d["plus"]))
 
 
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
