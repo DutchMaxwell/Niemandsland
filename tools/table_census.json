@@ -91,7 +91,6 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world",
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
     "round_flow": [
@@ -1057,7 +1056,6 @@
       "scripts/solo/solo_controller.gd:_deploy_side_rows",
       "scripts/solo/solo_controller.gd:_enemy_by_centre",
       "scripts/solo/solo_controller.gd:_enemy_in_way",
-      "scripts/solo/solo_controller.gd:_external_obstacle_shapes",
       "scripts/solo/solo_controller.gd:_friendly_fire_corridors",
       "scripts/solo/solo_controller.gd:_kite_would_abandon_objective",
       "scripts/solo/solo_controller.gd:_nearest_enemy_by_slot",
@@ -1427,9 +1425,6 @@
       "scripts/solo/solo_controller.gd:spell_candidates",
       "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
       "scripts/solo/solo_controller.gd:_ai_pick_flank"
-    ],
-    "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world": [
-      "scripts/solo/solo_controller.gd:_finalize_placement"
     ],
     "scripts/solo/solo_controller.gd:_shroud_gone": [
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in"

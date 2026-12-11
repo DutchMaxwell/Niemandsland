@@ -33,6 +33,7 @@
   shorten back to the torn start; a model the pull leaves overlapping a base backs off along its own pull. Proof:
   `mv::step` tests (an Advance pulls the 8" straggler 6"; a Rush closes the gap; a pull stops short of an enemy's inch;
   two capped stragglers settle without overlap), each red with its leg off.
-- [ ] 4.2 refactor(coherency): `_act_regroup` asks the core for the gather (Advance, then Rush when the Advance gather stays
+- [x] 4.2 refactor(coherency): `_act_regroup` asks the core for the gather (Advance, then Rush when the Advance gather stays
   torn: the AI's pick, `ai_layer`); the table gather (`_finalize_placement`, `_pull_stragglers_coherent_world` and the gate
-  chain only it calls) is deleted.
+  chain only it calls) is deleted. Proof: `test/one_core/core_regroup_door_test.gd` (a 3.9" gap regroups
+  with an Advance inside its 6"; a 9.5" straggler regroups with a Rush the core lands), red on the table gather.

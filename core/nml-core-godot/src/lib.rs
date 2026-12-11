@@ -585,7 +585,8 @@ impl NmlCore {
     /// core's own executor and checked by its legality checker before the table lands it. `kind` 3 = a charge on `target`
     /// (`charge_move`, then the snap; `dest` unread); any other kind (an Advance, a Rush, a move away, a consolidation, a
     /// separation, Hit & Run) = a plain move toward `dest` (world metres) within `band_in` inches. `fast` / `guard` are the
-    /// planner's per-game statics. Answers `movecall::unit_move_of` (`ok` false + `reason` + `illegal` = the table holds).
+    /// planner's per-game statics. Answers `movecall::unit_move_of` (`ok` false + `reason` + `illegal` = the table holds;
+    /// `torn` = the landing leaves the unit out of coherency).
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn unit_move(&mut self, h: i64, unit: GString, kind: i64, dest: Vector3, target: GString, band_in: f64, fast: bool,

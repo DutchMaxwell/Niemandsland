@@ -4260,17 +4260,35 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	var h := capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
-		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
-			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+	var h := move_board(sc)
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
-	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
-		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
-	core.release(h)
+	var r := ask_move(sc, h, unit, kind, goal, target, band_in, player)
+	sc._core_node_ready().release(h)
 	if not bool(r.get("ok", false)):
 		return r
+	return land_move(sc, unit, r, band_in, goal, player)
+
+
+## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
+## The caller releases it.
+static func move_board(sc: SoloController) -> int:
+	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
+		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+
+
+## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).
+static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
+		player := false) -> Dictionary:
+	return sc._core_node_ready().unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
+		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
+
+
+## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
+## own action record names the move). Returns `r` plus "dangerous".
+static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in: float, goal: Vector3, player := false,
+		record := true) -> Dictionary:
 	var alive := {}
 	for member in [unit] + unit.get_attached_heroes():
 		alive[(member as GameUnit).unit_id] = (member as GameUnit).get_alive_models()
@@ -4316,6 +4334,8 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 		data["dangerous_why"] = dangerous_why(n)
 	data.merge(sc._move_extra, true)
 	sc._move_extra = {}
+	if not record:
+		return r
 	var why := "difficult cap" if float(r["budget_in"]) + 0.01 < band_in else "core move door"
 	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": why,
 		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
