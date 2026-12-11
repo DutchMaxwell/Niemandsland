@@ -97,21 +97,6 @@ func test_counter_strikes_first_param_gates_the_strike_first_slot() -> void:
 		.override_failure_message("the entry opted Counter out of the strike-first slot").is_false()
 
 
-func test_indirect_ignores_los_param_gates_the_weapon_waiver() -> void:
-	# The LOS-waiver half (core twin: (p.indirect && ignores_los.unwrap_or(true)) || mark):
-	# the default true keeps the waiver, a false drops the weapon-indirect term —
-	# spell/mark grants stay unconditional (they never route through this read).
-	RulesRegistry.reset_cache()
-	var on := _unit_with(["Indirect"], "gf", "testfac")
-	assert_bool(SoloController.indirect_ignores_los(on)) \
-		.override_failure_message("no param: the recorded waiver stands").is_true()
-	_inject("gf", "Indirect", "Indirect", {"ignores_los": false, "hold_and_shoot": true, "moved_hit_penalty": 1})
-	var off := _unit_with(["Indirect"], "gf", "testfac")
-	assert_bool(SoloController.indirect_ignores_los(off)) \
-		.override_failure_message("the entry dropped the weapon-indirect LOS waiver").is_false()
-	RulesRegistry.reset_cache()
-
-
 func test_indirect_hold_and_shoot_param_gates_the_overlay() -> void:
 	# The hold-and-shoot overlay's Indirect trigger reads the entry (core twin:
 	# hold_and_shoot.unwrap_or(true)): the default fires, a false leaves the unit

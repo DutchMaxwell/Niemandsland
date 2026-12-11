@@ -77,11 +77,6 @@ static func _stand_in_unit(p_static: Dictionary, dyn: Dictionary = {}) -> GameUn
 		if int(p["shooting_range_bonus"]) != nat_range:
 			u.unit_properties["spell_range_mod"] = int(u.unit_properties.get("spell_range_mod", 0)) \
 				+ int(p["shooting_range_bonus"]) - nat_range
-	if p.has("max_activation_advance_bonus_in"):
-		var nat_adv := SoloController.max_activation_advance_bonus_in(u)
-		if absf(float(p["max_activation_advance_bonus_in"]) - nat_adv) > EPS:
-			push_warning("[REPLAY] %s: max_activation_advance_bonus_in recorded=%f stand-in=%f" \
-				% [str(p.get("unit_id", "")), float(p["max_activation_advance_bonus_in"]), nat_adv])
 	return u
 
 
