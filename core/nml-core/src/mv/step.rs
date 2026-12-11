@@ -1248,6 +1248,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         && rule_on(self.rules_epoch, EPOCH_73_V36)
         && !self.allow_contact
         && self.starts_torn(&starts, radii_m);
+    let regroup_133 = regroup && rule_on(self.rules_epoch, EPOCH_133_REGROUP_BEST_EFFORT);
     let stirred = walked || regroup;
     // :4884-4885 — THE HARD FINAL PLACEMENT GATE, applied HERE, after the trim,
     // so the trim can never cut a gate-corrected endpoint off its trail. Passes
@@ -1270,13 +1271,13 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         } else {
             super::MAX_CHAIN_IN
         };
-        let enemies = (regroup && rule_on(self.rules_epoch, EPOCH_133_REGROUP_BEST_EFFORT)).then(|| self.enemy_discs());
+        let enemies = regroup_133.then(|| self.enemy_discs());
         let flags = super::gate::GateFlags { shapes: &shapes, radii_m,
             planned_world: &planned_world, regroup_enemies: enemies.as_deref(),
             charge_targets: self.allow_contact.then_some(targets.as_slice()),
             chain_in: chain, coherent_chain_in: chain, ..self.gate_flags() };
         let caps = self.gate_caps(&trails, radii_m, budget_in);
-        let (fixed, _rep) = super::gate::finalize_placement(
+        let (mut fixed, _rep) = super::gate::finalize_placement(
             &planned,
             &radii_in,
             &ext,
@@ -1285,6 +1286,25 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             Some(t),
             flags,
         );
+        // EPOCH_133_REGROUP_BEST_EFFORT (GF / AoF 3.6 p.12): a Regroup pull IS the unit's move; the planner never ran
+        // on the zero delta, so `trails` held only zero-length start legs. Read each pull segment with the move's own
+        // Difficult check and cap the whole regroup band at 6" when any pull enters Difficult terrain.
+        if regroup_133 && !self.ignores_difficult && budget_in > DIFFICULT_MOVE_CAP_IN {
+            let pulls: Vec<Vec<V2>> = starts.iter().zip(&fixed).map(|(&a, &b)| vec![a, b]).collect();
+            if trails_cross_difficult(&pulls, radii_m, t) {
+                budget_in = budget_in.min(DIFFICULT_MOVE_CAP_IN);
+                let caps = self.gate_caps(&trails, radii_m, budget_in);
+                fixed = super::gate::finalize_placement(
+                    &planned,
+                    &radii_in,
+                    &ext,
+                    &caps,
+                    t.board_in(),
+                    Some(t),
+                    flags,
+                ).0;
+            }
+        }
         if self.allow_contact { pre_gate = std::mem::replace(&mut planned, fixed); } else { planned = fixed; }
         // :4890-4931 GATE-COLLAPSE LADDER (S6): re-plan shorter when the gate
         // nearly erased pass 1 (`rescue_should_fire`); a coherent rung always
@@ -1472,7 +1492,13 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         notes.charge_torn = !super::gate::coherent_placement(&planned, &radii_in,
             super::gate::GateFlags { shapes: &shapes, coherent_chain_in: chain, ..Default::default() });
     }
-    if walked {
+    if regroup_133 {
+        // EPOCH_133_REGROUP_BEST_EFFORT (GF / AoF 3.6 p.12): `dangerous` above read the zero-length start trails;
+        // re-read it over the settled pull segments now that `wall_true` has finalised `planned`.
+        dangerous = starts.iter().zip(&planned).enumerate().map(|(i, (&a, &b))|
+            self.crosses_dangerous(&[a, b], radii_m.get(i).copied().unwrap_or(0.0))).collect();
+    }
+    if walked || (regroup_133 && arc_in * IN2M > OVERLAP_EPS_M) {
         self.danger_notes(&mut notes, route.as_ref().unwrap_or(&trails), radii_m);
     }
     let end: Vec<V3> = self
@@ -3184,6 +3210,88 @@ pub(crate) mod tests {
         assert!((5.8..=6.2).contains(&x), "it walks as far as the enemy's inch allows: x={x:.2}\"");
         let old = stay_put_band(crate::acts::EPOCH_132_INFILTRATE_AURA_RING, &state, &t, 6.0);
         assert!(gap(old.end[2]) < 1.0, "132 replays the old pull into the enemy's inch, got {:.2}\"", gap(old.end[2]));
+    }
+
+    /// A 6x4 ft board with ONE painted terrain cell `(cx, cy)` of `kind` (cell `[15, 15]` covers x 0..3", z 0..3").
+    fn cell_board(cx: f64, cy: f64, kind: i32) -> Terrain {
+        Terrain::build(&PlainTerrain {
+            cells: vec![[cx, cy, kind as f64]],
+            sandbox: Vec::<Obb>::new(),
+            pieces: Vec::new(),
+            containers: Vec::new(),
+            walls: vec![],
+            cell_params: CellParams {
+                table_size_feet: [6.0, 4.0],
+                grid_rotation_degrees: 0.0,
+                grid_size_inches: 3.0,
+                inches_to_meters: IN2M,
+            },
+            ..Default::default()
+        })
+    }
+
+    /// EPOCH 133 (GF / AoF 3.6 p.12, "If any model moves in or through difficult terrain, then the unit may not move
+    /// more than 6\""): two stragglers start 8" out on clear ground (x = -10" and x = 12.5"), while a Forest cell at
+    /// [17, 15] (x 6..9") sits in the east straggler's pull path. On a 12" Rush band, the pull segment through Forest
+    /// caps the WHOLE unit's regroup band at 6", so both stragglers stop at ~6" instead of pulling 7" to the 1" link.
+    /// Strider ignores Difficult and keeps its 12" band; epoch 132 replays the old pull unchanged.
+    #[test]
+    fn red_a_regroup_pull_through_difficult_caps_the_whole_band_at_6in() {
+        let (r, s) = (IN2M, IN2M as f32);
+        let pos = vec![vec![[-10.0 * s, 0.0, 0.0], [0.0, 0.0, 0.0], [2.5 * s, 0.0, 0.0], [12.5 * s, 0.0, 0.0]]];
+        let state = units_state(pos, vec![vec![r; 4]], vec![vec![]]);
+        let t = cell_board(17.0, 15.0, terrain::FOREST);
+        let pulled = |land: &Landing, i: usize| {
+            geom::length(geom::sub(land.end[i], pos_of(&state, Mover { unit: 0, model: i }))) as f64 / IN2M
+        };
+        let land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 12.0);
+        assert_eq!(land.budget_in, DIFFICULT_MOVE_CAP_IN, "entering Difficult must cap the regroup budget at 6\"");
+        for i in [0usize, 3] {
+            let d = pulled(&land, i);
+            assert!((5.5..=6.06).contains(&d), "straggler {i} must be capped at 6\" (whole unit), moved {d:.2}\"");
+        }
+        assert!(widest_link_in(&land.end) > 1.5, "capped at 6\", the 8\" stragglers cannot close the 7\" pull");
+        // Strider ignores Difficult terrain (p.13): keeps the 12" band and closes both 7" pulls.
+        let mut strider = state.clone();
+        let mut sp = strider.profiles.list[0].clone();
+        sp.special_rules = vec!["Strider".into()];
+        strider.profiles = Rc::new(Profiles { list: vec![sp], index: HashMap::new() });
+        let s_land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &strider, &t, 12.0);
+        assert_eq!(s_land.budget_in, 12.0, "Strider keeps its 12\" regroup band through Forest");
+        assert!(widest_link_in(&s_land.end) <= 1.0 + 1e-3, "Strider closes the 8\" gap through Forest");
+        // Epoch 132 replays the old gate: the pull segment was not read for Difficult.
+        let old = stay_put_band(crate::acts::EPOCH_132_INFILTRATE_AURA_RING, &state, &t, 12.0);
+        assert_eq!(old.budget_in, 12.0, "132 keeps the old uncapped pull");
+        assert!(widest_link_in(&old.end) <= 1.0 + 1e-3, "132 replays the old 7\" pull through Forest");
+    }
+
+    /// EPOCH 133 (GF / AoF 3.6 p.12, Dangerous terrain): a straggler pulled from clear ground through a Dangerous cell
+    /// at [17, 15] (x 6..9") triggers the Dangerous test on both `Landing::dangerous` (sim) and `Landing::notes` (move
+    /// door), with one die per remaining wound of the whole unit at rules 3.6; Flying ignores terrain while moving and
+    /// epoch 132 replays the old zero-length start trail check.
+    #[test]
+    fn red_a_regroup_pull_through_dangerous_sets_the_dangerous_test() {
+        let (state, t) = (far_torn_row(None), cell_board(17.0, 15.0, terrain::DANGEROUS));
+        let rush = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 12.0);
+        assert_eq!(rush.budget_in, 12.0, "Dangerous alone does not cap the regroup band");
+        assert_eq!(rush.dangerous, vec![false, false, true], "the straggler's pull crosses Dangerous");
+        assert_eq!((rush.notes.dangerous_models, rush.notes.stood, rush.notes.dangerous_dice, rush.notes.unstable),
+            (1, 0, 3, false), "move-door notes count the straggler and roll 1 die per wound left: {:?}", rush.notes);
+        let adv = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &state, &t, 6.0);
+        assert_eq!(adv.dangerous, vec![false, false, true], "a 6\" Advance pull into Dangerous also tests");
+        assert_eq!((adv.notes.dangerous_models, adv.notes.dangerous_dice), (1, 3), "Advance notes: {:?}", adv.notes);
+        // Flying ignores terrain effects while moving (p.13): no Dangerous test on a pull through Dangerous.
+        let mut flyer = state.clone();
+        let mut fp = flyer.profiles.list[0].clone();
+        fp.special_rules = vec!["Flying".into()];
+        flyer.profiles = Rc::new(Profiles { list: vec![fp], index: HashMap::new() });
+        let f_land = stay_put_band(EPOCH_133_REGROUP_BEST_EFFORT, &flyer, &t, 12.0);
+        assert_eq!(f_land.dangerous, vec![false, false, false], "Flying takes no Dangerous test");
+        assert_eq!(f_land.notes.dangerous_models, 0, "Flying notes report 0 dangerous models");
+        // Epoch 132 replays the old zero-length start trail check: no Dangerous test from the pull segment.
+        let old = stay_put_band(crate::acts::EPOCH_132_INFILTRATE_AURA_RING, &state, &t, 12.0);
+        assert_eq!(old.dangerous, vec![false, false, false], "132 replays the old zero-length trail check");
+        assert_eq!(old.notes.dangerous_models, 0, "132 keeps notes.dangerous_models at 0");
     }
 
     #[test]
