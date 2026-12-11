@@ -2701,7 +2701,7 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
 /// `RulesRegistry.unit_rule_active` rules_registry.gd:132-137 — the unit carries
 /// it AND the map fields it for this (system, faction). A MISSING map answers
 /// true (the wave-1..4 fallback).
-fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
+pub(crate) fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
     if !has_special_rule(&p.special_rules, rule) {
         return false;
     }
@@ -2716,7 +2716,7 @@ fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
 /// the (system, faction) entry for `rule`, `fallback` when either the map or
 /// the entry is missing. No rule-carried gate: the caller owns that, exactly as
 /// the two call sites at solo_controller.gd:9620 and :9727 do.
-fn unit_param_f(reg: &mut Registries, p: &Profile, rule: &str, key: &str, fallback: f64) -> f64 {
+pub(crate) fn unit_param_f(reg: &mut Registries, p: &Profile, rule: &str, key: &str, fallback: f64) -> f64 {
     let map = reg.rules_for(&p.game_system);
     match map.lookup(&p.faction_folder, rule) {
         Some(e) => e.param_f(key, fallback),
@@ -2835,6 +2835,12 @@ fn rules_of_primitive(reg: &mut Registries, p: &Profile, primitive: &str) -> Vec
     }
     let _ = rule_rating("", 0); // keep the import honest: ratings are unread here
     out
+}
+
+/// `not RulesRegistry.unit_rules_of_primitive(unit, primitive).is_empty()`: some effective rule of the unit (own or
+/// item-granted) resolves to `primitive` in its book's registry.
+pub(crate) fn carries_primitive(reg: &mut Registries, p: &Profile, primitive: &str) -> bool {
+    !rules_of_primitive(reg, p, primitive).is_empty()
 }
 /// Rules-must-log: the aura fold names its unit and what it granted on stderr
 /// when NML_TRACE_RULES=1 — the same gate `sim::trace_rule` uses. Off by
@@ -7955,6 +7961,28 @@ fn royal_legion_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -
 pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> f64 {
     reg.set_rules_epoch(rules_epoch);
     royal_legion_family_of(reg, p, rules_epoch).0
+}
+
+/// PR-4 (act doors B6 range leg, B9): the unit's own shooting permissions read with no board.
+/// `quick_shot`: army-book Quick Shot "may shoot after using Rush actions" carried and live in its book (the statics'
+/// `quick_shot_active`); a spell grant is the caller's (`AiSpell.granted_rules_of`). `versatile_reach_range_in`: Versatile
+/// Reach "pick one effect: +4\" range when shooting, or +2\" when charging" - the range half's inches off the book entry
+/// (`range_bonus_in`, 4" when the entry carries none), 0 without the rule.
+pub struct ShootFlags {
+    pub quick_shot: bool,
+    pub versatile_reach_range_in: f64,
+}
+
+pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> ShootFlags {
+    reg.set_rules_epoch(rules_epoch);
+    ShootFlags {
+        quick_shot: unit_rule_active(reg, p, "Quick Shot"),
+        versatile_reach_range_in: if unit_rule_active(reg, p, "Versatile Reach") {
+            unit_param_f(reg, p, "Versatile Reach", "range_bonus_in", 4.0)
+        } else {
+            0.0
+        },
+    }
 }
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before
