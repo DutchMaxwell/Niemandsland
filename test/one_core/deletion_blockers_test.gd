@@ -72,6 +72,11 @@ func _source(path: String) -> String:
 	return src
 
 
+## The source of a file a later deletion may have removed whole ("" once it is gone).
+func _kept_source(path: String) -> String:
+	return _source(path) if FileAccess.file_exists(path) else ""
+
+
 func test_every_deletion_blocker_still_holds() -> void:
 	for b in BLOCKERS:
 		var verdict := _check(b, _source(b["file"]))
@@ -699,7 +704,7 @@ func test_the_table_morale_resolver_is_gone() -> void:
 	for gone in ["func _solo_morale_test(", "func _solo_core_morale_test(", "func _solo_below_half_strength(",
 			"func _solo_unit_wounds_start("]:
 		assert_str(_span(main_src, gone)).override_failure_message("%s still in main.gd" % gone).is_empty()
-	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	var math_src := _kept_source("res://scripts/solo/ai_combat_math.gd")
 	for gone in ["static func morale_result(", "static func morale_result_shaken(", "static func no_retreat_wounds("]:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
@@ -707,7 +712,7 @@ func test_the_table_morale_resolver_is_gone() -> void:
 ## Code Red d1 (planner family): the AI estimate asks the rules core's `combat_*` doors for its save-side and to-hit
 ## numbers and its Shrouding reach; the AiCombatMath twins are gone. RED: put any of them back.
 func test_the_save_side_combat_math_twins_are_gone() -> void:
-	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	var math_src := _kept_source("res://scripts/solo/ai_combat_math.gd")
 	for gone in ["static func success_chance(", "static func shielded_defense(", "static func covered_defense(",
 			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap(",
 			"static func save_target(", "static func count_blocks(", "static func at_or_below_half(", "static func _ints(",
@@ -720,7 +725,7 @@ func test_the_save_side_combat_math_twins_are_gone() -> void:
 ## Code Red d1 PR 3 (planner family): the AI estimate's conditional AP is the core's stamp and the core's bonus
 ## (`combat_cond_ap_stamp`, `combat_conditional_ap_bonus`, `combat_cond_met`). RED: put a twin back.
 func test_the_conditional_ap_twins_are_gone() -> void:
-	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	var math_src := _kept_source("res://scripts/solo/ai_combat_math.gd")
 	for gone in ["static func conditional_ap_bonus(", "static func cond_met("]:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 	assert_str(_span(_source("res://scripts/solo/ai_ev.gd"), "static func stamp_conditional_ap(")) \
@@ -819,6 +824,24 @@ func test_the_table_charge_gate_clauses_are_gone() -> void:
 	var act := _span(src, "func _act(")
 	assert_str(act).contains("CoreActivation.charge_gate(")
 	assert_bool(act.contains("charge_path_probe(")).override_failure_message("_act probes the corridor itself").is_false()
+
+
+# ---- planner family: the combat rule numbers (AiCombatMath) are the core's ------------------------------------------
+
+## The range gates, Thrust AP, Battleborn recovery, Shrouding, Banner and Musician numbers and the AI estimate's
+## Impact / Reliable / Deadly helpers are read through the typed `NmlCore.combat_*` doors; scripts/solo/ai_combat_math.gd
+## is gone. RED: restore the file, or let a script name AiCombatMath again.
+func test_the_table_combat_math_file_is_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/ai_combat_math.gd")) \
+		.override_failure_message("scripts/solo/ai_combat_math.gd still exists").is_false()
+	for path in ["res://scripts/main.gd", "res://scripts/solo/ai_ev.gd", "res://scripts/solo/ai_spell.gd",
+			"res://scripts/solo/act_recorder.gd", CONTROLLER]:
+		assert_bool(_source(path).contains("AiCombatMath.")) \
+			.override_failure_message("%s still reads AiCombatMath" % path).is_false()
+	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_battleborn_recovery(")) \
+		.contains("rules_core().combat_faces_to_hits(")
+	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_versatile_over(")) \
+		.contains("rules_core().combat_charge_gate_in(")
 
 
 ## movement lane PR-3: the move-to-point difficult cap is the core's (`NmlCore.reach_capped`); `_act` and the round plan
@@ -1121,9 +1144,6 @@ func test_uncalled_planner_helpers_and_legacy_field_harness_are_gone() -> void:
 			"static func leaf_opener_stamp(", "static func points_knob_stamp("],
 		"res://scripts/solo/battle_sim.gd": [
 			"static func state_from_plain(", "static func _vec3s_of("],
-		"res://scripts/solo/ai_combat_math.gd": [
-			"static func morale_target(", "static func wounds(", "static func hit_ev(",
-			"static func impact_hits(", "static func unpredictable_fighter_effect("],
 		"res://scripts/solo/ai_shooting.gd": [
 			"static func total_attacks("],
 		"res://scripts/solo/solo_difficulty.gd": [

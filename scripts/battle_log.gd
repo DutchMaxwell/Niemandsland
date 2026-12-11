@@ -93,6 +93,12 @@ static func format_entry(entry: Dictionary) -> String:
 	return "R%d  %s" % [int(entry["round"]), str(entry["text"])]
 
 
+## #314: a to-hit breakdown is worth a line whenever ANY rule spoke, not only when the NET modifier survives
+## (Artillery +1 cancelling "Indirect moved -1" nets 0 but both rules applied). Log text only; decides no rule.
+static func hit_mod_worth_logging(mod: int, note: String) -> bool:
+	return mod != 0 or not note.strip_edges().is_empty()
+
+
 # === Export (shareable plain text — the maintainer's field-test artefact) ===
 
 ## Format the full log as shareable plain text: a header, then EVERY entry as its round-prefixed one-liner,

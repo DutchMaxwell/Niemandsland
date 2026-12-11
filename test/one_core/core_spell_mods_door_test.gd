@@ -67,12 +67,12 @@ func test_each_role_reads_the_tables_records_in_order() -> void:
 func test_a_spell_hit_read_drops_the_attack_scoped_records() -> void:
 	var rs := _records()
 	for melee in [false, true]:
-		var got := AiSpell.mods_for(rs, "defense", melee, AiCombatMath.HIT_SOURCE_SPELL)
+		var got := AiSpell.mods_for(rs, "defense", melee, "spell")
 		assert_array(_names(got)).is_equal(["Def Buff", "Attack Ward"])
-	assert_array(_names(AiSpell.mods_for(rs, "attacker_own", true, AiCombatMath.HIT_SOURCE_SPELL))) \
+	assert_array(_names(AiSpell.mods_for(rs, "attacker_own", true, "spell"))) \
 		.is_equal(["Own Hit", "Float"])
 	# Any other source keeps the attack filter.
-	assert_array(_names(AiSpell.mods_for(rs, "defense", true, AiCombatMath.HIT_SOURCE_MELEE))) \
+	assert_array(_names(AiSpell.mods_for(rs, "defense", true, "melee"))) \
 		.is_equal(["Def Buff", "Melee Ward", "Attack Ward"])
 
 
