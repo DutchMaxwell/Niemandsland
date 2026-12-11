@@ -765,6 +765,19 @@ impl NmlCore {
         nml_core::round::round_opener(finished_first, has_first, has_other)
     }
 
+    /// Who is on turn at a round start, asked after the round-start arrivals landed (`round::first_turn`): the opener,
+    /// the other side when the opener has no unit on the table, 0 when neither side has one.
+    #[func]
+    fn first_turn(&self, finished_first: i64, has_first: bool, has_other: bool) -> i64 {
+        nml_core::round::first_turn(finished_first, has_first, has_other)
+    }
+
+    /// Whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does (`round::final_round`).
+    #[func]
+    fn final_round(&self, round: i64, rounds_total: i64) -> bool {
+        nml_core::round::final_round(round, rounds_total)
+    }
+
     /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
     #[func]
     fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
@@ -2358,6 +2371,13 @@ impl NmlCore {
     #[func]
     fn vip_walk_z(&self, z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
         nml_core::vip_walk_z(z_in, deploy_edge, depth_in)
+    }
+
+    /// D10b: whether a mission marker walks at this round start: mobile, not destroyed, with a deploy edge, held by the
+    /// defender (`3 - attacker`) (`mission::marker_walks`).
+    #[func]
+    fn marker_walks(&self, mobile: bool, destroyed: bool, deploy_edge: i64, owner: i64, attacker: i64) -> bool {
+        nml_core::marker_walks(mobile, destroyed, deploy_edge, owner, attacker)
     }
 
     /// Whether a side with `held` mission reserves and `on_table` standing units loses them at this round's start
