@@ -50,8 +50,16 @@ func test_the_queue_leftover_is_set_aside_and_arrives_only_on_the_winning_die() 
 		assert_bool(SoloController.may_arrive_this_round(u, 2)).is_false()   # no roll yet
 	var dice: Array = [3, 4]
 	var die := func() -> int: return int(dice.pop_front())
-	assert_that(sc.mission_arrival_rolls(2, 1, 2, 4, die)).is_equal([])   # before from_round: nobody rolls
-	var rolled := sc.mission_arrival_rolls(2, 2, 2, 4, die)
+	var roles := SoloController.mission_roles
+	SoloController.mission_roles = {"attacker": 2, "defender": 1}
+	var cfg := {"who": "attacker", "arrive_on": 4, "from_round": 2}
+	var r1: Dictionary = sc.mission_reserve_round(cfg, 1)
+	var r2: Dictionary = sc.mission_reserve_round(cfg, 2)
+	SoloController.mission_roles = roles
+	assert_bool(bool(r1["open"])).is_false()
+	assert_that(r1["sides"][0]["rolls"]).is_equal([])   # before from_round: nobody rolls
+	assert_array(r2["sides"][0]["rolls"]).contains_exactly_in_any_order(left)
+	var rolled := sc.mission_arrival_rolls(r2["sides"][0]["rolls"], 2, 2, 4, die)
 	assert_int(rolled.size()).is_equal(2)
 	assert_bool(bool(rolled[0]["arrives"])).is_false()   # a 3 on a 4+
 	assert_bool(bool(rolled[1]["arrives"])).is_true()

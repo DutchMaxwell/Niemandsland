@@ -74,6 +74,49 @@ func test_indirect_may_target_without_los_plain_weapon_may_not() -> void:
 	assert_str(SoloHarness.target_check(_main, arty, target)).is_equal("")
 
 
+## The unit-level grant (army book, High Elves 3.5.3 "Indirect when Shooting": "This model gets Indirect when
+## shooting."; Mummified Undead "Indirect when Shooting Aura": "This model and its unit get Indirect when shooting.")
+## hands every ranged weapon of the bearer Indirect (GF v3.6.0 Advanced Rulebook p.14: "may target enemies that are
+## not in line of sight as if in line of sight"). The AI's target pick read only the weapons' own tags, so a plain
+## rifle under the grant still refused the hidden enemy while the volley profile (AiEv) and the core waived sight.
+func _ruled_unit(pid: int, unit_name: String, rules: Array, faction: String) -> GameUnit:
+	var u := _armed_unit(pid, unit_name, Vector3(-0.3, 0, 0), ["AP(1)"])
+	u.unit_properties["game_system"] = "aof"
+	u.unit_properties["faction_folder"] = faction
+	u.unit_properties["special_rules"] = rules
+	return u
+
+
+func test_indirect_when_shooting_lets_the_ai_pick_a_hidden_enemy_with_a_plain_gun() -> void:
+	_wall_between(_main.terrain_overlay)
+	var target := _armed_unit(2, "Hidden", Vector3(0.3, 0, 0), [])
+	_main.opr_army_manager.current_round = 1
+	var plain := _ruled_unit(1, "PlainLine", [], "high_elves")
+	assert_object(_main.solo_controller.best_shoot_target_now(plain, true)) \
+		.override_failure_message("fixture: the wall must hide the enemy from a plain gun") \
+		.is_null()
+	_main.opr_army_manager.game_units.erase(plain.unit_id)
+	var volley := _ruled_unit(1, "VolleyFire", ["Indirect when Shooting"], "high_elves")
+	assert_object(_main.solo_controller.best_shoot_target_now(volley, true)) \
+		.override_failure_message("\"Indirect when Shooting\" makes the plain gun Indirect: the held AI may pick the hidden enemy") \
+		.is_equal(target)
+
+
+func test_an_indirect_when_shooting_aura_reaches_the_host_through_the_import_aura_pass() -> void:
+	_wall_between(_main.terrain_overlay)
+	var target := _armed_unit(2, "Hidden", Vector3(0.3, 0, 0), [])
+	_main.opr_army_manager.current_round = 1
+	var host := _ruled_unit(1, "Archers", [], "mummified_undead")
+	var hero := _ruled_unit(1, "NomadHunter", ["Hero", "Indirect when Shooting Aura"], "mummified_undead")
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	OPRArmyManager.expand_auras_of([host.source_data], {host.source_data: host})
+	assert_bool(host.has_special_rule("Indirect when Shooting")) \
+		.override_failure_message("fixture: the aura pass hands the host the base rule").is_true()
+	assert_object(_main.solo_controller.best_shoot_target_now(host, true)) \
+		.override_failure_message("the aura's \"Indirect when Shooting\" makes the host's plain gun Indirect") \
+		.is_equal(target)
+
+
 # =====================================================================================
 # NML-971 D2 (elevation program, Phase A / W3.13) — the aimed CAST line.
 # =====================================================================================

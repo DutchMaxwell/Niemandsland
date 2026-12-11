@@ -106,6 +106,103 @@ pub fn window(row_json: &str, round: i64) -> Result<VarDictionary, String> {
     Ok(d)
 }
 
+/// D8a/D11a — the mission reserve rule of a catalog `reserves` entry (`deployment::MissionReserveRule`): a missing key
+/// keeps the default; a number may come as a float (the table's JSON) and truncates like the table's `int()`.
+fn reserve_rule(v: &serde_json::Value) -> Result<deployment::MissionReserveRule, String> {
+    let d = deployment::MissionReserveRule::default();
+    if !v.is_object() {
+        return Err("malformed mission reserves: not an object".into());
+    }
+    let int = |k: &str, or: i64| v.get(k).and_then(serde_json::Value::as_f64).map_or(or, |x| x as i64);
+    Ok(deployment::MissionReserveRule {
+        who: v.get("who").and_then(serde_json::Value::as_str).map_or(d.who.clone(), str::to_string),
+        recycle: v.get("recycle").and_then(serde_json::Value::as_bool).unwrap_or(d.recycle),
+        arrive_on: int("arrive_on", d.arrive_on),
+        from_round: int("from_round", d.from_round),
+    })
+}
+
+/// The slots a mission reserve rule covers (`deployment::mission_reserve_sides`), attacker first.
+pub fn reserve_sides(reserves_json: &str, attacker: i64, defender: i64) -> Result<VarDictionary, String> {
+    let rule = reserve_rule(&parse(reserves_json)?)?;
+    let mut d = VarDictionary::new();
+    d.set("sides", &deployment::mission_reserve_sides(&rule, attacker, defender).into_iter().collect::<PackedInt64Array>());
+    Ok(d)
+}
+
+#[derive(Deserialize)]
+struct ReserveRoundQuery {
+    reserves: serde_json::Value,
+    attacker: i64,
+    defender: i64,
+    round: i64,
+    units: Vec<deployment::MissionUnit>,
+}
+
+/// The round start of a mission's reserves (`deployment::mission_reserve_round`): `query_json` = `{reserves (the
+/// catalog entry), attacker, defender, round, units: [[side, alive, mission, held], ...]}`. Returns `{"arrive_on",
+/// "from_round", "open", "sides": [{"slot", "held", "on_table", "lost", "lost_units", "rolls"}]}` (row indices, attacker
+/// first).
+pub fn reserve_round(query_json: &str) -> Result<VarDictionary, String> {
+    let q = parse::<ReserveRoundQuery>(query_json)?;
+    let rule = reserve_rule(&q.reserves)?;
+    let ids = |v: &[usize]| v.iter().map(|&i| i as i64).collect::<PackedInt64Array>();
+    let mut sides = VarArray::new();
+    for s in deployment::mission_reserve_round(&rule, q.attacker, q.defender, &q.units, q.round) {
+        let mut d = VarDictionary::new();
+        d.set("slot", s.slot);
+        d.set("held", &ids(&s.held));
+        d.set("on_table", s.on_table as i64);
+        d.set("lost", s.lost);
+        d.set("lost_units", &ids(&s.lost_units));
+        d.set("rolls", &ids(&s.rolls));
+        sides.push(&d.to_variant());
+    }
+    let mut d = VarDictionary::new();
+    d.set("arrive_on", rule.arrive_on);
+    d.set("from_round", rule.from_round);
+    d.set("open", deployment::mission_arrivals_open(&rule, q.round));
+    d.set("sides", &sides);
+    Ok(d)
+}
+
+/// The human mission reserve judge (`deployment::mission_reserve_judge`): `query_json` = `{reserves (the catalog
+/// entry: its gates), zones (catalog zone elements), units: [{mission, models: [[x, z, r]]}], enemies: [[x, z, r]],
+/// markers: [[x, z]]}` and `centres` = each unit's centre in metres (exact, as the zone door reads it). Returns
+/// `{"unit" (-1 = none breaks), "kind" ("zone", "enemy", "marker"), "limit_in"}`.
+pub fn reserve_judge(query_json: &str, centres: &[Vector2]) -> Result<VarDictionary, String> {
+    use deployment::{GateBreak, ReserveBreak};
+    let q: serde_json::Value = parse(query_json)?;
+    let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let bases = |v: &serde_json::Value| -> Vec<Occupied> {
+        v.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+            .map(|b| Occupied { pos: (num(b, 0), num(b, 1)), radius: num(b, 2) }).collect()
+    };
+    let placed: Vec<deployment::PlacedReserve> = q["units"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+        .enumerate().map(|(i, u)| deployment::PlacedReserve {
+            mission: u["mission"].as_bool().unwrap_or(false),
+            centre: centres.get(i).map_or((0.0, 0.0), |c| (f64::from(c.x), f64::from(c.y))),
+            models: bases(&u["models"]),
+        }).collect();
+    let markers: Vec<(f64, f64)> = q["markers"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+        .map(|p| (num(p, 0), num(p, 1))).collect();
+    let gate = |k: &str| q["reserves"]["gates"][k].as_f64().unwrap_or(0.0);
+    let found = deployment::mission_reserve_judge(&zones_of_list(&q["zones"]), gate("min_from_enemy_in"),
+        gate("min_from_marker_in"), &placed, &bases(&q["enemies"]), &markers);
+    let (unit, kind, limit_in) = match found {
+        None => (-1, "", 0.0),
+        Some((i, ReserveBreak::Zone)) => (i as i64, "zone", 0.0),
+        Some((i, ReserveBreak::Gate(GateBreak::FromEnemy(v)))) => (i as i64, "enemy", v),
+        Some((i, ReserveBreak::Gate(GateBreak::FromMarker(v)))) => (i as i64, "marker", v),
+        Some((i, ReserveBreak::Gate(GateBreak::FromFriend(v)))) => (i as i64, "friend", v),
+    };
+    let mut d = VarDictionary::new();
+    d.set("unit", unit);
+    d.set("kind", kind);
+    d.set("limit_in", limit_in);
+    Ok(d)
+}
+
 /// P-4 — one side's deployment setup (`deployment::side_zone`, `side_marker_owners`): `query_json` = a
 /// `SideSetupQuery`. Returns `{"zone": [x, z, w, h] metres, "marker_owners": [-Z owner, +Z owner] | []}`.
 pub fn side_setup(query_json: &str) -> Result<VarDictionary, String> {

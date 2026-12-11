@@ -624,7 +624,7 @@ def test_the_real_manifest_retires_the_reanimation_start():
     assert run(REPO, "--check", "--base", "HEAD").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
-    "_solo_apply_strafing", "_solo_human_strafing", "solo_begin_spot"))   # DROP-1 deleted _solo_apply_surprise_attack, R5 _solo_resolve_spot
+    "_solo_apply_strafing", "_solo_human_strafing", "_solo_round_start", "solo_begin_spot"))   # DROP-1 deleted _solo_apply_surprise_attack, R5 _solo_resolve_spot
 
 
 def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():

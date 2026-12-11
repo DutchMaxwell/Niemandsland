@@ -891,6 +891,22 @@ func test_the_ai_bounding_roll_is_the_cores() -> void:
 		"a unit without the family rolls nothing").is_true()
 
 
+## The AI activation's working bands in `_act` are the core's (`NmlCore.activation_bands`) on ONE board per activation,
+## which the Speed Feat door and the charge gate share and `_act` frees; the table's own band reads and inch adds are gone.
+func test_the_ai_activation_bands_are_the_cores() -> void:
+	var act := _span(_source(CONTROLLER), "func _act(")
+	assert_int(act.count("CoreActivation.capture_sc(self)")).override_failure_message("_act must capture ONE board").is_equal(1)
+	assert_str(act).override_failure_message("_act does not ask the core for its bands").contains("CoreActivation.activation_bands(self, board,")
+	for shared in ["CoreActivation.speed_feat_spend(self, unit, board)", "charge_gap, board)", ".release(board)", "bands.get(\"lines\""]:
+		assert_str(act).override_failure_message("_act does not share its board: %s" % shared).contains(shared)
+	for gone in ["move_bands_for_unit(", "musician_move_bonus_in(", "rapid_charge_reach_bonus_in(", "melee_shroud_charge_in(",
+			"advance += ", "rush += ", "charge_reach += "]:
+		assert_str(act).override_failure_message("%s is still in _act" % gone).not_contains(gone)
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("activation_bands")).override_failure_message(
+		"NmlCore.activation_bands is missing").is_true()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
@@ -1163,6 +1179,32 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
+## Round flow: the game length, the side on turn at a round start and the walking mission markers are the rules core's
+## (`NmlCore.final_round`, `first_turn`, `marker_walks`); the table only asks. RED: the table's own `current_round >=`
+## game-end compare, its `opener if ... else NONE` start, or its mobile/edge/defender marker filter back.
+func test_the_round_flow_asks_the_core() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	for door in ["final_round", "first_turn", "marker_walks"]:
+		assert_bool(core.has_method(door)).override_failure_message("the core has no %s door" % door).is_true()
+	var mn := _source("res://scripts/main.gd")
+	for fn in ["func _solo_end_round(", "func _hotseat_end_round(", "func _solo_final_round_active(", "func _solo_run_both_ai_game("]:
+		var body := _span(mn, fn)
+		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
+		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
+			.override_failure_message("%s keeps its own game end" % fn).is_false()
+	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
+		.override_failure_message("the solo round start does not ask first_turn").is_true()
+	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \
+		.override_failure_message("the dead round gate is back").is_false()
+	var walk := _span(mn, "func _solo_mobile_marker_round_start(")
+	assert_bool(walk.contains("\"marker_walks\"")).override_failure_message("the marker walk does not ask the core").is_true()
+	assert_bool(walk.contains("!= defender")).override_failure_message("the table's own marker filter is back").is_false()
+	var turn := _span(_source("res://scripts/two_human_turn.gd"), "func start_round(")
+	assert_bool(turn.contains("\"first_turn\"")).override_failure_message("the hot-seat start does not ask the core").is_true()
+	assert_bool(turn.contains("> 0 else NONE")).override_failure_message("the table's own first turn is back").is_false()
+	assert_bool(bool(core.call("final_round", 4, 4)) and not bool(core.call("final_round", 3, 4))).is_true()
+
+
 ## Round flow: the dormant turn engine is gone. `TurnManager.start_game` never ran, so its alternation never decided a
 ## turn; the round opener is the core's (`round_begin`). RED: put scripts/solo/turn_manager.gd or its wiring back.
 func test_the_table_has_no_dormant_turn_engine() -> void:
@@ -1180,14 +1222,37 @@ func test_no_table_code_decides_the_mission_reserve_rules() -> void:
 	var mn := _source("res://scripts/main.gd")
 	var rolls := _span(sc, "func mission_arrival_rolls(")
 	var quota := _span(sc, "static func phase_quota(")
-	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var lost := _span(sc, "func mission_reserve_round(")
 	var due := _span(mn, "func _solo_recycle_if_due(")
 	for pair: Array in [[rolls, "\"mission_arrivals\"", ">= arrive_on"], [quota, "\"deploy_phase_quota\"", "match share"],
-			[lost, "\"mission_reserves_lost\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
+			[lost, "\"mission_reserve_round\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
 		var body: String = pair[0]
 		assert_str(body).is_not_empty()
 		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
 		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
+
+## D7-M (mission reserve door): who a reserve rule covers, which units are held, roll, are lost, and what a human mission
+## reserve placement breaks are the core's (mission_reserve_sides, mission_reserve_round, mission_reserve_judge); the
+## table packs facts, throws the tray dice and words the answer. RED: put a role match, a held/on-table filter, a
+## round gate or a zone/gate judge back into these functions.
+func test_no_table_code_filters_or_judges_the_mission_reserves() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	var mn := _source("res://scripts/main.gd")
+	var slots := _span(mn, "func _solo_reserve_slots(")
+	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var rolls := _span(mn, "func _solo_mission_reserve_rolls(")
+	var judge := _span(mn, "func _solo_reserve_arrival_violation(")
+	var stamp := _span(sc, "func mission_arrival_rolls(")
+	for pair: Array in [[slots, "\"mission_reserve_sides\"", "who == role"],
+			[lost, "mission_reserve_round(", "on_table += 1"], [lost, "mission_reserve_round(", "get_game_units_for_player"],
+			[rolls, "mission_reserve_round(", "get_game_units_for_player"], [rolls, "mission_reserve_round(", "round_number < "],
+			[judge, "\"mission_reserve_judge\"", "point_in_deploy_zone("], [judge, "\"mission_reserve_judge\"", "gate_violation("],
+			[stamp, "\"mission_arrivals\"", "get_game_units_for_player"], [stamp, "\"mission_arrivals\"", "round_number < from_round"]]:
+		var body: String = pair[0]
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
+		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
+
 
 ## one-core-deploy 4.1: a human placement pick is judged by the rules core. `PlacementGhost.validate` asks
 ## `NmlCore.ghost_legal`; the deployment phase's zone check asks `deploy_break` (every base fully within the phase zone).
@@ -1497,6 +1562,16 @@ func test_the_ambush_set_aside_and_the_rapid_flag_are_the_cores() -> void:
 		assert_bool(_span(mn, fn).contains("arrival_window_of(gu, 1)")) \
 			.override_failure_message("%s does not ask the arrival window" % fn).is_true()
 		assert_bool(_span(mn, fn).contains("unit_carries_rule")).override_failure_message("%s reads the rule name" % fn).is_false()
+
+
+## PR-4 (act doors B6 range leg, B9): Quick Shot and the Versatile Reach range inches are the core's
+## (`CoreActivation.quick_shot` / `shoot_flags` over `NmlCore.shoot_flags`); the table's four inline Quick Shot reads and
+## its Versatile Reach `range_bonus_in` read are gone. RED: bring one back.
+func test_the_table_quick_shot_and_versatile_range_reads_are_gone() -> void:
+	for path in [CONTROLLER, MAIN]:
+		var src := _source(path)
+		for gone in ['RulesRegistry.unit_rule_active(unit, "Quick Shot")', '"Versatile Reach", "range_bonus_in"']:
+			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
 
 
 ## Code Red d2b (planner family): the table's rule reads - the all / most / MOR-06 family quantifiers, the exact-name
