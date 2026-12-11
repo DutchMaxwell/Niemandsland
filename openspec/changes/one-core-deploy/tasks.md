@@ -43,6 +43,11 @@ existing deployment parity suites green with zero script errors.
   human placement is refused, the zone reads the centre, the gates read the AI's side) scheduled as fixes. Proof:
   `test/one_core/core_mission_reserve_round_door_test.gd` (frozen table filters, state sweep), the judge witness in
   `test/e2e/e2e_mission_reserves_test.gd`, `core/nml-core/src/tests/deployment/mission_reserve.rs`. Epoch: none.
+- [x] 3.4 fix(deploy): a human mission reserve that lands is an ordinary unit again (its `mission_reserve` flag goes
+  with the reserve flag, as `_finish_reserve_arrival` does for the AI's), so a landed Last Stand attacker that is
+  destroyed for the first time returns once like any other (GF Advanced 3.6.0 p.26 Last Stand "When an attacker's unit
+  is fully destroyed for the first time, it is placed in reserves"). Proof: `test/e2e/e2e_mission_reserves_test.gd`.
+  Epoch: none (only the human hand-over lands a unit this way).
 
 ## 4. Hand placement judged by the rules core
 
@@ -123,6 +128,12 @@ existing deployment parity suites green with zero script errors.
   and could block an AI arrival or warn a human one. Rule: GF Advanced 3.6 p.13 Ambush "over 9" away from enemy
   units" (the transport's own models still ring). Proof: `test/e2e/e2e_ambush_embarked_ring_test.gd` (AI arrival and
   human warning, each with its on-table twin), `core/nml-core/src/tests/deployment/arrival_rings.rs`, identity games.
+- [x] 9.5 fix(deploy): online, a roles mission's reserves roll at the round start (a game rule, two humans may play it):
+  the host's round-start driver `_online_ambush_arrivals` runs the same door as solo and hot-seat
+  (`_solo_mission_reserve_rolls`: `NmlCore.mission_reserve_round`, `mission_arrivals`, the host's tray), each rolled
+  round rides the wire (`mission_arrival_round`, a syncable unit property) so the owner's hand-over places the winner,
+  and a Last Stand loss sends the lost models' death. Rule: GF Advanced 3.6.0 p.26 The Rescue, Last Stand. Proof:
+  `test/e2e/e2e_online_mission_reserve_rolls_test.gd`, the two-instance relay run `--mission-reserves-only`. Epoch: none.
 
 ## 10. The deployment stream moves into the core (no outcome changes)
 

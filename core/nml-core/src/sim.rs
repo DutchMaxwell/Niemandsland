@@ -9432,10 +9432,13 @@ fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
 /// still counts the unit), so the melee, which guards on `alive[ti]`, runs against the first living attached hero.
 /// `None` for every other target.
 fn lone_hero_of(state: &State, ti: usize, seams: Seams) -> Option<usize> {
-    if !seams.hero_attach || !rule_on(seams.rules_epoch, EPOCH_73_V36) || state.alive[ti] > 0 {
+    if !seams.hero_attach {
         return None;
     }
-    state.attached[ti].iter().copied().find(|&h| state.alive[h] > 0)
+    match crate::unit::chain_holder(state.alive[ti], state.attached[ti].iter().map(|&h| state.alive[h]), seams.rules_epoch) {
+        Some(k) if k > 0 => Some(state.attached[ti][k - 1]),
+        _ => None,
+    }
 }
 
 /// The table's executed-move stamp (`_solo_animate_move`): the host's `moved_round`, and from `EPOCH_94_PARITY_BATCH` the living
@@ -12610,20 +12613,9 @@ fn board_zones(t: &Terrain, shelf: bool, rules_epoch: u32) -> Rc<Vec<sight::Zone
     })
 }
 
-/// `TerrainRules.base_fully_in_cover` terrain_rules.gd:64 — the centre AND 8 rim points all give cover (`r <= 0`: the centre alone).
-fn base_fully_in_cover(p: V3, r: f64, t: &Terrain) -> bool {
-    gives_cover(t.type_at(p))
-        && (r <= 0.0
-            || (0..8).all(|i| {
-                let a = std::f64::consts::TAU * i as f64 / 8.0;
-                gives_cover(t.type_at(geom::add(p, [(a.cos() * r) as f32, 0.0, (a.sin() * r) as f32])))
-            }))
-}
-
 /// The mover's cover flag after a move. Below `EPOCH_73_V36` the host's centre cell. From it every moving member —
-/// the host and its joined heroes — is read the way `main._solo_majority_in_cover` :10498 reads it (Grounded Precision
-/// asks AFTER the move): a unit built with one model by its centre, a squad when more than half of its bases lie
-/// fully inside. A flag that changes is logged under its book name (rules-must-log).
+/// the host and its joined heroes — is read by `terrain::majority_in_cover` (Grounded Precision asks AFTER the move):
+/// a unit built with one model by its centre, a squad when more than half of its bases lie fully inside. A flag that changes is logged under its book name (rules-must-log).
 fn land_cover(statics: &[UnitStatic], next: &mut State, si: usize, t: &Terrain, seams: Seams, mut shot: Option<&mut ShootResult>) {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         next.in_cover[si] = gives_cover(t.type_at(geom::centre(&next.positions[si])));
@@ -12631,12 +12623,8 @@ fn land_cover(statics: &[UnitStatic], next: &mut State, si: usize, t: &Terrain, 
     }
     let chain: Vec<usize> = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)).collect();
     for u in chain {
-        let single = next.profile(u).model_count <= 1;
-        let fully = (0..next.positions[u].len()).filter(|&k| {
-            let r = if single { 0.0 } else { next.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M) };
-            base_fully_in_cover(geom::to_f32(next.positions[u][k]), r, t)
-        });
-        let now = fully.count() * 2 > next.positions[u].len();
+        let at: Vec<V3> = next.positions[u].iter().map(|&p| geom::to_f32(p)).collect();
+        let now = crate::terrain::majority_in_cover(&at, &next.radii[u], usize::try_from(next.profile(u).model_count).unwrap_or(0), |p| t.type_at(p));
         if let (true, Some(s)) = (now != next.in_cover[u], shot.as_deref_mut()) {
             s.log.push(format!("Cover: {} {} cover at its landing", statics[next.roster.profile[u]].name, if now { "is in" } else { "leaves" }));
         }

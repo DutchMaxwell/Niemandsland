@@ -727,6 +727,27 @@ func test_the_conditional_ap_twins_are_gone() -> void:
 		.override_failure_message("stamp_conditional_ap still in ai_ev.gd").is_empty()
 
 
+## Code Red cover group: Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) and the joined chain's model holder are the
+## core's (`NmlCore.cover_majority_in`, `rules_chain_holder` through CoreActivation.unit_in_cover / chain_holder); the
+## table's readers and the AI pick's Tough / Armor(X) twins are gone. RED: put one back, or read cover without the core.
+func test_the_table_cover_and_holder_readers_are_gone() -> void:
+	var main_src := _source(MAIN)
+	for gone in ["func _solo_majority_in_cover(", "func _solo_model_in_cover(", "func _solo_armored_defense(",
+			"func _solo_armor_rating(", "func _solo_defense_holder(", "func _solo_unit_tough(", "func _solo_unit_rating(",
+			"func _solo_log_armor("]:
+		assert_str(_span(main_src, gone)).override_failure_message("%s still in main.gd" % gone).is_empty()
+	var sc_src := _source("res://scripts/solo/solo_controller.gd")
+	for gone in ["func majority_in_cover(", "func model_in_cover("]:
+		assert_str(_span(sc_src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	assert_str(_span(_source("res://scripts/solo/terrain_rules.gd"), "static func base_fully_in_cover(")) \
+		.override_failure_message("the table's fully-inside probe is back").is_empty()
+	var ca_src := _source("res://scripts/solo/core_activation.gd")
+	assert_bool(_span(ca_src, "static func unit_in_cover(").contains("cover_majority_in(")) \
+		.override_failure_message("unit_in_cover must ask the core").is_true()
+	assert_bool(_span(ca_src, "static func chain_holder(").contains("rules_chain_holder(")) \
+		.override_failure_message("chain_holder must ask the core").is_true()
+
+
 ## Code Red d3 (planner family): a unit's weapon profiles are the core's (`NmlCore.weapon_profiles`); AiShooting's own
 ## builder, merge and rule readers are gone. RED: put one back.
 func test_the_weapon_profile_builder_twins_are_gone() -> void:
@@ -800,12 +821,24 @@ func test_the_table_bounding_dice_parse_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_dice_count(")).override_failure_message(
 		"bounding_dice_count still in solo_controller.gd").is_empty()
-	for fn in ["static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
-		assert_str(_span(src, fn)).override_failure_message("%s does not ask the core" % fn).contains(
-			"CoreActivation.bounding_dice(")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_dice")).override_failure_message(
 		"NmlCore.bounding_dice is missing").is_true()
+
+
+## move1 door: the Bounding family's worst-case activation move is the core's member pick (`NmlCore.bounding_place`, read by
+## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings and the capture's worst-case
+## advance ask the core. RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
+func test_the_table_bounding_worst_reach_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
+		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
+	assert_str(_span(src, "static func max_activation_advance_bonus_in(")).contains("CoreActivation.bounding_worst_reach_in(")
+	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_bounding(")).contains(
+		"CoreActivation.bounding_worst_reach_in(")
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(
+		"NmlCore.bounding_place is missing").is_true()
 
 
 ## The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's action in `_act` ask the core

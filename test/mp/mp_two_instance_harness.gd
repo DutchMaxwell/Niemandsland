@@ -47,6 +47,13 @@ const PR_ATTACKER := "mp2_pr_a"   # step 29e-2b: the push phase's gunner (the si
 const PR_DEFENDER := "mp2_pr_d"
 const DANG_UNIT := "mp2_dang_g"   # dangerous terrain wound_alloc: guest-owned mixed-Tough unit
 const DANG_DROP_UNIT := "mp2_dang_drop"   # dangerous terrain peer-drop mid-prompt fallback unit
+## --mission-reserves: a roles mission (The Rescue, GF v3.6.0 p.26) with two guest-owned mission reserves. The host rolls
+## them at the round-2 start through the core door; the guest places the one the host's die let in.
+const MR_HOST := "mp2_mr_host"
+const MR_GUEST := "mp2_mr_guest"
+const MR_RESERVES := ["mp2_mr_a", "mp2_mr_b"]
+const MR_SPOT := Vector3(0.80, 0.0, 0.0)   # within 12" of the right table edge, far from the host's unit
+const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 
 var _args: Dictionary = {}
 var _main: Node = null
@@ -364,6 +371,16 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			var other: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]) + 1, "deepworks")
 			record["layout"] = JSON.stringify(other)
 		ok = _require_role("host", action) and _main.apply_generated_board(record)
+	elif action == "place_mission_reserve":
+		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
+		if ok:
+			for unit_id in MR_RESERVES:   # the reserve the host's die let in (the stamp came over the wire)
+				var mu := _unit(unit_id)
+				if int(mu.unit_properties.get("mission_arrival_round", 0)) == opr_round():
+					for m in mu.models:   # the drag's own frame: the drop position goes to the host
+						(m as ModelInstance).node.global_position = MR_SPOT
+						_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), MR_SPOT)
+			ReserveFacade.unit_placed(_main)
 	elif action == "set_automatic":
 		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main._hotseat_turn = null
@@ -515,6 +532,20 @@ func _setup_fixture() -> bool:
 			(plain.source_data as OPRApiClient.OPRUnit).weapons.assign([rifle])
 			plain.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions"}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
+	elif _args.has("mission-reserves"):
+		for spec in [[MR_HOST, 1, "Rescue Host", Vector3(-0.35, 0.0, -0.25)], [MR_GUEST, 2, "Rescue Guest", Vector3(0.30, 0.0, 0.30)],
+				[MR_RESERVES[0], 2, "Reserve A", Vector3(1.30, 0.0, -0.10)], [MR_RESERVES[1], 2, "Reserve B", Vector3(1.30, 0.0, 0.10)]]:
+			var mu := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if mu == null:
+				return false
+			net_id += 1
+			_main.opr_army_manager.game_units[mu.unit_id] = mu
+			if MR_RESERVES.has(str(spec[0])):   # set aside after the phases (both tables hold the flags, as a join's state does)
+				mu.unit_properties.merge({"ambush_reserve": true, "mission_reserve": true}, true)
+		SoloController.mission_roles = {"attacker": 1, "defender": 2}
+		ReserveFacade.set_mission(_main, "the_rescue")
+		if _role == "host":
+			_seed_tray_faces([5, 2])   # the host's round-2 reserve dice: Reserve A arrives (4+), Reserve B misses
 	elif not _args.has("rules-online"):
 		for spec in specs:
 			var unit := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
@@ -1154,6 +1185,7 @@ func _snapshot() -> Dictionary:
 		"tray_rolls": _tray_rolls.duplicate(),
 		"protect_done": _protect_done.duplicate(),
 		"rolled_lines": [],
+		"reserve_prompt": ReserveFacade.prompt_open(_main) if _main != null else false,
 		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
 	if _main != null and _main.get("object_manager") != null:
@@ -1212,6 +1244,7 @@ func _snapshot() -> Dictionary:
 					"shaken": unit.is_shaken,
 				},
 				"growth": int(unit.unit_properties.get(GROWTH_KEY, 0)),
+				"mission_arrival_round": unit.unit_properties.get("mission_arrival_round", null),
 				"in_reserve": SoloController.unit_in_reserve(unit),
 				"markers": markers,
 				"spell_records": records.size(),

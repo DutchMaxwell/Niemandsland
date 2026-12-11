@@ -323,7 +323,7 @@ var _solo_model_pick: Dictionary = {}        # B5: {unit, chain, recommended, ou
 # TC-023 (Takedown, GF v3.5.1 p.14 "resolved as if it was a unit of [1]"): while this holds the picked
 # model, the shared target-side readers answer for THAT MODEL ALONE — its own unit's rules (the joined
 # chain's other members neither grant nor withhold them) and its own cover square (the other models
-# "don't … provide cover to the target model"). Readers: _solo_rule_on_all_models, _solo_majority_in_cover,
+# "don't … provide cover to the target model"). Readers: _solo_rule_on_all_models,
 # _solo_has_regeneration. It is set and cleared inside four PURELY SYNCHRONOUS windows — the whole of
 # _solo_takedown_context, the Fortified prologue of _solo_save_batch and the picks of
 # _solo_apply_regeneration and _solo_ignore_wounds — so no await can ever observe it. Never widen a window across an await:
@@ -3248,24 +3248,35 @@ func _hotseat_end_round() -> void:
 		network_manager.broadcast_turn_state(_hotseat_turn.side_on_turn)
 
 
-## Begin a hotseat round: the opener takes the turn (a wiped opener yields to the other side). Step 2.6b:
-## the round-start Battleborn/Steadfast Shaken-recovery for BOTH sides runs here too — `_solo_round_start`
-## is not reached on a table with no AI seat.
+## Begin a hotseat round: the opener takes the turn (a wiped opener yields to the other side). The round-start beats
+## run in the order the rules core names (`round_start_beats`), with the two-human arm of each: `_solo_round_start` is
+## not reached on a table with no AI seat. Only the host of an online room gets here (the guest's growth tick rides
+## `_on_remote_round_advanced`).
 func _hotseat_start_round(opener: int) -> void:
 	if _hotseat_turn == null:
 		_hotseat_turn = TwoHumanTurn.new()
 	if opener == TwoHumanTurn.NONE:
 		opener = _hotseat_turn.slot_a
-	await _solo_battleborn_recovery()
-	# Step 2.6c: the two-human Ambush arrival step, ordered by the opener — there is no AI seat to
-	# arrive its own reserves, so both sides are asked here instead.
-	if opr_army_manager.current_round >= 2:
-		await _hotseat_ambush_arrivals(opr_army_manager.current_round, opener)
-	# Reinforcement, after the Ambush arrivals, as in the solo round start: the automatic hot-seat / agreed-automatic
-	# online round start runs the same core beat as the manual "Next Round" (a due promise is placed or lost, never skipped).
-	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
-		_ensure_solo_controller(true)
-		await _reinforcement_round_start(opr_army_manager.current_round)
+	var round_no: int = opr_army_manager.current_round
+	for beat in SoloController.round_start_beats():
+		match str(beat):
+			"growth":
+				_solo_growth_round_start()
+			"mobile_marker":
+				pass   # no two-human prompt for the defender's walk yet: the players move the VIP marker by hand
+			"recovery":
+				await _solo_battleborn_recovery()
+			"ambush":   # both human sides are asked, the opener's side first (online: the host's handshake with the owners)
+				if round_no >= 2 and _online_turn_room():
+					await _online_ambush_arrivals(round_no, opener)
+				elif round_no >= 2:
+					await _hotseat_ambush_arrivals(round_no, opener)
+			"reinforcement":   # a due promise is placed or lost, never skipped
+				if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+					_ensure_solo_controller(true)
+					await _reinforcement_round_start(round_no)
+			_:
+				push_error("round start: the rules core named an unknown beat '%s'" % beat)
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
@@ -3343,6 +3354,9 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 		return
 	if round_number < 1:   # round 1: only Rapid Ambush is ready (the core door's arrival window)
 		return
+	_ensure_solo_controller()   # the geometry controller of an agreed room (a released AI seat took its own along)
+	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
+		await _solo_mission_reserve_rolls(round_number)
 	for slot in [opener, 3 - opener]:
 		if not _online_side_has_reserve(slot):
 			continue
@@ -3369,7 +3383,10 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 ## 3.4b: this machine OWNs `slot` — run its own Ambush prompt, then tell the host it is done.
 ## Started fire-and-forget from _on_network_command (a bare statement); the host waits on the answer.
 func _online_ambush_owner_turn(payload: Dictionary) -> void:
-	if not _online_turn_room() or solo_controller == null:
+	if not _online_turn_room():
+		return
+	_ensure_solo_controller()   # the owner's geometry controller: a guest that has not acted yet holds none
+	if solo_controller == null:
 		return
 	var slot := int(payload.get("slot", 0))
 	var round_number := int(payload.get("round", 0))
@@ -4401,6 +4418,8 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
+				if network_manager != null:
+					network_manager.broadcast_model_wounds(m as ModelInstance)   # online: the guest's copy is lost too
 			_solo_set_unit_visible(gu as GameUnit, false)
 		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost: %s" % [
 			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
@@ -6030,6 +6049,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		return null
 	var from := solo_controller.unit_centre(attacker)
 	var att_ctx: Dictionary = AiEv.ctx_for(attacker, false, 0, held)
+	var core: Object = CoreActivation.rules_core()
 	var cands: Array = []
 	var refs: Array = []
 	var evs: Array = []
@@ -6048,15 +6068,17 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 				and SoloController.indirect_ignores_los(attacker, held)) or _solo_target_grants_indirect(hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
 		var dist := MoveIntent.distance_inches(from, solo_controller.unit_centre(hu))
-		var in_cover := _solo_majority_in_cover(hu)
-		var tough: int = _solo_unit_tough(hu)
+		var holder: GameUnit = CoreActivation.chain_holder(hu)   # G4-T2: cover and Armor(X) read the member holding the models
+		var in_cover := holder != null and CoreActivation.unit_in_cover(holder, solo_controller)
+		var tough: int = maxi(int(core.rules_unit_rating(AiEv.rules_view(hu, false), "Tough")), 1)
+		var armor := int(core.rules_unit_rating(AiEv.rules_view(holder, false), "Armor")) if holder != null and RulesRegistry.unit_rule_active(holder, "Armor") else 0
 		# The official key's "nearest" compares in 1" bands (SoloController.TARGET_TIE_BAND_IN — tabletop
 		# measuring precision); a genuine tie is where the rules would roll a die, resolved by EV below.
 		cands.append({
 			"dist": floorf(dist / SoloController.TARGET_TIE_BAND_IN), "activated": hu.is_activated,
 			"in_cover": in_cover,
 			# Armor(X) counts as Defense X+ (wave 5) — the overlay key ranks the REAL save value.
-			"defense": _solo_armored_defense(hu), "is_hero": hu.is_hero(), "has_upgrade": false, "upgrade_cost": 0,
+			"defense": int(core.combat_armored_defense(holder.get_defense(), armor)) if holder != null else 0, "is_hero": hu.is_hero(), "has_upgrade": false, "upgrade_cost": 0,
 			"single_tough": hu.models.size() == 1 and tough > 1, "has_tough": tough > 1,
 			"remaining_tough": hu.get_alive_count() * tough,
 			# #339: the Blast overlay's currency — models the multiplier actually reaches.
@@ -6203,7 +6225,7 @@ func _solo_unit_base_radius_m(unit: GameUnit) -> float:
 		return 0.0
 	# G4R3 F-T-SIGHT-LONE (EPOCH_73_V36): the Hero rule — a joined hero whose host models are all dead
 	# IS the unit now, so its own base speaks for the sight cylinder and the edge slack, not 0.
-	var holder: GameUnit = _solo_defense_holder(unit)
+	var holder: GameUnit = CoreActivation.chain_holder(unit)
 	if holder == null:
 		return 0.0
 	var r := 0.0
@@ -6244,12 +6266,6 @@ static func blast_log_text(x: int, hits: int, boosted: int, models_in_target: in
 		models_in_target, ("" if models_in_target == 1 else "s")]
 	return "Blast(%d): %d hit%s ×%d%s → %d hits" % [
 		x, hits, ("" if hits == 1 else "s"), mult, capped, boosted]
-
-
-## Rating X of a unit-level "Name(X)" special rule (0 if absent), e.g. Impact(3) / Fear(2) — the shared
-## core's rules_unit_rating reader (one truth between the dice resolution and the EV metric).
-func _solo_unit_rating(unit: GameUnit, rule_name: String) -> int:
-	return CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(unit, false), rule_name)
 
 
 # === NML-937: Retaliate, per carrier and per wound (v3.5.3) ===================================
@@ -6678,51 +6694,6 @@ func _solo_unpredictable_rule(striker: GameUnit, melee: bool, target: GameUnit =
 	return ""
 
 
-## The unit's Armor(X) rating (wave 5, army-book upgrade), 0 when absent or when its book does not field
-## the rule for this game system (RulesRegistry gate — never a cross-system name-only match).
-func _solo_armor_rating(target: GameUnit) -> int:
-	if target == null or not RulesRegistry.unit_rule_active(target, "Armor"):
-		return 0
-	return _solo_unit_rating(target, "Armor")
-
-
-## G4-T2 (EPOCH_73_V36, lead ruling O2): which member of a joined chain currently holds its models —
-## the unit itself while it has alive models, else the first alive attached hero, else null. Below 73
-## the old host read stands so every recorded corpus replays byte-exact.
-func _solo_defense_holder(unit: GameUnit) -> GameUnit:
-	if unit == null:
-		return null
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return unit
-	if unit.get_alive_count() > 0:
-		return unit
-	for hero in unit.get_attached_heroes():
-		if hero is GameUnit and (hero as GameUnit).get_alive_count() > 0:
-			return hero
-	return null
-
-
-## The unit's Defense after Armor(X) ("counts as having Defense X+", best-of — the core's combat_armored_defense,
-## the same door the EV context asks). Equals get_defense() for unarmored units. Reads the chain member
-## that actually holds the models (G4-T2): a dead host with a living hero saves on the hero's Defense.
-func _solo_armored_defense(target: GameUnit) -> int:
-	var holder: GameUnit = _solo_defense_holder(target)
-	if holder == null:
-		return 0
-	return int(CoreActivation.rules_core().combat_armored_defense(holder.get_defense(), _solo_armor_rating(holder)))
-
-
-## Battle-log Armor(X) when it actually improves the working Defense (visible rule application, wave 5).
-func _solo_log_armor(target: GameUnit) -> void:
-	var holder: GameUnit = _solo_defense_holder(target)
-	if holder == null:
-		return
-	var armored: int = _solo_armored_defense(holder)
-	if armored != holder.get_defense() and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "%s has Armor(%d): counts as Defense %d+" % [
-			holder.get_name(), _solo_armor_rating(holder), armored], true)
-
-
 ## The sampler the terrain-conditional Stealth alias reads: the SAME injected truth every other
 ## solo terrain read uses (solo_controller.terrain_type_at, wired to the overlay in
 ## _ensure_solo_controller), falling back to the overlay directly. No board reads an invalid
@@ -7068,59 +7039,6 @@ func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
 		if CoreActivation.rules_core().rules_facet_applies((e as Dictionary).get("params", {}), profile_range):
 			return str((e as Dictionary).get("name", "Shred"))
 	return ""
-
-
-## The unit's per-model Tough value (majority) parsed from its special rules; 1 when it has no Tough.
-func _solo_unit_tough(unit: GameUnit) -> int:
-	for r in unit.get_special_rules():
-		var s := str(r).strip_edges()
-		if s.begins_with("Tough(") and s.ends_with(")"):
-			return maxi(int(s.substr(6, s.length() - 7).replace("+", "")), 1)
-	return 1
-
-
-## True when the majority of a unit's alive models sit in cover terrain (TerrainRules predicate on the real
-## overlay data) — the OPR +1 Defense trigger.
-func _solo_majority_in_cover(unit: GameUnit) -> bool:
-	# TC-023 — Takedown's unit of [1] (GF v3.5.1 p.14: the other models "don't … provide cover to the
-	# target model in the unit"): the picked model's OWN square decides, never the unit's majority. A
-	# hero in the open whose squad stands in woods used to collect a +1 Defense he never earned.
-	if not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"):
-		return _solo_model_in_cover(_solo_takedown_solo.get("model") as ModelInstance)
-	# G4R2 F-T-COVER (EPOCH_73_V36, sibling of G4-T2): a joined unit whose host models are all dead stands
-	# on its living hero's square — the hero is the unit now. Below 73 the holder is the unit itself, so
-	# the dead host keeps reading "not in cover".
-	var holder: GameUnit = _solo_defense_holder(unit)
-	if holder != null and holder != unit:
-		return _solo_majority_in_cover(holder)
-	if terrain_overlay == null or not terrain_overlay.has_method("get_terrain_at_world_position"):
-		return false
-	var models: Array = unit.get_alive_models()
-	if models.is_empty():
-		return false
-	# D15 (p.11): a multi-model unit's model counts only when its whole base is inside ("fully inside"); a
-	# single-model unit (one model as built, not one survivor of a squad) keeps the centre probe = "mostly inside".
-	var single := unit.models.size() <= 1
-	var probe := Callable(terrain_overlay, "get_terrain_at_world_position")
-	var n := 0
-	for m in models:
-		var node: Node3D = (m as ModelInstance).node
-		if node == null or not is_instance_valid(node):
-			continue
-		if TerrainRules.base_fully_in_cover(node.global_position,
-				0.0 if single else SoloController.model_base_radius_m(m as ModelInstance), probe):
-			n += 1
-	return n * 2 > models.size()
-
-
-## TC-023 — ONE model's own cover state (Takedown's unit of [1], GF v3.5.1 p.14). PURE DELEGATE: the rule
-## itself lives ONCE, in SoloController.model_in_cover, which reads the same injected terrain callable
-## (wired to terrain_overlay.get_terrain_at_world_position in _ensure_solo_controller) that every other
-## solo terrain read uses — and which the regression test exercises. A second copy here would be a twin
-## that can drift, and the test would then guard the wrong one. No controller yet = no terrain = no cover,
-## the same honest false the probe itself returns without an overlay.
-func _solo_model_in_cover(model: ModelInstance) -> bool:
-	return solo_controller != null and solo_controller.model_in_cover(model)
 
 
 ## The deterministic core of the roller label (rules plan 2.5 "Names, not You"), pure so the label
@@ -7694,7 +7612,7 @@ func _solo_clear_auto_fan() -> void:
 func _solo_log_save_threshold(defender: GameUnit, defense: int, ap: int) -> void:
 	if battle_log == null:
 		return
-	var holder: GameUnit = _solo_defense_holder(defender)
+	var holder: GameUnit = CoreActivation.chain_holder(defender)
 	var named: GameUnit = holder if holder != null else defender
 	battle_log.log_event(BattleLog.Category.COMBAT, "%s saves on %s" % [
 		named.get_name(), save_threshold_text(defense, ap)], true)
@@ -11240,6 +11158,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		for g in placed:
 			var gu := g as GameUnit
 			gu.unit_properties["ambush_reserve"] = false
+			gu.unit_properties.erase("mission_reserve")   # D8a: on the table now, an ordinary unit (as _finish_reserve_arrival)
 			_sync_unit_property(gu, "ambush_arrived_round", opr_army_manager.current_round)   # MP: the table that ends the round reads the seize lock
 			_sync_unit_property(gu, "ambush_return_round", null)   # a Re-Deployment return date is spent
 			_solo_set_unit_visible(gu, true)

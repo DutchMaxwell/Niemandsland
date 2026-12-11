@@ -1566,6 +1566,32 @@ impl NmlCore {
         nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
     }
 
+    /// G4-T2 (`unit::chain_holder`): which member of the joined unit `view` (`AiEv.rules_view`) holds its models now -
+    /// 0 the host, k the k-th entry of its `heroes`, -1 nobody. `rules_epoch` is the game's (`AiActRecorder.rules_epoch`).
+    #[func]
+    fn rules_chain_holder(&self, view: VarDictionary, rules_epoch: i64) -> i64 {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::unit::chain_holder(host.alive, heroes.iter().map(|h| h.alive), epoch).map_or(-1, |k| k as i64)
+    }
+
+    /// Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12, `terrain::majority_in_cover`): one unit's living models as
+    /// 4-number rows `[x, y, z, base radius m]`, `built_models` the models it was built with, `type_at` the board read
+    /// (`SoloController.terrain_type_at`, Vector3 -> terrain type). An invalid Callable reads no cover.
+    #[func]
+    fn cover_majority_in(&self, rows: PackedFloat64Array, built_models: i64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let (at, radii): (Vec<[f32; 3]>, Vec<f64>) =
+            rows.as_slice().as_chunks::<4>().0.iter().map(|m| ([m[0] as f32, m[1] as f32, m[2] as f32], m[3])).unzip();
+        let built = usize::try_from(built_models).unwrap_or(0);
+        nml_core::terrain::majority_in_cover(&at, &radii, built, |p| {
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        })
+    }
+
     /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
     /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
     #[func]
@@ -1858,6 +1884,23 @@ impl NmlCore {
         d.set("inches", (plus + faces.iter().sum::<i64>()) as f64);
         d.set("faces", &faces.iter().copied().collect::<PackedInt64Array>());
         d.set("state", rng.state_i64());
+        d
+    }
+
+    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick`, the
+    /// pick `bounding_roll` rolls for), the maps read at `rules_epoch`: `{"rule", "dice", "plus"}`, `{}` without one. The
+    /// table's worst-case reach (3" per die plus the flat: the human's rings and strict cap, the capture's advance bonus).
+    #[func]
+    fn bounding_place(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        // The flat inches are whole (the table always read them through `int()`).
+        d.set("rule", &GString::from(&spec.name));
+        d.set("dice", spec.dice);
+        d.set("plus", spec.plus as i64);
         d
     }
 
