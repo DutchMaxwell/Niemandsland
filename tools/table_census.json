@@ -28,13 +28,11 @@
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
-      "scripts/main.gd:_solo_alternate_ambush_arrivals",
       "scripts/main.gd:_solo_beacon_reads_of",
       "scripts/main.gd:_solo_mission_reserve_rolls",
       "scripts/main.gd:_solo_reserve_table_presence",
       "scripts/main.gd:_solo_stamp_rule_unit_arrival",
-      "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
-      "scripts/solo/solo_controller.gd:arrive_one_ambush_unit"
+      "scripts/solo/solo_controller.gd:_try_place_reserve_unit"
     ],
     "deploy_reinforcement": [
       "scripts/main.gd:_reinforcement_blockers",
@@ -173,6 +171,7 @@
     "scripts/solo/solo_controller.gd:ambush_redeploy_ai_wants": "The AI's Re-Deployment policy (Shaken or an enemy within the threat band, not holding a marker); an AI choice over a 'may', no rule outcome",
     "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_THREAT_IN": "The AI's Re-Deployment threat band (12 inches); a tuning constant of the AI's choice",
     "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_OBJECTIVE_IN": "The AI's Re-Deployment marker-hold radius (3 inches); a tuning constant of the AI's choice",
+    "scripts/solo/solo_controller.gd:arrive_one_ambush_unit": "Which of the AI side's held reserves lands next: the first unit in its own list order that the core door arrival_window lets in this round and for which _try_place_reserve_unit (counted; core door arrive_one) finds a legal spot (one unit per beat; no spot = it waits, the book's 'may'); the window and the spot are decided there, this is only the AI's pick among legal arrivals and drops its dead list entries, rolls no dice",
     "scripts/solo/solo_controller.gd:_ai_pick_move_target": "Decision tree: which enemy the AI unit closes on (nearest, the commander's persisted target, the #319 commitment, the #321 futile-melee retarget); a free choice, rolls no dice, decides no rule; called by _act only.",
     "scripts/solo/solo_controller.gd:_ai_pick_objective": "Decision tree: which uncontrolled marker the AI walks to, dropped by a lower grade's mission_focus knob or when the remaining rounds cannot reach it; marker control itself is scored elsewhere; called by _act only.",
     "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge": "Decision tree: which of Versatile Reach's two book effects the AI picks, by comparing charge EV against shoot EV; the +2\"/+4\" bonuses stay in _act; called by _act only.",
@@ -453,6 +452,7 @@
         "scripts/main.gd:_solo_rapid_ambush_round_one": "runs the solo round-1 arrivals through _solo_alternate_ambush_arrivals (core door arrival_turn) and names the AI reserves the core door arrival_window still opens for round 1 (the 'may' it passed up); decides nothing",
         "scripts/main.gd:_hotseat_rapid_ambush_round_one": "the hot-seat round-1 arrival beat: names the held (or, on a Manual table, still tray-standing) units the core door arrival_window opens for round 1, then a Manual table logs them and an Automatic table runs _hotseat_ambush_arrivals (core door arrival_turn); decides nothing",
         "scripts/main.gd:_online_rapid_ambush_round_one": "the online host's round-1 arrival beat: once per game at the round-1 flip it runs the set-aside (_set_aside_offtable_ambush) and the host handshake _online_ambush_arrivals (core door arrival_turn); decides nothing",
+        "scripts/main.gd:_solo_alternate_ambush_arrivals": "the solo / both-AI arrival beat: the core door arrival_turn names each hand-over (the opener from the last-activation fact it is handed, the alternation, who is done); packs its input (held units, the side that took the last activation, a side with no legal spot from the core door arrive_one or whose player placed nothing as passed), runs the mission reserve beat and the AI pick or the human prompt, writes the log lines; decides nothing",
         "scripts/main.gd:_solo_ambush_redeploy_execute": "applies a taken Ambush Re-Deployment: ambush_redeploy_withdraw lands the core door ambush_redeploy_return_round's answer, this hides the unit and writes the log line; decides nothing",
         "scripts/solo/solo_controller.gd:human_reserve_units": "reads the human slot's living units whose reserve flag is set (the input of the core doors arrival_turn / arrival_window); decides nothing",
         "scripts/solo/solo_controller.gd:unit_in_reserve": "reads a unit's reserve flag (written by the set-aside and arrival adapters from the core's answers); decides nothing",
@@ -683,7 +683,8 @@
       "scripts/main.gd:_solo_deploy_ask"
     ],
     "scripts/main.gd:_solo_mission_reserve_rolls": [
-      "@deploy_arrival"
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_alternate_ambush_arrivals"
     ],
     "scripts/main.gd:_solo_mission_reserves_set_aside": [
       "@deploy_sequence",
@@ -842,7 +843,8 @@
       "@deploy_sequence"
     ],
     "scripts/solo/solo_controller.gd:_try_place_reserve_unit": [
-      "@deploy_arrival"
+      "@deploy_arrival",
+      "scripts/solo/solo_controller.gd:arrive_one_ambush_unit"
     ],
     "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": [
       "@deploy_arrival"
@@ -961,7 +963,8 @@
       "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:occupied_from_live_bases": [
-      "@deploy_arrival"
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_alternate_ambush_arrivals"
     ],
     "scripts/solo/solo_controller.gd:redeployment_pass": [
       "@deploy_sequence"

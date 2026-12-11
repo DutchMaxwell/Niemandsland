@@ -10917,14 +10917,15 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var ai_enemies: Array = solo_controller.arrival_projection_of(solo_controller.human_slot)["enemies"]   # the core's rings
 	var ai_slot: int = solo_controller.ai_slot
 	var hs: int = solo_controller.human_slot
-	# The core door names each hand-over (arrival_turn): "the player that activates next" opens, the sides alternate,
-	# and a side that keeps waiting or finds no legal spot is passed for the rest of the round.
-	var opener: int = hs if _solo_ai_took_last_activation else ai_slot
+	# The core door names each hand-over (arrival_turn): it names "the player that activates next" from the side that
+	# took the last activation (the fact handed here), the sides alternate, and a side that keeps waiting or finds no
+	# legal spot is passed for the rest of the round.
+	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
 	var passed := {}
 	var last := 0
 	while true:
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
-		var step := _arrival_ask(round_number, opener, last, held, passed)
+		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator)
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
@@ -11010,7 +11011,9 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 
 ## D7 adapter: packs the held reserve units of each side ({slot: [GameUnit]}) for the core door arrival_turn and
 ## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
-func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary) -> Dictionary:
+## `last_activator` (> 0): the side that took the last activation; the core names the opener from it (`opener` unread).
+func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary,
+		last_activator: int = 0) -> Dictionary:
 	var sides: Array = []
 	for slot in [1, 2]:
 		var rows: Array = []
@@ -11022,6 +11025,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
+		"last_activator": last_activator if last_activator > 0 else null,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
 		push_error("arrival_turn: %s" % str(core.call("last_error")))

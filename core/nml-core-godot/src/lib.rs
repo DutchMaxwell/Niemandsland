@@ -2391,7 +2391,9 @@ impl NmlCore {
     }
 
     /// D7 — whose round-start arrival it is (GF v3.6 p.13: "Players alternate in placing Ambush units, starting with
-    /// the player that activates next"). `query_json`: `round`, `opener`, `last` (slot or null), `held` ([slot 1,
+    /// the player that activates next"). `query_json`: `round`, `opener`, `last_activator` (slot or null: the side that
+    /// took the last activation; when given the core names the opener, `deployment::arrival_opener`, and `opener` is not
+    /// read), `last` (slot or null), `held` ([slot 1,
     /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
     /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
     #[func]
