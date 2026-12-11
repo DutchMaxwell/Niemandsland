@@ -8841,7 +8841,7 @@ pub(crate) fn command_musician_in(statics: &[UnitStatic], state: &State, i: usiz
 }
 
 /// The AoF: Skirmish Musician's inch on move actions (its rules-map entry's `move_bonus_in`, which the recorded bands carry).
-const MUSICIAN_MOVE_IN: f64 = 1.0;
+pub const MUSICIAN_MOVE_IN: f64 = 1.0;
 
 /// Ruling D17 (AoF: Skirmish p.13, `EPOCH_103_COMMAND_BANNER`): the command-group Banner lives with its bearer. A unit
 /// whose own bearer is killed loses its Banner +1 (returned, so the bonus line counts without it); a unit another living

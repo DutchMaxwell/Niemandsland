@@ -1062,7 +1062,7 @@ func test_m4a_a_charged_ai_hit_and_run_unit_steps_out_of_the_melee() -> void:
 		"exactly one step line:\n%s" % text).is_equal(1)
 	assert_int(int(def.unit_properties.get("hit_and_run_round", -1))).override_failure_message(
 		"the step stamps its round on the unit").is_equal(_main.opr_army_manager.current_round)
-	var gap: float = _main.solo_controller.nearest_melee_gap_in(def, _main.opr_army_manager.game_units.values().filter(
+	var gap: float = CoreActivation.melee_gap_in(def, _main.opr_army_manager.game_units.values().filter(
 		func(u: GameUnit) -> bool: return u.get_name() == "Att")[0])
 	assert_float(gap).override_failure_message("the step moves the unit out of the melee (gap %.2f\")" % gap).is_greater(1.5)
 	assert_int(CoreActivation.held_defender_steps).override_failure_message("a step is not a hold").is_equal(0)

@@ -5,7 +5,7 @@
 //! any round, including the first"; Ambush Re-Deployment "deploy it as if it had Ambush at the beginning of the
 //! next round".
 
-use crate::deployment::{arrival_next, arrival_round, may_arrive, ArrivalStep, ArrivalTurn, HeldReserve};
+use crate::deployment::{arrival_next, arrival_opener, arrival_round, may_arrive, ArrivalStep, ArrivalTurn, HeldReserve};
 
 fn ambush(key: &str) -> HeldReserve {
     HeldReserve { key: key.to_string(), ..HeldReserve::default() }
@@ -34,6 +34,25 @@ fn the_side_that_activates_next_places_first_and_the_sides_alternate() {
     let slots: Vec<u8> = v.iter().map(|p| p.0).collect();
     assert_eq!(slots, vec![2, 1, 2, 1, 2], "p.13: alternate, starting with the player that activates next");
     assert_eq!(arrival_next(&turn(2, 1, [vec![], vec![]])), ArrivalStep::default(), "nothing held: no arrival step");
+}
+
+#[test]
+fn the_side_that_did_not_take_the_last_activation_opens_the_arrivals() {
+    // p.7: "On each new round the player that finished activating first on the last round gets the first turn".
+    assert_eq!((arrival_opener(1), arrival_opener(2)), (2, 1));
+    for (last_activator, opener) in [(1u8, 2u8), (2, 1)] {
+        for stale in [0u8, 1, 2] {
+            let mut t = turn(2, stale, [vec![ambush("a1"), ambush("a2")], vec![ambush("b1"), ambush("b2")]]);
+            t.last_activator = Some(last_activator);
+            let slots: Vec<u8> = drive(t).iter().map(|p| p.0).collect();
+            assert_eq!(slots, vec![opener, 3 - opener, opener, 3 - opener], "the fact names the opener, `opener` is not read");
+        }
+    }
+    let mut t = turn(2, 1, [vec![], vec![ambush("b1")]]);
+    t.last_activator = Some(1);
+    assert_eq!(arrival_next(&t).slot, Some(2), "the opener lands when it holds a ready unit");
+    t.last_activator = Some(2);
+    assert_eq!(arrival_next(&t).slot, Some(2), "an opener with nothing ready is skipped");
 }
 
 #[test]

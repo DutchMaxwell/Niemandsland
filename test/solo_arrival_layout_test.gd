@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## The table's twin of the core's arrival layout: a unit arriving from reserve (`_finish_reserve_arrival`) stands on the
-## footprint its arrival spot was checked with (`_deploy_footprint_offsets`) from `EPOCH_114_ARRIVAL_LAYOUT`; below it
+## footprint its arrival spot was checked with (`NmlCore.deploy_footprint`) from `EPOCH_114_ARRIVAL_LAYOUT`; below it
 ## the fixed 5-per-rank, 4 cm grid stays. Parity: the same unit at the same spot lands where the core's arrival lands it
 ## (`NmlCore.arrival_layout`). Real: the main scene, the solo controller, a 16-model unit per system.
 ## RED: `_finish_reserve_arrival` unchecked -> the 114 arrival is the fixed grid (5 per rank, 16 cm wide).

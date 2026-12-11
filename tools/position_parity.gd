@@ -153,7 +153,7 @@ func _one(f: Dictionary, core: Object) -> Dictionary:
 	var started := Time.get_ticks_usec()
 	if int(action["kind"]) == 3:
 		solo._charge_move(actor, target, float(action["band_in"]))
-		charge_gap = solo.nearest_melee_gap_in(actor,target)
+		charge_gap = CoreActivation.melee_gap_in(actor,target)
 		if float(charge_gap) <= SoloController.MELEE_ENGAGE_IN:
 			solo.stages["charge_snap"] = true
 			snap_in = solo.last_core_snap_in   # the core move door's charge snap (NmlCore.unit_move snap_in)

@@ -110,7 +110,7 @@ func test_a_charge_held_short_lands_on_the_snap() -> void:
 	var landing: Vector3 = preview["landing"][0]["pos"]
 	solo.execute_intent(intent, ActIntent.blank_report(unit))
 	# The core move door already ran the charge snap (`last_core_snap_in` > 0.1"), closing the bystander gap to contact.
-	var gap_in := solo.nearest_melee_gap_in(unit, rig[2])
+	var gap_in := CoreActivation.melee_gap_in(unit, rig[2])
 	assert_float(gap_in).is_less_equal(SeparationChecker.BASE_CONTACT_EPSILON_INCHES)
 	assert_float(solo.last_core_snap_in).is_greater(0.1)
 	assert_float(unit.models[0].node.global_position.distance_to(landing)).is_less_equal(1e-4)   # (a) preview == execution

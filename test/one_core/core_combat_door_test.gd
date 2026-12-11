@@ -224,6 +224,15 @@ class PlantedCore extends RefCounted:
 	func combat_shrouded_reach(_reach_in: float, _penalty_in: float, _floor_in: float) -> float:
 		return 0.0
 
+	func combat_ravage_wound_target() -> int:
+		return 6
+
+	func combat_shroud_range_penalty_in() -> float:
+		return 6.0
+
+	func combat_shroud_floor_in() -> float:
+		return 6.0
+
 
 func test_the_estimate_asks_the_rules_core() -> void:
 	assert_str(core.get_class()).is_equal("NmlCore")

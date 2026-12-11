@@ -90,7 +90,8 @@ func _host_roll() -> void:
 	_apply.call(result)
 
 
+## The guest accepts the host's result only when its winner is the one the rules core names for those two dice
+## (`NmlCore.roll_off_winner`: the higher die, 0 for a tie or a value that is no die result).
 static func _valid(p: Dictionary) -> bool:
-	var a := int(p.get("p1", 0))
-	var b := int(p.get("p2", 0))
-	return clampi(a, 1, 6) == a and clampi(b, 1, 6) == b and a != b and int(p.get("winner", 0)) == (1 if a > b else 2)
+	var winner := int((ClassDB.instantiate("NmlCore") as Object).call("roll_off_winner", int(p.get("p1", 0)), int(p.get("p2", 0))))
+	return winner != 0 and int(p.get("winner", 0)) == winner
