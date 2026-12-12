@@ -1607,6 +1607,21 @@ impl NmlCore {
         d
     }
 
+    /// The granted bases of a unit's carried "<X> Aura" rules (`unit::table_aura_granted_bases`, the old
+    /// `AiEv.aura_granted_rules`): `view` is the member dictionary (`plain::profile_of`-shaped) - `game_system`,
+    /// `faction_folder`, `special_rules` and `attached_hero_rules` (one rule list per attached hero). Answers one
+    /// entry per granted base, deduped, in carried order. The rule is the core's; this only converts.
+    #[func]
+    fn ev_aura_grants(&mut self, view: VarDictionary, rules_epoch: i64) -> PackedStringArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
+        let p = crate::plain::profile_of(&view);
+        nml_core::unit::table_aura_granted_bases(reg, &p, epoch)
+            .iter().map(|b| GString::from(b.as_str())).collect()
+    }
+
     /// Whether EVERY living member of the joined unit carries `rule` (`unit::table_rule_on`, All). `view` is
     /// `AiEv.rules_view`: `alive`, `special_rules` and `heroes` (one such member per attached hero; none for Takedown's
     /// unit of [1]). The rule is the core's; this only converts.
@@ -1654,6 +1669,15 @@ impl NmlCore {
         let (host, heroes) = crate::plain::rules_unit(&view);
         let epoch = u32::try_from(rules_epoch).unwrap_or(0);
         nml_core::unit::chain_holder(host.alive, heroes.iter().map(|h| h.alive), epoch).map_or(-1, |k| k as i64)
+    }
+
+    /// The living models of the joined unit `view` (`AiEv.rules_view`): the host's own plus each attached hero's
+    /// (`unit::combined_alive`, the resolver's `sim::combined_alive`). The table's `SoloController.combined_alive`
+    /// asks it; the rule is the core's, this only converts.
+    #[func]
+    fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
     }
 
     /// The core's blocking decision for one sight line (`sight::blocker_units`, the walk `blockers_of_at` runs before

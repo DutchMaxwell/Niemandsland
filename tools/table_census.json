@@ -57,10 +57,7 @@
       "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
       "scripts/solo/ai_spell.gd:COIN_FLIP_P"
     ],
-    "planner_shared": [
-      "scripts/solo/ai_ev.gd:aura_granted_rules",
-      "scripts/solo/ai_ev.gd:aura_granted_rule"
-    ],
+    "planner_shared": [],
     "move_executor": [],
     "move_tree": [
       "scripts/solo/solo_controller.gd:_act"
@@ -81,8 +78,7 @@
       "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/solo/solo_controller.gd:combined_alive"
+      "scripts/main.gd:_solo_shot_eligibility"
     ],
     "cover": [],
     "wounds": [
@@ -189,7 +185,8 @@
         "scripts/main.gd:_solo_sight_rows": "packs a unit chain's standing models as the snapshot rows NmlSight.sighted reads (sight_row, facing, chain place), decides nothing",
         "scripts/main.gd:_solo_los_answer": "packs every game unit's live facts (key, host, reserve flag, joined heroes) for the core door los_blockers and returns its answer (which units block a sight line, the endpoints' see-through chains); decides nothing",
         "scripts/main.gd:_solo_validate_target": "asks the core doors shoot_verdict (the shoot leg) and melee_verdict (the melee leg) for the target verdict and words its answer as the refusal text; the alive reads are the core door combined_alive; decides nothing",
-        "scripts/solo/core_activation.gd:melee_verdict": "packs the two melee_gap measuring queries (the nearest pair within the epoch's vertical strike reach and the flat pair) for the core door melee_engage_verdict and returns its answer; decides nothing"
+        "scripts/solo/core_activation.gd:melee_verdict": "packs the two melee_gap measuring queries (the nearest pair within the epoch's vertical strike reach and the flat pair) for the core door melee_engage_verdict and returns its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:combined_alive": "packs AiEv.rules_view and returns the core door rules_combined_alive's living-model count; decides nothing"
       }
     },
     "deployment": {
@@ -1117,13 +1114,6 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_ev.gd:aura_granted_rules": [
-      "scripts/opr_army_manager.gd:expand_auras_of"
-    ],
-    "scripts/solo/ai_ev.gd:aura_granted_rule": [
-      "@planner_shared",
-      "scripts/main.gd:_log_aura_grants"
-    ],
     "scripts/solo/ai_ev.gd:lacerate_only": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev",
@@ -1401,21 +1391,6 @@
       "scripts/solo/solo_controller.gd:player_intent",
       "scripts/solo/solo_controller.gd:suggest_target"
     ],
-    "scripts/solo/solo_controller.gd:combined_alive": [
-      "scripts/main.gd:_los_unit_centre",
-      "scripts/main.gd:_on_battle_log_dead",
-      "scripts/main.gd:_solo_activate_one_ai_body",
-      "scripts/main.gd:_solo_activation_unit_gone",
-      "scripts/main.gd:_solo_below_half_strength",
-      "scripts/main.gd:_solo_combined_alive",
-      "scripts/main.gd:_solo_has_los",
-      "scripts/main.gd:_solo_rule_float",
-      "scripts/main.gd:_solo_update_los_line",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/opr_army_manager.gd:rebuild_tray_groups",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:nearest_human_unit"
-    ],
     "scripts/solo/solo_controller.gd:eligible_ai_units": [
       "scripts/main.gd:_solo_after_activation",
       "scripts/main.gd:_solo_end_round",
@@ -1521,7 +1496,7 @@
   "planner_tags": {
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "",
-      "live_helper": "aura_granted_rule aura_granted_rules",
+      "live_helper": "",
       "table_dead": "",
       "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance ctx_for lacerate_only over_in_gate profile_ev rules_view stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
