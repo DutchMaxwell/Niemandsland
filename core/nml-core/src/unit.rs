@@ -5318,6 +5318,12 @@ pub fn table_aura_granted_bases(reg: &mut Registries, p: &Profile, rules_epoch: 
                     if !carried.is_empty() {
                         base = carried.to_string();
                     }
+                } else if !e.param_s("grants_rule").trim().is_empty() {
+                    // The entry ITSELF carries the grant (a Utility Buff aura such as
+                    // "Unstoppable when Shooting Aura": grants_rule Unstoppable, scope shooting).
+                    // Stripping " Aura" on top would grant a SECOND reading ("Unstoppable when
+                    // Shooting", a Lacerate alias) — the double count the door witness caught.
+                    continue;
                 }
             }
         }
@@ -5338,6 +5344,11 @@ pub(crate) fn expand_generic_aura<'a>(reg: &mut Registries, p: &'a Profile, rule
         return Cow::Borrowed(p);
     }
     let bases = table_aura_granted_bases(reg, p, rules_epoch);
+    if bases.is_empty() {
+        // Nothing the listed-name waves missed (the common case: a profile with no unhandled
+        // "<X> Aura"): pass the profile through UNCLONED.
+        return Cow::Borrowed(p);
+    }
     let mut expanded = p.clone();
     for base in bases.iter() {
         if !expanded.special_rules.iter().any(|r| r == base) {

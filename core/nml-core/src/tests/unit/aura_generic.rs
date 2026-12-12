@@ -17,6 +17,33 @@ use super::*;
             "the rule-less carrier stays inert");
     }
 
+    /// A Utility Buff aura whose registry entry ALREADY carries its grant is not stripped again.
+    /// gf/robot_legions "Unstoppable when Shooting Aura" resolves to `{primitive: Utility Buff,
+    /// grants_rule: Unstoppable, scope: shooting}`: the entry hands "Unstoppable" out itself, so the
+    /// generic leg must add nothing. The old strip added a second reading ("Unstoppable when
+    /// Shooting", a Lacerate alias) and the door witness read 3 rolls instead of the pinned 2.
+    #[test]
+    fn a_utility_buff_aura_that_grants_its_rule_is_not_stripped_again() {
+        let tpl = AURA_HEADER.replace(
+            "\"special_rules\":[]",
+            "\"special_rules\":[\"Unstoppable when Shooting Aura\"]",
+        );
+        let header = read_act_header(&tpl).expect("header");
+        let mut reg = Registries::new(&repo_root());
+        let p = header.profiles.get("carrier").expect("carrier");
+        assert!(
+            table_aura_granted_bases(&mut reg, p, 138).is_empty(),
+            "the entry's own `grants_rule` is the grant: no strip base joins"
+        );
+        let original = p.special_rules.clone();
+        let expanded = expand_generic_aura(&mut reg, p, 138);
+        assert!(matches!(expanded, Cow::Borrowed(_)), "nothing to add: the profile is not cloned");
+        assert_eq!(expanded.into_owned().special_rules, original,
+            "the aura is granted once (by its own entry), never twice");
+        assert_eq!(table_aura_granted_bases(&mut reg, p, 72).len(), 1,
+            "below EPOCH_73_V36 the read stays the old bare strip");
+    }
+
     /// The door's answer (`table_aura_granted_bases`, the old `AiEv.aura_granted_rules`) equals the expansion's
     /// own added bases on a small fixture: a host with two Aura-Channel entries and an unlisted aura, a hero with
     /// a second unlisted aura. Every door base lands on the unit and on every hero. The header MATCHES the book
