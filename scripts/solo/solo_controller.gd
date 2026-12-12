@@ -5748,18 +5748,12 @@ static func aircraft_move_in(unit: GameUnit) -> float:
 
 ## Alive models of a unit INCLUDING its attached heroes — a unit with a joined hero is destroyed only
 ## when BOTH are gone (GF/AoF v3.5.1 "Heroes": the hero is part of the unit). The shared truth behind
-## the battle log's destroyed-check and main's wound summaries.
+## the battle log's destroyed-check and main's wound summaries. The count is the rules core's
+## (`NmlCore.rules_combined_alive` over `AiEv.rules_view`); this only packs the view.
 static func combined_alive(unit: GameUnit) -> int:
 	if unit == null:
 		return 0
-	var n: int = unit.get_alive_count()
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			# `is GameUnit`, not a null check: mid-load these entries can still be the serialized
-			# unit_id STRINGS, and casting one is a hard error (see save_manager's load order).
-			if h is GameUnit:
-				n += (h as GameUnit).get_alive_count()
-	return n
+	return int(CoreActivation.rules_core().rules_combined_alive(AiEv.rules_view(unit)))
 
 
 # === Reanimation (army-book, Robot Legions 3.5.2) ===========================================

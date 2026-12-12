@@ -2037,6 +2037,13 @@ pub fn chain_holder(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>
     heroes_alive.into_iter().position(|a| a > 0).map(|k| k + 1)
 }
 
+/// The living models of a joined unit: the host's own models plus each attached hero's, the `SoloController.combined_alive`
+/// sum (NML-966 "the hero is part of the unit"). The table asks it through `NmlCore.rules_combined_alive`; the resolver's
+/// `sim::combined_alive` is this answer over the state's `alive` counts - one rule, one sum.
+pub fn combined_alive(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>) -> i64 {
+    host_alive + heroes_alive.into_iter().sum::<i64>()
+}
+
 /// The EXACT rule name, rating stripped, no prefix match ("Unpredictable" is not "Unpredictable Fighter"). The table
 /// asks it through `NmlCore.rules_has_exact`.
 pub fn has_exact_rule(rules: &[String], rule: &str) -> bool {

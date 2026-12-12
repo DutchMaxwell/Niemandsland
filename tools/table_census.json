@@ -83,8 +83,7 @@
       "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/solo/solo_controller.gd:combined_alive"
+      "scripts/main.gd:_solo_shot_eligibility"
     ],
     "cover": [],
     "wounds": [
@@ -189,7 +188,8 @@
         "scripts/solo/core_activation.gd:_target_refused": "builds the core's refusal answer (a warning and a dict), decides nothing",
         "scripts/main.gd:_solo_sighted_count": "packs the two chains' position snapshot for the core door NmlSight.sighted (Who Can Shoot) and returns its count and sight pairs, decides nothing",
         "scripts/main.gd:_solo_sight_rows": "packs a unit chain's standing models as the snapshot rows NmlSight.sighted reads (sight_row, facing, chain place), decides nothing",
-        "scripts/main.gd:_solo_los_answer": "packs every game unit's live facts (key, host, reserve flag, joined heroes) for the core door los_blockers and returns its answer (which units block a sight line, the endpoints' see-through chains); decides nothing"
+        "scripts/main.gd:_solo_los_answer": "packs every game unit's live facts (key, host, reserve flag, joined heroes) for the core door los_blockers and returns its answer (which units block a sight line, the endpoints' see-through chains); decides nothing",
+        "scripts/solo/solo_controller.gd:combined_alive": "packs AiEv.rules_view and returns the core door rules_combined_alive's living-model count; decides nothing"
       }
     },
     "deployment": {
@@ -1400,21 +1400,6 @@
       "scripts/solo/solo_controller.gd:_act",
       "scripts/solo/solo_controller.gd:player_intent",
       "scripts/solo/solo_controller.gd:suggest_target"
-    ],
-    "scripts/solo/solo_controller.gd:combined_alive": [
-      "scripts/main.gd:_los_unit_centre",
-      "scripts/main.gd:_on_battle_log_dead",
-      "scripts/main.gd:_solo_activate_one_ai_body",
-      "scripts/main.gd:_solo_activation_unit_gone",
-      "scripts/main.gd:_solo_below_half_strength",
-      "scripts/main.gd:_solo_combined_alive",
-      "scripts/main.gd:_solo_has_los",
-      "scripts/main.gd:_solo_rule_float",
-      "scripts/main.gd:_solo_update_los_line",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/opr_army_manager.gd:rebuild_tray_groups",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:nearest_human_unit"
     ],
     "scripts/solo/solo_controller.gd:eligible_ai_units": [
       "scripts/main.gd:_solo_after_activation",
