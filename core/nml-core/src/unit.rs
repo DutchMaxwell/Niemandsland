@@ -9004,6 +9004,15 @@ fn table_regen_target(reg: &mut Registries, host: &TableMember, heroes: &[TableM
     best
 }
 
+/// The unit-rule leg of the table's Brace cut (the old `AiEv.brace_unit_rule`): the first UNIT rule resolving to the
+/// Brace primitive ("Brace in Melee"), `(book name, X)` with X = max(params.rating, carried rating, 1); None without
+/// one. The weapon leg stays out; `table_unit_facts` folds this into `brace_models`, the `ev_brace_unit_rule` door
+/// answers it per member.
+pub fn table_brace_unit_rule(reg: &mut Registries, p: &Profile) -> Option<(String, i64)> {
+    table_hits(reg, p, "Brace").into_iter().next()
+        .map(|(name, params, rating)| (name, table_param_i(&params, "rating").unwrap_or(0).max(rating).max(1)))
+}
+
 /// The table estimate's unit facts (`AiEv.ctx_for`): `host` and its attached `heroes` (dead ones included; the
 /// quantifiers skip them), `fatigued` the host's state, at `rules_epoch`. Each field mirrors the table helper that
 /// computed it: `melee_evasion_on`, `rule_on_defence_family`, `_fortified_over_in`, `guarded_family_on`, `_brace_cut`,
@@ -9042,8 +9051,8 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
             if let Some(w) = m.p.weapons.iter().find(|w| weapon_has(w, "Brace")) {
                 brace_models = brace_models.max(weapon_rating(w, "Brace").max(1));
             }
-            if let Some((_, params, rating)) = table_hits(reg, &m.p, "Brace").into_iter().next() {
-                brace_models = brace_models.max(table_param_i(&params, "rating").unwrap_or(0).max(rating).max(1));
+            if let Some((_, x)) = table_brace_unit_rule(reg, &m.p) {
+                brace_models = brace_models.max(x);
             }
         }
     }

@@ -172,16 +172,6 @@ static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
 				break
 
 
-## AI-G2 (EPOCH_73_V36): the Brace a member carries as a UNIT rule the map resolves to the Brace primitive
-## ("Brace in Melee": its `rating`, or the printed X), like a Brace weapon: {"x": rating, "rule": book name},
-## {} without one. The core's twin: brace_of.
-static func brace_unit_rule(member: GameUnit) -> Dictionary:
-	for e in RulesRegistry.unit_rules_of_primitive(member, "Brace"):
-		var x := maxi(int(((e as Dictionary).get("params", {}) as Dictionary).get("rating", 0)), int((e as Dictionary).get("rating", 0)))
-		return {"x": maxi(x, 1), "rule": str((e as Dictionary)["name"])}
-	return {}
-
-
 ## Rules 3.6 (`EPOCH_73_V36`) — the expected hits a Parry(X) defender cancels from a strike:
 ## `min(X * living models, expected hits) / 6`. 0 below the wave and without Parry.
 ## From `EPOCH_75_TABLE_FIXES` a Parry WEAPON counts only its carriers: the dice cap at `parry_carrier_dice`,

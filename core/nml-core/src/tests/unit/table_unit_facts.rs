@@ -72,3 +72,19 @@ fn regeneration_reads_its_map_target_and_aircraft_its_penalty_from_73() {
     assert_eq!(facts(&member(&[], 3, &[]), &[], false, EPOCH_73_V36).regen_target, 0);
     assert_eq!(facts(&member(&["Aircraft"], 1, &[]), &[], false, EPOCH_72_PLAYTEST_RULES).aircraft_hit_penalty, 0);
 }
+
+/// The `ev_brace_unit_rule` door's answer (`unit::table_brace_unit_rule`) against the internal value on a small
+/// fixture: the leg `table_unit_facts` used to compute inline, and the `brace_models` it folds into.
+#[test]
+fn the_door_matches_the_internal_leg_on_a_brace_member() {
+    let host = member(&["Brace in Melee"], 3, &[]);
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    let (name, x) = table_brace_unit_rule(&mut reg, &host.p).unwrap();
+    assert_eq!(name, "Brace in Melee");
+    let (_, params, rating) = table_hits(&mut reg, &host.p, "Brace").into_iter().next().unwrap();
+    assert_eq!(x, table_param_i(&params, "rating").unwrap_or(0).max(rating).max(1), "the entry's rating or the carried X");
+    assert_eq!(table_unit_facts(&mut reg, &host, &[], false, EPOCH_73_V36).brace_models, x, "the facts leg folds the same X");
+    let rated = member(&["Brace in Melee(2)"], 1, &[]);
+    assert_eq!(table_brace_unit_rule(&mut reg, &rated.p), Some(("Brace in Melee".to_string(), 2)), "a printed X beats the entry's own rating");
+    assert!(table_brace_unit_rule(&mut reg, &member(&["Shielded"], 1, &[]).p).is_none(), "no Brace-primitive rule: none");
+}
