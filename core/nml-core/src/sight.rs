@@ -773,7 +773,7 @@ pub fn sight_excluded(attached: &[Vec<usize>], attached_to: &[Option<usize>], en
 /// is off-table and blocks nothing, findings 3/4), in unit order. The caller brings the geometry.
 pub fn blocker_units(attached: &[Vec<usize>], attached_to: &[Option<usize>], dormant: &[bool], endpoints: &[usize], rules_epoch: u32) -> Vec<usize> {
     let excluded = sight_excluded(attached, attached_to, endpoints, rules_epoch);
-    (0..dormant.len()).filter(|&i| !excluded.contains(&i) && !dormant[i]).collect()
+    (0..attached.len()).filter(|&i| !excluded.contains(&i) && !dormant.get(i).copied().unwrap_or(false)).collect()
 }
 
 /// Every OTHER unit's alive models as blocker cylinders —
@@ -787,7 +787,8 @@ pub fn blockers_of(state: &State, from: usize, to: usize, rules_epoch: u32) -> V
 /// `blockers_of`, with the epoch the blocker HEIGHTS follow (`model_height_at`) apart from the one the rest reads.
 fn blockers_of_at(state: &State, from: usize, to: usize, rules_epoch: u32, height_epoch: u32) -> Vec<Blocker> {
     let mut out = Vec::new();
-    for i in blocker_units(&state.attached, &state.attached_to, &state.dormant, &[from, to], rules_epoch) {
+    // The walk stays bounded by the roster, as before the extraction (synthetic States may carry longer leg vectors).
+    for i in blocker_units(&state.attached, &state.attached_to, &state.dormant, &[from, to], rules_epoch).into_iter().filter(|&i| i < state.units()) {
         for (k, p) in state.positions[i].iter().enumerate() {
             let r = state.radii[i].get(k).copied().unwrap_or(0.016);
             out.push(Blocker {

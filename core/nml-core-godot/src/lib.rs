@@ -1674,7 +1674,7 @@ impl NmlCore {
                 attached_to[i] = Some(s);
             }
         }
-        for pair in heroes.chunks_exact(2) {
+        for pair in heroes.as_chunks::<2>().0 {
             if let (Some(&a), Some(&b)) = (slot_of.get(&pair[0]), slot_of.get(&pair[1])) {
                 attached[a].push(b);
             }
