@@ -40,3 +40,8 @@
   AI volley's shot rows, its "did not Hold" note and the tracers. The table's Indirect reads (`has_indirect_ranged`,
   `indirect_ignores_los`, `indirect_needs_hold`, `granted_indirect_of`, `grants_indirect_to_attackers`,
   `_solo_target_grants_indirect`, `_solo_mods_of_chain`) are deleted in the same change.
+
+## S5. Census bookings, 12.12. (doors without behaviour change)
+
+- [x] D5 refactor(core): a joined unit's living-model count (`SoloController.combined_alive`, read by the target gate and
+  the shooting picks) is the core's `unit::combined_alive`, shared with the resolver's `sim::combined_alive` (#4557).
