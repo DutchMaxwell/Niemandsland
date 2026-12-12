@@ -215,9 +215,11 @@ func test_guest_verb_runs_on_the_guest_and_replicates(timeout := 60000) -> void:
 	assert_int(dice).override_failure_message("the guest's attack dice never synced out").is_greater(0)
 	assert_int(cmds.count("request_roll")).override_failure_message("the host was not asked for its saves: %s" % str(cmds)) \
 		.is_greater(0)
+	assert_int(cmds.count("request_cancelled")).override_failure_message("timed-out roll request must send request_cancelled: %s" % str(cmds)) \
+		.is_equal(cmds.count("request_roll"))
 	assert_int(cmds.count("activation_check")).override_failure_message("the core's result never reached the host: %s" % str(cmds)) \
 		.is_equal(1)
-	assert_int(cmds.size()).override_failure_message("the guest asked the host for more than its roll and check: %s" % str(cmds)) \
-		.is_equal(cmds.count("request_roll") + cmds.count("activation_check"))
+	assert_int(cmds.size()).override_failure_message("the guest asked the host for more than its roll, cancel and check: %s" % str(cmds)) \
+		.is_equal(cmds.count("request_roll") + cmds.count("request_cancelled") + cmds.count("activation_check"))
 	_main.radial_menu_controller.network_manager = radial_net
 	_end_session()
