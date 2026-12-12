@@ -73,6 +73,17 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
 
 
+## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
+## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
+## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced
+## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range, "gap_in", "height_in"}: the
+## pair the reason names. Packs the measuring, decides nothing.
+static func melee_verdict(a: GameUnit, b: GameUnit) -> Dictionary:
+	var reach := melee_gap(a, b)
+	var flat := melee_gap(a, b, false)
+	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"])
+
+
 ## The epoch's vertical strike reach in inches and whether two world heights (metres) are within it, the rules core's
 ## answer (`NmlCore.melee_vertical_reach`: nml_core::combat::melee_reach_in / within_melee_height_at; GF/AoF Advanced
 ## Rules v3.5.1 p.9 Who Can Strike — 3" up from EPOCH_73_V36, 4" before). `[reach_in, 1.0 when within else 0.0]`.
