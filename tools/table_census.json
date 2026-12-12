@@ -33,8 +33,7 @@
       "scripts/main.gd:_reinforcement_blockers",
       "scripts/main.gd:_reinforcement_pick_spots",
       "scripts/main.gd:_reinforcement_prefer_point",
-      "scripts/solo/solo_controller.gd:reinforcement_copy_rules",
-      "scripts/solo/solo_controller.gd:reinforcement_shape"
+      "scripts/solo/solo_controller.gd:reinforcement_copy_rules"
     ],
     "deploy_placement": [
       "scripts/solo/solo_controller.gd:DEPLOY_COLS",
@@ -446,7 +445,8 @@
         "scripts/solo/solo_controller.gd:deploy_spot": "packs one AI unit's deploy_place query (its base rows, the side's zone, section and gates, the discs placed so far, the enemy's bases, the objectives) with the core door deploy_unit_kind's flags (ignores_terrain, vanguard, place_in_in, skirmish) and carries the core's disc list on; a guest returns (host authority, OD-D2) and a refusal fails closed and is logged; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing",
-        "scripts/solo/solo_controller.gd:_try_place_reserve_unit": "packs a reserve unit's raw arrival facts (mission_reserve, mission_arrival, arrival_rings, special_rules, zone, objectives, occupied, enemies, beacons, terrain) for the core door arrive_one, lands its answer via _finish_reserve_arrival and writes the beacon/repel/arrival notes; decides nothing"
+        "scripts/solo/solo_controller.gd:_try_place_reserve_unit": "packs a reserve unit's raw arrival facts (mission_reserve, mission_arrival, arrival_rings, special_rules, zone, objectives, occupied, enemies, beacons, terrain) for the core door arrive_one, lands its answer via _finish_reserve_arrival and writes the beacon/repel/arrival notes; decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing"
       }
     },
     "planner_spell": {
