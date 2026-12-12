@@ -1702,6 +1702,24 @@ def _seat_view(core, state, player: int):
     return core.state_of(plain)
 
 
+def pool_of(core, state, player: int) -> list[str]:
+    """The harness pool at the RECORD's own epoch, never a literal.
+
+    `State.pool` REQUIRES `rules_epoch` (keyword-only, no default): a default
+    would answer the frozen pre-139 reading (a joined hero never activates
+    alone) to a caller that forgot it, silently. A game opened through
+    `play_game` stamps `CURRENT_RULES_EPOCH` in its header, so a caller that
+    left the epoch out asks an older rule set than the crate plays: a joined
+    hero whose host was wiped out is refused here while the crate lets it
+    activate (GF Advanced Rules v3.5.1 p.14, "fights on alone", NML-1087), and
+    the round ends one activation early. Every caller reads the epoch off the
+    header its core was built with (`Core.knobs()`), never a literal.
+    """
+    knobs = core.knobs()
+    return state.pool(player, bool(knobs.get("hero_attach", True)),
+                      rules_epoch=int(knobs["rules_epoch"]))
+
+
 def _pick_for(
     core, state, player: int, net_player: int = 0, eps: float = 0.0, explore_seed: int = 0,
     cands: bool = False, cand_logits_fn: dict[int, Any] | None = None,
@@ -1768,7 +1786,7 @@ def _pick_for(
     in AT THE LEAF. Unlike the R2 hook above this one never re-picks in
     Python — the search's own argmax already ran on the blended value. `None`
     for `player` never reaches the binding's new kwargs at all."""
-    if not state.pool(player, bool(core.knobs().get("hero_attach", True))):
+    if not pool_of(core, state, player):
         return {}
     state = _seat_view(core, state, player)  # R9a: the seat plans (and its hooks read) on ITS view
     # NML-1142: `AiMissionEval.fit_mode` is per-ACTIVATION on the table and the

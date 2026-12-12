@@ -785,11 +785,29 @@ impl State {
     /// attachment on every host, so an unconditional refusal here would move
     /// every recorded rollout value and redden GATE G5. `Seams::hero_attach`
     /// (io.rs) is therefore the switch, default OFF.
-    pub fn can_activate(&self, i: usize, player: i64, hero_attach: bool) -> bool {
+    ///
+    /// From `EPOCH_139_LONE_HERO_ACTIVATES` the fold has the table's own
+    /// exception: a joined hero whose host is wiped out activates on its own
+    /// (GF Advanced Rules v3.5.1 p.14, "fights on alone"). Below 139 the answer
+    /// is the old one, so every record stamped 138 or below replays unchanged.
+    pub fn can_activate(&self, i: usize, player: i64, hero_attach: bool, rules_epoch: u32) -> bool {
+        // GF Advanced Rules v3.5.1 p.14: a joined hero whose host unit is wiped out "fights on alone" — it IS the
+        // unit now and activates on its own (`SoloController.is_eligible` solo_controller.gd:561-571, NML-1087).
+        // Below `EPOCH_139_LONE_HERO_ACTIVATES` every joined hero is refused, as the core always answered.
+        let lone_hero = self.attached_to[i].is_some_and(|host| {
+            crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_139_LONE_HERO_ACTIVATES)
+                && self.alive.get(host).copied().unwrap_or(0) <= 0
+        });
         self.player[i] == player
             && !self.activated[i]
             && self.alive[i] > 0
-            && !(hero_attach && self.attached_to[i].is_some())
+            && !(hero_attach && self.attached_to[i].is_some() && !lone_hero)
+    }
+
+    /// The TABLE's activation reading (`SoloController.is_eligible`): the joined-hero fold (`hero_attach` on) with
+    /// the lone-hero exception. The `NmlCore.unit_can_activate` door answers exactly this.
+    pub fn can_activate_table(&self, i: usize, player: i64, rules_epoch: u32) -> bool {
+        self.can_activate(i, player, true, rules_epoch)
     }
     /// Tray-exact S1b: slot `i` of unit `u` left the table — its kit goes with it, so `kits`
     /// stays slot-aligned with `positions`. A no-op when the unit carries none.
@@ -920,6 +938,74 @@ impl State {
         match &self.los_pairs {
             None => true,
             Some(m) => m[i * self.units() + j],
+        }
+    }
+}
+
+#[cfg(test)]
+mod lone_hero_tests {
+    use super::*;
+    use crate::acts::{read_act_header, EPOCH_138_GENERIC_AURA, EPOCH_139_LONE_HERO_ACTIVATES};
+    use crate::io::state_from_json;
+
+    const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{"a":{"unit_id":"a","name":"Squad","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"robot_legions","special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},"ah":{"unit_id":"ah","name":"Leader","quality":4,"defense":4,"tough":3,"wounds_max":[3],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"robot_legions","special_rules":["Hero"],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[]}}}"#;
+
+    fn state(host_alive: i64, host_wounds: &str, host_radii: &str, host_positions: &str) -> State {
+        let header = read_act_header(HEADER).expect("header");
+        let mut cache = ProfileCache::new(header.profiles);
+        let mut roster = None;
+        let plain = format!(
+            r#"{{"round":1,"rounds_total":4,"scoring":"end","units":{{"a":{{"player":2,"alive":{host_alive},"wounds":{host_wounds},"radii":{host_radii},"positions":{host_positions},"in_cover":false,"shaken":false,"fatigued":false,"activated":false,"casts":0,"morale_bonus":0,"aircraft":false,"dormant":false,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":0.0,"mods":{{}},"mods_base":{{}},"bands":{{"advance":6.0,"rush":12.0}},"attached":["ah"]}},"ah":{{"player":2,"alive":1,"wounds":[3],"radii":[0.016],"positions":[[0.0254,0.0,0.0]],"in_cover":false,"shaken":false,"fatigued":false,"activated":false,"casts":0,"morale_bonus":0,"aircraft":false,"dormant":false,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":1.0,"mods":{{}},"mods_base":{{}},"bands":{{"advance":6.0,"rush":12.0}},"attached_to":"a"}}}}}}"#
+        );
+        state_from_json(&plain, &mut cache, &mut roster).expect("state")
+    }
+
+    fn wiped_host() -> State {
+        state(0, "[]", "[]", "[]")
+    }
+
+    fn living_host() -> State {
+        state(1, "[1]", "[0.016]", "[[0.0,0.0,0.0]]")
+    }
+
+    /// GF Advanced Rules v3.5.1 p.14: a lone joined hero "fights on alone" and
+    /// activates on its own from `EPOCH_139_LONE_HERO_ACTIVATES`; below it the
+    /// core keeps its old answer (a joined hero never activates alone).
+    #[test]
+    fn a_lone_hero_activates_from_epoch_139_and_not_at_138() {
+        let st = wiped_host();
+        let hero = 1;
+        assert_eq!(st.attached_to[hero], Some(0), "the hero is joined to the host");
+        assert!(!st.can_activate_table(hero, 2, EPOCH_138_GENERIC_AURA), "at 138 the hero stays folded into its dead host");
+        assert!(!st.can_activate_table(hero, 2, 0), "at 0 the pre-139 answer is unchanged");
+        assert!(st.can_activate_table(hero, 2, EPOCH_139_LONE_HERO_ACTIVATES), "from 139 the lone hero activates");
+        assert!(st.can_activate_table(hero, 2, crate::acts::CURRENT_RULES_EPOCH), "a fresh record plays at the live epoch");
+        assert!(!st.can_activate_table(hero, 1, EPOCH_139_LONE_HERO_ACTIVATES), "the enemy still cannot activate it");
+    }
+
+    /// A hero whose host still has a living model activates with it, never on its own — the old rule holds at 139 too.
+    #[test]
+    fn a_hero_with_a_living_host_still_activates_with_it() {
+        let st = living_host();
+        assert!(st.can_activate_table(0, 2, EPOCH_139_LONE_HERO_ACTIVATES), "the host activates");
+        assert!(!st.can_activate_table(1, 2, EPOCH_139_LONE_HERO_ACTIVATES), "the hero acts inside its living host");
+        assert!(!st.can_activate_table(1, 2, EPOCH_138_GENERIC_AURA), "and below 139 the same");
+    }
+
+    /// The `NmlCore.unit_can_activate` door answers `can_activate_table`; that is exactly the internal
+    /// `can_activate(.., hero_attach = true, ..)`, at every epoch, on both fixtures.
+    #[test]
+    fn the_unit_can_activate_door_answers_the_internal_can_activate() {
+        for st in [wiped_host(), living_host()] {
+            for epoch in [0, EPOCH_138_GENERIC_AURA, EPOCH_139_LONE_HERO_ACTIVATES, crate::acts::CURRENT_RULES_EPOCH] {
+                for i in 0..st.units() {
+                    assert_eq!(
+                        st.can_activate_table(i, 2, epoch),
+                        st.can_activate(i, 2, true, epoch),
+                        "the door's answer parts from the internal value for unit {i} at epoch {epoch}"
+                    );
+                }
+            }
         }
     }
 }

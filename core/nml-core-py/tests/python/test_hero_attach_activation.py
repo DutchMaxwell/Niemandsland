@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 import nml_core
+import pytest
 
 REPO = str(Path(__file__).resolve().parents[4])
 GAME = Path(__file__).resolve().parent / "fixtures" / "shoot_replay"
@@ -83,21 +84,22 @@ def test_a_joined_hero_never_takes_an_activation_of_its_own():
             if not plain["units"][h]["activated"] and plain["units"][h]["alive"] > 0}
     assert live, "every fixture hero is already activated — nothing to filter"
 
+    epoch = int(core.knobs()["rules_epoch"])
     for player in (1, 2):
-        offered = set(core.state_of(plain).pool(player))
+        offered = set(core.state_of(plain).pool(player, rules_epoch=epoch))
         assert not (offered & heroes), "a joined hero was offered an activation"
     # RED: strip the attachment — a `hero_attach="off"` state — and every LIVE
     # hero comes straight back into its side's pool. So the filter is doing the
     # work, not the fixture.
     loose = set()
     for player in (1, 2):
-        loose |= set(core.state_of(_detached(plain)).pool(player))
+        loose |= set(core.state_of(_detached(plain)).pool(player, rules_epoch=epoch))
     assert live <= loose, "detaching changed nothing — the pool filter is untested"
 
     # And the count is the table's: one activation per HOST, never per model.
     hosts = [k for k, u in plain["units"].items()
              if u["alive"] > 0 and not u["activated"] and not u.get("attached_to")]
-    got = sum(len(core.state_of(plain).pool(p)) for p in (1, 2))
+    got = sum(len(core.state_of(plain).pool(p, rules_epoch=epoch)) for p in (1, 2))
     assert got == len(hosts), "activations must equal the host count: %d vs %d" % (
         got, len(hosts))
 
@@ -177,17 +179,21 @@ def test_the_harness_pool_folds_a_joined_hero_only_under_the_seam():
             if u.get("attached_to") and not u["activated"] and u["alive"] > 0}
     assert live, "the fixture no longer carries a live joined hero"
 
+    epoch = int(core.knobs()["rules_epoch"])
     folded = set()
     loose = set()
     for player in (1, 2):
-        folded |= set(core.state_of(plain).pool(player, True))
-        loose |= set(core.state_of(plain).pool(player, False))
+        folded |= set(core.state_of(plain).pool(player, True, rules_epoch=epoch))
+        loose |= set(core.state_of(plain).pool(player, False, rules_epoch=epoch))
     assert not (folded & live), "the seam ON must keep a joined hero out of the pool"
     assert live <= loose, "the seam OFF must still hand a joined hero its own activation"
-    # The DEFAULT is the fold — every caller written before NML-1127 gets what
-    # it always got, which is what keeps the frozen corpora byte-identical.
+    # `hero_attach` still defaults to the fold — every caller written before
+    # NML-1127 gets what it always got. `rules_epoch` has no default on purpose
+    # (a forgotten epoch must fail loudly, not answer the pre-139 reading), so
+    # it is passed by name on both sides here.
     for player in (1, 2):
-        assert core.state_of(plain).pool(player) == core.state_of(plain).pool(player, True)
+        assert (core.state_of(plain).pool(player, rules_epoch=epoch)
+                == core.state_of(plain).pool(player, True, rules_epoch=epoch))
 
 
 def test_hero_attach_of_corpus_reads_the_join_and_the_fold_apart(tmp_path):
@@ -216,3 +222,64 @@ def test_hero_attach_of_corpus_reads_the_join_and_the_fold_apart(tmp_path):
     assert sp.hero_attach_of_corpus(write(False, plain)) == "join"
     assert sp.hero_attach_of_corpus(write(True, plain)) == "table"
     assert sp.hero_attach_of_corpus(write(False, _detached(plain))) == "off"
+
+
+def test_the_harness_pool_asks_the_headers_epoch_for_a_lone_hero():
+    """RED-GREEN — a harness caller must pass the record's real epoch.
+
+    `State.pool` takes `rules_epoch` as a REQUIRED keyword with no default, so
+    a caller cannot silently get the frozen pre-139 reading (a joined hero never
+    activates alone) by leaving it out. `play_game` stamps `CURRENT_RULES_EPOCH`,
+    so a harness that asks an older epoch than the crate plays refuses a joined
+    hero whose host was wiped out while the crate activates it (GF Advanced
+    Rules v3.5.1 p.14, "fights on alone", NML-1087) — the round ends one
+    activation early and a forced replay leaves the recording. `selfplay.pool_of`
+    reads the epoch off the header the core was built with, so this pins the
+    harness answer and keeps a literal 0 (the RED half) visible on the same
+    state.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+    import selfplay as sp
+
+    head, lines = _acts()
+    plain = lines[0]["state"]
+    hero = next(k for k, u in plain["units"].items()
+                if u.get("attached_to") and u["alive"] > 0)
+    host = plain["units"][hero]["attached_to"]
+    player = plain["units"][hero]["player"]
+    units = {k: dict(u) for k, u in plain["units"].items()}
+    units[host].update(alive=0, wounds=[], radii=[], positions=[])
+    for k, u in units.items():
+        u["activated"] = k != hero
+    lone = dict(plain, units=units)
+
+    core = _core(head)
+    core.set_header({"profiles": head["profiles"], "terrain": head.get("terrain"),
+                     "knobs": dict(head.get("knobs", {}), hero_attach=True,
+                                   rules_epoch=nml_core.CURRENT_RULES_EPOCH)})
+    state = core.state_of(lone)
+    assert state.pool(player, True, rules_epoch=0) == [], "the pre-139 reading refuses a lone hero"
+    assert sp.pool_of(core, state, player) == [hero], (
+        "the harness pool left the record's epoch at 0 — a lone hero is refused "
+        "here while the crate activates it")
+
+
+def test_the_pool_epoch_has_no_default():
+    """`State.pool` refuses to answer without the record's epoch.
+
+    A default of `0` (the frozen pre-139 reading) silently answered every
+    caller that forgot the epoch, and the lone-hero rule then never fired in
+    the harness. The binding makes `rules_epoch` a REQUIRED keyword instead:
+    a forgotten epoch is a `TypeError`, not an older rule set.
+    """
+    head, lines = _acts()
+    core = _core(head)
+    state = core.state_of(lines[0]["state"])
+    with pytest.raises(TypeError):
+        state.pool(1)
+    with pytest.raises(TypeError):
+        state.pool(1, True)
+    with pytest.raises(TypeError):
+        state.pool(1, True, 139)  # keyword-only: no positional slot either
+    assert (state.pool(1, rules_epoch=0)
+            == state.pool(1, True, rules_epoch=0))

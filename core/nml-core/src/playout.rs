@@ -260,7 +260,7 @@ impl<'a> Policy<'a> {
         let mut best: Option<Candidate> = None;
         let mut best_s = f64::NEG_INFINITY;
         for i in 0..state.units() {
-            if !state.can_activate(i, player, self.seams.hero_attach) {
+            if !state.can_activate(i, player, self.seams.hero_attach, self.seams.rules_epoch) {
                 continue;
             }
             for action in self.policy_candidates(state, i, sc) {

@@ -80,7 +80,7 @@ def oracle_pick_for(core, state, player, net_player=0, eps=0.0, explore_seed=0, 
     Reference seat: byte-identical to the shipped `_pick_for`, plus the value
     hook when one is armed.
     """
-    if not state.pool(player, bool(core.knobs().get("hero_attach", True))):
+    if not selfplay.pool_of(core, state, player):
         return {}
     ref = _ORACLE["ref"]
     oracle = player == _ORACLE["side"]

@@ -56,7 +56,7 @@ state = core.state_of(plain)               # one plain state -> an opaque State
 | `Core.knobs()` / `Core.has_terrain()` | what the header resolved to |
 | `Core.state_of(plain) -> State` | `BattleSim.state_to_plain` read back in |
 | `State.plain() -> dict` | the same state written back out (exact) |
-| `State.copy()`, `.keys()`, `.pool(player)`, `.alive_models()`, `.round`, `.rounds_total`, `.scoring`, `.units` | the harness's book-keeping |
+| `State.copy()`, `.keys()`, `.pool(player, hero_attach=True, *, rules_epoch)`, `.alive_models()`, `.round`, `.rounds_total`, `.scoring`, `.units` | the harness's book-keeping; `rules_epoch` is required (the record's stamp, `Core.knobs()["rules_epoch"]`) |
 | `Core.plan_with_rollout(state, player, statics, sig=None) -> dict` | `AiPlanner.plan_with_rollout` — pick + `trace` + `leaf_state` |
 | `Core.candidates(state, unit_key) -> list[dict]` | the full menu of one unit |
 | `Core.resolve(state, action) -> State` | `BattleSim.resolve` — in expectation |

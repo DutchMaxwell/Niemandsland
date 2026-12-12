@@ -62,7 +62,7 @@ def test_snapshot_round_trips_through_state_of(env):
     snap = positions[0]
     state = env[0].state_of(snap["state"])
     assert state.plain() == snap["state"] and snap["state"]["round"] == snap["state"]["rounds_total"]
-    assert all(2 <= len(state.pool(p, True)) <= 3 for p in (1, 2)) and len(snap["owners_before_round"]) > 0
+    assert all(2 <= len(sp.pool_of(env[0], state, p)) <= 3 for p in (1, 2)) and len(snap["owners_before_round"]) > 0
 
 
 def test_spy_reads_no_result_field():
@@ -143,7 +143,7 @@ def test_timing_set_lists_games_and_activations_in_order(env):
     for src in set(sources):
         seqs = [r["seq"] for r in timing.states if r["source"] == src]
         assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs) and seqs[0] == 1
-    assert all(core.state_of(r["state"]).pool(r["player"], True) for r in timing.states[:3])
+    assert all(sp.pool_of(core, core.state_of(r["state"]), r["player"]) for r in timing.states[:3])
 
 
 def test_timing_set_keeps_twelve_and_a_short_cell_fails(env):
