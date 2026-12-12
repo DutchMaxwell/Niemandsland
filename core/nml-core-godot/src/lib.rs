@@ -2607,6 +2607,25 @@ impl NmlCore {
         d
     }
 
+    /// The table's Hit & Run tail reads the core's answer instead of deciding it (`sim::hit_and_run_answer`):
+    /// `{"carries"` the unit carries the Hit & Run family for this trigger (the gate `tray_hit_and_run` runs),
+    /// `"rule"` the spelling the step's line names, `"band_in"` the step's distance in inches, `"mixed"` the
+    /// UX-19 verdict (some but not all models carry it), `"note"` the refusal's line when mixed, "" otherwise`}`.
+    /// The rule is the core's; this only converts.
+    #[func]
+    fn hit_and_run_answer(&mut self, profile: VarDictionary, after_shoot: bool, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (carries, rule, band_in, mixed, note) = nml_core::sim::hit_and_run_answer(reg, &crate::plain::profile_of(&profile), after_shoot, rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("carries", carries);
+        d.set("rule", rule.as_str());
+        d.set("band_in", f64::from(band_in));
+        d.set("mixed", mixed);
+        d.set("note", note.as_str());
+        d
+    }
+
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;
     /// returns one bool per die, true = the unit arrives this round.
     #[func]

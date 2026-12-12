@@ -4711,7 +4711,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
 /// the table always moves the whole formation). True = some but not all carry
 /// it, so no step and the caller logs the refusal. Below the epoch: false, so
 /// the host-only gate stays byte-identical.
-fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot: bool, rules_epoch: u32) -> bool {
+pub(crate) fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot: bool, rules_epoch: u32) -> bool {
     if !rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || st.alive[si] <= 0 {
         return false;
     }
@@ -4725,6 +4725,53 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
         st.attached.get(si).into_iter().flatten().copied().filter(|&h| st.alive[h] > 0).collect();
     let carriers = usize::from(carries(si)) + heroes.iter().filter(|&&h| carries(h)).count();
     carriers > 0 && carriers < 1 + heroes.len()
+}
+
+/// The table's Hit & Run tail reads the core's answer instead of deciding it (the door
+/// `NmlCore.hit_and_run_answer`): `(carries, rule, band_in, mixed, note)` for the unit `p`
+/// after the trigger `after_shoot` at `rules_epoch`. Every value is the core's own read of
+/// the book — the same reads the step runs on: `carries` is the gate `tray_hit_and_run` runs
+/// (the full rule or its half for this trigger, on the unit's built statics); `rule` and
+/// `band_in` the spelling and the distance in inches the step's line names (the Boost entry's
+/// own `move_in` when the unit carries one, else the shared 3" base); `mixed` the UX-19
+/// verdict — `hit_and_run_mixed`'s shape over the profile's ALIVE joined heroes, which field
+/// the host's book (a joined hero fields the army's book, opr_army_manager.gd:2338-2363);
+/// `note` the refusal's line when the unit is mixed, "" otherwise. The rule is the core's;
+/// this only converts.
+pub fn hit_and_run_answer(
+    reg: &mut crate::rules::Registries,
+    p: &crate::state::Profile,
+    after_shoot: bool,
+    rules_epoch: u32,
+) -> (bool, String, f32, bool, String) {
+    let carries_of = |s: &UnitStatic| s.hit_and_run_active
+        || (after_shoot && s.hit_and_run_shooter_active)
+        || (!after_shoot && s.hit_and_run_fighter_active);
+    let us = UnitStatic::build_for(reg, p, rules_epoch);
+    let rule = if !us.hit_and_run_rule.is_empty() {
+        us.hit_and_run_rule.clone()
+    } else if us.hit_and_run_active {
+        "Hit & Run".to_string()
+    } else if after_shoot && us.hit_and_run_shooter_active {
+        "Hit & Run Shooter".to_string()
+    } else {
+        "Hit & Run Fighter".to_string()
+    };
+    let band_in = if us.hit_and_run_move_in > 0.0 { us.hit_and_run_move_in } else { HIT_AND_RUN_MOVE_IN };
+    let mut heroes: Vec<UnitStatic> = Vec::with_capacity(p.attached_hero_rules.len());
+    for hr in &p.attached_hero_rules {
+        let mut hp = p.clone();
+        hp.special_rules = hr.clone();
+        heroes.push(UnitStatic::build_for(reg, &hp, rules_epoch));
+    }
+    let carriers = usize::from(carries_of(&us)) + heroes.iter().filter(|h| carries_of(h)).count();
+    let mixed = rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && carriers > 0 && carriers < 1 + heroes.len();
+    let note = if mixed {
+        format!("Hit & Run: {} stays put - not every model in the unit has the rule", us.name)
+    } else {
+        String::new()
+    };
+    (carries_of(&us), rule, band_in, mixed, note)
 }
 
 /// BLOCK B8 — `SoloController.second_wind_candidate`/`spend_second_wind`

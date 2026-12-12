@@ -207,7 +207,7 @@ static func volley(main: Node, entry_a: Dictionary, entry_b: Dictionary, seed_n:
 	else:
 		main._solo_core_ai_h = 0
 		await main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
-		main.solo_controller.hit_and_run_move(att, true)   # DS-HR1: the body's post-shot tail (main.gd:1347-1349)
+		CoreActivation.rules_core().call("hit_and_run_answer", BattleSim._unit_profile(att).merged(BattleSim.unit_profile_dyn(att)), true, AiActRecorder.rules_epoch)   # the body's post-shot tail reads the core's answer (main.gd `_solo_activate_one_ai_body`); the table no longer steps
 		illegal = CoreShadow.table_illegal(main, [att, tgt])
 	main.battle_log.entry_added.disconnect(on_entry)
 	AiActRecorder.rules_epoch = epoch_was

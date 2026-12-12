@@ -2,9 +2,10 @@ extends GdUnitTestSuite
 ## HR-POS (G10 follow-up of #3001): in deny mode the core takes an AI HOLD volley of a Harassing (Hit & Run) unit whose
 ## target survives and steps the unit about 3" afterwards (`sim.rs` `tray_hit_and_run`). The delta now carries the stepped
 ## positions (`UnitDelta::positions`) and `land_delta` puts the models there, so the table ends where the core does; the
-## landed once-per-round stamp keeps the table's own tail (`solo_controller.gd` `hit_and_run_move`) from stepping a second time.
+## landed once-per-round stamp says the step happened; the body's tail reads the core's answer
+## (`NmlCore.hit_and_run_answer`) and never steps a second time.
 ## Per seed two readings on the same board and tray seed:
-##   door - capture + `_run_ai_shooting` (the core takes the volley and lands its delta), then the table's own tail call,
+##   door - capture + `_run_ai_shooting` (the core takes the volley, steps and lands its delta), then the body's tail read,
 ##   core - capture + `CoreActivation.drive` (keep_handle): the positions the core's own state holds after the activation.
 ## RED (before HR-POS): the door leaves the models where they stood in 8/8 while the core's state moved them 3.00";
 ## without the stamp write in `_land_positions`, `land_delta` reports hit_and_run_round and moved_round split (2 per seed).
@@ -156,9 +157,8 @@ func _door(s: int) -> Dictionary:
 	var report := {"unit": att, "moved": false, "action": AiDecision.Action.HOLD, "can_shoot": true}
 	await _main._run_ai_shooting(report)
 	var landed := _positions(att)
-	var tail: bool = _main.solo_controller.hit_and_run_move(att, true)
-	var out := {"took": CoreActivation.ai_runs - runs, "tail": tail, "splits": CoreActivation.stamp_splits - splits, "hnr": int(att.unit_properties.get("hit_and_run_round", -1)),
-		"centre_in": _centre_in(before, landed), "landed": landed, "after_tail": _positions(att),
+	var out := {"took": CoreActivation.ai_runs - runs, "splits": CoreActivation.stamp_splits - splits, "hnr": int(att.unit_properties.get("hit_and_run_round", -1)),
+		"centre_in": _centre_in(before, landed), "landed": landed,
 		"foe_alive": (units[1] as GameUnit).get_alive_count()}
 	if int(_main._solo_core_ai_h) != 0:
 		_main.solo_controller._core_node_ready().release(int(_main._solo_core_ai_h))
@@ -194,8 +194,9 @@ func _core(s: int) -> Dictionary:
 
 
 ## HR-POS: 8 seeds. The core takes every volley, the table's models end on the core's spots (moved by the core's distance,
-## about 3"), the landed stamp holds the table's tail back (false, nothing moves a second time). Pinned below the epoch 96 batch
-## (HIT_AND_RUN_PLAIN): there the core's step is the rigid 3" kite; from 96 it is the table's own move (the next test).
+## about 3"), and the landed stamp says the step happened (the body's tail reads the core's answer, never a second step).
+## Pinned below the epoch 96 batch (HIT_AND_RUN_PLAIN): there the core's step is the rigid 3" kite; from 96 it is the
+## table's own move (the next test).
 func test_the_core_hit_and_run_step_lands_on_the_table() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_96_PARITY_BATCH - 1
 	for s in 8:
@@ -211,12 +212,10 @@ func test_the_core_hit_and_run_step_lands_on_the_table() -> void:
 		assert_int(int(door["hnr"])).override_failure_message("the once-per-round stamp landed: " + why).is_equal(1)
 		assert_int(int(door["splits"])).override_failure_message(
 			"the landed step leaves no stamp split (land_delta reports none): " + why).is_equal(0)
-		assert_bool(bool(door["tail"])).override_failure_message("the table's own step does not run again: " + why).is_false()
-		assert_bool(_same_spots(door["after_tail"], door["landed"])).override_failure_message("no second step: " + why).is_true()
 
 ## EPOCH_96_PARITY_BATCH (HIT_AND_RUN_PLAIN): the core's step is the table's own fallback move away from the nearest enemy (up to 3",
 ## through the move executor with terrain and spacing, so not always the full 3"); the landing write-back holds the same way: the
-## table's models end on the core's spots, the landed stamp holds the table's own tail back.
+## table's models end on the core's spots, the landed stamp lands with the step.
 func test_from_96_the_plain_step_lands_on_the_table() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_96_PARITY_BATCH
 	for s in 8:
@@ -232,8 +231,6 @@ func test_from_96_the_plain_step_lands_on_the_table() -> void:
 		assert_int(int(door["hnr"])).override_failure_message("the once-per-round stamp landed: " + why).is_equal(1)
 		assert_int(int(door["splits"])).override_failure_message(
 			"the landed step leaves no stamp split (land_delta reports none): " + why).is_equal(0)
-		assert_bool(bool(door["tail"])).override_failure_message("the table's own step does not run again: " + why).is_false()
-		assert_bool(_same_spots(door["after_tail"], door["landed"])).override_failure_message("no second step: " + why).is_true()
 
 
 ## HR-POS: a unit that lost a model in its own activation (a Hazardous self-wound in the volley) and then stepped: the delta

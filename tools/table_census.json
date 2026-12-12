@@ -105,8 +105,7 @@
     "movement": [
       "scripts/main.gd:solo_spend_speed_feat",
       "scripts/solo/solo_controller.gd:charge_from_in",
-      "scripts/solo/solo_controller.gd:charge_illegal_why",
-      "scripts/solo/solo_controller.gd:hit_and_run_move"
+      "scripts/solo/solo_controller.gd:charge_illegal_why"
     ]
   },
   "ai_layer": {
@@ -1442,9 +1441,6 @@
       "scripts/solo/solo_controller.gd:eligible_ai_units",
       "scripts/solo/solo_controller.gd:units_left_for"
     ],
-    "scripts/solo/solo_controller.gd:hit_and_run_move": [
-      "scripts/main.gd:_solo_activate_one_ai_body"
-    ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
       "scripts/main.gd:_solo_end_round"
     ],
@@ -1526,7 +1522,6 @@
         "scripts/solo/solo_controller.gd:_commander_ranged_hold": "move_tree_decision",
         "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective": "move_tree_decision",
         "scripts/solo/solo_controller.gd:activate_next_ai_unit": "move_tree_decision",
-        "scripts/solo/solo_controller.gd:hit_and_run_move": "move_tree_decision",
         "scripts/solo/solo_controller.gd:nearest_human_unit": "move_tree_decision",
         "scripts/solo/solo_controller.gd:prime_round_plan": "move_tree_decision",
         "scripts/table_opponent_layer.gd:_unhandled_key_input": "move_tree_decision"

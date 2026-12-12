@@ -1354,16 +1354,18 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		report["dangerous_wounds_taken"] = wounds_before_dangerous - _solo_unit_wounds_now(unit)
 		if _solo_activation_unit_gone(unit):   # the test took the last model: the old body stopped right after it
 			return unit
-	# Hit & Run (grill round 2 cut C; Shooter/Fighter halves 2026-07-19): after shooting or being in
-	# melee — the once-per-round 3" step, EV-scored in the controller. The trigger says which half
-	# qualifies (shoot vs charge).
-	if hnr_attacked and not unit.is_destroyed() \
-			and solo_controller.hit_and_run_move(unit, bool(report.get("can_shoot", false))):
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
-	elif hnr_attacked and not unit.is_destroyed() and battle_log != null \
-			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
-		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
+	# Hit & Run (grill round 2 cut C; Shooter/Fighter halves 2026-07-19): the core decides the step — it ran
+	# the gate and the move in its own activation call (`sim.rs` `tray_hit_and_run`), the delta landed the
+	# moved positions and the once-per-round stamps, and the core says its own line. The body reads that
+	# answer through the door `NmlCore.hit_and_run_answer` (`sim::hit_and_run_answer`): the only thing left
+	# to write here is the UX-19 refusal — a unit where only some models carry the rule stays put and says
+	# why (rules-must-log).
+	if hnr_attacked and not unit.is_destroyed():
+		var answer: Dictionary = CoreActivation.rules_core().call("hit_and_run_answer",
+				BattleSim._unit_profile(unit).merged(BattleSim.unit_profile_dyn(unit)),
+				bool(report.get("can_shoot", false)), AiActRecorder.rules_epoch)
+		if battle_log != null and not str(answer.get("note", "")).is_empty():
+			battle_log.log_event(BattleLog.Category.MOVEMENT, str(answer.get("note", "")), true)
 	# END-of-activation morale from DANGEROUS-terrain wounds (GF/AoF v3.5.1 p.10/p.12 — field-test finding
 	# 7): tested only NOW, AFTER the unit has acted, so dangerous damage never stops it shooting. A CHARGE
 	# resolves through the melee comparison instead ("units in melee don't take morale tests from wounds at
