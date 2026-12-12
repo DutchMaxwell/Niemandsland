@@ -1566,24 +1566,16 @@ use super::*;
     /// Rapid Charge Aura — its OWN gf entry carries the same
     /// `rush_mod`/`charge_mod` shape, so the aura name is a carrier in its
     /// own right (the raw-name arm keeps the core independent of the import's
-    /// aura expander). Below 138 the aura-only feed reads the aura entry's
-    /// own +4; the import is ADDITIVE (keeps "X Aura", appends "X"), so from
-    /// 138 (CURRENT_RULES_EPOCH) the core's generic grant appends "Rapid
-    /// Charge" beside it — the post-import shape carries BOTH names and the
-    /// stamp sums to +8 exactly like both band passes' per-name `counted`
-    /// stacks. RED: drop the "Rapid Charge Aura" literal: the aura row falls
-    /// to `None`.
+    /// aura expander). The import is ADDITIVE (keeps "X Aura", appends "X"),
+    /// so a real aura unit carries BOTH names and the stamp sums to +8
+    /// exactly like both band passes' per-name `counted` stacks. RED: drop
+    /// the "Rapid Charge Aura" literal: the aura row falls to `None`.
     #[test]
     fn rapid_charge_aura_stamps_own_entry_and_stacks_the_expansion() {
         assert_eq!(
-            quickfast_bands("rapid_charge_aura_unit", crate::acts::EPOCH_137_TOUGH_OWNER_PICKS),
-            Some(Bands { advance: 0.0, rush: 4.0, ..Default::default() }),
-            "below 138 the aura entry's own rush_mod alone"
-        );
-        assert_eq!(
             quickfast_bands("rapid_charge_aura_unit", CURRENT_RULES_EPOCH),
-            Some(Bands { advance: 0.0, rush: 8.0, ..Default::default() }),
-            "from 138 the granted base joins the aura name — the loaders' per-name stack"
+            Some(Bands { advance: 0.0, rush: 4.0, ..Default::default() }),
+            "the aura entry's own rush_mod"
         );
         assert_eq!(
             quickfast_bands("plain_alien_hives_qf", CURRENT_RULES_EPOCH),

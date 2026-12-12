@@ -5299,13 +5299,32 @@ fn boost_aura_name_of(p: &Profile, base: &str) -> String {
         .unwrap_or_else(|| format!("{base} Aura"))
 }
 
+/// The move-band carrier names `move_rule_mods_of` reads under their OWN literal
+/// (`unit.rs`: the per-name band loop): a carried "<X> Aura" here already pays its
+/// band, so the generic grant must not add the stripped base beside it.
+const AURA_ALREADY_READ_BY_NAME: &[&str] = &["Rapid Charge Aura"];
+
+/// Whether the core already applies this carried "<X> Aura" ENTRY's effect under
+/// its own name, so the generic 138 grant would double-count the same rule:
+/// - a Utility Buff entry hands its `grants_rule` itself (its own arm reads it),
+/// - a Royal Legion primitive is folded by `royal_legion_family_of`,
+/// - a move-band carrier is read by `move_rule_mods_of`'s literal list.
+fn aura_entry_reads_itself(aura: &str, e: &crate::rules::Entry) -> bool {
+    !e.param_s("grants_rule").trim().is_empty()
+        || e.primitive.as_deref() == Some("Royal Legion")
+        || AURA_ALREADY_READ_BY_NAME.contains(&aura)
+}
+
 /// The generic "<X> Aura" read (the table's `AiEv.aura_granted_rule` / `aura_granted_rules`): every carried
 /// aura across the unit and its attached heroes — the base of "<X> Aura" ("X", any qualifier kept: "Bane in
 /// Melee"), an `Aura Channel` entry handing its `grants` verbatim ("Ravage Aura" -> "Ravage(+1)"). Below
-/// `EPOCH_73_V36` the read is the bare strip the table always applied. Additive and deduped in carried order;
-/// the aura entry itself is never removed. Reads the registry; decides nothing beyond the grant channel.
+/// `EPOCH_73_V36` the read is the bare strip the table always applied. From `EPOCH_138_GENERIC_AURA` an entry
+/// the core already reads under its own name (`aura_entry_reads_itself`) is skipped — the new leg must not
+/// stack the same rule twice; below 138 the old strip stands, byte-exact. Additive and deduped in carried
+/// order; the aura entry itself is never removed. Reads the registry; decides nothing beyond the grant channel.
 pub fn table_aura_granted_bases(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<String> {
     let map = reg.rules_for(&p.game_system);
+    let generic = rule_on(rules_epoch, crate::acts::EPOCH_138_GENERIC_AURA);
     let mut out: Vec<String> = Vec::new();
     for raw in p.special_rules.iter().chain(p.attached_hero_rules.iter().flatten()) {
         let s = raw.trim();
@@ -5318,11 +5337,11 @@ pub fn table_aura_granted_bases(reg: &mut Registries, p: &Profile, rules_epoch: 
                     if !carried.is_empty() {
                         base = carried.to_string();
                     }
-                } else if !e.param_s("grants_rule").trim().is_empty() {
-                    // The entry ITSELF carries the grant (a Utility Buff aura such as
-                    // "Unstoppable when Shooting Aura": grants_rule Unstoppable, scope shooting).
-                    // Stripping " Aura" on top would grant a SECOND reading ("Unstoppable when
-                    // Shooting", a Lacerate alias) — the double count the door witness caught.
+                } else if generic && aura_entry_reads_itself(s, e) {
+                    // From 138 only: the entry already carries its effect and is read
+                    // directly, so stripping " Aura" on top would grant a SECOND reading
+                    // (Rapid Charge +4 -> +8, Royal Legion charge 2 -> 4, a Utility Buff's
+                    // scoped grant). Below 138 the old strip stays byte-exact.
                     continue;
                 }
             }
