@@ -31,7 +31,6 @@
     "deploy_reinforcement": [
       "scripts/main.gd:_reinforcement_blockers",
       "scripts/main.gd:_reinforcement_pick_spots",
-      "scripts/main.gd:_reinforcement_prefer_point",
       "scripts/solo/solo_controller.gd:reinforcement_copy_rules"
     ],
     "deploy_placement": [
@@ -260,6 +259,7 @@
         "scripts/main.gd:_reinforcement_owner_spots": "asks the owning peer for a placement and returns it, else the core's spots",
         "scripts/main.gd:_reinforcement_round_start": "asks the core door reinforcement_round_start and lands its answer (arrive / lost / AI withdraw)",
         "scripts/main.gd:_reinforcement_lost": "lands the core's lost return: clears the promise and logs the rule line",
+        "scripts/main.gd:_reinforcement_prefer_point": "reads the owner's player_id and returns the centre of their own table edge (5% / 95% of the table rect's height, the owner's side) as the preferred automatic arrival spot; a placement preference that orders already-legal slots and tests no zone or legality; decides nothing",
         "scripts/main.gd:_solo_ambush_arrival_text": "builds a log or prompt text from values other functions decided",
         "scripts/main.gd:_solo_await_resolution_idle": "waits for an open prompt to close, decides nothing",
         "scripts/main.gd:_solo_beacon_reads_of": "packs a unit's and its attached heroes' model positions and hands them with the core's beacon points to SoloController.beacon_reads_of (the core door beacon_reads); decides nothing",
