@@ -390,6 +390,32 @@ pub fn regroup_of(state: &State, unit: &str, model_slot: i64, terrain: &Terrain)
     d
 }
 
+/// `NmlCore.hit_and_run`'s answer: the table's post-attack Hit & Run step `sim::hit_and_run_step` takes for `unit` at
+/// the shoot (`after_shoot`) leg, and where it left the unit and its living joined heroes (world metres, alive order).
+/// `moved` false when the rule does not step; `mixed` marks the UX-19 refusal (some but not all models carry it).
+pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, after_shoot: bool) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    let Some(a) = nml_core::sim::hit_and_run_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), after_shoot) else {
+        return not_ok("no state for the unit");
+    };
+    let mut units = VarDictionary::new();
+    for (u, ps) in &a.units {
+        let mut row = VarArray::new();
+        for p in ps {
+            row.push(&Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32).to_variant());
+        }
+        units.set(state.key(*u), &row);
+    }
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("moved", a.moved);
+    d.set("mixed", a.mixed);
+    d.set("rule", a.rule.as_str());
+    d.set("move_in", a.move_in);
+    d.set("units", &units);
+    d
+}
+
 /// `NmlCore.charge_close_in`'s answer: the charger's units after `close_in::table_charge_close_in`.
 pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str, origins: &PackedVector3Array, band_in: f64,
     rules_epoch: u32) -> VarDictionary {

@@ -50,7 +50,7 @@ func _hold_shoot_and_step(s: int) -> Dictionary:
 	_main._solo_core_ai_h = 0
 	await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
 	var survivors := foe.get_alive_count()
-	var stepped: bool = _main.solo_controller.hit_and_run_move(att, true)
+	var stepped: bool = CoreActivation.hit_and_run(_main.solo_controller, att, true)
 	var ledger := AiActRecorder._ledger_of(att)
 	var out := {"survivors": survivors, "stepped": stepped, "ledger": ledger,
 		"moved_round": int(ledger.get("moved_round", -1)),
