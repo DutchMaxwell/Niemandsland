@@ -36,9 +36,10 @@ func frozen_moving_models(unit: GameUnit) -> Array:
 	return out
 
 
-## SoloController.within_melee_height, verbatim. `plant` holds the 3.5 reach (4") at every epoch.
+## SoloController.within_melee_height, verbatim (its `melee_vertical_in` gate inlined). `plant` holds the 3.5 reach (4") at every epoch.
 static func frozen_within_melee_height(y_a_m: float, y_b_m: float, plant := false) -> bool:
-	var v := 4.0 if plant else SoloController.melee_vertical_in()
+	var v := 4.0 if plant else (SoloController.MELEE_VERTICAL_IN_V36 \
+		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else SoloController.MELEE_VERTICAL_IN)
 	return absf(y_a_m - y_b_m) <= v * SoloController.INCHES_TO_METERS
 
 

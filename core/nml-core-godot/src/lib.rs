@@ -2066,6 +2066,18 @@ impl NmlCore {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// The epoch's vertical strike reach in inches (`combat::melee_reach_in`.1) and whether two world heights (metres)
+    /// are within it (`combat::within_melee_height_at`): GF/AoF Advanced Rules v3.5.1 p.9 Who Can Strike, 3" up from
+    /// `EPOCH_73_V36`, 4" before. The table's vertical strike test and the height-blocked refusal's "reaches N" read
+    /// this (`CoreActivation.melee_vertical_reach`); it decides nothing. Answers `[reach_in, 1.0 when within else 0.0]`.
+    #[func]
+    fn melee_vertical_reach(&self, y_a: f64, y_b: f64, rules_epoch: i64) -> PackedFloat64Array {
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let reach_in = nml_core::combat::melee_reach_in(epoch).1;
+        let within = nml_core::combat::within_melee_height_at(y_a, y_b, epoch);
+        PackedFloat64Array::from(&[reach_in, if within { 1.0 } else { 0.0 }][..])
+    }
+
     /// The nearest base-edge gap between two units (`nml_core::combat::contact_gap_in`, GF/AoF Advanced Rulebook v3.6.0
     /// p.5 closest model to closest model, base to base; p.9 the vertical strike reach). `a` / `b`: each unit's living
     /// models with its joined heroes' as 8-number rows `[x, y, z, oval (0 / 1), radius, semi_x, semi_z, yaw]` (world

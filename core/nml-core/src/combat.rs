@@ -398,10 +398,19 @@ pub fn melee_reach_in(rules_epoch: u32) -> (f64, f64) {
 }
 
 /// True when two world Y coordinates (metres) are within `vertical_in` of
-/// each other — the twin of `SoloController.within_melee_height`.
+/// each other — the table reads it through the `melee_vertical_reach` door
+/// ([`within_melee_height_at`]); its GDScript twin is gone.
 #[inline]
 fn within_melee_height(y_a: f64, y_b: f64, vertical_in: f64) -> bool {
     (y_a - y_b).abs() <= vertical_in * crate::IN2M
+}
+
+/// [`within_melee_height`] at `rules_epoch`'s vertical strike reach ([`melee_reach_in`].1) — the
+/// door the table's vertical strike test reads (`NmlCore.melee_vertical_reach`): 3" up from
+/// `EPOCH_73_V36`, 4" before (GF/AoF Advanced Rules v3.5.1 p.9 Who Can Strike).
+#[inline]
+pub fn within_melee_height_at(y_a: f64, y_b: f64, rules_epoch: u32) -> bool {
+    within_melee_height(y_a, y_b, melee_reach_in(rules_epoch).1)
 }
 
 /// Count of `striker`'s models within reach of ANY `enemy` model — the
@@ -1170,6 +1179,24 @@ mod tests {
             "epoch 62 predates the height gate -- no replay changes (L1)"
         );
         assert_eq!(striking_models(&three_up, &enemy, crate::acts::EPOCH_72_PLAYTEST_RULES), 1);
+    }
+
+    /// The door the table's vertical strike test reads (`NmlCore.melee_vertical_reach`) answers exactly
+    /// what the internal twin answers at the epoch's reach: 4" up before `EPOCH_73_V36`, 3" from it
+    /// (MEL-08). Red on main: the pub wrapper and the door do not exist there.
+    #[test]
+    fn melee_vertical_reach_door_matches_the_internal_twin() {
+        assert_eq!(melee_reach_in(crate::acts::EPOCH_72_PLAYTEST_RULES).1, MELEE_VERTICAL_IN);
+        assert_eq!(melee_reach_in(crate::acts::EPOCH_73_V36).1, MELEE_VERTICAL_IN_V36);
+        for epoch in [0, crate::acts::EPOCH_62_CASTING_MOD, crate::acts::EPOCH_72_PLAYTEST_RULES,
+                      crate::acts::EPOCH_73_V36, crate::acts::CURRENT_RULES_EPOCH] {
+            let reach = melee_reach_in(epoch).1;
+            for inches in [0.0, 2.99, 3.0, 3.01, 3.5, 4.0, 4.01, 5.0] {
+                let y_b = inches * crate::IN2M;
+                assert_eq!(within_melee_height_at(0.0, y_b, epoch), within_melee_height(0.0, y_b, reach),
+                    "epoch {epoch} at {inches}\" up");
+            }
+        }
     }
 
     #[test]
