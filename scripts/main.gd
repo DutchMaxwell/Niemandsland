@@ -6195,26 +6195,7 @@ func _solo_log_own_gap_refusal(member: GameUnit, target: GameUnit, weapon: Strin
 func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Object:
 	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return null
-	var keys: Array = []
-	var hosts: Array = []
-	var reserve: Array = []
-	var heroes: Array = []
-	for g in (opr_army_manager.get_all_game_units() if opr_army_manager != null else []):
-		var gu := g as GameUnit
-		if gu == null:
-			continue
-		var host: Variant = gu.get_attached_to() if gu.has_method("get_attached_to") else null
-		keys.append(gu.get_instance_id())
-		hosts.append(host.get_instance_id() if host is GameUnit else -1)
-		reserve.append(SoloController.unit_in_reserve(gu))
-		if gu.has_method("get_attached_heroes"):
-			for h in gu.get_attached_heroes():
-				if h != null:
-					heroes.append(gu.get_instance_id())
-					heroes.append(h.get_instance_id())
-	var answer: Dictionary = CoreActivation.rules_core().los_blockers({"keys": keys, "hosts": hosts,
-		"reserve": reserve, "heroes": heroes, "from": (exclude_a.get_instance_id() if exclude_a != null else 0),
-		"to": (exclude_b.get_instance_id() if exclude_b != null else 0)}, AiActRecorder.rules_epoch)
+	var answer: Dictionary = _solo_los_answer(exclude_a, exclude_b)
 	var blocking: PackedInt64Array = answer.get("blockers", PackedInt64Array())
 	var rows := PackedFloat64Array()
 	var row_keys := PackedInt64Array()
@@ -6234,33 +6215,40 @@ func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Object:
 	return terrain_overlay.sight().with_blockers(rows, row_keys, air)
 
 
-## The unit keys (instance ids) of `u`'s own unit for the p.5 see-through carve-out. D10 (Q1): a joined hero
-## counts as part of its host's unit (GF v3.5.1 p.14), so its host squad and the host's other joined heroes
-## are "their own unit" too. WHICH members belong is the core's answer (`NmlCore.los_blockers` walking
-## `sight::sight_excluded` over a mini-view of `u` and its host); the table packs the links, decides nothing.
-## Empty for null.
-func _solo_los_chain_ids(u: GameUnit) -> Array:
-	if u == null:
-		return []
-	var host: Variant = u.get_attached_to() if u.has_method("get_attached_to") else null
-	var members: Array = [u, host] if host is GameUnit else [u]
+## The core door `NmlCore.los_blockers` asked for one sight line between `exclude_a` and `exclude_b` (either may be
+## null): every game unit's live facts (key, host, reserve flag, joined heroes) packed, the answer returned as is.
+func _solo_los_answer(exclude_a: GameUnit, exclude_b: GameUnit) -> Dictionary:
 	var keys: Array = []
 	var hosts: Array = []
 	var reserve: Array = []
 	var heroes: Array = []
-	for member in members:
-		var mu := member as GameUnit
-		keys.append(mu.get_instance_id())
-		hosts.append(-1)
-		reserve.append(SoloController.unit_in_reserve(mu))
-		if mu.has_method("get_attached_heroes"):
-			for h in mu.get_attached_heroes():
+	for g in (opr_army_manager.get_all_game_units() if opr_army_manager != null else []):
+		var gu := g as GameUnit
+		if gu == null:
+			continue
+		var host: Variant = gu.get_attached_to() if gu.has_method("get_attached_to") else null
+		keys.append(gu.get_instance_id())
+		hosts.append(host.get_instance_id() if host is GameUnit else -1)
+		reserve.append(SoloController.unit_in_reserve(gu))
+		if gu.has_method("get_attached_heroes"):
+			for h in gu.get_attached_heroes():
 				if h != null:
-					heroes.append(mu.get_instance_id())
+					heroes.append(gu.get_instance_id())
 					heroes.append(h.get_instance_id())
-	var answer: Dictionary = CoreActivation.rules_core().los_blockers({"keys": keys, "hosts": hosts,
-		"reserve": reserve, "heroes": heroes, "from": keys[0], "to": keys[0]}, AiActRecorder.rules_epoch)
-	return Array(answer.get("excluded", PackedInt64Array()))
+	return CoreActivation.rules_core().los_blockers({"keys": keys, "hosts": hosts,
+		"reserve": reserve, "heroes": heroes, "from": (exclude_a.get_instance_id() if exclude_a != null else 0),
+		"to": (exclude_b.get_instance_id() if exclude_b != null else 0)}, AiActRecorder.rules_epoch)
+
+
+## The unit keys (instance ids) of `u`'s own unit for the p.5 see-through carve-out. D10 (Q1): a joined hero
+## counts as part of its host's unit (GF v3.5.1 p.14), so its host squad and the host's other joined heroes
+## are "their own unit" too. WHICH members belong is the core's answer (`NmlCore.los_blockers` walking
+## `sight::sight_excluded` over the whole table view, `_solo_los_answer`); the table packs the links, decides nothing.
+## Empty for null.
+func _solo_los_chain_ids(u: GameUnit) -> Array:
+	if u == null:
+		return []
+	return Array(_solo_los_answer(u, null).get("excluded", PackedInt64Array()))
 
 
 ## Representative base radius (metres) of a unit — the LARGEST of its alive models — so the sight cylinder
