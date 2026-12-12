@@ -506,25 +506,40 @@ use super::*;
     }
 
     /// "Bane in Melee Aura" (main.gd:6540): a striker's own "… Aura" rule
-    /// never fires — nothing stamps at the current epoch (the aura expansion
-    /// hands the base rule to the unit), while epoch 0 keeps the flat read.
+    /// never fires — below 138 nothing stamps (the listed-name read keeps
+    /// the aura inert); from 138 (CURRENT_RULES_EPOCH) the generic "<X> Aura"
+    /// grant hands "Bane in Melee" to the unit and the striker's MELEE half
+    /// fires on the granted base — the aura name itself still never fires —
+    /// while epoch 0 keeps the flat read.
     #[test]
     fn bane_in_melee_aura_never_fires_for_its_own_striker() {
         assert_eq!(
-            bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", crate::acts::EPOCH_137_TOUGH_OWNER_PICKS),
             (false, false),
-            "the aura name itself is skipped"
+            "below 138 the aura name alone stamps nothing"
+        );
+        assert_eq!(
+            bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            (false, true),
+            "from 138 the granted 'Bane in Melee' fires the melee half"
         );
         assert_eq!(bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", 0), (true, true), "flat Gen-0 reading");
     }
 
-    /// "Bane when Shooting Aura" (main.gd:6540): the same aura skip.
+    /// "Bane when Shooting Aura" (main.gd:6540): the same aura skip — below
+    /// 138 inert, from 138 the granted "Bane when Shooting" fires the
+    /// shooting half.
     #[test]
     fn bane_when_shooting_aura_never_fires_for_its_own_striker() {
         assert_eq!(
-            bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", crate::acts::EPOCH_137_TOUGH_OWNER_PICKS),
             (false, false),
-            "the aura name itself is skipped"
+            "below 138 the aura name alone stamps nothing"
+        );
+        assert_eq!(
+            bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            (true, false),
+            "from 138 the granted 'Bane when Shooting' fires the shooting half"
         );
         assert_eq!(bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", 0), (true, true), "flat Gen-0 reading");
     }
@@ -1551,16 +1566,24 @@ use super::*;
     /// Rapid Charge Aura — its OWN gf entry carries the same
     /// `rush_mod`/`charge_mod` shape, so the aura name is a carrier in its
     /// own right (the raw-name arm keeps the core independent of the import's
-    /// aura expander). The import is ADDITIVE (keeps "X Aura", appends "X"),
-    /// so a real aura unit carries BOTH names and the stamp sums to +8
-    /// exactly like both band passes' per-name `counted` stacks. RED: drop
-    /// the "Rapid Charge Aura" literal: the aura row falls to `None`.
+    /// aura expander). Below 138 the aura-only feed reads the aura entry's
+    /// own +4; the import is ADDITIVE (keeps "X Aura", appends "X"), so from
+    /// 138 (CURRENT_RULES_EPOCH) the core's generic grant appends "Rapid
+    /// Charge" beside it — the post-import shape carries BOTH names and the
+    /// stamp sums to +8 exactly like both band passes' per-name `counted`
+    /// stacks. RED: drop the "Rapid Charge Aura" literal: the aura row falls
+    /// to `None`.
     #[test]
     fn rapid_charge_aura_stamps_own_entry_and_stacks_the_expansion() {
         assert_eq!(
-            quickfast_bands("rapid_charge_aura_unit", CURRENT_RULES_EPOCH),
+            quickfast_bands("rapid_charge_aura_unit", crate::acts::EPOCH_137_TOUGH_OWNER_PICKS),
             Some(Bands { advance: 0.0, rush: 4.0, ..Default::default() }),
-            "the aura entry's own rush_mod"
+            "below 138 the aura entry's own rush_mod alone"
+        );
+        assert_eq!(
+            quickfast_bands("rapid_charge_aura_unit", CURRENT_RULES_EPOCH),
+            Some(Bands { advance: 0.0, rush: 8.0, ..Default::default() }),
+            "from 138 the granted base joins the aura name — the loaders' per-name stack"
         );
         assert_eq!(
             quickfast_bands("plain_alien_hives_qf", CURRENT_RULES_EPOCH),

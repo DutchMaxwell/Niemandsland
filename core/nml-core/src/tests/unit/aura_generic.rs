@@ -18,20 +18,31 @@ use super::*;
     }
 
     /// The door's answer (`table_aura_granted_bases`, the old `AiEv.aura_granted_rules`) equals the expansion's
-    /// own added bases on a small fixture: a host with an Aura-Channel entry and an unlisted aura, a hero with a
-    /// second unlisted aura. Every door base lands on the unit and on every hero.
+    /// own added bases on a small fixture: a host with two Aura-Channel entries and an unlisted aura, a hero with
+    /// a second unlisted aura. Every door base lands on the unit and on every hero. The header MATCHES the book
+    /// (game_system aof with the daemons_of_war faction), so the grants branch is really exercised: "Furious
+    /// Aura" resolves as the faction's own Aura-Channel entry, and "Ravage Aura" — whose `grants` ("Ravage(+1)")
+    /// DIFFERS from the stripped name ("Ravage") — reads through the common fallback. Remove the grants branch
+    /// and "Ravage(+1)" degrades to the strip: this test goes red.
     #[test]
     fn the_door_read_matches_the_expansion_on_a_small_fixture() {
         let tpl = AURA_HEADER
+            .replace("\"game_system\":\"gf\"", "\"game_system\":\"aof\"")
             .replace("robot_legions", "daemons_of_war")
-            .replace("\"special_rules\":[]", "\"special_rules\":[\"Furious Aura\",\"Stealth Aura\"]")
+            .replace(
+                "\"special_rules\":[]",
+                "\"special_rules\":[\"Ravage Aura\",\"Furious Aura\",\"Stealth Aura\"]",
+            )
             .replace("\"attached_hero_rules\":[]", "\"attached_hero_rules\":[[\"Evasive Aura\"]]");
         let header = read_act_header(&tpl).expect("header");
         let mut reg = Registries::new(&repo_root());
         let p = header.profiles.get("carrier").expect("carrier");
         let door = table_aura_granted_bases(&mut reg, p, 138);
-        assert_eq!(door, vec!["Furious".to_string(), "Stealth".to_string(), "Evasive".to_string()],
-            "the Aura-Channel entry hands its `grants`, the unlisted auras strip ' Aura'");
+        assert_eq!(
+            door,
+            vec!["Ravage(+1)".to_string(), "Furious".to_string(), "Stealth".to_string(), "Evasive".to_string()],
+            "the Aura-Channel entries hand their `grants` verbatim, the unlisted auras strip ' Aura'"
+        );
         let expanded = expand_generic_aura(&mut reg, p, 138).into_owned();
         let original: Vec<String> = p.special_rules.clone();
         let added: Vec<String> = expanded.special_rules.iter()

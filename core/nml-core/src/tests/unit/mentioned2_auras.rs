@@ -270,15 +270,25 @@ use super::*;
     /// "Royal Legion Boost Aura" (aof/mummified_undead): the entry carries
     /// the Royal Legion primitive DIRECTLY (no grants channel) — its own
     /// range_bonus_in 4 / charge_mod 2 are the aura's numbers; the rule-less
-    /// carrier stamps 0/0.
+    /// carrier stamps 0/0. Below 138 the aura-only feed reads the entry's
+    /// own (4, 2); from 138 (CURRENT_RULES_EPOCH) the generic grant hands
+    /// "Enhanced Royal Legion" to the unit — its own entry (4/2) joins the
+    /// primitive walk, the range half maxes at 4 and the charge halves stack
+    /// to 4.
     #[test]
     fn an_enhanced_royal_legion_aura_stamps_reach_and_charge_at_the_current_epoch() {
+        let us137 = pin_unit("aof", "mummified_undead", &["Enhanced Royal Legion Aura"], crate::acts::EPOCH_137_TOUGH_OWNER_PICKS);
+        assert_eq!(
+            (us137.royal_legion_range_in, us137.royal_legion_charge_in),
+            (4.0, 2.0),
+            "below 138 the entry's own range_bonus_in/charge_mod"
+        );
         let e = crate::acts::CURRENT_RULES_EPOCH;
         let us = pin_unit("aof", "mummified_undead", &["Enhanced Royal Legion Aura"], e);
         assert_eq!(
             (us.royal_legion_range_in, us.royal_legion_charge_in),
-            (4.0, 2.0),
-            "the entry's own range_bonus_in/charge_mod"
+            (4.0, 4.0),
+            "from 138 the granted 'Enhanced Royal Legion' joins the walk: the range maxes, the charge halves stack"
         );
         let plain = pin_unit("aof", "mummified_undead", &[], e);
         assert_eq!((plain.royal_legion_range_in, plain.royal_legion_charge_in), (0.0, 0.0));
