@@ -18,7 +18,6 @@
   "groups": {
     "deploy_sequence": [
       "scripts/deployment_roll_off.gd:core_roll",
-      "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases"
     ],
     "deploy_arrival": [
@@ -338,6 +337,7 @@
         "scripts/solo/solo_controller.gd:_deploy_gates": "holds the mission gates the query of the core door deploy_place carries; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_zone_shapes": "holds the catalog zone shape the query of the core door deploy_place carries; decides nothing",
         "scripts/solo/solo_controller.gd:bases_of_slot": "packs one side's on-table model bases (the caller names which units to leave out) for the core doors deploy_place and deploy_gate_break",
+        "scripts/solo/solo_controller.gd:deploy_begin": "packs the side's rows for the core doors deploy_side_units and deploy_fill_seeded, applies their fill and drop lists to the nodes, then takes the queues the core door deploy_order drew (Scout and Ambush flags included) and stashes them; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_main_total": "returns how many main units the core door deploy_order queued for the AI (input of deploy_turn); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_pending": "returns how many units are left in the AI's main queue the core door deploy_order drew; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_phases_of": "returns the mission catalog's deployment phase list: data lookup, decides nothing",
@@ -350,7 +350,7 @@
         "scripts/solo/solo_controller.gd:deploy_take_queue": "hands over the units left in the AI's queue once the phases are past, so the table sets aside the count the core door deploy_turn reserved",
         "scripts/solo/solo_controller.gd:nearest_enemy_gap_in": "measures a landed unit's gap to the nearest enemy for the Ambush Beacon log line and the decision record; the core door arrive_one placed it",
         "scripts/solo/solo_controller.gd:roles_assign": "maps the roll-off winner's role pick to the attacker and defender slots; decides nothing",
-        "scripts/solo/solo_controller.gd:unit_has_scout": "reads whether a unit's roster (its own rules or an item grant) carries Scout: list data the deployment doors receive as a flag",
+        "scripts/solo/solo_controller.gd:unit_has_scout": "returns the core door deploy_scout's answer for the unit's profile: the Scout flag the deployment doors receive; decides nothing",
         "scripts/solo/solo_controller.gd:unit_has_vanguard": "reads whether a unit carries Vanguard through the rules registry (the gate the placement reads): list data the deployment doors receive",
         "scripts/solo/solo_controller.gd:vanguard_notes": "holds the Vanguard log lines other functions wrote; decides nothing",
         "scripts/solo/solo_controller.gd:_vanguard_note": "builds a log or prompt text from values other functions decided",
