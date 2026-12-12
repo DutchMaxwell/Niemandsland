@@ -506,25 +506,40 @@ use super::*;
     }
 
     /// "Bane in Melee Aura" (main.gd:6540): a striker's own "… Aura" rule
-    /// never fires — nothing stamps at the current epoch (the aura expansion
-    /// hands the base rule to the unit), while epoch 0 keeps the flat read.
+    /// never fires — below 138 nothing stamps (the listed-name read keeps
+    /// the aura inert); from 138 (CURRENT_RULES_EPOCH) the generic "<X> Aura"
+    /// grant hands "Bane in Melee" to the unit and the striker's MELEE half
+    /// fires on the granted base — the aura name itself still never fires —
+    /// while epoch 0 keeps the flat read.
     #[test]
     fn bane_in_melee_aura_never_fires_for_its_own_striker() {
         assert_eq!(
-            bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", crate::acts::EPOCH_137_TOUGH_OWNER_PICKS),
             (false, false),
-            "the aura name itself is skipped"
+            "below 138 the aura name alone stamps nothing"
+        );
+        assert_eq!(
+            bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            (false, true),
+            "from 138 the granted 'Bane in Melee' fires the melee half"
         );
         assert_eq!(bane_stamp_of("Bane in Melee Aura", "gf", "robot_legions", 0), (true, true), "flat Gen-0 reading");
     }
 
-    /// "Bane when Shooting Aura" (main.gd:6540): the same aura skip.
+    /// "Bane when Shooting Aura" (main.gd:6540): the same aura skip — below
+    /// 138 inert, from 138 the granted "Bane when Shooting" fires the
+    /// shooting half.
     #[test]
     fn bane_when_shooting_aura_never_fires_for_its_own_striker() {
         assert_eq!(
-            bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", crate::acts::EPOCH_137_TOUGH_OWNER_PICKS),
             (false, false),
-            "the aura name itself is skipped"
+            "below 138 the aura name alone stamps nothing"
+        );
+        assert_eq!(
+            bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", crate::acts::CURRENT_RULES_EPOCH),
+            (true, false),
+            "from 138 the granted 'Bane when Shooting' fires the shooting half"
         );
         assert_eq!(bane_stamp_of("Bane when Shooting Aura", "gf", "robot_legions", 0), (true, true), "flat Gen-0 reading");
     }

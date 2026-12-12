@@ -35,9 +35,11 @@ use super::*;
     // Evasive / Stealth / Shielded / Fast / Shot Modifier / Utility Buff, no
     // `grants` param) — nothing to grant, the entry IS the read. Pinned by
     // the entry's own number, at the exact name, with the rule-less control
-    // leg. Shielded Aura and Fast Aura are the census's "recognised, read by
-    // nobody" shape in this core — pinned INERT (byte-equal to the rule-less
-    // carrier), which fails the moment anyone over-credits them.
+    // leg. Shielded Aura, Evasive Aura and Fast Aura are the census's
+    // "recognised, read by nobody" shape below EPOCH_138_GENERIC_AURA —
+    // pinned INERT at 137 (byte-equal to the rule-less carrier); from 138
+    // the generic "<X> Aura" grant hands their base, pinned by equality
+    // with the base's own read at its row.
     //
     // The names come from the ledger's auras family (41 rows, proof_kind
     // none); the two length asserts below fail loudly if a wave adds or
@@ -214,9 +216,9 @@ use super::*;
 
         // Evasive Aura (aof/ossified_undead): the `evasive_alias` stamp is
         // the Machine-Fog/Empyrean-Spirit Boost pair's own — the plain
-        // Evasive-primitive entry is read by nobody in this core, so the
-        // honest pin is INERTNESS (it fails the moment anyone over-credits
-        // the name).
+        // Evasive-primitive entry is read by nobody below EPOCH_138; the
+        // epoch-split INERT-at-137 / granted-from-138 pin sits with the
+        // other two unread names at the foot of this test.
 
         // Stealth Aura (aof/eternal_wardens): the Stealth-primitive alias —
         // hit_penalty 1 within over_in 9.
@@ -268,19 +270,42 @@ use super::*;
         );
 
         // Shielded Aura (aof/dragon_empire), Evasive Aura
-        // (aof/ossified_undead) and Fast Aura (aof/vampiric_undead) are the
-        // census's "recognised, read by nobody" shape in this core: no walk
-        // reads them, so the honest pin is INERTNESS — byte-identical to the
-        // rule-less carrier, which fails the moment anyone over-credits
-        // the names.
-        for (aura, system, faction) in [
-            ("Shielded Aura", "aof", "dragon_empire"),
-            ("Evasive Aura", "aof", "ossified_undead"),
-            ("Fast Aura", "aof", "vampiric_undead"),
+        // (aof/ossified_undead) and Fast Aura (aof/vampiric_undead): the
+        // census's "recognised, read by nobody" shape BELOW
+        // EPOCH_138_GENERIC_AURA — no walk reads them, so the honest pin is
+        // INERTNESS at 137 (byte-identical to the rule-less carrier, which
+        // fails the moment anyone over-credits the names). From 138
+        // (CURRENT_RULES_EPOCH) the generic "<X> Aura" grant hands the base
+        // rule to the unit: the aura carrier is then byte-identical to the
+        // carrier printing the base directly — the granted effect, asserted
+        // by equality with the base's own read — and each base's own number
+        // is asserted on the carrier.
+        for (aura, base, system, faction) in [
+            ("Shielded Aura", "Shielded", "aof", "dragon_empire"),
+            ("Evasive Aura", "Evasive", "aof", "ossified_undead"),
+            ("Fast Aura", "Fast", "aof", "vampiric_undead"),
         ] {
-            let us = aura_carrier(system, faction, &[aura], crate::acts::CURRENT_RULES_EPOCH);
-            let bare = aura_carrier(system, faction, &[], crate::acts::CURRENT_RULES_EPOCH);
-            assert_eq!(dbg_of(&us), dbg_of(&bare), "{aura}: read by nobody — the carrier must stay inert");
+            // At 137: still inert — below the gate the listed-name read
+            // keeps the name unread.
+            let us137 = aura_carrier(system, faction, &[aura], crate::acts::EPOCH_137_TOUGH_OWNER_PICKS);
+            let bare137 = aura_carrier(system, faction, &[], crate::acts::EPOCH_137_TOUGH_OWNER_PICKS);
+            assert_eq!(dbg_of(&us137), dbg_of(&bare137),
+                "{aura}: at 137 read by nobody — the carrier must stay inert");
+            // From 138: the grant fires — the carrier equals the base's own read.
+            let granted = aura_carrier(system, faction, &[aura], crate::acts::CURRENT_RULES_EPOCH);
+            let direct = aura_carrier(system, faction, &[base], crate::acts::CURRENT_RULES_EPOCH);
+            assert_eq!(dbg_of(&granted), dbg_of(&direct),
+                "{aura}: from 138 the generic grant hands '{base}' — the carrier equals the base's own read");
+            match aura {
+                "Shielded Aura" => assert!(granted.ctx.shielded, "Shielded Aura grants Shielded: ctx.shielded"),
+                "Evasive Aura" => assert!(granted.ctx.evasive, "Evasive Aura grants Evasive: ctx.evasive"),
+                "Fast Aura" => {
+                    let mods = granted.solo_move_grant_mods.expect("Fast Aura grants Fast: the move-grant fold fires");
+                    assert!(mods.fast_printed, "Fast printed on the carrier");
+                    assert_eq!((mods.fast_advance, mods.fast_rush), (2.0, 4.0), "Fast's own advance_mod/rush_mod");
+                }
+                _ => {}
+            }
         }
         assert_eq!(GRANT_ROWS.len() + 8, 41, "the ledger's full auras family: 33 grant + 8 direct");
     }

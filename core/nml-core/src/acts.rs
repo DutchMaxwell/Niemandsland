@@ -1126,7 +1126,18 @@ pub const EPOCH_136_ROUND_START_ORDER: u32 = 136;
 ///   wounded model is the same lead the Deadly picks are forced onto (`sim::wounded_tough_lead`). A joined hero's own
 ///   wounds force nothing (heroes last). The automatic order never picks against it: AI games are unchanged.
 pub const EPOCH_137_TOUGH_OWNER_PICKS: u32 = 137;
-pub const CURRENT_RULES_EPOCH: u32 = 137;
+/// EPOCH 138 (the generic "<X> Aura" grant; 137 is the last wound-assignment change):
+/// `CURRENT_RULES_EPOCH` is bumped to 138 and the recorder mirror (`act_recorder.gd`) stamps 138 in the same
+/// change. Records stamped 137 or below replay byte-exact.
+/// - GF / AoF Advanced Rulebook 3.6.0, the "*X* Aura" rule text: "This model and its unit get *X*." The import
+///   expansion (`opr_army_manager.gd:_expand_auras` / `list_to_profile.py:_expand_auras`) already stamped the
+///   bare base of ANY carried "<X> Aura" onto the unit and its heroes, and the table read it back generically
+///   (`AiEv.aura_granted_rule`: strip " Aura"; an "Aura Channel" entry hands its `grants` verbatim). The core
+///   expanded only its frozen twenty Aura-Channel names plus the fifteen Boost-Aura names, so an unlisted aura
+///   ("Stealth Aura", "Evasive Aura", ...) was lost in the core. From 138 the core grants the base of every
+///   carried "<X> Aura" (`unit::expand_generic_aura`); below 138 the old listed-name read is kept byte-exact.
+pub const EPOCH_138_GENERIC_AURA: u32 = 138;
+pub const CURRENT_RULES_EPOCH: u32 = 138;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2525,7 +2536,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 137, "the live epoch is EPOCH_137_TOUGH_OWNER_PICKS");
+        assert_eq!(CURRENT_RULES_EPOCH, 138, "the live epoch is EPOCH_138_GENERIC_AURA");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2535,11 +2546,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":137}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":138}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 137"
+            "a fresh play_game() now stamps the bumped epoch, 138"
         );
     }
 
