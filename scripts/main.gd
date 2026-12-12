@@ -1444,19 +1444,21 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 				"Re-Deployment: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [
 				(rd["unit"] as GameUnit).get_name(), float(rd["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(rd["unit"] as GameUnit))], true)
 	if battle_log != null and opr_army_manager != null and not solo_ai_slots.has(solo_controller.human_slot):
-		var carrier: GameUnit = null
+		var carrier_name := ""
 		for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 			var gu := u as GameUnit
 			if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()):
-				carrier = SoloController.redeploy_carrier_of(gu)
-				if carrier != null:
+				var hero_index := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_carrier", BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)["hero_index"])
+				var living: Array = gu.get_attached_heroes().filter(func(h): return h != null and h.get_alive_count() > 0)
+				if hero_index >= 0 and living.size() >= hero_index:
+					carrier_name = (gu if hero_index == 0 else living[hero_index - 1]).get_name()
 					break
-		if carrier != null:
+		if carrier_name != "":
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
 				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
 				+ "Move them by hand - the game does not check this yet.")
-				% [carrier.get_name(), "the AI" if first == solo_controller.ai_slot else "you"], false)
+				% [carrier_name, "the AI" if first == solo_controller.ai_slot else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,
