@@ -2010,6 +2010,38 @@ impl NmlCore {
         d
     }
 
+    /// D7-R12 — the Reinforcement blocker circles (`deployment::reinforcement_blockers`): `models` = one row per
+    /// standing model `[player, x, z, base_radius_m, reserve, embarked]` (world XZ metres), `own_player` = the
+    /// returning copy's owner (-1 = no original unit: plain bases), `enemy_ring_m` = the reinforcement enemy ring
+    /// (`reinforcement_zone`'s `ring_m`). Answers one `{"pos": Vector2, "radius"}` circle per blocking model: every
+    /// live, non-reserve, non-embarked model blocks with its own base radius, an ENEMY model's circle grows by the
+    /// ring. This only converts.
+    #[func]
+    fn reinforcement_blockers(&self, models: VarArray, own_player: i64, enemy_ring_m: f64) -> VarArray {
+        let facts: Vec<nml_core::deployment::ReinforcementBlocker> = models.iter_shared().filter_map(|v| {
+            let a = v.try_to::<VarArray>().ok()?;
+            if a.len() < 6 {
+                return None;
+            }
+            Some(nml_core::deployment::ReinforcementBlocker {
+                player: plain::int(&a.at(0)),
+                pos: (plain::num(&a.at(1)), plain::num(&a.at(2))),
+                base_radius_m: plain::num(&a.at(3)),
+                reserve: plain::flag(&a.at(4)),
+                embarked: plain::flag(&a.at(5)),
+            })
+        }).collect();
+        let circles = nml_core::deployment::reinforcement_blockers(&facts, own_player, enemy_ring_m);
+        let mut out = VarArray::new();
+        for c in circles {
+            let mut d = VarDictionary::new();
+            d.set("pos", Vector2::new(c.pos.0 as f32, c.pos.1 as f32));
+            d.set("radius", c.radius);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
     /// D7-R8 — whether a Reinforcement copy with `placed` of its `size` models placed arrives (`"arrive"`) or is lost
     /// (`"lost"`; `deployment::reinforcement_place_outcome`, the whole copy or nothing).
     #[func]
