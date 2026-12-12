@@ -16,7 +16,7 @@ fn header() -> String {
         .map(|k| format!(r#""{k}":{}"#, PROFILE.replace("__K__", k)))
         .collect::<Vec<_>>()
         .join(",");
-    format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{{profiles}}}}}}"#)
+    format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{{profiles}}}}}"#)
 }
 
 fn unit(player: i64, x: f64, z: f64, aircraft: bool, dormant: bool, attached: &[&str], attached_to: &str) -> String {
