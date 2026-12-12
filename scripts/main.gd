@@ -6186,51 +6186,81 @@ func _solo_log_own_gap_refusal(member: GameUnit, target: GameUnit, weapon: Strin
 
 ## The board's sight (`TerrainOverlay.sight`) with every OTHER unit's alive models as blockers: the base circle
 ## where the model really stands, its height off the core's base table, a per-unit key for the <1" gap-closure and
-## the Aircraft flag (an Aircraft flies high — its base blocks no line of sight, GF v3.5.1 p.13). The shooter's
-## and the target's own units — and their attached heroes — are excluded (p.5: you always see through your
-## own unit and can always see the target). null without a board.
+## the Aircraft flag (an Aircraft flies high — its base blocks no line of sight, GF v3.5.1 p.13). WHICH units block
+## is the core's answer (`NmlCore.los_blockers` over `sight::blocker_units`): the shooter's and the target's own
+## units — and their attached heroes — never block (p.5: you always see through your own unit and can always see
+## the target; D10, GF v3.5.1 p.14: a joined hero IS part of its host's unit), and a reserve unit is off-table —
+## it blocks no sight lines (findings 3/4). The table packs the live facts and the standing models, decides
+## nothing. null without a board.
 func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Object:
 	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return null
-	var rows := PackedFloat64Array()
-	var keys := PackedInt64Array()
-	var air := PackedByteArray()
-	var excluded := {}
-	for id in _solo_los_chain_ids(exclude_a) + _solo_los_chain_ids(exclude_b):
-		excluded[id] = true
+	var keys: Array = []
+	var hosts: Array = []
+	var reserve: Array = []
+	var heroes: Array = []
 	for g in (opr_army_manager.get_all_game_units() if opr_army_manager != null else []):
 		var gu := g as GameUnit
-		if gu == null or excluded.has(gu.get_instance_id()) or SoloController.unit_in_reserve(gu):
-			continue   # a reserve unit is off-table — it blocks no sight lines (findings 3/4)
+		if gu == null:
+			continue
+		var host: Variant = gu.get_attached_to() if gu.has_method("get_attached_to") else null
+		keys.append(gu.get_instance_id())
+		hosts.append(host.get_instance_id() if host is GameUnit else -1)
+		reserve.append(SoloController.unit_in_reserve(gu))
+		if gu.has_method("get_attached_heroes"):
+			for h in gu.get_attached_heroes():
+				if h != null:
+					heroes.append(gu.get_instance_id())
+					heroes.append(h.get_instance_id())
+	var answer: Dictionary = CoreActivation.rules_core().los_blockers({"keys": keys, "hosts": hosts,
+		"reserve": reserve, "heroes": heroes, "from": (exclude_a.get_instance_id() if exclude_a != null else 0),
+		"to": (exclude_b.get_instance_id() if exclude_b != null else 0)}, AiActRecorder.rules_epoch)
+	var blocking: PackedInt64Array = answer.get("blockers", PackedInt64Array())
+	var rows := PackedFloat64Array()
+	var row_keys := PackedInt64Array()
+	var air := PackedByteArray()
+	for g in (opr_army_manager.get_all_game_units() if opr_army_manager != null else []):
+		var gu := g as GameUnit
+		if gu == null or not blocking.has(gu.get_instance_id()):
+			continue   # off-table reserve and both endpoints' see-through chains: the core's los_blockers left them out
 		var flies: bool = SoloController.is_aircraft(gu)
 		for m in gu.get_alive_models():
 			var node: Node3D = (m as ModelInstance).node
 			if node == null or not is_instance_valid(node):
 				continue
 			rows.append_array(SoloController.sight_row(m))
-			keys.append(gu.get_instance_id())
+			row_keys.append(gu.get_instance_id())
 			air.append(1 if flies else 0)
-	return terrain_overlay.sight().with_blockers(rows, keys, air)
+	return terrain_overlay.sight().with_blockers(rows, row_keys, air)
 
 
 ## The unit keys (instance ids) of `u`'s own unit for the p.5 see-through carve-out. D10 (Q1): a joined hero
 ## counts as part of its host's unit (GF v3.5.1 p.14), so its host squad and the host's other joined heroes
-## are "their own unit" too. Empty for null.
+## are "their own unit" too. WHICH members belong is the core's answer (`NmlCore.los_blockers` walking
+## `sight::sight_excluded` over a mini-view of `u` and its host); the table packs the links, decides nothing.
+## Empty for null.
 func _solo_los_chain_ids(u: GameUnit) -> Array:
-	var ids: Array = []
 	if u == null:
-		return ids
-	var chain: Array = [u]
+		return []
 	var host: Variant = u.get_attached_to() if u.has_method("get_attached_to") else null
-	if host is GameUnit:
-		chain.append(host)
-	for member in chain:
-		ids.append(member.get_instance_id())
-		if member.has_method("get_attached_heroes"):
-			for h in member.get_attached_heroes():
+	var members: Array = [u, host] if host is GameUnit else [u]
+	var keys: Array = []
+	var hosts: Array = []
+	var reserve: Array = []
+	var heroes: Array = []
+	for member in members:
+		var mu := member as GameUnit
+		keys.append(mu.get_instance_id())
+		hosts.append(-1)
+		reserve.append(SoloController.unit_in_reserve(mu))
+		if mu.has_method("get_attached_heroes"):
+			for h in mu.get_attached_heroes():
 				if h != null:
-					ids.append(h.get_instance_id())
-	return ids
+					heroes.append(mu.get_instance_id())
+					heroes.append(h.get_instance_id())
+	var answer: Dictionary = CoreActivation.rules_core().los_blockers({"keys": keys, "hosts": hosts,
+		"reserve": reserve, "heroes": heroes, "from": keys[0], "to": keys[0]}, AiActRecorder.rules_epoch)
+	return Array(answer.get("excluded", PackedInt64Array()))
 
 
 ## Representative base radius (metres) of a unit — the LARGEST of its alive models — so the sight cylinder

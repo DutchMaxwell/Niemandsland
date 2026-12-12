@@ -746,35 +746,48 @@ pub fn unit_height_m(state: &State, i: usize, rules_epoch: u32) -> f64 {
     h
 }
 
+/// The see-through exclusion set of a sight line's endpoints — the walk `blockers_of_at` runs before it shapes
+/// any cylinder: a named unit and its joined heroes never block (p.5: you always see through your own unit and
+/// can always see the target), and from `EPOCH_66_DISTANCE_TRUTH` (D10) a named endpoint that IS a joined hero
+/// also excludes its host and the host's other joined heroes (they are the same unit, GF v3.5.1 p.14).
+/// `attached` / `attached_to` are the unit-graph legs the walk reads; the game's State carries them.
+pub fn sight_excluded(attached: &[Vec<usize>], attached_to: &[Option<usize>], endpoints: &[usize], rules_epoch: u32) -> HashSet<usize> {
+    let mut excluded = HashSet::new();
+    for &u in endpoints {
+        excluded.insert(u);
+        excluded.extend(attached[u].iter().copied());
+        // D10: a named endpoint can itself be a joined hero. Its host and
+        // siblings belong to the same unit and cannot block its sight line.
+        if rule_on(rules_epoch, EPOCH_66_DISTANCE_TRUTH) {
+            if let Some(host) = attached_to[u] {
+                excluded.insert(host);
+                excluded.extend(attached[host].iter().copied());
+            }
+        }
+    }
+    excluded
+}
+
+/// The blocking decision of a sight line without geometry — the leg `blockers_of_at` walks before it shapes any
+/// cylinder: every unit except the `sight_excluded` chains and the dormant ones (a unit still in Ambush reserve
+/// is off-table and blocks nothing, findings 3/4), in unit order. The caller brings the geometry.
+pub fn blocker_units(attached: &[Vec<usize>], attached_to: &[Option<usize>], dormant: &[bool], endpoints: &[usize], rules_epoch: u32) -> Vec<usize> {
+    let excluded = sight_excluded(attached, attached_to, endpoints, rules_epoch);
+    (0..dormant.len()).filter(|&i| !excluded.contains(&i) && !dormant[i]).collect()
+}
+
 /// Every OTHER unit's alive models as blocker cylinders —
-/// `main._solo_los_blockers` :4192-4207. The two named units and their attached
-/// heroes never block (p.5: you always see through your own unit and can always
-/// see the target); a unit still in Ambush reserve is off-table and blocks
-/// nothing (`dormant`).
+/// `main._solo_los_blockers`. Which units block is `blocker_units`' answer (the two named units and their
+/// attached heroes never block, p.5; a unit still in Ambush reserve is off-table and blocks nothing,
+/// `dormant`); this shapes the cylinders around it.
 pub fn blockers_of(state: &State, from: usize, to: usize, rules_epoch: u32) -> Vec<Blocker> {
     blockers_of_at(state, from, to, rules_epoch, rules_epoch)
 }
 
 /// `blockers_of`, with the epoch the blocker HEIGHTS follow (`model_height_at`) apart from the one the rest reads.
 fn blockers_of_at(state: &State, from: usize, to: usize, rules_epoch: u32, height_epoch: u32) -> Vec<Blocker> {
-    let mut excluded = HashSet::new();
-    for &u in &[from, to] {
-        excluded.insert(u);
-        excluded.extend(state.attached[u].iter().copied());
-        // D10: a named endpoint can itself be a joined hero. Its host and
-        // siblings belong to the same unit and cannot block its sight line.
-        if rule_on(rules_epoch, EPOCH_66_DISTANCE_TRUTH) {
-            if let Some(host) = state.attached_to[u] {
-                excluded.insert(host);
-                excluded.extend(state.attached[host].iter().copied());
-            }
-        }
-    }
     let mut out = Vec::new();
-    for i in 0..state.units() {
-        if excluded.contains(&i) || state.dormant[i] {
-            continue;
-        }
+    for i in blocker_units(&state.attached, &state.attached_to, &state.dormant, &[from, to], rules_epoch) {
         for (k, p) in state.positions[i].iter().enumerate() {
             let r = state.radii[i].get(k).copied().unwrap_or(0.016);
             out.push(Blocker {

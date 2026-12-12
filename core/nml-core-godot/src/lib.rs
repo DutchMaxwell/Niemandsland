@@ -1641,6 +1641,62 @@ impl NmlCore {
         nml_core::unit::chain_holder(host.alive, heroes.iter().map(|h| h.alive), epoch).map_or(-1, |k| k as i64)
     }
 
+    /// The core's blocking decision for one sight line (`sight::blocker_units`, the walk `blockers_of_at` runs before
+    /// it shapes any cylinder): whose models stand between two units, and which keys are the endpoints' own
+    /// see-through chains (`sight::sight_excluded`). `view` carries the table's live facts, read not decided: `keys`
+    /// one instance id per game unit in table order, `hosts` each unit's host key (-1 for none), `reserve` each
+    /// unit's Ambush-reserve flag, `heroes` the joined heroes as (host key, hero key) pairs, and `from` / `to` the
+    /// two endpoints' keys (0 = none). Answers `{"excluded": [the endpoints' chain keys], "blockers": [the blocking
+    /// units' keys, in table order]}`; `{}` (reason in `last_error()`) without a `keys` list. The rule is the
+    /// core's; this only marshals.
+    #[func]
+    fn los_blockers(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        self.last_error.clear();
+        let mut d = VarDictionary::new();
+        let list = |k: &str| view.get(k).map(|v| crate::plain::any_array(&v)).unwrap_or_default();
+        let keys: Vec<i64> = list("keys").iter_shared().map(|v| crate::plain::int(&v)).collect();
+        if keys.is_empty() {
+            self.last_error = "los_blockers: the view carries no keys".to_string();
+            return d;
+        }
+        let hosts: Vec<i64> = list("hosts").iter_shared().map(|v| crate::plain::int(&v)).collect();
+        let heroes: Vec<i64> = list("heroes").iter_shared().map(|v| crate::plain::int(&v)).collect();
+        let reserve: Vec<bool> = list("reserve").iter_shared().map(|v| crate::plain::flag(&v)).collect();
+        let mut slot_of = std::collections::HashMap::new();
+        for (i, k) in keys.iter().enumerate() {
+            slot_of.entry(*k).or_insert(i);
+        }
+        let mut attached = vec![Vec::new(); keys.len()];
+        let mut attached_to: Vec<Option<usize>> = vec![None; keys.len()];
+        for (i, hk) in hosts.iter().enumerate().take(keys.len()) {
+            // -1 or a key the view does not carry is no host; the State read drops unknown keys the same way.
+            if let Some(&s) = slot_of.get(hk) {
+                attached_to[i] = Some(s);
+            }
+        }
+        for pair in heroes.chunks_exact(2) {
+            if let (Some(&a), Some(&b)) = (slot_of.get(&pair[0]), slot_of.get(&pair[1])) {
+                attached[a].push(b);
+            }
+        }
+        let dormant: Vec<bool> = (0..keys.len()).map(|i| reserve.get(i).copied().unwrap_or(false)).collect();
+        let from = view.get("from").map_or(0, |v| crate::plain::int(&v));
+        let to = view.get("to").map_or(0, |v| crate::plain::int(&v));
+        let mut endpoints = Vec::new();
+        if let Some(&f) = slot_of.get(&from) {
+            endpoints.push(f);
+        }
+        if let Some(&t) = slot_of.get(&to) {
+            endpoints.push(t);
+        }
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let excluded = nml_core::sight::sight_excluded(&attached, &attached_to, &endpoints, epoch);
+        let blocking = nml_core::sight::blocker_units(&attached, &attached_to, &dormant, &endpoints, epoch);
+        d.set("excluded", &(0..keys.len()).filter(|&i| excluded.contains(&i)).map(|i| keys[i]).collect::<PackedInt64Array>());
+        d.set("blockers", &blocking.iter().map(|&i| keys[i]).collect::<PackedInt64Array>());
+        d
+    }
+
     /// Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12, `terrain::majority_in_cover`): one unit's living models as
     /// 4-number rows `[x, y, z, base radius m]`, `built_models` the models it was built with, `type_at` the board read
     /// (`SoloController.terrain_type_at`, Vector3 -> terrain type). An invalid Callable reads no cover.
