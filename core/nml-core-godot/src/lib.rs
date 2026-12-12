@@ -2130,6 +2130,25 @@ impl NmlCore {
         PackedFloat64Array::from(&[gap, height][..])
     }
 
+    /// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, through
+    /// `CoreActivation.melee_verdict`): the two gap facts [`melee_gap`] measures — the nearest pair within the
+    /// epoch's vertical strike reach (`gap_in`, INF when no pair clears it, with its `height_in`) and the flat
+    /// pair (`flat_gap_in`, `flat_height_in`) — against the engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF
+    /// Advanced Rules v3.5.1 p.8/p.9: a charge landing within 1" of base edge snaps into contact and fights).
+    /// The epoch is folded into the measured facts, so the door takes no epoch. Answers `{"ok", "reason":
+    /// "in_range" | "above" | "out_of_range", "gap_in", "height_in"}` — the pair the reason names; the table
+    /// keeps the measuring and the refusal texts only.
+    #[func]
+    fn melee_engage_verdict(&self, gap_in: f64, height_in: f64, flat_gap_in: f64, flat_height_in: f64) -> VarDictionary {
+        let (ok, reason, gap, height) = nml_core::combat::melee_engage_verdict(gap_in, height_in, flat_gap_in, flat_height_in);
+        let mut d = VarDictionary::new();
+        d.set("ok", ok);
+        d.set("reason", &GString::from(reason));
+        d.set("gap_in", gap);
+        d.set("height_in", height);
+        d
+    }
+
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",

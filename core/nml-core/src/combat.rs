@@ -475,6 +475,28 @@ pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<
     out
 }
 
+/// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, read through
+/// the `NmlCore.melee_engage_verdict` door): the measured gap facts of two units against the engage distance
+/// ([`crate::sim::MELEE_ENGAGE_IN`], GF/AoF Advanced Rules v3.5.1 p.8/p.9 — a charge landing within 1" of base
+/// edge snaps into contact and fights). `gap_in` / `height_in` are the nearest pair within the epoch's vertical
+/// strike reach ([`contact_gap_in`]'s Some leg; INF when no pair clears the height); `flat_gap_in` /
+/// `flat_height_in` the nearest pair without the height filter (the 3.6 charge-from distance). A gap within the
+/// engage distance is chargeable (`in_range`); with no pair in reach, a flat pair within it is the height-blocked
+/// `above`; otherwise `out_of_range`, with the pair the reason names. Answers `(ok, reason, gap_in, height_in)`.
+/// The table keeps the measuring and the refusal texts only.
+pub fn melee_engage_verdict(gap_in: f64, height_in: f64, flat_gap_in: f64, flat_height_in: f64) -> (bool, &'static str, f64, f64) {
+    if gap_in <= crate::sim::MELEE_ENGAGE_IN {
+        return (true, "in_range", gap_in, height_in);
+    }
+    if gap_in.is_infinite() {
+        if flat_gap_in <= crate::sim::MELEE_ENGAGE_IN {
+            return (false, "above", flat_gap_in, flat_height_in);
+        }
+        return (false, "out_of_range", flat_gap_in, flat_height_in);
+    }
+    (false, "out_of_range", gap_in, height_in)
+}
+
 /// `AiEv.block_chance` ai_ev.gd:441-446 — one save die at Defense+AP; Bane
 /// re-rolls the defender's unmodified 6s once.
 #[inline]
@@ -1399,5 +1421,33 @@ mod contact_gap_tests {
         assert!((gx - (10.0 - (sx + R) / crate::IN2M)).abs() < 1e-4, "{gx}");
         assert!((gz - (10.0 - (sz + R) / crate::IN2M)).abs() < 1e-4, "{gz}");
         assert_eq!(contact_gap_in(&[], &along_x, None), (f64::INFINITY, 0.0));
+    }
+
+    /// The door the table's target gate reads (`NmlCore.melee_engage_verdict`) answers exactly what the internal
+    /// engage comparison answers on the same measured facts: within `sim::MELEE_ENGAGE_IN` of an in-reach pair
+    /// `in_range`, a flat-only pair within it `above`, beyond it `out_of_range`, each with the pair the reason
+    /// names. Red on main: the verdict function and the door do not exist there.
+    #[test]
+    fn the_engage_verdict_matches_the_internal_comparison_on_measured_facts() {
+        let (_, v36) = melee_reach_in(crate::acts::EPOCH_73_V36);
+        let a = [base(0.0, 0.0, 0.0)];
+        // The fixtures straddle the core's 1" engage distance: a 0.5" edge gap inside it, a 2.0" one beyond;
+        // 4" up at EPOCH_73_V36 no pair clears the 3" vertical reach, so only the flat pair names it.
+        let cases = [
+            ([base(1.5, 0.0, 0.0)], (true, "in_range"), false),
+            ([base(3.0, 0.0, 0.0)], (false, "out_of_range"), false),
+            ([base(1.5, 4.0, 0.0)], (false, "above"), true),
+            ([base(3.0, 4.0, 0.0)], (false, "out_of_range"), true),
+        ];
+        for (b, (want_ok, want_reason), flat_pair) in cases {
+            let (gap, height) = contact_gap_in(&a, &b, Some(v36));
+            let (flat_gap, flat_height) = contact_gap_in(&a, &b, None);
+            let (ok, reason, gap_in, height_in) = melee_engage_verdict(gap, height, flat_gap, flat_height);
+            assert_eq!((ok, reason), (want_ok, want_reason), "gap {gap} flat {flat_gap}");
+            let (w_gap, w_height) = if flat_pair { (flat_gap, flat_height) } else { (gap, height) };
+            assert_eq!(gap_in, w_gap, "the reason names its pair: {reason}");
+            assert_eq!(height_in, w_height);
+        }
+        assert_eq!(crate::sim::MELEE_ENGAGE_IN, 1.0, "the door reads the core's engage distance");
     }
 }

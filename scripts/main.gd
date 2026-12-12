@@ -9840,7 +9840,8 @@ func _solo_log_target_refusal(target: GameUnit, verdict: String) -> void:
 
 ## "" when the target is attackable, else the human-readable reason. Shooting validity is PER MODEL
 ## (GF v3.5.1 p.8): the target is valid when at least ONE of the attacker's models has range + LOS.
-## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict).
+## Target DOOR: the rules core decides (CoreActivation.shoot_verdict / melee_verdict); the table keeps
+## the measuring and the exact refusal texts.
 func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) -> String:
 	if SoloController.combined_alive(attacker) <= 0:
 		return "attacker destroyed"
@@ -9849,18 +9850,17 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 	if melee:
 		# BASE-CONTACT measure (field-test finding 5): the true base-to-base gap between the nearest models,
 		# not the unit-centre distance (which failed for wide/multi-model units the player had in contact).
-		# Within MELEE_ENGAGE_IN of an enemy base counts as chargeable — the snap on confirm closes it to
-		# clean contact (GF/AoF v3.5.1 p.9 "Who Can Strike": base contact folds into the 2" strike reach).
-		var gap := CoreActivation.melee_gap_in(attacker, target)
-		if gap <= SoloController.MELEE_ENGAGE_IN:
+		# The verdict is the core's (CoreActivation.melee_verdict -> NmlCore.melee_engage_verdict over
+		# sim::MELEE_ENGAGE_IN): within it of an enemy base counts as chargeable — the snap on confirm
+		# closes it to clean contact (GF/AoF v3.5.1 p.9 "Who Can Strike": base contact folds into the 2"
+		# strike reach). The table keeps the measure and the refusal texts only.
+		var verdict := CoreActivation.melee_verdict(attacker, target)
+		if bool(verdict["ok"]):
 			return ""
-		if is_inf(gap):
-			var info := CoreActivation.melee_gap(attacker, target, false)
-			if info["gap_in"] <= SoloController.MELEE_ENGAGE_IN:
-				return "%.1f\" above — melee reaches %.0f\" up (%s)" \
-					% [info["height_in"], CoreActivation.melee_vertical_reach(0.0, 0.0)[0], OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
-			gap = info["gap_in"]
-		return "not in melee range (%.1f\" — move into base contact)" % gap
+		if str(verdict["reason"]) == "above":
+			return "%.1f\" above — melee reaches %.0f\" up (%s)" \
+				% [verdict["height_in"], CoreActivation.melee_vertical_reach(0.0, 0.0)[0], OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
+		return "not in melee range (%.1f\" — move into base contact)" % float(verdict["gap_in"])
 	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
 
