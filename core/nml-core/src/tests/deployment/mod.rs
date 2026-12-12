@@ -72,6 +72,7 @@
     mod reserve_claim;
     mod arrival_rings;
     mod deploy_unit_kind;
+    mod deploy_scout;
     mod redeploy_carrier;
     mod place_no_stack;
     mod cargo_aboard;

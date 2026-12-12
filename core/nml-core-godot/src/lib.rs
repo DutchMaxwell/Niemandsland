@@ -1785,6 +1785,13 @@ impl NmlCore {
         d
     }
 
+    /// Whether the deployment doors treat the unit `profile` as a Scout (`deployment::deploy_scout`): the unit's own
+    /// rule or an item-granted one. The flag `SideUnit.scout` carries into `deploy_order` / `scouts_set_aside`.
+    #[func]
+    fn deploy_scout(&self, profile: VarDictionary) -> bool {
+        nml_core::deployment::deploy_scout(&crate::plain::profile_of(&profile))
+    }
+
     /// D7 (M5) — the worst ring breach of a human Ambush arrival (`deployment::arrival_breach`): `own_in` the arriver's
     /// ring, `enemies` one `[gap_in, repel_in]` per enemy unit on the table. `{}` when no ring is breached, else
     /// `{"gap_in", "ring_in", "repel"}`. The rule is the core's; this only converts.

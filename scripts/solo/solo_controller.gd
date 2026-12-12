@@ -9487,17 +9487,13 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]
 
 
-## Same item-grant-aware check for Scout (B9 scout phase).
+## The Scout flag for the deployment doors, asked of the core (`NmlCore.deploy_scout`); decides nothing.
 static func unit_has_scout(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
-	if gu.has_special_rule("Scout"):
-		return true
-	for granted_list in (gu.unit_properties.get("item_grants", {}) as Dictionary).values():
-		for granted in granted_list:
-			if str(granted).split("(")[0].strip_edges() == "Scout":
-				return true
-	return false
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return bool(_claim_core.deploy_scout(BattleSim._unit_profile(gu)))
 
 
 ## The Vanguard family test for the 3.6 gap (UX-14): the same registry gate the placement reads.
