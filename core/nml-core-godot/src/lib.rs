@@ -566,6 +566,21 @@ impl NmlCore {
         actcall::regroup_of(&self.slab[i].as_ref().unwrap().cap.state, &unit.to_string(), model_slot, terrain)
     }
 
+    /// T19 — the Hit & Run step the core's `tray_hit_and_run` takes for `unit` on handle `h` after its own attack: the
+    /// gate (the family / the matching half, the mixed unit, once per round) and the move are the core's. `after_shoot`
+    /// is the table's trigger (true after a volley, false after melee). Answers `{"ok": true, "moved", "mixed", "rule",
+    /// "move_in", "units": {key: [Vector3, ..]}}` (the unit and its living joined heroes, world metres); the table lands
+    /// the positions with its own writer. Reads only.
+    #[func]
+    fn hit_and_run(&mut self, h: i64, unit: GString, after_shoot: bool) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::hit_and_run_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, after_shoot)
+    }
+
     /// The charge close-in (`nml_core::mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h` (the board after the
     /// charge move and the snap), every model of `charger` (and its joined heroes) not yet in base contact with `target` is
     /// re-placed from `origins` (WORLD metres, where each stood before the charge: the unit's alive models, then each joined

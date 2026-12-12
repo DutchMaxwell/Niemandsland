@@ -4155,6 +4155,47 @@ static func regroup(main, gu: GameUnit, fell: ModelInstance) -> bool:
 	return true
 
 
+## T19 — the core's own post-attack Hit & Run step for `gu` on the board as it stands: the family / matching-half gate, the
+## UX-19 mixed refusal, the once-per-round stamp and the move are the core's (`sim.rs` `tray_hit_and_run`). The step's
+## positions land with the table's own writer; the refusal line goes to `SoloController.last_hit_and_run_note`. True = the
+## unit stepped. `after_shoot` = the trigger leg (true after a volley, false after melee).
+static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool) -> bool:
+	sc.last_hit_and_run_note = ""
+	var h := capture_sc(sc)
+	if h == 0:
+		return false
+	var core: Object = sc._core_node_ready()
+	var r: Dictionary = core.hit_and_run(h, gu.unit_id, after_shoot)
+	core.release(h)
+	if not bool(r.get("ok", false)):
+		push_error("hit_and_run: the core refused %s: %s" % [gu.get_name(), r.get("reason", "")])
+		return false
+	if bool(r.get("mixed", false)):
+		sc.last_hit_and_run_note = "Hit & Run: %s stays put - not every model in the unit has the rule" % gu.get_name()
+	if not bool(r.get("moved", false)):
+		return false
+	var units: Dictionary = r.get("units", {})
+	for key in units:
+		var mover: GameUnit = sc.army_manager.game_units.get(str(key))
+		if mover == null:
+			continue
+		var alive := mover.get_alive_models()
+		var ps: Array = units[key]
+		var models: Array = []
+		var to: Array = []
+		for i in mini(alive.size(), ps.size()):
+			var m: ModelInstance = alive[i]
+			if m.node != null and is_instance_valid(m.node):
+				models.append(m)
+				to.append(ps[i])
+		if not models.is_empty():
+			sc._apply_model_positions(models, to)
+	var round_no := int(sc._current_round())
+	gu.unit_properties["hit_and_run_round"] = round_no
+	sc._sync_unit_latch(gu, "moved_round", round_no)
+	return true
+
+
 ## The charge close-in (core `mv::close_in`, `NmlCore.charge_close_in`; from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN): once
 ## the AI charge has moved and snapped, the core re-places every charging model not yet in base contact from where it stood
 ## before the charge (the move's own paths, `last_move_paths` path[0]) within the band: into base contact, or as close as

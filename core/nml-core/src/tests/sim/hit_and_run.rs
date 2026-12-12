@@ -2,6 +2,43 @@ use super::*;
 
     // ------------------------------------------------- BLOCK B5: Hit & Run ---
 
+    /// T19 door: `hit_and_run_step` reports exactly the step `tray_hit_and_run` takes on the same clone (the unit's end
+    /// positions, the rule and its band), and it names the joined hero when `hero_attach` folds it into the step.
+    #[test]
+    fn the_hit_and_run_door_reports_the_step_the_tray_takes() {
+        let (st, mut statics) = buff_line();
+        statics[0].hit_and_run_active = true;
+        let terrain = crate::terrain::Terrain::default();
+        let mut direct = st.clone();
+        assert!(tray_hit_and_run(&statics, &mut direct, 0, Seams::default(), Cover::Board(&terrain), true));
+        let a = crate::sim::hit_and_run_step(&statics, &st, 0, Seams::default(), Cover::Board(&terrain), true).expect("a step");
+        assert!(a.moved, "the door names the step the tray took");
+        assert!(!a.mixed);
+        assert_eq!(a.rule, "Hit & Run");
+        assert_eq!(a.move_in, crate::sim::HIT_AND_RUN_MOVE_IN);
+        assert_eq!(a.units, vec![(0, direct.positions[0].clone())]);
+        let on = Seams { hero_attach: true, ..Seams::default() };
+        let mut folded = st.clone();
+        assert!(tray_hit_and_run(&statics, &mut folded, 0, on, Cover::Board(&terrain), true));
+        let b = crate::sim::hit_and_run_step(&statics, &st, 0, on, Cover::Board(&terrain), true).expect("a step");
+        assert_eq!(b.units, vec![(0, folded.positions[0].clone()), (1, folded.positions[1].clone())]);
+    }
+
+    /// UX-19: a unit where only some models carry the family steps nobody, and the door names the refusal (`mixed`) the
+    /// table prints as `last_hit_and_run_note`.
+    #[test]
+    fn the_hit_and_run_door_names_the_mixed_unit_that_stays_put() {
+        let (st, mut statics) = buff_line();
+        statics[0].hit_and_run_active = true;
+        statics[1].hit_and_run_active = false;
+        let terrain = crate::terrain::Terrain::default();
+        let seams = Seams { rules_epoch: crate::acts::EPOCH_73_V36, ..Seams::default() };
+        let a = crate::sim::hit_and_run_step(&statics, &st, 0, seams, Cover::Board(&terrain), true).expect("a state");
+        assert!(!a.moved, "a mixed unit steps nobody");
+        assert!(a.mixed, "the door names the refusal");
+        assert!(a.units.is_empty());
+    }
+
     /// BLOCK B5 — a shot lands (`buff_line()`'s "a" vs "b" at 12"), and the
     /// bearer steps EXACTLY 3" directly AWAY from "b" (the only living enemy)
     /// on the SAME activation. Dice-free: the tray ends in the identical state

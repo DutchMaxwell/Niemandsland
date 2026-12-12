@@ -1358,7 +1358,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# melee — the once-per-round 3" step, EV-scored in the controller. The trigger says which half
 	# qualifies (shoot vs charge).
 	if hnr_attacked and not unit.is_destroyed() \
-			and solo_controller.hit_and_run_move(unit, bool(report.get("can_shoot", false))):
+			and CoreActivation.hit_and_run(solo_controller, unit, bool(report.get("can_shoot", false))):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
 	elif hnr_attacked and not unit.is_destroyed() and battle_log != null \

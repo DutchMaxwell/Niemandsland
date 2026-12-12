@@ -4668,6 +4668,43 @@ fn tray_hit_and_run(
     true
 }
 
+/// T19 DOOR — the answer `tray_hit_and_run` gives `si` on `state`, read without a tray. `moved` false when the rule does
+/// not step (no carrier, the matching half absent, the mixed unit, used this round, no enemy or no room); `mixed` marks
+/// the refusal line UX-19 names. `units` holds the unit and every living joined hero whose models the step moved, in
+/// alive order (world metres). The step is the resolver's own function run on a clone; this adds no rule.
+pub struct HitAndRunAnswer {
+    pub moved: bool,
+    pub mixed: bool,
+    pub rule: String,
+    pub move_in: f32,
+    /// (unit index, end positions in alive order) for each unit the step moved.
+    pub units: Vec<(usize, Vec<[f64; 3]>)>,
+}
+
+pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> Option<HitAndRunAnswer> {
+    if si >= state.units() {
+        return None;
+    }
+    let us = &statics[state.roster.profile[si]];
+    let mixed = hit_and_run_mixed(statics, state, si, after_shoot, seams.rules_epoch);
+    let mut next = state.clone();
+    let moved = tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot);
+    let (rule, move_in) = if us.hit_and_run_rule.is_empty() {
+        ("Hit & Run".to_string(), HIT_AND_RUN_MOVE_IN)
+    } else {
+        (us.hit_and_run_rule.clone(), us.hit_and_run_move_in)
+    };
+    let mut units = Vec::new();
+    if moved {
+        for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| next.alive[h] > 0)) {
+            if next.positions[u] != state.positions[u] {
+                units.push((u, next.positions[u].clone()));
+            }
+        }
+    }
+    Some(HitAndRunAnswer { moved, mixed, rule, move_in, units })
+}
+
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
 /// table's `_run_human_attack` tail, now for every charge): the same step and the same Retreating Strike the acting unit
 /// takes, with `after_shoot = false` (the full rule or the Fighter half). Every exit that is not "the unit does not carry

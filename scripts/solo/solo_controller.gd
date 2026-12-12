@@ -8805,56 +8805,6 @@ func hit_and_run_drag_allowed(unit: GameUnit, distance_in: float, after_shoot :=
 	return true
 
 
-func hit_and_run_move(unit: GameUnit, after_shoot: bool = true) -> bool:
-	last_hit_and_run_note = ""
-	if unit == null or army_manager == null or unit.is_destroyed() or unit.get_alive_count() <= 0:
-		return false
-	var rule := _hit_and_run_pick(unit, after_shoot)
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		var carriers := 0 if rule.is_empty() else 1
-		var models := 1
-		for h in unit.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0:
-				models += 1
-				carriers += 0 if _hit_and_run_pick(hero, after_shoot).is_empty() else 1
-		if carriers > 0 and carriers < models:
-			last_hit_and_run_note = "Hit & Run: %s stays put - not every model in the unit has the rule" % unit.get_name()
-			return false
-	if rule.is_empty():
-		return false
-	var round_no := _current_round()
-	if int(unit.unit_properties.get("hit_and_run_round", -1)) == round_no:
-		return false   # one shared per-round use (a both-halves bearer is hypothetical — documented)
-	var move_in := float(RulesRegistry.unit_param(unit, rule, "move_in", HIT_AND_RUN_MOVE_IN))
-	var centre := unit_centre(unit)
-	var enemy := _nearest_enemy_of(unit)
-	var obj_pos := _nearest_uncontrolled_objective(centre, unit)
-	var has_obj: bool = obj_pos != NO_OBJECTIVE
-	var moved := false
-	if _position_solver_active() and enemy != null:
-		var weapons := _unit_weapons(unit)
-		var archetype := AiEv.classify(weapons, AiEv.ctx_for(unit, false, 0))
-		var sol := _solve_position(unit, enemy, weapons, archetype, move_in, move_in, obj_pos, has_obj,
-			AiDecision.Toward.OBJECTIVE if has_obj else AiDecision.Toward.ENEMY, false)
-		if bool(sol.get("used", false)):
-			_move_toward(unit, sol.get("goal", centre) as Vector3, move_in, false)
-			moved = true
-	if not moved and enemy != null:
-		_move_away(unit, unit_centre(enemy), move_in)
-		moved = true
-	if moved:
-		unit.unit_properties["hit_and_run_round"] = round_no
-		# DS-HR1 (lead ruling): a unit that stepped away has MOVED this round — the core stamps moved_round on its
-		# Hit & Run step (sim.rs tray_hit_and_run), so Entrenched / Artillery / the stationary reads agree.
-		_sync_unit_latch(unit, "moved_round", round_no)
-		record_decision({"kind": "move", "unit": unit.get_name(),
-			"rule": "Hit & Run: once per round, up to 3\" after shooting or being in melee — EV-scored spot, else a step away from the nearest enemy",
-			"candidates": [], "chosen": "hit-and-run %.0f\"" % move_in, "why": "hit-and-run step",
-			"data": {"round": round_no}})
-	return moved
-
-
 # === Teleport / Ethereal — the before-attack reposition (design #816, PR 1, table side) =========
 # Official text (Teleport): "Once per activation, before attacking, you may place this model
 # anywhere fully within 3\" of its position when using Advance/Charge actions, or fully within

@@ -156,7 +156,7 @@ func _door(s: int) -> Dictionary:
 	var report := {"unit": att, "moved": false, "action": AiDecision.Action.HOLD, "can_shoot": true}
 	await _main._run_ai_shooting(report)
 	var landed := _positions(att)
-	var tail: bool = _main.solo_controller.hit_and_run_move(att, true)
+	var tail: bool = CoreActivation.hit_and_run(_main.solo_controller, att, true)
 	var out := {"took": CoreActivation.ai_runs - runs, "tail": tail, "splits": CoreActivation.stamp_splits - splits, "hnr": int(att.unit_properties.get("hit_and_run_round", -1)),
 		"centre_in": _centre_in(before, landed), "landed": landed, "after_tail": _positions(att),
 		"foe_alive": (units[1] as GameUnit).get_alive_count()}
