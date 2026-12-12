@@ -71,7 +71,10 @@ func test_a_joined_commander_still_grants_re_deployment() -> void:
 	var out := solo.redeployment_pass(2)
 	assert_int(out.size()).override_failure_message("the host re-deploys: %s" % str(out)).is_equal(1)
 	assert_object((out[0] as Dictionary)["unit"]).is_equal(host)
-	assert_bool(SoloController.redeploy_carrier_of(host) == hero).is_true()
+	var carrier_read: Dictionary = (ClassDB.instantiate("NmlCore") as Object) \
+		.call("redeploy_carrier", BattleSim._unit_profile(host), AiActRecorder.rules_epoch)
+	assert_int(int(carrier_read["hero_index"])).override_failure_message("the door names the joined hero: %s" % str(carrier_read)) \
+		.is_equal(1)
 
 
 ## The human side chooses for itself (by hand today): the core moves none of the player's units.

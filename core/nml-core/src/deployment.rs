@@ -2794,6 +2794,48 @@ pub fn redeploy_cap(specs: &[UnitSpec]) -> usize {
     specs.iter().find(|s| s.re_deploy && s.model_count > 0).map_or(0, |s| s.re_deploy_max_units.unwrap_or(2).max(0) as usize)
 }
 
+/// Who carries Re-Deployment for the unit `p` at `rules_epoch` (3.6.1 army books, Re-Deployment; the table asked this
+/// through `NmlCore.redeploy_carrier` in place of its own registry walk): `(0, max_units)` when the unit itself
+/// carries it, `(k + 1, max_units)` when its k-th ALIVE attached hero does (the `redeploy_carrier_of` order,
+/// solo_controller.gd:8760-8762), `(-1, 0)` when none. The host leg is [`crate::unit::unit_rule_active`]; a hero leg
+/// is the same read on a living joined hero's rule list under the army's book — a joined hero fields the army's book
+/// (opr_army_manager.gd:2338-2363), so its `(system, faction)` keys are the host's, and
+/// `Profile.attached_hero_rules` carries ALIVE heroes only, in attach order. The rule is the core's; the table only
+/// packs the profile.
+pub fn redeploy_carrier(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> (i64, i64) {
+    use crate::rules::has_special_rule;
+    const RULE: &str = "Re-Deployment";
+    reg.set_rules_epoch(rules_epoch);
+    if crate::unit::unit_rule_active(reg, p, RULE) {
+        return (0, crate::unit::re_deployment_max_units_of(reg, p, rules_epoch));
+    }
+    // The table walks the heroes when the registry cannot answer for the unit (rules_registry.gd unit_rule_active:
+    // own rule, or the faction/common primitive). The profile carries no per-hero faction, and every join shares the
+    // host's army book, so the host's keys resolve the hero's list too.
+    let map_gate = {
+        let map = reg.rules_for(&p.game_system);
+        map.empty || map.has_primitive(&p.faction_folder, RULE)
+    };
+    if map_gate {
+        for (k, hero) in p.attached_hero_rules.iter().enumerate() {
+            if has_special_rule(hero, RULE) {
+                // Ungated read on purpose: `re_deployment_max_units_of` gates on the HOST's `unit_rule_active`
+                // (unit.rs:6434) and would answer 0 for a hero carrier, while the table read the CARRIER's entry
+                // ungated (`RulesRegistry.unit_param(carrier, ...)`, solo_controller.gd:8729).
+                let max_units = {
+                    let map = reg.rules_for(&p.game_system);
+                    match map.lookup(&p.faction_folder, RULE) {
+                        Some(e) => e.param_i("max_units", 2).max(0),
+                        None => 2, // the table's own fallback (unit.rs:6439)
+                    }
+                };
+                return (k as i64 + 1, max_units);
+            }
+        }
+    }
+    (-1, 0)
+}
+
 /// [`redeployment_pass`] with the side that activates next (`first_side` 0 = side 1, 1 = side 2). From
 /// `EPOCH_122_REDEPLOY_BOOK` the book's law: each side holding the rule may re-place up to [`redeploy_cap`] of its
 /// [`redeploy_eligible`] units, the sides alternate one unit at a time starting with `first_side`, and a side that finds

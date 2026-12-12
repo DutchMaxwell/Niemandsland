@@ -2592,6 +2592,21 @@ impl NmlCore {
         self.deploy_call("deploy_redeploy", || deploycall::redeploy(&query_json.to_string(), &terrain))
     }
 
+    /// Who carries Re-Deployment on the unit `profile` (`deployment::redeploy_carrier`), asked in place of the table's
+    /// own registry walk: `{"hero_index"` -1 nobody, 0 the unit itself, k >= 1 its k-th living attached hero,
+    /// `"max_units"` the carrier's book entry `max_units` (2 when the entry names none, 0 when nobody carries)`}`.
+    /// The rule is the core's; this only converts.
+    #[func]
+    fn redeploy_carrier(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (hero_index, max_units) = nml_core::deployment::redeploy_carrier(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("hero_index", hero_index);
+        d.set("max_units", max_units);
+        d
+    }
+
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;
     /// returns one bool per die, true = the unit arrives this round.
     #[func]

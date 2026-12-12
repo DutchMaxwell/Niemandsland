@@ -8670,6 +8670,7 @@ func redeployment_pass(first_side: int = 1) -> Array:
 	var zoned := [false, false]
 	var by_key := {}
 	var rows: Array = []
+	var core: Object = ClassDB.instantiate("NmlCore")
 	for u in army_manager.get_all_game_units():
 		var unit := u as GameUnit
 		var ms: Array = _deploy_models(unit) if unit != null and unit.get_alive_count() > 0 else []
@@ -8679,7 +8680,7 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		if pid != 1 and pid != 2:
 			continue
 		var base_rows: Array = _deploy_base_rows(ms)
-		var carrier: GameUnit = redeploy_carrier_of(unit)
+		var carrier_read: Dictionary = core.call("redeploy_carrier", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
 		if _deploy_zone_of.has(unit) and not zoned[pid - 1] and not RulesRegistry.unit_rule_active(unit, "Scout"):
 			var z: Rect2 = _deploy_zone_of[unit]   # the side's zone of record (a Scout's is its band)
@@ -8689,15 +8690,13 @@ func redeployment_pass(first_side: int = 1) -> Array:
 			"scout": RulesRegistry.unit_rule_active(unit, "Scout"),
 			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
 			"regiment": _is_regiment(unit), "skirmish": RulesRegistry.book_chain_in(unit) <= 6.0,
-			"facing_rad": (ms[0] as ModelInstance).node.rotation.y, "re_deploy": carrier != null and ai_slots.has(pid),
-			"max_units": int(RulesRegistry.unit_param(carrier, "Re-Deployment", "max_units", 2)) if carrier != null else 2})
+			"facing_rad": (ms[0] as ModelInstance).node.rotation.y, "re_deploy": int(carrier_read["hero_index"]) >= 0 and ai_slots.has(pid), "max_units": int(carrier_read["max_units"]) if int(carrier_read["hero_index"]) >= 0 else 2})
 		by_key[unit.get_name()] = unit
 	var marks: Array = []
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
 	var q := {"units": rows, "zones": zones, "objectives": marks, "first_side": first_side if first_side == 2 else 1,
 		"table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048], "rules_epoch": AiActRecorder.rules_epoch}
-	var core: Object = ClassDB.instantiate("NmlCore")
 	var res: Dictionary = core.call("deploy_redeploy", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
 	if res.is_empty():
 		push_error("NmlCore.deploy_redeploy refused Re-Deployment: %s" % str(core.call("last_error")))
@@ -8714,18 +8713,6 @@ func redeployment_pass(first_side: int = 1) -> Array:
 	if not out.is_empty():
 		deploy_finish()
 	return out
-
-
-## The unit (or a hero joined to it) whose Re-Deployment the army holds, or null. A joined Commander is attached to its
-## host; its rule still counts for the army (the book's rule is the army's to use, wherever the hero stands).
-static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
-	if RulesRegistry.unit_rule_active(unit, "Re-Deployment"):
-		return unit
-	for h in unit.get_attached_heroes():
-		var hero := h as GameUnit
-		if hero != null and hero.get_alive_count() > 0 and RulesRegistry.unit_rule_active(hero, "Re-Deployment"):
-			return hero
-	return null
 
 
 ## D7 (M4) — the unit's three arrival rings in metres, asked of the rules core (`NmlCore.arrival_rings`, read off the
