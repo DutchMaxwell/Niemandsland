@@ -5299,6 +5299,63 @@ fn boost_aura_name_of(p: &Profile, base: &str) -> String {
         .unwrap_or_else(|| format!("{base} Aura"))
 }
 
+/// The generic "<X> Aura" read (the table's `AiEv.aura_granted_rule` / `aura_granted_rules`): every carried
+/// aura across the unit and its attached heroes — the base of "<X> Aura" ("X", any qualifier kept: "Bane in
+/// Melee"), an `Aura Channel` entry handing its `grants` verbatim ("Ravage Aura" -> "Ravage(+1)"). Below
+/// `EPOCH_73_V36` the read is the bare strip the table always applied. Additive and deduped in carried order;
+/// the aura entry itself is never removed. Reads the registry; decides nothing beyond the grant channel.
+pub fn table_aura_granted_bases(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<String> {
+    let map = reg.rules_for(&p.game_system);
+    let mut out: Vec<String> = Vec::new();
+    for raw in p.special_rules.iter().chain(p.attached_hero_rules.iter().flatten()) {
+        let s = raw.trim();
+        let Some(stripped) = s.strip_suffix(" Aura") else { continue };
+        let mut base = stripped.trim().to_string();
+        if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
+            if let Some(e) = map.lookup(&p.faction_folder, s) {
+                if e.primitive.as_deref() == Some("Aura Channel") {
+                    let carried = e.param_s("grants").trim();
+                    if !carried.is_empty() {
+                        base = carried.to_string();
+                    }
+                }
+            }
+        }
+        if !base.is_empty() && !out.iter().any(|b| b == &base) {
+            out.push(base);
+        }
+    }
+    out
+}
+
+/// The generic aura expansion (`EPOCH_138_GENERIC_AURA`): every base `table_aura_granted_bases` reads joins
+/// the unit's own list AND every attached hero's — the import twin's `_expand_auras` member loop, additive and
+/// deduped (the loader's own exact-match test). This is the leg the core was missing: it expanded only its
+/// frozen listed names, so an unlisted "<X> Aura" (not an Aura-Channel entry the fold already reads) was lost.
+/// Below 138 the profile passes through UNCLONED, so every earlier-epoch replay is byte-exact.
+pub(crate) fn expand_generic_aura<'a>(reg: &mut Registries, p: &'a Profile, rules_epoch: u32) -> Cow<'a, Profile> {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_138_GENERIC_AURA) {
+        return Cow::Borrowed(p);
+    }
+    let bases = table_aura_granted_bases(reg, p, rules_epoch);
+    let mut expanded = p.clone();
+    for base in bases.iter() {
+        if !expanded.special_rules.iter().any(|r| r == base) {
+            expanded.special_rules.push(base.clone());
+            // Rules-must-log: the unit, the aura entry that fired, the grant.
+            crate::sim::trace_rule("aura", &format!("{base} Aura (unit {})", p.name), &format!("grants '{base}'"));
+        }
+    }
+    for hero in expanded.attached_hero_rules.iter_mut() {
+        for base in bases.iter() {
+            if !hero.iter().any(|r| r == base) {
+                hero.push(base.clone());
+            }
+        }
+    }
+    Cow::Owned(expanded)
+}
+
 /// Rules 3.6 (`EPOCH_73_V36`): the Precision Charge / Fighter BASES pay the carrier model itself (its own rules). Below
 /// the gate they read nothing; from it a model that also carries the Aura keeps the Aura's single +1 (the import copies
 /// the base onto every Aura carrier). GD twin: `AiEv.precision_base_stands_down`.
@@ -8031,6 +8088,9 @@ impl UnitStatic {
         let p: &Profile = &aura_leg;
         let boost_leg = expand_boost_aura(p, rules_epoch);
         let p: &Profile = &boost_leg;
+        // The generic "<X> Aura" grant (EPOCH_138_GENERIC_AURA): the leg the listed-name waves missed.
+        let generic_leg = expand_generic_aura(reg, p, rules_epoch);
+        let p: &Profile = &generic_leg;
         let mut unimplemented: Vec<Unimplemented> = Vec::new();
         // The Aura-Channel fold (rules-wave3-aura1, epoch 6) runs BEFORE any
         // read: the granted bases join a CLONE of the profile's own rule lists

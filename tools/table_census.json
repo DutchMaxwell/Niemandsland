@@ -62,10 +62,7 @@
       "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
       "scripts/solo/ai_spell.gd:COIN_FLIP_P"
     ],
-    "planner_shared": [
-      "scripts/solo/ai_ev.gd:aura_granted_rules",
-      "scripts/solo/ai_ev.gd:aura_granted_rule"
-    ],
+    "planner_shared": [],
     "move_executor": [],
     "move_tree": [
       "scripts/solo/solo_controller.gd:_act"
@@ -1123,13 +1120,6 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_ev.gd:aura_granted_rules": [
-      "scripts/opr_army_manager.gd:expand_auras_of"
-    ],
-    "scripts/solo/ai_ev.gd:aura_granted_rule": [
-      "@planner_shared",
-      "scripts/main.gd:_log_aura_grants"
-    ],
     "scripts/solo/ai_ev.gd:lacerate_only": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev",
@@ -1531,7 +1521,7 @@
   "planner_tags": {
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "",
-      "live_helper": "aura_granted_rule aura_granted_rules",
+      "live_helper": "",
       "table_dead": "",
       "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance ctx_for lacerate_only over_in_gate profile_ev rules_view stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"

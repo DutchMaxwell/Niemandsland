@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## NML-931 — the nine dead aura families.
 ##
 ## An army-book "X Aura" reads "this model and its unit get X", and the import expands it by stamping
-## the bare name X onto the unit (OPRArmyManager._expand_auras -> AiEv.aura_granted_rules). So the aura
+## the bare name X onto the unit (OPRArmyManager._expand_auras -> NmlCore.ev_aura_grants). So the aura
 ## only DOES something if something resolves: either the aura entry itself carries a primitive
 ## (pattern A), or a rule named exactly X resolves for the SAME (system, faction) through the registry's
 ## faction->common fallback (pattern B). Nine families satisfied neither — the unit was handed a name

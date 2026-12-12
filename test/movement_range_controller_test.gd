@@ -223,7 +223,15 @@ func test_aura_swift_cancels_unit_slow_end_to_end() -> void:
 	assert_int(_controller().move_bands_for_props(slowed)["advance"]).is_equal(4)
 	var hero := GameUnit.new()
 	hero.unit_properties = {"special_rules": ["Hero", "Swift Aura"], "player_id": 1, "name": "H"}
-	var granted: Array = AiEv.aura_granted_rules([hero])
+	var view := {
+		"game_system": RulesRegistry.system_of_unit(hero),
+		"faction_folder": RulesRegistry.faction_of_unit(hero),
+		"special_rules": hero.get_special_rules(),
+		"attached_hero_rules": [],
+	}
+	var granted: Array = []
+	for b in AiEv.core.ev_aura_grants(view, AiActRecorder.rules_epoch):
+		granted.append(str(b))
 	assert_bool(granted.has("Swift")).is_true()
 	var b := _controller().move_bands_for_props({"special_rules": ["Slow"] + granted})
 	assert_int(b["advance"]).is_equal(6)
