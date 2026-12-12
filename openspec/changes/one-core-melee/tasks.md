@@ -28,3 +28,9 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 - [x] 4.1 The core takes the charged defender's Hit & Run step and Retreating Strike behind rules epoch 117; delete
   `_solo_retreating_strike`.
+
+## 5. Census bookings, 12.12. (doors without behaviour change)
+
+- [x] 5.1 refactor(core): the melee vertical reach comes from the rules core (`NmlCore.melee_vertical_reach`) (#4551).
+- [x] 5.2 refactor(core): the melee target verdict (`main._solo_validate_target`'s melee leg) is the core's
+  `combat::melee_engage_verdict` over `sim::MELEE_ENGAGE_IN`; the table keeps the measuring and the refusal texts (#4558).

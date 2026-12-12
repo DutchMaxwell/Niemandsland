@@ -206,3 +206,13 @@ existing deployment parity suites green with zero script errors.
   within 9" of all other models"; AoF: Skirmish p.7 6"). No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/place_models.rs`, `test/one_core/core_place_models_door_test.gd` (sweep against
   the frozen table drop, planted fault), identity games. Epoch: none.
+
+## 14. Census bookings, 12.12. (doors and relabels without behaviour change)
+
+- [x] 14.1 chore(census): the Reinforcement preferred point read (`main._reinforcement_prefer_point`) decides nothing; it is
+  a deployment adapter (#4550).
+- [x] 14.2 refactor(deploy): the Scout redeploy distance comes from the rules core; `deploy_begin` is an adapter (#4553).
+- [x] 14.3 chore(census): the reserve table-presence read (`main._solo_reserve_table_presence`) is a hand-over sensing
+  step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
+- [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
+  `arrive_one`; it decides nothing (#4559).
