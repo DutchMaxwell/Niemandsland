@@ -17,11 +17,13 @@ use super::*;
             "the rule-less carrier stays inert");
     }
 
-    /// A Utility Buff aura whose registry entry ALREADY carries its grant is not stripped again.
-    /// gf/robot_legions "Unstoppable when Shooting Aura" resolves to `{primitive: Utility Buff,
-    /// grants_rule: Unstoppable, scope: shooting}`: the entry hands "Unstoppable" out itself, so the
-    /// generic leg must add nothing. The old strip added a second reading ("Unstoppable when
-    /// Shooting", a Lacerate alias) and the door witness read 3 rolls instead of the pinned 2.
+    /// A Utility Buff aura whose registry entry ALREADY carries its grant is not stripped again BY THE
+    /// EXPANSION — while the door keeps answering as the table always did. gf/robot_legions
+    /// "Unstoppable when Shooting Aura" resolves to `{primitive: Utility Buff, grants_rule: Unstoppable,
+    /// scope: shooting}`: the entry hands "Unstoppable" out itself, so the epoch-138 expansion leg adds
+    /// nothing. The door still returns the strip base ("Unstoppable when Shooting", a Lacerate alias) —
+    /// main's answer, which the import stamps onto the unit; the double reading the door witness caught
+    /// (3 rolls instead of the pinned 2) came from the expansion leg only.
     #[test]
     fn a_utility_buff_aura_that_grants_its_rule_is_not_stripped_again() {
         let tpl = AURA_HEADER.replace(
@@ -31,9 +33,10 @@ use super::*;
         let header = read_act_header(&tpl).expect("header");
         let mut reg = Registries::new(&repo_root());
         let p = header.profiles.get("carrier").expect("carrier");
-        assert!(
-            table_aura_granted_bases(&mut reg, p, 138).is_empty(),
-            "the entry's own `grants_rule` is the grant: no strip base joins"
+        assert_eq!(
+            table_aura_granted_bases(&mut reg, p, 138),
+            vec!["Unstoppable when Shooting".to_string()],
+            "the door answers as the table always did (main): the strip base joins at every epoch"
         );
         let original = p.special_rules.clone();
         let expanded = expand_generic_aura(&mut reg, p, 138);
