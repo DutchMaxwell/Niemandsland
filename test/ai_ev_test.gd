@@ -373,14 +373,22 @@ func test_precise_raises_ev() -> void:
 
 
 func test_aura_granted_rules_extracts_base_keeping_qualifier() -> void:
-	# "X Aura" = "this model and its unit get X": the granted base keeps any qualifier and only drops the
-	# " Aura" suffix; non-aura rules are ignored. (Import-time expander input.)
+	# "X Aura" = "this model and its unit get X": the core grants the base and only drops the
+	# " Aura" suffix; non-aura rules are ignored. (The import expander's input, through the core door.)
 	var hero := GameUnit.new()
 	hero.unit_properties = {"player_id": 1, "name": "H",
 		"special_rules": ["Furious Aura", "Bane in Melee Aura", "Hero"]}
 	var body := GameUnit.new()
 	body.unit_properties = {"player_id": 1, "name": "U", "special_rules": ["Tough(3)"]}
-	var granted := AiEv.aura_granted_rules([body, hero])
+	var view := {
+		"game_system": RulesRegistry.system_of_unit(body),
+		"faction_folder": RulesRegistry.faction_of_unit(body),
+		"special_rules": body.get_special_rules(),
+		"attached_hero_rules": [hero.get_special_rules()],
+	}
+	var granted: Array = []
+	for b in AiEv.core.ev_aura_grants(view, AiActRecorder.rules_epoch):
+		granted.append(str(b))
 	assert_bool(granted.has("Furious")).is_true()
 	assert_bool(granted.has("Bane in Melee")).is_true()
 	assert_bool(granted.has("Hero")).is_false()   # not an aura

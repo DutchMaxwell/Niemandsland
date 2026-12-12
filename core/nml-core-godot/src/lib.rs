@@ -1607,6 +1607,21 @@ impl NmlCore {
         d
     }
 
+    /// The granted bases of a unit's carried "<X> Aura" rules (`unit::table_aura_granted_bases`, the old
+    /// `AiEv.aura_granted_rules`): `view` is the member dictionary (`plain::profile_of`-shaped) - `game_system`,
+    /// `faction_folder`, `special_rules` and `attached_hero_rules` (one rule list per attached hero). Answers one
+    /// entry per granted base, deduped, in carried order. The rule is the core's; this only converts.
+    #[func]
+    fn ev_aura_grants(&mut self, view: VarDictionary, rules_epoch: i64) -> PackedStringArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
+        let p = crate::plain::profile_of(&view);
+        nml_core::unit::table_aura_granted_bases(reg, &p, epoch)
+            .iter().map(|b| GString::from(b.as_str())).collect()
+    }
+
     /// Whether EVERY living member of the joined unit carries `rule` (`unit::table_rule_on`, All). `view` is
     /// `AiEv.rules_view`: `alive`, `special_rules` and `heroes` (one such member per attached hero; none for Takedown's
     /// unit of [1]). The rule is the core's; this only converts.

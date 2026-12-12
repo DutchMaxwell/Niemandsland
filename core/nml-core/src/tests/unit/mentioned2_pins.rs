@@ -294,15 +294,23 @@ use super::*;
 
     /// "Rapid Charge Aura" (gf/alien_hives, Fast primitive, charge_only,
     /// rush_mod 4): the row's own entry rides the per-name carrier list —
-    /// +4" rush/charge only, no advance half; epoch 0 (below the fold's own
+    /// below 138 the aura-only feed extends the charge band by its own +4",
+    /// no advance half; from 138 (CURRENT_RULES_EPOCH) the generic grant
+    /// appends "Rapid Charge" beside it (the post-import shape) and the
+    /// per-name stack sums to +8; epoch 0 (below the fold's own
     /// `EPOCH_3_TABLE_RULES` gate) keeps the band None.
     #[test]
     fn a_rapid_charge_aura_extends_the_charge_band_by_four_at_the_current_epoch() {
+        assert_eq!(
+            quickfast_bands("rapid_charge_aura_unit", crate::acts::EPOCH_137_TOUGH_OWNER_PICKS),
+            Some(Bands { advance: 0.0, rush: 4.0, ..Default::default() }),
+            "below 138 the aura entry's own rush_mod, charge-only"
+        );
         let epoch = crate::acts::CURRENT_RULES_EPOCH;
         assert_eq!(
             quickfast_bands("rapid_charge_aura_unit", epoch),
-            Some(Bands { advance: 0.0, rush: 4.0, ..Default::default() }),
-            "the aura entry's own rush_mod, charge-only"
+            Some(Bands { advance: 0.0, rush: 8.0, ..Default::default() }),
+            "from 138 the granted base joins the aura name — the per-name stack"
         );
         assert_eq!(quickfast_bands("rapid_charge_aura_unit", 0), None, "epoch 0 is pre-port (the fold's own gate, EPOCH_3_TABLE_RULES)");
     }

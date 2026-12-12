@@ -41,6 +41,18 @@ func _carrier(system: String, book: String, rules: Array) -> GameUnit:
 	return u
 
 
+## The core's granted base of one carried rule (the old `AiEv.aura_granted_rule`), through the door.
+func _aura_base(gu: GameUnit, rule: String) -> String:
+	var view := {
+		"game_system": RulesRegistry.system_of_unit(gu),
+		"faction_folder": RulesRegistry.faction_of_unit(gu),
+		"special_rules": [rule],
+		"attached_hero_rules": [],
+	}
+	var bases: PackedStringArray = AiEv.core.ev_aura_grants(view, AiActRecorder.rules_epoch)
+	return str(bases[0]) if not bases.is_empty() else ""
+
+
 func _solo_for(unit: GameUnit) -> SoloController:
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {unit.unit_id: unit}
@@ -90,6 +102,6 @@ func test_bounding_gate_holds_where_the_book_fields_it() -> void:
 ## Not-dropped control: the import expansion grants the aura's base rule by name in a book with no row.
 func test_the_two_aura_rules_are_granted_by_name_without_a_row() -> void:
 	var jesters := _carrier("gf", "elven_jesters", ["Increased Shooting Range Aura"])
-	assert_str(AiEv.aura_granted_rule(jesters, "Increased Shooting Range Aura")).is_equal("Increased Shooting Range")
+	assert_str(_aura_base(jesters, "Increased Shooting Range Aura")).is_equal("Increased Shooting Range")
 	var fleets := _carrier("gf", "high_elf_fleets", ["Shred when Shooting Aura"])
-	assert_str(AiEv.aura_granted_rule(fleets, "Shred when Shooting Aura")).is_equal("Shred when Shooting")
+	assert_str(_aura_base(fleets, "Shred when Shooting Aura")).is_equal("Shred when Shooting")

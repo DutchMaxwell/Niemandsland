@@ -2282,7 +2282,7 @@ func _order_units_heroes_after_host(units: Array) -> Array:
 ## OPR: a Hero unit can be "joined to" another unit (Army Forge sets the Hero's
 ## joinToUnit to the host's selectionId). Combined-unit halves were already merged
 ## away during parsing, so the remaining units carrying join_to_unit are Heroes.
-## Aura expansion (see AiEv.aura_granted_rules): for every unit, if any member (the unit or an attached
+## Aura expansion (see NmlCore.ev_aura_grants, the core's read): for every unit, if any member (the unit or an attached
 ## Hero) carries "X Aura", add the base rule X to the unit AND every attached Hero (so the "all models"
 ## checks see it too). Purely additive + deduped; grants regardless of whether X is modelled (an unmodelled
 ## base is simply inert — data refines, never breaks).
@@ -2301,7 +2301,20 @@ static func expand_auras_of(units: Array, by_unit: Dictionary) -> void:
 		var members: Array = [gu]
 		if gu.has_method("get_attached_heroes"):
 			members += gu.get_attached_heroes()
-		var granted: Array = AiEv.aura_granted_rules(members)
+		var hero_rules: Array = []
+		for i in range(1, members.size()):
+			var h := members[i] as GameUnit
+			if h != null:
+				hero_rules.append(h.get_special_rules())
+		var view := {
+			"game_system": RulesRegistry.system_of_unit(gu),
+			"faction_folder": RulesRegistry.faction_of_unit(gu),
+			"special_rules": gu.get_special_rules(),
+			"attached_hero_rules": hero_rules,
+		}
+		var granted: Array = []
+		for base in AiEv.core.ev_aura_grants(view, AiActRecorder.rules_epoch):
+			granted.append(str(base))
 		if granted.is_empty():
 			continue
 		for m in members:
