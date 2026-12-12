@@ -216,3 +216,5 @@ existing deployment parity suites green with zero script errors.
   step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
 - [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
   `arrive_one`; it decides nothing (#4559).
+- [x] 14.5 refactor(deploy): the round a Spawn or Split unit counts as having arrived comes from the rules core
+  (`NmlCore.arrival_stamp`: which origins count, from `EPOCH_73_V36`); `main._solo_stamp_rule_unit_arrival` is an adapter.

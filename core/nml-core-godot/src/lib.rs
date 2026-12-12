@@ -2573,6 +2573,16 @@ impl NmlCore {
         }
     }
 
+    /// The arrival stamp a rule-created unit carries (`deployment::arrival_stamp`): a unit a Spawn or
+    /// Split rule places counts as having arrived in `origin_round`, the same `ambush_arrived_round`
+    /// stamp the core's own arrivals write (rules 3.6 UX-16; no stamp below `EPOCH_73_V36`). Answers
+    /// `-1` when `origin` is no rule-unit arrival or the epoch predates the rule; the table only writes
+    /// the answer.
+    #[func]
+    fn arrival_stamp(&self, origin: GString, origin_round: i64, rules_epoch: i64) -> i64 {
+        nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
+    }
+
     /// Whether a hand-placed formation is legal (`deployment::ghost_legal`, `PlacementGhost.validate`'s law). Fail closed:
     /// a malformed query answers false and sets `last_error()`.
     #[func]

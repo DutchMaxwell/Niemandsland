@@ -71,6 +71,7 @@
     mod settle_verdicts;
     mod reserve_claim;
     mod arrival_rings;
+    mod arrival_stamp;
     mod deploy_unit_kind;
     mod deploy_scout;
     mod redeploy_carrier;
