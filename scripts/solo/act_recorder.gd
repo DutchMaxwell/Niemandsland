@@ -221,7 +221,9 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## The Regroup gather as a legal action of one band (as close as possible, short of an enemy's 1") is stamped 133 with
 ## EPOCH_133_REGROUP_BEST_EFFORT.
 ## The owner's wound picks that finish the wounded Tough model first (p.15) are stamped 137 with EPOCH_137_TOUGH_OWNER_PICKS.
-static var rules_epoch: int = 137
+## A joined hero whose host is destroyed activating on its own (Advanced 3.6.0 p.14) is stamped 139 with
+## EPOCH_139_LONE_HERO_ACTIVATES.
+static var rules_epoch: int = 139
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
