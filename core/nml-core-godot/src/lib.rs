@@ -1656,6 +1656,15 @@ impl NmlCore {
         nml_core::unit::chain_holder(host.alive, heroes.iter().map(|h| h.alive), epoch).map_or(-1, |k| k as i64)
     }
 
+    /// The living models of the joined unit `view` (`AiEv.rules_view`): the host's own plus each attached hero's
+    /// (`unit::combined_alive`, the resolver's `sim::combined_alive`). The table's `SoloController.combined_alive`
+    /// asks it; the rule is the core's, this only converts.
+    #[func]
+    fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
     /// The core's blocking decision for one sight line (`sight::blocker_units`, the walk `blockers_of_at` runs before
     /// it shapes any cylinder): whose models stand between two units, and which keys are the endpoints' own
     /// see-through chains (`sight::sight_excluded`). `view` carries the table's live facts, read not decided: `keys`
