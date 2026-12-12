@@ -488,27 +488,15 @@ func _load_game(path: String, held: Array) -> Error:
 
 	# Versioned migration (goal 002): the current format passes through, supported older formats are
 	# lifted step by step, pre-alpha or newer-build saves fail with a CLEAR message instead of loading
-	# into silent data damage (the old code only push_warning'ed and loaded anyway).
-	var migration := SaveMigrations.migrate(state)
+	# into silent data damage (the old code only push_warning'ed and loaded anyway). A save of other rules
+	# and a damaged section are refused too, all BEFORE the clear below (the menu's Continue asks the same).
+	var migration := SaveMigrations.prepare(state, OPRApiClient.rules_core_version("gf"))
 	if not bool(migration["ok"]):
 		load_failed.emit(str(migration["error"]))
 		return ERR_INVALID_DATA
 	state = migration["state"]
 	if not str(migration["migrated_from"]).is_empty():
 		print("[SaveManager] migrated save from version %s to %s" % [migration["migrated_from"], SAVE_VERSION])
-	# A save from other rules (or from before saves carried them) is refused BEFORE the table is touched,
-	# never replayed on this build's rules. The multiplayer state sync does not come through here.
-	var rules_error := SaveMigrations.rules_version_error(state, OPRApiClient.rules_core_version("gf"))
-	if not rules_error.is_empty():
-		load_failed.emit(rules_error)
-		return ERR_INVALID_DATA
-	# A damaged section (missing, or of the wrong shape) is refused here as well, BEFORE the clear below: past
-	# that line the old table is gone (on a host: for every guest too), and a restore step that chokes on the
-	# section would leave the player with an empty table and no battle.
-	var payload_error := SaveMigrations.payload_error(state)
-	if not payload_error.is_empty():
-		load_failed.emit(payload_error)
-		return ERR_INVALID_DATA
 	# From the clear to the last rebuild step the load holds the restore lock: the autosave gate reads it, and a
 	# running restore (an army arriving from a peer) finishes before this load clears the table. A refused file
 	# returned above and never takes it. A connection drop may supersede the lock (reset_restore_lock); a host's
@@ -935,29 +923,25 @@ static func get_default_save_dir() -> String:
 	return dir
 
 
-## Newest .nml save in a directory (default: the standard save dir), for the menu's
-## CONTINUE entry. Returns {} when none exist, else { "path", "name", "modified_unix" }.
+## Newest .nml save in a directory (default: the standard save dir) that this build loads, for the menu's
+## CONTINUE entry. A save the load would refuse (other rules, an unsupported format, a damaged file) is passed
+## over: Continue offered it, and every launch offered the same dead save again. Returns {} when none loads,
+## else { "path", "name", "modified_unix" } with the save's facts.
 static func latest_save_info(dir_path: String = "") -> Dictionary:
-	var dir := dir_path if not dir_path.is_empty() else get_default_save_dir()
-	var best_path := ""
-	var best_time := 0
-	for file in DirAccess.get_files_at(dir):
-		if not file.to_lower().ends_with(".nml"):
-			continue
-		var path := dir.path_join(file)
-		var modified := FileAccess.get_modified_time(path)
-		if modified > best_time:
-			best_time = modified
-			best_path = path
-	if best_path.is_empty():
-		return {}
-	var info := {
-		"path": best_path,
-		"name": best_path.get_file().get_basename(),
-		"modified_unix": best_time,
-	}
-	info.merge(save_facts(best_path))
-	return info
+	for info: Dictionary in list_saves(dir_path):
+		if load_refusal(str(info["path"])).is_empty():
+			info.merge(save_facts(str(info["path"])))
+			return info
+	return {}
+
+
+## Why load_game would refuse the save at `path` without touching the table ("" when it loads it): the same
+## checks (SaveMigrations.prepare) on the same parsed file.
+static func load_refusal(path: String) -> String:
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK or json.data is not Dictionary:
+		return "Invalid save file format"
+	return str(SaveMigrations.prepare(json.data, OPRApiClient.rules_core_version("gf"))["error"])
 
 
 ## Every .nml save of a directory (default: the standard save dir), newest first, for the menu's

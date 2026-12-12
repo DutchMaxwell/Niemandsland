@@ -477,13 +477,17 @@ func test_route_panel_is_instant_with_reduce_motion() -> void:
 	GraphicsSettings.reduce_motion = before_motion
 
 
+## save_with_facts.nml carries "rules_version": "3.6.0". Continue offers only a save this build loads
+## (SaveMigrations.prepare), so when the rules move to another major.minor, bump that field with them.
 const CARD_FIXTURES := "res://test/fixtures/continue_card"
 
 
 ## The Continue card named only the save and its date. RED on main: the lookup has no facts.
 func test_latest_save_info_carries_the_facts_of_the_save() -> void:
 	var info := SaveManager.latest_save_info(CARD_FIXTURES)
-	assert_str(str(info.get("name", ""))).is_equal("save_with_facts")
+	assert_str(str(info.get("name", ""))).override_failure_message(
+		"Continue skipped the fixture: does its rules_version still match this build's rules?") \
+		.is_equal("save_with_facts")
 	assert_str(str(info.get("system", ""))).is_equal("gf")
 	assert_int(int(info.get("round", 0))).is_equal(3)
 	assert_str(str(info.get("biome", ""))).is_equal("temperate_grassland")

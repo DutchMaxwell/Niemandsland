@@ -25,7 +25,7 @@ static func is_fresh_profile(menu_path: String = GameSystem.MENU_CFG, identity_p
 	config.load(state_path)
 	if not str(config.get_value("news", "last_seen_version", "")).is_empty():
 		return false
-	return SaveManager.latest_save_info(save_dir).is_empty()
+	return SaveManager.list_saves(save_dir).is_empty()   # any save, loadable or not: a player has been here
 
 ## Save only after the screen has actually been opened; callers can retry a failed write.
 static func mark_seen(path: String = STATE_PATH) -> Error:
