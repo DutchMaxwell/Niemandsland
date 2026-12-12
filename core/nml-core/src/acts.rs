@@ -1138,7 +1138,7 @@ pub const EPOCH_137_TOUGH_OWNER_PICKS: u32 = 137;
 ///   carried "<X> Aura" (`unit::expand_generic_aura`); below 138 the old listed-name read is kept byte-exact.
 pub const EPOCH_138_GENERIC_AURA: u32 = 138;
 /// EPOCH 139 (a lone joined hero activates once its host is wiped out; 138 is the generic aura grant):
-/// `CURRENT_RULES_EPOCH` is bumped to 139. Records stamped 137 or below replay byte-exact.
+/// `CURRENT_RULES_EPOCH` is bumped to 139. Records stamped 138 or below replay byte-exact.
 /// - GF Advanced Rules v3.5.1 p.14: a joined hero whose host unit is wiped out "fights on alone" — the hero IS the
 ///   unit now. `SoloController.is_eligible` (solo_controller.gd:561-571) lets that lone hero activate on its own; the
 ///   core's `State::can_activate` refused every joined hero (`attached_to[i].is_some()`), which stranded a living hero
