@@ -615,6 +615,19 @@ impl NmlCore {
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
     }
 
+    /// DOOR (T25): whether `unit` may take an activation of its own on handle `h` at `rules_epoch` — the core's
+    /// `State::can_activate_table`, the table's own reading (`SoloController.is_eligible`): a joined hero never
+    /// activates alone, except that one whose host is wiped out fights on alone (GF Advanced Rules v3.5.1 p.14,
+    /// from `EPOCH_139_LONE_HERO_ACTIVATES`). False on an unknown handle or unit key.
+    #[func]
+    fn unit_can_activate(&mut self, h: i64, unit: GString, player: i64, rules_epoch: i64) -> bool {
+        let Some(i) = self.index(h) else { return false };
+        let slot = self.slab[i].as_ref().unwrap();
+        let st = &slot.cap.state;
+        let Some(u) = st.roster.index.get(&unit.to_string()).copied() else { return false };
+        st.can_activate_table(u, player, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
     /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
     /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",

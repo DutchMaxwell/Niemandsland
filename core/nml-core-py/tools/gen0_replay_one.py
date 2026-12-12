@@ -128,7 +128,7 @@ def forced_pick(core, state, player, net_player=0, eps=0.0, explore_seed=0, cand
     diverges at the very first `pool_value_fn` re-rank (PR #627): the search
     itself never picked `best` there, so the state after "playing" it stops
     matching the recording's own next state."""
-    if not state.pool(player, bool(core.knobs().get("hero_attach", True))):
+    if not selfplay.pool_of(core, state, player):
         return {}
     pick = core.plan_with_rollout(state, player, selfplay.TRAINER_STATICS,
                                   eps=0.0, explore_seed=explore_seed, cands=True)

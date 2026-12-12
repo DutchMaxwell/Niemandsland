@@ -119,7 +119,7 @@ fn playout_pick(
     sc: &mut Scratch,
 ) -> Result<Option<Candidate>, Unsupported> {
     for i in 0..state.units() {
-        if state.can_activate(i, player, roll.policy.seams.hero_attach) {
+        if state.can_activate(i, player, roll.policy.seams.hero_attach, roll.policy.seams.rules_epoch) {
             // BOTH sides step with `playout_rich()` here — unlike `rollout.rs`,
             // which splits rich/cheap by seat (R9). Same brain for both branches
             // keeps the comparison fair (ai_planner.gd:72-74).

@@ -531,11 +531,21 @@ impl PyState {
     /// (:431-436) still uses the planner's own filter and never folds. A
     /// harness that folds regardless is one activation short per joined hero
     /// and plays a different game from the oracle it is gated against.
-    #[pyo3(signature = (player, hero_attach = true))]
-    fn pool(&self, player: i64, hero_attach: bool) -> Vec<String> {
+    ///
+    /// `rules_epoch` is the record's own stamp and is REQUIRED and keyword-only:
+    /// it has no default on purpose. A default of `0` would answer the frozen
+    /// pre-139 reading (a joined hero never activates alone) to every caller
+    /// that forgot the argument, silently — exactly the bug this parameter
+    /// exists to close. A caller passes the epoch its core was built with
+    /// (`Core.knobs()["rules_epoch"]`: the header's stamp for a record,
+    /// `CURRENT_RULES_EPOCH` for a live `play_game`) to get the lone-hero
+    /// exception from `EPOCH_139_LONE_HERO_ACTIVATES` (GF Advanced Rules
+    /// v3.5.1 p.14, "fights on alone", NML-1087).
+    #[pyo3(signature = (player, hero_attach = true, *, rules_epoch))]
+    fn pool(&self, player: i64, hero_attach: bool, rules_epoch: u32) -> Vec<String> {
         let st = &self.inner;
         (0..st.units())
-            .filter(|&i| st.can_activate(i, player, hero_attach))
+            .filter(|&i| st.can_activate(i, player, hero_attach, rules_epoch))
             .map(|i| st.key(i).to_string())
             .collect()
     }

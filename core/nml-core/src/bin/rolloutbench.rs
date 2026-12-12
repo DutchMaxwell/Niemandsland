@@ -26,7 +26,7 @@ fn flat_build_order(act: &Act) -> Vec<&Candidate> {
     for i in 0..st.units() {
         // The recorded acts of this bench are all `hero_attach="off"` corpora,
         // where the seam changes nothing; `false` is the recorded reading.
-        if !st.can_activate(i, act.player, false) {
+        if !st.can_activate(i, act.player, false, nml_core::CURRENT_RULES_EPOCH) {
             continue;
         }
         for c in &act.menus[st.key(i)] {

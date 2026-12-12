@@ -98,7 +98,7 @@ fn coordinate_receiver(
     let player = state.player[bearer];
     let mut best: Option<(usize, i64)> = None;
     for i in 0..state.units() {
-        if i == bearer || state.dormant[i] || !state.can_activate(i, player, seams.hero_attach) {
+        if i == bearer || state.dormant[i] || !state.can_activate(i, player, seams.hero_attach, seams.rules_epoch) {
             continue;
         }
         if best.is_some_and(|(_, v)| state.alive[i] <= v) {

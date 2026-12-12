@@ -60,7 +60,7 @@ class Recorder:
             before, t0 = self.calls(player), time.perf_counter_ns()
             pick = real(core, state, player, *args, **kwargs)
             if not pick:
-                pool = state.pool(player, bool(core.knobs().get("hero_attach", True)))
+                pool = sp.pool_of(core, state, player)
                 if pool:
                     raise Declined("side %d (%s) declined with %d units to activate" % (player, self.arm_of(player), len(pool)))
             if pick:

@@ -1126,7 +1126,17 @@ pub const EPOCH_136_ROUND_START_ORDER: u32 = 136;
 ///   wounded model is the same lead the Deadly picks are forced onto (`sim::wounded_tough_lead`). A joined hero's own
 ///   wounds force nothing (heroes last). The automatic order never picks against it: AI games are unchanged.
 pub const EPOCH_137_TOUGH_OWNER_PICKS: u32 = 137;
-pub const CURRENT_RULES_EPOCH: u32 = 137;
+/// EPOCH 139 (a lone joined hero activates once its host is wiped out; 138 is assigned to another change):
+/// `CURRENT_RULES_EPOCH` is bumped to 139. Records stamped 137 or below replay byte-exact.
+/// - GF Advanced Rules v3.5.1 p.14: a joined hero whose host unit is wiped out "fights on alone" — the hero IS the
+///   unit now. `SoloController.is_eligible` (solo_controller.gd:561-571) lets that lone hero activate on its own; the
+///   core's `State::can_activate` refused every joined hero (`attached_to[i].is_some()`), which stranded a living hero
+///   for the rest of the game (NML-1087). From 139 a joined hero with a dead host is eligible; a hero with a living
+///   host is still refused (it acts inside the host), so exactly one of host/hero can activate.
+/// - MIRROR HOLD: core-only PR — the door `NmlCore.unit_can_activate` is exposed but no table caller uses it
+///   yet, so `act_recorder.gd` keeps stamping 137 until the table's `is_eligible` is wired to it.
+pub const EPOCH_139_LONE_HERO_ACTIVATES: u32 = 139;
+pub const CURRENT_RULES_EPOCH: u32 = 139;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2525,7 +2535,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 137, "the live epoch is EPOCH_137_TOUGH_OWNER_PICKS");
+        assert_eq!(CURRENT_RULES_EPOCH, 139, "the live epoch is EPOCH_139_LONE_HERO_ACTIVATES");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2535,11 +2545,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":137}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":139}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 137"
+            "a fresh play_game() now stamps the bumped epoch, 139"
         );
     }
 

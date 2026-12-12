@@ -150,7 +150,7 @@ class Spy:
         sp, row = self.sp, self.row
         if self.total is None:
             self.total = int(state.plain().get("rounds_total") or sp.ROUNDS)
-        if self.timing is not None and state.pool(player, bool(core.knobs().get("hero_attach", True))):
+        if self.timing is not None and sp.pool_of(core, state, player):
             self.seq += 1  # every legal pre-pick state counts, collected or not
             if not self.timing.full(row["cell"]):
                 self.timing.add({"cell": row["cell"], "source": row["slot"] + ":" + row["candidate"],
@@ -160,8 +160,7 @@ class Spy:
         self.stage = max(self.stage, 1)
         if player != int(row["mover"]):
             return
-        attach = bool(core.knobs().get("hero_attach", True))
-        sizes = [len(state.pool(p, attach)) for p in (1, 2)]
+        sizes = [len(sp.pool_of(core, state, p)) for p in (1, 2)]
         self.stage = max(self.stage, 2)
         if not all(POOL_RANGE[0] <= n <= POOL_RANGE[1] for n in sizes):
             return
