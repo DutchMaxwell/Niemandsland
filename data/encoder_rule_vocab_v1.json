@@ -1,5 +1,5 @@
 {
- "version": 9,
+ "version": 10,
  "comment": "Encoder rule vocabulary v2 (NML-995): built from ALL 43 CDN factions x sizes (210 lists). Slot order APPEND-ONLY; new rules get the next slot centrally at collect time. Unit slots 0-199, weapon slots 200-299 (v1b fix: 128 unit rules overflowed the old 0-99 range) in board rows.",
  "unit": [
   "Agile",
@@ -1000,6 +1000,12 @@
     "weapon": 25,
     "spell": 463,
     "unit2": 254
+   },
+   "9": {
+    "unit": 200,
+    "weapon": 25,
+    "spell": 463,
+    "unit2": 262
    }
   },
  "comment_v4": "v4 (29.08., NML-1144b): the top 61 of gen0's 162 distinct unknown rule names appended as unit slots 139-199, skipping names already listed in another band (Lust Boon) \u2014 the file has never carried one name in two lists. APPEND-ONLY, so every older version is a PREFIX of this file and legacy_lengths gives where each one ended \u2014 a corpus recorded under an older vocabulary replays under its own reading.",
@@ -1009,6 +1015,7 @@
  "comment_v8": "v8 (10.09., the maintainer's call: land BEFORE the Gen-7 export): the 16 names ported since v7 appended at unit2 slots 1001-1016 (the v7 band's 763-988 + 226 + 12), in ALPHABETICAL order: Defense Buff, Defense Debuff, Entrenched Buff, Grounded Speed, Piercing Debuff, Piercing Feat, Precision Feat, Rapid Advance, Rapid Rush, Rapid Rush Aura, Reinforcement, Spawn, Speed Feat, Surprise Attack, Teleport Aura, Vengeance. None is folded into another slot at encode time (rows.rs rule_pairs :331 unit->unit2 fallback, battle_sim.gd _rule_pairs :188, the import expansions are additive-only), so all 16 take a slot. unit/weapon/spell are UNCHANGED. APPEND-ONLY; legacy_lengths['7'] marks the v7 end (unit2: 238).",
  "comment_v9": "v9 (13.09., the wave-6 encoder-slot batch): the 8 names the census measured core-PORTED and still slotless after v8 appended at unit2 slots 1017-1024 (the v8 band's 763-1016) in ALPHABETICAL order: Rapid Advance Buff 1017, Rapid Charge Mark 1018, Rapid Rush Buff 1019, Speed Buff 1020, Speed Debuff 1021, Swift 1022, Swift Aura 1023, Swift Buff 1024. Measured before (origin/main 8147814d, 2026-09-13 16:35, 89 books): core-ported 446/450, encoder-slot 439/452, all-layers 438/452; after: core-ported 446/450 unchanged (this PR ports nothing), encoder-slot 447/452, all-layers 446/452. Core evidence per name: Rapid Advance Buff / Rapid Rush Buff / Speed Buff / Speed Debuff / Swift Buff primitive 'Utility Buff' token 'utility_buff' at core/nml-core/src/mods.rs:130; Rapid Charge Mark name token 'rapid_charge_mark' at core/nml-core/src/sim.rs:1165; Swift name token 'swift' at core/nml-core/src/mods.rs:192; Swift Aura aura of 'Swift', primitive 'Aura Channel' token 'aura_channel' at core/nml-core/src/unit.rs:1520 with grant follow 'Swift' resolving PORTED. Fold check (#786 rule), per name: Swift Aura survives (the aura expansion _expand_auras is purely additive and deduped, list_to_profile.py and opr_army_manager.gd:2265-2274, precedent Rapid Rush Aura / Teleport Aura); Swift survives (the loader's move-band pass only reads it, list_to_profile.py:532, and special_rules pass through verbatim); Rapid Charge Mark survives (a Mark, no aura expansion touches it); the five Utility-Buff carriers (Rapid Advance Buff, Rapid Rush Buff, Speed Buff, Speed Debuff, Swift Buff) survive (carriers, never grant targets, no expansion path renames a carrier - grep found none). unit/weapon/spell are UNCHANGED. APPEND-ONLY; legacy_lengths['8'] marks the v8 end (unit2: 254).",
  "comment_alias": "alias (30.10., rules 3.6 renames, read by RowVocab since AI-01a): a 3.6 name with no slot of its own reads the slot(s) of its 3.5 name in the same band (unit keys may target unit or unit2); applied for readings >= v9 only, so every older corpus replays as before. No slot moves, the lists are unchanged, version stays 9. Pure renames only: reused or genuinely new 3.6 names stay unknown until the retrain.",
+ "comment_v10": "v10 (12.12., #4080): picking skirmish aura grants '<X> (aura)' (AURA_GRANT_MARK) fold onto X's own slot in RowEncoder::rule_pairs for readings >= v10; lists and slot indices are unchanged (no ONNX shape move) and legacy_lengths['9'] preserves byte-identical v9 replays.",
  "alias": {
   "spell": {
    "Adrenal Booster": ["Weapon Booster"],

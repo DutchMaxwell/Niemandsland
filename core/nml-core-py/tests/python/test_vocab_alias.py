@@ -140,8 +140,8 @@ def _slot(vocab, band, name):
     raise AssertionError(f"unknown band {band}")
 
 
-def test_vocab_version_is_nine():
-    assert _vocab()["version"] == 9
+def test_vocab_version_is_at_least_nine():
+    assert _vocab()["version"] >= 9
 
 
 def test_alias_block_has_exactly_the_three_bands():

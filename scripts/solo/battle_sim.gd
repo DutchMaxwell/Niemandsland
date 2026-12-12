@@ -99,7 +99,7 @@ static var profile := {"plan": 0, "plan_n": 0, "resolve": 0, "resolve_n": 0,
 ## Rust twin (`nml_core::rows::RULE_VOCAB_VERSION`, core/nml-core/src/rows.rs) and
 ## both sides refuse a file that does not carry exactly this number — a silently
 ## mis-slotted rule would move every board row without a single loud line.
-const RULE_VOCAB_VERSION := 9
+const RULE_VOCAB_VERSION := 10
 
 const CONTACT_IN := 1.0
 
