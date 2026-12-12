@@ -18,7 +18,6 @@
   "groups": {
     "deploy_sequence": [
       "scripts/deployment_roll_off.gd:core_roll",
-      "scripts/main.gd:_solo_deploy_done_tail",
       "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases"
     ],
@@ -275,7 +274,7 @@
         "scripts/main.gd:_solo_log_vanguard_notes": "builds a log or prompt text from values other functions decided",
         "scripts/main.gd:_solo_phase_panel": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ask": "packs the deployment FSM's counts for the core door deploy_turn and returns its answer",
-        "scripts/main.gd:_solo_deploy_phase_advance": "the turn hand-over: asks the core door deploy_turn (through _solo_deploy_ask), carries out its answer (through _solo_deploy_follow) and on the core's DONE hands on to _solo_deploy_done_tail (counted); decides nothing",
+        "scripts/main.gd:_solo_deploy_phase_advance": "the turn hand-over: asks the core door deploy_turn (through _solo_deploy_ask), carries out its answer (through _solo_deploy_follow) and on the core's DONE hands on to _solo_deploy_done_tail (adapter); decides nothing",
         "scripts/main.gd:_solo_deploy_follow": "carries out the core door deploy_turn's answer on the table (opens the phases it names, routes the named side's turn, sets aside the reserve it counts); decides nothing",
         "scripts/main.gd:_solo_set_unit_visible": "shows or hides a unit's models and relays it",
         "scripts/main.gd:_solo_strip_fire": "deployment panel: shows a prompt and relays the click",
@@ -445,6 +444,7 @@
         "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing",
         "scripts/solo/solo_controller.gd:_try_place_reserve_unit": "packs a reserve unit's raw arrival facts (mission_reserve, mission_arrival, arrival_rings, special_rules, zone, objectives, occupied, enemies, beacons, terrain) for the core door arrive_one, lands its answer via _finish_reserve_arrival and writes the beacon/repel/arrival notes; decides nothing",
+        "scripts/main.gd:_solo_deploy_done_tail": "the deployment's DONE tail: the start gate is the core door deploy_start_refusal's answer (asked in _units_still_on_tray through _deployment_gate_refuses_start); it hides the panel, flips the engine to the playing phase, logs and routes the first turn the roll-off winner holds (p.7; the winner is the core door roll_off's answer, recorded as winner_is_ai); decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing"
       }
     },
