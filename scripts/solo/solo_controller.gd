@@ -7527,17 +7527,6 @@ static func melee_reach_in() -> float:
 	return MELEE_REACH_IN_V36 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else MELEE_REACH_IN
 
 
-## The epoch's strike reach up or down, in inches: 3" for rules 3.6 records (EPOCH_73_V36), 4" before.
-static func melee_vertical_in() -> float:
-	return MELEE_VERTICAL_IN_V36 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else MELEE_VERTICAL_IN
-
-
-## True when two world Y coordinates (metres) are within the epoch's vertical melee reach (melee_vertical_in).
-## Static/pure so both layers (and their tests) share one truth.
-static func within_melee_height(y_a_m: float, y_b_m: float) -> bool:
-	return absf(y_a_m - y_b_m) <= melee_vertical_in() * INCHES_TO_METERS
-
-
 ## OPR "Who Can Strike" — BASE-EDGE measure (field-test round 7, finding 3): count `member`'s alive models
 ## whose base EDGE is within 2" (MELEE_REACH_IN) and 4" vertically (MELEE_VERTICAL_IN, GF p.9) of ANY
 ## enemy base edge, via the shared SeparationChecker shapes. The official rule measures model-to-model
@@ -7565,7 +7554,7 @@ func striking_models_for(member: GameUnit, enemy: GameUnit) -> int:
 			continue
 		var my: float = (m as ModelInstance).node.global_position.y
 		for i in range(enemy_shapes.size()):
-			if not within_melee_height(my, enemy_ys[i]):
+			if not CoreActivation.within_melee_height(my, enemy_ys[i]):
 				continue
 			if SeparationChecker.edge_distance(shape, enemy_shapes[i]) <= melee_reach_in():
 				n += 1
@@ -7589,7 +7578,7 @@ static func striking_models(striker_positions: Array, enemy_positions: Array) ->
 		var sp := Vector2(sv.x, sv.z)
 		for e in enemy_positions:
 			var ev := e as Vector3
-			if not within_melee_height(sv.y, ev.y):
+			if not CoreActivation.within_melee_height(sv.y, ev.y):
 				continue
 			if sp.distance_squared_to(Vector2(ev.x, ev.z)) <= reach2:
 				n += 1

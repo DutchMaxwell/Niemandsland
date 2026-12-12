@@ -43,8 +43,7 @@
     "activation_start": [],
     "ai_volley": [],
     "human_shoot": [
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/solo/solo_controller.gd:melee_vertical_in"
+      "scripts/main.gd:_solo_validate_target"
     ],
     "melee_charge": [],
     "hit_save_shared": [],
@@ -87,8 +86,7 @@
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/solo/solo_controller.gd:combined_alive",
-      "scripts/solo/solo_controller.gd:within_melee_height"
+      "scripts/solo/solo_controller.gd:combined_alive"
     ],
     "cover": [],
     "wounds": [
@@ -496,10 +494,6 @@
   "allowed_callers": {
     "scripts/main.gd:_online_rapid_ambush_round_one": [
       "scripts/main.gd:_on_game_phase_changed"
-    ],
-    "scripts/solo/solo_controller.gd:melee_vertical_in": [
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/solo/solo_controller.gd:within_melee_height"
     ],
     "scripts/main.gd:_solo_validate_target": [
       "scripts/main.gd:_solo_offer_split_fire",
@@ -1442,10 +1436,6 @@
     ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
       "scripts/main.gd:_solo_end_round"
-    ],
-    "scripts/solo/solo_controller.gd:within_melee_height": [
-      "scripts/solo/solo_controller.gd:striking_models",
-      "scripts/solo/solo_controller.gd:striking_models_for"
     ],
     "scripts/two_human_turn.gd:after_activation": [
       "scripts/main.gd:hotseat_record_activation"

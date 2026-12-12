@@ -9858,7 +9858,7 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 			var info := CoreActivation.melee_gap(attacker, target, false)
 			if info["gap_in"] <= SoloController.MELEE_ENGAGE_IN:
 				return "%.1f\" above — melee reaches %.0f\" up (%s)" \
-					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
+					% [info["height_in"], CoreActivation.melee_vertical_reach(0.0, 0.0)[0], OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
 			gap = info["gap_in"]
 		return "not in melee range (%.1f\" — move into base contact)" % gap
 	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
