@@ -65,3 +65,24 @@ spot, so every base that passed the check stands where it was checked.
 #### Scenario: A large unit arrives from Ambush
 - **WHEN** a unit of sixteen models arrives from Ambush at a spot checked for its compact formation
 - **THEN** every model stands on that checked formation
+
+### Requirement: Every aura grants its base rule
+From rules epoch 138, a unit that carries `<X> Aura`, or whose joined hero carries it, SHALL get the rule X in the rules
+core, as it does at the table, unless the aura has its own rules entry that already carries its effect; that aura keeps
+its entry and its effect counts once.
+
+#### Scenario: An unlisted aura
+- **WHEN** a unit carries an aura that has no rules entry of its own, such as `Shielded Aura`
+- **THEN** the unit and its joined hero play Shielded
+
+#### Scenario: An aura with its own entry is not counted twice
+- **WHEN** a unit carries `Unstoppable when Shooting Aura`, whose rules entry already grants Unstoppable when shooting
+- **THEN** the effect applies once, not twice
+
+### Requirement: A lone hero fights on
+From rules epoch 139, a hero joined to a unit SHALL still activate on its own once that unit is destroyed, in the rules
+core as at the table.
+
+#### Scenario: The host is wiped out
+- **WHEN** a hero's host unit loses its last model and the hero is alive and has not activated this round
+- **THEN** the hero may activate on its own

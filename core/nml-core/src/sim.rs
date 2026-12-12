@@ -1159,12 +1159,8 @@ pub const BREATH_TRIGGER: i64 = 2;
 /// `SoloController.combined_alive` (NML-966) — host + attached heroes' alive
 /// model counts, seam-gated exactly like `tray_mend`'s own hero fold.
 fn combined_alive(state: &State, i: usize, seams: Seams) -> i64 {
-    state.alive[i]
-        + if seams.hero_attach {
-            state.attached[i].iter().map(|&h| state.alive[h]).sum::<i64>()
-        } else {
-            0
-        }
+    let heroes: &[usize] = if seams.hero_attach { &state.attached[i] } else { &[] };
+    crate::unit::combined_alive(state.alive[i], heroes.iter().map(|&h| state.alive[h]))
 }
 
 /// A melee tires unit `i` (the charger after its strike phase, the defender after its strike-back). From
@@ -15424,5 +15420,23 @@ mod cast_fold_tests {
         assert_eq!(def.blast_models, Some(4), "today's book joins=true counts host + hero");
         let no_join = Book { hero_aura: low_tough, ..*book("gf") };
         assert_eq!(blast_cap_models(&st, 0, seams, &no_join), 3, "joins=false counts host models only");
+    }
+
+    /// The door's sum (`NmlCore.rules_combined_alive` over `unit::combined_alive`) is the resolver's
+    /// `sim::combined_alive` on the same fixture: host models plus each joined hero's.
+    #[test]
+    fn unit_combined_alive_is_the_resolvers_combined_alive() {
+        let (mut st, _statics) = host_and_caster_hero();
+        st.alive[0] = 3;
+        st.alive[1] = 1;
+        Rc::make_mut(&mut st.attached)[0] = vec![1];
+        Rc::make_mut(&mut st.attached_to)[1] = Some(0);
+        let from_state = combined_alive(&st, 0, hero_only());
+        let from_view = crate::unit::combined_alive(st.alive[0], st.attached[0].iter().map(|&h| st.alive[h]));
+        assert_eq!(from_view, from_state, "the door's sum is the resolver's");
+        assert_eq!(from_view, 4, "host 3 + joined hero 1");
+        // Without the hero fold neither counts the hero.
+        assert_eq!(combined_alive(&st, 0, Seams::default()), 3);
+        assert_eq!(crate::unit::combined_alive(st.alive[0], std::iter::empty()), 3);
     }
 }

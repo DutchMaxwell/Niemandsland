@@ -5748,18 +5748,12 @@ static func aircraft_move_in(unit: GameUnit) -> float:
 
 ## Alive models of a unit INCLUDING its attached heroes — a unit with a joined hero is destroyed only
 ## when BOTH are gone (GF/AoF v3.5.1 "Heroes": the hero is part of the unit). The shared truth behind
-## the battle log's destroyed-check and main's wound summaries.
+## the battle log's destroyed-check and main's wound summaries. The count is the rules core's
+## (`NmlCore.rules_combined_alive` over `AiEv.rules_view`); this only packs the view.
 static func combined_alive(unit: GameUnit) -> int:
 	if unit == null:
 		return 0
-	var n: int = unit.get_alive_count()
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			# `is GameUnit`, not a null check: mid-load these entries can still be the serialized
-			# unit_id STRINGS, and casting one is a hard error (see save_manager's load order).
-			if h is GameUnit:
-				n += (h as GameUnit).get_alive_count()
-	return n
+	return int(CoreActivation.rules_core().rules_combined_alive(AiEv.rules_view(unit)))
 
 
 # === Reanimation (army-book, Robot Legions 3.5.2) ===========================================
@@ -9487,17 +9481,13 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]
 
 
-## Same item-grant-aware check for Scout (B9 scout phase).
+## The Scout flag for the deployment doors, asked of the core (`NmlCore.deploy_scout`); decides nothing.
 static func unit_has_scout(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
-	if gu.has_special_rule("Scout"):
-		return true
-	for granted_list in (gu.unit_properties.get("item_grants", {}) as Dictionary).values():
-		for granted in granted_list:
-			if str(granted).split("(")[0].strip_edges() == "Scout":
-				return true
-	return false
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return bool(_claim_core.deploy_scout(BattleSim._unit_profile(gu)))
 
 
 ## The Vanguard family test for the 3.6 gap (UX-14): the same registry gate the placement reads.

@@ -18,14 +18,12 @@
   "groups": {
     "deploy_sequence": [
       "scripts/deployment_roll_off.gd:core_roll",
-      "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases"
     ],
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
       "scripts/main.gd:_solo_mission_reserve_rolls",
-      "scripts/main.gd:_solo_reserve_table_presence",
       "scripts/main.gd:_solo_stamp_rule_unit_arrival"
     ],
     "deploy_reinforcement": [
@@ -61,10 +59,7 @@
       "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
       "scripts/solo/ai_spell.gd:COIN_FLIP_P"
     ],
-    "planner_shared": [
-      "scripts/solo/ai_ev.gd:aura_granted_rules",
-      "scripts/solo/ai_ev.gd:aura_granted_rule"
-    ],
+    "planner_shared": [],
     "move_executor": [],
     "move_tree": [
       "scripts/solo/solo_controller.gd:_act"
@@ -85,8 +80,7 @@
       "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
-      "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/solo/solo_controller.gd:combined_alive"
+      "scripts/main.gd:_solo_shot_eligibility"
     ],
     "cover": [],
     "wounds": [
@@ -191,7 +185,8 @@
         "scripts/solo/core_activation.gd:_target_refused": "builds the core's refusal answer (a warning and a dict), decides nothing",
         "scripts/main.gd:_solo_sighted_count": "packs the two chains' position snapshot for the core door NmlSight.sighted (Who Can Shoot) and returns its count and sight pairs, decides nothing",
         "scripts/main.gd:_solo_sight_rows": "packs a unit chain's standing models as the snapshot rows NmlSight.sighted reads (sight_row, facing, chain place), decides nothing",
-        "scripts/main.gd:_solo_los_answer": "packs every game unit's live facts (key, host, reserve flag, joined heroes) for the core door los_blockers and returns its answer (which units block a sight line, the endpoints' see-through chains); decides nothing"
+        "scripts/main.gd:_solo_los_answer": "packs every game unit's live facts (key, host, reserve flag, joined heroes) for the core door los_blockers and returns its answer (which units block a sight line, the endpoints' see-through chains); decides nothing",
+        "scripts/solo/solo_controller.gd:combined_alive": "packs AiEv.rules_view and returns the core door rules_combined_alive's living-model count; decides nothing"
       }
     },
     "deployment": {
@@ -338,6 +333,7 @@
         "scripts/solo/solo_controller.gd:_deploy_gates": "holds the mission gates the query of the core door deploy_place carries; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_zone_shapes": "holds the catalog zone shape the query of the core door deploy_place carries; decides nothing",
         "scripts/solo/solo_controller.gd:bases_of_slot": "packs one side's on-table model bases (the caller names which units to leave out) for the core doors deploy_place and deploy_gate_break",
+        "scripts/solo/solo_controller.gd:deploy_begin": "packs the side's rows for the core doors deploy_side_units and deploy_fill_seeded, applies their fill and drop lists to the nodes, then takes the queues the core door deploy_order drew (Scout and Ambush flags included) and stashes them; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_main_total": "returns how many main units the core door deploy_order queued for the AI (input of deploy_turn); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_pending": "returns how many units are left in the AI's main queue the core door deploy_order drew; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_phases_of": "returns the mission catalog's deployment phase list: data lookup, decides nothing",
@@ -350,7 +346,7 @@
         "scripts/solo/solo_controller.gd:deploy_take_queue": "hands over the units left in the AI's queue once the phases are past, so the table sets aside the count the core door deploy_turn reserved",
         "scripts/solo/solo_controller.gd:nearest_enemy_gap_in": "measures a landed unit's gap to the nearest enemy for the Ambush Beacon log line and the decision record; the core door arrive_one placed it",
         "scripts/solo/solo_controller.gd:roles_assign": "maps the roll-off winner's role pick to the attacker and defender slots; decides nothing",
-        "scripts/solo/solo_controller.gd:unit_has_scout": "reads whether a unit's roster (its own rules or an item grant) carries Scout: list data the deployment doors receive as a flag",
+        "scripts/solo/solo_controller.gd:unit_has_scout": "returns the core door deploy_scout's answer for the unit's profile: the Scout flag the deployment doors receive; decides nothing",
         "scripts/solo/solo_controller.gd:unit_has_vanguard": "reads whether a unit carries Vanguard through the rules registry (the gate the placement reads): list data the deployment doors receive",
         "scripts/solo/solo_controller.gd:vanguard_notes": "holds the Vanguard log lines other functions wrote; decides nothing",
         "scripts/solo/solo_controller.gd:_vanguard_note": "builds a log or prompt text from values other functions decided",
@@ -420,6 +416,7 @@
         "scripts/main.gd:_solo_mission_reserves_set_aside": "after the last Attack & Defend phase sets aside, per side the core door mission_reserve_sides covers, the units that side did not deploy: the AI's queue leftover (its own pick) and the human's main-stage units (core door deploy_side_units) he left off the table (his choice); the count is the core door deploy_turn's reserved_N, checked by _solo_deploy_follow; writes the log line; decides nothing",
         "scripts/main.gd:_solo_recycle_reserves_lost": "removes the units the core door mission_reserve_round names as lost (lost_units: Last Stand, nothing on the table, every held reserve) and names them in the log line; decides nothing",
         "scripts/main.gd:_solo_reserve_arrival_violation": "packs the human's placed units (mission reserve or not, centre, bases), the AI's bases and the markers for the core door mission_reserve_judge and words its answer as the warning text; decides nothing",
+        "scripts/main.gd:_solo_reserve_table_presence": "reads the human reserve units' alive models' positions against the table rectangle and reports which stand fully on it for the Ambush hand-over; the rectangle is the physical board and the arrival rules belong to the core doors mission_reserve_judge and arrival_warning; decides nothing",
         "scripts/solo/solo_controller.gd:mission_arrival_rolls": "throws one tray die per unit the core door mission_reserve_round named, asks the core door mission_arrivals who arrives and stamps mission_arrival_round; decides nothing",
         "scripts/solo/solo_controller.gd:mission_arrival_set": "stores the catalog's arrival zone and gate inches for the placer's arrive_one query; decides nothing",
         "scripts/solo/solo_controller.gd:_mission_arrival": "the stored arrival zone and gate inches the placer packs into the core door arrive_one; decides nothing",
@@ -1117,13 +1114,6 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_ev.gd:aura_granted_rules": [
-      "scripts/opr_army_manager.gd:expand_auras_of"
-    ],
-    "scripts/solo/ai_ev.gd:aura_granted_rule": [
-      "@planner_shared",
-      "scripts/main.gd:_log_aura_grants"
-    ],
     "scripts/solo/ai_ev.gd:lacerate_only": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev",
@@ -1401,21 +1391,6 @@
       "scripts/solo/solo_controller.gd:player_intent",
       "scripts/solo/solo_controller.gd:suggest_target"
     ],
-    "scripts/solo/solo_controller.gd:combined_alive": [
-      "scripts/main.gd:_los_unit_centre",
-      "scripts/main.gd:_on_battle_log_dead",
-      "scripts/main.gd:_solo_activate_one_ai_body",
-      "scripts/main.gd:_solo_activation_unit_gone",
-      "scripts/main.gd:_solo_below_half_strength",
-      "scripts/main.gd:_solo_combined_alive",
-      "scripts/main.gd:_solo_has_los",
-      "scripts/main.gd:_solo_rule_float",
-      "scripts/main.gd:_solo_update_los_line",
-      "scripts/main.gd:_solo_validate_target",
-      "scripts/opr_army_manager.gd:rebuild_tray_groups",
-      "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:nearest_human_unit"
-    ],
     "scripts/solo/solo_controller.gd:eligible_ai_units": [
       "scripts/main.gd:_solo_after_activation",
       "scripts/main.gd:_solo_end_round",
@@ -1521,7 +1496,7 @@
   "planner_tags": {
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "",
-      "live_helper": "aura_granted_rule aura_granted_rules",
+      "live_helper": "",
       "table_dead": "",
       "table_live": "_alias_gate_fires _below_half_live _facts_member _facts_view _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance ctx_for lacerate_only over_in_gate profile_ev rules_view stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"

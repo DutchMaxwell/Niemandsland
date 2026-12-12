@@ -17245,7 +17245,14 @@ func _log_aura_grants() -> void:
 			if to == null: continue
 			for r in gu.get_special_rules():
 				var aura := str(r).strip_edges()
-				var effect := AiEv.aura_granted_rule(gu, aura)
+				var view := {
+					"game_system": RulesRegistry.system_of_unit(gu),
+					"faction_folder": RulesRegistry.faction_of_unit(gu),
+					"special_rules": [aura],
+					"attached_hero_rules": [],
+				}
+				var bases: PackedStringArray = AiEv.core.ev_aura_grants(view, AiActRecorder.rules_epoch)
+				var effect := str(bases[0]) if not bases.is_empty() else ""
 				if not effect.is_empty() and to.has_special_rule(effect):
 					var line := "%s: %s grants %s to %s" % [aura, gu.get_name(), effect, to.get_name()]
 					counts[line] = int(counts.get(line, 0)) + 1

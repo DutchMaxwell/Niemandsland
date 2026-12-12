@@ -1126,15 +1126,26 @@ pub const EPOCH_136_ROUND_START_ORDER: u32 = 136;
 ///   wounded model is the same lead the Deadly picks are forced onto (`sim::wounded_tough_lead`). A joined hero's own
 ///   wounds force nothing (heroes last). The automatic order never picks against it: AI games are unchanged.
 pub const EPOCH_137_TOUGH_OWNER_PICKS: u32 = 137;
-/// EPOCH 139 (a lone joined hero activates once its host is wiped out; 138 is assigned to another change):
+/// EPOCH 138 (the generic "<X> Aura" grant; 137 is the last wound-assignment change):
+/// `CURRENT_RULES_EPOCH` is bumped to 138 and the recorder mirror (`act_recorder.gd`) stamps 138 in the same
+/// change. Records stamped 137 or below replay byte-exact.
+/// - GF / AoF Advanced Rulebook 3.6.0, the "*X* Aura" rule text: "This model and its unit get *X*." The import
+///   expansion (`opr_army_manager.gd:_expand_auras` / `list_to_profile.py:_expand_auras`) already stamped the
+///   bare base of ANY carried "<X> Aura" onto the unit and its heroes, and the table read it back generically
+///   (`AiEv.aura_granted_rule`: strip " Aura"; an "Aura Channel" entry hands its `grants` verbatim). The core
+///   expanded only its frozen twenty Aura-Channel names plus the fifteen Boost-Aura names, so an unlisted aura
+///   ("Stealth Aura", "Evasive Aura", ...) was lost in the core. From 138 the core grants the base of every
+///   carried "<X> Aura" (`unit::expand_generic_aura`); below 138 the old listed-name read is kept byte-exact.
+pub const EPOCH_138_GENERIC_AURA: u32 = 138;
+/// EPOCH 139 (a lone joined hero activates once its host is wiped out; 138 is the generic aura grant):
 /// `CURRENT_RULES_EPOCH` is bumped to 139. Records stamped 137 or below replay byte-exact.
 /// - GF Advanced Rules v3.5.1 p.14: a joined hero whose host unit is wiped out "fights on alone" — the hero IS the
 ///   unit now. `SoloController.is_eligible` (solo_controller.gd:561-571) lets that lone hero activate on its own; the
 ///   core's `State::can_activate` refused every joined hero (`attached_to[i].is_some()`), which stranded a living hero
 ///   for the rest of the game (NML-1087). From 139 a joined hero with a dead host is eligible; a hero with a living
 ///   host is still refused (it acts inside the host), so exactly one of host/hero can activate.
-/// - MIRROR HOLD: core-only PR — the door `NmlCore.unit_can_activate` is exposed but no table caller uses it
-///   yet, so `act_recorder.gd` keeps stamping 137 until the table's `is_eligible` is wired to it.
+/// - MIRROR: the table's `SoloController.is_eligible` already lets the lone hero activate, so `act_recorder.gd`
+///   stamps 139 in the same change.
 pub const EPOCH_139_LONE_HERO_ACTIVATES: u32 = 139;
 pub const CURRENT_RULES_EPOCH: u32 = 139;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's

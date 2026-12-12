@@ -2037,6 +2037,13 @@ pub fn chain_holder(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>
     heroes_alive.into_iter().position(|a| a > 0).map(|k| k + 1)
 }
 
+/// The living models of a joined unit: the host's own models plus each attached hero's, the `SoloController.combined_alive`
+/// sum (NML-966 "the hero is part of the unit"). The table asks it through `NmlCore.rules_combined_alive`; the resolver's
+/// `sim::combined_alive` is this answer over the state's `alive` counts - one rule, one sum.
+pub fn combined_alive(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>) -> i64 {
+    host_alive + heroes_alive.into_iter().sum::<i64>()
+}
+
 /// The EXACT rule name, rating stripped, no prefix match ("Unpredictable" is not "Unpredictable Fighter"). The table
 /// asks it through `NmlCore.rules_has_exact`.
 pub fn has_exact_rule(rules: &[String], rule: &str) -> bool {
@@ -5299,6 +5306,113 @@ fn boost_aura_name_of(p: &Profile, base: &str) -> String {
         .unwrap_or_else(|| format!("{base} Aura"))
 }
 
+/// The move-band carrier names `move_rule_mods_of` reads under their OWN literal
+/// (`unit.rs`: the per-name band loop): a carried "<X> Aura" here already pays its
+/// band, so the generic grant must not add the stripped base beside it.
+const AURA_ALREADY_READ_BY_NAME: &[&str] = &["Rapid Charge Aura"];
+
+/// Whether the core already applies this carried "<X> Aura" ENTRY's effect under
+/// its own name, so the generic 138 grant would double-count the same rule:
+/// - a Utility Buff entry hands its `grants_rule` itself (its own arm reads it),
+/// - a Royal Legion primitive is folded by `royal_legion_family_of`,
+/// - a move-band carrier is read by `move_rule_mods_of`'s literal list.
+fn aura_entry_reads_itself(aura: &str, e: &crate::rules::Entry) -> bool {
+    !e.param_s("grants_rule").trim().is_empty()
+        || e.primitive.as_deref() == Some("Royal Legion")
+        || AURA_ALREADY_READ_BY_NAME.contains(&aura)
+}
+
+/// The carried-order (aura entry, granted base) pairs behind the two generic-aura readers: the base of
+/// "<X> Aura" ("X", any qualifier kept: "Bane in Melee"), an `Aura Channel` entry handing its `grants`
+/// verbatim ("Ravage Aura" -> "Ravage(+1)"); below `EPOCH_73_V36` the read is the bare strip the table
+/// always applied. Additive and deduped in carried order; the aura entry itself is never removed.
+/// `skip_self_reading` drops an entry the core already reads under its own name
+/// (`aura_entry_reads_itself`) — the epoch-138 expansion leg only; the door answers as the table always
+/// did (main's `AiEv.aura_granted_rules`: every strip base, no skip).
+fn table_aura_granted_pairs(reg: &mut Registries, p: &Profile, rules_epoch: u32, skip_self_reading: bool) -> Vec<(String, String)> {
+    let map = reg.rules_for(&p.game_system);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for raw in p.special_rules.iter().chain(p.attached_hero_rules.iter().flatten()) {
+        let s = raw.trim();
+        let Some(stripped) = s.strip_suffix(" Aura") else { continue };
+        let mut base = stripped.trim().to_string();
+        if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
+            if let Some(e) = map.lookup(&p.faction_folder, s) {
+                if e.primitive.as_deref() == Some("Aura Channel") {
+                    let carried = e.param_s("grants").trim();
+                    if !carried.is_empty() {
+                        base = carried.to_string();
+                    }
+                } else if skip_self_reading && aura_entry_reads_itself(s, e) {
+                    // The entry already carries its effect and is read directly, so
+                    // stripping " Aura" on top would grant a SECOND reading (Rapid
+                    // Charge +4 -> +8, Royal Legion charge 2 -> 4, a Utility Buff's
+                    // scoped grant).
+                    continue;
+                }
+            }
+        }
+        if !base.is_empty() && !out.iter().any(|(_, b)| b == &base) {
+            out.push((s.to_string(), base));
+        }
+    }
+    out
+}
+
+/// The generic "<X> Aura" read (the table's `AiEv.aura_granted_rule` / `aura_granted_rules`): every carried
+/// aura across the unit and its attached heroes — the base of "<X> Aura" ("X", any qualifier kept: "Bane in
+/// Melee"), an `Aura Channel` entry handing its `grants` verbatim ("Ravage Aura" -> "Ravage(+1)"). Below
+/// `EPOCH_73_V36` the read is the bare strip the table always applied. This is the DOOR's answer and it is
+/// main's answer at EVERY epoch: every strip base, no skip — the skip of an entry the core already reads
+/// under its own name (`aura_entry_reads_itself`) lives ONLY inside `expand_generic_aura`, the epoch-138
+/// build_for leg. Additive and deduped in carried order; the aura entry itself is never removed. Reads the
+/// registry; decides nothing beyond the grant channel.
+pub fn table_aura_granted_bases(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<String> {
+    table_aura_granted_pairs(reg, p, rules_epoch, false)
+        .into_iter()
+        .map(|(_, base)| base)
+        .collect()
+}
+
+/// The generic aura expansion (`EPOCH_138_GENERIC_AURA`): every base the generic read hands joins
+/// the unit's own list AND every attached hero's — the import twin's `_expand_auras` member loop, additive and
+/// deduped (the loader's own exact-match test). This is the leg the core was missing: it expanded only its
+/// frozen listed names, so an unlisted "<X> Aura" (not an Aura-Channel entry the fold already reads) was lost.
+/// An entry the core already reads under its own name (`aura_entry_reads_itself`) is skipped HERE and ONLY
+/// here — the new leg must not stack the same rule twice; the door (`table_aura_granted_bases`) keeps
+/// answering as the table always did. Below 138 the profile passes through UNCLONED, so every
+/// earlier-epoch replay is byte-exact.
+pub(crate) fn expand_generic_aura<'a>(reg: &mut Registries, p: &'a Profile, rules_epoch: u32) -> Cow<'a, Profile> {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_138_GENERIC_AURA) {
+        return Cow::Borrowed(p);
+    }
+    let bases: Vec<String> = table_aura_granted_pairs(reg, p, rules_epoch, true)
+        .into_iter()
+        .map(|(_, base)| base)
+        .collect();
+    if bases.is_empty() {
+        // Nothing the listed-name waves missed (the common case: a profile with no unhandled
+        // "<X> Aura"): pass the profile through UNCLONED.
+        return Cow::Borrowed(p);
+    }
+    let mut expanded = p.clone();
+    for base in bases.iter() {
+        if !expanded.special_rules.iter().any(|r| r == base) {
+            expanded.special_rules.push(base.clone());
+            // Rules-must-log: the unit, the aura entry that fired, the grant.
+            crate::sim::trace_rule("aura", &format!("{base} Aura (unit {})", p.name), &format!("grants '{base}'"));
+        }
+    }
+    for hero in expanded.attached_hero_rules.iter_mut() {
+        for base in bases.iter() {
+            if !hero.iter().any(|r| r == base) {
+                hero.push(base.clone());
+            }
+        }
+    }
+    Cow::Owned(expanded)
+}
+
 /// Rules 3.6 (`EPOCH_73_V36`): the Precision Charge / Fighter BASES pay the carrier model itself (its own rules). Below
 /// the gate they read nothing; from it a model that also carries the Aura keeps the Aura's single +1 (the import copies
 /// the base onto every Aura carrier). GD twin: `AiEv.precision_base_stands_down`.
@@ -8031,6 +8145,9 @@ impl UnitStatic {
         let p: &Profile = &aura_leg;
         let boost_leg = expand_boost_aura(p, rules_epoch);
         let p: &Profile = &boost_leg;
+        // The generic "<X> Aura" grant (EPOCH_138_GENERIC_AURA): the leg the listed-name waves missed.
+        let generic_leg = expand_generic_aura(reg, p, rules_epoch);
+        let p: &Profile = &generic_leg;
         let mut unimplemented: Vec<Unimplemented> = Vec::new();
         // The Aura-Channel fold (rules-wave3-aura1, epoch 6) runs BEFORE any
         // read: the granted bases join a CLONE of the profile's own rule lists

@@ -48,49 +48,6 @@ const REGENERATION_TARGET := 5
 
 # ===== Context builders (GameUnit → EV context; the readers main.gd's resolution delegates to) =====
 
-## Whether ALL models of a unit carry `rule` — the trigger form of Stealth / Evasive / Shielded ("units
-## where all models have this rule"): the unit-level rule covers its own models (Army Forge semantics),
-## and every attached hero must carry it too (a joined hero is a model of the unit — GF v3.5.1 "Hero").
-## Aura expansion (army-book "X Aura" — official text: "This model and its unit get X"): the base rules
-## that a set of unit members (the unit + its attached Heroes) grant to the WHOLE unit via any "* Aura"
-## they carry. The base keeps any qualifier ("Bane in Melee Aura" -> "Bane in Melee"). Pure; used by the
-## import-time expander so every downstream rule check then sees the granted rule unit-wide.
-## From EPOCH_73_V36 a modelled "Aura Channel" hands its `params.grants` VERBATIM (a rated aura keeps
-## its rating: "Ravage Aura" -> "Ravage(+1)"); the strip-" Aura" read stays the fallback for unmodelled
-## entries, so below the epoch the expansion is byte-identical.
-static func aura_granted_rules(members: Array) -> Array:
-	var granted: Array = []
-	for m in members:
-		var gu := m as GameUnit
-		if gu == null:
-			continue
-		for r in gu.get_special_rules():
-			var base := aura_granted_rule(gu, str(r))
-			if not base.is_empty() and not granted.has(base):
-				granted.append(base)
-	return granted
-
-
-## The base rule ONE carried rule string grants when it is an "* Aura" ("" otherwise). From
-## EPOCH_73_V36 a modelled "Aura Channel" hands its `params.grants` VERBATIM (a rated aura keeps
-## its rating: "Ravage Aura" -> "Ravage(+1)"); the strip-" Aura" read stays the fallback for
-## unmodelled entries, so the expansion is byte-identical.
-static func aura_granted_rule(gu: GameUnit, rule: String) -> String:
-	var s := rule.strip_edges()
-	if not s.ends_with(" Aura"):
-		return ""
-	var base := s.trim_suffix(" Aura").strip_edges()
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		var entry := RulesRegistry.lookup(RulesRegistry.system_of_unit(gu),
-			RulesRegistry.faction_of_unit(gu), s)
-		if str(entry.get("primitive", "")) == "Aura Channel":
-			var params: Dictionary = entry.get("params", {})
-			var carried := str(params.get("grants", "")).strip_edges()
-			if not carried.is_empty():
-				base = carried
-	return base
-
-
 ## The rules view of `unit` the core's rule-reading doors take (`ev_rule_on_all` / `_most` / `_family`,
 ## `rules_unit_rating`, `rules_has_exact`): each member's living model count and rule list, one member per attached
 ## hero unless `heroes` is false (Takedown's unit of [1], or a host-only read). Reads the unit; decides nothing.

@@ -5368,6 +5368,15 @@ pub fn deploy_unit_kind(reg: &mut crate::rules::Registries, p: &crate::state::Pr
     }
 }
 
+/// Whether the unit `p` is a Scout for its deployment ("May be set aside before deployment. After all other units are
+/// deployed ..."), read the way the table read it (`SoloController.unit_has_scout`): the base rule name over the unit's
+/// own rules or its item grants. This is the flag `SideUnit.scout` carries into `deploy_order` / `scouts_set_aside`; the
+/// core owns the read, the table only packs the profile. Joined heroes do not vote: a joined hero is its own
+/// `SideUnit` (`attached`), and the table never read a hero's Scout as its host's.
+pub fn deploy_scout(p: &crate::state::Profile) -> bool {
+    crate::unit::has_exact_rule(&p.special_rules, "Scout") || crate::unit::has_exact_rule(&p.item_grants, "Scout")
+}
+
 /// D7 (M5) — the worst ring breach of a human Ambush arrival, as the table names it (`_solo_warn_ambush_proximity`).
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct ArrivalBreach {
