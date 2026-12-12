@@ -59,13 +59,13 @@ func test_a_model_3_5in_above_the_enemy_strikes_at_epoch_72_not_at_epoch_73() ->
 	assert_int(_table_strikers(0.0, 3.5)) \
 		.override_failure_message("epoch 72 keeps the 4\" vertical reach: a model 3.5\" above strikes") \
 		.is_equal(1)
-	assert_bool(SoloController.within_melee_height(0.0, 3.5 * INCH)).is_true()
+	assert_bool(CoreActivation.within_melee_height(0.0, 3.5 * INCH)).is_true()
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	assert_int(_table_strikers(0.0, 3.5)) \
 		.override_failure_message("epoch 73 reaches 3\" up: a model 3.5\" above does not strike") \
 		.is_equal(0)
-	assert_bool(SoloController.within_melee_height(0.0, 3.5 * INCH)).is_false()
-	assert_bool(SoloController.within_melee_height(0.0, 3.0 * INCH)).is_true()
+	assert_bool(CoreActivation.within_melee_height(0.0, 3.5 * INCH)).is_false()
+	assert_bool(CoreActivation.within_melee_height(0.0, 3.0 * INCH)).is_true()
 
 
 ## The centre-space twin folds the 1" base contact onto the reach: 3.5" centre to centre is 2.5" out.

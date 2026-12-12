@@ -73,6 +73,19 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
 
 
+## The epoch's vertical strike reach in inches and whether two world heights (metres) are within it, the rules core's
+## answer (`NmlCore.melee_vertical_reach`: nml_core::combat::melee_reach_in / within_melee_height_at; GF/AoF Advanced
+## Rules v3.5.1 p.9 Who Can Strike — 3" up from EPOCH_73_V36, 4" before). `[reach_in, 1.0 when within else 0.0]`.
+## Packs the epoch, decides nothing.
+static func melee_vertical_reach(y_a_m: float, y_b_m: float) -> PackedFloat64Array:
+	return rules_core().melee_vertical_reach(y_a_m, y_b_m, AiActRecorder.rules_epoch)
+
+
+## True when two world heights (metres) are within the epoch's vertical strike reach (the core's answer).
+static func within_melee_height(y_a_m: float, y_b_m: float) -> bool:
+	return bool(melee_vertical_reach(y_a_m, y_b_m)[1])
+
+
 ## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
 ## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
 static func _contact_rows(unit: GameUnit, start_xz: Dictionary) -> PackedFloat64Array:
