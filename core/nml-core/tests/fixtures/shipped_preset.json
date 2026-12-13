@@ -8,7 +8,7 @@
  "legal_roots": true,
  "playout_margin": 0.02,
  "playout_rich": true,
- "rule_vocab_version": 9,
+ "rule_vocab_version": 10,
  "seam_cast": false,
  "seam_spacing": true,
  "table_fidelity": true,

@@ -20,7 +20,7 @@ fn the_shipped_preset_parses_to_the_shipped_search() {
     assert!(k.legal_roots, "legal_roots");
     assert_eq!(k.playout_margin, 0.02, "playout_margin");
     assert!(k.playout_rich, "playout_rich");
-    assert_eq!(k.rule_vocab_version, 9, "rule_vocab_version");
+    assert_eq!(k.rule_vocab_version, 10, "rule_vocab_version");
     assert!(!k.seam_cast, "seam_cast");
     assert!(k.seam_spacing, "seam_spacing");
     assert_eq!(k.top_k, 128, "top_k");
