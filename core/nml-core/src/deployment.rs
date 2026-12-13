@@ -5754,9 +5754,19 @@ pub struct ArrivalTurn {
     pub round: i64,
     pub opener: u8,
     pub last_activator: Option<u8>,
+    /// Only the solo driver hands a human placement to the computer's spot search.
+    pub solo_epoch: Option<u32>,
     pub last: Option<u8>,
     pub held: [Vec<HeldReserve>; 2],
     pub passed: [bool; 2],
+}
+
+impl ArrivalTurn {
+    /// After a successful human placement, rebuild both occupancy and enemy distance rings.
+    /// A beacon can waive the distance but cannot waive physical overlap.
+    pub fn refresh_solo_blockers(&self) -> bool {
+        self.solo_epoch.is_some_and(|epoch| rule_on(epoch, crate::acts::EPOCH_142_SOLO_ARRIVAL_BLOCKERS))
+    }
 }
 
 /// Whose arrival it is: `slot` (`None` = the round's arrivals are over), the keys that side may land now, and

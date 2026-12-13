@@ -128,13 +128,14 @@ func test_default_null_difficulty_is_the_sharp_pick() -> void:
 # passes SoloController.roll_off() through to main._solo_run_both_ai_game(first_opener).
 
 func test_roll_off_high_die_wins_and_a_tie_rerolls() -> void:
-	# The rules core rolls on the controller's stream (DeploymentRollOff.core_roll): a seed whose first pair TIES must
+	# The rules core rolls on the controller's stream (NmlCore.roll_off_stream): a seed whose first pair TIES must
 	# re-roll it, leave one decision record per pair, and give the slot of the higher die of the last pair.
+	var core: Object = ClassDB.instantiate("NmlCore")
 	var tie_seed := -1
 	for s in 200:
 		var probe := RandomNumberGenerator.new()
 		probe.seed = s
-		if (DeploymentRollOff.core_roll(probe)["attempts"] as Array).size() > 1:
+		if (core.call("roll_off_stream", probe)["attempts"] as Array).size() > 1:
 			tie_seed = s
 			break
 	assert_int(tie_seed).override_failure_message("no seed below 200 opens with a tie").is_not_equal(-1)

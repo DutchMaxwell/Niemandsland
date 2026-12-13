@@ -368,3 +368,81 @@ func test_the_ai_keeps_its_use_on_an_objective_and_says_why() -> void:
 	assert_bool(bool(jesters.unit_properties.get("ambush_redeploy_used", false))).is_false()
 	assert_str(_log_text()).contains("Ambush Re-Deployment: Jesters keeps its once-per-game use")
 	assert_str(_log_text()).contains("holds a marker")
+
+
+## Place a line of seven bases through the real human prompt. Check the immediately
+## following computer landing against the live models, including the ends of the line.
+func _human_then_computer(width_in: float, repel: bool, beacons: bool, can_land: bool, legacy := false) -> void:
+	const Reserve := preload("res://test/support/reserve_facade.gd")
+	_main.table.table_size = Vector2.ONE * (width_in / 12.0)
+	_main.opr_army_manager.current_round = 2
+	var human := _reg(E2EBoot.make_unit(_main, 1, "Line", [TRAY, TRAY, TRAY, TRAY, TRAY, TRAY, TRAY]))
+	human.unit_properties["special_rules"] = ["Ambush", "Repel Ambushers"] if repel else ["Ambush"]
+	var drop := _reg(E2EBoot.make_unit(_main, 2, "Drop", [TRAY]))
+	drop.unit_properties["special_rules"] = ["Ambush"]
+	human.unit_properties["ambush_reserve"] = true
+	drop.unit_properties["ambush_reserve"] = true
+	var sc: SoloController = _main.solo_controller
+	sc.ambush_reserve = [drop]
+	if beacons:
+		# Each side may waive enemy distance. Neither may overlap another base.
+		for side in [1, 2]:
+			var pos := Vector3(0, 0, 0.1) if side == 1 else Vector3(0.18, 0, 0)
+			var relay := _reg(E2EBoot.make_unit(_main, side, "Relay", [pos]))
+			relay.unit_properties["special_rules"] = ["Ambush Beacon"]
+	Reserve.set_arrival_objective(_main, Vector2(0.10, 0))
+	var epoch := AiActRecorder.rules_epoch
+	if legacy:
+		AiActRecorder.rules_epoch = 141
+	Reserve.local_arrivals(_main, 2, 1, true)
+	await _runner.simulate_frames(4)
+	assert_str(Reserve.prompt_text(_main)).contains("Line")
+	for i in range(7):
+		(human.models[i] as ModelInstance).node.global_position = Vector3((i - 3) * 0.04, 0, 0)
+	Reserve.unit_placed(_main)
+	await _runner.simulate_frames(6)
+	AiActRecorder.rules_epoch = epoch
+	assert_bool(SoloController.unit_in_reserve(human)).is_false()
+	assert_int(sc.arrival_projection_of(1)["enemies"].size()).is_equal(8 if beacons else 7)
+	var landed := not SoloController.unit_in_reserve(drop)
+	var gap := CoreActivation.melee_gap_in(human, drop) if landed else INF
+	assert_bool(landed).is_equal(can_land)
+	if legacy:
+		assert_float(sc.unit_centre(drop).distance_to(Vector3(0.1064, 0, 0.0064))).is_less(0.000001)
+		assert_float(gap).is_less(0.0)
+		return
+	if not landed:
+		assert_str(_log_text()).contains("no clear spot")
+	elif beacons:
+		assert_str(_log_text()).contains("Ambush Beacon: Drop lands")
+		assert_float(gap).is_less(9.0)
+		for model in human.get_alive_models():
+			var distance := sc.unit_centre(drop).distance_to((model as ModelInstance).node.global_position)
+			var radii := SoloController.model_base_radius_m(model) + SoloController.model_base_radius_m(drop.models[0])
+			assert_float(distance).is_greater_equal(radii)
+	else:
+		assert_float(gap).is_greater(12.0 if repel else 9.0)
+
+
+func test_plain_arrival_keeps_clear_of_new_models() -> void:
+	await _human_then_computer(48, false, false, true)
+
+
+func test_new_models_leave_no_spot_on_a_small_board() -> void:
+	await _human_then_computer(12, false, false, false)
+
+
+func test_plain_arrival_fits_in_a_corner() -> void:
+	await _human_then_computer(22, false, false, true)
+
+
+func test_repel_closes_the_same_corner() -> void:
+	await _human_then_computer(22, true, false, false)
+
+
+func test_beacons_allow_close_arrivals_but_keep_the_end_bases_clear() -> void:
+	await _human_then_computer(48, true, true, true)
+
+
+func test_epoch_141_replays_the_old_centre_disc_landing() -> void:
+	await _human_then_computer(48, false, false, true, true)

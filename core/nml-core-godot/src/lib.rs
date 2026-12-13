@@ -2364,6 +2364,12 @@ impl NmlCore {
             .collect()
     }
 
+    /// Clearance in metres for the fixed deployment grid, including the largest living base.
+    #[func]
+    fn deploy_footprint_radius(&self, n: i64, base_r: f64) -> f64 {
+        nml_core::deployment::deploy_footprint_radius(usize::try_from(n).unwrap_or(0), base_r)
+    }
+
     /// The checked deployment footprint of `n` models (`deployment::deploy_footprint_for`: base radius `base_r`, the
     /// chain of `system`'s book at `rules_epoch`), offsets in metres from the drop anchor - what the pregame and
     /// arrival dump tools record.
@@ -2529,6 +2535,33 @@ impl NmlCore {
         d.set("attempts", &r.attempts.iter().flat_map(|&(a, b)| [a, b]).collect::<PackedInt64Array>());
         d.set("winner", r.winner);
         d.set("state", rng.state_i64());
+        d
+    }
+
+    /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) advancing the caller's
+    /// `RandomNumberGenerator` inside the binding itself: reads `rng.get_state()`, draws the dice in Rust, and writes
+    /// `rng.set_state(state)` back before returning `{"attempts": [[d1, d2], ...], "winner": 1 or 2}`. Returns an
+    /// empty dictionary and sets `last_error()` when `rng` is null (fail closed).
+    #[func]
+    fn roll_off_stream(&mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>) -> VarDictionary {
+        self.last_error.clear();
+        let Some(mut stream) = rng else {
+            self.last_error = "roll_off_stream: null RandomNumberGenerator".to_string();
+            return VarDictionary::new();
+        };
+        let mut core_rng = nml_core::rng::GodotRng {
+            state: stream.get_state(),
+            inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1,
+        };
+        let r = nml_core::deployment::roll_off_traced(&mut core_rng);
+        stream.set_state(core_rng.state);
+        let mut attempts = VarArray::new();
+        for &(a, b) in &r.attempts {
+            attempts.push(&varray![a, b].to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("attempts", &attempts);
+        d.set("winner", r.winner);
         d
     }
 
@@ -2740,7 +2773,8 @@ impl NmlCore {
     /// took the last activation; when given the core names the opener, `deployment::arrival_opener`, and `opener` is not
     /// read), `last` (slot or null), `held` ([slot 1,
     /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
-    /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
+    /// (0 = done), "ready", "alone"}`. Supplying `solo_epoch` also returns `refresh_blockers` for the
+    /// handover after a human placement. A bad query returns `{}` and sets `last_error()`.
     #[func]
     fn arrival_turn(&mut self, query_json: GString) -> VarDictionary {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
@@ -2939,6 +2973,15 @@ impl NmlCore {
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
     }
 
+    /// Defaults for callers without a per-caster registry value.
+    #[func]
+    fn spell_defaults(&self) -> VarDictionary {
+        let mut defaults = VarDictionary::new();
+        defaults.set("cast_target", nml_core::spell::CAST_BASE_TARGET);
+        defaults.set("aura_in", nml_core::spell::CASTER_BOOST_AURA_IN);
+        defaults
+    }
+
     /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`). A nil
     /// `base_target` is the core's own `spell::CAST_BASE_TARGET`; a caller's explicit value is used as given.
     #[func]
@@ -3018,6 +3061,14 @@ impl NmlCore {
     #[func]
     fn combat_at_or_below_half(&self, alive: i64, total: i64) -> bool {
         nml_core::combat::at_or_below_half(alive, total)
+    }
+
+    /// A weapon group's attacks after casualties (`combat::effective_attacks`): the base attacks scaled by
+    /// `alive` / `max_models`, GDScript's `round()` (half away from zero), never below 0, and the base unchanged
+    /// when no maximum is known (`max_models <= 0`). The table asks it through `SoloController.effective_attacks`.
+    #[func]
+    fn combat_effective_attacks(&self, base_attacks: i64, alive: i64, max_models: i64) -> i64 {
+        nml_core::combat::effective_attacks(base_attacks, alive, max_models)
     }
 
     // The AI estimate's to-hit side and reach, asked of the core the same way.

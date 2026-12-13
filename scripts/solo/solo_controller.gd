@@ -4549,7 +4549,7 @@ static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictiona
 	if amp != 0:
 		net += amp
 		notes.append("Spell Amplifier %+d" % amp)
-	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiSpell.CAST_BASE_TARGET))
+	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
 	return {"net": net, "notes": notes, "target": clampi(base - net, 2, 6)}
 
 
@@ -4578,7 +4578,7 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 ## the plan stays blind (`priced_net = 0`). The human resolver always folds.
 func caster_cast_target(unit: GameUnit, from_73_only := false) -> int:
 	if unit == null or (from_73_only and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36):
-		return AiSpell.CAST_BASE_TARGET
+		return int(AiEv.core.spell_defaults()["cast_target"])
 	var conduit := caster_conduit(unit)
 	return int(caster_casting_net(unit, int(conduit.get("mod", 0)))["target"])
 
@@ -4674,7 +4674,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 	# — Token economy (officially open — the EV heuristics fill it): boost from OTHER friendly casters
 	#   within 18" LoS (+1 each), gated by the difficulty's spend_boosts (default sharp AI spends). —
 	var threshold := int(chosen.get("threshold", 0))
-	var base_target := int(RulesRegistry.unit_param(member, "Caster", "cast_target", AiSpell.CAST_BASE_TARGET))
+	var base_target := int(RulesRegistry.unit_param(member, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
 	# MOR-15b — the AI prices the same casting net the table folds (records + conduit +
 	# amplifier from epoch 73), but returns the raw `base_target` so the resolver does not
 	# fold it twice.
@@ -5046,7 +5046,7 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array:
-	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiSpell.AURA_RANGE_IN))
+	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
 	var from := unit_centre(caster_unit)
 	var out: Array = []
 	# X3 (test game 2, B7): an ATTACHED caster hero appears TWICE in this walk — through its host's
@@ -5399,35 +5399,37 @@ static func sight_axes_mm(model: ModelInstance) -> Vector2:
 	return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32)))
 
 
+static func _sight_heights_for(epoch: int) -> Object:
+	if _sight_heights == null:
+		_sight_heights = ClassDB.instantiate("NmlSight")
+		_sight_heights_epoch = -1
+	if _sight_heights_epoch != epoch:
+		_sight_heights.load_terrain({}, epoch)
+		_sight_heights_epoch = epoch
+	return _sight_heights
+
+
 ## A model's height (metres) off the core's base table at the game's rules epoch (`NmlSight.shaped_height_m`): the eye
 ## every sight caller uses. A null model is a 32 mm infantry model.
 static func sight_height_m(model: ModelInstance) -> float:
 	var axes := sight_axes_mm(model)
-	if _sight_heights == null:
-		_sight_heights = ClassDB.instantiate("NmlSight")
-	return float(_sight_heights.shaped_height_m(model_base_radius_m(model), axes.x, axes.y, AiActRecorder.rules_epoch))
+	return float(_sight_heights_for(AiActRecorder.rules_epoch).shaped_height_m(
+		model_base_radius_m(model), axes.x, axes.y, AiActRecorder.rules_epoch))
 
 
 static var _sight_heights: Object = null
+static var _sight_heights_epoch: int = -1
 
 
-## Representative sight height (METRES) of a unit: its TALLEST alive model incl. attached heroes, each off the core's
-## table, floored at a 32 mm infantry model (core `sight::unit_height_m`). The shooting gate's cylinder and the sight
-## fan's eye both read it.
+## Representative sight height (METRES) of a unit: packs living model rows (host plus attached heroes) and asks
+## `NmlSight.unit_shape` (core `sight::unit_height_m`: tallest living model, floored at 32 mm). The shooting gate's
+## cylinder and the sight fan's eye both read it.
 static func unit_sight_height_m(unit: GameUnit) -> float:
-	var h: float = sight_height_m(null)
-	if unit == null:
-		return h
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for mm in members:
-		var member := mm as GameUnit
-		if member == null:
-			continue
-		for m in member.get_alive_models():
-			h = maxf(h, sight_height_m(m))
-	return h
+	var rows := PackedFloat64Array()
+	if unit != null:
+		for m in unit.get_alive_models_with_attached():
+			rows.append_array(sight_row(m))
+	return float(_sight_heights_for(AiActRecorder.rules_epoch).unit_shape(rows)[1])
 
 
 ## The largest base radius among the moving models (unit + attached heroes) — the planner clearance.
@@ -6686,7 +6688,7 @@ func state_digest() -> String:
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
 ## winner through as `first_opener`.
 func roll_off() -> int:
-	var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+	var r: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("roll_off_stream", _rng)   # the rules core draws the dice and advances _rng inside the binding
 	for pair: Array in r["attempts"]:
 		_record_roll_off(int(pair[0]), int(pair[1]))
 	return int(r["winner"])
@@ -6930,10 +6932,11 @@ func filter_limited(unit: GameUnit, profiles: Array) -> Array:
 
 ## OPR "Determine Attacks": only living models' weapons count, so scale
 ## a weapon group's attacks by alive/max. Pure — used by the real combat path to stop dead models attacking.
+## The rules core answers the scaling (`NmlCore.combat_effective_attacks`, `combat::effective_attacks` — the same
+## ratio the resolver already scales by); this stays the forwarding adapter its callers (the volley report and
+## the tests) read: no bearer choice happens here, the core computes the number the table shows.
 static func effective_attacks(base_attacks: int, alive: int, max_models: int) -> int:
-	if max_models <= 0:
-		return base_attacks
-	return maxi(0, int(round(float(base_attacks) * float(alive) / float(max_models))))
+	return int(CoreActivation.rules_core().combat_effective_attacks(base_attacks, alive, max_models))
 
 
 ## X2 (test game 2, B15 — dead bearers kept fighting): copies of the named weapon in LIVING models'
@@ -9516,13 +9519,8 @@ func occupied_from_live_bases() -> Array:
 	return out
 
 
-const DEPLOY_SPACING_M := 0.04   # compact deployment grid: model-centre spacing (~1.6", coherent)
-const DEPLOY_COLS := 5           # models per rank in the deployment grid
-
-
-## The models a deployment drop places: the unit's own alive models PLUS its attached heroes' — heroes
-## deploy with their unit, in the same grid (coherency).
 func _deploy_models(unit: GameUnit) -> Array:
+	# Joined heroes deploy in the same grid as their host.
 	var out: Array = unit.get_alive_models()
 	if unit.has_method("get_attached_heroes"):
 		for h in unit.get_attached_heroes():
@@ -9531,17 +9529,10 @@ func _deploy_models(unit: GameUnit) -> Array:
 	return out
 
 
-## Footprint radius of the COMPACT grid the unit takes at deployment (not its staging formation). Includes
-## the outer models' BASE radius so the whole footprint — bases, not just centres — is measured for clear
-## ground and spacing (field-test finding 1: a model centre cleared terrain but its base overlapped it).
+## Give the core the live grid size and the largest base radius, including joined heroes.
 func _deploy_footprint_radius(unit: GameUnit) -> float:
 	var models: Array = _deploy_models(unit)
-	var n: int = maxi(models.size(), 1)
-	var cols: int = mini(n, DEPLOY_COLS)
-	var rows: int = int(ceil(float(n) / float(DEPLOY_COLS)))
-	var half_w: float = float(cols - 1) * DEPLOY_SPACING_M * 0.5
-	var half_d: float = float(rows - 1) * DEPLOY_SPACING_M * 0.5
-	return sqrt(half_w * half_w + half_d * half_d) + _deploy_base_radius(models) + 0.01
+	return CoreActivation.rules_core().deploy_footprint_radius(models.size(), _deploy_base_radius(models))
 
 
 ## The largest base radius (metres) among a unit's deployment models — the per-model base extent the

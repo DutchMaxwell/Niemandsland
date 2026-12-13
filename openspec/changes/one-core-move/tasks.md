@@ -154,3 +154,13 @@ file).
 - [x] 5.1 The Speed Feat spend door checks the activation window. The table applies its answer and logs the
   refusal. The movement sweep lists the spend adapter and its ring display helpers. Move band calculation
   and replay of the once-per-game bonus are unchanged.
+- [x] 5.2 chore(census): expose the table's movement-band rules in `groups.movement` and `sweeps.movement`
+  (`tools/table_census.json`): count the 7 movement-distance constants and 12 band-computation functions in
+  `scripts/movement_range_controller.gd` (`move_bands_for_props`, `_grounded_in_terrain`, `bands_for_unit_board`,
+  `bands_for_model`, `ui_bands_for_model`, `_activation_bands`, `_with_human_move_rules`, `_with_bounding`,
+  `_with_musician`, `move_band_rule_names_for_props`, `_note_band_rule`, `_rule_base_name`) plus the 3 band/Musician
+  wrappers in `scripts/solo/solo_controller.gd` (`move_bands_for_unit`, `sim_move_bands`, `musician_move_bonus_in`)
+  with their complete `allowed_callers`, and classify the 4 pure plumbing/geometry/door-relay closure helpers
+  (`_flush_band_trace`, `_terrain_sampler`, `base_radius_for_props`, `CoreActivation.bounding_worst_reach_in`) as
+  `sweeps.movement.adapters` alongside the existing display-only ring helpers. Counted movement lines rise from 24 to
+  349 (+325, 63 call sites) and movement adapters rise by +71 lines; no production code or gameplay changes.
