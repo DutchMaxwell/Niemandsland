@@ -525,3 +525,73 @@ fn arrival_terrain_class_decided_from_special_rules_strider_and_flying() {
     let legacy_walk = run(None, false);
     assert_ne!(danger_board.type_at([legacy_walk.spot.0 as f32, 0.0, legacy_walk.spot.1 as f32]), DANGEROUS);
 }
+
+/// The table's Reinforcement copy asks the arrival door for its landing and lets the core answer whether
+/// the copy lands as a flyer: the door's policy leg (`resolve_arrival_policy`) must derive the terrain
+/// class from the unit's raw rule list exactly as the core's own rule check does (the twin of
+/// `GameUnit.has_special_rule`), a stale `flying` flag must never win over the rule list, and the door's
+/// landing must be bit-identical with the landing the internal flag answers. Small fixture: the DANGEROUS
+/// cells at the centre the walker refuses and the flyer stands on.
+#[test]
+fn the_door_answers_the_flyer_flag_exactly_as_the_rules_check() {
+    let mut danger_cells = Vec::new();
+    for gx in 6..=10 {
+        for gz in 6..=10 {
+            danger_cells.push([gx as f64, gz as f64, DANGEROUS as f64]);
+        }
+    }
+    let danger_board = Terrain::build(&PlainTerrain {
+        cells: danger_cells,
+        cell_params: CellParams {
+            table_size_feet: [6.0, 4.0],
+            grid_rotation_degrees: 0.0,
+            grid_size_inches: 6.0,
+            inches_to_meters: IN2M,
+        },
+        ..Default::default()
+    });
+    let zone = ArrivalZone::Rect(table_rect_6x4());
+    let fixtures: Vec<Vec<String>> = vec![
+        vec![],
+        vec!["Reinforcement".to_string()],
+        vec!["Strider".to_string()],
+        vec!["Flying".to_string()],
+        vec!["Strider".to_string(), "Flying".to_string()],
+        vec!["Strider Aura".to_string()],
+        vec!["Flying (spell)".to_string()],
+        vec!["Strider(1)".to_string()],
+        vec!["Striderless".to_string(), "Flying Saucer".to_string()],
+    ];
+    for rules in &fixtures {
+        // A stale flag that contradicts the rule list on every fixture but the empty one: the rule list wins.
+        let facts = ArrivalFacts {
+            mission_reserve: false,
+            mission_arrival: None,
+            own_ring_m: 0.0,
+            min_from_marker_m: 0.0,
+            special_rules: Some(rules.as_slice()),
+            flying: !rules.is_empty(),
+        };
+        let policy = resolve_arrival_policy(&facts, None, &[]);
+        let internal = nml_core::rules::has_special_rule(rules, "Strider")
+            || nml_core::rules::has_special_rule(rules, "Flying");
+        assert_eq!(policy.flying, internal, "rules {rules:?}: the door's flag diverged from the rule check");
+        let mut occ_door = Vec::new();
+        let door = arrive_one_plan_for_facts(
+            &zone, None, &[(0.0, 0.0)], &mut occ_door, &[], &[], &facts,
+            &danger_board, 1, 0.016, false, "gf", EPOCH_114_ARRIVAL_LAYOUT,
+        ).expect("the door fits");
+        let mut occ_legacy = Vec::new();
+        let legacy = arrive_one_plan(
+            &zone, None, &[(0.0, 0.0)], &mut occ_legacy, &[], &[], 0.0, 0.0,
+            &danger_board, 1, 0.016, internal, false, "gf", EPOCH_114_ARRIVAL_LAYOUT,
+        ).expect("the internal flag fits");
+        assert_eq!(door.spot, legacy.spot, "rules {rules:?}: the door's spot diverged from the internal answer");
+        assert_eq!(door.positions, legacy.positions, "rules {rules:?}: the door's layout diverged");
+        if internal {
+            assert!(door.spot.0.hypot(door.spot.1) < 0.05, "rules {rules:?} must fly onto the DANGEROUS centre");
+        } else {
+            assert_ne!(danger_board.type_at([door.spot.0 as f32, 0.0, door.spot.1 as f32]), DANGEROUS);
+        }
+    }
+}

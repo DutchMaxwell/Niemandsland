@@ -216,3 +216,5 @@ existing deployment parity suites green with zero script errors.
   step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
 - [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
   `arrive_one`; it decides nothing (#4559).
+- [x] 14.5 refactor(deploy): the Reinforcement copy's flyer flag is answered by the core door `arrive_one`, which derives
+  flying from the unit's own rule list (Strider / Flying); `_reinforcement_pick_spots` only routes and is a deployment adapter.
