@@ -3146,6 +3146,23 @@ impl NmlCore {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
     }
 
+    /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_scaled_attacks_report(
+        &self, attacks: i64, count: i64, sighted: i64, max_models: i64, weapon_name: GString,
+        has_loadout: bool, alive_names: PackedStringArray, alive_attacks: PackedInt64Array,
+    ) -> VarDictionary {
+        let owned: Vec<String> = alive_names.as_slice().iter().map(GString::to_string).collect();
+        let pairs: Vec<(&str, i64)> = owned.iter().zip(alive_attacks.as_slice()).map(|(n, &a)| (n.as_str(), a)).collect();
+        let living = nml_core::sim::count_living_bearers(&weapon_name.to_string(), attacks, count, has_loadout, &pairs);
+        let rep = nml_core::sim::bearer_scaled_attacks_report(attacks, count, max_models, sighted, living);
+        let mut d = VarDictionary::new();
+        d.set("attacks", rep.attacks);
+        d.set("silence", rep.silence.code());
+        d
+    }
+
     // ------------------------------------------------------------ combat rule numbers --
     // The rule numbers the table and the AI estimate read, each the core constant or helper it names
     // (`nml_core::combat`): one typed door per number, so a caller never carries its own copy.
