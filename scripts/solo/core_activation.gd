@@ -2935,6 +2935,8 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		if bool(d["shaken"]) != gu.is_shaken:
 			main.radial_menu_controller.card_toggle_shaken(gu)
 			main._solo_mirror_shaken(gu)
+			if gu.is_shaken:
+				main._solo_drop_carried(gu, "shaken")
 		_land_positions(main, gu, d, start_models, illegal)
 		_land_ledger(main, gu, d, done)
 		_land_versatile_mode(main, gu, d)   # before the stamps: it reads the table's own `versatile_pick_round`
