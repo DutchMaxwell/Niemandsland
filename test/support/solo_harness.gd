@@ -347,6 +347,28 @@ static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
 	return true
 
 
+## Opens the #172 wound-allocation prompt (`_solo_prompt_wound_allocation`) via the harness.
+static func prompt_wound_allocation(
+	main: Node, target: GameUnit, wounds: int, collect: Array
+) -> int:
+	return await main._solo_prompt_wound_allocation(target, wounds, collect)
+
+
+## Presses the first visible Button with `label` inside the active solo deploy/prompt banner.
+static func press_deploy_ui_button(main: Node, label: String) -> bool:
+	if main._solo_deploy_ui == null or not is_instance_valid(main._solo_deploy_ui):
+		return false
+	var stack: Array = [main._solo_deploy_ui]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is Button and (node as Button).text == label:
+			(node as Button).pressed.emit()
+			return true
+		for child in node.get_children():
+			stack.append(child)
+	return false
+
+
 ## Models that died through the seam every landing ends in (`_solo_remove_dead_models`:
 ## parking, Split before the last model leaves, MP sync), as `CoreActivation.land_step`
 ## parks the core's dead.
@@ -600,3 +622,8 @@ static func ai_cast_and_beats(
 ## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.
 static func choice_local(main: Node, unit: GameUnit, id: String, options: Array) -> String:
 	return await main._solo_choice_local(unit, id, options)
+
+
+## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
+static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
+	return float(main._solo_unit_los_height_m(unit))
