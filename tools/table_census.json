@@ -24,9 +24,7 @@
       "scripts/main.gd:_online_ambush_arrivals",
       "scripts/main.gd:_solo_mission_reserve_rolls"
     ],
-    "deploy_reinforcement": [
-      "scripts/main.gd:_reinforcement_pick_spots"
-    ],
+    "deploy_reinforcement": [],
     "deploy_placement": [
       "scripts/solo/solo_controller.gd:DEPLOY_COLS",
       "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M",
@@ -281,6 +279,7 @@
         "scripts/main.gd:core_objectives_generate": "packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing",
         "scripts/main.gd:_reinforcement_model_radius": "reads the original model's base radius (the default radius when that model is gone) for the arrival query and the placement ghost; decides nothing",
         "scripts/main.gd:_reinforcement_blockers": "packs every standing model's facts (side, base radius, position, reserve and embarked flags) for the core door reinforcement_blockers and returns its circles (which bases block the returning copy, and with which radius); decides nothing",
+        "scripts/main.gd:_reinforcement_pick_spots": "routes the returning copy's landing between the core's arrival spots (_core_arrival_spots), the owner's machine (_reinforcement_owner_spots) and the human placement ghost (_reinforcement_human_ghost), asking the core door deploy_unit_kind for the landing flag; the max base radius it hands on is measuring, not a rule; decides nothing",
         "scripts/main.gd:_solo_defender_places_markers": "carries out the core door objectives_generate (count roll, layout, spots) when the catalog names the defender as placer and the AI defends: draws the markers, hands them to the deployment gates and logs; decides nothing",
         "scripts/main.gd:_solo_mission_rounds": "reads the mission's round count from the catalog (SOLO_GAME_ROUNDS when none); decides nothing",
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
