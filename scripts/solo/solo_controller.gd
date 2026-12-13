@@ -9517,13 +9517,8 @@ func occupied_from_live_bases() -> Array:
 	return out
 
 
-const DEPLOY_SPACING_M := 0.04   # compact deployment grid: model-centre spacing (~1.6", coherent)
-const DEPLOY_COLS := 5           # models per rank in the deployment grid
-
-
-## The models a deployment drop places: the unit's own alive models PLUS its attached heroes' — heroes
-## deploy with their unit, in the same grid (coherency).
 func _deploy_models(unit: GameUnit) -> Array:
+	# Joined heroes deploy in the same grid as their host.
 	var out: Array = unit.get_alive_models()
 	if unit.has_method("get_attached_heroes"):
 		for h in unit.get_attached_heroes():
@@ -9532,17 +9527,10 @@ func _deploy_models(unit: GameUnit) -> Array:
 	return out
 
 
-## Footprint radius of the COMPACT grid the unit takes at deployment (not its staging formation). Includes
-## the outer models' BASE radius so the whole footprint — bases, not just centres — is measured for clear
-## ground and spacing (field-test finding 1: a model centre cleared terrain but its base overlapped it).
+## Give the core the live grid size and the largest base radius, including joined heroes.
 func _deploy_footprint_radius(unit: GameUnit) -> float:
 	var models: Array = _deploy_models(unit)
-	var n: int = maxi(models.size(), 1)
-	var cols: int = mini(n, DEPLOY_COLS)
-	var rows: int = int(ceil(float(n) / float(DEPLOY_COLS)))
-	var half_w: float = float(cols - 1) * DEPLOY_SPACING_M * 0.5
-	var half_d: float = float(rows - 1) * DEPLOY_SPACING_M * 0.5
-	return sqrt(half_w * half_w + half_d * half_d) + _deploy_base_radius(models) + 0.01
+	return CoreActivation.rules_core().deploy_footprint_radius(models.size(), _deploy_base_radius(models))
 
 
 ## The largest base radius (metres) among a unit's deployment models — the per-model base extent the

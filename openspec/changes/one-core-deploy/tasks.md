@@ -206,6 +206,9 @@ existing deployment parity suites green with zero script errors.
   within 9" of all other models"; AoF: Skirmish p.7 6"). No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/place_models.rs`, `test/one_core/core_place_models_door_test.gd` (sweep against
   the frozen table drop, planted fault), identity games. Epoch: none.
+- [x] 13.2 refactor(deploy): the AI reads the fixed grid clearance from `NmlCore.deploy_footprint_radius`
+  (`deployment::deploy_footprint_radius`) using the living model count and largest base, including joined heroes.
+  The checked placement offsets stay separate. Proof in `test/solo_zone_layout_test.gd` and the deployment tests.
 
 ## 14. Census bookings, 12.12. (doors and relabels without behaviour change)
 
