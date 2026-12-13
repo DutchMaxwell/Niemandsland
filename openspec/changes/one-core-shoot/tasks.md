@@ -56,7 +56,10 @@
   group stays without a sweep: its call graph reaches the movement-range UI, which still applies move-band rules.
 - [x] S6.2 chore(census): cover all eight `AiShooting` profile, log and data readers as adapters. Retain the file
   size and caller checks and reject any new unclassified declaration, even a helper without callers.
-- [x] S6.3 refactor(wounds): `_solo_prompt_wound_allocation` captures a board handle and asks
+- [x] S6.3 refactor(targeting): the volley's alive/max attack scaling is the core's answer
+  (`NmlCore.combat_effective_attacks`, `combat::effective_attacks`); `SoloController.effective_attacks` stays as the
+  forwarding adapter its callers read, with no rule logic left in the table.
+- [x] S6.4 refactor(wounds): `_solo_prompt_wound_allocation` captures a board handle and asks
   `NmlCore.wound_alloc_options` (`sim::wound_alloc_options`, reusing `hero_blocked_by_host`, `land_wounds_in_order`,
   `wounded_tough_lead` and `tough_pick_blocked` directly on `State`) per click for the open-prompt wound budget, legal
   next slots after partial picks, hero-last refusal (GF/AoF v3.6.0 p. 14) and single-wound kill-pip status (plus Tough
