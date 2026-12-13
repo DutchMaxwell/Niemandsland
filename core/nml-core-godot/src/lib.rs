@@ -2358,6 +2358,12 @@ impl NmlCore {
             .collect()
     }
 
+    /// Clearance in metres for the fixed deployment grid, including the largest living base.
+    #[func]
+    fn deploy_footprint_radius(&self, n: i64, base_r: f64) -> f64 {
+        nml_core::deployment::deploy_footprint_radius(usize::try_from(n).unwrap_or(0), base_r)
+    }
+
     /// The checked deployment footprint of `n` models (`deployment::deploy_footprint_for`: base radius `base_r`, the
     /// chain of `system`'s book at `rules_epoch`), offsets in metres from the drop anchor - what the pregame and
     /// arrival dump tools record.

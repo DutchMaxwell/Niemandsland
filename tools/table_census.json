@@ -25,10 +25,7 @@
       "scripts/main.gd:_solo_mission_reserve_rolls"
     ],
     "deploy_reinforcement": [],
-    "deploy_placement": [
-      "scripts/solo/solo_controller.gd:DEPLOY_COLS",
-      "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M"
-    ],
+    "deploy_placement": [],
     "marker_setup": [],
     "deploy_dead": [],
     "activation_start": [],
@@ -791,14 +788,6 @@
     ],
     "scripts/solo/deployment_catalog.gd:IN2M": [
       "@deploy_sequence"
-    ],
-    "scripts/solo/solo_controller.gd:DEPLOY_COLS": [
-      "@deploy_placement",
-      "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
-    ],
-    "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M": [
-      "@deploy_placement",
-      "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
     ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
