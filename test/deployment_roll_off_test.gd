@@ -149,3 +149,36 @@ func test_the_stream_goes_on_where_the_tables_own_dice_left_it() -> void:
 		for _d in 2 * n:
 			ref.randi_range(1, 6)
 		assert_int(rng.randi()).override_failure_message("seed %d" % s).is_equal(ref.randi())
+
+
+## A game may have used its stream before deployment. Roll every pair independently so a missing
+## tie cannot shorten both the roll-off and the reference stream by the same two draws.
+func test_roll_off_resumes_an_advanced_stream_and_returns_it_after_the_deciding_pair() -> void:
+	var saw_tie := false
+	for s in 64:
+		var rng := RandomNumberGenerator.new()
+		var ref := RandomNumberGenerator.new()
+		rng.seed = s
+		ref.seed = s
+		for _draw in range(1 + s % 7):
+			rng.randi()
+			ref.randi()
+		var incoming := rng.state
+		assert_int(incoming).is_equal(ref.state)
+
+		var pairs := []
+		var a := 0
+		var b := 0
+		while a == b:
+			a = ref.randi_range(1, 6)
+			b = ref.randi_range(1, 6)
+			pairs.append([a, b])
+		saw_tie = saw_tie or pairs.size() > 1
+
+		var result := DeploymentRollOff.core_roll(rng)
+		var context := "seed %d, incoming state %d" % [s, incoming]
+		assert_array(result["attempts"]).override_failure_message(context + ": dice").is_equal(pairs)
+		assert_int(result["winner"]).override_failure_message(context + ": winner").is_equal(1 if a > b else 2)
+		assert_int(rng.state).override_failure_message(context + ": returned state").is_equal(ref.state)
+		assert_int(rng.randi()).override_failure_message(context + ": next draw").is_equal(ref.randi())
+	assert_bool(saw_tie).override_failure_message("No advanced stream exercised a tie").is_true()
