@@ -16,10 +16,11 @@ import selfplay as sp  # noqa: E402
 REPO = Path(__file__).resolve().parents[4]
 FIX = Path(__file__).resolve().parent / "fixtures" / "aofs_aura"
 #: unknown_rules allowed only with a ticket id: encoder vocabulary gaps, not rules gaps.
-ALLOWED_UNKNOWN = {"Parry": "#3971", "Piercing Assault (aura)": "#4080"}
+ALLOWED_UNKNOWN = {"Parry": "#3971"}
 DIGESTS = {
     110: "73e0573bc7ee7e0777be1fd0ebf0eb47a25ebb6a302e7f4ce5dd77761602d7bb",
-    111: "8383c6d3a92b093a3289f92c608d164df45f9a236828e8a3b15a90263fb5a2f9",
+    # #4080 (vocab v10): "<X> (aura)" folds onto X's base slot instead of landing in unknown_rules.
+    111: "09544256488cff1d4adba55cca0e6419d5ad19b91c35a1fdda0b2726bbc81a70",
 }
 
 

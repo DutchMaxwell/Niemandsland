@@ -58,7 +58,7 @@ pub const RULE_VOCAB_PATH: &str = "data/encoder_rule_vocab_v1.json";
 /// RULE_VOCAB_VERSION` battle_sim.gd:131. The file is SHARED by the table and
 /// this crate, so a build that reads a version it was not written for refuses
 /// to slot anything at all rather than move every board row in silence.
-pub const RULE_VOCAB_VERSION: i64 = 9;
+pub const RULE_VOCAB_VERSION: i64 = 10;
 
 /// NML-1134 — the version a corpus was recorded under when its act header
 /// carries no `rule_vocab_version` at all. Every corpus cut before the stamp
@@ -69,6 +69,11 @@ pub const LEGACY_VOCAB_VERSION: i64 = 2;
 /// AI-01a — the first reading that honours the file's top-level `alias` block
 /// (rules 3.6 renames); older readings ignore it, so legacy replays stay identical.
 pub const ALIAS_SINCE_VOCAB: i64 = 9;
+
+/// #4080 — the first reading that folds skirmish picking-aura grants `"<X> (aura)"`
+/// (`crate::rules::AURA_GRANT_MARK`) onto `X`'s own slot; readings below 10 keep
+/// the raw string in `unknown`, so v9 and older corpora replay byte-identically.
+pub const AURA_GRANT_SINCE_VOCAB: i64 = 10;
 
 /// `AiEv.NEUTRAL_DEFENDER` ai_ev.gd:37 — `{"defense": 4, "tough": 1,
 /// "models": 5}`. Every other key is absent, and GDScript's `.get(k, default)`
@@ -359,9 +364,16 @@ impl RowEncoder {
     /// `[slot, value, slot, value, ...]` tail of a unit row, slots ascending.
     pub fn rule_pairs(&mut self, p: &Profile, us: &UnitStatic) -> Vec<i64> {
         let mut vals: BTreeMap<i64, i64> = BTreeMap::new();
-        // Unit rules: an unrated rule counts as 1.
+        // Unit rules: an unrated rule counts as 1. From v10 (#4080), a picking skirmish aura's
+        // `"<X> (aura)"` provenance mark folds onto `X`'s slot (direct, rated, or aliased).
+        let strip_aura_mark = self.vocab.version >= AURA_GRANT_SINCE_VOCAB;
         for r in &p.special_rules {
-            let (name, rating) = parse_rule(r);
+            let raw = if strip_aura_mark {
+                r.trim_end().strip_suffix(crate::rules::AURA_GRANT_MARK).unwrap_or(r)
+            } else {
+                r.as_str()
+            };
+            let (name, rating) = parse_rule(raw);
             if name.is_empty() {
                 continue;
             }
@@ -1117,7 +1129,10 @@ mod tests {
             "version": RULE_VOCAB_VERSION,
             "unit": ["Hero", "Unique", "Tough"], "weapon": ["Ignores Cover"],
             "spell": ["Weapon Booster"], "unit2": [],
-            "legacy_lengths": {"8": {"unit": 3, "weapon": 1, "spell": 1, "unit2": 0}},
+            "legacy_lengths": {
+                "8": {"unit": 3, "weapon": 1, "spell": 1, "unit2": 0},
+                "9": {"unit": 3, "weapon": 1, "spell": 1, "unit2": 0},
+            },
             "alias": {
                 "unit": {"Unique Hero": ["Unique", "Hero"], "Renamed Tough": ["Tough"],
                          "Lost Name": ["Not Slotted"]},
@@ -1196,6 +1211,45 @@ mod tests {
         assert!(enc.unknown.is_empty(), "{:?}", enc.unknown);
         assert_eq!(enc.rule_pairs(&new_p, &new_us), old_pairs, "the new names read like the old ones");
         assert!(enc.unknown.is_empty(), "{:?}", enc.unknown);
+    }
+
+    /// #4080 RED-GREEN — from vocabulary v10, a skirmish picking-aura grant
+    /// `"<X> (aura)"` folds onto `X`'s slot (direct hit, rated rule, and 3.6
+    /// alias alike), while an unslotted base collects as `X` without the mark
+    /// and a bare `" (aura)"` is skipped.
+    #[test]
+    fn a_skirmish_aura_grant_reaches_its_base_slot_from_v10() {
+        let (granted_p, granted_us) = alias_unit(
+            &["Piercing Assault (aura)", "Impact(2) (aura)", "Piercing Charge (aura)", " (aura)"],
+            &[],
+            &[],
+        );
+        let (plain_p, plain_us) = alias_unit(&["Piercing Assault", "Impact(2)"], &[], &[]);
+        let mut enc = RowEncoder::for_version(&repo_root(), RULE_VOCAB_VERSION);
+        assert!(enc.vocab.loaded, "{:?}", enc.vocab.error);
+        let plain_pairs = enc.rule_pairs(&plain_p, &plain_us);
+        assert!(enc.unknown.is_empty(), "{:?}", enc.unknown);
+        assert_eq!(
+            enc.rule_pairs(&granted_p, &granted_us),
+            plain_pairs,
+            "skirmish '<X> (aura)' grants read identically to own X (incl. rating and alias)"
+        );
+        assert!(enc.unknown.is_empty(), "{:?}", enc.unknown);
+
+        let (unk_p, unk_us) = alias_unit(&["Not A Real Rule (aura)"], &[], &[]);
+        assert!(enc.rule_pairs(&unk_p, &unk_us).is_empty());
+        assert_eq!(enc.unknown, names(&["Not A Real Rule"]));
+    }
+
+    /// #4080 — a v9 legacy reading stays byte-identical: `"<X> (aura)"` is NOT
+    /// stripped below v10, so v9 corpora still collect it in `unknown`.
+    #[test]
+    fn a_v9_legacy_reading_does_not_strip_the_aura_grant_mark() {
+        let (granted_p, granted_us) = alias_unit(&["Piercing Assault (aura)"], &[], &[]);
+        let mut enc = RowEncoder::for_version(&repo_root(), 9);
+        assert!(enc.vocab.loaded, "{:?}", enc.vocab.error);
+        assert!(enc.rule_pairs(&granted_p, &granted_us).is_empty());
+        assert_eq!(enc.unknown, names(&["Piercing Assault (aura)"]));
     }
 
     /// unit2 (v7, the encoder-slot gap follow-up #786) — the 12 names the
