@@ -1419,6 +1419,7 @@ func test_no_table_code_filters_or_judges_the_mission_reserves() -> void:
 	for pair: Array in [[slots, "\"mission_reserve_sides\"", "who == role"],
 			[lost, "mission_reserve_round(", "on_table += 1"], [lost, "mission_reserve_round(", "get_game_units_for_player"],
 			[rolls, "mission_reserve_round(", "get_game_units_for_player"], [rolls, "mission_reserve_round(", "round_number < "],
+			[rolls, "_solo_tray_show(", "_solo_tray_roll("],
 			[judge, "\"mission_reserve_judge\"", "point_in_deploy_zone("], [judge, "\"mission_reserve_judge\"", "gate_violation("],
 			[stamp, "\"mission_arrivals\"", "get_game_units_for_player"], [stamp, "\"mission_arrivals\"", "round_number < from_round"]]:
 		var body: String = pair[0]

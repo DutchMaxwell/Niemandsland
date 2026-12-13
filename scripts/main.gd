@@ -420,6 +420,9 @@ var _solo_dice_seq: int = 0   # M0-1 (NML-1073): running index stamped on each "
 ## dice a seeded game rolls. randomize()d once at startup; arena_match.gd reseeds it deterministically
 ## via seed_tray_rng() after deployment (see that call site for why the global seed() call stays too).
 var _tray_rng := RandomNumberGenerator.new()
+## Rules-core dice door bound to `_tray_rng` in `_ready()` so core-rolled dice advance the live tray stream
+## inside Rust without table adapters touching any RNG.
+var _core_dice: Object = null
 ## Harness seam (arena per-activation captures, NML_CAPTURE_ACTS): awaited AFTER an activation has
 ## fully RESOLVED. A screenshot hung on ai_unit_activated instead lands mid-choreography — that signal
 ## fires while the controller has already applied the final positions, and _solo_present_move_start()
@@ -528,6 +531,8 @@ func _ready() -> void:
 	# NML-1076 (M0-0c): normal play randomizes the tray's own RNG once at startup; the arena
 	# overrides this via seed_tray_rng() after deployment for a reproducible dice stream.
 	_tray_rng.randomize()
+	_core_dice = ClassDB.instantiate("NmlCore")
+	_core_dice.call("bind_dice_stream", _tray_rng)
 
 	# Debanding dithers the final frame, smoothing the dark space gradient so it shows
 	# no banding "segments".
@@ -4448,9 +4453,9 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
 
 
-## D8a adapter: the round's reserve rolls — ONE tray roll per side the core door mission_reserve_round names units to
-## roll for (a die each, recorded by the dice recorder), then, once the core opens the arrivals, the arrival zone and
-## gates are handed to the controller for the arrivals that follow.
+## D8a adapter: the round's reserve rolls — the rules core draws and judges each covered side's dice on the bound
+## stream (mission_arrivals_draw), the tray shows the core's faces, each arrival stamp and log line lands, and the
+## arrival zone and gates are handed to the controller for the arrivals that follow.
 func _solo_mission_reserve_rolls(round_number: int) -> void:
 	_solo_recycle_reserves_lost(round_number)
 	var cfg := _solo_reserve_cfg()
@@ -4465,11 +4470,12 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 		var held: Array = side["rolls"]
 		if held.is_empty():
 			continue
-		var faces: Array = await _solo_tray_roll(held.size(), on, _solo_player_label(slot), "attack",
+		var rolled: Array = solo_controller.mission_arrival_rolls(held, round_number, int(ask["from_round"]), on, _core_dice)
+		if rolled.is_empty():
+			continue
+		var faces: Array = rolled.map(func(e: Dictionary) -> int: return int(e["roll"]))
+		await _solo_tray_show(faces, on, _solo_player_label(slot), "attack",
 			"%s: reserve arrival (%d+)" % [_solo_player_label(slot), on])
-		var queue: Array = faces.duplicate()
-		var rolled: Array = solo_controller.mission_arrival_rolls(held, round_number, int(ask["from_round"]), on,
-			func() -> int: return int(queue.pop_front()))
 		for e in rolled:
 			_log_rule_event(BattleLog.Category.GENERAL, "Reserve roll: %s rolls %d (needs %d+) — %s" % [
 				(e["unit"] as GameUnit).get_name(), int(e["roll"]), on,
@@ -7188,80 +7194,84 @@ func seed_tray_rng(seed_value: int) -> void:
 	_tray_rng.seed = seed_value
 
 
-## One attributed roll in the real dice tray: set count + success target, roll, await, read the faces,
-## then restore the player's previous tray settings.
-func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
-		purpose: String = "") -> Array:
+## Begin one attributed tray display/roll: lock the tray, expire move take-backs, set count/target/purpose/owner,
+## and return the previous tray settings for `_solo_tray_finish`.
+func _solo_tray_begin(count: int, success_target: int, owner: String, roll_kind: String, purpose: String) -> Array:
 	CoreActivation.note_die(self)   # one-core P3 step 35: a batch roll may not emit roll_started; idempotent
 	_solo_tray_busy = true   # NML-954: the ONE tray is exclusive — see _on_transport_spill_dangerous
 	_next_roll_kind = roll_kind   # Bug 16: the dice-log line words saves as "defends … blocks"
-	# Community #170: the tray names WHAT is being rolled. High-value sites pass a specific
-	# purpose; the fallback synthesizes an honest generic one so no roll shows a bare tray.
 	if purpose.is_empty():
 		purpose = roll_purpose_fallback(owner, success_target)
 	_next_roll_purpose = purpose
 	_set_roll_purpose(purpose)
-	# #162: any scripted tray roll (solo flow) commits the table — take-backs expire.
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
-	var prev_count := _dice_count
-	var prev_target := _success_target
-	var prev_modifier := _success_modifier
+	var prev := [_dice_count, _success_target, _success_modifier]
 	_dice_count = count
 	_update_dice_set(count)
 	_success_target = success_target
 	_success_modifier = 0
-	# Reflect the roll's REAL threshold in the tray UI (maintainer finding: the target buttons kept
-	# highlighting the player's old manual pick while an AP-modified save rolled — reading as "AP ignored").
 	_update_success_controls_display()
 	_next_roll_owner = owner
-	if _solo_batch:
-		# Headless sweeps: skip the physics settle entirely. Draw fair faces from the tray's OWN
-		# RNG (NML-1076/M0-0c: seeded via seed_tray_rng(), set post-deploy by the arena — no longer
-		# the global stream cosmetic terrain/prop placement also draws from), then push them through
-		# show_faces() — which fills per_dice_result() and emits roll_finnished synchronously.
-		# ~20× faster at 2000pts, identical uniform 1-6 distribution, deterministic per dice_seed.
-		# NML-1100 (D76/W3-6 a): `count` taken literally — a zero-die roll draws NOTHING off the
-		# rules-path RNG (the old `maxi(1, …)` was a UI guard leaked into the stream); show_faces([])
-		# already renders an empty tray, its own display-only floor, untouched here.
-		var _inst: Array[int] = []
-		for _di in count:
-			_inst.append(_tray_rng.randi_range(1, 6))
-		dice_roller_control.show_faces(_inst)
-	else:
-		dice_roller_control.roll()
-		# RESOLVE: roll_finnished only fires once every die has been physically calm for the tray's
-		# SETTLE_HOLD (or the timeout snaps teeterers flat first) — then hold a readable beat on top so the
-		# player sees the faces land before the flow moves on (goal 003 pacing).
-		await dice_roller_control.roll_finnished
-		await _solo_pace_hold(SoloController.Pace.RESOLVE)
-	var faces: Array = _faces_in_order(dice_roller_control.per_dice_result())
-	# M0-1 (NML-1073): tap the tray — one "dice" decision record per roll, both paths above converge
-	# here with `faces` known. Write-only; nothing downstream reads this back, so the roll itself is
-	# unchanged (byte-identical battlelog/moves) whether the tap is on or off.
+	return prev
+
+
+## Finish one attributed tray display/roll: read the shown faces, record the dice tap/shadow, restore tray settings.
+func _solo_tray_finish(count: int, success_target: int, owner: String, roll_kind: String, prev: Array,
+		fallback_faces: Array = []) -> Array:
+	var faces: Array = _faces_in_order(dice_roller_control.per_dice_result()) if dice_roller_control != null else fallback_faces
 	if solo_controller != null and _solo_dice_trace_enabled:
 		_solo_dice_seq += 1
 		solo_controller.record_decision({"kind": "dice", "seq": _solo_dice_seq, "roll_kind": roll_kind,
 			"owner": owner, "target": success_target, "count": count, "faces": faces})
-		# NML-1073 M5 D1-B1: sibling file, default OFF (env NML_DICE_DUMP) — stamps the ACTIVATION
-		# ordinal the "dice" decision record above never carries (a live decisions.json must stay
-		# byte-identical whether this seam is on or off, so it is not added there).
 		var dice_rec := {"act": solo_controller.move_act_seq(), "seq": _solo_dice_seq,
 			"round": solo_controller._current_round(), "player": solo_controller.ai_slot,
 			"roll_kind": roll_kind, "owner": owner, "target": success_target, "count": count,
 			"faces": faces}
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			# AI-G4 H1a: the replay gates cut the cast and spell legs (the core rolls no cast die), keep the rest.
 			dice_rec["leg"] = "dangerous" if roll_kind == "dangerous" else _solo_leg
 		AiDiceRecorder.record(dice_rec)
 	CoreShadow.note_roll(roll_kind, count, success_target, faces, owner, "dangerous" if roll_kind == "dangerous" else _solo_leg)   # C-3
-	_dice_count = prev_count
-	_update_dice_set(prev_count)
-	_success_target = prev_target
-	_success_modifier = prev_modifier
+	_dice_count = int(prev[0])
+	_update_dice_set(_dice_count)
+	_success_target = int(prev[1])
+	_success_modifier = int(prev[2])
 	_update_success_controls_display()
 	_solo_tray_busy = false
 	return faces
+
+
+## Display faces already drawn by the rules core in the real dice tray (sets count, target highlight, purpose,
+## owner, logs & broadcasts via _on_roller_finished, records the dice trace & shadow, paces in interactive play,
+## then restores tray settings). Never draws or decides any die.
+func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind: String = "attack",
+		purpose: String = "") -> Array:
+	var count := faces.size()
+	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
+	var ints: Array[int] = []
+	for f in faces:
+		ints.append(int(f))
+	if dice_roller_control != null:
+		dice_roller_control.show_faces(ints)
+	if not _solo_batch:
+		await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	return _solo_tray_finish(count, success_target, owner, roll_kind, prev, ints)
+
+
+## One attributed roll in the real dice tray: set count + success target, roll, await, read the faces,
+## then restore the player's previous tray settings.
+func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
+		purpose: String = "") -> Array:
+	if _solo_batch:
+		var _inst: Array[int] = []
+		for _di in count:
+			_inst.append(_tray_rng.randi_range(1, 6))
+		return await _solo_tray_show(_inst, success_target, owner, roll_kind, purpose)
+	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
+	dice_roller_control.roll()
+	await dice_roller_control.roll_finnished
+	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	return _solo_tray_finish(count, success_target, owner, roll_kind, prev)
 
 
 ## Shows/hides the tray's roll-purpose label (community #170). The text stays up while the

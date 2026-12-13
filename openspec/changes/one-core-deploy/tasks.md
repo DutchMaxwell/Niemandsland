@@ -251,3 +251,9 @@ existing deployment parity suites green with zero script errors.
   in table code.
 - [x] 15.7 refactor(deploy): `NmlCore.arrival_turn` selects the next offer from fresh held units and the previous
   offer, preserving the single opportunity per side in hotseat and online and the existing solo alternation.
+- [x] 15.8 refactor(deploy): move mission reserve dice draws into the rules core (`deployment::mission_arrival_draw`,
+  exposed as `NmlCore.mission_arrivals_stream` and stream-bound `NmlCore.mission_arrivals_draw` via
+  `NmlCore.bind_dice_stream`), share `_solo_tray_show` to display core-drawn faces in the real dice tray without
+  re-rolling, route `main._solo_mission_reserve_rolls` and `SoloController.mission_arrival_rolls` through the core door
+  preserving draw order, round guard, tray display and battle/dice logs, and reclassify `_solo_mission_reserve_rolls`
+  from `groups.deploy_arrival` into `sweeps.deployment.adapters` (emptying `groups.deploy_arrival`).
