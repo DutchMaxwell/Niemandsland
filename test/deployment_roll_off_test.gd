@@ -125,11 +125,12 @@ func test_a_new_deployment_rolls_off_again() -> void:
 func test_the_core_rolls_the_recorded_games_roll_offs_unchanged() -> void:
 	var games: Array = JSON.parse_string(FileAccess.get_file_as_string("res://core/nml-core/tests/fixtures/pregame_roll_off.json"))
 	assert_int(games.size()).is_equal(100)
+	var core: Object = ClassDB.instantiate("NmlCore")
 	var tied := 0
 	for g: Dictionary in games:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = int(g["seed"])
-		var r := DeploymentRollOff.core_roll(rng)
+		var r: Dictionary = core.call("roll_off_stream", rng)
 		var want: Array = (g["attempts"] as Array).map(func(p: Array) -> Array: return [int(p[0]), int(p[1])])
 		assert_array(r["attempts"]).override_failure_message("seed %d: dice" % int(g["seed"])).is_equal(want)
 		assert_int(int(r["winner"])).override_failure_message("seed %d: winner" % int(g["seed"])).is_equal(int(g["opener"]))
@@ -140,10 +141,11 @@ func test_the_core_rolls_the_recorded_games_roll_offs_unchanged() -> void:
 ## The caller's stream goes on after the core's last die exactly where the table's own dice left it, so every later
 ## draw of the game (deploy seeds, objective placement) is unchanged.
 func test_the_stream_goes_on_where_the_tables_own_dice_left_it() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
 	for s in 200:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = s
-		var n: int = (DeploymentRollOff.core_roll(rng)["attempts"] as Array).size()
+		var n: int = (core.call("roll_off_stream", rng)["attempts"] as Array).size()
 		var ref := RandomNumberGenerator.new()
 		ref.seed = s
 		for _d in 2 * n:
@@ -154,6 +156,7 @@ func test_the_stream_goes_on_where_the_tables_own_dice_left_it() -> void:
 ## A game may have used its stream before deployment. Roll every pair independently so a missing
 ## tie cannot shorten both the roll-off and the reference stream by the same two draws.
 func test_roll_off_resumes_an_advanced_stream_and_returns_it_after_the_deciding_pair() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
 	var saw_tie := false
 	for s in 64:
 		var rng := RandomNumberGenerator.new()
@@ -175,10 +178,18 @@ func test_roll_off_resumes_an_advanced_stream_and_returns_it_after_the_deciding_
 			pairs.append([a, b])
 		saw_tie = saw_tie or pairs.size() > 1
 
-		var result := DeploymentRollOff.core_roll(rng)
+		var result: Dictionary = core.call("roll_off_stream", rng)
 		var context := "seed %d, incoming state %d" % [s, incoming]
 		assert_array(result["attempts"]).override_failure_message(context + ": dice").is_equal(pairs)
 		assert_int(result["winner"]).override_failure_message(context + ": winner").is_equal(1 if a > b else 2)
 		assert_int(rng.state).override_failure_message(context + ": returned state").is_equal(ref.state)
 		assert_int(rng.randi()).override_failure_message(context + ": next draw").is_equal(ref.randi())
 	assert_bool(saw_tie).override_failure_message("No advanced stream exercised a tie").is_true()
+
+
+## Passing a null generator fails closed: returns an empty dictionary and records a clear error.
+func test_roll_off_stream_null_rng_fails_closed() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var result: Dictionary = core.call("roll_off_stream", null)
+	assert_bool(result.is_empty()).is_true()
+	assert_str(str(core.call("last_error"))).contains("null")

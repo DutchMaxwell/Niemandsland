@@ -2532,6 +2532,33 @@ impl NmlCore {
         d
     }
 
+    /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) advancing the caller's
+    /// `RandomNumberGenerator` inside the binding itself: reads `rng.get_state()`, draws the dice in Rust, and writes
+    /// `rng.set_state(state)` back before returning `{"attempts": [[d1, d2], ...], "winner": 1 or 2}`. Returns an
+    /// empty dictionary and sets `last_error()` when `rng` is null (fail closed).
+    #[func]
+    fn roll_off_stream(&mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>) -> VarDictionary {
+        self.last_error.clear();
+        let Some(mut stream) = rng else {
+            self.last_error = "roll_off_stream: null RandomNumberGenerator".to_string();
+            return VarDictionary::new();
+        };
+        let mut core_rng = nml_core::rng::GodotRng {
+            state: stream.get_state(),
+            inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1,
+        };
+        let r = nml_core::deployment::roll_off_traced(&mut core_rng);
+        stream.set_state(core_rng.state);
+        let mut attempts = VarArray::new();
+        for &(a, b) in &r.attempts {
+            attempts.push(&varray![a, b].to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("attempts", &attempts);
+        d.set("winner", r.winner);
+        d
+    }
+
     /// The roll-off on a stream the core seeds from `seed` (`deployment::roll_off_seeded`): the caller hands a seed,
     /// never a generator. Returns `{"attempts": [d1, d2, d1, d2, ...], "winner": 1 or 2}`.
     #[func]
