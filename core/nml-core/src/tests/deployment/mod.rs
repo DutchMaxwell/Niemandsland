@@ -51,6 +51,8 @@
     mod deploy_exit;
     mod deploy_large;
     mod reinforcement;
+    mod reinforcement_blockers;
+    mod reinforcement_copy;
     mod reinforcement_whole_copy;
     mod reinforcement_zone;
     mod spawn;
@@ -71,6 +73,7 @@
     mod settle_verdicts;
     mod reserve_claim;
     mod arrival_rings;
+    mod arrival_stamp;
     mod deploy_unit_kind;
     mod deploy_scout;
     mod redeploy_carrier;

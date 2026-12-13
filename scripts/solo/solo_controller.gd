@@ -5853,15 +5853,15 @@ static func reinforcement_due_round(unit: GameUnit) -> int:
 	return int(unit.unit_properties.get("reinforcement_due_round", -1))
 
 
-## The returning copy's special rules: the same list, with Reinforcement removed. "This rule doesn't
-## apply to the new copy" — so it leaves the card, which is what the player actually reads.
+## The returning copy's special rules: the core names the lines the copy does NOT keep ("this rule doesn't apply to the
+## new copy"); the table removes exactly those indices and keeps every other entry (String or {name} Dictionary) as it was.
 static func reinforcement_copy_rules(rules: Array) -> Array:
+	# A roster's rule list may be a typed Array[String]; the door takes untyped arrays, so the list is copied plain.
+	var drop: PackedInt64Array = CoreActivation.rules_core().reinforcement_copy_drop([] + rules)
 	var out: Array = []
-	for r in rules:
-		var n := str(r) if r is String else str((r as Dictionary).get("name", ""))
-		if n.strip_edges() == REINFORCEMENT_RULE:
-			continue
-		out.append(r)
+	for i in rules.size():
+		if not drop.has(i):
+			out.append(rules[i])
 	return out
 
 

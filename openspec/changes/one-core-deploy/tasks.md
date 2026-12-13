@@ -216,10 +216,19 @@ existing deployment parity suites green with zero script errors.
   step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
 - [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
   `arrive_one`; it decides nothing (#4559).
+- [x] 14.5 refactor(deploy): the round a Spawn or Split unit counts as having arrived comes from the rules core
+  (`NmlCore.arrival_stamp`: which origins count, from `EPOCH_73_V36`); `main._solo_stamp_rule_unit_arrival` is an adapter.
+- [x] 14.6 refactor(deploy): the Reinforcement blocker circles — which bases block a returning copy, and with which
+  radius (the base, or the base plus the enemy ring) — ask the rules core (`NmlCore.reinforcement_blockers`);
+  `main._reinforcement_blockers` gathers the model facts and is an adapter.
 
-## 15. Census bookings, 13.12. (doors without behaviour change)
+## 15. Census bookings, 13.12.
 
-- [x] 15.1 refactor(deploy): the Re-Deployment pass packs only each row's geometry and the unit profile; the row's
+- [x] 15.1 refactor(deploy): which rule lines a returning Reinforcement copy does not keep comes from the core door
+  `NmlCore.reinforcement_copy_drop` (`deployment::reinforcement_copy_drop`, the exact-name predicate the refusal judge
+  already uses); `SoloController.reinforcement_copy_rules` maps the answer back onto the original list (a String or a
+  `{name}` Dictionary entry kept intact) and is a deployment adapter, not a rule.
+- [x] 15.2 refactor(deploy): the Re-Deployment pass packs only each row's geometry and the unit profile; the row's
   Scout, Strider/Flying, skirmish chain and Re-Deployment carrier facts come from the core door
   `NmlCore.redeploy_unit_facts` (`deployment::redeploy_unit_facts`), and `SoloController.redeployment_pass` is a
   deployment adapter.

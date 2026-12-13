@@ -12,6 +12,7 @@ var _boost := 0
 var _count_label: Label = null
 var _preview_label: Label = null
 var _mode := "interfere"   # "interfere" (against an enemy cast) | "boost" (the player's own cast)
+var _card: PromptCard = null
 
 
 ## PURE: the live preview line — target before/after the interference, with success odds.
@@ -74,10 +75,18 @@ func ask(caster_name: String, spell_name: String, target_label: String,
 	_preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card.rows.add_child(_preview_label)
 	_set_count(mini(1, _pool), card)   # sensible default: 1 token pre-selected when available
+	_card = card
 	add_child(card)
 	var result: int = await card.answer(0)
+	_card = null
 	queue_free()
 	return result
+
+
+## #1886: close the open dialog when the resolver cancels the pending request.
+func cancel() -> void:
+	if is_instance_valid(_card):
+		_card.resolve(0)
 
 
 func _set_count(v: int, card: PromptCard) -> void:

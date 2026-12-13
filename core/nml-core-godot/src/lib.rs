@@ -1968,17 +1968,9 @@ impl NmlCore {
     #[func]
     fn reinforcement_refusal(&self, own: VarArray, heroes: VarArray, due: bool, spent: bool, shaken: bool, destroyed: bool) -> VarDictionary {
         use nml_core::deployment::ReinforcementRefusal as R;
-        let lines = |a: &VarArray| -> Vec<String> {
-            a.iter_shared()
-                .map(|v| match v.try_to::<VarDictionary>() {
-                    Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
-                    Err(_) => v.to_string(),
-                })
-                .collect()
-        };
         let heroes: Vec<Vec<String>> =
-            heroes.iter_shared().map(|h| lines(&h.try_to::<VarArray>().unwrap_or_default())).collect();
-        let answer = nml_core::deployment::reinforcement_refusal(&lines(&own), &heroes, due, spent, shaken, destroyed);
+            heroes.iter_shared().map(|h| rule_names(&h.try_to::<VarArray>().unwrap_or_default())).collect();
+        let answer = nml_core::deployment::reinforcement_refusal(&rule_names(&own), &heroes, due, spent, shaken, destroyed);
         let (reason, hero) = match answer {
             None => ("", -1),
             Some(R::NoRule) => ("no_rule", -1),
@@ -1991,6 +1983,14 @@ impl NmlCore {
         d.set("reason", &GString::from(reason));
         d.set("hero", hero);
         d
+    }
+
+    /// D7 (D4) — the lines a returning Reinforcement copy DROPS (`deployment::reinforcement_copy_drop`): the INDICES into
+    /// `own` (the ORIGINAL's rule lines, a String or a `{name}` Dictionary each) whose exact name is the rule. "This rule
+    /// doesn't apply to the new copy of the unit": the table removes those entries and keeps every other one as it was.
+    #[func]
+    fn reinforcement_copy_drop(&self, own: VarArray) -> PackedInt64Array {
+        nml_core::deployment::reinforcement_copy_drop(&rule_names(&own)).into_iter().map(|i| i as i64).collect()
     }
 
     /// D7-R12/R10 — the Reinforcement landing zone of the unit `profile` (the table's profile dictionary of the ORIGINAL,
@@ -2008,6 +2008,38 @@ impl NmlCore {
         d.set("ring_m", z.ring_m);
         d.set("arrival_round", z.arrival_round);
         d
+    }
+
+    /// D7-R12 — the Reinforcement blocker circles (`deployment::reinforcement_blockers`): `models` = one row per
+    /// standing model `[player, x, z, base_radius_m, reserve, embarked]` (world XZ metres), `own_player` = the
+    /// returning copy's owner (-1 = no original unit: plain bases), `enemy_ring_m` = the reinforcement enemy ring
+    /// (`reinforcement_zone`'s `ring_m`). Answers one `{"pos": Vector2, "radius"}` circle per blocking model: every
+    /// live, non-reserve, non-embarked model blocks with its own base radius, an ENEMY model's circle grows by the
+    /// ring. This only converts.
+    #[func]
+    fn reinforcement_blockers(&self, models: VarArray, own_player: i64, enemy_ring_m: f64) -> VarArray {
+        let facts: Vec<nml_core::deployment::ReinforcementBlocker> = models.iter_shared().filter_map(|v| {
+            let a = v.try_to::<VarArray>().ok()?;
+            if a.len() < 6 {
+                return None;
+            }
+            Some(nml_core::deployment::ReinforcementBlocker {
+                player: plain::int(&a.at(0)),
+                pos: (plain::num(&a.at(1)), plain::num(&a.at(2))),
+                base_radius_m: plain::num(&a.at(3)),
+                reserve: plain::flag(&a.at(4)),
+                embarked: plain::flag(&a.at(5)),
+            })
+        }).collect();
+        let circles = nml_core::deployment::reinforcement_blockers(&facts, own_player, enemy_ring_m);
+        let mut out = VarArray::new();
+        for c in circles {
+            let mut d = VarDictionary::new();
+            d.set("pos", Vector2::new(c.pos.0 as f32, c.pos.1 as f32));
+            d.set("radius", c.radius);
+            out.push(&d.to_variant());
+        }
+        out
     }
 
     /// D7-R8 — whether a Reinforcement copy with `placed` of its `size` models placed arrives (`"arrive"`) or is lost
@@ -2584,6 +2616,16 @@ impl NmlCore {
                 VarDictionary::new()
             }
         }
+    }
+
+    /// The arrival stamp a rule-created unit carries (`deployment::arrival_stamp`): a unit a Spawn or
+    /// Split rule places counts as having arrived in `origin_round`, the same `ambush_arrived_round`
+    /// stamp the core's own arrivals write (rules 3.6 UX-16; no stamp below `EPOCH_73_V36`). Answers
+    /// `-1` when `origin` is no rule-unit arrival or the epoch predates the rule; the table only writes
+    /// the answer.
+    #[func]
+    fn arrival_stamp(&self, origin: GString, origin_round: i64, rules_epoch: i64) -> i64 {
+        nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
     }
 
     /// Whether a hand-placed formation is legal (`deployment::ghost_legal`, `PlacementGhost.validate`'s law). Fail closed:
@@ -3835,6 +3877,18 @@ fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::comb
 /// A weapon rule list as strings (`str()` of each entry, the table's reading).
 fn rule_strings(rules: &VarArray) -> Vec<String> {
     rules.iter_shared().map(|r| r.stringify().to_string()).collect()
+}
+
+/// A unit's rule lines as the name each carries: a `{name}` Dictionary yields its name, any other entry its `str()` (the
+/// table's reading). `reinforcement_refusal` and `reinforcement_copy_drop` both compare those names exactly.
+fn rule_names(lines: &VarArray) -> Vec<String> {
+    lines
+        .iter_shared()
+        .map(|v| match v.try_to::<VarDictionary>() {
+            Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
+            Err(_) => v.to_string(),
+        })
+        .collect()
 }
 
 /// One field of a table weapon (an OPRWeapon or a dictionary); None when absent or null.
