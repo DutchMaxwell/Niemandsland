@@ -88,8 +88,12 @@ pub fn turn(query_json: &str) -> Result<VarDictionary, String> {
 /// D7 — the round-start arrival hand-over (`deployment::arrival_next`): `{"slot" (0 = done), "ready" (the keys that
 /// side may land now), "alone"}`.
 pub fn arrival(query_json: &str) -> Result<VarDictionary, String> {
-    let step = deployment::arrival_next(&parse::<deployment::ArrivalTurn>(query_json)?);
+    let turn = parse::<deployment::ArrivalTurn>(query_json)?;
+    let step = deployment::arrival_next(&turn);
     let mut d = VarDictionary::new();
+    if turn.solo_epoch.is_some() {
+        d.set("refresh_blockers", turn.refresh_solo_blockers());
+    }
     d.set("slot", i64::from(step.slot.unwrap_or(0)));
     d.set("ready", &step.ready.iter().map(GString::from).collect::<PackedStringArray>());
     d.set("alone", step.alone);

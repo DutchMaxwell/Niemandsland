@@ -1,6 +1,6 @@
 # Tasks
 
-- [ ] 1.1 After this proposal and epoch 141 merge, ship the solo handover correction in one PR, serial with other
+- [x] 1.1 After this proposal and epoch 141 merge, ship the solo handover correction in one PR, serial with other
   epoch bumps. First reproduce the seven-base overlap through the human prompt in `e2e_ambush_variants_test.gd`.
   Refresh both inputs behind frozen `EPOCH_142_SOLO_ARRIVAL_BLOCKERS`, bump the core and recorder, update epoch
   pins and archive this change. Assert concrete old and new outcomes in Rust at 141 and 142. Exercise ordinary

@@ -2734,7 +2734,8 @@ impl NmlCore {
     /// took the last activation; when given the core names the opener, `deployment::arrival_opener`, and `opener` is not
     /// read), `last` (slot or null), `held` ([slot 1,
     /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
-    /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
+    /// (0 = done), "ready", "alone"}`. Supplying `solo_epoch` also returns `refresh_blockers` for the
+    /// handover after a human placement. A bad query returns `{}` and sets `last_error()`.
     #[func]
     fn arrival_turn(&mut self, query_json: GString) -> VarDictionary {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
