@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## Code Red d1: the AI estimate's save-side numbers (success chance, save target, Shielded / Cover / Guarded / Armor
-## defence, Fortified AP, half strength), its to-hit numbers (modified target, shooting and melee modifiers, Thrust,
-## Pierce) and its Shrouding reach, and the dice cards' save count, come from the rules core through the
-## `NmlCore.combat_*` doors (`CoreActivation.rules_core()`), not from AiCombatMath twins.
+## defence, Fortified AP, half strength), the volley's attack scaling, its to-hit numbers (modified target, shooting and
+## melee modifiers, Thrust, Pierce) and its Shrouding reach, and the dice cards' save count, come from the rules core
+## through the `NmlCore.combat_*` doors (`CoreActivation.rules_core()`), not from AiCombatMath twins.
 ## The parity tables hold the answers the deleted GDScript twins gave on origin/main, one row per branch; every door must
 ## give the same number. The estimate values are snapshot pins (ADR 0005): AiEv / AiSpell answers recorded on origin/main
 ## before the switch, so an estimate that reads a door wrongly moves them.
@@ -72,6 +72,13 @@ const THRUST_ROWS := [[4, true, 3], [4, false, 4], [2, true, 1], [6, true, 5]]
 const SHROUD_ROWS := [[24.0, 6.0, 6.0, 18.0], [9.0, 6.0, 6.0, 6.0], [6.0, 6.0, 6.0, 6.0], [4.0, 6.0, 6.0, 4.0],
 	[12.0, 3.0, 6.0, 9.0], [8.0, 3.0, 6.0, 6.0]]
 
+## [base, alive, max, the table's ratio answer]: the volley's attack scaling — a zero or negative maximum keeps
+## the base, a wiped unit fires nothing, half rounds away from zero (a floor would differ on 1.5 and 0.8), and
+## counts above or below the maximum are not clamped away from the ratio.
+const EFFECTIVE_ATTACKS_ROWS := [
+	[6, 5, 5, 6], [6, 2, 5, 2], [3, 1, 2, 2], [1, 4, 5, 1], [6, 0, 5, 0],
+	[6, 5, 0, 6], [6, 5, -3, 6], [4, 6, 4, 6], [4, -1, 4, 0]]
+
 
 func test_the_success_chance_door_gives_the_twins_answer() -> void:
 	for r: Array in SUCCESS_ROWS:
@@ -103,6 +110,12 @@ func test_the_save_count_door_gives_the_twins_answer() -> void:
 func test_the_defence_fold_doors_give_the_twins_answer() -> void:
 	for r: Array in FOLD_ROWS:
 		assert_that(core.callv(r[0], r[1])).override_failure_message("%s%s" % [r[0], str(r[1])]).is_equal(r[2])
+
+
+func test_the_effective_attacks_door_gives_the_tables_ratio_answer() -> void:
+	for r: Array in EFFECTIVE_ATTACKS_ROWS:
+		assert_int(core.combat_effective_attacks(r[0], r[1], r[2])) \
+			.override_failure_message("base %d alive %d max %d" % [r[0], r[1], r[2]]).is_equal(r[3])
 
 
 func test_the_to_hit_doors_give_the_twins_answer() -> void:

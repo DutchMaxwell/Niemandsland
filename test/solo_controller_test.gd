@@ -542,12 +542,18 @@ func test_royal_legion_shooting_range_bonus() -> void:
 
 func test_effective_attacks_scales_by_the_surviving_fraction() -> void:
 	# OPR "Determine Attacks": only living models' weapons count → attacks × alive / max (rounded). This is
-	# the real-game mirror of the sim's dead-models fix (goal 003 P3).
+	# the real-game mirror of the sim's dead-models fix (goal 003 P3). The number is the rules core's answer
+	# (`NmlCore.combat_effective_attacks`): the same ratio the resolver scales by, half away from zero.
 	assert_int(SoloController.effective_attacks(10, 10, 10)).is_equal(10)   # full strength
 	assert_int(SoloController.effective_attacks(10, 4, 10)).is_equal(4)     # 4 of 10 alive
 	assert_int(SoloController.effective_attacks(4, 1, 4)).is_equal(1)       # last model
 	assert_int(SoloController.effective_attacks(4, 0, 4)).is_equal(0)       # wiped → no attacks
 	assert_int(SoloController.effective_attacks(3, 5, 0)).is_equal(3)       # no max known → unchanged
+	assert_int(SoloController.effective_attacks(3, 5, -2)).is_equal(3)      # negative max → base unchanged
+	assert_int(SoloController.effective_attacks(3, 1, 2)).is_equal(2)       # 1.5 rounds away from zero (a floor would say 1)
+	assert_int(SoloController.effective_attacks(1, 4, 5)).is_equal(1)       # 0.8 rounds up (a floor would say 0)
+	assert_int(SoloController.effective_attacks(4, 6, 4)).is_equal(6)       # alive above the max is not clamped down
+	assert_int(SoloController.effective_attacks(4, -1, 4)).is_equal(0)      # below zero lands on the floor of 0
 
 
 func test_striking_models_counts_only_models_within_2in_reach() -> void:

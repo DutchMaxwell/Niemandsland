@@ -54,3 +54,6 @@
   move door's dice, so it cannot sit in the AI layer); `_regroup_land`, `_regroup_hold`, `_solo_own_gap_refused`,
   `_solo_log_own_gap_refusal` and `_volley_silence` are adapters. The movement
   group stays without a sweep: its call graph reaches the movement-range UI, which still applies move-band rules.
+- [x] S6.2 refactor(targeting): the volley's alive/max attack scaling is the core's answer
+  (`NmlCore.combat_effective_attacks`, `combat::effective_attacks`); `SoloController.effective_attacks` stays as the
+  forwarding adapter its callers read, with no rule logic left in the table.
