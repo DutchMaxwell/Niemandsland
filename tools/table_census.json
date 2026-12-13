@@ -72,8 +72,30 @@
     "morale": [],
     "objectives": [],
     "movement": [
+      "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES",
+      "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES",
+      "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS",
+      "scripts/movement_range_controller.gd:FAST_RUSH_BONUS",
+      "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS",
+      "scripts/movement_range_controller.gd:QUICK_BONUS",
+      "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
+      "scripts/movement_range_controller.gd:move_bands_for_props",
+      "scripts/movement_range_controller.gd:_rule_base_name",
+      "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
+      "scripts/movement_range_controller.gd:_note_band_rule",
+      "scripts/movement_range_controller.gd:_grounded_in_terrain",
+      "scripts/movement_range_controller.gd:bands_for_model",
+      "scripts/movement_range_controller.gd:bands_for_unit_board",
+      "scripts/movement_range_controller.gd:ui_bands_for_model",
+      "scripts/movement_range_controller.gd:_with_human_move_rules",
+      "scripts/movement_range_controller.gd:_with_bounding",
+      "scripts/movement_range_controller.gd:_with_musician",
+      "scripts/movement_range_controller.gd:_activation_bands",
       "scripts/solo/solo_controller.gd:charge_from_in",
-      "scripts/solo/solo_controller.gd:charge_illegal_why"
+      "scripts/solo/solo_controller.gd:charge_illegal_why",
+      "scripts/solo/solo_controller.gd:move_bands_for_unit",
+      "scripts/solo/solo_controller.gd:sim_move_bands",
+      "scripts/solo/solo_controller.gd:musician_move_bonus_in"
     ]
   },
   "ai_layer": {
@@ -537,7 +559,11 @@
         "scripts/movement_range_controller.gd:_build_indicator": "Draws the supplied move bands at the model and combines equal ring labels.",
         "scripts/movement_range_controller.gd:_add_band": "Builds one labelled ring mesh for a given distance.",
         "scripts/movement_range_controller.gd:color_for_props": "Chooses the army colour for the rings.",
-        "scripts/movement_range_controller.gd:band_radius_for_props": "Converts a supplied distance to a drawing radius from the base edge."
+        "scripts/movement_range_controller.gd:band_radius_for_props": "Converts a supplied distance to a drawing radius from the base edge.",
+        "scripts/movement_range_controller.gd:base_radius_for_props": "Converts unit base mm dimensions from props to metres (32 mm default) for ring geometry and terrain radius fallback; decides no movement rule.",
+        "scripts/movement_range_controller.gd:_flush_band_trace": "Writes the band-trace verdict to the battle log and clears the trace key; decides nothing.",
+        "scripts/movement_range_controller.gd:_terrain_sampler": "Locates and caches TerrainOverlay.get_terrain_at_world_position from the scene tree; decides nothing.",
+        "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule."
       }
     },
     "weapon_profiles": {
@@ -1479,6 +1505,97 @@
     ],
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
+    ],
+    "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:FAST_RUSH_BONUS": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:QUICK_BONUS": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:_activation_bands": [
+      "scripts/movement_range_controller.gd:_build_indicator",
+      "scripts/movement_range_controller.gd:bands_for_model"
+    ],
+    "scripts/movement_range_controller.gd:_grounded_in_terrain": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:_note_band_rule": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:_rule_base_name": [
+      "scripts/movement_range_controller.gd:move_bands_for_props"
+    ],
+    "scripts/movement_range_controller.gd:_with_bounding": [
+      "scripts/movement_range_controller.gd:_with_human_move_rules"
+    ],
+    "scripts/movement_range_controller.gd:_with_human_move_rules": [
+      "scripts/movement_range_controller.gd:_build_indicator",
+      "scripts/movement_range_controller.gd:ui_bands_for_model"
+    ],
+    "scripts/movement_range_controller.gd:_with_musician": [
+      "scripts/movement_range_controller.gd:_with_human_move_rules"
+    ],
+    "scripts/movement_range_controller.gd:bands_for_model": [
+      "scripts/movement_range_controller.gd:ui_bands_for_model",
+      "scripts/object_manager.gd:_human_bands",
+      "scripts/solo/solo_controller.gd:move_bands_for_unit"
+    ],
+    "scripts/movement_range_controller.gd:bands_for_unit_board": [
+      "scripts/solo/solo_controller.gd:move_bands_for_unit"
+    ],
+    "scripts/movement_range_controller.gd:move_band_rule_names_for_props": [
+      "scripts/main.gd:_on_battle_log_dropped",
+      "scripts/solo/solo_controller.gd:execute_intent"
+    ],
+    "scripts/movement_range_controller.gd:move_bands_for_props": [
+      "scripts/movement_range_controller.gd:_activation_bands",
+      "scripts/movement_range_controller.gd:bands_for_unit_board",
+      "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
+      "scripts/solo/solo_controller.gd:move_bands_for_unit",
+      "tools/prose_gate.gd:_reading"
+    ],
+    "scripts/movement_range_controller.gd:ui_bands_for_model": [
+      "scripts/object_manager.gd:_human_bands"
+    ],
+    "scripts/solo/solo_controller.gd:move_bands_for_unit": [
+      "scripts/main.gd:solo_begin_auto",
+      "scripts/solo/solo_controller.gd:_commander_close_order",
+      "scripts/solo/solo_controller.gd:_kite_would_abandon_objective",
+      "scripts/solo/solo_controller.gd:_plan_for_round",
+      "scripts/solo/solo_controller.gd:_regroup_pick",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:delayed_action_reach_in",
+      "scripts/solo/solo_controller.gd:player_intent",
+      "scripts/solo/solo_controller.gd:sim_move_bands",
+      "scripts/solo/solo_controller.gd:suggest_target"
+    ],
+    "scripts/solo/solo_controller.gd:musician_move_bonus_in": [
+      "scripts/movement_range_controller.gd:_with_musician",
+      "scripts/solo/solo_controller.gd:_ai_record_action",
+      "scripts/solo/solo_controller.gd:_regroup_pick",
+      "scripts/solo/solo_controller.gd:player_intent",
+      "scripts/solo/solo_controller.gd:sim_move_bands",
+      "scripts/solo/solo_controller.gd:suggest_target"
+    ],
+    "scripts/solo/solo_controller.gd:sim_move_bands": [
+      "scripts/solo/battle_sim.gd:_unit_profile",
+      "scripts/solo/battle_sim.gd:state_to_plain",
+      "tools/plain_state_replay.gd:_stand_in_unit"
     ]
   },
   "owners": {
