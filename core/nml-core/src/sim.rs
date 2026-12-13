@@ -15983,9 +15983,9 @@ mod cast_fold_tests {
         assert!(!human_strafe_drop_open(EPOCH_73_V36, 0.1, false), "0.1\" boundary skipped");
         assert!(human_strafe_drop_open(EPOCH_73_V36, 0.11, false), "above 0.1\" open");
 
-        let plain = Weapon { name: "Rifle".into(), range: 24, attacks: 1, count: 1, ap: 0, rules: vec![] };
-        let strafe35 = Weapon { name: "Bombs".into(), range: 0, attacks: 3, count: 1, ap: 0, rules: vec!["Strafing".into()] };
-        let cross36 = Weapon { name: "Bombs".into(), range: 0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
+        let plain = Weapon { name: "Rifle".into(), range: 24.0, attacks: 1, count: 1, ap: 0, rules: vec![] };
+        let strafe35 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Strafing".into()] };
+        let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
         let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
         let mk = |alive: bool, in_reserve: bool, attached: bool, x_in: f64, z_in: f64| StrafeEnemy {
             alive, in_reserve, attached, centre_xz: [x_in * IN2M, z_in * IN2M],
