@@ -3415,6 +3415,45 @@ impl NmlCore {
         nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
     }
 
+    /// Whether a human drag qualifies for move-through Strafing (`sim::human_strafe_drop_open`: `EPOCH_73_V36`, non-AI, > 0.1").
+    #[func]
+    fn human_strafe_drop_open(&self, rules_epoch: i64, inches: f64, is_ai: bool) -> bool {
+        nml_core::sim::human_strafe_drop_open(u32::try_from(rules_epoch).unwrap_or(0), inches, is_ai)
+    }
+
+    /// Strafing / Crossing Strike eligibility and nearest-crossed-target pick (`sim::strafing_pick`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn strafing_pick(
+        &self, strafe_round: i64, current_round: i64, weapons: Variant, rules_epoch: i64,
+        unit_centre: Vector3, trails: VarArray, enemies: VarArray,
+    ) -> VarDictionary {
+        let plain_weapons: Vec<nml_core::state::Weapon> = plain::any_array(&weapons).iter_shared().map(|w| weapon_of(&w).0).collect();
+        let mut legs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for t in trails.iter_shared() {
+            let pts: Vec<Vector3> = plain::any_array(&t).iter_shared().filter_map(|p| p.try_to::<Vector3>().ok()).collect();
+            legs.extend(pts.windows(2).map(|p| ([p[0].x as f64, p[0].z as f64], [p[1].x as f64, p[1].z as f64])));
+        }
+        let enemy_rows: Vec<nml_core::sim::StrafeEnemy> = enemies.iter_shared().map(|e| {
+            let d = e.try_to::<VarDictionary>().unwrap_or_default();
+            let c = d.get("centre").and_then(|v| v.try_to::<Vector3>().ok()).unwrap_or(Vector3::ZERO);
+            let flat = d.get("discs").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default();
+            nml_core::sim::StrafeEnemy {
+                alive: d.get("alive").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                in_reserve: d.get("in_reserve").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                attached: d.get("attached").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                centre_xz: [c.x as f64, c.z as f64],
+                discs: flat.as_slice().chunks_exact(3).map(|k| [k[0], k[1], k[2]]).collect(),
+            }
+        }).collect();
+        let mut out = VarDictionary::new();
+        if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
+                u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
+            out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+        } else { out.set("ok", false); }
+        out
+    }
+
     #[func]
     fn live_handles(&self) -> i64 {
         self.slab.iter().filter(|s| s.is_some()).count() as i64

@@ -4666,6 +4666,47 @@ static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool,
 	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold)
 
 
+## Relays the human move-through Strafing drop gate to `NmlCore.human_strafe_drop_open`. Decides nothing.
+static func human_strafe_drop_open(inches: float, is_ai: bool) -> bool:
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	return bool(_roll_core.call("human_strafe_drop_open", AiActRecorder.rules_epoch, inches, is_ai))
+
+
+## Packs living carrier weapons and enemy base discs for `NmlCore.strafing_pick`; returns `{"target", "rule_name"}` or `{}`.
+static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
+	if unit == null or main == null or main.solo_controller == null or trails.is_empty():
+		return {}
+	var members: Array = [unit] + (unit.get_attached_heroes() if unit.has_method("get_attached_heroes") else [])
+	var weapons: Array = []
+	for m in members:
+		var mem := m as GameUnit
+		if mem != null and mem.get_alive_count() > 0 and mem.source_type == "opr" and mem.source_data is OPRApiClient.OPRUnit:
+			weapons.append_array((mem.source_data as OPRApiClient.OPRUnit).weapons)
+	var units: Array = []
+	var enemies: Array = []
+	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.ai_slot):
+		var eu := e as GameUnit
+		if eu == null:
+			continue
+		var discs := PackedFloat64Array()
+		for m in eu.models:
+			var mi := m as ModelInstance
+			if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
+				discs.append_array(PackedFloat64Array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)]))
+		units.append(eu)
+		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.unit_in_reserve(eu),
+			"attached": eu.has_method("is_attached") and eu.is_attached(),
+			"centre": main.solo_controller.unit_centre(eu), "discs": discs})
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var ans: Dictionary = _roll_core.call("strafing_pick", int(unit.unit_properties.get("strafe_round", -1)),
+		main.opr_army_manager.current_round, weapons, AiActRecorder.rules_epoch,
+		main.solo_controller.unit_centre(unit), trails, enemies)
+	var idx := int(ans.get("target_index", -1)) if bool(ans.get("ok", false)) else -1
+	return {} if idx < 0 or idx >= units.size() else {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing"))}
+
+
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,
 ## faction.
 static func _rules_profile(gu: GameUnit) -> Dictionary:
