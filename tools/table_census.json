@@ -70,13 +70,17 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/solo/solo_controller.gd:_act_regroup"
+      "scripts/solo/solo_controller.gd:_act_regroup",
+      "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
     "round_flow": [
       "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
-      "scripts/main.gd:_solo_shot_eligibility"
+      "scripts/main.gd:_solo_shot_eligibility",
+      "scripts/main.gd:_solo_own_gap_refused",
+      "scripts/solo/solo_controller.gd:scaled_attacks_report",
+      "scripts/solo/solo_controller.gd:effective_attacks"
     ],
     "cover": [],
     "wounds": [
@@ -485,6 +489,48 @@
         "scripts/coherency_checker.gd:check_unit_coherency": "packs the unit's bases (via _base_row) and its rules book's chain (the core door book_chain_in) into the core door unit_coherency and words its answer (valid, isolated, spread) as the dock badge, the end-of-activation warning and the visualiser read it; a node-less model is sent as a far base and its distances are worded INF; decides nothing",
         "scripts/coherency_checker.gd:_base_row": "packs one model's base (centre, standing height without the drag lift, radius, oval axes, yaw) from the measuring tool's shape into a row of the core door unit_coherency's query; decides nothing",
         "scripts/coherency_checker.gd:_get_edge_distance_in_direction": "drawing geometry only: the base-edge offset the coherency visualiser's measurement lines start at (its one caller get_ground_edge_point feeds only coherency_visualizer.gd line drawing); no verdict, distance or rule outcome reads it"
+      }
+    },
+    "beats": {
+      "groups": [
+        "beats"
+      ],
+      "adapters": {}
+    },
+    "wounds": {
+      "groups": [
+        "wounds"
+      ],
+      "adapters": {}
+    },
+    "morale": {
+      "groups": [
+        "morale"
+      ],
+      "adapters": {}
+    },
+    "sight": {
+      "groups": [
+        "sight"
+      ],
+      "adapters": {}
+    },
+    "coherency": {
+      "groups": [
+        "coherency"
+      ],
+      "adapters": {
+        "scripts/solo/solo_controller.gd:_regroup_land": "lands the core move door's Regroup answer through CoreActivation.land_move, or holds the unit with the core's refusal reason when the answer is not ok; decides nothing",
+        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing"
+      }
+    },
+    "targeting": {
+      "groups": [
+        "targeting"
+      ],
+      "adapters": {
+        "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
+        "scripts/solo/solo_controller.gd:_volley_silence": "words why a volley is silent for the log; decides nothing"
       }
     }
   },
