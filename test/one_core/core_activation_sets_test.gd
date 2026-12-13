@@ -1,0 +1,106 @@
+extends GdUnitTestSuite
+## Compare the complete round-over pools with the scalar core query on the same board.
+## The two known differences below must stay visible before any caller switch.
+const Boot := preload("res://test/e2e/e2e_boot.gd")
+var _army: OPRArmyManager
+var _sc: SoloController
+var _epoch: int
+var _markers: Array
+var _models: Node
+
+
+func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
+	_markers = SoloController.mission_markers
+	SoloController.mission_markers = []
+	_army = auto_free(OPRArmyManager.new())
+	_army.current_round = 2
+	_sc = auto_free(SoloController.new())
+	_models = auto_free(Node.new())
+	add_child(_models)
+	add_child(_sc)
+	_sc.setup(_army, null, null, 1, 2)
+
+
+func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch
+	SoloController.mission_markers = _markers
+	for u in _army.game_units.values():
+		u.unit_properties.erase("attached_to")
+		u.unit_properties.erase("attached_heroes")
+
+
+func _unit(pid: int, key: String, rules: Array = []) -> GameUnit:
+	var u := Boot.make_unit(_models, pid, key, [Vector3(_army.game_units.size() * 0.1, 0, 0)])
+	u.unit_properties.merge({"game_system": "gf", "special_rules": rules, "base_size_round": 32})
+	_army.game_units[u.unit_id] = u
+	return u
+
+
+func _keys(pid: int, names: Array) -> Array:
+	return names.map(func(key): return "e2e_p%d_%s" % [pid, key])
+
+
+func _compare(epoch: int, table_sets: Array, core_sets: Array) -> Dictionary:
+	AiActRecorder.rules_epoch = epoch
+	var snapshot := {}
+	var h := CoreActivation.capture_sc(_sc, func(plain: Dictionary): snapshot.merge(plain))
+	assert_int(h).is_not_equal(0)
+	if h == 0:
+		return {}
+	var core := _sc._core_node_ready()
+	assert_array(snapshot.unit_order).is_equal(_army.game_units.keys())
+	for pid in [1, 2]:
+		var live := _sc.eligible_units_for(pid).map(func(u): return u.unit_id)
+		var captured: Array = []
+		for key in snapshot.unit_order:
+			if core.unit_can_activate(h, key, pid, epoch):
+				captured.append(key)
+		assert_array(live).is_equal(_keys(pid, table_sets[pid - 1]))
+		assert_array(captured).is_equal(_keys(pid, core_sets[pid - 1]))
+	core.release(h)
+	return snapshot
+
+
+func test_host_survival_and_dormant_reserves_across_the_lone_hero_boundary() -> void:
+	for pid in [1, 2]:
+		for key in ["live", "wiped", "held"]:
+			var host := _unit(pid, key)
+			var hero := _unit(pid, key + "_hero", ["Hero"])
+			host.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = host
+			host.models[0].is_alive = key != "wiped"
+			host.unit_properties["ambush_reserve"] = key == "held"
+		_unit(pid, "spent").is_activated = true
+		_unit(pid, "carrier").is_shaken = true
+		SoloController.mission_markers.append({"carry": true, "carried_by": _keys(pid, ["carrier"])[0]})
+	_sc.objectives_provider = func(): return [Vector3.ZERO, Vector3.RIGHT]
+	var table := ["live", "wiped_hero", "carrier"]
+	for epoch in [138, 139]:
+		# The table already frees the lone hero at 138. The core first does so at 139.
+		var expected := ["live", "carrier"] if epoch == 138 else table
+		var board := _compare(epoch, [table, table], [expected, expected])
+		for pid in [1, 2]:
+			for key in _keys(pid, ["held", "held_hero"]):
+				var u: Dictionary = board.units[key]
+				assert_array([u.alive, u.dormant, u.dormant_models]).is_equal([0, true, 1])
+			var carrier: String = board.markers_meta[pid - 1].carried_by
+			assert_bool(board.units[carrier].shaken).is_true()
+
+
+func test_cargo_stays_live_in_the_snapshot_even_when_its_ride_is_held() -> void:
+	for pid in [1, 2]:
+		for key in ["ride", "held"]:
+			var ride := _unit(pid, key, ["Transport(6)"])
+			var cargo := _unit(pid, key + "_cargo")
+			assert_bool(_army.set_unit_embarked(cargo, ride, true)).is_true()
+			ride.is_shaken = true
+			ride.unit_properties["ambush_reserve"] = key == "held"
+	# Only the AI can activate cargo to disembark, and only from a deployed ride.
+	# The scalar query has no embarkation link. It admits all four passengers.
+	var captured := ["ride", "ride_cargo", "held_cargo"]
+	for epoch in [138, 139]:
+		var board := _compare(epoch, [["ride"], ["ride", "ride_cargo"]], [captured, captured])
+		for pid in [1, 2]:
+			var ids := _keys(pid, ["held", "held_cargo"])
+			assert_array([board.units[ids[0]].alive, board.units[ids[1]].alive]).is_equal([0, 1])

@@ -10,11 +10,7 @@ extends Node3D
 ## drags the mini toward a band edge to judge its reach — no per-frame tracking.
 ##
 ## OPR core movement (Grimdark Future / Age of Fantasy): Advance = 6", Rush/Charge = 12".
-## Movement-modifying special rules adjust the bands: their +N"/-N" modifiers are read from the
-## unit's imported OPR rule descriptions (props["rule_descriptions"]), so ANY such rule is picked
-## up automatically — "Swift", army-specific rules, etc. — not just a hard-coded few (issue #79).
-## "Fast" (+2"/+4") and "Slow" (-2"/-4") additionally fall back to constants when no description
-## text is present (e.g. a rule list without the army book), so they always apply.
+## The core supplies the starting distances and the printed Fast and Slow changes even without an army book.
 
 # === Constants ===
 
@@ -24,12 +20,6 @@ const ROOT_NODE_NAME: String = "MovementRange"
 const NEUTRAL_COLOR: Color = Color(0.6, 0.6, 0.65)
 const DEFAULT_BASE_RADIUS_M: float = 0.016  # 32 mm base
 
-## OPR core move distances (inches). See class doc for the OPR reference.
-const OPR_ADVANCE_INCHES: int = 6
-const OPR_RUSH_CHARGE_INCHES: int = 12
-## OPR "Fast": +2" Advance, +4" Rush/Charge. "Slow": the same magnitudes, subtracted.
-const FAST_ADVANCE_BONUS: int = 2
-const FAST_RUSH_BONUS: int = 4
 ## OPR army-book "Rapid Rush": "+6" when using Rush actions" — Rush band only, Advance untouched.
 const RAPID_RUSH_BONUS: int = 6
 ## OPR army-book "Quick": +2" on Advance AND Rush/Charge (the Scurry shape, unlike Fast's +2/+4).
@@ -48,6 +38,7 @@ const LABEL_OUTLINE: int = 6
 
 # === Private variables ===
 
+static var _band_core: Object
 var _active: Dictionary = {}  # model_node (Node3D) -> true while its indicator is shown
 var _terrain_at := Callable() # the live overlay's type-at-point query, found once by node name
 
@@ -88,8 +79,10 @@ static func base_radius_for_props(props: Dictionary) -> float:
 ## `applied` (DAT-16a): optional out-list that collects the carried rule names which WIDENED a band,
 ## in the same pass and order — callers write the rules-must-log line, never this pure function.
 static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dictionary:
-	var advance := OPR_ADVANCE_INCHES
-	var rush := OPR_RUSH_CHARGE_INCHES
+	var core := CoreActivation.rules_core()
+	var initial: Vector2i = core.base_move_bands()
+	var advance := initial.x
+	var rush := initial.y
 	var charge_extra := 0
 	# counted tracks WHICH BAND a rule already contributed, not just the rule name, so the registry
 	# pass fills exactly the band the name fallback left open (B10, test game 2).
@@ -111,21 +104,14 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		var rush_done := bool(done.get("rush", false))
 		if adv_done and rush_done:
 			continue
-		if base == "Slow" and swift_by_name:
-			counted[base] = {"advance": true, "rush": true}
-			continue  # Swift cancels Slow (name-level fallback)
-		if base == "Fast":
+		var delta: Variant = core.printed_move_delta(reg_system, base, swift_by_name)
+		if delta != null:
 			if not adv_done:
-				advance += FAST_ADVANCE_BONUS
+				advance += delta.x
 			if not rush_done:
-				rush += FAST_RUSH_BONUS
-			_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
-		elif base == "Slow":
-			if not adv_done:
-				advance -= FAST_ADVANCE_BONUS
-			if not rush_done:
-				rush -= FAST_RUSH_BONUS
+				rush += delta.y
+			if delta.x > 0 or delta.y > 0:
+				_note_band_rule(applied, base)
 			counted[base] = {"advance": true, "rush": true}
 		elif base == "Rapid Rush":
 			if not rush_done:
@@ -190,23 +176,15 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		var in_terrain := true
 		if float(rp.get("terrain_within_in", 0.0)) > 0.0:
 			in_terrain = _grounded_in_terrain(props, rp, base2)
-		var widened := false
-		if not bool(done2.get("advance", false)) and in_terrain:
-			var adv_mod := int(rp.get("advance_mod", 0))
-			advance += adv_mod
-			widened = widened or adv_mod > 0
-		if not bool(done2.get("rush", false)) and in_terrain:
-			var rush_mod := int(rp.get("rush_mod", 0))
-			if bool(rp.get("charge_only", false)):
-				# Rapid Charge (+ Aura), v3.5.3: "moves +4\" when using Charge actions" — the Charge band only.
-				var charge_mod := int(rp.get("charge_mod", rush_mod))
-				charge_extra += charge_mod
-				widened = widened or charge_mod > 0
-			else:
-				rush += rush_mod
-				charge_extra += int(rp.get("charge_mod", rush_mod)) - rush_mod
-				widened = widened or rush_mod > 0 or int(rp.get("charge_mod", rush_mod)) > 0
-		if widened:
+		if _band_core == null:
+			_band_core = ClassDB.instantiate("NmlCore")
+		var delta: Dictionary = _band_core.call("movement_entry", int(rp.get("advance_mod", 0)),
+			int(rp.get("rush_mod", 0)), int(rp.get("charge_mod", 0)), rp.has("charge_mod"),
+			bool(rp.get("charge_only", false)), in_terrain, bool(done2.get("advance", false)), bool(done2.get("rush", false)))
+		advance += int(delta.advance)
+		rush += int(delta.rush)
+		charge_extra += int(delta.charge_extra)
+		if bool(delta.widened):
 			_note_band_rule(applied, base2)
 		counted[key2] = {"advance": true, "rush": true}
 	# NML-006: active spell tokens with movement modifiers ('+2" advance / +4" rush', once) are stamped
