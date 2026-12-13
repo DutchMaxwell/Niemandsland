@@ -50,7 +50,6 @@
       "scripts/main.gd:_solo_has_los"
     ],
     "coherency": [
-      "scripts/solo/solo_controller.gd:_act_regroup",
       "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
     "round_flow": [
@@ -58,7 +57,6 @@
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/solo/solo_controller.gd:scaled_attacks_report",
       "scripts/solo/solo_controller.gd:effective_attacks"
     ],
     "cover": [],
@@ -533,7 +531,8 @@
       ],
       "adapters": {
         "scripts/solo/solo_controller.gd:_regroup_land": "lands the core move door's Regroup answer through CoreActivation.land_move, or holds the unit with the core's refusal reason when the answer is not ok; decides nothing",
-        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing"
+        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing",
+        "scripts/solo/solo_controller.gd:_act_regroup": "Lands and reports the gather chosen by _regroup_pick. Asks NmlCore.rush_blocks_shooting before forwarding the target pick and cast plan. The action and epoch checks only name the move in the report and log."
       }
     },
     "targeting": {
@@ -542,7 +541,8 @@
       ],
       "adapters": {
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
-        "scripts/solo/solo_controller.gd:_volley_silence": "words why a volley is silent for the log; decides nothing",
+        "scripts/solo/solo_controller.gd:scaled_attacks_report": "packs raw living-model weapon entries for NmlCore.combat_scaled_attacks_report, emits the dead-weapon alarm on the core's no_living_bearers code, and words the silence code; decides nothing",
+        "scripts/solo/solo_controller.gd:_volley_silence": "words the core's VolleySilence code for the battle log; decides nothing",
         "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing"
       }
     },
@@ -1489,9 +1489,6 @@
     ],
     "scripts/deployment_roll_off.gd:mint_seed": [
       "scripts/deployment_roll_off.gd:_host_roll"
-    ],
-    "scripts/solo/solo_controller.gd:scaled_attacks_report": [
-      "scripts/main.gd:_solo_shot_eligibility"
     ],
     "scripts/solo/solo_controller.gd:effective_attacks": [
       "scripts/solo/solo_controller.gd:scaled_attacks_report"

@@ -425,6 +425,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Whether this action bars a follow-up shot under the activation's Rush rule.
+    #[func]
+    fn rush_blocks_shooting(&self, kind: i64) -> bool {
+        nml_core::activation::rush_blocks_shooting(kind)
+    }
+
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
     /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
@@ -3174,6 +3180,23 @@ impl NmlCore {
     #[func]
     fn combat_shrouded_reach(&self, reach_in: f64, penalty_in: f64, floor_in: f64) -> f64 {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
+    }
+
+    /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_scaled_attacks_report(
+        &self, attacks: i64, count: i64, sighted: i64, max_models: i64, weapon_name: GString,
+        has_loadout: bool, alive_names: PackedStringArray, alive_attacks: PackedInt64Array,
+    ) -> VarDictionary {
+        let owned: Vec<String> = alive_names.as_slice().iter().map(GString::to_string).collect();
+        let pairs: Vec<(&str, i64)> = owned.iter().zip(alive_attacks.as_slice()).map(|(n, &a)| (n.as_str(), a)).collect();
+        let living = nml_core::sim::count_living_bearers(&weapon_name.to_string(), attacks, count, has_loadout, &pairs);
+        let rep = nml_core::sim::bearer_scaled_attacks_report(attacks, count, max_models, sighted, living);
+        let mut d = VarDictionary::new();
+        d.set("attacks", rep.attacks);
+        d.set("silence", rep.silence.code());
+        d
     }
 
     // ------------------------------------------------------------ combat rule numbers --

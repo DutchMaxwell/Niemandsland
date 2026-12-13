@@ -236,6 +236,11 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// The Rush restriction alone. An activation supplies its effective kind, a Regroup its chosen gather.
+pub fn rush_blocks_shooting(kind: i64) -> bool {
+    kind == RUSH
+}
+
 /// Not moving is Hold: the core reads the declaration from the selector, never
 /// from distance. ADVANCE or RUSH with no placement, or with every model within
 /// `DROP_FLOOR_IN` (horizontal, the table's measure) of its start, is HOLD;
@@ -894,7 +899,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
-    if kind == RUSH && shoot.is_some() {
+    if rush_blocks_shooting(kind) && shoot.is_some() {
         return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
     }
     // CC-9b: route every `Choice` by id prefix (`takedown_model:`, `wound_alloc:`, `interference:`); any other prefix is
@@ -2335,6 +2340,13 @@ mod tests {
         }
         let end = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
         assert!(matches!(end, ActStep::Done { .. }), "no unsaved wound, no choice: {end:?}");
+    }
+
+    #[test]
+    fn the_rush_restriction_reads_the_supplied_action() {
+        assert!(rush_blocks_shooting(RUSH));
+        assert!(!rush_blocks_shooting(ADVANCE));
+        assert!(!rush_blocks_shooting(effective_kind(RUSH, &[[0.; 3]], None)));
     }
 
     /// O3: a unit that moved as a Rush cannot shoot (RED: drop the Rush check).
