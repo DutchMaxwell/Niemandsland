@@ -22,8 +22,7 @@
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
-      "scripts/main.gd:_solo_mission_reserve_rolls",
-      "scripts/main.gd:_solo_stamp_rule_unit_arrival"
+      "scripts/main.gd:_solo_mission_reserve_rolls"
     ],
     "deploy_reinforcement": [
       "scripts/main.gd:_reinforcement_blockers",
@@ -269,6 +268,7 @@
         "scripts/main.gd:_solo_deploy_phase_advance": "the turn hand-over: asks the core door deploy_turn (through _solo_deploy_ask), carries out its answer (through _solo_deploy_follow) and on the core's DONE hands on to _solo_deploy_done_tail (adapter); decides nothing",
         "scripts/main.gd:_solo_deploy_follow": "carries out the core door deploy_turn's answer on the table (opens the phases it names, routes the named side's turn, sets aside the reserve it counts); decides nothing",
         "scripts/main.gd:_solo_set_unit_visible": "shows or hides a unit's models and relays it",
+        "scripts/main.gd:_solo_stamp_rule_unit_arrival": "asks the core door arrival_stamp which rule-unit origins count as an arrival at this epoch and writes the round it answers; decides nothing",
         "scripts/main.gd:_solo_strip_fire": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_style_rect": "bounding box of a zone polygon for the core door deploy_place",
         "scripts/main.gd:_solo_terrain_sampler": "hands the board's terrain lookup to the core door arrive_one query, decides nothing",
@@ -723,10 +723,6 @@
     "scripts/main.gd:_solo_secret_markers_assign": [
       "@deploy_sequence",
       "scripts/main.gd:_solo_roles_set"
-    ],
-    "scripts/main.gd:_solo_stamp_rule_unit_arrival": [
-      "scripts/main.gd:_on_remote_unit_created",
-      "scripts/main.gd:_solo_create_rule_unit"
     ],
     "scripts/main.gd:_solo_vip_setup": [
       "@deploy_sequence",

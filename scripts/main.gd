@@ -18931,12 +18931,16 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 
 ## Rules 3.6 (row UX-16): a unit Spawn places or Split creates can neither seize nor contest an objective in
 ## the round it arrives. It carries the SAME round stamp an Ambush arrival does, so BattleSim and the
-## core's can_hold_marker read one field; rules 3.5 (below EPOCH_73_V36) had no such limit.
-## `origin_round` rides in the MP unit payload, so the remote side stamps the same round.
+## core's can_hold_marker read one field; rules 3.5 (below EPOCH_73_V36) had no such limit. The core decides
+## which origins count as an arrival and the epoch (`NmlCore.arrival_stamp`); the table only writes the round
+## it answers. `origin_round` rides in the MP unit payload, so the remote side stamps the same round.
 func _solo_stamp_rule_unit_arrival(unit: GameUnit, origin: String) -> void:
-	if unit == null or not (origin in ["spawn", "split"]) or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
+	if unit == null:
 		return
-	unit.unit_properties["ambush_arrived_round"] = int(unit.unit_properties.get("origin_round", -1))
+	var stamp := int((ClassDB.instantiate("NmlCore") as Object).call("arrival_stamp", origin,
+		int(unit.unit_properties.get("origin_round", -1)), AiActRecorder.rules_epoch))
+	if stamp >= 0:
+		unit.unit_properties["ambush_arrived_round"] = stamp
 
 
 ## Spawn PR 1/2 (design docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1): AiActRecorder's
