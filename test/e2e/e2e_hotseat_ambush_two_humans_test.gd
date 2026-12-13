@@ -94,8 +94,7 @@ func test_a_side_without_reserves_is_not_prompted(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## The same two ready units. Solo passes only on "keep waiting". Hotseat consumes
-## the side's one hand-over even on placement. Pin the difference before changing either driver.
+## Two ready units, one placed. The opener can still place the other after an opponent passes from 143.
 func _place_first(solo: bool) -> GameUnit:
 	var first := _reserve_unit(1, "First", Vector3(-2, 0, 0))
 	var other := _reserve_unit(1, "Second", Vector3(-2, 0, 0.3))
@@ -111,6 +110,8 @@ func _place_first(solo: bool) -> GameUnit:
 
 
 func test_hotseat_hands_over_once_even_when_the_opener_has_another_unit() -> void:
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 142
 	_hotseat_automatic()
 	SoloHarness.controller(_main)
 	var next := _reserve_unit(2, "Opponent", Vector3(2, 0, 0))
@@ -120,6 +121,43 @@ func test_hotseat_hands_over_once_even_when_the_opener_has_another_unit() -> voi
 	await _runner.simulate_frames(4)
 	assert_bool(Reserve.prompt_open(_main)).is_false()
 	assert_bool(SoloController.unit_in_reserve(next)).is_true()
+	AiActRecorder.rules_epoch = epoch
+
+
+func test_hotseat_reoffers_the_opener_after_the_opponent_passes() -> void:
+	_hotseat_automatic()
+	SoloHarness.controller(_main)
+	var next := _reserve_unit(2, "Opponent", Vector3(2, 0, 0))
+	var other := await _place_first(false)
+	Reserve.keep_waiting(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_main)).is_true()
+	assert_str(Reserve.prompt_text(_main)).contains(other.get_name()).not_contains("First")
+	Reserve.keep_waiting(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_main)).is_false()
+	assert_bool(SoloController.unit_in_reserve(next)).is_true()
+
+
+func test_hotseat_alternates_four_placements_starting_with_player_two() -> void:
+	_hotseat_automatic()
+	SoloHarness.controller(_main)
+	var units: Array[GameUnit] = []
+	for i in range(4):
+		units.append(_reserve_unit(2 - i % 2, "Arrival%d" % i, Vector3(2, 0, i * 0.1)))
+	Reserve.local_arrivals(_main, 2, 2, false)
+	for i in range(4):
+		await _runner.simulate_frames(4)
+		assert_bool(Reserve.prompt_open(_main)).is_true()
+		if not Reserve.prompt_open(_main):
+			return
+		assert_str(Reserve.prompt_text(_main)).contains(units[i].get_name()).not_contains(units[(i + 1) % 4].get_name())
+		E2EBoot.place_unit_at(units[i], Vector3(0.3 if i % 2 == 0 else -0.3, 0, i * 0.08))
+		Reserve.unit_placed(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_main)).is_false()
+	for u in units:
+		assert_bool(SoloController.unit_in_reserve(u)).is_false()
 
 
 func test_solo_offers_the_second_unit_after_the_opponent_finds_no_spot() -> void:

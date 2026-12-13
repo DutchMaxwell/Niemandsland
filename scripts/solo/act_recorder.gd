@@ -228,7 +228,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Rules-3.6 Indirect lifting sight-blocker cover on Takedown picks while keeping terrain cover (#1937) is stamped
 ## 141 with EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT.
 ## Solo arrivals refresh all live blockers after human placement from EPOCH_142_SOLO_ARRIVAL_BLOCKERS.
-static var rules_epoch: int = 142
+## Two human sides alternate successful Ambush placements from EPOCH_143_AMBUSH_ALTERNATION.
+static var rules_epoch: int = 143
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
