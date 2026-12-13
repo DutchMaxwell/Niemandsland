@@ -1147,7 +1147,18 @@ pub const EPOCH_138_GENERIC_AURA: u32 = 138;
 /// - MIRROR: the table's `SoloController.is_eligible` already lets the lone hero activate, so `act_recorder.gd`
 ///   stamps 139 in the same change.
 pub const EPOCH_139_LONE_HERO_ACTIVATES: u32 = 139;
-pub const CURRENT_RULES_EPOCH: u32 = 139;
+/// EPOCH 140 (mixed-wounds Reanimation reads standing max wounds from the tail of `wounds_max` and aligns automatic
+/// restores to their own max-wounds slots, #4293): `CURRENT_RULES_EPOCH` is bumped to 140. Records stamped 139 or
+/// below replay byte-exact.
+/// - `reanimation_entries` previously read standing slot `m` from `wounds_max[m]` instead of `wounds_max[d + m]`
+///   (`d = wounds_max.len() - wounds.len()`), inflating the pool and over-healing Tough(1) survivors behind fallen
+///   Tough(3) casualties. From 140, standing slots read the tail `wounds_max[d + m]`.
+/// - Automatic restores (Phase B) keep each restored casualty in a slot whose `wounds_max[d' + m]` holds it and keep
+///   `restored_of` aligned with each casualty's own wounds and spot, so ascending casualties (`[1, 3, ...]`) never
+///   land a Tough(3) top-up on a Tough(1) slot.
+/// - MIRROR: `act_recorder.gd` stamps 140 in the same change.
+pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
+pub const CURRENT_RULES_EPOCH: u32 = 140;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2546,7 +2557,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 139, "the live epoch is EPOCH_139_LONE_HERO_ACTIVATES");
+        assert_eq!(CURRENT_RULES_EPOCH, 140, "the live epoch is EPOCH_140_REANIMATION_TAIL_WOUNDS");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2556,11 +2567,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":139}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":140}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 139"
+            "a fresh play_game() now stamps the bumped epoch, 140"
         );
     }
 
