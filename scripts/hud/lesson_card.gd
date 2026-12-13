@@ -99,8 +99,16 @@ func show_step(index: int, total: int, step: Dictionary) -> void:
 
 
 func show_complete(title: String, verdict := "") -> void:
+	_show_result(title, "Chapter complete ✓" if verdict.is_empty() else "Chapter complete ✓\n%s" % verdict)
+
+
+func show_skipped() -> void:
+	_show_result(chapter_title, "Chapter skipped. You can try it again from the chapter list.")
+
+
+func _show_result(title: String, message: String) -> void:
 	_header.text = ("TRIAL BY FIRE · " + title).to_upper()
-	_step_text.text = "Chapter complete ✓" if verdict.is_empty() else "Chapter complete ✓\n%s" % verdict
+	_step_text.text = message
 	_rule.hide()
 	_progress.hide()
 	_continue.hide()
