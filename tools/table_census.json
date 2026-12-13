@@ -40,10 +40,7 @@
     ],
     "cast": [],
     "human_cast": [],
-    "planner": [
-      "scripts/solo/ai_spell.gd:CAST_BASE_TARGET",
-      "scripts/solo/ai_spell.gd:AURA_RANGE_IN"
-    ],
+    "planner": [],
     "planner_shared": [],
     "move_executor": [],
     "move_tree": [
@@ -1134,19 +1131,6 @@
     ],
     "scripts/solo/solo_controller.gd:vanguard_notes": [
       "@deploy_sequence"
-    ],
-    "scripts/solo/ai_spell.gd:CAST_BASE_TARGET": [
-      "@planner",
-      "scripts/main.gd:_run_human_cast_core",
-      "scripts/main.gd:_solo_pick_interference",
-      "scripts/solo/ai_spell.gd:plan_boost",
-      "scripts/solo/solo_controller.gd:_plan_member_cast",
-      "scripts/solo/solo_controller.gd:caster_cast_target",
-      "scripts/solo/solo_controller.gd:caster_casting_net"
-    ],
-    "scripts/solo/ai_spell.gd:AURA_RANGE_IN": [
-      "scripts/main.gd:_solo_aura_reach_words",
-      "scripts/solo/solo_controller.gd:_aura_casters"
     ],
     "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS": [
       "@planner",
