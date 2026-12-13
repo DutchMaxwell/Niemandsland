@@ -140,3 +140,16 @@ func test_two_human_modes_finish_after_each_side_had_one_offer() -> void:
 			query["mode"] = "solo"
 			query["passed"] = [opener == 2, opener == 1]
 			assert_int(int(_turn(query)["slot"])).is_equal(opener)
+
+
+func test_only_solo_asks_for_the_post_placement_blockers() -> void:
+	var query := {"round": 2, "opener": 1, "held": [[{"key": "a"}], [{"key": "b"}]]}
+	var step := _turn(query)
+	assert_int(int(step["slot"])).is_equal(1)
+	assert_bool(step.has("refresh_blockers")).is_false()
+	for epoch in [141, 142]:
+		query["solo_epoch"] = epoch
+		var solo := _turn(query)
+		assert_bool(solo.get("refresh_blockers", null) == (epoch == 142)).is_true()
+		solo.erase("refresh_blockers")
+		assert_dict(solo).is_equal(step)
