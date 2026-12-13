@@ -6937,7 +6937,13 @@ func _solo_ask(title: String, text: String, ok_text: String, cancel_text: String
 		unanswered: bool = false) -> bool:
 	var card := PromptCard.new(title, text, ok_text, cancel_text)
 	add_child(card)
-	return await card.answer(unanswered)
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(card):
+			card.resolve(unanswered))
+	var res: bool = await card.answer(unanswered)
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
+	return res
 
 
 ## The defender's strike-back choice dialog. With `counter_first` the prompt explains that Counter weapons
@@ -7286,6 +7292,9 @@ const OWNER_REJOIN_WAIT_S := 4.0
 const OWNER_ANSWER_HISTORY := 16
 var _solo_owner_answers: Dictionary = {}   # request id -> faces
 var _solo_owner_open: Dictionary = {}      # request id -> true while its card/roll is still running
+var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
+var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
+var _solo_owner_active_key := ""           # bound synchronously into the prompt awaited by _rpc_request_roll
 
 ## Forwarding properties: the wire's state keeps its old names for every caller and test.
 var _owner_roll_timeout_s: float:
@@ -7495,8 +7504,13 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 		return ""
 	var dlg := InterferenceDialog.new()
 	add_child(dlg)
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(dlg):
+			dlg.cancel())
 	var spent: int = await dlg.ask(str(ctx.get("caster", "")), str(ctx.get("spell", "")), str(ctx.get("targets", "")),
 		int(ctx.get("base", AiSpell.CAST_BASE_TARGET)), int(ctx.get("boost", 0)), options.size() - 1)
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
 	return str(clampi(spent, 0, options.size() - 1))
 
 
@@ -7532,6 +7546,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		return   # not ours (stale state) — the resolver's timeout fallback covers the loss
 	if req > 0:
 		_solo_owner_open[key] = true
+		_solo_owner_active_key = key
 	var ask: Dictionary = rq.get("ask", {})
 	var faces: Array
 	if ask.has("choice"):
@@ -7554,12 +7569,39 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 	else:
 		faces = await _solo_tray_roll(int(rq.get("count", 0)), int(rq.get("target", 0)),
 			_roller_label(unit), str(rq.get("kind", "attack")), str(rq.get("purpose", "")))
+	if _solo_owner_active_key == key:
+		_solo_owner_active_key = ""
 	if req > 0:
 		_solo_owner_open.erase(key)
+		_solo_owner_cancel.erase(key)
+		if _solo_owner_cancelled.erase(key):
+			return
 		_solo_owner_answers[key] = faces
 		while _solo_owner_answers.size() > OWNER_ANSWER_HISTORY:
 			_solo_owner_answers.erase(_solo_owner_answers.keys()[0])
 	network_manager.send_command("roll_result", {"req": req, "faces": faces}, from_peer)
+
+
+func _bind_owner_cancel(cancel_fn: Callable) -> String:
+	var key := _solo_owner_active_key
+	_solo_owner_active_key = ""
+	if not key.is_empty():
+		_solo_owner_cancel[key] = cancel_fn
+	return key
+
+
+## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any
+## already-stored answer untouched.
+func _rpc_request_cancelled(req: int, rs: String) -> void:
+	if req <= 0:
+		return
+	var key := "%s:%d" % [rs, req]
+	if not _solo_owner_open.has(key):
+		return
+	_solo_owner_cancelled[key] = true
+	var cancel_fn: Variant = _solo_owner_cancel.get(key)
+	if cancel_fn is Callable and (cancel_fn as Callable).is_valid():
+		(cancel_fn as Callable).call()
 
 ## Resolver side: the owner's faces arrived — release the waiting roll.
 @rpc("any_peer", "call_remote", "reliable")
@@ -7573,8 +7615,11 @@ func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: Strin
 	# the threshold log line and the tray roll are unchanged either way.
 	# Rules plan 2.5: name WHOSE saves these are — "You" in solo (byte-identical), the defending
 	# player's slot label in hotseat ("P2 (Bravo) — incoming fire!").
+	var owner_key := _solo_owner_active_key
 	var defender_lbl: String = _roller_label(target)
 	await _solo_ask_saves(attacker, target, weapon_name, hits, defense, ap)
+	if not owner_key.is_empty() and _solo_owner_cancelled.has(owner_key):
+		return []
 	# The battle log states the MODIFIED threshold (GF v3.5.1 AP(X): "targets get -X to Defense rolls"),
 	# so the AP arithmetic is auditable after the fact (maintainer field-test finding).
 	_solo_log_save_threshold(target, defense, ap)
@@ -10247,7 +10292,13 @@ func _solo_ask_blast_split(shooter: GameUnit, options: Array) -> String:
 			names.append(u.get_name() if u != null else k)
 		card.add_action(" and ".join(names), str(o))
 	add_child(card)
-	return str(await card.answer(""))
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(card):
+			card.resolve(""))
+	var res := str(await card.answer(""))
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
+	return res
 
 
 ## The split-fire question itself (#226): one check box per weapon group; returns the checked names
@@ -10347,7 +10398,13 @@ func _solo_place_spot_marker(spotter: GameUnit, target: GameUnit) -> void:
 func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int) -> int:
 	var dlg := InterferenceDialog.new()
 	add_child(dlg)
-	return await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, "spot")
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(dlg):
+			dlg.cancel())
+	var spent: int = await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, "spot")
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
+	return spent
 
 
 ## Spotter UX (maintainer 31.07.): Precision Spotter is a RADIAL action with the player's own target pick (book 3.6: "pick
@@ -15219,6 +15276,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_rpc_request_roll(payload, _from_peer)
 	elif type == "roll_result" and payload is Dictionary:
 		_rpc_roll_result(int(payload.get("req", 0)), payload.get("faces", []))
+	elif type == "request_cancelled" and payload is Dictionary:
+		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")))
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_mismatch" and payload is Dictionary:
