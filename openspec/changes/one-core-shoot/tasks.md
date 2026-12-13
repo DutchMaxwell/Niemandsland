@@ -64,3 +64,9 @@
   count, missing-loadout ratio fallback vs zero living bearers, and explicit silence causes); reclassify
   `SoloController.scaled_attacks_report` from `groups.targeting` into `sweeps.targeting.adapters` and word the core
   silence code in `_volley_silence`.
+- [x] S6.5 refactor(wounds): `_solo_prompt_wound_allocation` captures a board handle and asks
+  `NmlCore.wound_alloc_options` (`sim::wound_alloc_options`, reusing `hero_blocked_by_host`, `land_wounds_in_order`,
+  `wounded_tough_lead` and `tough_pick_blocked` directly on `State`) per click for the open-prompt wound budget, legal
+  next slots after partial picks, hero-last refusal (GF/AoF v3.6.0 p. 14) and single-wound kill-pip status (plus Tough
+  continuation lead/blocked per p. 15 / epoch 137), keeping submit-time Tough refusal behaviour-neutral and moving
+  `_solo_prompt_wound_allocation` from `groups.wounds` (now empty) into `sweeps.wounds.adapters`.
