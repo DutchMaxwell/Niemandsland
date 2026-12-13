@@ -8642,9 +8642,9 @@ var _redeploy_done: bool:
 ## that activates next."). An AI side holding the rule (a carrier, or a hero joined to one) re-places up to two of its
 ## units on the table; the core says which, in which order (`first_side` 1|2 = the side that activates next) and where.
 ## A human side moves nothing here (main logs what the player may do). Host only online. Returns [{unit, gain_in}].
-## This packs each row's geometry and the unit's profile only: the row's rule facts (Scout, Strider/Flying, the skirmish
-## chain, the Re-Deployment carrier and its cap) are the core door `redeploy_unit_facts`' answer; `regiment` is the
-## movement-tray layout, not a rule. It lands the pass `deploy_redeploy` answers.
+## Packs each row's geometry, its recorded zone (when stored) and the unit's profile only: `regiment` is the movement-tray
+## layout, not a rule; the row's rule facts (Scout, Strider/Flying, skirmish, carrier and cap) come from the core door
+## `redeploy_unit_facts`, and the core picks each side's zone (first recorded non-Scout row, else the full table).
 func redeployment_pass(first_side: int = 1) -> Array:
 	var out: Array = []
 	if _redeploy_done or army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
@@ -8653,7 +8653,6 @@ func redeployment_pass(first_side: int = 1) -> Array:
 	var half := _table_half_extents()
 	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
 	var zones := [[-half.x, -half.y, half.x * 2.0, half.y * 2.0], [-half.x, -half.y, half.x * 2.0, half.y * 2.0]]
-	var zoned := [false, false]
 	var by_key := {}
 	var rows: Array = []
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -8668,16 +8667,16 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		var base_rows: Array = _deploy_base_rows(ms)
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		if _deploy_zone_of.has(unit) and not zoned[pid - 1] and not bool(facts["scout"]):
-			var z: Rect2 = _deploy_zone_of[unit]   # the side's zone of record (a Scout's is its band)
-			zones[pid - 1] = [z.position.x, z.position.y, z.size.x, z.size.y]
-			zoned[pid - 1] = true
-		rows.append({"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
+		var row := {"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
 			"facing_rad": (ms[0] as ModelInstance).node.rotation.y,
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
-			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2})
+			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2}
+		if _deploy_zone_of.has(unit):
+			var z: Rect2 = _deploy_zone_of[unit]   # the unit's recorded zone; a Scout's is its band
+			row["zone"] = [z.position.x, z.position.y, z.size.x, z.size.y]
+		rows.append(row)
 		by_key[unit.get_name()] = unit
 	var marks: Array = []
 	for o in _deploy_objectives:

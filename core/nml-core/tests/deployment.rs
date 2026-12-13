@@ -2926,6 +2926,65 @@ fn redeploy_eligible_is_every_placed_unit_of_an_army_holding_the_rule_at_epoch_1
     assert_eq!(deployment::redeploy_cap(&[dead, redeploy_unit("infantry", false)]), 0, "a dead carrier grants nothing");
 }
 
+/// The side's zone of record is the rectangle of the FIRST row in list order that stands on the table and is not a
+/// Scout (`deployment::redeploy_side_zone`): a Scout's own band never decides it, the supplied full table stands when
+/// no such row recorded one, and each side reads only its own rows. The row-zone pass agrees with the explicit-zone
+/// pass for the rectangle the core picked.
+#[test]
+fn redeploy_side_zone_takes_the_first_recorded_non_scout_row_per_side() {
+    let zone_s = deployment::Rect::new(-0.15, -0.6, 0.30, 0.30);
+    let zone_n = deployment::Rect::new(-0.15, 0.3, 0.30, 0.30);
+    let fallback = deployment::Rect::new(-0.6, -0.6, 1.2, 1.2);
+    let objs = vec![(0.0_f64, -0.66_f64)];
+    let board = redeploy_board();
+    let start = [("commander", (0.0, -0.584)), ("infantry", (0.1, -0.35)), ("scout", (0.2, -0.5))];
+    for scout_first in [true, false] {
+        for north_first in [true, false] {
+            let mut order: Vec<(&str, bool)> = if north_first {
+                vec![("infantry", false), ("commander", true)]
+            } else {
+                vec![("commander", true), ("infantry", false)]
+            };
+            if scout_first { order.insert(0, ("scout", false)); } else { order.push(("scout", false)); }
+            let mut specs: Vec<UnitSpec> = order.iter().map(|(k, carrier)| redeploy_unit(k, *carrier)).collect();
+            if let Some(s) = specs.iter_mut().find(|s| s.key == "scout") { s.scout = true; }
+            let row_zones: Vec<Option<deployment::Rect>> = order.iter().map(|(k, _)| match *k {
+                "infantry" => Some(zone_n),
+                "scout" => Some(if north_first { zone_s } else { zone_n }),
+                _ => Some(zone_s),
+            }).collect();
+            let side = redeploy_side(&start);
+            let want = if north_first { zone_n } else { zone_s };
+            assert_eq!(deployment::redeploy_side_zone(&specs, &side, &row_zones, fallback), want,
+                "scout_first {scout_first} north_first {north_first}");
+            let (mut side_row, mut side_flat) = (side.clone(), side.clone());
+            let mut empty = deployment::SideDeploy::default();
+            let row_pass = deployment::redeployment_pass_from_row_zones(&specs, &[], &mut side_row,
+                &mut deployment::SideDeploy::default(), &row_zones, &[], fallback, fallback, &objs, &board, 0,
+                nml_core::acts::EPOCH_122_REDEPLOY_BOOK);
+            let flat_pass = deployment::redeployment_pass_from(&specs, &[], &mut side_flat, &mut empty, &want, &fallback,
+                &objs, &board, 0, nml_core::acts::EPOCH_122_REDEPLOY_BOOK);
+            assert_eq!(row_pass, flat_pass, "the row-zone pass agrees with the explicit zone");
+            assert_eq!(row_pass.re_placed.is_empty(), north_first, "the north strip offers no 3-inch gain");
+        }
+    }
+    // Boundary controls: no rectangle at all, and only Scouts with one, keep the supplied full table.
+    let plain = vec![redeploy_unit("commander", true), redeploy_unit("infantry", false)];
+    let side = redeploy_side(&start);
+    assert_eq!(deployment::redeploy_side_zone(&plain, &side, &[None, None], fallback), fallback);
+    let mut scouts = vec![redeploy_unit("a", false), redeploy_unit("b", false)];
+    for s in &mut scouts { s.scout = true; }
+    assert_eq!(deployment::redeploy_side_zone(&scouts, &side, &[Some(zone_s), Some(zone_n)], fallback), fallback);
+    // A row that is not on the table records nothing for the side; the next placed non-Scout row decides.
+    let specs_ghost = vec![redeploy_unit("ghost", false), redeploy_unit("infantry", false)];
+    let side_ghost = redeploy_side(&[("infantry", (0.1, -0.35))]);
+    assert_eq!(deployment::redeploy_side_zone(&specs_ghost, &side_ghost, &[Some(zone_s), Some(zone_n)], fallback), zone_n);
+    // Sides are independent: side 2's row decides side 2 only.
+    let specs2 = vec![redeploy_unit("s2_cmd", true)];
+    let side2 = redeploy_side(&[("s2_cmd", (0.0, 0.584))]);
+    assert_eq!(deployment::redeploy_side_zone(&specs2, &side2, &[Some(zone_n)], fallback), zone_n);
+}
+
 fn side_q(mission: &str, ai_neg_z: bool, ai_slot: i64) -> deployment::SideSetupQuery {
     serde_json::from_value(serde_json::json!({"mission": mission, "ai_neg_z": ai_neg_z, "ai_slot": ai_slot,
         "human_slot": 3 - ai_slot, "w_m": 6.0 * 0.3048, "d_m": 4.0 * 0.3048, "depth_m": 12.0 * 0.0254}))

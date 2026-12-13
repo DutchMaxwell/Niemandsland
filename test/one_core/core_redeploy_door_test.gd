@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## Human 1, AI 2. The AI zone is the south strip; the marker sits just south of it.
 
 const ZONE := Rect2(Vector2(-0.9144, -0.6096), Vector2(1.8288, 0.3048))
+const NORTH := Rect2(Vector2(-0.9144, 0.3048), Vector2(1.8288, 0.3048))
 const MARKER := Vector2(0.0, -0.66)
 
 
@@ -87,6 +88,66 @@ func test_the_human_army_is_never_moved_by_the_core() -> void:
 	var before := _xz(inf)
 	assert_array(solo.redeployment_pass(1)).is_empty()
 	assert_bool(_xz(inf) == before).override_failure_message("the player's unit moved").is_true()
+
+
+## The side's zone of record is the recorded rectangle of its FIRST NON-Scout row, in row order: the table hands one
+## optional rectangle per row over and the core picks. A Scout's own band is never the side's zone. RED on a core that
+## takes the last rectangle, or that keeps a Scout's first one: the infantry then re-places out of the north strip.
+func test_first_recorded_non_scout_zone_decides_in_row_order() -> void:
+	for scout_first in [true, false]:
+		for north_first in [true, false]:
+			var cmd := _unit(2, "Commander", [Vector3(0, 0, -0.59)], ["Hero", "Re-Deployment"])
+			var infantry := _unit(2, "Infantry", [Vector3(0.7, 0, -0.33)])
+			var scout := _unit(2, "Scout", [Vector3(-0.2, 0, -0.55)], ["Scout"])
+			var units := [infantry, cmd] if north_first else [cmd, infantry]
+			if scout_first:
+				units.push_front(scout)
+			else:
+				units.append(scout)
+			var solo := _solo(units)
+			solo._deploy_zone_of[infantry] = NORTH
+			solo._deploy_zone_of[scout] = ZONE if north_first else NORTH
+			var before := _xz(infantry)
+			solo.redeployment_pass(2)
+			var landed := _xz(infantry)
+			assert_bool(landed != before).override_failure_message(
+				"scout first %s north first %s: infantry landed %s" % [scout_first, north_first, landed]) \
+				.is_equal(not north_first)
+
+
+## Each side reads only its own recorded zone: side 1 (north strip) may not borrow side 2's south strip, and vice
+## versa. RED on a core that lets one side's row decide the other side's zone.
+func test_each_side_reads_only_its_own_recorded_zone() -> void:
+	var c1 := _unit(1, "Warlord", [Vector3(0.5, 0, 0.55)], ["Hero", "Re-Deployment"])
+	var c2 := _unit(2, "Commander", [Vector3(0.5, 0, -0.45)], ["Hero", "Re-Deployment"])
+	var solo := _solo([c1, c2])
+	solo.set_difficulty(1, SoloDifficulty.new())
+	solo.set_difficulty(2, SoloDifficulty.new())
+	solo._deploy_zone_of[c1] = NORTH
+	solo._deploy_zone_of[c2] = ZONE
+	var before1 := _xz(c1)
+	var before2 := _xz(c2)
+	solo.redeployment_pass(1)
+	var after1 := _xz(c1)
+	var after2 := _xz(c2)
+	assert_bool(after1 != before1).override_failure_message("side 1 moves inside its own zone: %s" % after1).is_true()
+	assert_bool(after1.y >= NORTH.position.y - 1e-4 and after1.y <= NORTH.end.y + 1e-4) \
+		.override_failure_message("side 1 stays in its north strip, landed %s" % after1).is_true()
+	assert_bool(after2 != before2).override_failure_message("side 2 moves inside its own zone: %s" % after2).is_true()
+	assert_bool(after2.y >= ZONE.position.y - 1e-4 and after2.y <= ZONE.end.y + 1e-4) \
+		.override_failure_message("side 2 stays in its south strip, landed %s" % after2).is_true()
+
+
+## No row recorded a zone: the supplied full table is the side's fallback, so the unit still reaches the marker.
+func test_no_recorded_zone_falls_back_to_the_supplied_full_table() -> void:
+	var cmd := _unit(2, "Commander", [Vector3(0, 0, 0.55)], ["Hero", "Re-Deployment"])
+	var solo := _solo([cmd])
+	solo._deploy_zone_of.clear()
+	var before := _xz(cmd)
+	solo.redeployment_pass(2)
+	var landed := _xz(cmd)
+	assert_bool(landed != before).override_failure_message("full-table fallback lets it reach the marker: %s" % landed).is_true()
+	assert_float(landed.distance_to(MARKER)).is_less(before.distance_to(MARKER) - 3.0 * 0.0254)
 
 
 ## Fail closed: a malformed query answers {} with last_error.

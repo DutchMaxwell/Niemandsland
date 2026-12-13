@@ -237,3 +237,6 @@ existing deployment parity suites green with zero script errors.
   Scout, Strider/Flying, skirmish chain and Re-Deployment carrier facts come from the core door
   `NmlCore.redeploy_unit_facts` (`deployment::redeploy_unit_facts`), and `SoloController.redeployment_pass` is a
   deployment adapter.
+- [x] 15.5 refactor(deploy): which recorded zone a side's Re-Deployment scans in is the core's pick
+  (`deployment::redeploy_side_zone`: the first recorded non-Scout row of the side, else the supplied full table), and
+  `SoloController.redeployment_pass` hands one optional rectangle per row over.
