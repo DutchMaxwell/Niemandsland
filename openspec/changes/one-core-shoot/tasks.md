@@ -56,6 +56,9 @@
   group stays without a sweep: its call graph reaches the movement-range UI, which still applies move-band rules.
 - [x] S6.2 chore(census): cover all eight `AiShooting` profile, log and data readers as adapters. Retain the file
   size and caller checks and reject any new unclassified declaration, even a helper without callers.
+- [x] S6.3 refactor(targeting): the volley's alive/max attack scaling is the core's answer
+  (`NmlCore.combat_effective_attacks`, `combat::effective_attacks`); `SoloController.effective_attacks` stays as the
+  forwarding adapter its callers read, with no rule logic left in the table.
 - [x] S6.4 refactor(targeting): expose `sim::count_living_bearers` and `sim::bearer_scaled_attacks_report` through
   `NmlCore.combat_scaled_attacks_report` (preserving per-copy division, name + attacks matching, sighted cap, default
   count, missing-loadout ratio fallback vs zero living bearers, and explicit silence causes); reclassify
