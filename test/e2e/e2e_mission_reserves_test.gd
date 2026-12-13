@@ -309,8 +309,9 @@ func test_reserve_rolls_draw_from_core_stream_preserve_order_and_display_in_tray
 	var r2_dice: Array = _main.solo_controller.drain_decisions().filter(func(d: Dictionary) -> bool:
 		return str(d.get("kind", "")) == "dice")
 	assert_int(r2_dice.size()).is_equal(2)
-	assert_array(r2_dice[0]["faces"]).is_equal(want_hu)
-	assert_array(r2_dice[1]["faces"]).is_equal(want_ai)
+	if r2_dice.size() >= 2:
+		assert_array(r2_dice[0]["faces"]).is_equal(want_hu)
+		assert_array(r2_dice[1]["faces"]).is_equal(want_ai)
 
 	# Stream continuity: round 3 continues directly from the advanced core stream.
 	var next_hu: Array = [ref.randi_range(1, 6), ref.randi_range(1, 6)]
@@ -319,5 +320,6 @@ func test_reserve_rolls_draw_from_core_stream_preserve_order_and_display_in_tray
 	var r3_dice: Array = _main.solo_controller.drain_decisions().filter(func(d: Dictionary) -> bool:
 		return str(d.get("kind", "")) == "dice")
 	assert_int(r3_dice.size()).is_equal(2)
-	assert_array(r3_dice[0]["faces"]).is_equal(next_hu)
-	assert_array(r3_dice[1]["faces"]).is_equal(next_ai)
+	if r3_dice.size() >= 2:
+		assert_array(r3_dice[0]["faces"]).is_equal(next_hu)
+		assert_array(r3_dice[1]["faces"]).is_equal(next_ai)
