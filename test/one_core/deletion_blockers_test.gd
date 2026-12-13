@@ -834,7 +834,8 @@ func test_no_table_code_names_the_ambush_opener() -> void:
 	var beat := _span(_source(MAIN), "func _solo_alternate_ambush_arrivals(")
 	assert_str(beat).override_failure_message("_solo_alternate_ambush_arrivals not found: the scan is blind").is_not_empty()
 	assert_bool(beat.contains("var opener")).override_failure_message("the solo beat names the Ambush opener itself").is_false()
-	assert_bool(beat.contains("last_activator)")).override_failure_message("the solo beat does not hand the fact to the core").is_true()
+	var handover := RegEx.create_from_string(r"_arrival_ask\([^)]*,\s*last_activator\s*[,)]")
+	assert_bool(handover.search(beat) != null).override_failure_message("the solo beat does not hand the fact to the core").is_true()
 	assert_bool(_span(_source(MAIN), "func _arrival_ask(").contains("\"last_activator\":")) \
 		.override_failure_message("_arrival_ask does not pack last_activator for the core").is_true()
 
