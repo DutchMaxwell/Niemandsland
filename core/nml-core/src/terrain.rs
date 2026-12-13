@@ -1553,21 +1553,21 @@ mod slab_drop_tests {
         let just_in: V3 = [0.009, 0.0, 0.0];  // 0.009 + 0.0414 = 0.0504 >= 0.05
         let just_out: V3 = [0.008, 0.0, 0.0]; // 0.008 + 0.0414 = 0.0494 < 0.05
         // Empty positions -> false.
-        assert!(!majority_in_terrain_within(&[], &[], r_std, 1.0, &sampler));
+        assert!(!majority_in_terrain_within(&[], &[], r_std, 1.0, sampler));
         // Boundary parity between callback sampler and painted Terrain board.
-        assert!(majority_in_terrain_within(&[just_in], &[r_std], r_std, 1.0, &sampler));
+        assert!(majority_in_terrain_within(&[just_in], &[r_std], r_std, 1.0, sampler));
         assert!(majority_in_terrain_within(&[just_in], &[r_std], r_std, 1.0, |p| t.type_at(p)));
-        assert!(!majority_in_terrain_within(&[just_out], &[r_std], r_std, 1.0, &sampler));
+        assert!(!majority_in_terrain_within(&[just_out], &[r_std], r_std, 1.0, sampler));
         assert!(!majority_in_terrain_within(&[just_out], &[r_std], r_std, 1.0, |p| t.type_at(p)));
         // Strict majority: 1 of 2 tie -> false, 2 of 2 -> true, 2 of 3 -> true, 1 of 3 -> false.
-        assert!(!majority_in_terrain_within(&[just_in, just_out], &[r_std, r_std], r_std, 1.0, &sampler));
-        assert!(majority_in_terrain_within(&[just_in, just_in], &[r_std, r_std], r_std, 1.0, &sampler));
-        assert!(majority_in_terrain_within(&[just_out, just_in, just_in], &[r_std; 3], r_std, 1.0, &sampler));
-        assert!(!majority_in_terrain_within(&[just_in, just_out, just_out], &[r_std; 3], r_std, 1.0, &sampler));
+        assert!(!majority_in_terrain_within(&[just_in, just_out], &[r_std, r_std], r_std, 1.0, sampler));
+        assert!(majority_in_terrain_within(&[just_in, just_in], &[r_std, r_std], r_std, 1.0, sampler));
+        assert!(majority_in_terrain_within(&[just_out, just_in, just_in], &[r_std; 3], r_std, 1.0, sampler));
+        assert!(!majority_in_terrain_within(&[just_in, just_out, just_out], &[r_std; 3], r_std, 1.0, sampler));
         // Actual radius vs fallback radius: 60 mm (0.030 m) reaches from x=-0.005 (0.030+0.0254=0.0554 -> 0.0504), 32 mm does not.
         let wide_pt: V3 = [-0.005, 0.0, 0.0];
-        assert!(majority_in_terrain_within(&[wide_pt], &[0.030], r_std, 1.0, &sampler));
-        assert!(!majority_in_terrain_within(&[wide_pt], &[r_std], 0.030, 1.0, &sampler));
-        assert!(majority_in_terrain_within(&[wide_pt], &[], 0.030, 1.0, &sampler));
+        assert!(majority_in_terrain_within(&[wide_pt], &[0.030], r_std, 1.0, sampler));
+        assert!(!majority_in_terrain_within(&[wide_pt], &[r_std], 0.030, 1.0, sampler));
+        assert!(majority_in_terrain_within(&[wide_pt], &[], 0.030, 1.0, sampler));
     }
 }
