@@ -65,3 +65,27 @@ func test_trails_reveals_start_and_keeps_exits_clear_of_round_controls(timeout :
 			Boot.click_canvas(main.get_viewport(), rect.get_center(), false)
 	assert_bool(coach.visible).is_false()
 	assert_array(round_presses).is_empty()
+
+
+func test_trails_from_closed_menu_guides_the_player_to_start(timeout := 60000) -> void:
+	var main := _runner.scene()
+	var panel := main.get_node("UI/HUD/LeftPanelScroll") as ScrollContainer
+	var menu := main.get_node("UI/HUD/HamburgerButton") as Button
+	var start := panel.find_child("StartGameButton", true, false) as Button
+	var director: TutorialDirector = auto_free(TutorialDirector.new())
+	main.add_child(director)
+	director.setup({"hamburger": menu, "left_panel": panel, "start_game_button": start})
+	panel.hide()
+	director.begin(null, "W7")
+	await Boot.settle(get_tree())
+	var coach := director.get_node("TutorialCoachMark") as TutorialCoachMark
+	var prompt := coach.find_children("*", "Label", true, false).back() as Label
+	assert_bool(start.is_visible_in_tree()).is_false()
+	assert_str(prompt.text.to_lower()).contains("menu")
+	var center := menu.get_global_rect().get_center()
+	Boot.click_canvas(main.get_viewport(), center, true)
+	Boot.click_canvas(main.get_viewport(), center, false)
+	await Boot.settle(get_tree())
+	assert_bool(start.is_visible_in_tree()).is_true()
+	assert_bool(panel.get_global_rect().encloses(start.get_global_rect())).is_true()
+	assert_str(prompt.text).contains("Start Game")
