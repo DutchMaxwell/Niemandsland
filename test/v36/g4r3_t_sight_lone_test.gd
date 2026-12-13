@@ -176,3 +176,96 @@ func test_a_volley_at_a_living_host_writes_no_hero_is_the_unit_line(timeout := 6
 		.override_failure_message("a living host means no lone hero, so the Hero rule writes no line (log: %s)" % text.strip_edges()) \
 		.not_contains("is the unit now")
 	await E2EBoot.settle(get_tree())
+
+
+# ===== sight adapter audit: _solo_unit_los_height_m and SoloController._has_los =====
+
+func test_solo_unit_los_height_reads_living_max_joined_hero_oval_and_floor_from_core() -> void:
+	var sight: Object = ClassDB.instantiate("NmlSight")
+	var epoch: int = AiActRecorder.rules_epoch
+	var floor_h: float = float(sight.shaped_height_m(0.016, 0.0, 0.0, epoch))
+	var tall_h: float = float(sight.shaped_height_m(0.030, 0.0, 0.0, epoch))
+
+	# Null and all-dead units fall back to the core's 32 mm floor.
+	assert_float(SoloHarness.unit_los_height_m(_main, null)).is_equal_approx(floor_h, 0.0001)
+	var empty_u := E2EBoot.make_unit(_main, 2, "DeadSquad", [Vector3.ZERO])
+	(empty_u.models[0] as ModelInstance).is_alive = false
+	assert_float(SoloHarness.unit_los_height_m(_main, empty_u)).is_equal_approx(floor_h, 0.0001)
+
+	# Living max across mixed models: tallest living model sets height; killing it drops height back.
+	var mixed := E2EBoot.make_unit(_main, 2, "Mixed", [Vector3.ZERO, Vector3(0.05, 0.0, 0.0)])
+	mixed.unit_properties["base_size_round"] = 32
+	(mixed.models[1] as ModelInstance).properties["tough"] = 6
+	var m1_r: float = SoloController.model_base_radius_m(mixed.models[1] as ModelInstance)
+	var m1_h: float = float(sight.shaped_height_m(m1_r, 0.0, 0.0, epoch))
+	assert_float(m1_h).is_greater(floor_h)
+	assert_float(SoloHarness.unit_los_height_m(_main, mixed)).is_equal_approx(m1_h, 0.0001)
+	(mixed.models[1] as ModelInstance).is_alive = false
+	assert_float(SoloHarness.unit_los_height_m(_main, mixed)).is_equal_approx(floor_h, 0.0001)
+
+	# Living host + taller joined hero: hero raises combined height while alive, not once dead.
+	var shooter := _shooter()
+	var chain := _chain(shooter, true, 60)
+	var host: GameUnit = chain["host"]
+	var hero: GameUnit = chain["hero"]
+	assert_float(SoloHarness.unit_los_height_m(_main, host)).is_equal_approx(tall_h, 0.0001)
+	(hero.models[0] as ModelInstance).is_alive = false
+	assert_float(SoloHarness.unit_los_height_m(_main, host)).is_equal_approx(floor_h, 0.0001)
+
+	# Standalone unattached lone hero and oval-base unit read NmlSight.shaped_height_m directly.
+	var lone := E2EBoot.make_unit(_main, 2, "LoneHero", [Vector3(0.2, 0.0, 0.0)])
+	lone.unit_properties["base_size_round"] = 60
+	assert_float(SoloHarness.unit_los_height_m(_main, lone)).is_equal_approx(tall_h, 0.0001)
+	var oval := E2EBoot.make_unit(_main, 2, "Chariot", [Vector3(0.4, 0.0, 0.0)])
+	oval.unit_properties["base_is_oval"] = true
+	oval.unit_properties["base_width_mm"] = 105
+	oval.unit_properties["base_depth_mm"] = 70
+	var oval_r: float = SoloController.model_base_radius_m(oval.models[0] as ModelInstance)
+	var oval_h: float = float(sight.shaped_height_m(oval_r, 105.0, 70.0, epoch))
+	assert_float(SoloHarness.unit_los_height_m(_main, oval)).is_equal_approx(oval_h, 0.0001)
+	await E2EBoot.settle(get_tree())
+
+
+func test_solo_controller_has_los_is_pure_callback_dispatch() -> void:
+	var sc: SoloController = auto_free(SoloController.new())
+	var a := E2EBoot.make_unit(_main, 1, "UnitA", [Vector3(0.0, 0.0, 0.0)])
+	var b := E2EBoot.make_unit(_main, 2, "UnitB", [Vector3(0.5, 0.0, 0.25)])
+
+	# Missing checkers: defaults to clear sight (true).
+	sc.unit_los_checker = Callable()
+	sc.los_checker = Callable()
+	assert_bool(sc._has_los(a, b)).is_true()
+
+	# Coarse los_checker fallback when unit_los_checker is unwired.
+	var coarse_args: Array = []
+	var coarse_out := [false]
+	sc.los_checker = func(p_from: Vector3, p_to: Vector3) -> bool:
+		coarse_args.append([p_from, p_to])
+		return bool(coarse_out[0])
+	assert_bool(sc._has_los(a, b)).is_false()
+	assert_int(coarse_args.size()).is_equal(1)
+	assert_vector(coarse_args[0][0] as Vector3).is_equal_approx(sc.unit_centre(a), Vector3(0.0001, 0.0001, 0.0001))
+	assert_vector(coarse_args[0][1] as Vector3).is_equal_approx(sc.unit_centre(b), Vector3(0.0001, 0.0001, 0.0001))
+	coarse_out[0] = true
+	assert_bool(sc._has_los(a, b)).is_true()
+	assert_int(coarse_args.size()).is_equal(2)
+
+	# Contradictory callbacks (both directions): unit_los_checker wins and los_checker is never invoked.
+	var unit_args: Array = []
+	var unit_out := [false]
+	sc.unit_los_checker = func(u_from: GameUnit, u_to: GameUnit) -> bool:
+		unit_args.append([u_from, u_to])
+		return bool(unit_out[0])
+	coarse_out[0] = true
+	assert_bool(sc._has_los(a, b)).is_false()
+	assert_int(unit_args.size()).is_equal(1)
+	assert_object(unit_args[0][0]).is_same(a)
+	assert_object(unit_args[0][1]).is_same(b)
+	assert_int(coarse_args.size()).override_failure_message("los_checker must not run when unit_los_checker is valid").is_equal(2)
+
+	unit_out[0] = true
+	coarse_out[0] = false
+	assert_bool(sc._has_los(a, b)).is_true()
+	assert_int(unit_args.size()).is_equal(2)
+	assert_int(coarse_args.size()).override_failure_message("los_checker must not run when unit_los_checker is valid").is_equal(2)
+	await E2EBoot.settle(get_tree())

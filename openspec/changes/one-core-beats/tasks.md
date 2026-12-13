@@ -119,6 +119,12 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   (`EPOCH_119_RULE_SIGHT`; 118 is reserved). Before, they read only the `los_pairs` matrix, which no door capture sends,
   so they were open in the game. The 3.5.x Breath Attack (AoF Regiments) is gated the same way: its book text names line
   of sight.
+- [x] 10.2 chore(census): audit and reclassify `main.gd:_solo_unit_los_height_m` (6 lines; forwards to
+  `SoloController.unit_sight_height_m` reading living max height from `NmlSight.shaped_height_m`) and
+  `SoloController._has_los` (12 lines; pure callable dispatch between `unit_los_checker`, `los_checker`, and
+  unwired default `true`) into `sweeps.sight.adapters` (`-18` counted lines, `+18` adapters), pinned by living-max,
+  lone-hero, oval-base, missing-checker, and contradictory-callback tests (`test/v36/g4r3_t_sight_lone_test.gd`).
+  `_solo_has_los` (19 lines) remains counted in `groups.sight`.
 
 ## 11. round-start
 
