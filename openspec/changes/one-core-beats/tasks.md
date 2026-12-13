@@ -135,3 +135,9 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   Ambush arrivals; rules epoch 136 (`EPOCH_136_ROUND_START_ORDER`, `io.rs` derives a same-round arrival as swept).
 - [x] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat ran on that path): it runs
   the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).
+
+## 12. Census bookings, 13.12.
+
+- [x] 12.1 refactor(beats): the once-per-round spot gate (`spotted_round == current_round`) asks the rules core
+  (`NmlCore.spot_round_open`); `main.gd:solo_begin_spot` relabels to `sweeps.beats.adapters` (a table adapter that rings
+  the core's spot answers and writes the log texts, decides nothing). No rules-epoch change.

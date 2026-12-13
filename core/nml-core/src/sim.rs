@@ -4001,6 +4001,14 @@ fn spotter_pick(
     found
 }
 
+/// The Precision Spotter's once-per-ACTIVATION gate (book 3.6: "Once per activation, pick one enemy unit ...
+/// and roll one die, on a 4+ place a marker on it"): a bearer whose `unit_properties["spotted_round"]` stamp
+/// already names `current_round` has spotted this round. One definition: `spot_targets` filters by it and the
+/// table asks the door instead of comparing the two numbers itself.
+pub fn spot_round_open(spotted_round: i64, current_round: i64) -> bool {
+    spotted_round != current_round
+}
+
 /// The Spotter picks open to `si`'s chain, the door's query for the owner's
 /// `spot_target:<bearer>` answer: per bearer whose Spotter has not rolled this
 /// round (`State::spot_round`), the enemies `precision_candidates` lists.
@@ -4014,7 +4022,7 @@ pub fn spot_targets(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     }
     let spotter = |u: usize| statics[state.roster.profile[u]].utility_buffs.iter().find(|b| !b.bonus.is_empty() && b.place_roll > 0 && b.uses_per_game == 0);
     bearers.into_iter()
-        .filter(|&u| state.alive[u] > 0 && state.spot_round[u] != state.round)
+        .filter(|&u| state.alive[u] > 0 && spot_round_open(state.spot_round[u], state.round))
         .filter_map(|u| spotter(u).map(|b| (u, precision_candidates(state, u, b, seams, board).into_iter().map(|(_, t)| t).collect())))
         .collect()
 }
