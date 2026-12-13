@@ -216,3 +216,9 @@ existing deployment parity suites green with zero script errors.
   step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
 - [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
   `arrive_one`; it decides nothing (#4559).
+
+## 15. Census bookings, 13.12. (doors and relabels without behaviour change)
+
+- [x] 15.1 refactor(deploy): the Reinforcement landing flag (Strider / Flying -> the arrival search may ignore terrain)
+  comes from the core door `NmlCore.deploy_unit_kind` via `SoloController.deploy_unit_kind`; `_reinforcement_pick_spots`
+  only routes between the doors and the UI, and the max base radius it hands on is measuring, not a rule.

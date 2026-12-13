@@ -10770,7 +10770,7 @@ func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool, door_
 	var blockers: Array = _reinforcement_blockers(original)
 	var prefer: Vector3 = _reinforcement_prefer_point(original, trect)
 	var edge := {"zone": trect, "zone_kind": "edge_strip", "band_m": margin_m, "objectives": [Vector2(prefer.x, prefer.z)],
-		"flying": original.has_special_rule("Strider") or original.has_special_rule("Flying"),
+		"flying": bool(SoloController.deploy_unit_kind(original)["ignores_terrain"]),   # the core's landing flag; the max radius below is measuring, not a rule
 		"system": RulesRegistry.system_of_unit(original)}
 	var base_r: float = radii.reduce(func(a: float, r: float) -> float: return maxf(a, float(r)), 0.0)
 	var auto_spots: Array = door_spots.map(func(p: Vector2) -> Vector3: return Vector3(p.x, 0.0, p.y))
