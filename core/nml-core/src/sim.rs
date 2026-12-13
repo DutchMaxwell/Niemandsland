@@ -14695,15 +14695,18 @@ fn resolve_with(
                             }).unwrap_or_default();
                             let alive = next.positions[ti].get(p.model).is_some_and(|q| *q == p.to);
                             // Step 29d-2 (3.6 p.15: "then the opponent must place any other models from the unit within 1"
-                            // of it"): the defender's `push_replace:<target>` - its own spots, or "auto" / no answer = the D14 placer.
-                            let rep_id = format!("push_replace:{tkey}");
-                            let rest = match (alive, tray.reach_free_hinted(&rep_id, &tkey, vec![format!("pushed:{}", p.model)])) {
-                                (false, _) => String::new(),
-                                (true, Some(a)) if a != "auto" => place_rest(&mut next, ti, p.model, &a, cover).unwrap_or_else(|why| {
-                                    tray.refuse_free(&rep_id, format!("Push: {why}"));
-                                    String::new()
-                                }),
-                                (true, _) => push_regroup(&mut next, ti, p.model, cover),
+                            // of it"): only ask `push_replace:<target>` when the pushed model survived and other models remain.
+                            let rest = if alive && next.positions[ti].len() > 1 {
+                                let rep_id = format!("push_replace:{tkey}");
+                                match tray.reach_free_hinted(&rep_id, &tkey, vec![format!("pushed:{}", p.model)]) {
+                                    Some(a) if a != "auto" => place_rest(&mut next, ti, p.model, &a, cover).unwrap_or_else(|why| {
+                                        tray.refuse_free(&rep_id, format!("Push: {why}"));
+                                        String::new()
+                                    }),
+                                    _ => push_regroup(&mut next, ti, p.model, cover),
+                                }
+                            } else {
+                                String::new()
                             };
                             format!("Push: {name} rolls {face} and pushes {tname} model {} {moved_in:.1} in{fell}{rest}", p.model + 1)
                         }

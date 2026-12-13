@@ -190,3 +190,54 @@ fn the_defender_places_the_rest_within_1_in() {
         other => panic!("expected Refused, got {other:?}"),
     }
 }
+
+/// #3943 (Firefight 3.6 p.15: "place any other models from the unit within 1\" of it"): when the pushed model is the
+/// target's lone survivor, there are no other models to place, so `push_replace` must not be asked.
+#[test]
+fn a_lone_pushed_survivor_does_not_ask_push_replace() {
+    let to = spot(0, 13.0);
+    let (step, after) = play(&[("push:a:b", "push"), ("push_to:a:b", &to), ("push_replace:b", "")], 5);
+    assert!(matches!(step, ActStep::Done { .. }), "expected Done without asking push_replace, got {step:?}");
+    assert_eq!(after.positions[2].len(), 1, "fixture leaves a lone survivor");
+    assert!((after.positions[2][0][0] - 13.0 * IN2M).abs() < 1e-9, "lone survivor still moved 1 in east: {:?}", after.positions[2]);
+}
+
+/// When the pushed model is killed by a cliff fall (`!alive`), `push_replace` must not be asked even if other models
+/// in the unit survive.
+#[test]
+fn a_fall_killed_pushed_model_does_not_ask_push_replace() {
+    let (mut st, mut statics) = push_line();
+    let at = |x: f64, y: f64, z: f64| [x * IN2M, y * IN2M, z * IN2M];
+    st.positions[2] = (0..6).map(|k| at(10.0, 3.0, 1.2 * k as f64 - 3.0)).collect();
+    st.radii = Rc::new(vec![vec![0.5 * IN2M], vec![0.5 * IN2M], vec![0.5 * IN2M; 6], vec![0.5 * IN2M]]);
+    st.wounds[2] = vec![1; 6];
+    st.alive[2] = 6;
+    statics[2].model_count = 6;
+    statics[2].wounds_max = vec![1; 6];
+    statics[2].ctx.models = 6;
+    let terrain = crate::terrain::tier_board_for_test(8, 8, (0..64).map(|i| if i % 8 == 7 { 3.0 } else { 0.0 }).collect(), Vec::new());
+    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
+    let to = format!("0:{},0,{}", 8.7 * IN2M, st.positions[2][3][2]);
+    let mut t = vec![
+        Begin,
+        intent(),
+        Choice { id: "push:a:b".into(), option: "push".into() },
+        Choice { id: "push_to:a:b".into(), option: to },
+        Choice { id: "push_replace:b".into(), option: String::new() },
+    ];
+    let step = loop {
+        match step_activation(&statics, &st, "a", &terrain, seams, &t, true) {
+            ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(match kind {
+                "attack" => [vec![6; 3], vec![1; faces.saturating_sub(3)]].concat(),
+                "push" => vec![5],
+                "fall" => [vec![1], vec![6; faces.saturating_sub(1)]].concat(),
+                _ => vec![1; faces],
+            })),
+            other => break other,
+        }
+    };
+    match step {
+        ActStep::Done { state, .. } => assert_eq!(state.positions[2].len(), 2, "3 volley losses + 1 fall loss leaves 2 survivors"),
+        other => panic!("expected Done without asking push_replace when pushed model died from fall, got {other:?}"),
+    }
+}
