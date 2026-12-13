@@ -3293,6 +3293,17 @@ impl NmlCore {
         nml_core::sim::MUSICIAN_MOVE_IN
     }
 
+    /// The bearer's live rule names and the Musician row selected by the current book and epoch.
+    #[func]
+    fn musician_bearer_bonus_in(&self, rules: VarArray, book_empty: bool, row: VarDictionary) -> f64 {
+        let entry = nml_core::rules::Entry {
+            primitive: row.get("primitive").and_then(|v| v.try_to::<GString>().ok()).map(|s| s.to_string()),
+            params: mvcall::flat(&row.get("params").unwrap_or_default()),
+            ..Default::default()
+        };
+        nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
+    }
+
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
     #[func]
     fn combat_battleborn_recover_target(&self) -> i64 {

@@ -5566,9 +5566,9 @@ static func sim_move_bands(unit: GameUnit) -> Dictionary:
 
 
 static func musician_move_bonus_in(unit: GameUnit) -> float:
-	if unit == null or not RulesRegistry.unit_rule_active(unit, "Musician"):
-		return 0.0
-	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", CoreActivation.rules_core().combat_musician_move_bonus_in()))
+	var system := RulesRegistry.system_of_unit(unit)
+	return float(CoreActivation.rules_core().musician_bearer_bonus_in(unit.get_special_rules() if unit != null else [],
+		RulesRegistry.map_for(system).is_empty(), RulesRegistry.lookup(system, RulesRegistry.faction_of_unit(unit), "Musician")))
 
 
 ## The Bounding family's carried rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...), [] without one.
