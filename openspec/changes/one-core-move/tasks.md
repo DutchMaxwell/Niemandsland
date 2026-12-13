@@ -164,3 +164,6 @@ file).
   (`_flush_band_trace`, `_terrain_sampler`, `base_radius_for_props`, `CoreActivation.bounding_worst_reach_in`) as
   `sweeps.movement.adapters` alongside the existing display-only ring helpers. Counted movement lines rise from 24 to
   349 (+325, 63 call sites) and movement adapters rise by +71 lines; no production code or gameplay changes.
+- [x] 5.2a refactor(movement): ask for activation bands before a target is selected. An empty target ID at
+  the binding skips target modifiers and preserves chosen movement bonuses. Keep rejecting unknown nonempty
+  targets and stale handles. See `test/one_core/core_activation_bands_door_test.gd`.

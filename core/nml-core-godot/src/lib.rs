@@ -430,6 +430,7 @@ impl NmlCore {
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
     /// true, "advance", "rush", "reach", "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or [], "lines": the band verdicts to log}`
     /// or `{"ok": false, "reason"}`. One board serves the whole band block: the caller frees `h`.
+    /// An empty target requests the untargeted bands. Unknown nonempty target IDs are refused.
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: f64, feat_advance_in: f64, feat_rush_in: f64,

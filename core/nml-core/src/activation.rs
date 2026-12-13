@@ -281,22 +281,24 @@ pub struct ActBands {
     pub lines: Vec<String>,
 }
 
+/// Pass `None` to preview the chosen bands before choosing a target. No target can grant a mark or shrouding then.
 /// `si`'s `ActBands` against `ti` in `state`: the `band_parts` of each mode with the activation's choices handed in.
 /// `bounding_in` is the inches its Bounding roll gave (`unit::bounding_roll`; never rolled here), `feat` the Speed Feat
 /// `[advance, rush]` the seat chose to spend (the core's own endgame spend stays out), `vr_in` the Versatile Reach charge
 /// inches its pick took (0.0: the range half or no pick). The target's Rapid Charge grant is the core's own read inside
 /// `band_parts` (`sim::rapid_charge_mark_bonus_in`); its Melee Shrouding is `target_shroud`.
 #[allow(clippy::too_many_arguments)]
-pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: usize, bounding_in: f64, feat: [f64; 2], vr_in: f64,
+pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: impl Into<Option<usize>>, bounding_in: f64, feat: [f64; 2], vr_in: f64,
     seams: Seams, terrain: &Terrain) -> ActBands {
+    let ti = ti.into();
     let us = &statics[state.roster.profile[si]];
     let part = |k: i64| BandParts {
         feat: if k == ADVANCE { feat[0] } else { feat[1] },
         vr: if k == CHARGE { vr_in } else { 0.0 },
-        ..band_parts(statics, state, state, si, k, Some(ti), bounding_in, Cover::Board(terrain), seams, false)
+        ..band_parts(statics, state, state, si, k, ti, bounding_in, Cover::Board(terrain), seams, false)
     };
     let (advance, rush, charge) = (part(ADVANCE), part(RUSH), part(CHARGE));
-    let shroud = target_shroud(statics, state, ti, seams.rules_epoch);
+    let shroud = ti.and_then(|target| target_shroud(statics, state, target, seams.rules_epoch));
     let total = charge.total();
     let mut lines = Vec::new();
     if let Some(g) = us.grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
@@ -4731,6 +4733,8 @@ mod tests {
         st.shroud[b] = Some([3.0, 6.0]);
         let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
         assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
+        let preview = activation_bands(&statics, &st, 0, None, 3.0, [2.0, 4.0], 2.0, seams(), &Terrain::default());
+        assert_eq!(preview, chose, "an unselected target contributes neither Rapid Charge Mark nor Melee Shrouding");
         statics[0].melee_shroud_unmoved = true;
         st.act_moved_round[b] = st.round;
         assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).charge_band, 16.0, "3.6.1: the moved target's shrouding is gone");
