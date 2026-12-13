@@ -59,10 +59,6 @@
     "morale": [],
     "objectives": [],
     "movement": [
-      "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES",
-      "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES",
-      "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS",
-      "scripts/movement_range_controller.gd:FAST_RUSH_BONUS",
       "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS",
       "scripts/movement_range_controller.gd:QUICK_BONUS",
       "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
@@ -1494,18 +1490,6 @@
     ],
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
-    ],
-    "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:FAST_RUSH_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
     "scripts/movement_range_controller.gd:QUICK_BONUS": [
       "scripts/movement_range_controller.gd:move_bands_for_props"

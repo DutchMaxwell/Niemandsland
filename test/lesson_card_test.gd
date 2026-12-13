@@ -45,6 +45,20 @@ func test_button_inventory_and_house_style() -> void:
 	assert_float(card.get_node("Content/StepText").custom_minimum_size.x).is_equal(380.0)
 
 
+func test_continue_matches_every_required_press_in_both_simple_and_compound_steps() -> void:
+	var card := _card()
+	var button := _button(card, "Content/ContinueButton")
+	var press := {"check": "counter_grew", "args": {"key": "continue"}}
+	for chapter in Spielschule.ids():
+		var steps := SpielschuleLessons.steps_for(chapter)
+		for index in steps.size():
+			var step: Dictionary = steps[index]
+			card.show_step(index, steps.size(), step)
+			assert_bool(button.is_visible_in_tree()).override_failure_message(
+				"%s step %d: unexpected Continue visibility" % [chapter, index + 1]
+			).is_equal(step.all.has(press))
+
+
 func test_step_and_complete_states() -> void:
 	var card := _card()
 	card.chapter_title = "First Steps"
