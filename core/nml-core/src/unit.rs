@@ -7684,6 +7684,17 @@ fn solo_move_grant_mods_of(
     if hit { Some(s) } else { None }
 }
 
+/// Printed Advance and Rush/Charge deltas in inches before the registry pass.
+/// Swift consumes Slow even at zero. An unhandled name stays available to later passes.
+pub fn printed_move_delta(name: &str, swift: bool) -> Option<[i32; 2]> {
+    match name {
+        "Fast" => Some([2, 4]),
+        "Slow" if swift => Some([0, 0]),
+        "Slow" => Some([-2, -4]),
+        _ => None,
+    }
+}
+
 /// The Quick/Fast move-band family's own per-entry param read — a named-
 /// carrier loop credited by each name's OWN literal, never by a shared
 /// primitive token (the census's trusted-whole trap, #489; the bare `fast`

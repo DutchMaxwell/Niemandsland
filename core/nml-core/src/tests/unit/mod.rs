@@ -7,6 +7,15 @@
     use crate::acts::EPOCH_23_INERT_MARKS;
     use crate::rules::Registries;
 
+    #[test]
+    fn printed_move_delta_consumes_a_cancelled_slow_and_leaves_aliases_for_the_registry() {
+        assert_eq!(printed_move_delta("Fast", true), Some([2, 4]));
+        assert_eq!(printed_move_delta("Slow", false), Some([-2, -4]));
+        assert_eq!(printed_move_delta("Slow", true), Some([0, 0]));
+        assert_eq!(printed_move_delta("Fast Aura", false), None);
+        assert_eq!(printed_move_delta("Slower", false), None);
+    }
+
     /// The checkout this crate lives in — mirrors `rows.rs`'s own helper.
     fn repo_root() -> String {
         format!("{}/../..", env!("CARGO_MANIFEST_DIR"))

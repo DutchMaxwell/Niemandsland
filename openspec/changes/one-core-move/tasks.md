@@ -164,3 +164,5 @@ file).
   (`_flush_band_trace`, `_terrain_sampler`, `base_radius_for_props`, `CoreActivation.bounding_worst_reach_in`) as
   `sweeps.movement.adapters` alongside the existing display-only ring helpers. Counted movement lines rise from 24 to
   349 (+325, 63 call sites) and movement adapters rise by +71 lines; no production code or gameplay changes.
+- [x] 5.3 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
+  from the core without capturing a board. Keep the remaining movement pass counted.

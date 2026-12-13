@@ -443,6 +443,19 @@ impl NmlCore {
             [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
     }
 
+    /// Raw movement before a board exists. The components are Advance and Rush in inches.
+    #[func]
+    fn base_move_bands(&self) -> Vector2i {
+        let b = nml_core::state::Bands::default();
+        Vector2i::new(b.advance as i32, b.rush as i32)
+    }
+
+    #[func]
+    fn printed_move_delta(&self, name: GString, swift: bool) -> Variant {
+        nml_core::unit::printed_move_delta(&name.to_string(), swift)
+            .map_or_else(Variant::nil, |[a, r]| Vector2i::new(a, r).to_variant())
+    }
+
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
     /// inches and `"widened_by"` (the rules that add to the printed band). Empty, with `last_error()` set, for an
     /// unknown handle or unit. A `done` step_activation answer also carries `"delta"` (what changed, per unit).
