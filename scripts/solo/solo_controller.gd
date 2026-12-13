@@ -8642,6 +8642,9 @@ var _redeploy_done: bool:
 ## that activates next."). An AI side holding the rule (a carrier, or a hero joined to one) re-places up to two of its
 ## units on the table; the core says which, in which order (`first_side` 1|2 = the side that activates next) and where.
 ## A human side moves nothing here (main logs what the player may do). Host only online. Returns [{unit, gain_in}].
+## This packs each row's geometry and the unit's profile only: the row's rule facts (Scout, Strider/Flying, the skirmish
+## chain, the Re-Deployment carrier and its cap) are the core door `redeploy_unit_facts`' answer; `regiment` is the
+## movement-tray layout, not a rule. It lands the pass `deploy_redeploy` answers.
 func redeployment_pass(first_side: int = 1) -> Array:
 	var out: Array = []
 	if _redeploy_done or army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
@@ -8663,17 +8666,18 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		if pid != 1 and pid != 2:
 			continue
 		var base_rows: Array = _deploy_base_rows(ms)
-		var carrier_read: Dictionary = core.call("redeploy_carrier", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
+		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		if _deploy_zone_of.has(unit) and not zoned[pid - 1] and not RulesRegistry.unit_rule_active(unit, "Scout"):
+		if _deploy_zone_of.has(unit) and not zoned[pid - 1] and not bool(facts["scout"]):
 			var z: Rect2 = _deploy_zone_of[unit]   # the side's zone of record (a Scout's is its band)
 			zones[pid - 1] = [z.position.x, z.position.y, z.size.x, z.size.y]
 			zoned[pid - 1] = true
 		rows.append({"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
-			"scout": RulesRegistry.unit_rule_active(unit, "Scout"),
-			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
-			"regiment": _is_regiment(unit), "skirmish": RulesRegistry.book_chain_in(unit) <= 6.0,
-			"facing_rad": (ms[0] as ModelInstance).node.rotation.y, "re_deploy": int(carrier_read["hero_index"]) >= 0 and ai_slots.has(pid), "max_units": int(carrier_read["max_units"]) if int(carrier_read["hero_index"]) >= 0 else 2})
+			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
+			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
+			"facing_rad": (ms[0] as ModelInstance).node.rotation.y,
+			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
+			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2})
 		by_key[unit.get_name()] = unit
 	var marks: Array = []
 	for o in _deploy_objectives:
