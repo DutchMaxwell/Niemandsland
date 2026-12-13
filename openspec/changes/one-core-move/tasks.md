@@ -170,6 +170,9 @@ file).
   `SoloController.charge_from_in` through `CoreActivation.charge_from_in` (preserving joined bases and pre-drag
   `start_xz`), and reclassify `SoloController.charge_from_in` (with `CoreActivation.charge_from_in`) from
   `groups.movement` into `sweeps.movement.adapters`.
+- [x] 5.2a refactor(movement): ask for activation bands before a target is selected. An empty target ID at
+  the binding skips target modifiers and preserves chosen movement bonuses. Keep rejecting unknown nonempty
+  targets and stale handles. See `test/one_core/core_activation_bands_door_test.gd`.
 - [x] 5.5 refactor(movement): port the MOR-19b Ethereal placement gate and `band_trace` verdict into
   `unit::ethereal_band_gate`, expose `NmlCore.ethereal_band_gate`, and route `move_bands_for_props` through it
   (preserving legacy always-on penalty through epoch 72, no-placement vs same-activation vs stale-activation checks
