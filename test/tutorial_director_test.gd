@@ -229,11 +229,38 @@ func test_replay_mode_plays_completed_lessons_too() -> void:
 
 ## ===== Skip lesson (escape hatch) =====
 
-func test_skip_lesson_marks_completed_and_moves_on() -> void:
+func test_skip_lesson_moves_on_without_completing() -> void:
 	var director := _new_director("T-04")
 	var completions: Array = []
 	director.lesson_completed.connect(func(id: String) -> void: completions.append(id))
 	director._on_skip_lesson()
-	assert_array(completions).is_equal(["T-04"])
-	assert_bool(director.progress.is_lesson_completed("T-04")).is_true()
+	assert_array(completions).is_empty()
+	assert_bool(director.progress.is_lesson_completed("T-04")).is_false()
 	assert_str(String(director.flow.current_lesson().get("id", ""))).is_equal("T-05")
+
+
+func test_skip_last_lesson_does_not_announce_a_completed_tutorial() -> void:
+	var director := _new_director("W7")
+	var results: Array[bool] = []
+	director.tutorial_finished.connect(func(done: bool) -> void: results.append(done))
+	director._on_skip_lesson()
+	assert_array(results).is_equal([false])
+
+
+func test_skipped_lesson_survives_exit_and_can_be_replayed() -> void:
+	var director := _new_director("T-01")
+	director.progress.set_assessment(true, false)
+	director._on_skip_lesson()
+	director._finish(false)
+	var replay := _new_director("T-01")
+	assert_bool(replay.progress.knows_opr_rules()).is_true()
+	assert_bool(replay.progress.is_lesson_skipped("T-01")).is_true()
+	assert_bool(replay.progress.is_lesson_completed("T-02")).is_false()
+	assert_str(replay.progress.first_incomplete(Flow.ids(replay.flow.lessons))).is_equal("T-02")
+	for i in 3:
+		replay._force_complete_current_step()
+	var later := _new_director("T-01")
+	later._on_skip_lesson()
+	later.progress.load_from_disk()
+	assert_bool(later.progress.is_lesson_completed("T-01")).is_true()
+	assert_bool(later.progress.is_lesson_skipped("T-01")).is_false()

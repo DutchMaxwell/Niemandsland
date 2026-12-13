@@ -567,15 +567,26 @@ func _apply_result(result: Dictionary) -> void:
 	if not bool(result.get("advanced", false)):
 		return
 	var completed_id := String(result.get("lesson_completed", ""))
-	if not completed_id.is_empty():
+	var skipped_id := String(result.get("lesson_skipped", ""))
+	if not completed_id.is_empty() or not skipped_id.is_empty():
 		if progress != null:
-			progress.mark_lesson_completed(completed_id)
+			if skipped_id.is_empty():
+				progress.mark_lesson_completed(completed_id)
+			else:
+				progress.mark_lesson_skipped(skipped_id)
 			progress.save_to_disk()
-		lesson_completed.emit(completed_id)
+		if not completed_id.is_empty():
+			lesson_completed.emit(completed_id)
 		if not flow.finished:
 			_jump_past_completed_forward()
 	if flow.finished:
-		_finish(true)
+		var clean := skipped_id.is_empty()
+		if progress != null:
+			for id in TutorialFlow.ids(flow.lessons):
+				if progress.is_lesson_skipped(id):
+					clean = false
+					break
+		_finish(clean)
 	else:
 		_enter_step()
 
@@ -588,7 +599,7 @@ func _jump_past_completed_forward() -> void:
 		return
 	var lesson_ids := TutorialFlow.ids(flow.lessons)
 	for i in range(flow.lesson_index, lesson_ids.size()):
-		if not progress.is_lesson_completed(lesson_ids[i]):
+		if not progress.is_lesson_completed(lesson_ids[i]) and not progress.is_lesson_skipped(lesson_ids[i]):
 			flow.start_at(lesson_ids[i])
 			return
 	flow.finish_track()
@@ -721,7 +732,7 @@ func _on_assessment_answered(knows_rules: bool, used_sim: bool) -> void:
 	skip_dialog.confirmed.connect(func() -> void:
 		if progress != null:
 			for lesson_id in offer:
-				progress.mark_lesson_completed(lesson_id)
+				progress.mark_lesson_skipped(lesson_id)
 			progress.save_to_disk()
 		_start_from_progress())
 	skip_dialog.canceled.connect(func() -> void: _start_from_progress())
