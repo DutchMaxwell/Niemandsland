@@ -120,18 +120,20 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
 ## one-core-deploy/roll-off: no table code draws roll-off dice. The guided and the online/hotseat roll-off hand a seed
 ## to `DeploymentRollOff.from_seed` (door `NmlCore.roll_off_seeded`, the core seeds the stream and names the winner);
-## the arena's `SoloController.roll_off` asks `DeploymentRollOff.core_roll` on its game stream; neither has an
-## absent-core branch, and the roll-off file holds no generator of its own (P-1: the online host mints a seed, no
-## `randomize()`) and the arena keeps no scripted-roller copy. The objective layout's roll-off is drawn inside the
-## core's `objectives::generate` (door `NmlCore.objectives_generate`).
+## the arena's `SoloController.roll_off` hands `_rng` directly to `NmlCore.roll_off_stream` so the binding owns stream
+## advancement (no `DeploymentRollOff.core_roll` wrapper remains); neither has an absent-core branch, the roll-off file
+## holds no generator of its own (P-1: the online host mints a seed, no `randomize()`) and the arena keeps no
+## scripted-roller copy. The objective layout's roll-off is drawn inside the core's `objectives::generate` (door
+## `NmlCore.objectives_generate`).
 ## RED: put a `randi_range(1, 6)` or a generator back, compare the dice again instead of reading the core's winner, drop
-## the door call, give `from_seed`/`core_roll` a fallback, or give `roll_off` a `roller` that compares dice itself.
+## the door call, bring back `core_roll` or table-side `.state =`, give `from_seed`/`roll_off` a fallback, or give
+## `roll_off` a `roller` that compares dice itself.
 func test_no_table_code_draws_roll_off_dice() -> void:
 	var roll_off_file := _source("res://scripts/deployment_roll_off.gd")
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func from_seed(", ".call(\"roll_off_seeded\""],
 			["res://scripts/deployment_roll_off.gd", "func _host_roll(", "from_seed("],
 			["res://scripts/main.gd", "func _solo_deploy_roll_off(", "DeploymentRollOff.from_seed("],
-			["res://scripts/solo/solo_controller.gd", "func roll_off(", "core_roll("]]:
+			["res://scripts/solo/solo_controller.gd", "func roll_off(", ".call(\"roll_off_stream\", _rng)"]]:
 		var body := _span(_source(site[0]), site[1])
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
@@ -144,11 +146,11 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
 	assert_bool(roll_off_file.contains("RandomNumberGenerator.new()") or roll_off_file.contains("randomize()")) \
 		.override_failure_message("deployment_roll_off.gd holds a generator of its own").is_false()
-	var helper := _span(roll_off_file, "static func core_roll(")
-	assert_bool(helper.contains("randi_range(")).override_failure_message("core_roll draws its own dice").is_false()
-	assert_bool(helper.contains("class_exists(") or helper.contains("== null")) \
-		.override_failure_message("core_roll keeps an absent-core branch").is_false()
-	assert_bool(helper.contains(".call(\"roll_off\", rng.state)")).override_failure_message("core_roll does not ask the core").is_true()
+	assert_bool(roll_off_file.contains("func core_roll(")) \
+		.override_failure_message("deployment_roll_off.gd must not keep core_roll; the core binding owns stream advancement").is_false()
+	var sc_roll := _span(_source("res://scripts/solo/solo_controller.gd"), "func roll_off(")
+	assert_bool(sc_roll.contains(".state =") or sc_roll.contains("class_exists(") or sc_roll.contains("== null")) \
+		.override_failure_message("SoloController.roll_off must not advance rng.state or keep an absent-core branch").is_false()
 
 
 ## one-core-deploy 2.1: the AI's deployment draws and spots come from the rules core. `deploy_begin` asks

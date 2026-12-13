@@ -605,3 +605,8 @@ static func ai_cast_and_beats(
 ## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.
 static func choice_local(main: Node, unit: GameUnit, id: String, options: Array) -> String:
 	return await main._solo_choice_local(unit, id, options)
+
+
+## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
+static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
+	return float(main._solo_unit_los_height_m(unit))

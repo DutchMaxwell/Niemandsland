@@ -16,9 +16,7 @@
     "deployment (sweep) = the table's own deployment and arrival rules, taken by call graph: every function whose callers all sit in the family belongs to it, whatever its name. deploy_sequence = roll-off, sides, turn order, phases, scouts, zones and the start gate; deploy_arrival = Ambush / Infiltrate / mission reserves, beacons, Repel Ambushers, Ambush Re-Deployment; deploy_reinforcement = Reinforcement; deploy_placement = the AI's placement repair and spot geometry (it picks spots but checks coherency, overlap, zone and exit clearance itself: a legality check is a rule); marker_setup = the defender's marker placement with its dice; deploy_dead = rule functions without a production caller, counted until their deletion (empty since AiDeployment.placement_order with its shuffle and SoloController.reinforcement_spot_in_strip were deleted). The sweep's adapters decide nothing (a core door's query and answer, a panel, a log text, a relay) and are listed with their reason, outside the counter. Two functions of the family only choose for the AI (solo_controller.gd: ambush_redeploy_ai_wants, ambush_redeploy_ai_decision) but are called from counted functions of main.gd: they stay counted and become AI layer once those callers leave (roles_ai_pick and deploy_prioritise_by_points did)."
   ],
   "groups": {
-    "deploy_sequence": [
-      "scripts/deployment_roll_off.gd:core_roll"
-    ],
+    "deploy_sequence": [],
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
@@ -48,10 +46,7 @@
     ],
     "move_research": [],
     "move_files": [],
-    "sight": [
-      "scripts/main.gd:_solo_unit_los_height_m",
-      "scripts/solo/solo_controller.gd:_has_los"
-    ],
+    "sight": [],
     "coherency": [
       "scripts/solo/solo_controller.gd:_act_regroup",
       "scripts/solo/solo_controller.gd:_regroup_pick"
@@ -527,7 +522,9 @@
         "sight"
       ],
       "adapters": {
-        "scripts/main.gd:_solo_has_los": "Packs both centres, radii, heights, living counts and the target Aircraft flag for NmlSight.unit_terrain_los on the current or empty board. Returns the core answer unchanged."
+        "scripts/main.gd:_solo_has_los": "Packs both centres, radii, heights, living counts and the target Aircraft flag for NmlSight.unit_terrain_los on the current or empty board. Returns the core answer unchanged.",
+        "scripts/main.gd:_solo_unit_los_height_m": "Forwards to SoloController.unit_sight_height_m, which packs living model rows (host plus joined heroes) and returns the core door NmlSight.unit_shape(rows)[1] height; decides nothing.",
+        "scripts/solo/solo_controller.gd:_has_los": "Pure callable dispatcher: calls unit_los_checker(unit, target) when wired, else los_checker(unit_centre, target_centre) when wired, else returns true when no checker is wired; decides nothing."
       }
     },
     "coherency": {
@@ -618,11 +615,6 @@
     ],
     "scripts/deployment_roll_off.gd:_valid": [
       "scripts/deployment_roll_off.gd:on_command"
-    ],
-    "scripts/deployment_roll_off.gd:core_roll": [
-      "@deploy_sequence",
-      "@marker_setup",
-      "scripts/solo/solo_controller.gd:roll_off"
     ],
     "scripts/deployment_roll_off.gd:roll": [
       "@deploy_sequence",

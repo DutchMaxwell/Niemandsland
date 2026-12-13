@@ -244,3 +244,8 @@ existing deployment parity suites green with zero script errors.
   when placing a Scout) is decided by the core door `NmlCore.deploy_place` (`deployment::deploy_turn_enemy_bases` /
   `deploy_turn_for_enemies`) from unfiltered enemy bases + `enemy_scouts`; `SoloController.deploy_spot` and
   `bases_of_slot` drop their `non_scout_only` / `non_vanguard_only` rule filters and stay pure adapters.
+- [x] 15.6 refactor(deploy): `NmlCore.roll_off_stream` owns advancing the caller's `RandomNumberGenerator` inside the
+  GDExtension binding (`get_state()` -> `deployment::roll_off_traced` -> `set_state()`), retiring the
+  `DeploymentRollOff.core_roll` GDScript wrapper and emptying `groups.deploy_sequence` (`-7` counted lines, 0 adapter
+  growth). `SoloController.roll_off` hands `_rng` directly to `roll_off_stream`; no dice or stream-state logic remains
+  in table code.
