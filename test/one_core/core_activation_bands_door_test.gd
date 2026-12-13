@@ -63,9 +63,11 @@ func test_the_door_adds_the_rules_and_the_choices() -> void:
 	var target := _unit(1, "Target", 30.0, [])
 	var solo := _controller([charger, target])
 	var plain := _bands(solo, charger, target, 0.0, {})
+	assert_bool(plain.get("regroup_compatible", false)).is_true()
 	assert_array([plain["advance"], plain["rush"], plain["reach"], plain["charge"], plain["charge_band"]]).is_equal(
 		[7.0, 13.0, 13.0, 13.0, 13.0])
 	var chose := _bands(solo, charger, target, 3.0, {"open": true, "advance_mod": 2.0, "rush_mod": 4.0}, 2.0)
+	assert_bool(chose.get("regroup_compatible", true)).is_false()
 	assert_array([chose["advance"], chose["rush"], chose["reach"], chose["charge"]]).override_failure_message(
 		"Musician 1 + Bounding 3 + feat 2/4 + Versatile Reach 2 on the charge").is_equal([12.0, 20.0, 22.0, 22.0])
 
@@ -108,3 +110,124 @@ func test_an_ai_band_verdict_is_logged_once_per_activation() -> void:
 		var said: Array = (report.get("rule_notes", []) as Array).map(func(n: Dictionary) -> String: return str(n["text"])) \
 			.filter(func(t: String) -> bool: return t.begins_with("%s — " % c[0]))
 		assert_array(said).override_failure_message("%s: %s" % [c[0], str(report.get("rule_notes", []))]).is_equal([c[3]])
+
+
+## Use the real capture and move solver. Only the indicated refusals and equal bands are scripted.
+class GatherCore extends RefCounted:
+	var real: Object
+	var mode: String
+	var boards := []
+	var requests := []
+	var moves := []
+	var releases := []
+	var reported := []
+
+	func set_game_header(head: Dictionary) -> bool: return real.set_game_header(head)
+	func statics_builds() -> int: return real.statics_builds()
+	func reach_board_adopt(h: int) -> bool: return real.reach_board_adopt(h)
+
+	func capture_plain(p: Dictionary) -> int:
+		var h := 0 if mode == "no board" else int(real.capture_plain(p))
+		boards.append(h)
+		return h
+
+	func release(h: int) -> void:
+		releases.append(h)
+		real.release(h)
+
+	func activation_bands(h: int, unit: String, target: String, bounding: float, adv: float, rush: float,
+			vr: float, epoch: int) -> Dictionary:
+		requests.append([h, bounding, adv, rush, vr])
+		if mode == "no bands":
+			return {"ok": false, "reason": "bands refused"}
+		var b: Dictionary = real.activation_bands(h, unit, target, bounding, adv, rush, vr, epoch)
+		if mode == "equal":
+			b["rush"] = b["advance"]
+		reported = [b["advance"], b["rush"]]
+		return b
+
+	func unit_move(h: int, unit: String, kind: int, goal: Vector3, target: String, band: float, fast: bool,
+			guard: int, epoch: int, player: bool) -> Dictionary:
+		moves.append([h, kind, band])
+		if mode == "both refused" or (mode == "refused" and kind == CoreActivation.CAP_ADVANCE):
+			return {"ok": false, "reason": "refused %d" % kind}
+		return real.unit_move(h, unit, kind, goal, target, band, fast, guard, epoch, player)
+
+
+func _gather(unit: GameUnit, mode: String, near := false) -> GatherCore:
+	var target := _unit(1, "Target", 32.0, [])
+	var solo := _controller([unit, target])
+	solo.game_rounds = 4
+	solo.army_manager.current_round = 4
+	var movement: MovementRangeController = auto_free(MovementRangeController.new())
+	add_child(movement)
+	solo.movement_range = movement
+	for m in unit.models:
+		(m as ModelInstance).node.set_meta("game_unit", unit)
+	if near:
+		solo.terrain_type_at = func(p: Vector3) -> int:
+			return TerrainRules.TerrainType.RUINS if p.x >= 0.0 else TerrainRules.TerrainType.NONE
+		movement._terrain_at = solo.terrain_type_at
+	var wire := GatherCore.new()
+	wire.mode = mode
+	wire.real = solo._core_node_ready()
+	solo._core_node = wire
+	assert_object(solo.activate_next_ai_unit()).is_equal(unit)
+	assert_bool(solo.last_report.get("regroup", false)).is_true()
+	assert_int(wire.boards.size()).is_equal(1)
+	var h := int(wire.boards[0])
+	assert_array(wire.releases).is_equal([] if h == 0 else [h])
+	assert_int(int(wire.real.live_handles())).is_equal(0)
+	if mode in ["no board", "no bands", "both refused"]:
+		assert_int(solo.core_move_holds.size()).is_equal(1)
+	else:
+		assert_int(solo.core_move_landed).is_equal(1)
+	var rush := mode in ["refused", "torn"]
+	assert_int(solo.last_report["action"]).is_equal(AiDecision.Action.RUSH if rush else AiDecision.Action.ADVANCE)
+	for model in unit.models + target.models:
+		(model as ModelInstance).unit = null
+	return wire
+
+
+func _add_model(unit: GameUnit, x_in: float) -> void:
+	var model := ModelInstance.new()
+	model.is_alive = true
+	model.unit = unit
+	var node: Node3D = auto_free(Node3D.new())
+	add_child(node)
+	node.global_position = Vector3(x_in * IN2M, 0, 0)
+	model.node = node
+	unit.models.append(model)
+
+
+func test_regroup_asks_for_bands_then_gathers_on_one_board() -> void:
+	for mode in ["short", "torn", "refused", "equal", "both refused", "no bands", "no board"]:
+		var unit := _unit(2, "Escort", 0.0, ["Musician", "Speed Feat"], "orc_marauders")
+		_add_model(unit, 3.9 if mode == "short" else 10.5)
+		var wire := _gather(unit, mode)
+		var h := int(wire.boards[0])
+		assert_array(wire.requests).override_failure_message(mode).is_equal([] if h == 0 else [[h, 0.0, 0.0, 0.0, 0.0]])
+		var expected := []
+		if mode not in ["no board", "no bands"]:
+			assert_array(wire.reported).is_equal([7.0, 7.0 if mode == "equal" else 13.0])
+			expected.append([h, CoreActivation.CAP_ADVANCE, 7.0])
+		if mode in ["torn", "refused", "both refused"]:
+			expected.append([h, CoreActivation.CAP_RUSH, 13.0])
+		assert_array(wire.moves).override_failure_message(mode).is_equal(expected)
+
+
+func test_regroup_preserves_the_first_model_then_majority_terrain_read() -> void:
+	var saved := AiActRecorder.rules_epoch
+	for epoch in [AiActRecorder.EPOCH_76_MOVE_FIXES - 1, AiActRecorder.EPOCH_76_MOVE_FIXES]:
+		AiActRecorder.rules_epoch = epoch
+		for sign_in in [1.0, -1.0]:
+			var unit := _unit(2, "Dwarves", 5.0 * sign_in, ["Grounded Speed"], "volcanic_dwarves")
+			_add_model(unit, -5.0 * sign_in)
+			_add_model(unit, -7.0 * sign_in)
+			var wire := _gather(unit, "both refused", true)
+			var h := int(wire.boards[0])
+			assert_array(wire.reported).is_equal([6.0, 12.0] if sign_in > 0.0 else [8.0, 16.0])
+			var bonus: bool = sign_in > 0.0 if epoch < AiActRecorder.EPOCH_76_MOVE_FIXES else sign_in < 0.0
+			assert_array(wire.moves).is_equal([[h, CoreActivation.CAP_ADVANCE, 8.0 if bonus else 6.0],
+				[h, CoreActivation.CAP_RUSH, 16.0 if bonus else 12.0]])
+	AiActRecorder.rules_epoch = saved

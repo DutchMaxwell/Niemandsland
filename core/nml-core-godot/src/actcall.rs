@@ -331,6 +331,7 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
     let b = activation_bands(statics, state, si, ti, bounding_in, feat, vr_in, seams, terrain);
     let mut d = VarDictionary::new();
     d.set("ok", true);
+    d.set("regroup_compatible", b.regroup_compatible);
     for (k, v) in [("advance", b.advance), ("rush", b.rush), ("reach", b.reach), ("rapid_mark_in", b.rapid_mark), ("charge", b.charge), ("charge_band", b.charge_band)] {
         d.set(k, v);
     }

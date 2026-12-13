@@ -2878,19 +2878,24 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 	return report
 
 
-## The Regroup's action, the AI's pick (ai_layer; the core answers the legal gather per band, it never picks the action): an
-## Advance (it may shoot after), unless the core says the Advance gather is refused or leaves the unit torn, then a Rush
-## when the core lands that one. Both on one capture of the board; the bands are the unit's Advance / Rush moves (with a
-## Musician's bonus). Returns {answer, kind, band_in}.
+## Prefer Advance, then a longer Rush if the first gather is refused or still torn. No target, Bounding roll or
+## Speed Feat has been chosen yet. Only the two target-independent bands of the activation query are used.
 func _regroup_pick(unit: GameUnit, goal: Vector3) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
-	var musician_in := musician_move_bonus_in(unit)
-	var advance_in := float(bands.get("advance", 6)) + musician_in
-	var rush_in := float(bands.get("rush", 12)) + musician_in
 	var h := CoreActivation.move_board(self)
-	if h == 0:
-		return {"answer": {"ok": false, "reason": "the core could not read the board"}, "kind": CoreActivation.CAP_ADVANCE,
-			"band_in": advance_in}
+	var bands := CoreActivation.activation_bands(self, h, unit, unit, 0.0, {})
+	if not bool(bands.get("ok", false)):
+		if h != 0:
+			_core_node_ready().release(h)
+		return {"answer": bands, "kind": CoreActivation.CAP_ADVANCE, "band_in": 0.0}
+	var advance_in := float(bands["advance"])
+	var rush_in := float(bands["rush"])
+	# Extra activation modifiers need not apply to a gather. Keep the table's board-specific reads and their log
+	# (Grounded Speed uses the first model before epoch 76, Ethereal uses the placement stamp).
+	if not bool(bands["regroup_compatible"]):
+		var live := move_bands_for_unit(unit, movement_range)
+		var musician_in := musician_move_bonus_in(unit)
+		advance_in = float(live["advance"]) + musician_in
+		rush_in = float(live["rush"]) + musician_in
 	var pick := {"answer": CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, advance_in),
 		"kind": CoreActivation.CAP_ADVANCE, "band_in": advance_in}
 	var adv: Dictionary = pick["answer"]

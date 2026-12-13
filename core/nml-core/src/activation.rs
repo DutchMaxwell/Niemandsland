@@ -278,6 +278,8 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActBands {
     pub advance: f64, pub rush: f64, pub reach: f64, pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>,
+    /// The gather can use both bands without changing its pre-activation movement or board log.
+    pub regroup_compatible: bool,
     pub lines: Vec<String>,
 }
 
@@ -309,7 +311,12 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: us
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && us.teleport.as_ref().is_some_and(|t| t.name == "Ethereal") {
         lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
     }
+    // Regroup uses the captured bands (including Musician) before optional moves or other activation bonuses.
+    // Grounded Speed and Ethereal still need the table's terrain sample or placement stamp and its verdict line.
+    let regroup_compatible = us.grounded_speed.is_none() && !us.teleport.as_ref().is_some_and(|t| t.name == "Ethereal")
+        && advance.total() == advance.base && rush.total() == rush.base;
     ActBands {
+        regroup_compatible,
         advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
         charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
     }
@@ -4722,20 +4729,24 @@ mod tests {
         let b = st.roster.index["b"];
         let ab = |st: &State, statics: &[UnitStatic], bounding, feat, vr| activation_bands(statics, st, 0, b, bounding, feat, vr, seams(), &Terrain::default());
         let plain = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert!(plain.regroup_compatible);
         assert_eq!((plain.advance, plain.rush, plain.reach, plain.charge, plain.charge_band, plain.shroud), (6.0, 12.0, 12.0, 12.0, 12.0, None));
         let chose = ab(&st, &statics, 3.0, [2.0, 4.0], 2.0);
+        assert!(!chose.regroup_compatible);
         assert_eq!((chose.advance, chose.rush, chose.reach, chose.charge), (11.0, 19.0, 21.0, 21.0), "D3 3 + feat 2/4 + VR 2 on the charge");
         statics[0].rapid_charge_grant_in = 4.0;
         st.buffs[b].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
             range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
         st.shroud[b] = Some([3.0, 6.0]);
         let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert!(marked.regroup_compatible, "charge-only modifiers leave both gather bands alone");
         assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
         statics[0].melee_shroud_unmoved = true;
         st.act_moved_round[b] = st.round;
         assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).charge_band, 16.0, "3.6.1: the moved target's shrouding is gone");
         assert!(plain.lines.is_empty(), "no band verdict to log: {:?}", plain.lines);
         statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
+        assert!(!ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).regroup_compatible);
         assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).lines, ["Ethereal: not placed — no movement penalty this activation"]);
     }
 

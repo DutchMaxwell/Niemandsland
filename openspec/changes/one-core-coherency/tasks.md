@@ -37,3 +37,5 @@
   torn: the AI's pick, `ai_layer`); the table gather (`_finalize_placement`, `_pull_stragglers_coherent_world` and the gate
   chain only it calls) is deleted. Proof: `test/one_core/core_regroup_door_test.gd` (a 3.9" gap regroups
   with an Advance inside its 6"; a 9.5" straggler regroups with a Rush the core lands), red on the table gather.
+- [x] 4.3 refactor(coherency): ask for activation bands and both Regroup gathers on one move board. Keep the
+  counted live read where the bands differ or the terrain or placement verdict still needs the movement controller.
