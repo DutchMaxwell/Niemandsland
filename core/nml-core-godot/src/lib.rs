@@ -1968,17 +1968,9 @@ impl NmlCore {
     #[func]
     fn reinforcement_refusal(&self, own: VarArray, heroes: VarArray, due: bool, spent: bool, shaken: bool, destroyed: bool) -> VarDictionary {
         use nml_core::deployment::ReinforcementRefusal as R;
-        let lines = |a: &VarArray| -> Vec<String> {
-            a.iter_shared()
-                .map(|v| match v.try_to::<VarDictionary>() {
-                    Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
-                    Err(_) => v.to_string(),
-                })
-                .collect()
-        };
         let heroes: Vec<Vec<String>> =
-            heroes.iter_shared().map(|h| lines(&h.try_to::<VarArray>().unwrap_or_default())).collect();
-        let answer = nml_core::deployment::reinforcement_refusal(&lines(&own), &heroes, due, spent, shaken, destroyed);
+            heroes.iter_shared().map(|h| rule_names(&h.try_to::<VarArray>().unwrap_or_default())).collect();
+        let answer = nml_core::deployment::reinforcement_refusal(&rule_names(&own), &heroes, due, spent, shaken, destroyed);
         let (reason, hero) = match answer {
             None => ("", -1),
             Some(R::NoRule) => ("no_rule", -1),
@@ -1991,6 +1983,14 @@ impl NmlCore {
         d.set("reason", &GString::from(reason));
         d.set("hero", hero);
         d
+    }
+
+    /// D7 (D4) — the lines a returning Reinforcement copy DROPS (`deployment::reinforcement_copy_drop`): the INDICES into
+    /// `own` (the ORIGINAL's rule lines, a String or a `{name}` Dictionary each) whose exact name is the rule. "This rule
+    /// doesn't apply to the new copy of the unit": the table removes those entries and keeps every other one as it was.
+    #[func]
+    fn reinforcement_copy_drop(&self, own: VarArray) -> PackedInt64Array {
+        nml_core::deployment::reinforcement_copy_drop(&rule_names(&own)).into_iter().map(|i| i as i64).collect()
     }
 
     /// D7-R12/R10 — the Reinforcement landing zone of the unit `profile` (the table's profile dictionary of the ORIGINAL,
@@ -3817,6 +3817,18 @@ fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::comb
 /// A weapon rule list as strings (`str()` of each entry, the table's reading).
 fn rule_strings(rules: &VarArray) -> Vec<String> {
     rules.iter_shared().map(|r| r.stringify().to_string()).collect()
+}
+
+/// A unit's rule lines as the name each carries: a `{name}` Dictionary yields its name, any other entry its `str()` (the
+/// table's reading). `reinforcement_refusal` and `reinforcement_copy_drop` both compare those names exactly.
+fn rule_names(lines: &VarArray) -> Vec<String> {
+    lines
+        .iter_shared()
+        .map(|v| match v.try_to::<VarDictionary>() {
+            Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
+            Err(_) => v.to_string(),
+        })
+        .collect()
 }
 
 /// One field of a table weapon (an OPRWeapon or a dictionary); None when absent or null.

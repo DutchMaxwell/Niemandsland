@@ -27,8 +27,7 @@
     ],
     "deploy_reinforcement": [
       "scripts/main.gd:_reinforcement_blockers",
-      "scripts/main.gd:_reinforcement_pick_spots",
-      "scripts/solo/solo_controller.gd:reinforcement_copy_rules"
+      "scripts/main.gd:_reinforcement_pick_spots"
     ],
     "deploy_placement": [
       "scripts/solo/solo_controller.gd:DEPLOY_COLS",
@@ -285,7 +284,7 @@
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
         "scripts/main.gd:_solo_total_rounds": "the live match length the catalog set, or SOLO_GAME_ROUNDS; decides nothing",
         "scripts/main.gd:_solo_vip_setup": "opens the human defender's VIP pick or applies the AI defender's default spot (vip_start); the choice is the defender's; decides nothing",
-        "scripts/main.gd:_reinforcement_arrive_one": "lands the core door reinforcement_round_start's arrive answer: builds the copy from the roster profile (the rule leaves it through reinforcement_copy_rules, counted), asks _reinforcement_pick_spots (counted) for the positions, the core door reinforcement_place_outcome judges the whole copy (lost -> _reinforcement_lost), then creates the unit, clears the promise, stamps the seize lock the core reads and logs; decides nothing",
+        "scripts/main.gd:_reinforcement_arrive_one": "lands the core door reinforcement_round_start's arrive answer: builds the copy from the roster profile (the rule leaves it through reinforcement_copy_rules, an adapter over the core door reinforcement_copy_drop), asks _reinforcement_pick_spots (counted) for the positions, the core door reinforcement_place_outcome judges the whole copy (lost -> _reinforcement_lost), then creates the unit, clears the promise, stamps the seize lock the core reads and logs; decides nothing",
         "scripts/main.gd:_reinforcement_sacrifice": "carries out the removal the owner's radial entry or the core's withdraw answer chose: every model dies through the casualty seam, the removed unit's Shaken and Fatigued marks clear, and the arrival round the core door reinforcement_zone answers is synced and logged; decides nothing",
         "scripts/main.gd:solo_begin_reinforcement": "the radial entry: shows the reason the judge reinforcement_refusal (counted) returns, commits the activation through the core lifecycle (CoreActivation), then runs the removal; decides nothing itself",
         "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": "the exact rule name the roster reads compare against; decides nothing",
@@ -295,6 +294,7 @@
         "scripts/solo/solo_controller.gd:_redeploy_done": "get/set storage of the once-per-game Re-Deployment flag in rule_state (the save path); the gate itself is in redeployment_pass; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_due_round": "reads the synced reinforcement_due_round property; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_offered": "whether the unit carries the rule at all, the gate for showing the radial entry (the refusal comes from reinforcement_refusal); decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_copy_rules": "asks the core door reinforcement_copy_drop which lines of the original's rule list a returning copy does not keep, removes exactly those indices and keeps every other entry (a String or a {name} Dictionary) as it was; decides nothing",
         "scripts/main.gd:solo_scout_band_words": "builds a log or prompt text from values other functions decided",
         "scripts/map_layout.gd:begin_marker_pick": "map tool: opens the marker pick mode",
         "scripts/map_layout.gd:begin_vip_pick": "map tool: opens the marker pick mode",

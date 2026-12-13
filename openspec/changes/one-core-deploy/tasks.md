@@ -216,3 +216,10 @@ existing deployment parity suites green with zero script errors.
   step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
 - [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
   `arrive_one`; it decides nothing (#4559).
+
+## 15. Census bookings, 13.12.
+
+- [x] 15.1 refactor(deploy): which rule lines a returning Reinforcement copy does not keep comes from the core door
+  `NmlCore.reinforcement_copy_drop` (`deployment::reinforcement_copy_drop`, the exact-name predicate the refusal judge
+  already uses); `SoloController.reinforcement_copy_rules` maps the answer back onto the original list (a String or a
+  `{name}` Dictionary entry kept intact) and is a deployment adapter, not a rule.
