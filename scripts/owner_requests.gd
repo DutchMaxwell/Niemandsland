@@ -63,8 +63,20 @@ func request(owner_peer: int, rq: Dictionary) -> Dictionary:
 		await _tree().create_timer(0.1).timeout
 		waited += 0.1
 	var reply: Dictionary = waiters.get(req, {})
+	if not bool(reply.get("done", false)) and not bool(reply.get("aborted", false)):
+		reply["aborted"] = true
+		_send_cancelled(req, int(reply.get("peer", owner_peer)))
 	waiters.erase(req)
 	return reply
+
+
+## #1886: tell the owner that a pending request was abandoned (real leave, failed rejoin, or
+## timeout) so its open prompt card closes instead of staying stuck on screen.
+func _send_cancelled(req: int, target_peer: int) -> void:
+	var net: Variant = _net()
+	if net == null or not net.is_multiplayer_active() or target_peer <= 0:
+		return
+	net.send_command("request_cancelled", {"req": req, "rs": session}, target_peer)
 
 
 ## #1867: end pending owner requests at once when their owner is gone — a departed peer (its id)
@@ -72,8 +84,11 @@ func request(owner_peer: int, rq: Dictionary) -> Dictionary:
 func release(peer: int = 0) -> void:
 	for req in waiters:
 		var waiter: Dictionary = waiters[req]
-		if peer == 0 or int(waiter.get("peer", 0)) == peer:
-			waiter["aborted"] = true
+		var target := int(waiter.get("peer", 0))
+		if peer == 0 or target == peer:
+			if not bool(waiter.get("done", false)) and not bool(waiter.get("aborted", false)):
+				waiter["aborted"] = true
+				_send_cancelled(int(req), target)
 
 
 ## #1882: true while a connected peer has no seat yet - the window between the relay's reused-id
@@ -124,7 +139,7 @@ func on_result(req: int, faces: Array) -> void:
 	if not waiters.has(req):
 		return
 	var waiter: Dictionary = waiters[req]
-	if bool(waiter.get("done", false)):
+	if bool(waiter.get("done", false)) or bool(waiter.get("aborted", false)):
 		# P4.D-23: the first answer is the answer; a second one (stale or replayed) never overwrites it
 		return
 	waiter["faces"] = faces

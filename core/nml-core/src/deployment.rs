@@ -4938,6 +4938,19 @@ pub fn arrive_unit(
     st.ambush_arrived_round[i] = round_no;
 }
 
+/// The arrival stamp a rule-created unit carries: a unit a Spawn or Split rule places counts as having
+/// arrived in the round it appears — the SAME `ambush_arrived_round` stamp `arrive_unit` writes above,
+/// which `score::can_hold_marker` and the Ambushing-Piercing-Shot read already consume. Rules 3.6
+/// (row UX-16): such a unit can neither seize nor contest an objective on that round; rules 3.5 below
+/// `EPOCH_73_V36` kept no stamp, so `-1` = none. `origin` is the table's creation origin: `"spawn"` and
+/// `"split"` are rule-unit arrivals, every other origin (Reinforcement, an import) is not.
+pub fn arrival_stamp(origin: &str, origin_round: i64, rules_epoch: u32) -> i64 {
+    if !matches!(origin, "spawn" | "split") || !rule_on(rules_epoch, EPOCH_73_V36) {
+        return -1;
+    }
+    origin_round
+}
+
 /// One placed base for `deploy_break`: world metres, its scalar radius (the zone and edge tests) and its true shape
 /// (round, or an oval's semi-axes and yaw: the Scout gap is measured base edge to base edge).
 #[derive(Debug, Clone, Copy)]

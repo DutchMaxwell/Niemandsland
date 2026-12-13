@@ -679,3 +679,119 @@ func test_an_answered_request_is_not_resent_on_a_rejoin(timeout := 120000) -> vo
 	assert_bool(resent.has(answered)).override_failure_message(
 		"an answered request must not come back").is_false()
 	_end_session()
+
+
+## The `request_cancelled` commands on the double's wire (#1886).
+func _cancellations() -> Array:
+	var out: Array = []
+	for s in _net.sent:
+		if str((s as Array)[0]) == "request_cancelled":
+			out.append(s)
+	return out
+
+
+## #1886: releasing a pending owner request on a real leave tells the owner `request_cancelled`
+## with the exact request id and session token (and never duplicates it on a second release).
+func test_releasing_a_pending_request_sends_request_cancelled(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	var req := await _start_pending(GUEST_PEER)
+	var asked := _requests()
+	assert_int(req).is_greater(0)
+	assert_int(asked.size()).is_equal(1)
+	var rs := str(((asked[0] as Array)[1] as Dictionary).get("rs", ""))
+	_rejoin.release(GUEST_PEER)
+	_rejoin.release(GUEST_PEER)   # idempotent: a second release must not send twice
+	await _settle_requests()
+	var cancels := _cancellations()
+	assert_int(cancels.size()).override_failure_message(
+		"releasing a pending request must send request_cancelled once").is_equal(1)
+	if not cancels.is_empty():
+		var c: Array = cancels[0]
+		assert_int(int(c[2])).override_failure_message("addressed to the released owner").is_equal(GUEST_PEER)
+		assert_int(int((c[1] as Dictionary).get("req", 0))).is_equal(req)
+		assert_str(str((c[1] as Dictionary).get("rs", ""))).is_equal(rs)
+	_end_session()
+
+
+## #1886: an open save PromptCard closes on `request_cancelled` for its id (ignoring a mismatched id),
+## rolls no stray dice and sends no stale `roll_result`.
+func test_request_cancelled_closes_open_save_card_and_sends_no_stale_reply(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Host"})
+	SoloHarness.auto_saves(_main, false)
+	var unit := _unit(1, "Rifles")
+	var rq := _save_request(88, unit)
+	rq["rs"] = "s1"
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("save card is open").is_equal(1)
+	var dice_before: int = _rejoin.dice_log_count()
+	_rejoin.cancel_on_wire(89, "s1", GUEST_PEER)   # wrong req id must leave card open
+	for _i in 4:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message(
+		"mismatched req id must not close the card").is_equal(1)
+	_rejoin.cancel_on_wire(88, "s1", GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message(
+		"matching request_cancelled must close the open save card").is_equal(0)
+	assert_int(_results().size()).override_failure_message(
+		"a cancelled card must not send a stale roll_result").is_equal(0)
+	assert_int(_rejoin.dice_log_count()).override_failure_message(
+		"a cancelled save card must not roll dice").is_equal(dice_before)
+	_end_session()
+
+
+## #1886: `request_cancelled` closes an open InterferenceDialog AND keeps any already-stored answer
+## for a request the owner finished answering before the cancel arrived.
+func test_request_cancelled_closes_interference_dialog_and_keeps_stored_answer(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Host"})
+	var unit := _unit(1, "Rifles")
+	var interf_rq := {
+		"req": 91, "rs": "s2", "unit": unit.unit_id, "kind": "choice",
+		"count": 0, "target": 0, "purpose": "Bolt",
+		"ask": {"choice": {"id": "interference:u0:u1:0", "options": ["0", "1"], "wounds": 0,
+			"ctx": {"caster": "Seer", "spell": "Bolt", "targets": "Rifles", "base": 4, "boost": 0}}}
+	}
+	_rejoin.owner_receives(interf_rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("enemy spell").size()).override_failure_message("interference dialog is open").is_equal(1)
+	_rejoin.cancel_on_wire(91, "s2", GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("enemy spell").size()).override_failure_message(
+		"matching request_cancelled must close the open InterferenceDialog").is_equal(0)
+	assert_int(_results().size()).override_failure_message(
+		"a cancelled InterferenceDialog must not send a stale roll_result").is_equal(0)
+	# Already-answered request: late request_cancelled must preserve the stored answer.
+	SoloHarness.auto_saves(_main, true)
+	var done_rq := _save_request(92, unit)
+	done_rq["rs"] = "s2"
+	_rejoin.owner_receives(done_rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_results().size()).is_equal(1)
+	var first_faces: Array = (_results()[0] as Array)[1].get("faces", [])
+	_rejoin.cancel_on_wire(92, "s2", GUEST_PEER)
+	for _i in 4:
+		await get_tree().process_frame
+	_rejoin.owner_receives(done_rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_results().size()).override_failure_message(
+		"stored answer survives a late request_cancelled and still replays").is_equal(2)
+	if _results().size() >= 2:
+		assert_array((_results()[1] as Array)[1].get("faces", [])).is_equal(first_faces)
+	_end_session()
