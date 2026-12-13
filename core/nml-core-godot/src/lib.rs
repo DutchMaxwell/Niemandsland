@@ -3057,6 +3057,14 @@ impl NmlCore {
         nml_core::combat::at_or_below_half(alive, total)
     }
 
+    /// A weapon group's attacks after casualties (`combat::effective_attacks`): the base attacks scaled by
+    /// `alive` / `max_models`, GDScript's `round()` (half away from zero), never below 0, and the base unchanged
+    /// when no maximum is known (`max_models <= 0`). The table asks it through `SoloController.effective_attacks`.
+    #[func]
+    fn combat_effective_attacks(&self, base_attacks: i64, alive: i64, max_models: i64) -> i64 {
+        nml_core::combat::effective_attacks(base_attacks, alive, max_models)
+    }
+
     // The AI estimate's to-hit side and reach, asked of the core the same way.
 
     /// A to-hit target under a net roll modifier, bounded to 2..6 (`combat::modified_hit_target`); `roll_mod` 0 reads a

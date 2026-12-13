@@ -6931,10 +6931,11 @@ func filter_limited(unit: GameUnit, profiles: Array) -> Array:
 
 ## OPR "Determine Attacks": only living models' weapons count, so scale
 ## a weapon group's attacks by alive/max. Pure — used by the real combat path to stop dead models attacking.
+## The rules core answers the scaling (`NmlCore.combat_effective_attacks`, `combat::effective_attacks` — the same
+## ratio the resolver already scales by); this stays the forwarding adapter its callers (the volley report and
+## the tests) read: no bearer choice happens here, the core computes the number the table shows.
 static func effective_attacks(base_attacks: int, alive: int, max_models: int) -> int:
-	if max_models <= 0:
-		return base_attacks
-	return maxi(0, int(round(float(base_attacks) * float(alive) / float(max_models))))
+	return int(CoreActivation.rules_core().combat_effective_attacks(base_attacks, alive, max_models))
 
 
 ## X2 (test game 2, B15 — dead bearers kept fighting): copies of the named weapon in LIVING models'
