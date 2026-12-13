@@ -76,7 +76,7 @@ func test_the_charge_distance_is_the_closest_edge_gap_at_epoch_73() -> void:
 func test_charge_from_in_preserves_epoch_66_null_inf_flat_joined_and_start_xz() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	# Epoch 66 keeps supplied centre_in (distinct from distance_in's epoch-66 switch).
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_66_DISTANCE_TRUTH
+	AiActRecorder.rules_epoch = 66
 	var a66 := _unit(2, [], 0.0, 25)
 	var b66 := _unit(1, [], 8.0, 26)
 	assert_float(solo.charge_from_in(a66, b66, 8.0)).is_equal_approx(8.0, 0.01)
@@ -100,7 +100,8 @@ func test_charge_from_in_preserves_epoch_66_null_inf_flat_joined_and_start_xz() 
 	# Living joined hero participates (dead hero ignored).
 	var host := _unit(2, [], 0.0, 25)
 	var hero := _unit(2, ["Hero"], 3.0, 25)
-	hero.attach_to(host)
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
 	assert_float(solo.charge_from_in(host, b66, 8.0)).is_equal_approx(3.996, 0.01)
 	(hero.models[0] as ModelInstance).is_alive = false
 	assert_float(solo.charge_from_in(host, b66, 8.0)).is_equal_approx(6.996, 0.01)
