@@ -499,7 +499,7 @@
       ],
       "adapters": {
         "scripts/main.gd:_solo_unit_wounds_now": "Sums current wounds on living models of the supplied unit and its joined heroes for NmlCore.step_activation inputs and the melee report, decides nothing",
-        "scripts/main.gd:_solo_prompt_wound_allocation": "UI prompt loop that packs living model wounds/hero facts and asks NmlCore.wound_alloc_options after each click for open-prompt budget, legal slots, hero-last refusal and kill-pip status; decides nothing"
+        "scripts/main.gd:_solo_prompt_wound_allocation": "UI prompt loop that captures the board once and asks NmlCore.wound_alloc_options on the handle after each click for open-prompt budget, legal slots, hero-last refusal and kill-pip status; decides nothing"
       }
     },
     "morale": {

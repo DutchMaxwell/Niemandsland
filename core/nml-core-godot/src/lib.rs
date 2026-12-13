@@ -2285,39 +2285,74 @@ impl NmlCore {
         chain_order_over(&bases, order, &forced, max_chain, picks).into_iter().map(|s| s as i64).collect()
     }
 
-    /// Legal next wound-allocation slots after partial clicks (`casualty::wound_alloc_options`).
-    /// `query_json`: `{"models": [{"wounds", "wounds_max", "hero"}...], "picks": [slot...], "rules_epoch": u32}`.
-    /// Returns `{"ok": true, "legal", "hero_blocked", "kills", "remaining", "total_remaining", "tough_lead", "tough_blocked"}`;
-    /// empty dictionary + `last_error()` on malformed input or negative wounds (fail closed).
+    /// Legal next wound-allocation slots after partial clicks (`sim::wound_alloc_options`) on captured board handle `h`,
+    /// reusing the core's single-source-of-truth Hero-last (`hero_blocked_by_host`) and Tough continuation
+    /// (`wounded_tough_lead` -> `chain_casualty_order`) predicates. `rules_epoch < 0` uses the header epoch.
+    /// Returns `{"ok": true, "legal", "hero_blocked", "kills", "remaining", "total_remaining", "tough_lead",
+    /// "tough_blocked"}`; empty dictionary + `last_error()` on bad handle, unknown unit or negative pick (fail closed).
     #[func]
-    fn wound_alloc_options(&mut self, query_json: GString) -> VarDictionary {
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Query {
-            models: Vec<nml_core::casualty::WoundAllocModel>,
-            #[serde(default)]
-            picks: Vec<usize>,
-            rules_epoch: u32,
-        }
-        let raw = query_json.to_string();
-        self.deploy_call("wound_alloc_options", || {
-            let q: Query = serde_json::from_str(&raw).map_err(|e| format!("malformed wound_alloc_options query: {e}"))?;
-            if let Some((i, m)) = q.models.iter().enumerate().find(|(_, m)| m.wounds < 0 || m.wounds_max < 1) {
-                return Err(format!("invalid model row {i}: wounds={} wounds_max={}", m.wounds, m.wounds_max));
+    fn wound_alloc_options(
+        &mut self,
+        h: i64,
+        unit: GString,
+        picks: PackedInt64Array,
+        rules_epoch: i64,
+    ) -> VarDictionary {
+        self.last_error.clear();
+        let Some(slot_idx) = self.index(h) else {
+            return VarDictionary::new();
+        };
+        let mut picks_u = Vec::with_capacity(picks.len());
+        for p in picks.as_slice() {
+            match usize::try_from(*p) {
+                Ok(v) => picks_u.push(v),
+                Err(_) => {
+                    self.last_error = format!("negative wound_alloc_options pick: {p}");
+                    return VarDictionary::new();
+                }
             }
-            let out = nml_core::casualty::wound_alloc_options(&q.models, &q.picks, q.rules_epoch);
-            let idx = |v: &[usize]| -> PackedInt64Array { v.iter().map(|&x| x as i64).collect() };
-            let mut d = VarDictionary::new();
-            d.set("ok", true);
-            d.set("legal", &idx(&out.legal));
-            d.set("hero_blocked", &idx(&out.hero_blocked));
-            d.set("kills", &idx(&out.kills));
-            d.set("remaining", &out.remaining.iter().copied().collect::<PackedInt64Array>());
-            d.set("total_remaining", out.total_remaining);
-            d.set("tough_lead", out.tough_lead.map_or(-1i64, |i| i as i64));
-            d.set("tough_blocked", &idx(&out.tough_blocked));
-            Ok(d)
-        })
+        }
+        let epoch = if rules_epoch < 0 {
+            self.seams_for_step().rules_epoch
+        } else {
+            match u32::try_from(rules_epoch) {
+                Ok(e) => e,
+                Err(_) => {
+                    self.last_error = format!("invalid wound_alloc_options rules_epoch: {rules_epoch}");
+                    return VarDictionary::new();
+                }
+            }
+        };
+        let unit_key = unit.to_string();
+        let Some(slot) = self.slab[slot_idx].as_ref() else {
+            self.last_error = format!("handle {h} is not live");
+            return VarDictionary::new();
+        };
+        let Some(&ti) = slot.cap.state.roster.index.get(&unit_key) else {
+            self.last_error = format!("unknown unit \"{unit_key}\" in handle {h}");
+            return VarDictionary::new();
+        };
+        let state = &slot.cap.state;
+        let out = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            nml_core::sim::wound_alloc_options(state, ti, &picks_u, epoch)
+        })) {
+            Ok(o) => o,
+            Err(_) => {
+                self.last_error = "panic inside wound_alloc_options".to_string();
+                return VarDictionary::new();
+            }
+        };
+        let idx = |v: &[usize]| -> PackedInt64Array { v.iter().map(|&x| x as i64).collect() };
+        let mut d = VarDictionary::new();
+        d.set("ok", true);
+        d.set("legal", &idx(&out.legal));
+        d.set("hero_blocked", &idx(&out.hero_blocked));
+        d.set("kills", &idx(&out.kills));
+        d.set("remaining", &out.remaining.iter().copied().collect::<PackedInt64Array>());
+        d.set("total_remaining", out.total_remaining);
+        d.set("tough_lead", out.tough_lead.map_or(-1i64, |i| i as i64));
+        d.set("tough_blocked", &idx(&out.tough_blocked));
+        d
     }
 
     /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],

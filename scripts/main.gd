@@ -11419,18 +11419,18 @@ func _solo_reset_all_fatigue() -> void:
 ## nothing - it appends the model's slot index to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
 func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
 	var alive: Array = target.get_alive_models_with_attached()
-	var host_n: int = target.get_alive_models().size()
-	var models_q: Array = []
-	for i in range(alive.size()):
-		var m := alive[i] as ModelInstance
-		models_q.append({"wounds": int(m.wounds_current), "wounds_max": maxi(int(m.wounds_max), 1), "hero": i >= host_n})
-	var core: Object = CoreActivation.rules_core()
+	var cap: Dictionary = _solo_capture_for_morale(target)
+	var core: Object = cap.get("core")
+	var h := int(cap.get("h", 0))
 	var ask_opts := func() -> Dictionary:
-		return {} if core == null else core.wound_alloc_options(JSON.stringify({
-			"models": models_q, "picks": collect, "rules_epoch": AiActRecorder.rules_epoch}))
+		return {} if core == null or h == 0 else core.wound_alloc_options(
+			h, target.unit_id, PackedInt64Array(collect), AiActRecorder.rules_epoch)
 	var opts: Dictionary = ask_opts.call()
 	if opts.is_empty():
-		push_error("NmlCore.wound_alloc_options refused %s: %s" % [target.get_name(), str(core.last_error()) if core != null else "no core"])
+		if core != null and h != 0:
+			core.release(h)
+		push_error("NmlCore.wound_alloc_options refused %s: %s" % [
+			target.get_name(), str(core.last_error()) if core != null else "no core"])
 		return maxi(wounds, 0)
 	_solo_model_pick = {"unit": target, "chain": _solo_joined_chain(target), "recommended": {}, "outcome": []}
 	var outcome: Array = _solo_model_pick["outcome"]
@@ -11476,6 +11476,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 		if left > 0:
 			_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 				"Auto-allocate the rest", func() -> void: skipped.append(true))
+	core.release(h)
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
 	return left

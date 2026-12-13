@@ -670,17 +670,39 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_takes_the_cast(ti
 	_main.solo_controller._core_node_ready().release(h)
 
 
-## Core door `NmlCore.wound_alloc_options`: verifies legal next slots after partial picks, Hero-last blocking & unlock
-## (GF/AoF v3.6.0 p. 14), Tough priority lead/blocked (p. 15, epoch 137 vs 136), kill-pip boundary, and fail-closed refusal.
+## Core door `NmlCore.wound_alloc_options` over a captured board handle: verifies legal next slots after partial picks,
+## Hero-last blocking & unlock (GF/AoF v3.6.0 p. 14), Tough continuation lead/blocked via `sim::wounded_tough_lead`
+## (including tied wounded Tough models with differing kits matching `chain_casualty_order`), epoch 137 vs 136 gate,
+## kill-pip boundary, fail-closed refusal on bad handle/unit/negative pick, and zero handle leaks.
 func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() -> void:
-	var core: Object = CoreActivation.rules_core()
+	var host: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Host", "models": 2, "x_in": 12.0,
+		"tough": 1}, true), {})
+	var hero: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Captain", "models": 1, "x_in": 12.5,
+		"tough": 3}, true), {})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Wall", "models": 3, "x_in": 16.0,
+		"tough": 3}, true), {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+	# Tied wounded Tough(3) models where slot 0 carries an extra rare weapon and slot 1 is plain:
+	# single-source `wounded_tough_lead` (`chain_casualty_order`) MUST choose slot 1, not lowest index 0.
+	var tied: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Tied", "models": 3, "x_in": 20.0,
+		"tough": 3}, true), {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+	var m0 := tied.models[0] as ModelInstance
+	var m1 := tied.models[1] as ModelInstance
+	m0.properties["weapons"] = [{"name": "Rifle"}, {"name": "Fusion Rifle"}]
+	m0.properties["equipment"] = ["Banner"]
+	m1.properties["weapons"] = [{"name": "Rifle"}]
+	(tied.models[2] as ModelInstance).properties["weapons"] = [{"name": "Rifle"}]
+	m0.wounds_current = 2
+	m1.wounds_current = 2
+
+	var core: Object = _main.solo_controller._core_node_ready()
+	var live_before: int = int(core.live_handles())
+	var h: int = CoreActivation.capture(_main)
+	assert_int(h).is_greater(0)
+
 	# Hero-last + unlock after partial picks depleting host models
-	var hero_q := {"models": [
-		{"wounds": 1, "wounds_max": 1, "hero": false},
-		{"wounds": 1, "wounds_max": 1, "hero": false},
-		{"wounds": 3, "wounds_max": 3, "hero": true},
-	], "picks": [], "rules_epoch": AiActRecorder.rules_epoch}
-	var o0: Dictionary = core.wound_alloc_options(JSON.stringify(hero_q))
+	var o0: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
 	assert_bool(bool(o0.get("ok", false))).is_true()
 	assert_array(Array(o0["legal"])).is_equal([0, 1])
 	assert_array(Array(o0["hero_blocked"])).is_equal([2])
@@ -688,40 +710,41 @@ func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() ->
 	assert_int(int(o0["total_remaining"])).is_equal(5)
 	assert_int(int(o0["tough_lead"])).is_equal(-1)
 
-	hero_q["picks"] = [0, 1]
-	var o_unlock: Dictionary = core.wound_alloc_options(JSON.stringify(hero_q))
+	var o_unlock: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([0, 1]), AiActRecorder.rules_epoch)
 	assert_array(Array(o_unlock["legal"])).is_equal([2])
 	assert_array(Array(o_unlock["hero_blocked"])).is_empty()
 	assert_array(Array(o_unlock["kills"])).is_empty()
 	assert_int(int(o_unlock["total_remaining"])).is_equal(3)
 
 	# Tough priority (epoch 137 vs pre-137) + dead skip
-	var tough_q := {"models": [
-		{"wounds": 3, "wounds_max": 3, "hero": false},
-		{"wounds": 3, "wounds_max": 3, "hero": false},
-		{"wounds": 3, "wounds_max": 3, "hero": false},
-	], "picks": [2], "rules_epoch": AiActRecorder.rules_epoch}
-	var ot1: Dictionary = core.wound_alloc_options(JSON.stringify(tough_q))
+	var ot1: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), AiActRecorder.rules_epoch)
 	assert_int(int(ot1["tough_lead"])).is_equal(2)
 	assert_array(Array(ot1["tough_blocked"])).is_equal([0, 1])
-	tough_q["rules_epoch"] = 136
-	var ot_old: Dictionary = core.wound_alloc_options(JSON.stringify(tough_q))
+	var ot_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 136)
 	assert_int(int(ot_old["tough_lead"])).is_equal(-1)
 	assert_array(Array(ot_old["tough_blocked"])).is_empty()
-	tough_q["rules_epoch"] = AiActRecorder.rules_epoch
-	tough_q["picks"] = [2, 2, 2, 2]
-	var ot_dead: Dictionary = core.wound_alloc_options(JSON.stringify(tough_q))
+	var ot_dead: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2, 2, 2, 2]), AiActRecorder.rules_epoch)
 	assert_array(Array(ot_dead["legal"])).is_equal([0, 1])
 	assert_int(int(ot_dead["tough_lead"])).is_equal(-1)
 
-	# Fail-closed on malformed JSON or negative wounds
-	var bad_json: Dictionary = core.wound_alloc_options("{not json")
-	assert_bool(bad_json.is_empty()).is_true()
-	assert_str(str(core.last_error())).is_not_empty()
-	var bad_wounds: Dictionary = core.wound_alloc_options(JSON.stringify({
-		"models": [{"wounds": -1, "wounds_max": 1, "hero": false}], "picks": [], "rules_epoch": AiActRecorder.rules_epoch}))
-	assert_bool(bad_wounds.is_empty()).is_true()
-	assert_str(str(core.last_error())).contains("invalid model row")
+	# Tied pre-wounded Tough models: cheaper kit (slot 1) leads, NOT lowest index (slot 0)
+	var o_tied: Dictionary = core.wound_alloc_options(h, tied.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	assert_int(int(o_tied["tough_lead"])).override_failure_message("must follow chain_casualty_order, not lowest index").is_equal(1)
+	assert_array(Array(o_tied["tough_blocked"])).is_equal([0, 2])
+
+	# Fail-closed on unknown handle, unknown unit, or negative pick
+	var bad_h: Dictionary = core.wound_alloc_options(999999, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	assert_bool(bad_h.is_empty()).is_true()
+	assert_str(str(core.last_error())).contains("not live")
+	var bad_u: Dictionary = core.wound_alloc_options(h, "no_such_unit", PackedInt64Array([]), AiActRecorder.rules_epoch)
+	assert_bool(bad_u.is_empty()).is_true()
+	assert_str(str(core.last_error())).contains("unknown unit")
+	var bad_p: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([-1]), AiActRecorder.rules_epoch)
+	assert_bool(bad_p.is_empty()).is_true()
+	assert_str(str(core.last_error())).contains("negative")
+
+	core.release(h)
+	assert_int(int(core.live_handles())).is_equal(live_before)
 
 
 ## Live prompt via `NmlCore.wound_alloc_options`: refuses clicks on a joined hero while any host model stands (logging
