@@ -776,8 +776,10 @@ func test_the_table_melee_gap_is_gone() -> void:
 	var ca_src := _source(ACTIVATION)
 	assert_bool(_span(ca_src, "static func melee_gap(").contains("rules_core().melee_gap(")) \
 		.override_failure_message("melee_gap must ask the core").is_true()
-	assert_bool(_span(sc_src, "func charge_from_in(").contains("CoreActivation.melee_gap(")) \
-		.override_failure_message("the 3.6 charge-from distance must be the core's gap").is_true()
+	assert_bool(_span(sc_src, "func charge_from_in(").contains("CoreActivation.charge_from_in(")) \
+		.override_failure_message("charge_from_in must forward through CoreActivation.charge_from_in").is_true()
+	assert_bool(_span(ca_src, "static func charge_from_in(").contains("rules_core().charge_from_in(")) \
+		.override_failure_message("CoreActivation.charge_from_in must ask the core").is_true()
 
 
 ## Code Red d3 (planner family): a unit's weapon profiles are the core's (`NmlCore.weapon_profiles`); AiShooting's own

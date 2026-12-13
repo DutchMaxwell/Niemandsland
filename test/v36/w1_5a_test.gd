@@ -71,3 +71,44 @@ func test_the_charge_distance_is_the_closest_edge_gap_at_epoch_73() -> void:
 	assert_float(_charge_from_in(solo, _unit(2, [], 0.0, 25), _unit(1, [], 8.0, 26))).is_equal_approx(6.996, 0.01)
 	# 100 mm + 103 mm bases: 3.996" together, so 9.5" between centres is 5.504" edge to edge.
 	assert_float(_charge_from_in(solo, _unit(2, [], 0.0, 100), _unit(1, [], 9.5, 103))).is_equal_approx(5.504, 0.01)
+
+
+func test_charge_from_in_preserves_epoch_66_null_inf_flat_joined_and_start_xz() -> void:
+	var solo: SoloController = auto_free(SoloController.new())
+	# Epoch 66 keeps supplied centre_in (distinct from distance_in's epoch-66 switch).
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_66_DISTANCE_TRUTH
+	var a66 := _unit(2, [], 0.0, 25)
+	var b66 := _unit(1, [], 8.0, 26)
+	assert_float(solo.charge_from_in(a66, b66, 8.0)).is_equal_approx(8.0, 0.01)
+	assert_float(solo.shoot_reach_gap_in(a66, b66, 8.0)).is_equal_approx(8.0, 0.01)
+
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	# Null target, all-dead unit, and INF centre_in fallbacks preserve supplied centre_in.
+	assert_float(solo.charge_from_in(a66, null, 7.25)).is_equal_approx(7.25, 0.001)
+	assert_float(solo.charge_from_in(a66, null, INF)).is_equal(INF)
+	var dead_u := _unit(2, [], 0.0, 25)
+	(dead_u.models[0] as ModelInstance).is_alive = false
+	assert_float(solo.charge_from_in(dead_u, b66, 8.0)).is_equal_approx(8.0, 0.001)
+	assert_float(solo.charge_from_in(dead_u, b66, INF)).is_equal(INF)
+
+	# Flat gap ignores vertical elevation > 4" (distinct from vertical-filtered melee_gap).
+	var high_tgt := _unit(1, [], 8.0, 26)
+	(high_tgt.models[0] as ModelInstance).node.global_position = Vector3(8.0 * M, 6.0 * M, 0.0)
+	assert_float(float(CoreActivation.melee_gap(a66, high_tgt, true)["gap_in"])).is_equal(INF)
+	assert_float(solo.charge_from_in(a66, high_tgt, 10.0)).is_equal_approx(6.996, 0.01)
+
+	# Living joined hero participates (dead hero ignored).
+	var host := _unit(2, [], 0.0, 25)
+	var hero := _unit(2, ["Hero"], 3.0, 25)
+	hero.attach_to(host)
+	assert_float(solo.charge_from_in(host, b66, 8.0)).is_equal_approx(3.996, 0.01)
+	(hero.models[0] as ModelInstance).is_alive = false
+	assert_float(solo.charge_from_in(host, b66, 8.0)).is_equal_approx(6.996, 0.01)
+
+	# Pre-drag start_xz measures from the pre-drag spot, NOT the live post-drag model position.
+	var mover := _unit(2, [], 7.0, 25)   # live position: ~0" from target at x=8"
+	var m_node: Node3D = (mover.models[0] as ModelInstance).node
+	m_node.set_meta("network_id", 4242)
+	var start_xz := {4242: Vector2(0.0, 0.0)}
+	assert_float(solo.charge_from_in(mover, b66, 8.0)).is_less(1.0)
+	assert_float(solo.charge_from_in(mover, b66, 8.0, start_xz)).is_equal_approx(6.996, 0.01)

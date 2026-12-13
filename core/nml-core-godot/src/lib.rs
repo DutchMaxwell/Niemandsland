@@ -2169,18 +2169,17 @@ impl NmlCore {
     /// reach (`combat::melee_reach_in`) count. Answers `[gap_in (INF = no pair), height_in of that pair]`.
     #[func]
     fn melee_gap(&self, a: PackedFloat64Array, b: PackedFloat64Array, in_reach: bool, rules_epoch: i64) -> PackedFloat64Array {
-        use nml_core::combat::{contact_gap_in, melee_reach_in, ContactBase};
-        use nml_core::geom::Footprint;
-        // The table's own half-axes and yaw, as they are: the core measures the very footprint the table built.
-        let bases = |rows: &PackedFloat64Array| -> Vec<ContactBase> {
-            rows.as_slice().as_chunks::<8>().0.iter().map(|m| ContactBase {
-                at: [m[0], m[1], m[2]],
-                foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
-            }).collect()
-        };
+        use nml_core::combat::{contact_gap_in, melee_reach_in};
         let vertical = in_reach.then(|| melee_reach_in(u32::try_from(rules_epoch).unwrap_or(0)).1);
-        let (gap, height) = contact_gap_in(&bases(&a), &bases(&b), vertical);
+        let (gap, height) = contact_gap_in(&contact_bases(&a), &contact_bases(&b), vertical);
         PackedFloat64Array::from(&[gap, height][..])
+    }
+
+    /// Pre-charge / nearest-model distance (`nml_core::combat::charge_from_distance_in`): returns `centre_in` below
+    /// `EPOCH_73_V36` or when no live base pair exists (`INF`), else the flat nearest base-edge gap across `a` and `b`.
+    #[func]
+    fn charge_from_in(&self, a: PackedFloat64Array, b: PackedFloat64Array, centre_in: f64, rules_epoch: i64) -> f64 {
+        nml_core::combat::charge_from_distance_in(&contact_bases(&a), &contact_bases(&b), centre_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, through
@@ -4017,6 +4016,15 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+/// Unpacks 8-number base rows `[x, y, z, oval, radius, semi_x, semi_z, yaw]` for `melee_gap` and `charge_from_in`.
+fn contact_bases(rows: &PackedFloat64Array) -> Vec<nml_core::combat::ContactBase> {
+    use nml_core::geom::Footprint;
+    rows.as_slice().as_chunks::<8>().0.iter().map(|m| nml_core::combat::ContactBase {
+        at: [m[0], m[1], m[2]],
+        foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
+    }).collect()
 }
 
 /// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.

@@ -7655,14 +7655,10 @@ func unit_centre(unit: GameUnit) -> Vector3:
 	return MoveIntent.anchor_of(pts)
 
 
-## D-GATE6 (rules 3.6): the distance a charge is measured from — before any model moves, closest model to
-## closest model, base edge to base edge (the core's `modifier_distance_in`, no height filter). Below
-## EPOCH_73_V36 the intent's unit-centre distance `centre_in` stands; a pair with no live shapes keeps it too.
+## D-GATE6 (rules 3.6): pre-charge / nearest-model distance asked of `CoreActivation.charge_from_in` ->
+## `NmlCore.charge_from_in` (`combat::charge_from_distance_in`); forwards living bases + `centre_in` + `start_xz`.
 func charge_from_in(unit: GameUnit, target: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
-	if target == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return centre_in
-	var gap: float = CoreActivation.melee_gap(unit, target, false, start_xz)["gap_in"]
-	return gap if gap != INF else centre_in
+	return CoreActivation.charge_from_in(unit, target, centre_in, start_xz)
 
 
 ## AI-G4 (rules 3.6, Shooting): a model fires when its weapon reaches a MODEL of the target, so the AI's reach

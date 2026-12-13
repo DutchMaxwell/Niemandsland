@@ -89,7 +89,6 @@
       "scripts/movement_range_controller.gd:_with_bounding",
       "scripts/movement_range_controller.gd:_with_musician",
       "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/solo/solo_controller.gd:charge_from_in",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:move_bands_for_unit",
       "scripts/solo/solo_controller.gd:sim_move_bands",
@@ -561,7 +560,9 @@
         "scripts/movement_range_controller.gd:base_radius_for_props": "Converts unit base mm dimensions from props to metres (32 mm default) for ring geometry and terrain radius fallback; decides no movement rule.",
         "scripts/movement_range_controller.gd:_flush_band_trace": "Writes the band-trace verdict to the battle log and clears the trace key; decides nothing.",
         "scripts/movement_range_controller.gd:_terrain_sampler": "Locates and caches TerrainOverlay.get_terrain_at_world_position from the scene tree; decides nothing.",
-        "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule."
+        "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule.",
+        "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
+        "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing."
       }
     },
     "weapon_profiles": {
@@ -1443,10 +1444,6 @@
       "scripts/solo/solo_controller.gd:spell_candidates",
       "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
       "scripts/solo/solo_controller.gd:_ai_pick_flank"
-    ],
-    "scripts/solo/solo_controller.gd:charge_from_in": [
-      "scripts/solo/solo_controller.gd:execute_intent",
-      "scripts/solo/solo_controller.gd:shoot_reach_gap_in"
     ],
     "scripts/solo/solo_controller.gd:charge_illegal_why": [
       "scripts/solo/solo_controller.gd:_act",
