@@ -34,3 +34,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 5.1 refactor(core): the melee vertical reach comes from the rules core (`NmlCore.melee_vertical_reach`) (#4551).
 - [x] 5.2 refactor(core): the melee target verdict (`main._solo_validate_target`'s melee leg) is the core's
   `combat::melee_engage_verdict` over `sim::MELEE_ENGAGE_IN`; the table keeps the measuring and the refusal texts (#4558).
+
+## 6. Census bookings, 13.12.
+
+- [x] 6.1 chore(census): classify the live wound total for melee as a wounds adapter because the rules core computes the pre-melee loss from the activation snapshot.
