@@ -416,7 +416,7 @@ impl NmlCore {
     /// The Speed Feat spend door (`nml_core::sim::speed_feat_open`): may `unit` on handle `h` spend its once-per-game Speed Feat
     /// now, and for how much. No endgame window (the player's choice); the latch reads the family at the header epoch (a spent
     /// "Speed Feat Aura" closes it from 130). `{"ok": true, "open": true, "name", "advance_mod", "rush_mod"}`, `{"ok": true,
-    /// "open": false}` (no feat, or spent), or `{"ok": false, "reason"}`. The table keeps the flag, the record, the log, the rings.
+    /// "open": false}` (no feat or spent), with `name` and `reason` on an unspent feat after activation, or `{"ok": false, "reason"}`.
     #[func]
     fn speed_feat_spend(&mut self, h: i64, unit: GString) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
