@@ -11024,7 +11024,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var last := 0
 	while true:
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
-		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator)
+		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
@@ -11048,7 +11048,10 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
 			if placed.is_empty():
 				passed[hs] = true   # "None this round — keep waiting"
-			else:
+			elif bool(step["refresh_blockers"]):
+				occupied = solo_controller.occupied_from_live_bases()
+				ai_enemies = solo_controller.arrival_projection_of(hs)["enemies"]
+			else:   # Earlier recordings booked one centre disc and kept the original rings.
 				for g in placed:
 					occupied.append({"pos": Vector2(solo_controller.unit_centre(g as GameUnit).x,
 						solo_controller.unit_centre(g as GameUnit).z), "radius": 0.05})
@@ -11112,7 +11115,7 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 ## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
 ## `last_activator` (> 0): the side that took the last activation; the core names the opener from it (`opener` unread).
 func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary,
-		last_activator: int = 0) -> Dictionary:
+		last_activator: int = 0, solo_epoch: Variant = null) -> Dictionary:
 	var sides: Array = []
 	for slot in [1, 2]:
 		var rows: Array = []
@@ -11124,7 +11127,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
-		"last_activator": last_activator if last_activator > 0 else null,
+		"last_activator": last_activator if last_activator > 0 else null, "solo_epoch": solo_epoch,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
 		push_error("arrival_turn: %s" % str(core.call("last_error")))
