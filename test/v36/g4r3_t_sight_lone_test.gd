@@ -223,6 +223,13 @@ func test_solo_unit_los_height_reads_living_max_joined_hero_oval_and_floor_from_
 	var oval_r: float = SoloController.model_base_radius_m(oval.models[0] as ModelInstance)
 	var oval_h: float = float(sight.shaped_height_m(oval_r, 105.0, 70.0, epoch))
 	assert_float(SoloHarness.unit_los_height_m(_main, oval)).is_equal_approx(oval_h, 0.0001)
+	# Epoch gate on NmlSight.unit_shape: below EPOCH_73_V36 an oval reads circumscribing radius (105 mm),
+	# from EPOCH_73_V36 it reads the mean axis (87.5 mm).
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
+	var oval_h_72: float = float(sight.shaped_height_m(oval_r, 105.0, 70.0, AiActRecorder.rules_epoch))
+	assert_float(SoloHarness.unit_los_height_m(_main, oval)).is_equal_approx(oval_h_72, 0.0001)
+	AiActRecorder.rules_epoch = epoch
+	assert_float(SoloHarness.unit_los_height_m(_main, oval)).is_equal_approx(oval_h, 0.0001)
 	await E2EBoot.settle(get_tree())
 
 

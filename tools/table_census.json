@@ -504,7 +504,7 @@
         "sight"
       ],
       "adapters": {
-        "scripts/main.gd:_solo_unit_los_height_m": "Forwards to SoloController.unit_sight_height_m, which takes the tallest living model height (host plus joined heroes) from the core table NmlSight.shaped_height_m floored at 32 mm; decides nothing.",
+        "scripts/main.gd:_solo_unit_los_height_m": "Forwards to SoloController.unit_sight_height_m, which packs living model rows (host plus joined heroes) and returns the core door NmlSight.unit_shape(rows)[1] height; decides nothing.",
         "scripts/solo/solo_controller.gd:_has_los": "Pure callable dispatcher: calls unit_los_checker(unit, target) when wired, else los_checker(unit_centre, target_centre) when wired, else returns true when no checker is wired; decides nothing."
       }
     },
