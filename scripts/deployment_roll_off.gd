@@ -47,17 +47,6 @@ static func _pairs(flat: PackedInt64Array) -> Array:
 	return pairs
 
 
-## The roll-off through the rules core (`NmlCore.roll_off`) on `rng`'s own stream: the same dice, in the same order,
-## the table drew itself, and `rng` goes on after the last die. Returns {"attempts": [[d1, d2], ...], "winner": 1 or 2}.
-## The arena's `SoloController.roll_off` comes here (it goes on drawing from the same game stream); the guided and the
-## online roll-off hand a seed to `from_seed`, the core's `objectives::generate` rolls its own: no table code draws
-## roll-off dice.
-static func core_roll(rng: RandomNumberGenerator) -> Dictionary:
-	var r: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("roll_off", rng.state)
-	rng.state = int(r["state"])
-	return {"attempts": _pairs(r["attempts"]), "winner": int(r["winner"])}
-
-
 ## Either player pressed "Roll off". The host rolls; a guest asks the host once; after the result it does nothing.
 func press() -> void:
 	if not result.is_empty():
