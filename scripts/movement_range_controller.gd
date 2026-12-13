@@ -38,6 +38,7 @@ const LABEL_OUTLINE: int = 6
 
 # === Private variables ===
 
+static var _band_core: Object
 var _active: Dictionary = {}  # model_node (Node3D) -> true while its indicator is shown
 var _terrain_at := Callable() # the live overlay's type-at-point query, found once by node name
 
@@ -183,23 +184,15 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		var in_terrain := true
 		if float(rp.get("terrain_within_in", 0.0)) > 0.0:
 			in_terrain = _grounded_in_terrain(props, rp, base2)
-		var widened := false
-		if not bool(done2.get("advance", false)) and in_terrain:
-			var adv_mod := int(rp.get("advance_mod", 0))
-			advance += adv_mod
-			widened = widened or adv_mod > 0
-		if not bool(done2.get("rush", false)) and in_terrain:
-			var rush_mod := int(rp.get("rush_mod", 0))
-			if bool(rp.get("charge_only", false)):
-				# Rapid Charge (+ Aura), v3.5.3: "moves +4\" when using Charge actions" — the Charge band only.
-				var charge_mod := int(rp.get("charge_mod", rush_mod))
-				charge_extra += charge_mod
-				widened = widened or charge_mod > 0
-			else:
-				rush += rush_mod
-				charge_extra += int(rp.get("charge_mod", rush_mod)) - rush_mod
-				widened = widened or rush_mod > 0 or int(rp.get("charge_mod", rush_mod)) > 0
-		if widened:
+		if _band_core == null:
+			_band_core = ClassDB.instantiate("NmlCore")
+		var delta: Dictionary = _band_core.call("movement_entry", int(rp.get("advance_mod", 0)),
+			int(rp.get("rush_mod", 0)), int(rp.get("charge_mod", 0)), rp.has("charge_mod"),
+			bool(rp.get("charge_only", false)), in_terrain, bool(done2.get("advance", false)), bool(done2.get("rush", false)))
+		advance += int(delta.advance)
+		rush += int(delta.rush)
+		charge_extra += int(delta.charge_extra)
+		if bool(delta.widened):
 			_note_band_rule(applied, base2)
 		counted[key2] = {"advance": true, "rush": true}
 	# NML-006: active spell tokens with movement modifiers ('+2" advance / +4" rush', once) are stamped
