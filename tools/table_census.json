@@ -45,9 +45,7 @@
     "human_cast": [],
     "planner": [
       "scripts/solo/ai_spell.gd:CAST_BASE_TARGET",
-      "scripts/solo/ai_spell.gd:AURA_RANGE_IN",
-      "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
-      "scripts/solo/ai_spell.gd:COIN_FLIP_P"
+      "scripts/solo/ai_spell.gd:AURA_RANGE_IN"
     ],
     "planner_shared": [],
     "move_executor": [],
@@ -111,6 +109,8 @@
     "scripts/solo/ai_spell.gd:spell_modifier_delta": "Expected value of a buff or debuff spell; called by the controller's five spell value helpers (_modifier_delta, _modifier_value_on_attack, _modifier_value_on_defense, _debuff_value_on_target_attack, _debuff_value_on_target_defense), all of them under _spell_ev_for; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:_side_ev": "Expected attack value of one side with and without a modifier, for spell_modifier_delta, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:official_pick_order": "Orders a caster's spells for the pick; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
+    "scripts/solo/ai_spell.gd:COIN_FLIP_P": "Probability at which the AI waives its token cost in plan_boost. The controller also uses it to explain that choice. The core supplies the cast odds.",
+    "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS": "Minimum expected gain the AI asks for when spending a boost token. The controller quotes it in the choice explanation. It sets no cast target.",
     "scripts/solo/ai_spell.gd:plan_boost": "Decides how many tokens the AI adds to its own cast; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:boost_value_of": "Value of one more token on a cast, for the AI's boost choice; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_ev.gd:block_chance_from": "Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
