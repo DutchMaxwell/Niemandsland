@@ -18,8 +18,6 @@
   "groups": {
     "deploy_sequence": [],
     "deploy_arrival": [
-      "scripts/main.gd:_hotseat_ambush_arrivals",
-      "scripts/main.gd:_online_ambush_arrivals",
       "scripts/main.gd:_solo_mission_reserve_rolls"
     ],
     "deploy_reinforcement": [],
@@ -46,11 +44,8 @@
     ],
     "move_research": [],
     "move_files": [],
-    "sight": [
-      "scripts/main.gd:_solo_has_los"
-    ],
+    "sight": [],
     "coherency": [
-      "scripts/solo/solo_controller.gd:_act_regroup",
       "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
     "round_flow": [
@@ -58,13 +53,10 @@
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/solo/solo_controller.gd:scaled_attacks_report",
       "scripts/solo/solo_controller.gd:effective_attacks"
     ],
     "cover": [],
-    "wounds": [
-      "scripts/main.gd:_solo_prompt_wound_allocation"
-    ],
+    "wounds": [],
     "morale": [],
     "objectives": [],
     "movement": [
@@ -87,7 +79,6 @@
       "scripts/movement_range_controller.gd:_with_bounding",
       "scripts/movement_range_controller.gd:_with_musician",
       "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/solo/solo_controller.gd:charge_from_in",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:move_bands_for_unit",
       "scripts/solo/solo_controller.gd:sim_move_bands",
@@ -391,7 +382,6 @@
         "scripts/main.gd:_solo_ambush_human_turn": "the human's Ambush hand-over prompt: table lock, panel, the placed-unit read, the mission reserve zone and gate warning of _solo_reserve_arrival_violation (the placement stands), the placement stamps and log lines; the round's order and the ready units come from the core door arrival_turn",
         "scripts/main.gd:_solo_log_ambush_variant_lines": "writes the arrival's variant log lines (Beacon note, Rapid Ambush round 1, alias claim of the core door reserve_claim, cargo aboard); decides nothing",
         "scripts/main.gd:_online_ambush_owner_turn": "the owner's side of the online Ambush handshake: asks the core door arrival_turn for its ready units, runs the human prompt, tells the host it is done",
-        "scripts/main.gd:_online_side_has_reserve": "asks the core door arrival_turn whether the side has a unit that may arrive this round; decides nothing",
         "scripts/main.gd:_ambush_turn_timeout_s": "the host's wait bound for an online Ambush answer (maintainer ruling 12.10.: 120 s and a labelled skip); a network timeout, not a rule",
         "scripts/main.gd:_solo_try_ambush_redeploy": "the Ambush Re-Deployment offer at the end of an activation: eligibility is the core door ambush_redeploy_allowed, the AI's may is the ai_layer pick, the human is asked; decides nothing",
         "scripts/solo/solo_controller.gd:_finish_reserve_arrival": "applies the core door arrive_one's answer: moves the models to its positions, books the footprint, clears the reserve flag and writes the arrival stamps (MP latch)",
@@ -447,7 +437,9 @@
         "scripts/solo/solo_controller.gd:occupied_from_live_bases": "reads every on-table unit's live models' base circles (position + base radius + 5 mm physical clearance; destroyed and reserve units skipped) for the arrival placer's occupied list (the core door arrive_one query); decides nothing",
         "scripts/solo/solo_controller.gd:_try_place_reserve_unit": "packs a reserve unit's raw arrival facts (mission_reserve, mission_arrival, arrival_rings, special_rules, zone, objectives, occupied, enemies, beacons, terrain) for the core door arrive_one, lands its answer via _finish_reserve_arrival and writes the beacon/repel/arrival notes; decides nothing",
         "scripts/main.gd:_solo_deploy_done_tail": "the deployment's DONE tail: the start gate is the core door deploy_start_refusal's answer (asked in _units_still_on_tray through _deployment_gate_refuses_start); it hides the panel, flips the engine to the playing phase, logs and routes the first turn the roll-off winner holds (p.7; the winner is the core door roll_off's answer, recorded as winner_is_ai); decides nothing",
-        "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing"
+        "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing",
+        "scripts/main.gd:_hotseat_ambush_arrivals": "Refreshes held units for NmlCore.arrival_turn and runs the named hotseat owner's placement prompt, decides nothing",
+        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing"
       }
     },
     "planner_spell": {
@@ -508,7 +500,8 @@
         "wounds"
       ],
       "adapters": {
-        "scripts/main.gd:_solo_unit_wounds_now": "Sums current wounds on living models of the supplied unit and its joined heroes for NmlCore.step_activation inputs and the melee report, decides nothing"
+        "scripts/main.gd:_solo_unit_wounds_now": "Sums current wounds on living models of the supplied unit and its joined heroes for NmlCore.step_activation inputs and the melee report, decides nothing",
+        "scripts/main.gd:_solo_prompt_wound_allocation": "UI prompt loop that captures the board once and asks NmlCore.wound_alloc_options on the handle after each click for open-prompt budget, legal slots, hero-last refusal and kill-pip status; decides nothing"
       }
     },
     "morale": {
@@ -524,6 +517,7 @@
         "sight"
       ],
       "adapters": {
+        "scripts/main.gd:_solo_has_los": "Packs both centres, radii, heights, living counts and the target Aircraft flag for NmlSight.unit_terrain_los on the current or empty board. Returns the core answer unchanged.",
         "scripts/main.gd:_solo_unit_los_height_m": "Forwards to SoloController.unit_sight_height_m, which packs living model rows (host plus joined heroes) and returns the core door NmlSight.unit_shape(rows)[1] height; decides nothing.",
         "scripts/solo/solo_controller.gd:_has_los": "Pure callable dispatcher: calls unit_los_checker(unit, target) when wired, else los_checker(unit_centre, target_centre) when wired, else returns true when no checker is wired; decides nothing."
       }
@@ -534,7 +528,8 @@
       ],
       "adapters": {
         "scripts/solo/solo_controller.gd:_regroup_land": "lands the core move door's Regroup answer through CoreActivation.land_move, or holds the unit with the core's refusal reason when the answer is not ok; decides nothing",
-        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing"
+        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing",
+        "scripts/solo/solo_controller.gd:_act_regroup": "Lands and reports the gather chosen by _regroup_pick. Asks NmlCore.rush_blocks_shooting before forwarding the target pick and cast plan. The action and epoch checks only name the move in the report and log."
       }
     },
     "targeting": {
@@ -543,7 +538,8 @@
       ],
       "adapters": {
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
-        "scripts/solo/solo_controller.gd:_volley_silence": "words why a volley is silent for the log; decides nothing",
+        "scripts/solo/solo_controller.gd:scaled_attacks_report": "packs raw living-model weapon entries for NmlCore.combat_scaled_attacks_report, emits the dead-weapon alarm on the core's no_living_bearers code, and words the silence code; decides nothing",
+        "scripts/solo/solo_controller.gd:_volley_silence": "words the core's VolleySilence code for the battle log; decides nothing",
         "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing"
       }
     },
@@ -562,7 +558,9 @@
         "scripts/movement_range_controller.gd:base_radius_for_props": "Converts unit base mm dimensions from props to metres (32 mm default) for ring geometry and terrain radius fallback; decides no movement rule.",
         "scripts/movement_range_controller.gd:_flush_band_trace": "Writes the band-trace verdict to the battle log and clears the trace key; decides nothing.",
         "scripts/movement_range_controller.gd:_terrain_sampler": "Locates and caches TerrainOverlay.get_terrain_at_world_position from the scene tree; decides nothing.",
-        "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule."
+        "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule.",
+        "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
+        "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing."
       }
     },
     "weapon_profiles": {
@@ -751,7 +749,8 @@
       "scripts/main.gd:_solo_deploy_ask"
     ],
     "scripts/main.gd:_solo_mission_reserve_rolls": [
-      "@deploy_arrival",
+      "scripts/main.gd:_hotseat_ambush_arrivals",
+      "scripts/main.gd:_online_ambush_arrivals",
       "scripts/main.gd:_solo_alternate_ambush_arrivals"
     ],
     "scripts/main.gd:_solo_mission_reserves_set_aside": [
@@ -1445,10 +1444,6 @@
       "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
       "scripts/solo/solo_controller.gd:_ai_pick_flank"
     ],
-    "scripts/solo/solo_controller.gd:charge_from_in": [
-      "scripts/solo/solo_controller.gd:execute_intent",
-      "scripts/solo/solo_controller.gd:shoot_reach_gap_in"
-    ],
     "scripts/solo/solo_controller.gd:charge_illegal_why": [
       "scripts/solo/solo_controller.gd:_act",
       "scripts/solo/solo_controller.gd:player_intent",
@@ -1490,9 +1485,6 @@
     ],
     "scripts/deployment_roll_off.gd:mint_seed": [
       "scripts/deployment_roll_off.gd:_host_roll"
-    ],
-    "scripts/solo/solo_controller.gd:scaled_attacks_report": [
-      "scripts/main.gd:_solo_shot_eligibility"
     ],
     "scripts/solo/solo_controller.gd:effective_attacks": [
       "scripts/solo/solo_controller.gd:scaled_attacks_report"

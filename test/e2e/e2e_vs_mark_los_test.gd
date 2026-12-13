@@ -244,6 +244,28 @@ func test_the_hover_line_reads_the_volumetric_truth_and_hangs_at_the_real_height
 # a regression. The fixture is the ground control above: a shooter standing in the container's
 # own footprint sees nothing at all — except a flyer.
 
+func test_centre_sight_checks_both_ends_before_aircraft_or_an_empty_board() -> void:
+	var board: Node3D = _main.terrain_overlay
+	_container_patch(board)
+	var pair := _shooter_and_ground_target(0.0)
+	var observer := pair[0] as GameUnit
+	var target := pair[1] as GameUnit
+	assert_bool(SoloHarness.centre_sight(_main, observer, target)).is_false()
+	_main.terrain_overlay = null
+	assert_bool(SoloHarness.centre_sight(_main, observer, target)).is_true()
+	_main.terrain_overlay = board
+	target.unit_properties["special_rules"] = ["Aircraft"]
+	assert_bool(SoloHarness.centre_sight(_main, observer, target)).is_true()
+	(observer.models[0] as ModelInstance).is_alive = false
+	assert_bool(SoloHarness.centre_sight(_main, observer, target)).is_false()
+	(observer.models[0] as ModelInstance).is_alive = true
+	(target.models[0] as ModelInstance).is_alive = false
+	assert_bool(SoloHarness.centre_sight(_main, observer, target)).is_false()
+	_main.terrain_overlay = null
+	assert_bool(SoloHarness.centre_sight(_main, observer, target)).is_false()
+	_main.terrain_overlay = board
+
+
 func test_an_aircraft_target_is_visible_from_inside_the_container() -> void:
 	_container_patch(_main.terrain_overlay)
 	var pair := _shooter_and_ground_target(0.0)
@@ -258,7 +280,7 @@ func test_an_aircraft_target_is_visible_from_inside_the_container() -> void:
 			"per-model shooting query hides it behind terrain: the TARGET cylinder built in " +
 			"main.gd _solo_sighted_count never carries the aircraft flag the sight looks for.") \
 		.is_greater(0)
-	assert_bool(_main._solo_has_los(shooter, flyer)) \
+	assert_bool(SoloHarness.centre_sight(_main, shooter, flyer)) \
 		.override_failure_message("P6 — the unit-centre sight test (melee display, breath, spell targeting) " +
 			"hides an Aircraft behind terrain too: main.gd _solo_has_los builds its target cylinder without " +
 			"the is_aircraft flag.") \

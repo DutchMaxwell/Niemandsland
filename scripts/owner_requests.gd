@@ -30,7 +30,7 @@ func _init(net_of: Callable, slot_of: Callable, log_line: Callable) -> void:
 
 
 func _net() -> Variant:
-	return _net_of.call()
+	return _net_of.call() if _net_of.is_valid() else null
 
 
 func _tree() -> SceneTree:

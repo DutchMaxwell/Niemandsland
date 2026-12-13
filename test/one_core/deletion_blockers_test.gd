@@ -776,8 +776,10 @@ func test_the_table_melee_gap_is_gone() -> void:
 	var ca_src := _source(ACTIVATION)
 	assert_bool(_span(ca_src, "static func melee_gap(").contains("rules_core().melee_gap(")) \
 		.override_failure_message("melee_gap must ask the core").is_true()
-	assert_bool(_span(sc_src, "func charge_from_in(").contains("CoreActivation.melee_gap(")) \
-		.override_failure_message("the 3.6 charge-from distance must be the core's gap").is_true()
+	assert_bool(_span(sc_src, "func charge_from_in(").contains("CoreActivation.charge_from_in(")) \
+		.override_failure_message("charge_from_in must forward through CoreActivation.charge_from_in").is_true()
+	assert_bool(_span(ca_src, "static func charge_from_in(").contains("rules_core().charge_from_in(")) \
+		.override_failure_message("CoreActivation.charge_from_in must ask the core").is_true()
 
 
 ## Code Red d3 (planner family): a unit's weapon profiles are the core's (`NmlCore.weapon_profiles`); AiShooting's own
@@ -1603,6 +1605,16 @@ func test_the_table_sighted_count_is_gone() -> void:
 		"the table's per-model sighted count is back").is_false()
 	assert_bool(_span(src, "func _solo_sighted_count(").contains(".sighted(")).override_failure_message(
 		"_solo_sighted_count does not ask the core").is_true()
+
+
+func test_melee_hover_reads_centre_sight_without_deciding_it() -> void:
+	var src := _source(MAIN)
+	var query := _span(src, "func _solo_has_los(")
+	var hover := _span(src, "func _solo_update_los_line(")
+	assert_bool(query.contains(".unit_terrain_los(")).override_failure_message("centre sight bypasses the core").is_true()
+	assert_bool(query.contains("return false") or query.contains("return true")).is_false()
+	assert_bool(hover.contains("_solo_has_los(")).is_true()
+	assert_bool(hover.contains("is_aircraft(") or hover.contains(".terrain_los(")).is_false()
 
 
 ## D7 drop: once the judge asked the core, the table's member list for it had no caller left. RED: bring it back.
