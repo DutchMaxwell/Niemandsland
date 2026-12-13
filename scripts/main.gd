@@ -10866,21 +10866,34 @@ func _reinforcement_owner_spots(original: GameUnit, radii: Array, auto_spots: Ar
 
 
 ## Every standing base that a returning model may not overlap. The original's own parked casualties
-## are excluded: they sit on the army tray, not on the table. From rules epoch 73 an ENEMY base blocks
-## out to the 9" ring (Reinforcement 3.6); `original == null` (another caller) keeps plain bases.
+## are excluded: they sit on the army tray, not on the table. WHICH bases block and with WHICH radius
+## (the base, or the base plus the reinforcement enemy ring for an ENEMY model, Reinforcement 3.6 from
+## rules epoch 73) is the core door reinforcement_blockers' answer: the table gathers each standing
+## model's facts (side, base radius, position, reserve and embarked flags) and passes the circles on;
+## `original == null` (another caller) keeps plain bases.
 func _reinforcement_blockers(original: GameUnit) -> Array:
-	var blockers: Array = []
+	var facts: Array = []
 	for g in opr_army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu == original or SoloController.unit_in_reserve(gu):
+		if gu == null or gu == original:
 			continue
-		var ring: float = 0.0
-		if original != null and int(gu.unit_properties.get("player_id", 0)) != int(original.unit_properties.get("player_id", 0)):
-			ring = float(SoloController.reinforcement_zone_of(original)["ring_m"])
+		var pid := int(gu.unit_properties.get("player_id", 0))
+		var reserve := SoloController.unit_in_reserve(gu)
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
-			if mi.node != null and is_instance_valid(mi.node) and not bool(mi.node.get_meta("embarked", false)):
-				blockers.append({"p": mi.node.global_position, "r": SoloController.model_base_radius_m(mi) + ring})
+			if mi.node != null and is_instance_valid(mi.node):
+				facts.append([pid, mi.node.global_position.x, mi.node.global_position.z,
+					SoloController.model_base_radius_m(mi), reserve, bool(mi.node.get_meta("embarked", false))])
+	var own_player := -1
+	var ring := 0.0
+	if original != null:
+		own_player = int(original.unit_properties.get("player_id", 0))
+		ring = float(SoloController.reinforcement_zone_of(original)["ring_m"])
+	var answer: Array = (ClassDB.instantiate("NmlCore") as Object).call("reinforcement_blockers", facts, own_player, ring)
+	var blockers: Array = []
+	for c: Dictionary in answer:
+		var pos := c["pos"] as Vector2
+		blockers.append({"p": Vector3(pos.x, 0.0, pos.y), "r": float(c["radius"])})
 	return blockers
 
 

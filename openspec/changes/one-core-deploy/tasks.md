@@ -218,3 +218,6 @@ existing deployment parity suites green with zero script errors.
   `arrive_one`; it decides nothing (#4559).
 - [x] 14.5 refactor(deploy): the round a Spawn or Split unit counts as having arrived comes from the rules core
   (`NmlCore.arrival_stamp`: which origins count, from `EPOCH_73_V36`); `main._solo_stamp_rule_unit_arrival` is an adapter.
+- [x] 14.6 refactor(deploy): the Reinforcement blocker circles — which bases block a returning copy, and with which
+  radius (the base, or the base plus the enemy ring) — ask the rules core (`NmlCore.reinforcement_blockers`);
+  `main._reinforcement_blockers` gathers the model facts and is an adapter.

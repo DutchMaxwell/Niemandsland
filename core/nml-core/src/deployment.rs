@@ -5265,6 +5265,42 @@ pub fn reinforcement_zone(stat: &crate::unit::UnitStatic, round: i64, rules_epoc
     }
 }
 
+/// D7-R12 — one standing model as the Reinforcement blocker list reads it (the table's `_reinforcement_blockers`,
+/// main.gd): the facts `rollout::reinforcement_arrivals` already reads off its own state for the same question —
+/// `live_bases`' friendly discs and the enemy discs it feeds `arrive_one`.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+pub struct ReinforcementBlocker {
+    /// The model's unit's player: the side it stands for.
+    pub player: i64,
+    /// The model's world XZ position, metres.
+    pub pos: (f64, f64),
+    /// The model's base bounding radius, metres.
+    pub base_radius_m: f64,
+    /// Its unit is in reserve: it stands nowhere, it projects nothing.
+    pub reserve: bool,
+    /// The model rides in a transport: it projects nothing.
+    pub embarked: bool,
+}
+
+/// D7-R12 — the circles a returning Reinforcement copy may not overlap, one per blocking model, in metres. Every
+/// live, non-reserve, non-embarked model blocks with its own base radius; an ENEMY model (a player other than
+/// `own_player`) blocks with its base radius plus the reinforcement enemy ring — `reinforcement_zone`'s `ring_m`,
+/// the Ambush 9" from `EPOCH_73_V36` (Reinforcement 3.6). `own_player < 0` (no original unit — another caller)
+/// keeps plain bases. The same two lists the round-start arrival search builds for `arrive_one`
+/// (`rollout::reinforcement_arrivals`: `live_bases`' friendly discs, the enemy discs at
+/// `own_ring_m.max(min_dist_m) + pad_m`), so the table's blocker list and the core's own arrival search answer
+/// one question.
+pub fn reinforcement_blockers(models: &[ReinforcementBlocker], own_player: i64, enemy_ring_m: f64) -> Vec<Occupied> {
+    models.iter()
+        .filter(|m| !m.reserve && !m.embarked)
+        .map(|m| Occupied {
+            pos: m.pos,
+            radius: m.base_radius_m
+                + if own_player >= 0 && m.player != own_player { enemy_ring_m } else { 0.0 },
+        })
+        .collect()
+}
+
 /// Whether a Reinforcement copy for which `placed` of its `size` models found a spot arrives or is lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReinforcementPlace {
