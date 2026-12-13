@@ -22,11 +22,9 @@
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
-      "scripts/main.gd:_solo_mission_reserve_rolls",
-      "scripts/main.gd:_solo_stamp_rule_unit_arrival"
+      "scripts/main.gd:_solo_mission_reserve_rolls"
     ],
     "deploy_reinforcement": [
-      "scripts/main.gd:_reinforcement_blockers",
       "scripts/main.gd:_reinforcement_pick_spots"
     ],
     "deploy_placement": [
@@ -268,6 +266,7 @@
         "scripts/main.gd:_solo_deploy_phase_advance": "the turn hand-over: asks the core door deploy_turn (through _solo_deploy_ask), carries out its answer (through _solo_deploy_follow) and on the core's DONE hands on to _solo_deploy_done_tail (adapter); decides nothing",
         "scripts/main.gd:_solo_deploy_follow": "carries out the core door deploy_turn's answer on the table (opens the phases it names, routes the named side's turn, sets aside the reserve it counts); decides nothing",
         "scripts/main.gd:_solo_set_unit_visible": "shows or hides a unit's models and relays it",
+        "scripts/main.gd:_solo_stamp_rule_unit_arrival": "asks the core door arrival_stamp which rule-unit origins count as an arrival at this epoch and writes the round it answers; decides nothing",
         "scripts/main.gd:_solo_strip_fire": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_style_rect": "bounding box of a zone polygon for the core door deploy_place",
         "scripts/main.gd:_solo_terrain_sampler": "hands the board's terrain lookup to the core door arrive_one query, decides nothing",
@@ -279,6 +278,7 @@
         "scripts/main.gd:_tray_names": "builds a log or prompt text from values other functions decided",
         "scripts/main.gd:core_objectives_generate": "packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing",
         "scripts/main.gd:_reinforcement_model_radius": "reads the original model's base radius (the default radius when that model is gone) for the arrival query and the placement ghost; decides nothing",
+        "scripts/main.gd:_reinforcement_blockers": "packs every standing model's facts (side, base radius, position, reserve and embarked flags) for the core door reinforcement_blockers and returns its circles (which bases block the returning copy, and with which radius); decides nothing",
         "scripts/main.gd:_solo_defender_places_markers": "carries out the core door objectives_generate (count roll, layout, spots) when the catalog names the defender as placer and the AI defends: draws the markers, hands them to the deployment gates and logs; decides nothing",
         "scripts/main.gd:_solo_mission_rounds": "reads the mission's round count from the catalog (SOLO_GAME_ROUNDS when none); decides nothing",
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
@@ -723,10 +723,6 @@
     "scripts/main.gd:_solo_secret_markers_assign": [
       "@deploy_sequence",
       "scripts/main.gd:_solo_roles_set"
-    ],
-    "scripts/main.gd:_solo_stamp_rule_unit_arrival": [
-      "scripts/main.gd:_on_remote_unit_created",
-      "scripts/main.gd:_solo_create_rule_unit"
     ],
     "scripts/main.gd:_solo_vip_setup": [
       "@deploy_sequence",
