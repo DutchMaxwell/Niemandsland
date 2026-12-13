@@ -269,3 +269,46 @@ func test_each_round_start_runs_one_ambush_path_once(timeout := 120000) -> void:
 	assert_int(_main.opr_army_manager.current_round).is_equal(3)
 	assert_int(text.count("Reserve roll:")).override_failure_message("Next Round: one die again:\n%s" % text).is_equal(1)
 	assert_int(_ambush_requests_for(2)).override_failure_message("Next Round: the owner asked once (wire: %s)" % str(_net.wire)).is_equal(1)
+
+
+func test_round_zero_cannot_open_an_online_turn_even_with_ready_reserves() -> void:
+	# The room already sees round two. A stale round-zero request must stop before the owner lookup.
+	_main.opr_army_manager.current_round = 2
+	_mission("the_rescue", 1)
+	var held := _mission_reserve(2, "Held")
+	var guest := _unit(2, "Guest", TRAY)
+	guest.unit_properties["ambush_reserve"] = true
+	await Reserve.online_ambush_arrivals(_main, 0, 2)
+	assert_str(_log_text()).not_contains("Reserve roll:")
+	assert_bool(held.unit_properties.has("mission_arrival_round")).is_false()
+	assert_int(_ambush_requests_for(2)).is_equal(0)
+	assert_bool(SoloController.unit_in_reserve(guest)).is_true()
+
+
+func test_guest_timeout_hands_over_to_the_host_once_with_two_ready_units() -> void:
+	_main.opr_army_manager.current_round = 2
+	var first := _unit(1, "HostFirst", TRAY)
+	var second := _unit(1, "HostSecond", TRAY)
+	var guest := _unit(2, "Guest", TRAY)
+	for unit in [first, second, guest]:
+		unit.unit_properties["ambush_reserve"] = true
+	Reserve.online_ambush_arrivals(_main, 2, 2)
+	var deadline := Time.get_ticks_msec() + 5000
+	while not Reserve.prompt_open(_main) and Time.get_ticks_msec() < deadline:
+		await _runner.simulate_frames(2)
+	assert_int(_ambush_requests_for(2)).is_equal(1)
+	for frame in _net.wire:
+		if frame["t"] == "request_ambush_turn":
+			assert_int(frame["to"]).is_equal(GUEST_PEER)
+			assert_int(frame["p"]["round"]).is_equal(2)
+	assert_str(_log_text()).contains("P2 Ambush (round 2): no answer")
+	assert_str(Reserve.prompt_text(_main)).contains(first.get_name()).contains(second.get_name())
+	E2EBoot.place_unit_at(first, Vector3.ZERO)
+	Reserve.unit_placed(_main)
+	await _runner.simulate_frames(6)
+	assert_bool(SoloController.unit_in_reserve(first)).is_false()
+	assert_bool(SoloController.unit_in_reserve(second)).is_true()
+	assert_bool(SoloController.unit_in_reserve(guest)).is_true()
+	assert_bool(Reserve.prompt_open(_main)).is_false()
+	assert_int(_ambush_requests_for(1)).is_equal(0)
+	assert_int(_ambush_requests_for(2)).is_equal(1)
