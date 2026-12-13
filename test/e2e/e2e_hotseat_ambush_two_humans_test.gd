@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## prompt (the "keep waiting" button), the real battle_log.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Reserve := preload("res://test/support/reserve_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -91,3 +92,52 @@ func test_a_side_without_reserves_is_not_prompted(timeout := 120000) -> void:
 	assert_int(_line_index("P1 Ambush")) \
 		.override_failure_message("step 2.6c — a side with no reserves was prompted").is_equal(-1)
 	await E2EBoot.settle(get_tree())
+
+
+## The same two ready units. Solo passes only on "keep waiting". Hotseat consumes
+## the side's one hand-over even on placement. Pin the difference before changing either driver.
+func _place_first(solo: bool) -> GameUnit:
+	var first := _reserve_unit(1, "First", Vector3(-2, 0, 0))
+	var other := _reserve_unit(1, "Second", Vector3(-2, 0, 0.3))
+	Reserve.local_arrivals(_main, 2, 1, solo)
+	await _runner.simulate_frames(4)
+	assert_str(Reserve.prompt_text(_main)).contains(first.get_name()).contains(other.get_name())
+	E2EBoot.place_unit_at(first, Vector3(-0.09, 0, 0))
+	Reserve.unit_placed(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(SoloController.unit_in_reserve(first)).is_false()
+	assert_bool(SoloController.unit_in_reserve(other)).is_true()
+	return other
+
+
+func test_hotseat_hands_over_once_even_when_the_opener_has_another_unit() -> void:
+	_hotseat_automatic()
+	SoloHarness.controller(_main)
+	var next := _reserve_unit(2, "Opponent", Vector3(2, 0, 0))
+	await _place_first(false)
+	assert_str(Reserve.prompt_text(_main)).contains(next.get_name()).not_contains("Second")
+	Reserve.keep_waiting(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_main)).is_false()
+	assert_bool(SoloController.unit_in_reserve(next)).is_true()
+
+
+func test_solo_offers_the_second_unit_after_the_opponent_finds_no_spot() -> void:
+	var sc := SoloHarness.start(_main)
+	SoloHarness.instant(_main)
+	# An enemy at the centre of a one-foot square leaves no point beyond nine inches.
+	_main.table.table_size = Vector2.ONE
+	var guard_unit := E2EBoot.make_unit(_main, 1, "Guard", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[guard_unit.unit_id] = guard_unit
+	var blocked := _reserve_unit(2, "Blocked", Vector3(2, 0, 0))
+	blocked.unit_properties["special_rules"] = ["Ambush"]
+	sc.ambush_reserve = [blocked]
+	var other := await _place_first(true)
+	assert_bool(Reserve.prompt_open(_main)).is_true()
+	assert_str(Reserve.prompt_text(_main)).contains(other.get_name()).not_contains("First")
+	Reserve.keep_waiting(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_main)).is_false()
+	assert_int(_line_index("no clear spot")).is_greater_equal(0)
+	assert_bool(SoloController.unit_in_reserve(blocked)).is_true()
+	assert_bool(SoloController.unit_in_reserve(other)).is_true()
