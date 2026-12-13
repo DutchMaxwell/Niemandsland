@@ -6687,7 +6687,7 @@ func state_digest() -> String:
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
 ## winner through as `first_opener`.
 func roll_off() -> int:
-	var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+	var r: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("roll_off_stream", _rng)   # the rules core draws the dice and advances _rng inside the binding
 	for pair: Array in r["attempts"]:
 		_record_roll_off(int(pair[0]), int(pair[1]))
 	return int(r["winner"])
