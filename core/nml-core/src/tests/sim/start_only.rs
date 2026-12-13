@@ -618,3 +618,109 @@ fn a_blocked_named_casualty_leaves_the_other_member_named() {
     let got: Vec<(String, usize)> = restored_of(&st, &state, &revived).0.into_iter().map(|r| (r.key, r.dead)).collect();
     assert_eq!(got, [("ah".to_string(), 0)], "the door is told the hero's casualty");
 }
+
+fn mixed_carrier(wm: Vec<i64>, standing: &[i64]) -> (State, Vec<UnitStatic>) {
+    let (mut st, statics) = carrier(wm.len(), 2, standing);
+    let mut rean = st.profiles.list[0].clone();
+    rean.wounds_max = wm;
+    st.profiles = Rc::new(Profiles { list: vec![rean, st.profiles.list[1].clone()], index: HashMap::new() });
+    (st, statics)
+}
+
+fn at_epoch(rules_epoch: u32) -> Seams {
+    Seams { rules_epoch, ..Seams::default() }
+}
+
+/// #4293 (`EPOCH_140_REANIMATION_TAIL_WOUNDS`): standing models sit at the tail of `wounds_max` (`wounds_max[d + m]`).
+/// Below epoch 140, `reanimation_entries` read from the front (`wounds_max[m]`), rolling 10 dice instead of 6 on
+/// `[3, 3, 1, 1]` with `[1, 1]` standing and over-healing a Tough(1) model to 3 wounds; from epoch 140 it rolls 6 dice,
+/// offers no `slot:` heal on full Tough(1) models and never heals any standing slot above `wounds_max[d + m]`.
+#[test]
+fn mixed_wounds_reanimation_reads_the_tail_from_epoch_140() {
+    use crate::acts::{EPOCH_139_LONE_HERO_ACTIVATES, EPOCH_140_REANIMATION_TAIL_WOUNDS};
+    let (st, statics) = mixed_carrier(vec![3, 3, 1, 1], &[1, 1]);
+
+    // Pre-140 leg (byte-exact legacy replay): 10 dice, offers phantom slot heals, heals Tough(1) to 3 wounds.
+    let old_roll = ask_with(&st, &statics, at_epoch(EPOCH_139_LONE_HERO_ACTIVATES), &[Input::Begin, Input::Start]);
+    assert!(matches!(old_roll, ActStep::NeedRoll { count: 10, .. }), "below epoch 140 keeps legacy 10-die pool: {old_roll:?}");
+    let old_choice = ask_with(&st, &statics, at_epoch(EPOCH_139_LONE_HERO_ACTIVATES), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 1, 1, 1, 1, 1, 1, 1, 1]), choice("")]);
+    assert!(matches!(old_choice, ActStep::NeedChoice { ref options, .. } if options == &["slot:a:0", "slot:a:1", "dead:a:0", "dead:a:1"]), "{old_choice:?}");
+    let old_end = done(ask_with(&st, &statics, at_epoch(EPOCH_139_LONE_HERO_ACTIVATES), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 1, 1, 1, 1, 1, 1, 1, 1])])).0;
+    assert_eq!(old_end.wounds[0], vec![3, 1], "below epoch 140 keeps legacy Phase A over-heal");
+
+    // Epoch 140 leg: 6 dice, no slot heals on full Tough(1) models, no standing slot exceeds wounds_max[d + m].
+    let new_roll = ask_with(&st, &statics, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start]);
+    assert!(matches!(new_roll, ActStep::NeedRoll { count: 6, .. }), "from epoch 140 only the two fallen Tough(3) models contribute 6 dice: {new_roll:?}");
+    let new_choice = ask_with(&st, &statics, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 1, 1, 1, 1]), choice("")]);
+    assert!(matches!(new_choice, ActStep::NeedChoice { ref options, .. } if options == &["dead:a:0", "dead:a:1"]), "full Tough(1) survivors are not offered: {new_choice:?}");
+    let new_end = done(ask_with(&st, &statics, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 1, 1, 1, 1])])).0;
+    assert_eq!((new_end.alive[0], new_end.wounds[0].clone()), (4, vec![1, 1, 1, 1]), "both fallen Tough(3) models stand up at 1W; Tough(1) models stay at 1W");
+    let wm = &new_end.profile(0).wounds_max;
+    let d = wm.len() - new_end.wounds[0].len();
+    for (m, &w) in new_end.wounds[0].iter().enumerate() {
+        assert!(w <= wm[d + m], "slot {m} has {w} > wounds_max[{}]={}", d + m, wm[d + m]);
+    }
+
+    // Converse: wounded standing Tough(3) at the tail behind fallen Tough(1) casualties (`[1, 1, 3, 3]`, standing `[2, 3]`).
+    let (st_hi, statics_hi) = mixed_carrier(vec![1, 1, 3, 3], &[2, 3]);
+    let old_hi = ask_with(&st_hi, &statics_hi, at_epoch(EPOCH_139_LONE_HERO_ACTIVATES), &[Input::Begin, Input::Start]);
+    assert!(matches!(old_hi, ActStep::NeedRoll { count: 2, .. }), "below epoch 140 missed the standing Tough(3)'s missing wound: {old_hi:?}");
+    let new_hi = ask_with(&st_hi, &statics_hi, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start]);
+    assert!(matches!(new_hi, ActStep::NeedRoll { count: 3, .. }), "from epoch 140 counts the standing Tough(3)'s missing wound too: {new_hi:?}");
+    let hi_end = done(ask_with(&st_hi, &statics_hi, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start, Input::Faces(vec![6, 1, 1])])).0;
+    assert_eq!((hi_end.alive[0], hi_end.wounds[0].clone()), (2, vec![3, 3]), "1 success heals the standing Tough(3) to its max 3");
+}
+
+/// #4293 (`EPOCH_140_REANIMATION_TAIL_WOUNDS`): automatic restores keep each restored casualty in a slot whose
+/// `wounds_max[d + m]` holds it, and `restored_of` reports each casualty's own wounds and spot. Below epoch 140,
+/// ascending casualties `[1, 3]` restored by prepending at slot 0 left Tough(3)'s 2 wounds in slot 0 (`wounds_max[0] = 1`).
+#[test]
+fn ascending_mixed_casualties_restore_into_their_own_max_from_epoch_140() {
+    use crate::acts::{EPOCH_139_LONE_HERO_ACTIVATES, EPOCH_140_REANIMATION_TAIL_WOUNDS};
+    let (st, statics) = mixed_carrier(vec![1, 3, 1, 3], &[1, 3]);
+
+    // Ascending `[1, 3, 1, 3]`, 2 fallen `[1, 3]`, 3 successes -> dead:a:0 (1W) and dead:a:1 (2W).
+    let old_end = done(ask_with(&st, &statics, at_epoch(EPOCH_139_LONE_HERO_ACTIVATES), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 6, 1])])).0;
+    assert_eq!(old_end.wounds[0], vec![2, 1, 1, 3], "below epoch 140 prepended Tough(3)'s 2W into slot 0 (max 1)");
+
+    let spots = crate::sim::revive_spots(&statics, &st, 0, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), None);
+    assert_eq!(spots.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["dead:a:0", "dead:a:1"]);
+    let ActStep::Done { state: new_end, revived, .. } = ask_with(&st, &statics, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 6, 1])]) else { panic!("new done") };
+    assert_eq!((new_end.alive[0], new_end.wounds[0].clone()), (4, vec![1, 2, 1, 3]), "from epoch 140 each restored casualty sits in its own wounds_max slot");
+    let (landed, _) = restored_of(&st, &new_end, &revived);
+    assert_eq!(landed.len(), 2);
+    let r0 = landed.iter().find(|r| r.dead == 0).expect("dead:a:0 reported");
+    let r1 = landed.iter().find(|r| r.dead == 1).expect("dead:a:1 reported");
+    assert_eq!((r0.wounds, r0.at), (1, spots[0].1), "dead:a:0 (Tough 1) keeps 1W and its ring spot");
+    assert_eq!((r1.wounds, r1.at), (2, spots[1].1), "dead:a:1 (Tough 3) keeps 2W and its ring spot");
+
+    // Three ascending casualties `[1, 2, 3, 1, 1]`, 5 successes -> dead:a:0 (1W), dead:a:1 (2W), dead:a:2 (2W);
+    // without slot alignment, prepending puts 2W in slot 0 (max 1). From epoch 140: `[1, 2, 2, 1, 1]`.
+    let (st_3, statics_3) = mixed_carrier(vec![1, 2, 3, 1, 1], &[1, 1]);
+    let spots_3 = crate::sim::revive_spots(&statics_3, &st_3, 0, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), None);
+    assert_eq!(spots_3.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["dead:a:0", "dead:a:1", "dead:a:2"]);
+    let ActStep::Done { state: end_3, revived: rev_3, .. } = ask_with(&st_3, &statics_3, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 6, 6, 6, 1])]) else { panic!("3-casualty done") };
+    assert_eq!((end_3.alive[0], end_3.wounds[0].clone()), (5, vec![1, 2, 2, 1, 1]));
+    let wm_3 = &end_3.profile(0).wounds_max;
+    for (m, &w) in end_3.wounds[0].iter().enumerate() {
+        assert!(w <= wm_3[m], "slot {m} has {w} > wounds_max[{m}]={}", wm_3[m]);
+    }
+    let (landed_3, _) = restored_of(&st_3, &end_3, &rev_3);
+    for (dead_k, want_w, spot_idx) in [(0, 1, 0), (1, 2, 1), (2, 2, 2)] {
+        let r = landed_3.iter().find(|r| r.dead == dead_k).expect("casualty reported");
+        assert_eq!((r.wounds, r.at), (want_w, spots_3[spot_idx].1), "dead:a:{dead_k} keeps its wounds and ring spot");
+    }
+
+    // Partial restore `[2, 1, 3, 1, 1]`, 3 fallen `[2, 1, 3]`, 2 successes -> dead:a:1 (1W) and dead:a:0 (1W) stand up,
+    // dead:a:2 (3W) stays down; tail wounds_max[1..5] = [1, 3, 1, 1], and dead:a:1 lands at slot 0 (max 1), dead:a:0 at slot 1 (max 3).
+    let (st_p, statics_p) = mixed_carrier(vec![2, 1, 3, 1, 1], &[1, 1]);
+    let spots_p = crate::sim::revive_spots(&statics_p, &st_p, 0, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), None);
+    assert_eq!(spots_p.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["dead:a:1", "dead:a:0", "dead:a:2"]);
+    let ActStep::Done { state: p_end, revived: p_rev, .. } = ask_with(&st_p, &statics_p, at_epoch(EPOCH_140_REANIMATION_TAIL_WOUNDS), &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 1, 1, 1, 1])]) else { panic!("partial done") };
+    assert_eq!((p_end.alive[0], p_end.wounds[0].clone()), (4, vec![1, 1, 1, 1]));
+    let (p_landed, _) = restored_of(&st_p, &p_end, &p_rev);
+    let p1 = p_landed.iter().find(|r| r.dead == 1).expect("dead:a:1 reported");
+    let p0 = p_landed.iter().find(|r| r.dead == 0).expect("dead:a:0 reported");
+    assert_eq!((p1.wounds, p1.at), (1, spots_p[0].1), "dead:a:1 keeps 1W and its ring spot");
+    assert_eq!((p0.wounds, p0.at), (1, spots_p[1].1), "dead:a:0 keeps 1W and its ring spot");
+}

@@ -1650,7 +1650,8 @@ pub(crate) fn tray_reanimation(
         members.retain(|&u| statics[next.roster.profile[u]].reanimation.is_some()); // a fallen joined hero without the rule is not in the pool
     }
     // The pool — WOUND CURRENCY, per member of the carrying chain.
-    let (mut gaps, mut dead) = reanimation_entries(next, &members, false);
+    let tail_wounds = rule_on(seams.rules_epoch, crate::acts::EPOCH_140_REANIMATION_TAIL_WOUNDS);
+    let (mut gaps, mut dead) = reanimation_entries(next, &members, tail_wounds);
     // The casualties not stood up yet, by their ordinal at this start (`dead:<key>:<k>`): the door lands the model each restore names.
     let mut unrevived = dead.clone();
     let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.2).sum::<i64>();
@@ -1755,6 +1756,7 @@ pub(crate) fn tray_reanimation(
             left -= top;
         }
     }
+    let mut phase_b: Vec<(usize, usize, usize, i64)> = Vec::new();
     for &(u, k, cost, planned) in &plan {
         if !spot_rule && left <= 0 {
             break;
@@ -1797,9 +1799,17 @@ pub(crate) fn tray_reanimation(
         };
         let back = if spot_rule { planned } else { cost.min(left).max(1) };
         restore_model(next, u, spot, r, back);
+        let rev_idx = shot.revived.len();
         shot.revived.push((u, k));
+        phase_b.push((u, rev_idx, k, cost));
         left -= if spot_rule { 0 } else { back };
         say(tray, shot, format!("Reanimation: 1 model restored ({back} wound(s) back)"));
+    }
+    if tail_wounds {
+        for &u in &members {
+            let placed: Vec<(usize, usize, i64)> = phase_b.iter().filter(|e| e.0 == u).map(|e| (e.1, e.2, e.3)).collect();
+            align_restored_slots(next, shot, u, &placed);
+        }
     }
 }
 
@@ -1854,6 +1864,47 @@ fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) 
     Rc::make_mut(&mut next.radii)[u].insert(0, r);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
+}
+
+/// #4293 (`EPOCH_140_REANIMATION_TAIL_WOUNDS`): align Phase-B restored slots `0..r` of unit `u` with their tail
+/// `wounds_max[d'..d'+r]` slots so no restore leaves a model above its max, keeping `shot.revived` aligned with
+/// `restored_of`'s reverse-slot read (`(0..back).rev()`). Uniform `wounds_max` ranges keep their restore order.
+fn align_restored_slots(next: &mut State, shot: &mut ShootResult, u: usize, placed: &[(usize, usize, i64)]) {
+    let r = placed.len();
+    if r < 2 {
+        return;
+    }
+    let wm = next.profile(u).wounds_max.clone();
+    let d_after = wm.len().saturating_sub(next.wounds[u].len());
+    let Some(target_wm) = wm.get(d_after..d_after + r) else { return };
+    if target_wm.windows(2).all(|w| w[0] == w[1]) {
+        return;
+    }
+    let mut by_cost: Vec<usize> = (0..r).collect();
+    by_cost.sort_by_key(|&old_slot| {
+        let (_, dead_k, cost) = placed[r - 1 - old_slot];
+        (cost, dead_k)
+    });
+    let mut by_max: Vec<usize> = (0..r).collect();
+    by_max.sort_by_key(|&new_slot| (target_wm[new_slot], new_slot));
+    let mut perm = vec![0usize; r];
+    for t in 0..r {
+        perm[by_max[t]] = by_cost[t];
+    }
+    let old_w: Vec<i64> = next.wounds[u][..r].to_vec();
+    let old_p: Vec<[f64; 3]> = next.positions[u][..r].to_vec();
+    let old_r: Vec<f64> = next.radii[u][..r].to_vec();
+    let radii_u = &mut Rc::make_mut(&mut next.radii)[u];
+    for new_slot in 0..r {
+        let old_slot = perm[new_slot];
+        next.wounds[u][new_slot] = old_w[old_slot];
+        next.positions[u][new_slot] = old_p[old_slot];
+        radii_u[new_slot] = old_r[old_slot];
+    }
+    for (j, &(rev_idx, _, _)) in placed.iter().enumerate() {
+        let old_slot = perm[r - 1 - j];
+        shot.revived[rev_idx] = (u, placed[r - 1 - old_slot].1);
+    }
 }
 
 /// The owner's answer to the Reanimation choice `id`: `auto` (no pick), or option ids comma-separated, one success each, at most
