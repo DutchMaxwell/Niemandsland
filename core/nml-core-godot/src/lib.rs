@@ -425,11 +425,18 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Whether this action bars a follow-up shot under the activation's Rush rule.
+    #[func]
+    fn rush_blocks_shooting(&self, kind: i64) -> bool {
+        nml_core::activation::rush_blocks_shooting(kind)
+    }
+
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
     /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
     /// true, "advance", "rush", "reach", "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or [], "lines": the band verdicts to log}`
     /// or `{"ok": false, "reason"}`. One board serves the whole band block: the caller frees `h`.
+    /// An empty target requests the untargeted bands. Unknown nonempty target IDs are refused.
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: f64, feat_advance_in: f64, feat_rush_in: f64,
@@ -2169,18 +2176,17 @@ impl NmlCore {
     /// reach (`combat::melee_reach_in`) count. Answers `[gap_in (INF = no pair), height_in of that pair]`.
     #[func]
     fn melee_gap(&self, a: PackedFloat64Array, b: PackedFloat64Array, in_reach: bool, rules_epoch: i64) -> PackedFloat64Array {
-        use nml_core::combat::{contact_gap_in, melee_reach_in, ContactBase};
-        use nml_core::geom::Footprint;
-        // The table's own half-axes and yaw, as they are: the core measures the very footprint the table built.
-        let bases = |rows: &PackedFloat64Array| -> Vec<ContactBase> {
-            rows.as_slice().as_chunks::<8>().0.iter().map(|m| ContactBase {
-                at: [m[0], m[1], m[2]],
-                foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
-            }).collect()
-        };
+        use nml_core::combat::{contact_gap_in, melee_reach_in};
         let vertical = in_reach.then(|| melee_reach_in(u32::try_from(rules_epoch).unwrap_or(0)).1);
-        let (gap, height) = contact_gap_in(&bases(&a), &bases(&b), vertical);
+        let (gap, height) = contact_gap_in(&contact_bases(&a), &contact_bases(&b), vertical);
         PackedFloat64Array::from(&[gap, height][..])
+    }
+
+    /// Pre-charge / nearest-model distance (`nml_core::combat::charge_from_distance_in`): returns `centre_in` below
+    /// `EPOCH_73_V36` or when no live base pair exists (`INF`), else the flat nearest base-edge gap across `a` and `b`.
+    #[func]
+    fn charge_from_in(&self, a: PackedFloat64Array, b: PackedFloat64Array, centre_in: f64, rules_epoch: i64) -> f64 {
+        nml_core::combat::charge_from_distance_in(&contact_bases(&a), &contact_bases(&b), centre_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, through
@@ -2283,6 +2289,36 @@ impl NmlCore {
         let picks = q["max_picks"].as_i64().filter(|&k| k >= 0).map(|k| k as usize);
         let max_chain = q["max_chain_in"].as_f64().unwrap_or(9.0);
         chain_order_over(&bases, order, &forced, max_chain, picks).into_iter().map(|s| s as i64).collect()
+    }
+
+    /// Legal next wound-allocation slots after partial clicks (`sim::wound_alloc_options`) on captured board handle `h`,
+    /// reusing `hero_blocked_by_host` and `wounded_tough_lead`. `rules_epoch < 0` uses the header epoch; fails closed.
+    #[func]
+    fn wound_alloc_options(&mut self, h: i64, unit: GString, picks: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
+        let Some(slot_idx) = self.index(h) else { return VarDictionary::new(); };
+        let epoch = if rules_epoch < 0 { Ok(self.seams_for_step().rules_epoch) } else {
+            u32::try_from(rules_epoch).map_err(|_| format!("invalid wound_alloc_options rules_epoch: {rules_epoch}"))
+        };
+        let unit_key = unit.to_string();
+        let picks_res: Result<Vec<usize>, String> = picks.as_slice().iter()
+            .map(|&p| usize::try_from(p).map_err(|_| format!("negative wound_alloc_options pick: {p}"))).collect();
+        let state = self.slab[slot_idx].as_ref().map(|s| s.cap.state.clone());
+        self.deploy_call("wound_alloc_options", || {
+            let (ep, picks_u, st) = (epoch?, picks_res?, state.ok_or_else(|| format!("handle {h} is not live"))?);
+            let &ti = st.roster.index.get(&unit_key).ok_or_else(|| format!("unknown unit \"{unit_key}\" in handle {h}"))?;
+            let out = nml_core::sim::wound_alloc_options(&st, ti, &picks_u, ep);
+            let idx = |v: &[usize]| -> PackedInt64Array { v.iter().map(|&x| x as i64).collect() };
+            let mut d = VarDictionary::new();
+            d.set("ok", true);
+            d.set("legal", &idx(&out.legal));
+            d.set("hero_blocked", &idx(&out.hero_blocked));
+            d.set("kills", &idx(&out.kills));
+            d.set("remaining", &out.remaining.iter().copied().collect::<PackedInt64Array>());
+            d.set("total_remaining", out.total_remaining);
+            d.set("tough_lead", out.tough_lead.map_or(-1i64, |i| i as i64));
+            d.set("tough_blocked", &idx(&out.tough_blocked));
+            Ok(d)
+        })
     }
 
     /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],
@@ -3144,6 +3180,23 @@ impl NmlCore {
     #[func]
     fn combat_shrouded_reach(&self, reach_in: f64, penalty_in: f64, floor_in: f64) -> f64 {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
+    }
+
+    /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_scaled_attacks_report(
+        &self, attacks: i64, count: i64, sighted: i64, max_models: i64, weapon_name: GString,
+        has_loadout: bool, alive_names: PackedStringArray, alive_attacks: PackedInt64Array,
+    ) -> VarDictionary {
+        let owned: Vec<String> = alive_names.as_slice().iter().map(GString::to_string).collect();
+        let pairs: Vec<(&str, i64)> = owned.iter().zip(alive_attacks.as_slice()).map(|(n, &a)| (n.as_str(), a)).collect();
+        let living = nml_core::sim::count_living_bearers(&weapon_name.to_string(), attacks, count, has_loadout, &pairs);
+        let rep = nml_core::sim::bearer_scaled_attacks_report(attacks, count, max_models, sighted, living);
+        let mut d = VarDictionary::new();
+        d.set("attacks", rep.attacks);
+        d.set("silence", rep.silence.code());
+        d
     }
 
     // ------------------------------------------------------------ combat rule numbers --
@@ -4025,6 +4078,15 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+/// Unpacks 8-number base rows `[x, y, z, oval, radius, semi_x, semi_z, yaw]` for `melee_gap` and `charge_from_in`.
+fn contact_bases(rows: &PackedFloat64Array) -> Vec<nml_core::combat::ContactBase> {
+    use nml_core::geom::Footprint;
+    rows.as_slice().as_chunks::<8>().0.iter().map(|m| nml_core::combat::ContactBase {
+        at: [m[0], m[1], m[2]],
+        foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
+    }).collect()
 }
 
 /// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
