@@ -5202,6 +5202,17 @@ pub fn ambush_redeploy_return_round(
     if may_ambush_redeploy(p, alive, used, in_reserve, attached) { round + 1 } else { 0 }
 }
 
+/// D7 — the exact rule name the Reinforcement family compares against ("Reinforcement Aura" is not the rule).
+pub const REINFORCEMENT_RULE: &str = "Reinforcement";
+
+/// D7 (D4) — the special-rule lines a returning Reinforcement copy DROPS: "this rule doesn't apply to the new copy of the
+/// unit" (army books 3.6, Reinforcement), so exactly the rule itself leaves the card and every other line stays. The answer
+/// is the INDICES into `rules`, so the caller drops those entries and keeps its own lines intact (a rating, an aura, a
+/// Dictionary entry). The name must match exactly, the same predicate the refusal judge uses.
+pub fn reinforcement_copy_drop(rules: &[String]) -> Vec<usize> {
+    rules.iter().enumerate().filter(|(_, r)| r.trim() == REINFORCEMENT_RULE).map(|(i, _)| i).collect()
+}
+
 /// D7 (D4) — why a unit may not use Reinforcement now (the table words each reason, `SoloController.reinforcement_refusal`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ReinforcementRefusal {
@@ -5226,7 +5237,7 @@ pub enum ReinforcementRefusal {
 pub fn reinforcement_refusal(
     own: &[String], heroes: &[Vec<String>], due: bool, spent: bool, shaken: bool, destroyed: bool,
 ) -> Option<ReinforcementRefusal> {
-    let carries = |rules: &[String]| rules.iter().any(|r| r.trim() == "Reinforcement");
+    let carries = |rules: &[String]| rules.iter().any(|r| r.trim() == REINFORCEMENT_RULE);
     if !carries(own) {
         Some(ReinforcementRefusal::NoRule)
     } else if let Some(h) = heroes.iter().position(|h| !carries(h)) {

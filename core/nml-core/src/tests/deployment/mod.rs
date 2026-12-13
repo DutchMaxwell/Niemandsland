@@ -52,6 +52,7 @@
     mod deploy_large;
     mod reinforcement;
     mod reinforcement_blockers;
+    mod reinforcement_copy;
     mod reinforcement_whole_copy;
     mod reinforcement_zone;
     mod spawn;

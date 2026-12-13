@@ -221,3 +221,10 @@ existing deployment parity suites green with zero script errors.
 - [x] 14.6 refactor(deploy): the Reinforcement blocker circles — which bases block a returning copy, and with which
   radius (the base, or the base plus the enemy ring) — ask the rules core (`NmlCore.reinforcement_blockers`);
   `main._reinforcement_blockers` gathers the model facts and is an adapter.
+
+## 15. Census bookings, 13.12.
+
+- [x] 15.1 refactor(deploy): which rule lines a returning Reinforcement copy does not keep comes from the core door
+  `NmlCore.reinforcement_copy_drop` (`deployment::reinforcement_copy_drop`, the exact-name predicate the refusal judge
+  already uses); `SoloController.reinforcement_copy_rules` maps the answer back onto the original list (a String or a
+  `{name}` Dictionary entry kept intact) and is a deployment adapter, not a rule.
