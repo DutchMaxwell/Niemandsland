@@ -164,3 +164,9 @@ file).
   (`_flush_band_trace`, `_terrain_sampler`, `base_radius_for_props`, `CoreActivation.bounding_worst_reach_in`) as
   `sweeps.movement.adapters` alongside the existing display-only ring helpers. Counted movement lines rise from 24 to
   349 (+325, 63 call sites) and movement adapters rise by +71 lines; no production code or gameplay changes.
+- [x] 5.4 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
+  `sim::grounded_speed_bonus_in`), expose `NmlCore.grounded_in_terrain(rows, within_in, type_at)`, route
+  `MovementRangeController._grounded_in_terrain` through it (preserving first-model input, strict-majority ties,
+  actual vs fallback radii, proximity inches, invalid/absent/empty board untraced false, and exact `band_trace` once
+  with zero board capture), and reclassify `_grounded_in_terrain` from `groups.movement` into
+  `sweeps.movement.adapters`.
