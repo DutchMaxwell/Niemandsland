@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 ## Compare the live writers with a real volley from the same pre-award board.
 ## Only the comparison is under test. No attempt to allocate an ambiguous total.
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const Growth := preload("res://test/support/growth_harness.gd")
 const Table := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
 	"faction_folder": "dwarf_guilds", "rules": []}
@@ -94,7 +95,7 @@ func test_kill_credits_both_joined_owners_up_to_their_own_cap() -> void:
 		var before := [_total(att), _total(hero)]
 		var rows := _volley(att, foe)
 		assert_int(rows[foe.unit_id].alive).is_equal(0)
-		_main._solo_growth_on_kill(att)
+		Growth.credit_kill(_main, att)
 		for i in 2:
 			var owner: GameUnit = [att, hero][i]
 			var count := _after(rows, owner, before[i])
@@ -116,13 +117,13 @@ func test_two_growth_keys_cannot_receive_an_unattributed_kill() -> void:
 	await assert_error(func(): CoreActivation._land_growth(_main, att, award)).is_push_error(
 		"CoreActivation.land_delta: Att holds 2 Growth markers in the core (table 1) but carries 2 Growth Markers rules")
 	assert_int(_total(att)).is_equal(1)
-	_main._solo_growth_on_kill(att)
+	Growth.credit_kill(_main, att)
 	assert_int(_total(att)).is_equal(2)
-	# The aggregate already meets the kill cap. Only the table still knows one is a wound marker.
+	# Known defect: the core counts a wound marker against the kill cap on the second wipe.
 	var before := _total(att)
 	var next := _volley(att, foe)
 	assert_int(next[foe.unit_id].alive).is_equal(0)
-	_main._solo_growth_on_kill(att)
+	Growth.credit_kill(_main, att)
 	assert_int(_after(next, att, before)).is_equal(2)
 	assert_array([att.unit_properties.growth_piercing_frenzy, att.unit_properties.growth_regenerative_strength]).is_equal([2, 1])
 
@@ -133,7 +134,7 @@ func test_an_arrival_swept_at_round_start_does_not_tick_again_in_the_volley() ->
 	att.unit_properties["growth_piercing_growth"] = 2
 	var foe := _target()
 	for expected in [3, 4, 4]:
-		_main._solo_growth_round_start()
+		Growth.sweep_round(_main)
 		assert_int(_total(att)).is_equal(expected)
 		var rows := _volley(att, foe)
 		assert_int(rows[foe.unit_id].alive).is_equal(0)
@@ -158,7 +159,7 @@ func test_shaken_after_arrival_drops_the_marker_once() -> void:
 	assert_str(_holder(rows.before)).is_equal(foe.unit_id)
 	assert_str(_holder(rows.after)).is_empty()
 	for already in [false, true]:
-		_main._solo_apply_morale_outcome(foe, "shaken", already)
+		Growth.apply_shaken(_main, foe, already)
 		assert_str(SoloController.mission_markers[0].carried_by).is_empty()
 		var drops := 0
 		for entry in _main.battle_log.entries():
