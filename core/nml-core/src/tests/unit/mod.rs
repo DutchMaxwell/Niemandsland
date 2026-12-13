@@ -9,11 +9,20 @@
 
     #[test]
     fn printed_move_delta_consumes_a_cancelled_slow_and_leaves_aliases_for_the_registry() {
-        assert_eq!(printed_move_delta("Fast", true), Some([2, 4]));
-        assert_eq!(printed_move_delta("Slow", false), Some([-2, -4]));
-        assert_eq!(printed_move_delta("Slow", true), Some([0, 0]));
-        assert_eq!(printed_move_delta("Fast Aura", false), None);
-        assert_eq!(printed_move_delta("Slower", false), None);
+        let missing = crate::rules::RulesMap::default();
+        assert_eq!(missing.printed_move_delta("Fast", true), Some([2, 4]));
+        assert_eq!(missing.printed_move_delta("Slow", false), Some([-2, -4]));
+        assert_eq!(missing.printed_move_delta("Slow", true), Some([0, 0]));
+        assert_eq!(missing.printed_move_delta("Fast Aura", false), None);
+        assert_eq!(missing.printed_move_delta("Slower", false), None);
+        let mut reg = Registries::new(&repo_root());
+        for system in crate::rules::SYSTEMS {
+            let map = reg.rules_for(system);
+            for name in ["Fast", "Slow"] {
+                assert!(map.lookup("common", name).is_some());
+                assert_eq!(map.printed_move_delta(name, false), missing.printed_move_delta(name, false));
+            }
+        }
     }
 
     /// The checkout this crate lives in — mirrors `rows.rs`'s own helper.

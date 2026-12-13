@@ -59,9 +59,9 @@ func test_printed_movement_uses_the_core_even_without_a_board() -> void:
 		fail("printed movement queries missing from the core")
 		return
 	assert_vector(core.base_move_bands()).is_equal(Vector2i(6, 12))
-	assert_vector(core.printed_move_delta("Slow", false)).is_equal(Vector2i(-2, -4))
-	assert_vector(core.printed_move_delta("Slow", true)).is_equal(Vector2i.ZERO)
-	assert_that(core.printed_move_delta("Fast Aura", false)).is_null()
+	assert_vector(core.printed_move_delta("gf", "Slow", false)).is_equal(Vector2i(-2, -4))
+	assert_vector(core.printed_move_delta("gf", "Slow", true)).is_equal(Vector2i.ZERO)
+	assert_that(core.printed_move_delta("gf", "Fast Aura", false)).is_null()
 
 
 func test_move_bands_unrelated_rule_is_normal() -> void:

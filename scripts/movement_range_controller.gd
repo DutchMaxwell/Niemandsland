@@ -103,7 +103,7 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		var rush_done := bool(done.get("rush", false))
 		if adv_done and rush_done:
 			continue
-		var delta: Variant = core.printed_move_delta(base, swift_by_name)
+		var delta: Variant = core.printed_move_delta(reg_system, base, swift_by_name)
 		if delta != null:
 			if not adv_done:
 				advance += delta.x

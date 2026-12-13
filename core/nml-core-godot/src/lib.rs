@@ -457,8 +457,10 @@ impl NmlCore {
     }
 
     #[func]
-    fn printed_move_delta(&self, name: GString, swift: bool) -> Variant {
-        nml_core::unit::printed_move_delta(&name.to_string(), swift)
+    fn printed_move_delta(&mut self, system: GString, name: GString, swift: bool) -> Variant {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.rules_for(&system.to_string()).printed_move_delta(&name.to_string(), swift)
             .map_or_else(Variant::nil, |[a, r]| Vector2i::new(a, r).to_variant())
     }
 
