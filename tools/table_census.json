@@ -68,7 +68,6 @@
       "scripts/movement_range_controller.gd:QUICK_BONUS",
       "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
       "scripts/movement_range_controller.gd:move_bands_for_props",
-      "scripts/movement_range_controller.gd:_rule_base_name",
       "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
       "scripts/movement_range_controller.gd:_note_band_rule",
       "scripts/movement_range_controller.gd:_grounded_in_terrain",
@@ -1521,9 +1520,6 @@
       "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
     "scripts/movement_range_controller.gd:_note_band_rule": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:_rule_base_name": [
       "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
     "scripts/movement_range_controller.gd:_with_bounding": [

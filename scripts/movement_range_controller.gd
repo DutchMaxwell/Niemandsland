@@ -99,13 +99,12 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	# Swift cancels Slow by NAME ("This model may ignore the Slow rule"). The text-level negation
 	# scan is gone with the description pass; the rule pair is the whole measured effect of it
 	# (across both AI pools the "ignore ..." scan only ever named Regeneration, AP and Cover).
-	var swift_by_name := false
+	var raw_rules := PackedStringArray()
 	for r in props.get("special_rules", []):
-		if _rule_base_name(str(r)) == "Swift":
-			swift_by_name = true
-			break
-	for r in props.get("special_rules", []):
-		var base := _rule_base_name(str(r))
+		raw_rules.append(str(r))
+	var names: PackedStringArray = CoreActivation.rules_core().movement_rule_names(raw_rules)
+	var swift_by_name := names.has("Swift")
+	for base: String in names:
 		var done: Dictionary = counted.get(base, {})
 		var adv_done := bool(done.get("advance", false))
 		var rush_done := bool(done.get("rush", false))
@@ -155,8 +154,7 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	# book text's "-6\" when using Advance ... -6\" when using Rush/Charge") — the real "Teleport"
 	# rule's advance_bonus_in/rush_bonus_in params stay untouched (advance_mod/rush_mod default 0
 	# for it, so it never rides this pass; it stays a per-activation ability bonus, solo_controller.gd).
-	for r in props.get("special_rules", []):
-		var base2 := _rule_base_name(str(r))
+	for base2: String in names:
 		# NML-1123: "X Aura" and the bare X the aura expansion stamps beside it are ONE rule — same-rule
 		# effects don't stack (AoF/GF Advanced Rules v3.5.1 p.13) — so both share one `counted` key.
 		var key2 := base2.trim_suffix(" Aura")
@@ -224,11 +222,6 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	advance += int(spell_mod.get("advance", 0))
 	rush += int(spell_mod.get("rush", 0))
 	return {"advance": maxi(0, advance), "rush": maxi(0, rush), "charge": maxi(0, rush + charge_extra)}
-
-
-## A rule's base name without its rating parenthetical: "Swift(3)" -> "Swift", "Fast" -> "Fast".
-static func _rule_base_name(rule: String) -> String:
-	return rule.split("(")[0].strip_edges()
 
 
 ## Rules-must-log (DAT-16a): the carried rule names that actually WIDENED this unit's bands —
