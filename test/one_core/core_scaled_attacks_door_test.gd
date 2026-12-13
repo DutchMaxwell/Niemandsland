@@ -76,7 +76,7 @@ func test_missing_loadout_falls_back_to_ratio_without_dead_weapon_alarm() -> voi
 func test_no_sight_and_zero_attacks_preserve_silence_precedence_and_alarm_rules() -> void:
 	var gu := _unit_with_loadouts("Spec Squad", [
 		[{"name": "Fusion", "attacks": 2}],
-		[{"name": "Rifle", "attacks": 1}],
+		[{"name": "Rifle", "attacks": 1}, {"name": "NullGun", "attacks": 0}],
 		[{"name": "Rifle", "attacks": 1}],
 	])
 	# Living bearer with zero sight -> silent "no models in range or sight", NO dead-weapon alarm.
@@ -84,10 +84,15 @@ func test_no_sight_and_zero_attacks_preserve_silence_precedence_and_alarm_rules(
 	assert_int(int(blind_spec["attacks"])).is_equal(0)
 	assert_str(str(blind_spec["silent"])).is_equal("no models in range or sight")
 	assert_int(_alarms.size()).is_equal(0)
-	# Living bearer with integer-truncated per_copy == 0 and sight > 0 -> silent "no attacks", NO alarm.
-	var zero_per_copy := SoloController.scaled_attacks_report(gu, {"name": "Rifle", "attacks": 1, "count": 2}, 2, 3)
+	# Living bearer with zero per-copy attacks and sight > 0 -> silent "no attacks", NO alarm.
+	var zero_per_copy := SoloController.scaled_attacks_report(gu, {"name": "NullGun", "attacks": 1, "count": 2}, 2, 3)
 	assert_int(int(zero_per_copy["attacks"])).is_equal(0)
 	assert_str(str(zero_per_copy["silent"])).is_equal("no attacks")
+	assert_int(_alarms.size()).is_equal(0)
+	# Ratio path with zero attacks and sight > 0 -> silent "no attacks", NO alarm.
+	var zero_ratio := SoloController.scaled_attacks_report(gu, {"name": "Rifle", "attacks": 0, "count": 3}, 2, 3)
+	assert_int(int(zero_ratio["attacks"])).is_equal(0)
+	assert_str(str(zero_ratio["silent"])).is_equal("no attacks")
 	assert_int(_alarms.size()).is_equal(0)
 	# Dead specialist even with sighted == 0 -> "no living bearers" takes precedence and fires alarm.
 	(gu.models[0] as ModelInstance).is_alive = false
