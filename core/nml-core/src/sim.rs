@@ -16000,13 +16000,13 @@ mod cast_fold_tests {
             mk(true, false, false, 5.0, 5.0),  // not crossed
         ];
         // Once per round gate & empty trails & non-strafing weapons
-        assert_eq!(strafing_pick(2, 2, &[cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, &[cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, &[plain.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), None);
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
 
         // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
         assert_eq!(
-            strafing_pick(-1, 2, &[plain.clone(), cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
             Some(StrafePick { target_index: 4, rule_name: "Crossing Strike" })
         );
         // 3.5 Strafing wording when only Strafing carried

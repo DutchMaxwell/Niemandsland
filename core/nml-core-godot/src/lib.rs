@@ -3475,7 +3475,7 @@ impl NmlCore {
                 in_reserve: d.get("in_reserve").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 attached: d.get("attached").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 centre_xz: [c.x as f64, c.z as f64],
-                discs: flat.as_slice().chunks_exact(3).map(|k| [k[0], k[1], k[2]]).collect(),
+                discs: flat.as_slice().as_chunks::<3>().0.to_vec(),
             }
         }).collect();
         let mut out = VarDictionary::new();
