@@ -45,6 +45,13 @@ def replay(root, expected, output):
     return {"library": digest, "turns": rows}
 
 
+def decision_event(event):
+    """Keep raw events intact and compare every brain field except measured duration."""
+    if isinstance(event, dict) and event.get("kind") == "brain":
+        return {**event, "data": {k: v for k, v in event["data"].items() if k != "batch_us"}}
+    return event
+
+
 def compare(base, head):
     for run in (base, head):
         assert [row["index"] for row in run["turns"]] == [0, 1], "incomplete replay"
@@ -56,7 +63,10 @@ def compare(base, head):
             assert row["turn_us"] <= CAP_US, f"8 s cap exceeded at turn {row['index']}"
     for old, new in zip(base["turns"], head["turns"]):
         for key in old.keys() | new.keys():
-            if key not in CLOCKS:
+            if key == "events":
+                assert [decision_event(e) for e in old[key]] == [decision_event(e) for e in new[key]], (
+                    f"turn {old['index']} differs in events")
+            elif key not in CLOCKS:
                 assert old[key] == new[key], f"turn {old['index']} differs in {key}"
 
 
@@ -85,6 +95,21 @@ def test_pins_reject_the_wrong_binary(tmp_path):
     lib.write_bytes(b"fixture")
     with pytest.raises(ValueError, match="library mismatch"):
         pin(tmp_path, "0" * 64)
+
+
+def test_brain_batch_duration_is_not_a_decision():
+    def run(duration):
+        data = {"batch_us": duration, "batches": 2, "hash": "same"}
+        return {"turns": [dict(index=i, seed=7, digest="same", events=[{"kind": "brain", "data": data.copy()}],
+                               turn_us=600_000, decision_us=400_000, selection_us=1, preselect_us=None) for i in range(2)]}
+
+    base, head = run(118949), run(133236)
+    compare(base, head)
+    data = head["turns"][0]["events"][0]["data"]
+    assert data["batch_us"] == 133236
+    data["batches"] += 1
+    with pytest.raises(AssertionError, match="events"):
+        compare(base, head)
 
 
 def test_whole_turn_includes_selection_and_cannot_drop_a_turn():
