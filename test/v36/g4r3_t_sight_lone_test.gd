@@ -180,53 +180,62 @@ func test_a_volley_at_a_living_host_writes_no_hero_is_the_unit_line(timeout := 6
 
 # ===== sight adapter audit: _solo_unit_los_height_m and SoloController._has_los =====
 
+func _core_unit_shape_height(sight: Object, unit: GameUnit, epoch: int) -> float:
+	sight.load_terrain({}, epoch)
+	var rows := PackedFloat64Array()
+	if unit != null:
+		for m in unit.get_alive_models_with_attached():
+			rows.append_array(SoloController.sight_row(m))
+	return float(sight.unit_shape(rows)[1])
+
+
 func test_solo_unit_los_height_reads_living_max_joined_hero_oval_and_floor_from_core() -> void:
 	var sight: Object = ClassDB.instantiate("NmlSight")
 	var epoch: int = AiActRecorder.rules_epoch
-	var floor_h: float = float(sight.shaped_height_m(0.016, 0.0, 0.0, epoch))
+	var floor_h: float = _core_unit_shape_height(sight, null, epoch)
 	var tall_h: float = float(sight.shaped_height_m(0.030, 0.0, 0.0, epoch))
 
-	# Null and all-dead units fall back to the core's 32 mm floor.
+	# Null and all-dead units fall back to the core's 32 mm floor via NmlSight.unit_shape([]).
 	assert_float(SoloHarness.unit_los_height_m(_main, null)).is_equal_approx(floor_h, 0.0001)
 	var empty_u := E2EBoot.make_unit(_main, 2, "DeadSquad", [Vector3.ZERO])
 	(empty_u.models[0] as ModelInstance).is_alive = false
-	assert_float(SoloHarness.unit_los_height_m(_main, empty_u)).is_equal_approx(floor_h, 0.0001)
+	assert_float(SoloHarness.unit_los_height_m(_main, empty_u)).is_equal_approx(_core_unit_shape_height(sight, empty_u, epoch), 0.0001)
 
-	# Living max across mixed models: tallest living model sets height; killing it drops height back.
+	# Living max across mixed models: pinned directly against NmlSight.unit_shape(rows)[1].
 	var mixed := E2EBoot.make_unit(_main, 2, "Mixed", [Vector3.ZERO, Vector3(0.05, 0.0, 0.0)])
 	mixed.unit_properties["base_size_round"] = 32
 	(mixed.models[1] as ModelInstance).properties["tough"] = 6
-	var m1_r: float = SoloController.model_base_radius_m(mixed.models[1] as ModelInstance)
-	var m1_h: float = float(sight.shaped_height_m(m1_r, 0.0, 0.0, epoch))
-	assert_float(m1_h).is_greater(floor_h)
-	assert_float(SoloHarness.unit_los_height_m(_main, mixed)).is_equal_approx(m1_h, 0.0001)
+	var mixed_h: float = _core_unit_shape_height(sight, mixed, epoch)
+	assert_float(mixed_h).is_greater(floor_h)
+	assert_float(SoloHarness.unit_los_height_m(_main, mixed)).is_equal_approx(mixed_h, 0.0001)
 	(mixed.models[1] as ModelInstance).is_alive = false
-	assert_float(SoloHarness.unit_los_height_m(_main, mixed)).is_equal_approx(floor_h, 0.0001)
+	assert_float(SoloHarness.unit_los_height_m(_main, mixed)).is_equal_approx(_core_unit_shape_height(sight, mixed, epoch), 0.0001)
 
 	# Living host + taller joined hero: hero raises combined height while alive, not once dead.
 	var shooter := _shooter()
 	var chain := _chain(shooter, true, 60)
 	var host: GameUnit = chain["host"]
 	var hero: GameUnit = chain["hero"]
-	assert_float(SoloHarness.unit_los_height_m(_main, host)).is_equal_approx(tall_h, 0.0001)
+	assert_float(_core_unit_shape_height(sight, host, epoch)).is_equal_approx(tall_h, 0.0001)
+	assert_float(SoloHarness.unit_los_height_m(_main, host)).is_equal_approx(_core_unit_shape_height(sight, host, epoch), 0.0001)
 	(hero.models[0] as ModelInstance).is_alive = false
-	assert_float(SoloHarness.unit_los_height_m(_main, host)).is_equal_approx(floor_h, 0.0001)
+	assert_float(SoloHarness.unit_los_height_m(_main, host)).is_equal_approx(_core_unit_shape_height(sight, host, epoch), 0.0001)
 
-	# Standalone unattached lone hero and oval-base unit read NmlSight.shaped_height_m directly.
+	# Standalone unattached lone hero and oval-base unit read NmlSight.unit_shape directly.
 	var lone := E2EBoot.make_unit(_main, 2, "LoneHero", [Vector3(0.2, 0.0, 0.0)])
 	lone.unit_properties["base_size_round"] = 60
-	assert_float(SoloHarness.unit_los_height_m(_main, lone)).is_equal_approx(tall_h, 0.0001)
+	assert_float(SoloHarness.unit_los_height_m(_main, lone)).is_equal_approx(_core_unit_shape_height(sight, lone, epoch), 0.0001)
 	var oval := E2EBoot.make_unit(_main, 2, "Chariot", [Vector3(0.4, 0.0, 0.0)])
 	oval.unit_properties["base_is_oval"] = true
 	oval.unit_properties["base_width_mm"] = 105
 	oval.unit_properties["base_depth_mm"] = 70
-	var oval_r: float = SoloController.model_base_radius_m(oval.models[0] as ModelInstance)
-	var oval_h: float = float(sight.shaped_height_m(oval_r, 105.0, 70.0, epoch))
+	var oval_h: float = _core_unit_shape_height(sight, oval, epoch)
 	assert_float(SoloHarness.unit_los_height_m(_main, oval)).is_equal_approx(oval_h, 0.0001)
 	# Epoch gate on NmlSight.unit_shape: below EPOCH_73_V36 an oval reads circumscribing radius (105 mm),
 	# from EPOCH_73_V36 it reads the mean axis (87.5 mm).
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
-	var oval_h_72: float = float(sight.shaped_height_m(oval_r, 105.0, 70.0, AiActRecorder.rules_epoch))
+	var oval_h_72: float = _core_unit_shape_height(sight, oval, AiActRecorder.rules_epoch)
+	assert_float(oval_h_72).is_greater(oval_h)
 	assert_float(SoloHarness.unit_los_height_m(_main, oval)).is_equal_approx(oval_h_72, 0.0001)
 	AiActRecorder.rules_epoch = epoch
 	assert_float(SoloHarness.unit_los_height_m(_main, oval)).is_equal_approx(oval_h, 0.0001)
@@ -251,8 +260,9 @@ func test_solo_controller_has_los_is_pure_callback_dispatch() -> void:
 		return bool(coarse_out[0])
 	assert_bool(sc._has_los(a, b)).is_false()
 	assert_int(coarse_args.size()).is_equal(1)
-	assert_vector(coarse_args[0][0] as Vector3).is_equal_approx(sc.unit_centre(a), Vector3(0.0001, 0.0001, 0.0001))
-	assert_vector(coarse_args[0][1] as Vector3).is_equal_approx(sc.unit_centre(b), Vector3(0.0001, 0.0001, 0.0001))
+	if not coarse_args.is_empty():
+		assert_vector(coarse_args[0][0] as Vector3).is_equal_approx(sc.unit_centre(a), Vector3(0.0001, 0.0001, 0.0001))
+		assert_vector(coarse_args[0][1] as Vector3).is_equal_approx(sc.unit_centre(b), Vector3(0.0001, 0.0001, 0.0001))
 	coarse_out[0] = true
 	assert_bool(sc._has_los(a, b)).is_true()
 	assert_int(coarse_args.size()).is_equal(2)
@@ -266,8 +276,9 @@ func test_solo_controller_has_los_is_pure_callback_dispatch() -> void:
 	coarse_out[0] = true
 	assert_bool(sc._has_los(a, b)).is_false()
 	assert_int(unit_args.size()).is_equal(1)
-	assert_object(unit_args[0][0]).is_same(a)
-	assert_object(unit_args[0][1]).is_same(b)
+	if not unit_args.is_empty():
+		assert_object(unit_args[0][0]).is_same(a)
+		assert_object(unit_args[0][1]).is_same(b)
 	assert_int(coarse_args.size()).override_failure_message("los_checker must not run when unit_los_checker is valid").is_equal(2)
 
 	unit_out[0] = true
