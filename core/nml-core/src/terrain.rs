@@ -1545,7 +1545,7 @@ mod slab_drop_tests {
             cell_params: CellParams {
                 table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: crate::IN2M,
             },
-            obbs: vec![Obb { c: [1.05, 0.0], he: [1.0, 1.0], yaw: 0.0, kind: RUINS, slabs: vec![] }],
+            sandbox: vec![Obb { c: [1.05, 0.0], he: [1.0, 1.0], yaw: 0.0, kind: RUINS, slabs: vec![] }],
             ..Default::default()
         });
         let sampler = |p: V3| if p[0] >= 0.05 { RUINS } else { NONE };
