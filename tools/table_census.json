@@ -43,10 +43,7 @@
     ],
     "cast": [],
     "human_cast": [],
-    "planner": [
-      "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
-      "scripts/solo/ai_spell.gd:COIN_FLIP_P"
-    ],
+    "planner": [],
     "planner_shared": [],
     "move_executor": [],
     "move_tree": [
@@ -82,7 +79,6 @@
     ],
     "objectives": [],
     "movement": [
-      "scripts/main.gd:solo_spend_speed_feat",
       "scripts/solo/solo_controller.gd:charge_from_in",
       "scripts/solo/solo_controller.gd:charge_illegal_why"
     ]
@@ -112,6 +108,8 @@
     "scripts/solo/ai_spell.gd:spell_modifier_delta": "Expected value of a buff or debuff spell; called by the controller's five spell value helpers (_modifier_delta, _modifier_value_on_attack, _modifier_value_on_defense, _debuff_value_on_target_attack, _debuff_value_on_target_defense), all of them under _spell_ev_for; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:_side_ev": "Expected attack value of one side with and without a modifier, for spell_modifier_delta, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:official_pick_order": "Orders a caster's spells for the pick; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
+    "scripts/solo/ai_spell.gd:COIN_FLIP_P": "Probability at which the AI waives its token cost in plan_boost. The controller also uses it to explain that choice. The core supplies the cast odds.",
+    "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS": "Minimum expected gain the AI asks for when spending a boost token. The controller quotes it in the choice explanation. It sets no cast target.",
     "scripts/solo/ai_spell.gd:plan_boost": "Decides how many tokens the AI adds to its own cast; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:boost_value_of": "Value of one more token on a cast, for the AI's boost choice; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_ev.gd:block_chance_from": "Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
@@ -531,6 +529,20 @@
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
         "scripts/solo/solo_controller.gd:_volley_silence": "words why a volley is silent for the log; decides nothing",
         "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing"
+      }
+    },
+    "movement": {
+      "groups": [
+        "movement"
+      ],
+      "adapters": {
+        "scripts/main.gd:solo_spend_speed_feat": "Applies the speed_feat_spend answer to the shared flag, round record, log and visible rings.",
+        "scripts/movement_range_controller.gd:is_active": "Reports whether the model has a visible indicator.",
+        "scripts/movement_range_controller.gd:toggle": "Creates or clears the selected models' indicators.",
+        "scripts/movement_range_controller.gd:_build_indicator": "Draws the supplied move bands at the model and combines equal ring labels.",
+        "scripts/movement_range_controller.gd:_add_band": "Builds one labelled ring mesh for a given distance.",
+        "scripts/movement_range_controller.gd:color_for_props": "Chooses the army colour for the rings.",
+        "scripts/movement_range_controller.gd:band_radius_for_props": "Converts a supplied distance to a drawing radius from the base edge."
       }
     }
   },
@@ -1383,9 +1395,6 @@
       "scripts/main.gd:_solo_snapshot_activation_wounds",
       "scripts/solo/core_activation.gd:human_charge",
       "scripts/solo/core_activation.gd:run_ai_charge"
-    ],
-    "scripts/main.gd:solo_spend_speed_feat": [
-      "scripts/radial_menu_controller.gd:_solo_spend_speed_feat"
     ],
     "scripts/solo/mission_catalog.gd:vip_start": [
       "scripts/main.gd:_solo_vip_pick_finished",
