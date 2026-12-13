@@ -1661,6 +1661,19 @@ func test_the_deploy_doors_take_the_unit_kind_from_the_core() -> void:
 		.override_failure_message("SoloController.deploy_unit_kind does not ask the core door").is_true()
 
 
+## one-core-deploy (deploy_reinforcement): the Reinforcement copy's landing flag (Strider / Flying -> the arrival search
+## may ignore terrain) is the core's (`NmlCore.deploy_unit_kind` via `SoloController.deploy_unit_kind`), read for the
+## ORIGINAL unit; the max base radius the table hands on is measuring, not a rule. RED: let `_reinforcement_pick_spots`
+## name the rules itself again.
+func test_the_reinforcement_landing_flag_is_the_cores() -> void:
+	var pick := _span(_source(MAIN), "func _reinforcement_pick_spots(")
+	assert_str(pick).override_failure_message("_reinforcement_pick_spots is gone").is_not_empty()
+	assert_bool(pick.contains("SoloController.deploy_unit_kind(original)")) \
+		.override_failure_message("_reinforcement_pick_spots does not ask the core for the landing flag").is_true()
+	for token in ["has_special_rule(", "Strider", "Flying"]:
+		assert_bool(pick.contains(token)).override_failure_message("_reinforcement_pick_spots names the rule itself: %s" % token).is_false()
+
+
 ## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
 ## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
 func test_the_estimate_unit_facts_are_the_cores() -> void:

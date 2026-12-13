@@ -228,3 +228,6 @@ existing deployment parity suites green with zero script errors.
   `NmlCore.reinforcement_copy_drop` (`deployment::reinforcement_copy_drop`, the exact-name predicate the refusal judge
   already uses); `SoloController.reinforcement_copy_rules` maps the answer back onto the original list (a String or a
   `{name}` Dictionary entry kept intact) and is a deployment adapter, not a rule.
+- [x] 15.2 refactor(deploy): the Reinforcement landing flag (Strider / Flying -> the arrival search may ignore terrain)
+  comes from the core door `NmlCore.deploy_unit_kind` via `SoloController.deploy_unit_kind`; `_reinforcement_pick_spots`
+  only routes between the doors and the UI, and the max base radius it hands on is measuring, not a rule.
