@@ -2865,9 +2865,8 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 		"rule": "%s: a unit out of coherency at activation start MUST act to regroup — gather the stragglers before anything else" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"candidates": [], "chosen": "regroup (rush)" if rush else "regroup", "why": "torn at activation start (casualties)",
 		"data": {"models": models.size(), "now_coherent": bool(r.get("ok", false)) and not bool(r.get("torn", true))}})
-	# Post-move shooting: an Advance may fire — open the gate against whatever is now reachable.
-	var shoot_range := _gate_reach_in(unit) if not rush else 0
-	if shoot_range > 0:
+	# Regroup uses the chosen gather even when a best-effort move leaves the unit torn.
+	if not CoreActivation.rules_core().rush_blocks_shooting(int(pick["kind"])):
 		var retgt := best_shoot_target_now(unit, false)   # a regroup move never Holds
 		if retgt != null:
 			report["target"] = retgt

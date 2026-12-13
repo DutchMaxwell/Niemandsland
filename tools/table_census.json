@@ -62,7 +62,6 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/solo/solo_controller.gd:_act_regroup",
       "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
     "round_flow": [
@@ -521,7 +520,8 @@
       ],
       "adapters": {
         "scripts/solo/solo_controller.gd:_regroup_land": "lands the core move door's Regroup answer through CoreActivation.land_move, or holds the unit with the core's refusal reason when the answer is not ok; decides nothing",
-        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing"
+        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing",
+        "scripts/solo/solo_controller.gd:_act_regroup": "Lands and reports the gather chosen by _regroup_pick. Asks NmlCore.rush_blocks_shooting before forwarding the target pick and cast plan. The action and epoch checks only name the move in the report and log."
       }
     },
     "targeting": {
