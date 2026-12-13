@@ -3,11 +3,12 @@
 ## Why
 
 Hotseat and online players can each place only one Ambush unit at the start of a round. A second ready unit
-has to wait. Both 3.6 rulebooks (page 13) allow successive placements, as solo play already does.
+has to wait. The Grimdark Future and Age of Fantasy Core Rules 3.6.1 (page 2, Ambush) call for
+alternating placements, as solo play already does.
 
 ## What Changes
 
-From rules epoch 143, offer another turn after a successful placement. The next player to activate opens.
+From rules epoch 143, offer another turn after a successful placement. The player who activates next opens.
 Give the other player the next choice when possible. Keep passing, timeouts, eligibility, mission dice,
 placement geometry, solo play and earlier recordings unchanged.
 
