@@ -78,6 +78,7 @@
     mod deploy_scout;
     mod redeploy_carrier;
     mod place_no_stack;
+    mod deploy_turn_enemies;
     mod cargo_aboard;
     mod coherency_height;
     mod roll_off_order;

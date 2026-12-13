@@ -8395,15 +8395,15 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
 	var kind := deploy_unit_kind(unit)
+	var enemy_bases := bases_of_slot(human_slot)
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
 			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
 			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
 			"facing_rad": first.rotation.y if first != null and is_instance_valid(first) else 0.0},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
-		"occupied": discs.call(_deploy_alt["occupied"]),
-		"friends": discs.call(friends),
-		"enemy": discs.call(bases_of_slot(human_slot, null, is_scout)),
+		"occupied": discs.call(_deploy_alt["occupied"]), "friends": discs.call(friends),
+		"enemy": discs.call(enemy_bases), "enemy_scouts": enemy_bases.map(func(o): return bool((o as Dictionary).get("scout", false))),
 		"objectives": marks, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048],
 		"rules_epoch": AiActRecorder.rules_epoch}
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -8585,11 +8585,10 @@ static func _gate_in(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, floorf(v)) else "%.1f" % v
 
 
-## Live bases of one slot's units on the table as [{"pos", "radius"}], optionally without one unit. A model still on
-## its side tray (off the table) is no deployed unit: it never counts for a distance gate ("within 6\" of a friendly
-## unit", "more than 12\" from enemy units") nor as an enemy of the AI's placement.
-func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool = false,
-		non_vanguard_only: bool = false) -> Array:
+## Live bases of one slot's units on the table as [{"pos", "radius", "scout"}], optionally without one unit.
+## A model still on its side tray (off the table) is no deployed unit. `scout` is the core door's fact
+## (`NmlCore.deploy_scout`); filtering enemy bases for a rule belongs to the core (`NmlCore.deploy_place`).
+func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
@@ -8598,17 +8597,14 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool
 		var gu := u as GameUnit
 		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
 			continue
-		if non_scout_only and unit_has_scout(gu):
-			continue
-		if non_vanguard_only and unit_has_vanguard(gu):
-			continue
+		var is_scout := unit_has_scout(gu)
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null and is_instance_valid(mi.node):
 				var p := mi.node.global_position
 				if absf(p.x) > half.x or absf(p.z) > half.y:
 					continue   # on the side tray
-				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi)})
+				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi), "scout": is_scout})
 	return out
 
 

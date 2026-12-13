@@ -2182,6 +2182,41 @@ fn deploy_place_next(
     }
 }
 
+/// One placed enemy base passed into `deploy_turn_for_enemies` (`NmlCore.deploy_place`): the base disc (`Occupied`)
+/// plus the core-derived `scout` flag (`deploy_scout`) of its owning unit.
+#[derive(Clone, Copy, Debug)]
+pub struct DeployEnemyBase {
+    pub base: Occupied,
+    pub scout: bool,
+}
+
+/// Which placed enemy bases count for `spec`'s live deployment turn (`NmlCore.deploy_place`): a Scout ignores enemy
+/// Scout bases (rules-neutral door parity with the pre-door live table; Vanguard/gates alignment vs `place_turn` is
+/// tracked separately under its own rules epoch). Every non-Scout unit sees all enemy bases.
+pub fn deploy_turn_enemy_bases(spec: &UnitSpec, enemies: &[DeployEnemyBase]) -> Vec<Occupied> {
+    enemies.iter().filter(|e| !(spec.scout && e.scout)).map(|e| e.base).collect()
+}
+
+/// `deploy_turn` taking unfiltered enemy bases with their core-derived `scout` flags (`NmlCore.deploy_place`): the
+/// core decides which enemy bases apply (`deploy_turn_enemy_bases`) instead of asking the table to pre-filter them.
+#[allow(clippy::too_many_arguments)]
+pub fn deploy_turn_for_enemies(
+    spec: &UnitSpec,
+    section: i64,
+    zone: &Rect,
+    zones: Option<&[Zone]>,
+    gates: Option<&Gates>,
+    occupied: &mut Vec<Occupied>,
+    friends: &[Occupied],
+    enemies: &[DeployEnemyBase],
+    objectives: &[(f64, f64)],
+    board: &Terrain,
+    rules_epoch: u32,
+) -> (Placement, Vec<DeployEvent>) {
+    let filtered = deploy_turn_enemy_bases(spec, enemies);
+    deploy_turn(spec, section, zone, zones, gates, occupied, friends, &filtered, objectives, board, rules_epoch)
+}
+
 /// One AI deployment turn for the live game (`NmlCore.deploy_place`): `spec` lands in `zone` (its `section`, or the
 /// Scout band) through the same ladder a whole-side deployment uses, against the side's own `occupied` discs so far
 /// (the search's retry marks and the new footprint are appended), the side's placed model bases (`friends`, the friend

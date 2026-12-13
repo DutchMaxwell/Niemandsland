@@ -3,8 +3,8 @@
 //! malformed or incomplete query is an error, never a default placement.
 use godot::prelude::*;
 use nml_core::deployment::{
-    self, deploy_base_radius_of, deploy_footprint_offsets, deploy_turn, Gates, ModelShape, Occupied, Placement, Rect, SideDeploy,
-    UnitSpec,
+    self, deploy_base_radius_of, deploy_footprint_offsets, deploy_turn_for_enemies, DeployEnemyBase, Gates, ModelShape,
+    Occupied, Placement, Rect, SideDeploy, UnitSpec,
 };
 use nml_core::objectives::zones_of_list;
 use nml_core::rng::GodotRng;
@@ -274,6 +274,9 @@ struct PlaceQuery {
     friends: Vec<[f64; 3]>,
     /// The enemy's placed bases, `[x_m, z_m, radius_m]`.
     enemy: Vec<[f64; 3]>,
+    /// Per-base Scout flags (`NmlCore.deploy_scout`), parallel to `enemy` (empty = all `false`; mismatched length fails closed).
+    #[serde(default)]
+    enemy_scouts: Vec<bool>,
     objectives: Vec<[f64; 2]>,
     /// The table's size in feet: the board's extent when no terrain line rides along.
     table_ft: [f64; 2],
@@ -319,10 +322,15 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
     let zones = zones_of_list(&q.zones);
     let mut occupied: Vec<Occupied> = q.occupied.iter().map(disc).collect();
     let friends: Vec<Occupied> = q.friends.iter().map(disc).collect();
-    let enemy: Vec<Occupied> = q.enemy.iter().map(disc).collect();
+    if !q.enemy_scouts.is_empty() && q.enemy_scouts.len() != q.enemy.len() {
+        return Err(format!("enemy_scouts length {} != enemy length {}", q.enemy_scouts.len(), q.enemy.len()));
+    }
+    let enemies: Vec<DeployEnemyBase> = q.enemy.iter().enumerate()
+        .map(|(i, b)| DeployEnemyBase { base: disc(b), scout: q.enemy_scouts.get(i).copied().unwrap_or(false) })
+        .collect();
     let objectives: Vec<(f64, f64)> = q.objectives.iter().map(|o| (o[0], o[1])).collect();
-    let (p, events) = deploy_turn(&spec, q.section, &Rect::new(q.zone[0], q.zone[1], q.zone[2], q.zone[3]),
-        (!zones.is_empty()).then_some(zones.as_slice()), gates.as_ref(), &mut occupied, &friends, &enemy, &objectives, board,
+    let (p, events) = deploy_turn_for_enemies(&spec, q.section, &Rect::new(q.zone[0], q.zone[1], q.zone[2], q.zone[3]),
+        (!zones.is_empty()).then_some(zones.as_slice()), gates.as_ref(), &mut occupied, &friends, &enemies, &objectives, board,
         q.rules_epoch);
     if !p.spot.0.is_finite() || !p.spot.1.is_finite() {
         return Err(format!("no spot for unit {:?}", u.key));
