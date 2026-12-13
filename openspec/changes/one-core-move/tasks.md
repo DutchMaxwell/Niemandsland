@@ -164,3 +164,8 @@ file).
   (`_flush_band_trace`, `_terrain_sampler`, `base_radius_for_props`, `CoreActivation.bounding_worst_reach_in`) as
   `sweeps.movement.adapters` alongside the existing display-only ring helpers. Counted movement lines rise from 24 to
   349 (+325, 63 call sites) and movement adapters rise by +71 lines; no production code or gameplay changes.
+- [x] 5.5 refactor(movement): port the MOR-19b Ethereal placement gate and `band_trace` verdict into
+  `unit::ethereal_band_gate`, expose `NmlCore.ethereal_band_gate`, and route `move_bands_for_props` through it
+  (preserving legacy always-on penalty through epoch 72, no-placement vs same-activation vs stale-activation checks
+  from epoch 73, empty-board no-trace behavior, and exact single `band_trace` line; `move_bands_for_props` stays
+  counted while remaining band rules are ported).
