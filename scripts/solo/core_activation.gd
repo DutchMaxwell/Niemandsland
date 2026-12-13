@@ -285,7 +285,8 @@ static func human_seats(main) -> Array:
 
 
 ## The core's Speed Feat spend door (`NmlCore.speed_feat_spend`) for `gu` on the board as it stands: the unit's one feat while
-## its once-per-game latch is open (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}`, or {} without a core.
+## it can still spend it (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}` (with name and reason
+## if the unit has already activated with an unused feat), or {} without a core.
 ## `h`: the caller's open board (it frees it), 0 = capture one here.
 static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictionary:
 	if sc == null or gu == null:

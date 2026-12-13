@@ -11852,11 +11852,20 @@ fn versatile_reach_charge_in(
 }
 
 
+/// Speed Feat applies to one activation. Once the unit has activated, no new spend is possible
+/// this round. Resolving a recorded move still reads the latch independently of this window.
+pub fn speed_feat_open<'a>(statics: &'a [UnitStatic], state: &State, si: usize, rules_epoch: u32) -> Option<&'a crate::unit::SpeedFeatSpec> {
+    if state.activated[si] {
+        return None;
+    }
+    unspent_speed_feat(statics, state, si, rules_epoch)
+}
+
 /// The unit's ONE Speed Feat while its once-per-game latch is open (`EPOCH_7_TABLE_RULES` on, a stamped bearer, its name not
-/// in `feats_used`), else `None`; no endgame window (`NmlCore.speed_feat_spend` asks it). From `EPOCH_130_SPEED_FEAT_FAMILY`
+/// in `feats_used`), else `None`. From `EPOCH_130_SPEED_FEAT_FAMILY`
 /// a carried aura entry that grants the feat closes the latch too: GFF / AoFS register "Speed Feat Aura" as a once-per-game
 /// Quick of its own, and the table spent it under that name, but the aura only hands the unit THE Speed Feat.
-pub fn speed_feat_open<'a>(statics: &'a [UnitStatic], state: &State, si: usize, rules_epoch: u32) -> Option<&'a crate::unit::SpeedFeatSpec> {
+pub fn unspent_speed_feat<'a>(statics: &'a [UnitStatic], state: &State, si: usize, rules_epoch: u32) -> Option<&'a crate::unit::SpeedFeatSpec> {
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         return None;
     }
@@ -11874,10 +11883,10 @@ pub fn speed_feat_open<'a>(statics: &'a [UnitStatic], state: &State, si: usize, 
 /// epoch 7 (the frozen gate), a stamped bearer, the latch still open
 /// (`feats_used` — the recorder's key and the fold keep it open across acts),
 /// and the endgame window (`rounds_left <= 2`, the table's `_rounds_left()
-/// > 2: continue`). 0.0 otherwise. From `EPOCH_130_SPEED_FEAT_FAMILY` the latch reads the family (`speed_feat_open`) and a
+/// > 2: continue`). 0.0 otherwise. From `EPOCH_130_SPEED_FEAT_FAMILY` the latch reads the family (`unspent_speed_feat`) and a
 /// human seat (`Seams::human_seats`) gets no auto-spend: its feat is the player's choice, spent through the door.
 fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i64, seams: Seams) -> f64 {
-    let Some(spec) = speed_feat_open(statics, state, si, seams.rules_epoch) else {
+    let Some(spec) = unspent_speed_feat(statics, state, si, seams.rules_epoch) else {
         return 0.0;
     };
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY) && seams.human_seat(state.player[si]) {
