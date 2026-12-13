@@ -6666,9 +6666,7 @@ pub struct GrowthRule {
 
 /// Every "Growth Markers" entry the unit carries (own rules + item grants,
 /// `unit_rules_of_primitive`'s own order/de-dup — rules_registry.gd:155-176).
-/// `state.growth_markers` is ONE counter per unit (see `sim::growth_bonus_
-/// of`): the training pool never carries two such rules on one bearer, so a
-/// unit with both would wrongly share one count — out of this block's scope.
+/// From epoch 145 Regenerative Strength uses its bearer's ignored wounds separately.
 #[cfg(test)]
 fn growth_of(reg: &mut Registries, p: &Profile, un: &mut Vec<Unimplemented>) -> Vec<GrowthRule> {
     growth_of_epoch(reg, p, 0, un)
