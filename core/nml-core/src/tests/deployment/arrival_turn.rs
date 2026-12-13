@@ -104,3 +104,30 @@ fn the_window_opens_in_the_round_the_snapshot_carries() {
         assert_eq!(arrival_round(&u), first, "{}: the window opens where may_arrive first says yes", u.key);
     }
 }
+
+#[test]
+fn two_human_tables_consume_an_offer_even_when_the_held_list_does_not_change() {
+    for mode in ["hotseat", "online"] {
+        for opener in [1, 2] {
+            let mut t: ArrivalTurn = serde_json::from_value(serde_json::json!({
+                "round": 2, "opener": opener, "mode": mode,
+                "held": [[{"key": "a"}, {"key": "b"}], [{"key": "c"}, {"key": "d"}]]
+            })).unwrap();
+            assert_eq!(arrival_next(&t).slot, Some(opener));
+            t.last = Some(opener);
+            let other = usize::from(2 - opener);
+            t.held[other].remove(0);
+            let next = arrival_next(&t);
+            assert_eq!(next.slot, Some(3 - opener));
+            assert_eq!(next.ready, vec![t.held[other][0].key.clone()]);
+            assert!(next.alone);
+            t.last = next.slot;
+            assert_eq!(arrival_next(&t), ArrivalStep::default());
+            t.last = None;
+            t.held[other].clear();
+            assert_eq!(arrival_next(&t).slot, Some(opener));
+            t.last = Some(opener);
+            assert_eq!(arrival_next(&t), ArrivalStep::default(), "timeout or pass with no opponent");
+        }
+    }
+}

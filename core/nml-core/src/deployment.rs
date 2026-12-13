@@ -5743,14 +5743,26 @@ pub fn arrival_round(u: &HeldReserve) -> i64 {
     }
 }
 
+/// Existing round-start drivers. Solo alternates until both sides are dry. The two
+/// human-table drivers give each side one opportunity, even after a placement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrivalMode {
+    #[default]
+    Solo,
+    Hotseat,
+    Online,
+}
+
 /// D7 — the round-start arrival hand-over the table asks about: `held` per side ([slot 1, slot 2]), `opener` = the
-/// side that activates next, `last` = the side that placed last (none at the start), `passed` = a side that said
+/// side that activates next, `last` = the side last offered a turn (none at the start), `passed` = a side that said
 /// "none this round" or has no legal spot left (dry for the rest of this round). `last_activator` = the side that took
 /// the last activation of the previous round (round 1: the roll-off loser); when given, the core names the opener from
 /// it (`arrival_opener`) and `opener` is not read.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct ArrivalTurn {
+    pub mode: ArrivalMode,
     pub round: i64,
     pub opener: u8,
     pub last_activator: Option<u8>,
@@ -5780,18 +5792,29 @@ pub fn arrival_opener(last_activator: u8) -> u8 {
 /// units, starting with the player that activates next." A side with nothing that may arrive, or that passed, is
 /// skipped; both dry = done.
 pub fn arrival_next(t: &ArrivalTurn) -> ArrivalStep {
-    let ready = |k: usize| -> Vec<String> {
-        if t.passed[k] {
-            return Vec::new();
-        }
-        t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
-    };
-    let r = [ready(0), ready(1)];
     let opener = match t.last_activator {
         Some(a) => arrival_opener(a),
         None if t.opener == 2 => 2,
         None => 1,
     };
+    let mut passed = t.passed;
+    if matches!(t.mode, ArrivalMode::Hotseat | ArrivalMode::Online) {
+        // Once the second side has been asked, even a newly held unit cannot reopen the first turn.
+        // A missing peer, a timeout and an explicit pass consume the same opportunity as a placement.
+        if t.last == Some(3 - opener) {
+            return ArrivalStep::default();
+        }
+        if t.last == Some(opener) {
+            passed[usize::from(opener - 1)] = true;
+        }
+    }
+    let ready = |k: usize| -> Vec<String> {
+        if passed[k] {
+            return Vec::new();
+        }
+        t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
+    };
+    let r = [ready(0), ready(1)];
     match alternate(opener, t.last, [r[0].len(), r[1].len()]) {
         None => ArrivalStep::default(),
         Some((slot, _, alone)) => ArrivalStep { slot: Some(slot), ready: r[usize::from(slot - 1)].clone(), alone },
