@@ -561,14 +561,10 @@ pub(crate) struct AllocPicks {
 }
 
 /// GF/AoF v3.6.0 p.14 (Hero): a joined hero (`u != ti`) cannot take a wound while any host model stands.
-/// Shared by `AllocPicks::next` and `wound_alloc_options` so the prompt and the landing cannot drift.
 #[inline]
-fn hero_blocked_by_host(state: &State, ti: usize, u: usize) -> bool {
-    u != ti && state.alive[ti] > 0
-}
+fn hero_blocked_by_host(state: &State, ti: usize, u: usize) -> bool { u != ti && state.alive[ti] > 0 }
 
-/// GF/AoF v3.6.0 p.15 (Tough): from `EPOCH_137_TOUGH_OWNER_PICKS`, a host Tough model `i` other than the active
-/// `lead` is blocked until that already-wounded Tough lead falls. Shared by `land_pool_picked` and `wound_alloc_options`.
+/// GF/AoF v3.6.0 p.15 (Tough): from `EPOCH_137_TOUGH_OWNER_PICKS`, a host Tough model other than `lead` is blocked.
 #[inline]
 fn tough_pick_blocked(state: &State, ti: usize, i: usize, lead: Option<usize>) -> bool {
     lead.is_some_and(|j| j != i && state.kits[ti].get(i).is_some_and(|k| k.wounds_max > 1))
@@ -605,10 +601,8 @@ fn wounded_tough_lead(state: &State, ti: usize, rules_epoch: u32) -> Option<usiz
     state.kits[ti].get(j).is_some_and(|k| k.wounds_max > 1 && state.wounds[ti][j] < k.wounds_max).then_some(j)
 }
 
-/// Core answer for the interactive wound-allocation prompt (`NmlCore.wound_alloc_options`) after replaying partial
-/// `picks` over `ti` and its living joined heroes. Reuses `hero_blocked_by_host`, `land_wounds_in_order`,
-/// `wounded_tough_lead`, and `tough_pick_blocked` directly on `State` so the prompt and `land_pool_picked` share one
-/// reading on every board, kit, formation, and game system.
+/// Core answer for `NmlCore.wound_alloc_options` after replaying partial `picks` over `ti` and its living joined heroes.
+/// Reuses `hero_blocked_by_host`, `land_wounds_in_order`, `wounded_tough_lead` and `tough_pick_blocked` directly on `State`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WoundAllocOptions {
     pub legal: Vec<usize>,
@@ -620,76 +614,41 @@ pub struct WoundAllocOptions {
     pub tough_blocked: Vec<usize>,
 }
 
-/// Computes the legal next wound-allocation slots for unit `ti` (and its living joined heroes, in
-/// `get_alive_models_with_attached` / `open_alloc_id` order) after applying partial `picks` (1 wound per valid click,
-/// skipping out-of-range, dead, and hero-blocked picks).
+/// Legal next wound-allocation slots for `ti` and its living joined heroes after replaying partial `picks`.
 pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], rules_epoch: u32) -> WoundAllocOptions {
-    if ti >= state.wounds.len() {
-        return WoundAllocOptions::default();
-    }
-    let chain: Vec<usize> = std::iter::once(ti)
-        .chain(state.attached[ti].iter().copied())
-        .filter(|&u| u < state.wounds.len() && state.alive[u] > 0)
-        .collect();
-    let mut live_slots: Vec<(usize, Vec<usize>)> = Vec::with_capacity(chain.len());
-    let mut total_slots = 0usize;
-    for &u in &chain {
+    if ti >= state.wounds.len() { return WoundAllocOptions::default(); }
+    let chain = std::iter::once(ti).chain(state.attached[ti].iter().copied()).filter(|&u| u < state.wounds.len() && state.alive[u] > 0);
+    let (mut live_slots, mut total_slots) = (Vec::new(), 0usize);
+    for u in chain {
         let n = state.wounds[u].len();
-        live_slots.push((u, (total_slots..total_slots + n).collect()));
+        live_slots.push((u, (total_slots..total_slots + n).collect::<Vec<_>>()));
         total_slots += n;
     }
     let mut st = state.clone();
     for &slot in picks {
-        let found = live_slots.iter().enumerate().find_map(|(ci, &(u, ref slots))| {
-            slots.iter().position(|&s| s == slot).map(|m| (ci, u, m))
-        });
-        let Some((ci, u, m)) = found else { continue };
-        if hero_blocked_by_host(&st, ti, u) {
-            continue;
-        }
+        let Some((ci, u, m)) = live_slots.iter().enumerate()
+            .find_map(|(ci, &(u, ref s))| s.iter().position(|&x| x == slot).map(|m| (ci, u, m))) else { continue };
+        if hero_blocked_by_host(&st, ti, u) { continue; }
         land_wounds_in_order(&mut st, u, 1, vec![m]);
-        if st.wounds[u].len() < live_slots[ci].1.len() {
-            live_slots[ci].1.remove(m);
-        }
+        if st.wounds[u].len() < live_slots[ci].1.len() { live_slots[ci].1.remove(m); }
     }
-    let mut remaining = vec![0i64; total_slots];
-    let mut total_remaining = 0i64;
-    let mut legal = Vec::new();
-    let mut hero_blocked = Vec::new();
-    let mut kills = Vec::new();
-    let lead_m = if st.alive[ti] > 0 && rule_on(rules_epoch, EPOCH_137_TOUGH_OWNER_PICKS) {
-        wounded_tough_lead(&st, ti, rules_epoch)
-    } else {
-        None
-    };
-    let mut tough_lead = None;
-    let mut tough_blocked = Vec::new();
+    let lead_m = (st.alive[ti] > 0 && rule_on(rules_epoch, EPOCH_137_TOUGH_OWNER_PICKS))
+        .then(|| wounded_tough_lead(&st, ti, rules_epoch)).flatten();
+    let mut out = WoundAllocOptions { remaining: vec![0; total_slots], ..Default::default() };
     for &(u, ref slots) in &live_slots {
         for (m, &slot) in slots.iter().enumerate() {
             let w = st.wounds[u][m];
-            remaining[slot] = w;
-            total_remaining += w;
-            if w <= 0 {
-                continue;
-            }
-            if hero_blocked_by_host(&st, ti, u) {
-                hero_blocked.push(slot);
-                continue;
-            }
-            legal.push(slot);
-            if w == 1 {
-                kills.push(slot);
-            }
-            if u == ti {
-                if lead_m == Some(m) {
-                    tough_lead = Some(slot);
-                } else if tough_pick_blocked(&st, ti, m, lead_m) {
-                    tough_blocked.push(slot);
-                }
-            }
+            out.remaining[slot] = w;
+            out.total_remaining += w;
+            if w <= 0 { continue; }
+            if hero_blocked_by_host(&st, ti, u) { out.hero_blocked.push(slot); continue; }
+            out.legal.push(slot);
+            if w == 1 { out.kills.push(slot); }
+            if u == ti && lead_m == Some(m) { out.tough_lead = Some(slot); }
+            else if u == ti && tough_pick_blocked(&st, ti, m, lead_m) { out.tough_blocked.push(slot); }
         }
     }
-    WoundAllocOptions { legal, hero_blocked, kills, remaining, total_remaining, tough_lead, tough_blocked }
+    out
 }
 
 /// Group `gi`'s wound-allocation choice (`_solo_wound_choice_matters`, main.gd:16939), opened where the group's landing
