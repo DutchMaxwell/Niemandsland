@@ -53,6 +53,26 @@ func _wait_index(target: int) -> bool:
 	return false
 
 
+func test_assistance_is_clear_before_the_first_activation(timeout := 60000) -> void:
+	var chapter := Spielschule.chapter("S-10")
+	assert_str(chapter.title).contains("Assisted first game")
+	assert_str(chapter.goal).contains("smaller forces")
+	var intro := _main.get_node("UI/LessonCard/Content/StepText") as Label
+	for detail in ["assisted first game", "smaller forces", "more points", "easiest"]:
+		assert_str(intro.text.to_lower()).contains(detail)
+	assert_int(_lesson.current_index()).is_equal(0)
+
+
+func test_finale_card_names_each_result_from_the_players_side(timeout := 60000) -> void:
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	for owner in [1, 2, 0]:
+		for marker in 3:
+			_main.terrain_overlay.set_objective_owner(marker, owner)
+		card.show_complete(Spielschule.chapter("S-10").title, _main._solo_lesson_verdict())
+		var expected: String = ["Draw", "Victory", "Defeat"][owner]
+		assert_str(card.get_node("Content/StepText").text).is_equal("Chapter complete ✓\n" + expected)
+
+
 func test_s10_one_step_completes(timeout := 120000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_str(_main._solo_interactive_grade).is_equal("daemmerung")
