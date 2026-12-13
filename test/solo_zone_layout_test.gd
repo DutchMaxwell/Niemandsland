@@ -50,3 +50,29 @@ func test_a_deployed_unit_stands_on_its_checked_footprint_from_the_zone_layout_e
 		.is_equal_approx(0.16, 1e-4)
 	assert_float(width.call(_xs_at(e, false)[0])).override_failure_message("an unchecked placement keeps the fixed grid") \
 		.is_equal_approx(0.16, 1e-4)
+
+
+## Lane clearance uses the compact five-column grid even when the checked placement offsets differ.
+func test_compact_radius_counts_live_joined_models_and_the_largest_base() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var sc := SoloHarness.start(_t.main)
+	var host := _t.unit("gf", 2, "Escort", 10, 1, 0.0, 0.0)
+	var hero := _t.unit("gf", 2, "Captain", 1, 1, 1.0, 0.0)
+	host.unit_properties["base_size_round"] = 32
+	hero.unit_properties["base_size_round"] = 60
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	var core: Object = AiEv.core
+	var bound := core.has_method("deploy_footprint_radius")
+	assert_bool(bound).is_true()
+	for n in [11, 6, 5, 1, 0]:
+		for i in host.models.size():
+			(host.models[i] as ModelInstance).is_alive = i < n - 1
+		(hero.models[0] as ModelInstance).is_alive = n > 0
+		var base := 0.03 if n > 0 else 0.016
+		var half_width := 0.08 if n >= 5 else 0.0
+		var half_depth := 0.04 if n == 11 else (0.02 if n == 6 else 0.0)
+		var expected := sqrt(half_width * half_width + half_depth * half_depth) + base + 0.01
+		assert_float(sc._deploy_footprint_radius(host)).override_failure_message(
+			"compact clearance for %d living models" % n).is_equal_approx(expected, 1e-9)
+		if bound:
+			assert_float(float(core.call("deploy_footprint_radius", n, base))).is_equal_approx(expected, 1e-9)

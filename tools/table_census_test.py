@@ -644,19 +644,23 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
 
 
 # The round planner file and the four choosing functions of the controller are AI layer now (manifest `ai_layer`).
-MOVE_FILES_GROUP = ["scripts/solo/ai_shooting.gd"]
+PROFILE_FILE = "scripts/solo/ai_shooting.gd"
 MOVE_TREE_GROUP = ["scripts/solo/solo_controller.gd:_act"]
 
 
 def test_the_real_manifest_counts_the_move_family_with_its_own_owners():
-    """one-core-move 1.5 / 4.1..4.5: move_tree and remaining move_files are counted with owners naming
+    """one-core-move 1.5 / 4.1..4.5: move_tree is counted with owners naming
     one-core-move tasks; move_executor, move_research, the GDScript search (gd_search), movement_planner.gd,
     move_recorder.gd, leaf evaluator and research files are gone."""
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     for g in ("move_executor", "move_tree", "move_research", "move_files"):
         assert g in manifest["groups"], f"missing census group {g}"
     assert manifest["groups"]["move_executor"] == []
-    assert sorted(manifest["groups"]["move_files"]) == MOVE_FILES_GROUP
+    assert manifest["groups"]["move_files"] == []
+    sweep = manifest["sweeps"]["weapon_profiles"]
+    assert sweep["adapter_files"] == [PROFILE_FILE]
+    names = "profiles_in_range strafing_rule_name strafing_profiles melee_profiles _ap_of _rating_of _has_rule _field_i"
+    assert set(sweep["adapters"]) == {f"{PROFILE_FILE}:{name}" for name in names.split()}
     assert sorted(manifest["groups"]["move_tree"]) == MOVE_TREE_GROUP
     assert manifest["groups"]["move_research"] == []
     printed = run(REPO).stdout.splitlines()
@@ -1097,6 +1101,27 @@ def test_check_is_red_on_a_swept_function_that_nobody_classified(tmp_path):
     assert "sweep family: scripts/a.gd:_helper is not classified" in res.stdout
     assert "_shared" not in res.stdout and "_roller" not in res.stdout   # their caller is outside the family
     assert run(root, "--write").returncode == 1
+
+
+def test_adapter_file_requires_every_function_even_without_callers(tmp_path):
+    root = repo(tmp_path)
+    path = root / "tools/table_census.json"
+    file = "scripts/a.gd"
+    sw = {"groups": ["fam"], "adapter_files": [file],
+          "adapters": {f"{file}:{name}": "forwards" for name in ("old_a", "old_b", "door")}}
+    path.write_text(json.dumps({"groups": {"fam": []}, "sweeps": {"family": sw}}))
+    report = committed(root)
+    assert "adapter_file scripts/a.gd 13 0" in report.read_text()
+    assert "TABLE LINES LEFT: 0" in report.read_text()
+    assert run(root, "--check").returncode == 0
+    for extra in ("static func forgotten():\n\tpass\n", "const LIMIT = 9\n", "var die = randi()\n"):
+        (root / file).write_text(PROD + extra)
+        failure = run(root, "--write")
+        assert failure.returncode == 1 and "adapter file scripts/a.gd" in failure.stdout
+    (root / file).write_text(PROD)
+    del sw["adapter_files"]
+    path.write_text(json.dumps({"groups": {"fam": []}, "sweeps": {"family": sw}}))
+    assert "scripts/a.gd is missing" in run(root, "--check").stdout
 
 
 def test_check_is_red_when_a_classified_adapter_leaves_the_manifest_but_not_the_code(tmp_path):

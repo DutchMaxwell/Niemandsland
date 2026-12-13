@@ -16,14 +16,10 @@ use crate::combat::{block_chance_from, deadly_multiplier, deadly_regen_dealt, su
 use crate::rules::Spell;
 use crate::unit::Ctx;
 
-/// `AiSpell.CAST_BASE_TARGET` ai_spell.gd:28.
+/// Base cast roll target when the caster has no registry override.
 pub const CAST_BASE_TARGET: i64 = 4;
 
-/// The boost/interference aura the registry's `Caster` entry carries
-/// (`aura_in=18`, gf common): the table reads it per caster unit
-/// (solo_controller.gd:4568) with `AiSpell.AURA_RANGE_IN` as the fallback
-/// (ai_spell.gd:30-33). The core has no per-record read yet — the shipped
-/// value is the constant.
+/// Boost and interference reach in inches when the caster has no registry override.
 pub const CASTER_BOOST_AURA_IN: f64 = 18.0;
 
 /// The registry `Caster` entry's `boost_per_token=1` (gf common): +1 to the

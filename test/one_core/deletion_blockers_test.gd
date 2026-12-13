@@ -834,7 +834,8 @@ func test_no_table_code_names_the_ambush_opener() -> void:
 	var beat := _span(_source(MAIN), "func _solo_alternate_ambush_arrivals(")
 	assert_str(beat).override_failure_message("_solo_alternate_ambush_arrivals not found: the scan is blind").is_not_empty()
 	assert_bool(beat.contains("var opener")).override_failure_message("the solo beat names the Ambush opener itself").is_false()
-	assert_bool(beat.contains("last_activator)")).override_failure_message("the solo beat does not hand the fact to the core").is_true()
+	var handover := RegEx.create_from_string(r"_arrival_ask\([^)]*,\s*last_activator\s*[,)]")
+	assert_bool(handover.search(beat) != null).override_failure_message("the solo beat does not hand the fact to the core").is_true()
 	assert_bool(_span(_source(MAIN), "func _arrival_ask(").contains("\"last_activator\":")) \
 		.override_failure_message("_arrival_ask does not pack last_activator for the core").is_true()
 
@@ -1706,7 +1707,7 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 		assert_bool(body.contains("AiEv.core.%s(" % pair[1])).override_failure_message("%s must ask the core" % pair[0]).is_true()
 		for gone in ["match role", "for rd in", "for base in", "clampi(", "while inter <"]:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
-	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
+	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS", "const CAST_BASE_TARGET", "const AURA_RANGE_IN"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
 
 

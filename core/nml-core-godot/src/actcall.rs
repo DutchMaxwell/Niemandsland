@@ -369,6 +369,9 @@ pub fn speed_feat_spend_of(statics: &[UnitStatic], state: &State, unit: &str, ru
         d.set("name", spec.name.as_str());
         d.set("advance_mod", spec.advance_mod);
         d.set("rush_mod", spec.rush_mod);
+    } else if let Some(unspent) = nml_core::sim::unspent_speed_feat(statics, state, si, rules_epoch) {
+        d.set("name", unspent.name.as_str());
+        d.set("reason", "has already activated this round");
     }
     d
 }

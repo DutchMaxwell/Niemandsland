@@ -285,7 +285,8 @@ static func human_seats(main) -> Array:
 
 
 ## The core's Speed Feat spend door (`NmlCore.speed_feat_spend`) for `gu` on the board as it stands: the unit's one feat while
-## its once-per-game latch is open (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}`, or {} without a core.
+## it can still spend it (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}` (with name and reason
+## if the unit has already activated with an unused feat), or {} without a core.
 ## `h`: the caller's open board (it frees it), 0 = capture one here.
 static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictionary:
 	if sc == null or gu == null:
@@ -2934,6 +2935,8 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		if bool(d["shaken"]) != gu.is_shaken:
 			main.radial_menu_controller.card_toggle_shaken(gu)
 			main._solo_mirror_shaken(gu)
+			if gu.is_shaken:
+				main._solo_drop_carried(gu, "shaken")
 		_land_positions(main, gu, d, start_models, illegal)
 		_land_ledger(main, gu, d, done)
 		_land_versatile_mode(main, gu, d)   # before the stamps: it reads the table's own `versatile_pick_round`

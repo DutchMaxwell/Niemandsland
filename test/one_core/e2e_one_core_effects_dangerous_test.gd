@@ -418,6 +418,69 @@ func _record_or_load_golden() -> Dictionary:
 	return {"recorded": false, "data": parsed}
 
 
+## Feed both results through the live wound-morale step. Re-arm the carried fields between
+## hits so a second drop cannot hide behind the first one having emptied them.
+func test_shaken_is_landed_once_for_the_host_and_joined_hero() -> void:
+	_reset_board()
+	var host := _make_unit(2, "Escort", 5)
+	var hero := _make_unit(2, "Captain", 1, 0.6, {"rules": ["Hero"]})
+	_join_hero(host, hero)
+	_make_unit(1, "Spotter", 1, 20.0)
+	var previous := SoloController.mission_markers
+	_main.terrain_overlay.update_objectives([Vector3.ZERO, Vector3.RIGHT])
+	var items := [{"carry": true, "carried_by": host.unit_id}, {"carry": true, "carried_by": hero.unit_id}]
+	SoloController.mission_markers = items
+	for i in [2, 3, 4]:
+		(host.models[i] as ModelInstance).is_alive = false
+	_seed_faces([1])
+	var first := await CoreActivation.run_wound_morale(_main, host, 6, 6)
+	assert_str(str(first.get("outcome"))).is_equal("shaken")
+	assert_bool(bool(first.get("already_shaken", true))).is_false()
+	assert_bool(host.is_shaken and hero.is_shaken).is_true()
+	assert_str(items[0]["carried_by"]).is_empty()
+	assert_str(items[1]["carried_by"]).is_empty()
+	var radial: RadialMenuController = _main.radial_menu_controller
+	var marker: Node = radial._get_unit_token_node(host).get_node_or_null("ShakenMarker")
+	assert_object(marker).is_not_null()
+	assert_object(radial._get_unit_token_node(hero).get_node_or_null("ShakenMarker")).is_null()
+	var lines := "\n".join(_log_lines())
+	assert_int(lines.count("fails morale — Shaken")).is_equal(1)
+	assert_int(lines.count("Relic dropped by")).is_equal(2)
+
+	items[0]["carried_by"] = host.unit_id
+	items[1]["carried_by"] = hero.unit_id
+	(host.models[1] as ModelInstance).is_alive = false
+	var again := await CoreActivation.run_wound_morale(_main, host, 3, 3)
+	SoloController.mission_markers = previous
+	assert_str(str(again.get("outcome"))).is_equal("shaken")
+	assert_bool(bool(again.get("already_shaken", false))).is_true()
+	assert_bool(host.is_shaken and hero.is_shaken).is_true()
+	assert_object(radial._get_unit_token_node(host).get_node_or_null("ShakenMarker")).is_same(marker)
+	assert_str(items[0]["carried_by"]).is_equal(host.unit_id)
+	assert_str(items[1]["carried_by"]).is_equal(hero.unit_id)
+	lines = "\n".join(_log_lines())
+	assert_int(lines.count("is already Shaken")).is_equal(1)
+	assert_int(lines.count("fails morale — Shaken")).is_equal(2)
+	assert_int(lines.count("Relic dropped by")).is_equal(2)
+
+
+func test_passed_wound_morale_keeps_the_relic_and_logs_the_core_line_once() -> void:
+	_reset_board()
+	var unit := _make_unit(2, "Bearer", 2)
+	(unit.models[1] as ModelInstance).is_alive = false
+	_main.terrain_overlay.update_objectives([Vector3.ZERO])
+	var previous := SoloController.mission_markers
+	var item := {"carry": true, "carried_by": unit.unit_id}
+	SoloController.mission_markers = [item]
+	_seed_faces([6])
+	var result := await CoreActivation.run_wound_morale(_main, unit, 2, 2)
+	SoloController.mission_markers = previous
+	assert_str(str(result.get("outcome"))).is_equal("passed")
+	assert_bool(unit.is_shaken).is_false()
+	assert_str(item["carried_by"]).is_equal(unit.unit_id)
+	assert_int("\n".join(_log_lines()).count("passes morale")).is_equal(1)
+
+
 func test_frozen_golden_dangerous_cases_match_through_core(timeout := 120000) -> void:
 	var loaded := await _record_or_load_golden()
 	if bool(loaded["recorded"]):

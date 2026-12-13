@@ -21,6 +21,8 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 - [x] K1.5 test(core): table-path goldens (`golden_cast_more.json`) for the casts of AI activations the one call does not take
   (a pre-attack beat on the caster's unit, a Surprise Attack bearer, a moved caster, a Dangerous test first) and an AoF family,
   replayed through the casts-alone call. The human-cast rows wait for K3.
+- [x] K1.6 chore(census): classify the two boost spending thresholds as AI choices. The core supplies the cast
+  target and success chance. The planner chooses how many available tokens to spend and explains the choice.
 
 ## K2. spell damage for every target and weapon rule; the AI table cast is deleted
 
@@ -49,5 +51,6 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 
 ## K5. the core checks spell targets and token reach
 
+- [x] L0 refactor(core): supply the default cast target and boost reach to the table and planner, keeping caster overrides.
 - [ ] L1 feat(core): each target's side, count, range and line of sight, and every boost or interference payer within 18".
 - [ ] L2 feat(solo): the player's spell picker asks the core for its candidates.

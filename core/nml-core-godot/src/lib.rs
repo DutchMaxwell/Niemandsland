@@ -416,7 +416,7 @@ impl NmlCore {
     /// The Speed Feat spend door (`nml_core::sim::speed_feat_open`): may `unit` on handle `h` spend its once-per-game Speed Feat
     /// now, and for how much. No endgame window (the player's choice); the latch reads the family at the header epoch (a spent
     /// "Speed Feat Aura" closes it from 130). `{"ok": true, "open": true, "name", "advance_mod", "rush_mod"}`, `{"ok": true,
-    /// "open": false}` (no feat, or spent), or `{"ok": false, "reason"}`. The table keeps the flag, the record, the log, the rings.
+    /// "open": false}` (no feat or spent), with `name` and `reason` on an unspent feat after activation, or `{"ok": false, "reason"}`.
     #[func]
     fn speed_feat_spend(&mut self, h: i64, unit: GString) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
@@ -2358,6 +2358,12 @@ impl NmlCore {
             .collect()
     }
 
+    /// Clearance in metres for the fixed deployment grid, including the largest living base.
+    #[func]
+    fn deploy_footprint_radius(&self, n: i64, base_r: f64) -> f64 {
+        nml_core::deployment::deploy_footprint_radius(usize::try_from(n).unwrap_or(0), base_r)
+    }
+
     /// The checked deployment footprint of `n` models (`deployment::deploy_footprint_for`: base radius `base_r`, the
     /// chain of `system`'s book at `rules_epoch`), offsets in metres from the drop anchor - what the pregame and
     /// arrival dump tools record.
@@ -2734,7 +2740,8 @@ impl NmlCore {
     /// took the last activation; when given the core names the opener, `deployment::arrival_opener`, and `opener` is not
     /// read), `last` (slot or null), `held` ([slot 1,
     /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
-    /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
+    /// (0 = done), "ready", "alone"}`. Supplying `solo_epoch` also returns `refresh_blockers` for the
+    /// handover after a human placement. A bad query returns `{}` and sets `last_error()`.
     #[func]
     fn arrival_turn(&mut self, query_json: GString) -> VarDictionary {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
@@ -2931,6 +2938,15 @@ impl NmlCore {
     fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    /// Defaults for callers without a per-caster registry value.
+    #[func]
+    fn spell_defaults(&self) -> VarDictionary {
+        let mut defaults = VarDictionary::new();
+        defaults.set("cast_target", nml_core::spell::CAST_BASE_TARGET);
+        defaults.set("aura_in", nml_core::spell::CASTER_BOOST_AURA_IN);
+        defaults
     }
 
     /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`). A nil

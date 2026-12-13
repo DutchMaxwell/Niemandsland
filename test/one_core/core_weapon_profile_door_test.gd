@@ -152,3 +152,43 @@ func test_a_units_typed_weapon_array_reads_like_an_untyped_one() -> void:
 	assert_str(var_to_str(AiShooting.strafing_profiles(typed))).is_equal(
 		var_to_str(AiShooting.strafing_profiles(plain)))
 	assert_int(AiShooting.strafing_profiles(typed).size()).is_equal(1)
+
+
+func test_all_three_profile_lists_forward_the_mode_distance_and_epoch() -> void:
+	var assault: Array[String] = ["Assault", "AP(2)"]
+	var crossing: Array[String] = ["Crossing Strike"]
+	var plain := [_w("Arc", 12, 2, 1, assault), _w("Wing", 0, 1, 1, crossing)]
+	var objects := [_obj("Arc", 12, 2, 1, assault), _obj("Wing", 0, 1, 1, crossing)]
+	for pair in [plain, objects]:
+		var ws := [pair[0], pair[0], pair[1], pair[1]]
+		for epoch in [AiActRecorder.EPOCH_73_V36 - 1, AiActRecorder.EPOCH_73_V36]:
+			AiActRecorder.rules_epoch = epoch
+			for distance in [12.0, 12.01]:
+				var ranged := AiShooting.profiles_in_range(ws, distance)
+				assert_array(ranged).is_equal(AiEv.core.weapon_profiles(ws, 0, distance, epoch))
+				assert_array(ranged.map(func(p): return p["attacks"])).is_equal([4] if distance == 12.0 else [])
+			var melee := AiShooting.melee_profiles(ws)
+			assert_array(melee).is_equal(AiEv.core.weapon_profiles(ws, 1, 0.0, epoch))
+			assert_array(melee.map(func(p): return p["name"])).is_equal(["Arc"] if epoch >= AiActRecorder.EPOCH_73_V36 else ["Wing"])
+			var crossing_profiles := AiShooting.strafing_profiles(ws)
+			assert_array(crossing_profiles).is_equal(AiEv.core.weapon_profiles(ws, 2, 0.0, epoch))
+			assert_array(crossing_profiles.map(func(p): return p["name"])).is_equal(["Wing", "Wing"])
+			assert_str(AiShooting.strafing_rule_name(crossing_profiles)).is_equal("Crossing Strike")
+
+
+func test_the_move_through_log_uses_the_exact_rule_on_any_profile() -> void:
+	var profiles := [{"rules": ["Strafing", "Crossing Strike Aura"]}, {}]
+	assert_str(AiShooting.strafing_rule_name(profiles)).is_equal("Strafing")
+	profiles.append({"rules": [" Crossing Strike (2) "]})
+	assert_str(AiShooting.strafing_rule_name(profiles)).is_equal("Crossing Strike")
+
+
+func test_both_profile_inputs_keep_exact_ratings_and_distinguish_zero_from_absent() -> void:
+	var rules: Array[String] = ["AP(+2)", "Deadly(3)", "Rending Mark"]
+	for w in [_w("Arc", 0, 1, 1, rules), _obj("Arc", 0, 1, 1, rules)]:
+		assert_int(AiShooting._ap_of(w)).is_equal(AiEv.core.weapon_rating(w, "AP"))
+		assert_int(AiShooting._rating_of(w, "Deadly")).is_equal(AiEv.core.weapon_rating(w, "Deadly"))
+		assert_bool(AiShooting._has_rule(w, "Deadly")).is_true()
+		assert_bool(AiShooting._has_rule(w, "Rending")).is_false()
+		assert_int(AiShooting._field_i(w, "range_value", 17)).is_equal(0)
+		assert_int(AiShooting._field_i(w, "absent", 17)).is_equal(17)
