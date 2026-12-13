@@ -192,6 +192,19 @@ func test_in_growth_markers_are_sent() -> void:
 		att.unit_properties["growth_precision_growth"] = 2, "hit", "attack x10 @4", "attack x10 @3")
 
 
+func test_ignored_wounds_are_identified_in_the_growth_total_from_epoch_145() -> void:
+	var att: GameUnit = _pair({"faction_folder": "dark_elf_raiders", "rules": ["Piercing Frenzy"]})[0]
+	att.unit_properties["item_grants"] = {"item": ["Regenerative Strength"]}
+	att.unit_properties["growth_regenerative_strength"] = 1
+	att.unit_properties["growth_piercing_frenzy"] = 2
+	AiActRecorder.rules_epoch = 144
+	assert_dict(AiActRecorder._ledger_of(att)).is_equal({"growth": 3})
+	AiActRecorder.rules_epoch = 145
+	assert_dict(AiActRecorder._ledger_of(att)).is_equal({"growth": 3, "growth_regenerative_strength": 1})
+	att.unit_properties.erase("item_grants")
+	assert_dict(AiActRecorder._ledger_of(att)).is_equal({"growth": 2})
+
+
 ## C-10: the table's latched Versatile pick (its round and the int mode) is sent: the core keeps the table's +1 to hit (saves stay at 4+)
 ## instead of picking AP(+1) again (saves at 5+).
 func test_in_the_versatile_pick_is_sent() -> void:

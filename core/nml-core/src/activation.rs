@@ -2746,6 +2746,7 @@ mod tests {
         st.retreating_strike_round = vec![-1; n];
         st.mind_control_moved_round = vec![-1; n];
         st.growth_markers = vec![0; n];
+        st.growth_regenerative_strength = vec![0; n];
         st.vengeance_markers = vec![0; n];
         st.growth_round = vec![-1; n];
         st.growth_strike_round = vec![-1; n];
