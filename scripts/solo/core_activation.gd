@@ -73,6 +73,13 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
 
 
+## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
+## living bases (host plus joined heroes, with pre-drag `start_xz` applied) and forwards `centre_in` and `rules_epoch`.
+static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
+	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}), centre_in,
+		AiActRecorder.rules_epoch))
+
+
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
 ## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
 ## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced
@@ -307,11 +314,15 @@ static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictio
 ## its Bounding roll gave, the Speed Feat it spends (`feat`: the spend door's answer, {} = none) and the Versatile Reach charge
 ## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
 ## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
+## Pass null before selecting a target. Only a selected target can supply a mark or shrouding.
 static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
 		vr_charge_in := 0.0) -> Dictionary:
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
-	return sc._core_node_ready().activation_bands(h, unit.unit_id, target.unit_id, bounding_in, float(feat.get("advance_mod", 0.0)),
+	if target != null and target.unit_id.is_empty():
+		return {"ok": false, "reason": "unknown unit"}
+	var target_id := target.unit_id if target != null else ""
+	return sc._core_node_ready().activation_bands(h, unit.unit_id, target_id, bounding_in, float(feat.get("advance_mod", 0.0)),
 		float(feat.get("rush_mod", 0.0)), vr_charge_in, AiActRecorder.rules_epoch)
 
 
