@@ -522,6 +522,14 @@ impl NmlCore {
         out
     }
 
+    /// The Precision Spotter's once-per-ACTIVATION gate (`nml_core::sim::spot_round_open`): `false` when the
+    /// unit's `spotted_round` stamp already names `current_round` (it spotted this round, the radial refuses a
+    /// second pick). The table passes the stamp and round it reads; no board or session needed. Reads only.
+    #[func]
+    fn spot_round_open(&self, spotted_round: i64, current_round: i64) -> bool {
+        nml_core::sim::spot_round_open(spotted_round, current_round)
+    }
+
     /// The Precision Spotter picks open to `unit`'s chain on handle `h` (`nml_core::sim::spot_targets`), with the chain standing
     /// at `positions` (WORLD metres: the unit's alive models, then each joined hero's, as a `placed` input holds them; any other
     /// count keeps where the handle has them): `[{"bearer": key, "targets": [enemy keys in the entry's range and sight]}]`, one per

@@ -42,8 +42,7 @@
     "dangerous_morale": [],
     "beats": [
       "scripts/main.gd:_solo_apply_strafing",
-      "scripts/main.gd:_solo_human_strafing",
-      "scripts/main.gd:solo_begin_spot"
+      "scripts/main.gd:_solo_human_strafing"
     ],
     "cast": [],
     "human_cast": [],
@@ -494,7 +493,10 @@
       "groups": [
         "beats"
       ],
-      "adapters": {}
+      "adapters": {
+        "scripts/main.gd:solo_begin_spot": "rings the core's Precision Spotter answers as pulse rings and target-mode state: the once-per-round gate asks the door spot_round_open, the free-roll branch asks is_core_unit, the candidates come from spot_targets; only the refusal and prompt texts are its own; decides nothing",
+        "scripts/solo/core_activation.gd:spot_round_open": "relays the once-per-ACTIVATION stamp question to the core door NmlCore.spot_round_open and returns its answer; decides nothing"
+      }
     },
     "wounds": {
       "groups": [

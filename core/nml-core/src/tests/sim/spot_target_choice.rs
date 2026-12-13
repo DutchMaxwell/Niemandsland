@@ -61,6 +61,20 @@ fn the_owner_picks_the_spotter_target() {
     assert_eq!((index, reason.as_str()), (2, "Precision Spotter: a cannot spot ah - not an enemy within 30\" in line of sight"));
 }
 
+/// The door's own gate (`NmlCore.spot_round_open`, `sim::spot_round_open`) answers exactly what the
+/// `spot_targets` filter decides on the fixture: open until the stamp names the round, closed after it. RED
+/// before: the door did not exist and the table compared the two numbers itself.
+#[test]
+fn the_spot_round_door_matches_the_query_gate() {
+    let (mut st, statics) = spot_line();
+    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+    let offered = !crate::sim::spot_targets(&statics, &st, 0, seams, None).is_empty();
+    assert_eq!(crate::sim::spot_round_open(st.spot_round[0], st.round), offered, "an unspotted bearer: the door is open and the query lists");
+    st.spot_round[0] = st.round;
+    let offered = !crate::sim::spot_targets(&statics, &st, 0, seams, None).is_empty();
+    assert_eq!(crate::sim::spot_round_open(st.spot_round[0], st.round), offered, "spotted this round: the door is closed and the query is empty");
+}
+
 /// The door's query lists the same options per bearer, and none once the bearer has spotted this round.
 #[test]
 fn the_spot_targets_query_lists_the_options_until_the_spot_rolled() {

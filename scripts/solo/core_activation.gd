@@ -1026,6 +1026,12 @@ static func spot_targets(main, gu: GameUnit) -> Dictionary:
 	return out
 
 
+## R5: the Precision Spotter's once-per-ACTIVATION gate (book 3.6) — the core answers whether the stamp it wrote
+## (`spotted_round`) still leaves a spot open in `current_round` (`NmlCore.spot_round_open`): false = already spotted.
+static func spot_round_open(spotted_round: int, current_round: int) -> bool:
+	return bool(_boardless_core().spot_round_open(spotted_round, current_round))
+
+
 ## R5: the owner's Spot pick: `target` answers `spot_target:<bearer>` for each bearer of `gu` that offers it. The answer rides the
 ## activation's action (`drive`), where the core rolls the 4+; a later pick replaces it. False = no bearer offers `target`.
 static func record_spot(main, gu: GameUnit, target: GameUnit) -> bool:

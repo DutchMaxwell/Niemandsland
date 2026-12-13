@@ -10419,7 +10419,7 @@ func solo_begin_spot(unit: GameUnit) -> void:
 	unit = _solo_combat_unit(unit)   # NML-967: a joined hero's spot belongs to its host unit
 	if core_door_refused(unit):   # one-core P3 step 63
 		return
-	if int(unit.unit_properties.get("spotted_round", -1)) == opr_army_manager.current_round:
+	if not CoreActivation.spot_round_open(int(unit.unit_properties.get("spotted_round", -1)), opr_army_manager.current_round):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"%s already spotted this round (once per activation)" % unit.get_name())
