@@ -167,10 +167,10 @@ func test_crossed_target_nearest_pick_once_per_round_and_table_struck_single_str
 	assert_int(res_hits).is_equal(0)
 	_cleanup_units([att, far_foe, near_foe, res_foe, spare])
 
-	# Non-plain crossed enemy (`table_struck`): drop hands strike to table once, End does not strike a second time.
+	# Non-plain crossed enemy (`table_struck` via deny-slice `vengeance_markers`): drop hands strike to table once, End does not strike a second time.
 	var att2 := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Jet", "models": 3, "x_in": 0.0}), STRAFE_GUN)
-	var special_foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "SpecialFoe", "models": 5, "x_in": 3.0,
-		"rules": ["UnlistedTableRule"]}), {})
+	var special_foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "SpecialFoe", "models": 5, "x_in": 3.0}), {})
+	special_foe.unit_properties["vengeance_markers"] = 1
 	var spare2 := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare2", "models": 1, "x_in": 40.0}), {})
 	special_foe.is_activated = true
 	_wire_models(att2, 1400)
