@@ -172,8 +172,15 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		assert_bool(begin.contains(needle)).override_failure_message(
 			"deploy_begin filters its drop list itself: %s" % needle).is_false()
 	assert_bool(place.contains("deploy_spot(")).override_failure_message("_deploy_place_id does not ask the core").is_true()
-	assert_bool(_span(src, "func deploy_spot(").contains(".call(\"deploy_place\"")).override_failure_message(
+	var spot := _span(src, "func deploy_spot(")
+	assert_bool(spot.contains(".call(\"deploy_place\"")).override_failure_message(
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
+	assert_bool(spot.contains("enemy_scouts")).override_failure_message(
+		"deploy_spot must pass enemy_scouts flags to NmlCore.deploy_place").is_true()
+	var bases := _span(src, "func bases_of_slot(")
+	for needle: String in ["non_scout_only", "non_vanguard_only"]:
+		assert_bool(bases.contains(needle)).override_failure_message(
+			"bases_of_slot must not pre-filter enemies in GDScript: %s" % needle).is_false()
 
 
 ## P-4 Scout set-aside: which of the player's units wait for the Scout stage is the core's (`deploy_side_units`
