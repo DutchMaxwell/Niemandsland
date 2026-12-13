@@ -7418,27 +7418,44 @@ pub fn indirect_sight_waiver(members: &[UnitStatic], held: bool) -> bool {
     })
 }
 
-/// `SoloController.scaled_attacks_report` solo_controller.gd:477-490 — the ONE
-/// attack-scaling truth of every table volley. A weapon carried by FEWER models
-/// than the unit has fires `per-copy x living bearers`, capped by the sighted
-/// count; every other weapon keeps the `sighted/max` ratio.
-///
-/// THE APPROXIMATION, and it is the largest one on this rung: `alive_bearers_of`
-/// (:7720-7739) counts the weapon in LIVING models' hands off the per-model
-/// loadout. Without `living` this port assumes the special weapons' bearers are
-/// the last to fall — `min(copies, alive)`. Measured on `~/selfplay_out/qbe_ref`:
-/// that reproduces the recorded `attacks` on 919 of the 1052 shots that take this
-/// path (and the flat path, 1065 shots, needs no bearer count). SHO-PAR-F4: from
-/// `EPOCH_73_V36` the caller passes `living`, the count off the recorded kits
-/// (`shot_bearers`); zero living bearers fire nothing, like the table's silent
-/// "no living bearers" branch.
-fn bearer_scaled_attacks(p: &ShootProfile, alive: i64, model_count: i64, sighted: i64, living: Option<i64>) -> i64 {
-    let copies = p.count.max(1);
-    if copies < model_count && living != Some(-1) {   // 42d: -1 = no per-model loadout, the table's ratio below
-        let bearers = living.unwrap_or_else(|| copies.min(alive));
-        return (p.attacks / copies).max(0) * bearers.min(sighted);
+/// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolleySilence { None, NoLivingBearers, NoSighted, NoAttacks }
+
+impl VolleySilence {
+    pub fn code(self) -> &'static str {
+        match self { Self::None => "", Self::NoLivingBearers => "no_living_bearers", Self::NoSighted => "no_sighted", Self::NoAttacks => "no_attacks" }
     }
-    effective_attacks(p.attacks, sighted, model_count)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScaledAttacksReport { pub attacks: i64, pub silence: VolleySilence }
+
+/// Living copies matching `(weapon_name, per_copy)` across living models; `None` when loadout is absent or name empty.
+pub fn count_living_bearers(weapon_name: &str, attacks: i64, count: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> Option<i64> {
+    if !has_loadout || weapon_name.is_empty() { return None; }
+    let per_copy = (attacks / count.max(1)).max(0);
+    Some(alive_weapons.iter().filter(|&&(n, a)| n == weapon_name && (a <= 0 || a == per_copy)).count() as i64)
+}
+
+/// Per-profile attack scaling + explicit silence cause (`SoloController.scaled_attacks_report`, `bearer_scaled_attacks`).
+pub fn bearer_scaled_attacks_report(attacks: i64, count: i64, model_count: i64, sighted: i64, living: Option<i64>) -> ScaledAttacksReport {
+    let copies = count.max(1);
+    let silence_of = |a: i64| if a > 0 { VolleySilence::None } else if sighted <= 0 { VolleySilence::NoSighted } else { VolleySilence::NoAttacks };
+    if copies < model_count {
+        if let Some(bearers) = living.filter(|&b| b >= 0) {
+            if bearers == 0 { return ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoLivingBearers }; }
+            let scaled = (attacks / copies).max(0) * bearers.min(sighted).max(0);
+            return ScaledAttacksReport { attacks: scaled, silence: silence_of(scaled) };
+        }
+    }
+    let flat = effective_attacks(attacks, sighted, model_count);
+    ScaledAttacksReport { attacks: flat, silence: silence_of(flat) }
+}
+
+fn bearer_scaled_attacks(p: &ShootProfile, alive: i64, model_count: i64, sighted: i64, living: Option<i64>) -> i64 {
+    let resolved = match living { Some(-1) => None, Some(b) => Some(b), None => Some(p.count.max(1).min(alive)) };
+    bearer_scaled_attacks_report(p.attacks, p.count, model_count, sighted, resolved).attacks
 }
 
 /// T-DUP-WEAPON-BEARERS (`EPOCH_89_SHARED_BEARERS`) — a unit that lists one weapon twice (two profiles of one
@@ -15119,6 +15136,59 @@ mod d6a_tests {
         // RED for the whole rung: answering `alive` instead of `sighted` gives
         // the count this port drew before D6a, and it is a different number.
         assert_ne!(bearer_scaled_attacks(&rifle, 5, 5, 3, None), bearer_scaled_attacks(&rifle, 5, 5, 5, None));
+    }
+
+    #[test]
+    fn scaled_attacks_report_preserves_per_copy_key_silence_and_missing_loadout() {
+        // Duplicate weapon names with different per-copy attacks (Bash A2 x1 + Bash A1 x2 in 6-model unit).
+        let alive = [("Bash", 2), ("Bash", 1), ("Bash", 1)];
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &alive), Some(1));
+        assert_eq!(count_living_bearers("Bash", 2, 2, true, &alive), Some(2));
+        // Thin loadout (attacks <= 0) matches by name regardless of per-copy attacks.
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &[("Bash", 0), ("Bash", -1)]), Some(2));
+        // Missing loadout vs zero living bearers: None -> ratio fallback, Some(0) -> NoLivingBearers.
+        assert_eq!(count_living_bearers("Fusion", 4, 1, false, &[]), None);
+        assert_eq!(count_living_bearers("", 4, 1, true, &[("Fusion", 4)]), None);
+        assert_eq!(count_living_bearers("Fusion", 4, 1, true, &[("Rifle", 1)]), Some(0));
+        // Ratio fallback on missing loadout (None and Some(-1) agree), distinct from zero living bearers.
+        let miss = bearer_scaled_attacks_report(4, 1, 2, 1, None);
+        assert_eq!(miss, ScaledAttacksReport { attacks: 2, silence: VolleySilence::None });
+        assert_eq!(bearer_scaled_attacks_report(4, 1, 2, 1, Some(-1)), miss);
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 1, 2, 1, Some(0)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoLivingBearers }
+        );
+        // Zero living bearers takes precedence over sighted == 0.
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 1, 3, 0, Some(0)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoLivingBearers }
+        );
+        // Sighted cap & explicit NoSighted / NoAttacks reasons + count <= 0 default to 1.
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 2, 5, 1, Some(2)),
+            ScaledAttacksReport { attacks: 2, silence: VolleySilence::None }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 2, 5, 0, Some(2)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoSighted }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(1, 2, 5, 2, Some(2)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoAttacks }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(3, 0, 3, 2, Some(1)),
+            ScaledAttacksReport { attacks: 3, silence: VolleySilence::None }
+        );
+        // Ratio path silence reasons.
+        assert_eq!(
+            bearer_scaled_attacks_report(3, 3, 3, 0, None),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoSighted }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(0, 3, 3, 2, None),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoAttacks }
+        );
     }
 }
 

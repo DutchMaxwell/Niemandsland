@@ -59,3 +59,8 @@
 - [x] S6.3 refactor(targeting): the volley's alive/max attack scaling is the core's answer
   (`NmlCore.combat_effective_attacks`, `combat::effective_attacks`); `SoloController.effective_attacks` stays as the
   forwarding adapter its callers read, with no rule logic left in the table.
+- [x] S6.4 refactor(targeting): expose `sim::count_living_bearers` and `sim::bearer_scaled_attacks_report` through
+  `NmlCore.combat_scaled_attacks_report` (preserving per-copy division, name + attacks matching, sighted cap, default
+  count, missing-loadout ratio fallback vs zero living bearers, and explicit silence causes); reclassify
+  `SoloController.scaled_attacks_report` from `groups.targeting` into `sweeps.targeting.adapters` and word the core
+  silence code in `_volley_silence`.
