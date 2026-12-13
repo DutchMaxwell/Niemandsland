@@ -58,7 +58,7 @@ def _round(epoch: int):
     core.set_header({"profiles": head["profiles"], "terrain": head.get("terrain"),
                      "knobs": dict(head.get("knobs", {}), hero_attach=True, rules_epoch=epoch)})
     state = core.state_of(plain)
-    hosts = {k for p in (1, 2) for k in state.pool(p, True)}
+    hosts = {k for p in (1, 2) for k in state.pool(p, True, rules_epoch=epoch)}
     log: list = []
     passes: list = []
     kw = {"pass_log": passes} if "pass_log" in inspect.signature(sp._play_round).parameters else {}

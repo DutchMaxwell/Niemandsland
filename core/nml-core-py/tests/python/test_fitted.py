@@ -209,7 +209,7 @@ class _StubCore:
         self.seen: list[dict] = []
 
     def knobs(self):
-        return {"hero_attach": True}
+        return {"hero_attach": True, "rules_epoch": 0}
 
     def has_net(self):
         return self._has_net
@@ -222,7 +222,7 @@ class _StubCore:
 class _StubState:
     scoring = "end"  # `_pick_for` asks it (selfplay._seat_view): a duel has no secret marker to hide
 
-    def pool(self, _player, _fold):
+    def pool(self, _player, _fold, *, rules_epoch):
         return ["a_unit"]
 
 

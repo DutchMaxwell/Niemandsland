@@ -241,7 +241,7 @@ fn unit_token(
         t[46 + k] = b(has_special_rule(&p.special_rules, r));
     }
     t[52..86].copy_from_slice(&rule_bag(rows, p, us));
-    t[86] = b(state.can_activate(i, state.player[i], false));
+    t[86] = b(state.can_activate(i, state.player[i], false, rules_epoch));
     t[87] = b(acting_roster_idx == Some(i));
     // Wave-4 vocab c — the three columns the pads were held for (EV_VOCAB
     // families 6+7): the CARRIED terrain debuffs ride the same granted chain

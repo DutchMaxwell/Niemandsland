@@ -288,7 +288,7 @@ def test_p6_the_harness_surface_answers():
     threat = core.reply_threat(state, player)
     assert len(threat) == state.units
 
-    menu = core.candidates(state, state.pool(player)[0])
+    menu = core.candidates(state, state.pool(player, True, rules_epoch=int(core.knobs()["rules_epoch"]))[0])
     assert menu and all(c["kind"] in (0, 1, 2, 3) for c in menu)
 
     owners = [0] * len(act["state"]["objectives"])

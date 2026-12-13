@@ -500,11 +500,11 @@ impl<'a> Search<'a> {
         let fit = self.roll.policy.fit;
         let base = score_with(state, statics, player, &reply_threat_opts(statics, state, player, self.roll.policy.seams.reply_opts()), fit);
         let mut scored: Vec<ScoredRow> = Vec::new();
-        let hero_attach = self.roll.policy.seams.hero_attach;
+        let seams = self.roll.policy.seams;
         for i in 0..state.units() {
             // D1-B4b: the three-term pool filter, plus — only under
             // `Seams::hero_attach` — "a joined hero has no activation of its own".
-            if !state.can_activate(i, player, hero_attach) {
+            if !state.can_activate(i, player, seams.hero_attach, seams.rules_epoch) {
                 continue;
             }
             let key = state.key(i);
@@ -829,7 +829,7 @@ impl<'a> Search<'a> {
         let unit_key = scored[bi].unit_key.clone();
         let mut waits = 0i64;
         for i in 0..state.units() {
-            if state.can_activate(i, player, self.roll.policy.seams.hero_attach)
+            if state.can_activate(i, player, self.roll.policy.seams.hero_attach, self.roll.policy.seams.rules_epoch)
                 && state.key(i) != unit_key
             {
                 waits += 1;
@@ -876,11 +876,11 @@ impl<'a> Search<'a> {
     #[allow(clippy::too_many_arguments)]
     fn deadline_fallback(&self, state: &State, player: i64, base: f64, scored: &[ScoredRow], order: &[usize],
                          fallback: &'static str, t0: std::time::Instant, preselect_us: Option<u64>) -> Pick {
-        let (top, hero_attach) = (order[0], self.roll.policy.seams.hero_attach);
+        let (top, seams) = (order[0], self.roll.policy.seams);
         let unit_key = scored[top].unit_key.clone();
         Pick {
             waits: (0..state.units())
-                .filter(|&i| state.can_activate(i, player, hero_attach) && state.key(i) != unit_key)
+                .filter(|&i| state.can_activate(i, player, seams.hero_attach, seams.rules_epoch) && state.key(i) != unit_key)
                 .count() as i64,
             unit_key,
             action: scored[top].cand.clone(),

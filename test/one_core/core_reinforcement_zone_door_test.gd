@@ -1,9 +1,10 @@
 extends GdUnitTestSuite
 ## D7-R12/R10 + R8 — the Reinforcement landing zone door (`NmlCore.reinforcement_zone`, core
-## `deployment::reinforcement_zone`) and the whole-copy judge (`NmlCore.reinforcement_place_outcome`) against FROZEN copies
-## of the table readers they replace. Army books 3.6.1, Reinforcement: "At the beginning of the next round [...] you may
-## place a new copy of it fully within 9" of any table edge, over 9" away from enemy units." RULING 08.12.b: "a new copy
-## of it" is the whole unit; any placement short of it loses the return.
+## `deployment::reinforcement_zone`), the whole-copy judge (`NmlCore.reinforcement_place_outcome`) and the copy's rule strip
+## (`NmlCore.reinforcement_copy_drop`) against FROZEN copies of the table readers they replace. Army books 3.6.1,
+## Reinforcement: "At the beginning of the next round [...] you may place a new copy of it fully within 9" of any table
+## edge, over 9" away from enemy units." RULING 08.12.b: "a new copy of it" is the whole unit; any placement short of it
+## loses the return. "This rule doesn't apply to the new copy of the unit": the copy drops the rule line and nothing else.
 ## The sweep walks every in-repo rules map (gf, aof, aofr, aofs, gff) and every faction it names plus the army-book carrier
 ## list, with and without the rule, below and from the v3.6 epoch and at the live one.
 
@@ -125,3 +126,40 @@ func test_the_whole_copy_or_the_return_is_lost() -> void:
 	assert_array(diffs).is_empty()
 	assert_str(SoloController.reinforcement_place_outcome(4, 5)).is_equal("lost")
 	assert_str(SoloController.reinforcement_place_outcome(5, 5)).is_equal("arrive")
+
+
+## "This rule doesn't apply to the new copy of the unit": the door names the INDICES of the original's rule lines the copy
+## drops, against a FROZEN copy of the table's exact-name strip (origin/main c31efff15, solo_controller.gd:5858-5868).
+func test_the_copy_drops_only_the_exact_rule_line() -> void:
+	var door_ok: bool = _core != null and _core.has_method("reinforcement_copy_drop")
+	assert_bool(door_ok).override_failure_message("NmlCore has no reinforcement_copy_drop door").is_true()
+	if not door_ok:
+		return
+	var cases: Array = [["Tough(3)", "Reinforcement", "Fearless"], ["Reinforcement"], ["Reinforcement", "Reinforcement"],
+		[], ["Grounded Reinforcement", "Reinforcement Aura"], ["  Reinforcement  "],
+		[{"name": "Reinforcement"}, {"name": "Tough(1)"}]]
+	var diffs: Array = []
+	for rules in cases:
+		var want: Array = []
+		for i in (rules as Array).size():
+			var entry: Variant = (rules as Array)[i]
+			var n := str(entry) if entry is String else str((entry as Dictionary).get("name", ""))
+			if n.strip_edges() == "Reinforcement":
+				want.append(i)
+		var got: Array = Array(_core.call("reinforcement_copy_drop", rules))
+		if got != want:
+			diffs.append("%s: table %s core %s" % [str(rules), str(want), str(got)])
+	assert_array(diffs).is_empty()
+
+
+## The table maps the answer back onto its own list: the kept lines are the original entries, a Dictionary line included.
+func test_the_adapter_removes_the_dropped_indices_and_keeps_dict_entries() -> void:
+	if not (_core != null and _core.has_method("reinforcement_copy_drop")):
+		return
+	var rules: Array = ["Tough(3)", "Reinforcement", {"name": "Fearless"}]
+	var kept: Array = SoloController.reinforcement_copy_rules(rules)
+	assert_int(kept.size()).is_equal(2)
+	assert_str(str(kept[0])).is_equal("Tough(3)")
+	assert_bool(kept[1] is Dictionary).is_true()
+	assert_str(str((kept[1] as Dictionary).get("name", ""))).is_equal("Fearless")
+

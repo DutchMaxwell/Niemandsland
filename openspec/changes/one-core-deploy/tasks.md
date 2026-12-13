@@ -206,3 +206,30 @@ existing deployment parity suites green with zero script errors.
   within 9" of all other models"; AoF: Skirmish p.7 6"). No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/place_models.rs`, `test/one_core/core_place_models_door_test.gd` (sweep against
   the frozen table drop, planted fault), identity games. Epoch: none.
+
+## 14. Census bookings, 12.12. (doors and relabels without behaviour change)
+
+- [x] 14.1 chore(census): the Reinforcement preferred point read (`main._reinforcement_prefer_point`) decides nothing; it is
+  a deployment adapter (#4550).
+- [x] 14.2 refactor(deploy): Scout eligibility asks the rules core (`NmlCore.deploy_scout`); `deploy_begin` is an adapter (#4553).
+- [x] 14.3 chore(census): the reserve table-presence read (`main._solo_reserve_table_presence`) is a hand-over sensing
+  step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
+- [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
+  `arrive_one`; it decides nothing (#4559).
+- [x] 14.5 refactor(deploy): the round a Spawn or Split unit counts as having arrived comes from the rules core
+  (`NmlCore.arrival_stamp`: which origins count, from `EPOCH_73_V36`); `main._solo_stamp_rule_unit_arrival` is an adapter.
+- [x] 14.6 refactor(deploy): the Reinforcement blocker circles — which bases block a returning copy, and with which
+  radius (the base, or the base plus the enemy ring) — ask the rules core (`NmlCore.reinforcement_blockers`);
+  `main._reinforcement_blockers` gathers the model facts and is an adapter.
+
+## 15. Census bookings, 13.12.
+
+- [x] 15.1 refactor(deploy): which rule lines a returning Reinforcement copy does not keep comes from the core door
+  `NmlCore.reinforcement_copy_drop` (`deployment::reinforcement_copy_drop`, the exact-name predicate the refusal judge
+  already uses); `SoloController.reinforcement_copy_rules` maps the answer back onto the original list (a String or a
+  `{name}` Dictionary entry kept intact) and is a deployment adapter, not a rule.
+- [x] 15.2 refactor(deploy): the Reinforcement landing flag (Strider / Flying -> the arrival search may ignore terrain)
+  comes from the core door `NmlCore.deploy_unit_kind` via `SoloController.deploy_unit_kind`; `_reinforcement_pick_spots`
+  only routes between the doors and the UI, and the max base radius it hands on is measuring, not a rule.
+- [x] 15.3 chore(census): the Reinforcement spot router (`main._reinforcement_pick_spots`) decides nothing; it routes
+  between the core's arrival spots, the owner's machine and the human placement ghost (a deployment adapter).

@@ -22,14 +22,9 @@
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
       "scripts/main.gd:_online_ambush_arrivals",
-      "scripts/main.gd:_solo_mission_reserve_rolls",
-      "scripts/main.gd:_solo_stamp_rule_unit_arrival"
+      "scripts/main.gd:_solo_mission_reserve_rolls"
     ],
-    "deploy_reinforcement": [
-      "scripts/main.gd:_reinforcement_blockers",
-      "scripts/main.gd:_reinforcement_pick_spots",
-      "scripts/solo/solo_controller.gd:reinforcement_copy_rules"
-    ],
+    "deploy_reinforcement": [],
     "deploy_placement": [
       "scripts/solo/solo_controller.gd:DEPLOY_COLS",
       "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M",
@@ -71,13 +66,16 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/solo/solo_controller.gd:_act_regroup"
+      "scripts/solo/solo_controller.gd:_act_regroup",
+      "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
     "round_flow": [
       "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
-      "scripts/main.gd:_solo_shot_eligibility"
+      "scripts/main.gd:_solo_shot_eligibility",
+      "scripts/solo/solo_controller.gd:scaled_attacks_report",
+      "scripts/solo/solo_controller.gd:effective_attacks"
     ],
     "cover": [],
     "wounds": [
@@ -269,6 +267,7 @@
         "scripts/main.gd:_solo_deploy_phase_advance": "the turn hand-over: asks the core door deploy_turn (through _solo_deploy_ask), carries out its answer (through _solo_deploy_follow) and on the core's DONE hands on to _solo_deploy_done_tail (adapter); decides nothing",
         "scripts/main.gd:_solo_deploy_follow": "carries out the core door deploy_turn's answer on the table (opens the phases it names, routes the named side's turn, sets aside the reserve it counts); decides nothing",
         "scripts/main.gd:_solo_set_unit_visible": "shows or hides a unit's models and relays it",
+        "scripts/main.gd:_solo_stamp_rule_unit_arrival": "asks the core door arrival_stamp which rule-unit origins count as an arrival at this epoch and writes the round it answers; decides nothing",
         "scripts/main.gd:_solo_strip_fire": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_style_rect": "bounding box of a zone polygon for the core door deploy_place",
         "scripts/main.gd:_solo_terrain_sampler": "hands the board's terrain lookup to the core door arrive_one query, decides nothing",
@@ -280,12 +279,14 @@
         "scripts/main.gd:_tray_names": "builds a log or prompt text from values other functions decided",
         "scripts/main.gd:core_objectives_generate": "packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing",
         "scripts/main.gd:_reinforcement_model_radius": "reads the original model's base radius (the default radius when that model is gone) for the arrival query and the placement ghost; decides nothing",
+        "scripts/main.gd:_reinforcement_blockers": "packs every standing model's facts (side, base radius, position, reserve and embarked flags) for the core door reinforcement_blockers and returns its circles (which bases block the returning copy, and with which radius); decides nothing",
+        "scripts/main.gd:_reinforcement_pick_spots": "routes the returning copy's landing between the core's arrival spots (_core_arrival_spots), the owner's machine (_reinforcement_owner_spots) and the human placement ghost (_reinforcement_human_ghost), asking the core door deploy_unit_kind for the landing flag; the max base radius it hands on is measuring, not a rule; decides nothing",
         "scripts/main.gd:_solo_defender_places_markers": "carries out the core door objectives_generate (count roll, layout, spots) when the catalog names the defender as placer and the AI defends: draws the markers, hands them to the deployment gates and logs; decides nothing",
         "scripts/main.gd:_solo_mission_rounds": "reads the mission's round count from the catalog (SOLO_GAME_ROUNDS when none); decides nothing",
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
         "scripts/main.gd:_solo_total_rounds": "the live match length the catalog set, or SOLO_GAME_ROUNDS; decides nothing",
         "scripts/main.gd:_solo_vip_setup": "opens the human defender's VIP pick or applies the AI defender's default spot (vip_start); the choice is the defender's; decides nothing",
-        "scripts/main.gd:_reinforcement_arrive_one": "lands the core door reinforcement_round_start's arrive answer: builds the copy from the roster profile (the rule leaves it through reinforcement_copy_rules, counted), asks _reinforcement_pick_spots (counted) for the positions, the core door reinforcement_place_outcome judges the whole copy (lost -> _reinforcement_lost), then creates the unit, clears the promise, stamps the seize lock the core reads and logs; decides nothing",
+        "scripts/main.gd:_reinforcement_arrive_one": "lands the core door reinforcement_round_start's arrive answer: builds the copy from the roster profile (the rule leaves it through reinforcement_copy_rules, an adapter over the core door reinforcement_copy_drop), asks _reinforcement_pick_spots (counted) for the positions, the core door reinforcement_place_outcome judges the whole copy (lost -> _reinforcement_lost), then creates the unit, clears the promise, stamps the seize lock the core reads and logs; decides nothing",
         "scripts/main.gd:_reinforcement_sacrifice": "carries out the removal the owner's radial entry or the core's withdraw answer chose: every model dies through the casualty seam, the removed unit's Shaken and Fatigued marks clear, and the arrival round the core door reinforcement_zone answers is synced and logged; decides nothing",
         "scripts/main.gd:solo_begin_reinforcement": "the radial entry: shows the reason the judge reinforcement_refusal (counted) returns, commits the activation through the core lifecycle (CoreActivation), then runs the removal; decides nothing itself",
         "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": "the exact rule name the roster reads compare against; decides nothing",
@@ -295,6 +296,7 @@
         "scripts/solo/solo_controller.gd:_redeploy_done": "get/set storage of the once-per-game Re-Deployment flag in rule_state (the save path); the gate itself is in redeployment_pass; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_due_round": "reads the synced reinforcement_due_round property; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_offered": "whether the unit carries the rule at all, the gate for showing the radial entry (the refusal comes from reinforcement_refusal); decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_copy_rules": "asks the core door reinforcement_copy_drop which lines of the original's rule list a returning copy does not keep, removes exactly those indices and keeps every other entry (a String or a {name} Dictionary) as it was; decides nothing",
         "scripts/main.gd:solo_scout_band_words": "builds a log or prompt text from values other functions decided",
         "scripts/map_layout.gd:begin_marker_pick": "map tool: opens the marker pick mode",
         "scripts/map_layout.gd:begin_vip_pick": "map tool: opens the marker pick mode",
@@ -485,6 +487,49 @@
         "scripts/coherency_checker.gd:check_unit_coherency": "packs the unit's bases (via _base_row) and its rules book's chain (the core door book_chain_in) into the core door unit_coherency and words its answer (valid, isolated, spread) as the dock badge, the end-of-activation warning and the visualiser read it; a node-less model is sent as a far base and its distances are worded INF; decides nothing",
         "scripts/coherency_checker.gd:_base_row": "packs one model's base (centre, standing height without the drag lift, radius, oval axes, yaw) from the measuring tool's shape into a row of the core door unit_coherency's query; decides nothing",
         "scripts/coherency_checker.gd:_get_edge_distance_in_direction": "drawing geometry only: the base-edge offset the coherency visualiser's measurement lines start at (its one caller get_ground_edge_point feeds only coherency_visualizer.gd line drawing); no verdict, distance or rule outcome reads it"
+      }
+    },
+    "beats": {
+      "groups": [
+        "beats"
+      ],
+      "adapters": {}
+    },
+    "wounds": {
+      "groups": [
+        "wounds"
+      ],
+      "adapters": {}
+    },
+    "morale": {
+      "groups": [
+        "morale"
+      ],
+      "adapters": {}
+    },
+    "sight": {
+      "groups": [
+        "sight"
+      ],
+      "adapters": {}
+    },
+    "coherency": {
+      "groups": [
+        "coherency"
+      ],
+      "adapters": {
+        "scripts/solo/solo_controller.gd:_regroup_land": "lands the core move door's Regroup answer through CoreActivation.land_move, or holds the unit with the core's refusal reason when the answer is not ok; decides nothing",
+        "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing"
+      }
+    },
+    "targeting": {
+      "groups": [
+        "targeting"
+      ],
+      "adapters": {
+        "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
+        "scripts/solo/solo_controller.gd:_volley_silence": "words why a volley is silent for the log; decides nothing",
+        "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing"
       }
     }
   },
@@ -723,10 +768,6 @@
     "scripts/main.gd:_solo_secret_markers_assign": [
       "@deploy_sequence",
       "scripts/main.gd:_solo_roles_set"
-    ],
-    "scripts/main.gd:_solo_stamp_rule_unit_arrival": [
-      "scripts/main.gd:_on_remote_unit_created",
-      "scripts/main.gd:_solo_create_rule_unit"
     ],
     "scripts/main.gd:_solo_vip_setup": [
       "@deploy_sequence",
@@ -1427,6 +1468,15 @@
     ],
     "scripts/deployment_roll_off.gd:mint_seed": [
       "scripts/deployment_roll_off.gd:_host_roll"
+    ],
+    "scripts/solo/solo_controller.gd:scaled_attacks_report": [
+      "scripts/main.gd:_solo_shot_eligibility"
+    ],
+    "scripts/solo/solo_controller.gd:effective_attacks": [
+      "scripts/solo/solo_controller.gd:scaled_attacks_report"
+    ],
+    "scripts/solo/solo_controller.gd:_regroup_pick": [
+      "scripts/solo/solo_controller.gd:_act_regroup"
     ]
   },
   "owners": {

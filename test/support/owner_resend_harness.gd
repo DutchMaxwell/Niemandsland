@@ -54,3 +54,18 @@ func answer(req: int, faces: Array, peer: int) -> void:
 ## The host's peer-joined handler: the peer has its seat back after a rejoin.
 func peer_joined(peer_id: int) -> void:
 	_main._on_peer_version_validated(peer_id)
+
+
+## The host releases pending owner waiters for a departed peer (0 = all).
+func release(peer_id: int = 0) -> void:
+	_main._solo_release_owner_waiters(peer_id)
+
+
+## A `request_cancelled` command arrives on the owner's command channel (#1886).
+func cancel_on_wire(req: int, rs: String, peer: int) -> void:
+	_main._on_network_command("request_cancelled", {"req": req, "rs": rs}, peer)
+
+
+## Number of dice-log rows currently rendered on the table.
+func dice_log_count() -> int:
+	return _main._dice_log_vbox.get_child_count()

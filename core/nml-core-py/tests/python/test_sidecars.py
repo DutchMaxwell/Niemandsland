@@ -268,9 +268,10 @@ def test_policy_step_answers_for_a_live_side_and_declines_a_dry_one():
     core, acts = loaded()
     state = core.state_of(acts[0]["state"])
     for player in (1, 2):
-        if state.pool(player):
+        live = state.pool(player, True, rules_epoch=int(core.knobs()["rules_epoch"]))
+        if live:
             action = core.policy_step(state, player, True)
-            assert action is not None and action["unit"] in state.pool(player)
+            assert action is not None and action["unit"] in live
     plain = state.plain()
     for u in plain["units"].values():
         u["activated"] = True

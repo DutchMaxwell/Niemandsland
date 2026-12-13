@@ -24,7 +24,7 @@ A = {"rows": [], "i": 0, "acts": []}
 
 
 def _pick(core, state, player, net_player=0, eps=0.0, explore_seed=0, cands=False):
-    if not state.pool(player, bool(core.knobs().get("hero_attach", True))):
+    if not selfplay.pool_of(core, state, player):
         return {}
     pick = core.plan_with_rollout(state, player, selfplay.TRAINER_STATICS, eps=0.0,
                                   explore_seed=explore_seed, cands=True)

@@ -40,3 +40,17 @@
   AI volley's shot rows, its "did not Hold" note and the tracers. The table's Indirect reads (`has_indirect_ranged`,
   `indirect_ignores_los`, `indirect_needs_hold`, `granted_indirect_of`, `grants_indirect_to_attackers`,
   `_solo_target_grants_indirect`, `_solo_mods_of_chain`) are deleted in the same change.
+
+## S5. Census bookings, 12.12. (doors without behaviour change)
+
+- [x] D5 refactor(core): a joined unit's living-model count (`SoloController.combined_alive`, read by the target gate and
+  the shooting picks) is the core's `unit::combined_alive`, shared with the resolver's `sim::combined_alive` (#4557).
+
+## S6. Census bookings, 13.12. (adapter sweeps for uncovered groups)
+
+- [x] S6.1 chore(census): the counted groups beats, wounds, morale, sight, coherency and targeting get call-graph
+  sweeps in `tools/table_census.json`, so a door built there can move its caller to the adapters. Newly classified:
+  `_regroup_pick`, `scaled_attacks_report` and `effective_attacks` are counted (`_regroup_pick` reaches the core
+  move door's dice, so it cannot sit in the AI layer); `_regroup_land`, `_regroup_hold`, `_solo_own_gap_refused`,
+  `_solo_log_own_gap_refusal` and `_volley_silence` are adapters. The movement
+  group stays without a sweep: its call graph reaches the movement-range UI, which still applies move-band rules.

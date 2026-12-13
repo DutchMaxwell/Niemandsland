@@ -173,7 +173,7 @@ def test_cand_logits_fn_hook_makes_the_deep_seat_play_its_choice():
     checked = 0
     for act in lines[1:]:
         raw, player = act["state"], act["player"]
-        live = core.state_of(raw).pool(player, bool(core.knobs().get("hero_attach", True)))
+        live = sp.pool_of(core, core.state_of(raw), player)
         for keep in live:
             units = {
                 k: (dict(u, activated=True) if k in live and k != keep else u)

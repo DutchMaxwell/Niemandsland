@@ -22,8 +22,8 @@ IDENT = dict(prereg_sha256="p", row_id="r", split="D", part="A", cell="1", sourc
 
 
 class Core:
-    def __init__(self, deadline_us):
-        self._k = {"deadline_us": deadline_us}
+    def __init__(self, deadline_us, rules_epoch=139):
+        self._k = {"deadline_us": deadline_us, "rules_epoch": rules_epoch}
 
     def knobs(self):
         return self._k
@@ -42,6 +42,11 @@ class Sp:
         Net.counts[player]["calls"] += 1
         return self.picks.pop(0)
 
+    def pool_of(self, core, state, player):
+        knobs = core.knobs()
+        return state.pool(player, bool(knobs.get("hero_attach", True)),
+                          rules_epoch=int(knobs["rules_epoch"]))
+
     @contextlib.contextmanager
     def forced_picks(self, fn):
         self._pick_for_live = fn
@@ -53,7 +58,7 @@ class St:
     def __init__(self, pool=()):
         self._pool = list(pool)
 
-    def pool(self, player, attach):
+    def pool(self, player, attach, *, rules_epoch):
         return self._pool
 
 

@@ -45,9 +45,10 @@ pub struct DelayedPass {
 }
 
 /// A unit that still owes an activation this round, as the table's `is_eligible` reads it (alive, not activated, not a
-/// joined hero, not held in reserve).
-fn owes_activation(state: &State, i: usize, player: i64, hero_attach: bool) -> bool {
-    state.can_activate(i, player, hero_attach) && !state.dormant[i]
+/// joined hero — but a lone hero whose host is wiped counts from `EPOCH_139_LONE_HERO_ACTIVATES`, as the table's
+/// "fights on alone" does — and not held in reserve).
+fn owes_activation(state: &State, i: usize, player: i64, seams: Seams) -> bool {
+    state.can_activate(i, player, seams.hero_attach, seams.rules_epoch) && !state.dormant[i]
 }
 
 /// `SoloController.delayed_action_member_of`: the unit itself or a living joined hero carries the rule.
@@ -77,8 +78,7 @@ pub fn pass_choice(statics: &[UnitStatic], state: &State, player: i64, seams: Se
     if !rule_on(seams.rules_epoch, EPOCH_114_DELAYED_ACTION) {
         return None;
     }
-    let ha = seams.hero_attach;
-    let own: Vec<usize> = (0..state.units()).filter(|&i| owes_activation(state, i, player, ha)).collect();
+    let own: Vec<usize> = (0..state.units()).filter(|&i| owes_activation(state, i, player, seams)).collect();
     let carriers: Vec<usize> = own
         .iter()
         .copied()
@@ -86,7 +86,7 @@ pub fn pass_choice(statics: &[UnitStatic], state: &State, player: i64, seams: Se
         .collect();
     let first = *carriers.first()?;
     let opp: Vec<usize> = (0..state.units())
-        .filter(|&i| state.player[i] != player && state.player[i] > 0 && owes_activation(state, i, state.player[i], ha))
+        .filter(|&i| state.player[i] != player && state.player[i] > 0 && owes_activation(state, i, state.player[i], seams))
         .collect();
     let (opponent_left, own_left) = (opp.len() as i64, own.len() as i64);
     if opponent_left <= own_left {

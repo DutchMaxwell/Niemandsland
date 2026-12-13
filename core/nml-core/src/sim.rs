@@ -14880,7 +14880,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // still activate (the round would otherwise close now); see
     // `second_wind_candidate`'s own doc comment for the "acting side" and
     // "arena-driver-unreachable" caveats.
-    let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach));
+    let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach, seams.rules_epoch));
     if !round_open {
         if let Some(bi) = second_wind_candidate(statics, &next, next.player[si]) {
             spend_second_wind(&mut next, bi);
