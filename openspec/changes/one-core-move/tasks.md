@@ -151,6 +151,9 @@ file).
 
 ## 5. Movement census
 
+- [x] 5.2h refactor(movement): ask the core for the signed movement changes and widening decision
+  for one raw registry entry. Preserve explicit Charge overrides, duplicate consumption and log order.
+  See `test/one_core/core_movement_entry_test.gd`.
 - [x] 5.1 The Speed Feat spend door checks the activation window. The table applies its answer and logs the
   refusal. The movement sweep lists the spend adapter and its ring display helpers. Move band calculation
   and replay of the once-per-game bonus are unchanged.

@@ -2073,6 +2073,22 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// One raw movement entry. The table stores Charge as an offset from Rush.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn movement_entry(&self, advance: i64, rush: i64, charge: i64, has_charge: bool, charge_only: bool,
+        in_terrain: bool, advance_done: bool, rush_done: bool) -> VarDictionary {
+        let entry = nml_core::unit::movement_entry(advance, rush, has_charge.then_some(charge), charge_only,
+            in_terrain, advance_done, rush_done);
+        let mut out = VarDictionary::new();
+        out.set("advance", entry.advance);
+        out.set("rush", entry.rush);
+        out.set("charge", entry.charge);
+        out.set("charge_extra", entry.charge_extra());
+        out.set("widened", entry.widened);
+        out
+    }
+
     /// How many D3 a Bounding-family placement rolls (`nml_core::unit::bounding_dice_count`): the rule entry's
     /// `dice_count`, else the head of an "NdM" `place_die` ("2d3" -> 2), else one. `params_json` is the registry entry's
     /// `params` as JSON (malformed = no params = one die).
