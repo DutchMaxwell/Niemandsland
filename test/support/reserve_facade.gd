@@ -87,3 +87,12 @@ static func prompt_open(main: Node) -> bool:
 ## The host's Next Round (an online room: the advance and its round-start beats).
 static func next_round(main: Node) -> void:
 	await main._do_next_round()
+
+
+## Begin the real round-start turns without waiting on the owner's buttons.
+static func local_arrivals(main: Node, round_number: int, opener: int, solo: bool) -> void:
+	if solo:
+		main._solo_ai_took_last_activation = opener == main.solo_controller.human_slot
+		main._solo_alternate_ambush_arrivals(round_number)
+	else:
+		main._hotseat_ambush_arrivals(round_number, opener)
