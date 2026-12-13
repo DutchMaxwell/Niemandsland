@@ -49,7 +49,6 @@
     "move_research": [],
     "move_files": [],
     "sight": [
-      "scripts/main.gd:_solo_has_los",
       "scripts/main.gd:_solo_unit_los_height_m",
       "scripts/solo/solo_controller.gd:_has_los"
     ],
@@ -527,7 +526,9 @@
       "groups": [
         "sight"
       ],
-      "adapters": {}
+      "adapters": {
+        "scripts/main.gd:_solo_has_los": "Packs both centres, radii, heights, living counts and the target Aircraft flag for NmlSight.unit_terrain_los on the current or empty board. Returns the core answer unchanged."
+      }
     },
     "coherency": {
       "groups": [

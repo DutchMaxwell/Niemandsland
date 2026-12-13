@@ -46,6 +46,9 @@
 - [x] D5 refactor(core): a joined unit's living-model count (`SoloController.combined_alive`, read by the target gate and
   the shooting picks) is the core's `unit::combined_alive`, shared with the resolver's `sim::combined_alive` (#4557).
 
+- [x] D6 refactor(sight): the melee preview asks `NmlSight.unit_terrain_los` for unit-centre sight. The core checks
+  both living counts before terrain and the Aircraft exception, including when there is no board overlay.
+
 ## S6. Census bookings, 13.12. (adapter sweeps for uncovered groups)
 
 - [x] S6.1 chore(census): the counted groups beats, wounds, morale, sight, coherency and targeting get call-graph

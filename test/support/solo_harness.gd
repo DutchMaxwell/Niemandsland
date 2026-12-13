@@ -74,6 +74,11 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
+## The melee hover's terrain sight between the current unit centres.
+static func centre_sight(main: Node, observer: GameUnit, target: GameUnit) -> bool:
+	return main._solo_has_los(observer, target)
+
+
 ## The shooting target check as the player's pick asks it (shoot-target door): the rules
 ## core answers from the attacker's open activation, so this opens one on the CURRENT board
 ## (closing a stale one first: a fixture may have moved units since), asks
