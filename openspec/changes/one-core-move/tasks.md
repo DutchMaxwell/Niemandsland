@@ -170,3 +170,7 @@ file).
   `SoloController.charge_from_in` through `CoreActivation.charge_from_in` (preserving joined bases and pre-drag
   `start_xz`), and reclassify `SoloController.charge_from_in` (with `CoreActivation.charge_from_in`) from
   `groups.movement` into `sweeps.movement.adapters`.
+
+## Census bookings, 2026-12-13
+
+- [x] 5.4 refactor(movement): the spell movement offsets and the final nonnegative band assembly of `move_bands_for_props` come from `NmlCore.fold_move_bands`.

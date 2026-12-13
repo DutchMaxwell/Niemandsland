@@ -217,13 +217,12 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		if widened:
 			_note_band_rule(applied, base2)
 		counted[key2] = {"advance": true, "rush": true}
-	# NML-006: active spell tokens with movement modifiers ('+2" advance / +4" rush', once) are stamped
-	# into props as "spell_move_mod" by the solo layer — read here so the AI's bands AND the human's
-	# move rings shrink/grow through this ONE band source (stays pure: props in, bands out).
+	# NML-006: active spell tokens ('+2" advance / +4" rush') are stamped into props as "spell_move_mod";
+	# the final assembly (offsets, then the Charge floor after the charge-only extra) is the core's fold.
 	var spell_mod: Dictionary = props.get("spell_move_mod", {})
-	advance += int(spell_mod.get("advance", 0))
-	rush += int(spell_mod.get("rush", 0))
-	return {"advance": maxi(0, advance), "rush": maxi(0, rush), "charge": maxi(0, rush + charge_extra)}
+	var bands: Array = Array(CoreActivation.rules_core().fold_move_bands(advance, rush, charge_extra,
+		int(spell_mod.get("advance", 0)), int(spell_mod.get("rush", 0))))
+	return {"advance": int(bands[0]), "rush": int(bands[1]), "charge": int(bands[2])}
 
 
 ## A rule's base name without its rating parenthetical: "Swift(3)" -> "Swift", "Fast" -> "Fast".
