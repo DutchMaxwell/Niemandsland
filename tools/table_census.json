@@ -20,8 +20,6 @@
       "scripts/deployment_roll_off.gd:core_roll"
     ],
     "deploy_arrival": [
-      "scripts/main.gd:_hotseat_ambush_arrivals",
-      "scripts/main.gd:_online_ambush_arrivals",
       "scripts/main.gd:_solo_mission_reserve_rolls"
     ],
     "deploy_reinforcement": [],
@@ -385,7 +383,6 @@
         "scripts/main.gd:_solo_ambush_human_turn": "the human's Ambush hand-over prompt: table lock, panel, the placed-unit read, the mission reserve zone and gate warning of _solo_reserve_arrival_violation (the placement stands), the placement stamps and log lines; the round's order and the ready units come from the core door arrival_turn",
         "scripts/main.gd:_solo_log_ambush_variant_lines": "writes the arrival's variant log lines (Beacon note, Rapid Ambush round 1, alias claim of the core door reserve_claim, cargo aboard); decides nothing",
         "scripts/main.gd:_online_ambush_owner_turn": "the owner's side of the online Ambush handshake: asks the core door arrival_turn for its ready units, runs the human prompt, tells the host it is done",
-        "scripts/main.gd:_online_side_has_reserve": "asks the core door arrival_turn whether the side has a unit that may arrive this round; decides nothing",
         "scripts/main.gd:_ambush_turn_timeout_s": "the host's wait bound for an online Ambush answer (maintainer ruling 12.10.: 120 s and a labelled skip); a network timeout, not a rule",
         "scripts/main.gd:_solo_try_ambush_redeploy": "the Ambush Re-Deployment offer at the end of an activation: eligibility is the core door ambush_redeploy_allowed, the AI's may is the ai_layer pick, the human is asked; decides nothing",
         "scripts/solo/solo_controller.gd:_finish_reserve_arrival": "applies the core door arrive_one's answer: moves the models to its positions, books the footprint, clears the reserve flag and writes the arrival stamps (MP latch)",
@@ -441,7 +438,9 @@
         "scripts/solo/solo_controller.gd:occupied_from_live_bases": "reads every on-table unit's live models' base circles (position + base radius + 5 mm physical clearance; destroyed and reserve units skipped) for the arrival placer's occupied list (the core door arrive_one query); decides nothing",
         "scripts/solo/solo_controller.gd:_try_place_reserve_unit": "packs a reserve unit's raw arrival facts (mission_reserve, mission_arrival, arrival_rings, special_rules, zone, objectives, occupied, enemies, beacons, terrain) for the core door arrive_one, lands its answer via _finish_reserve_arrival and writes the beacon/repel/arrival notes; decides nothing",
         "scripts/main.gd:_solo_deploy_done_tail": "the deployment's DONE tail: the start gate is the core door deploy_start_refusal's answer (asked in _units_still_on_tray through _deployment_gate_refuses_start); it hides the panel, flips the engine to the playing phase, logs and routes the first turn the roll-off winner holds (p.7; the winner is the core door roll_off's answer, recorded as winner_is_ai); decides nothing",
-        "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing"
+        "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing",
+        "scripts/main.gd:_hotseat_ambush_arrivals": "Refreshes held units for NmlCore.arrival_turn and runs the named hotseat owner's placement prompt, decides nothing",
+        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing"
       }
     },
     "planner_spell": {
@@ -707,7 +706,8 @@
       "scripts/main.gd:_solo_deploy_ask"
     ],
     "scripts/main.gd:_solo_mission_reserve_rolls": [
-      "@deploy_arrival",
+      "scripts/main.gd:_hotseat_ambush_arrivals",
+      "scripts/main.gd:_online_ambush_arrivals",
       "scripts/main.gd:_solo_alternate_ambush_arrivals"
     ],
     "scripts/main.gd:_solo_mission_reserves_set_aside": [

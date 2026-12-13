@@ -3321,15 +3321,13 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
 	var saved_human: int = solo_controller.human_slot
 	var saved_ai: int = solo_controller.ai_slot
-	var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
-	var passed := {}
 	var last := 0
 	while true:
-		var step := _arrival_ask(round_number, opener, last, held, passed)
+		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
+		var step := _arrival_ask(round_number, opener, last, held, {}, 0, "hotseat")
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
-		passed[slot] = true   # KNOWN DEVIATION (D7 #2): one hand-over per side and round, not alternating until done
 		last = slot
 		# The real per-side prompt reuses the tested "human Ambush turn" with the controller's slots
 		# pointed at `slot` (its owner tray, its beacons, the other side as the enemy), restored after.
@@ -3351,13 +3349,6 @@ func _local_slot() -> int:
 		if s > 0:
 			return s
 	return 1
-
-
-## 3.4b: whether `slot` has a reserve unit that may arrive this round (host-side check).
-func _online_side_has_reserve(slot: int) -> bool:
-	if solo_controller == null or opr_army_manager == null:
-		return false
-	return int(_arrival_ask(opr_army_manager.current_round, slot, 0, {slot: _arrival_held_of(slot)}, {}).get("slot", 0)) == slot
 
 
 ## The online round-1 Rapid Ambush beat (army books 3.6: "may be deployed at the start of any round, including the
@@ -3384,9 +3375,15 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 	_ensure_solo_controller()   # the geometry controller of an agreed room (a released AI seat took its own along)
 	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
 		await _solo_mission_reserve_rolls(round_number)
-	for slot in [opener, 3 - opener]:
-		if not _online_side_has_reserve(slot):
-			continue
+	var last := 0
+	while solo_controller != null and opr_army_manager != null:
+		# Read the room again after a local placement, a guest reply or a timeout.
+		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
+		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, {}, 0, "online")
+		var slot := int(step.get("slot", 0))
+		if slot == 0:
+			break
+		last = slot
 		var peer: int = _solo_peer_for_slot(slot)
 		if peer == 0:
 			continue
@@ -11112,7 +11109,7 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 ## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
 ## `last_activator` (> 0): the side that took the last activation; the core names the opener from it (`opener` unread).
 func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary,
-		last_activator: int = 0) -> Dictionary:
+		last_activator: int = 0, mode: String = "solo") -> Dictionary:
 	var sides: Array = []
 	for slot in [1, 2]:
 		var rows: Array = []
@@ -11123,7 +11120,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 			rows.append(SoloController.held_reserve_row(gu))
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
+	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"mode": mode, "round": round_number, "opener": opener,
 		"last_activator": last_activator if last_activator > 0 else null,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
