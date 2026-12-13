@@ -1608,6 +1608,16 @@ func test_the_table_sighted_count_is_gone() -> void:
 		"_solo_sighted_count does not ask the core").is_true()
 
 
+func test_melee_hover_reads_centre_sight_without_deciding_it() -> void:
+	var src := _source(MAIN)
+	var query := _span(src, "func _solo_has_los(")
+	var hover := _span(src, "func _solo_update_los_line(")
+	assert_bool(query.contains(".unit_terrain_los(")).override_failure_message("centre sight bypasses the core").is_true()
+	assert_bool(query.contains("return false") or query.contains("return true")).is_false()
+	assert_bool(hover.contains("_solo_has_los(")).is_true()
+	assert_bool(hover.contains("is_aircraft(") or hover.contains(".terrain_los(")).is_false()
+
+
 ## D7 drop: once the judge asked the core, the table's member list for it had no caller left. RED: bring it back.
 func test_the_reinforcement_chain_is_gone() -> void:
 	assert_bool(_source(CONTROLLER).contains("func reinforcement_chain(")) \
