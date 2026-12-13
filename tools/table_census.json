@@ -72,9 +72,7 @@
     "wounds": [
       "scripts/main.gd:_solo_prompt_wound_allocation"
     ],
-    "morale": [
-      "scripts/main.gd:_solo_apply_morale_outcome"
-    ],
+    "morale": [],
     "objectives": [],
     "movement": [
       "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES",
@@ -524,7 +522,9 @@
       "groups": [
         "morale"
       ],
-      "adapters": {}
+      "adapters": {
+        "scripts/main.gd:_solo_apply_morale_outcome": "Applies the outcome and already_shaken flag from step_dangerous or step_wound_morale. Only a first Shaken updates the host and joined heroes and requests carried item drops. Suppresses lines already logged by the core. Chooses no result and rolls no dice."
+      }
     },
     "sight": {
       "groups": [
