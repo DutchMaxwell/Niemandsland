@@ -1158,7 +1158,17 @@ pub const EPOCH_139_LONE_HERO_ACTIVATES: u32 = 139;
 ///   land a Tough(3) top-up on a Tough(1) slot.
 /// - MIRROR: `act_recorder.gd` stamps 140 in the same change.
 pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
-pub const CURRENT_RULES_EPOCH: u32 = 140;
+/// EPOCH 141 (rules-3.6 Indirect lifts sight-blocker cover on Takedown picks while keeping terrain cover, #1937):
+/// `CURRENT_RULES_EPOCH` is bumped to 141. Records stamped 140 or below replay byte-exact.
+/// - `takedown_pick_info_after` previously collapsed terrain cover and per-model sight-blocker screening (`hidden`)
+///   into a single bool, so `resolve_volley_with_pick_label` could not lift sight-blocker cover on Takedown picks
+///   under held rules-3.6 `Indirect` or an `Indirect` mark while keeping terrain cover.
+/// - From 141, terrain cover and per-model sight-blocker cover stay separate: held 3.6 `Indirect` (and `Indirect`
+///   marks) lifts sight-blocker cover on Takedown picks (and logs the lift line), while terrain cover stays and moved
+///   `Indirect` lifts nothing.
+/// - MIRROR: `act_recorder.gd` stamps 141 in the same change.
+pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
+pub const CURRENT_RULES_EPOCH: u32 = 141;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2557,7 +2567,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 140, "the live epoch is EPOCH_140_REANIMATION_TAIL_WOUNDS");
+        assert_eq!(CURRENT_RULES_EPOCH, 141, "the live epoch is EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2567,7 +2577,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":140}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":141}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
