@@ -1184,6 +1184,25 @@ mod tests {
         assert!(!at_or_below_half(3, 4));
     }
 
+    /// The door's own answer (`NmlCore.combat_effective_attacks`, which forwards to `combat::effective_attacks`)
+    /// is the value the table's ratio rule gave on the fixture the volley scales: a full-strength unit keeps its
+    /// base, half strength rounds 1.5 away from zero (a floor would say 1, and 0.8 rounds up where a floor says
+    /// 0), a wiped unit fires nothing, an unknown or negative maximum keeps the base, and counts above or below
+    /// the maximum are not clamped away from the ratio. RED before: the door did not exist and the table
+    /// computed the ratio itself.
+    #[test]
+    fn the_effective_attacks_door_matches_the_table_ratio_rule() {
+        assert_eq!(effective_attacks(6, 5, 5), 6, "full strength keeps the base");
+        assert_eq!(effective_attacks(6, 2, 5), 2, "2 of 5 models: 6 * 2 / 5 = 2.4 rounds to 2");
+        assert_eq!(effective_attacks(3, 1, 2), 2, "1.5 rounds away from zero - a floor would say 1");
+        assert_eq!(effective_attacks(1, 4, 5), 1, "0.8 rounds up - a floor would say 0");
+        assert_eq!(effective_attacks(6, 0, 5), 0, "a wiped unit fires nothing");
+        assert_eq!(effective_attacks(6, 5, 0), 6, "no maximum known: the base is unchanged");
+        assert_eq!(effective_attacks(6, 5, -3), 6, "a negative maximum keeps the base");
+        assert_eq!(effective_attacks(4, 6, 4), 6, "alive above the maximum is not clamped down");
+        assert_eq!(effective_attacks(4, -1, 4), 0, "a negative count lands on the floor of 0");
+    }
+
     #[test]
     fn striking_models_counts_only_those_within_2in_of_an_enemy_at_epoch_72() {
         // Ten models in a line, one inch apart, an enemy at the head of the
