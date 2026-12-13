@@ -425,6 +425,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Whether this action bars a follow-up shot under the activation's Rush rule.
+    #[func]
+    fn rush_blocks_shooting(&self, kind: i64) -> bool {
+        nml_core::activation::rush_blocks_shooting(kind)
+    }
+
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
     /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
@@ -2169,18 +2175,17 @@ impl NmlCore {
     /// reach (`combat::melee_reach_in`) count. Answers `[gap_in (INF = no pair), height_in of that pair]`.
     #[func]
     fn melee_gap(&self, a: PackedFloat64Array, b: PackedFloat64Array, in_reach: bool, rules_epoch: i64) -> PackedFloat64Array {
-        use nml_core::combat::{contact_gap_in, melee_reach_in, ContactBase};
-        use nml_core::geom::Footprint;
-        // The table's own half-axes and yaw, as they are: the core measures the very footprint the table built.
-        let bases = |rows: &PackedFloat64Array| -> Vec<ContactBase> {
-            rows.as_slice().as_chunks::<8>().0.iter().map(|m| ContactBase {
-                at: [m[0], m[1], m[2]],
-                foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
-            }).collect()
-        };
+        use nml_core::combat::{contact_gap_in, melee_reach_in};
         let vertical = in_reach.then(|| melee_reach_in(u32::try_from(rules_epoch).unwrap_or(0)).1);
-        let (gap, height) = contact_gap_in(&bases(&a), &bases(&b), vertical);
+        let (gap, height) = contact_gap_in(&contact_bases(&a), &contact_bases(&b), vertical);
         PackedFloat64Array::from(&[gap, height][..])
+    }
+
+    /// Pre-charge / nearest-model distance (`nml_core::combat::charge_from_distance_in`): returns `centre_in` below
+    /// `EPOCH_73_V36` or when no live base pair exists (`INF`), else the flat nearest base-edge gap across `a` and `b`.
+    #[func]
+    fn charge_from_in(&self, a: PackedFloat64Array, b: PackedFloat64Array, centre_in: f64, rules_epoch: i64) -> f64 {
+        nml_core::combat::charge_from_distance_in(&contact_bases(&a), &contact_bases(&b), centre_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, through
@@ -3162,6 +3167,23 @@ impl NmlCore {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
     }
 
+    /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_scaled_attacks_report(
+        &self, attacks: i64, count: i64, sighted: i64, max_models: i64, weapon_name: GString,
+        has_loadout: bool, alive_names: PackedStringArray, alive_attacks: PackedInt64Array,
+    ) -> VarDictionary {
+        let owned: Vec<String> = alive_names.as_slice().iter().map(GString::to_string).collect();
+        let pairs: Vec<(&str, i64)> = owned.iter().zip(alive_attacks.as_slice()).map(|(n, &a)| (n.as_str(), a)).collect();
+        let living = nml_core::sim::count_living_bearers(&weapon_name.to_string(), attacks, count, has_loadout, &pairs);
+        let rep = nml_core::sim::bearer_scaled_attacks_report(attacks, count, max_models, sighted, living);
+        let mut d = VarDictionary::new();
+        d.set("attacks", rep.attacks);
+        d.set("silence", rep.silence.code());
+        d
+    }
+
     // ------------------------------------------------------------ combat rule numbers --
     // The rule numbers the table and the AI estimate read, each the core constant or helper it names
     // (`nml_core::combat`): one typed door per number, so a caller never carries its own copy.
@@ -4041,6 +4063,15 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+/// Unpacks 8-number base rows `[x, y, z, oval, radius, semi_x, semi_z, yaw]` for `melee_gap` and `charge_from_in`.
+fn contact_bases(rows: &PackedFloat64Array) -> Vec<nml_core::combat::ContactBase> {
+    use nml_core::geom::Footprint;
+    rows.as_slice().as_chunks::<8>().0.iter().map(|m| nml_core::combat::ContactBase {
+        at: [m[0], m[1], m[2]],
+        foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
+    }).collect()
 }
 
 /// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.

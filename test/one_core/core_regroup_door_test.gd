@@ -101,3 +101,47 @@ func test_a_9in_straggler_regroups_with_a_rush_the_core_lands(timeout := 60000) 
 		assert_float(float(d)).override_failure_message("a Rush regroup moved a model %.2fin (band 12in)" % d) \
 			.is_less_equal(12.05)
 	await E2EBoot.settle(get_tree())
+
+
+## Keep an ordinary target in reach on either side of the gather. Only the action should
+## bar the follow-up shot, including a best-effort Rush that cannot restore coherency.
+func _check_follow_up(gap_in: float, rush: bool, torn: bool) -> void:
+	var ai := _board(gap_in)
+	var sc: SoloController = _main.solo_controller
+	var foe: GameUnit = sc.army_manager.get_game_units_for_player(1)[0]
+	(foe.models[0] as ModelInstance).node.global_position = Vector3(0, 0, 0.35)
+	for model in ai.models:
+		(model as ModelInstance).node.global_position.x -= gap_in * M_PER_IN * 0.5
+	var weapon := OPRApiClient.OPRWeapon.new()
+	weapon.name = "Rifle"
+	weapon.range_value = 48
+	weapon.attacks = 1
+	weapon.count = 2
+	var data := OPRApiClient.OPRUnit.new()
+	data.weapons.assign([weapon])
+	ai.source_type = "opr"
+	ai.source_data = data
+	var landed := sc.core_move_landed
+	var report := sc._act_regroup(ai, {"rule_notes": []})
+	assert_int(sc.core_move_landed).is_equal(landed + 1)
+	assert_int(report["action"]).is_equal(AiDecision.Action.RUSH if rush else AiDecision.Action.ADVANCE)
+	assert_bool(sc.unit_coherent_now(ai)).is_equal(not torn)
+	assert_object(sc.best_shoot_target_now(ai, false)).is_same(foe)
+	assert_bool(report.get("can_shoot", false)).is_equal(not rush)
+	if rush:
+		assert_bool(report.has("target")).is_false()
+	else:
+		assert_object(report.get("target")).is_same(foe)
+	await E2EBoot.settle(get_tree())
+
+
+func test_regroup_advance_can_pick_the_reachable_target() -> void:
+	await _check_follow_up(3.9, false, false)
+
+
+func test_regroup_rush_skips_the_reachable_target() -> void:
+	await _check_follow_up(9.5, true, false)
+
+
+func test_a_still_torn_rush_skips_the_reachable_target() -> void:
+	await _check_follow_up(42.0, true, true)
