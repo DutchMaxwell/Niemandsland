@@ -49,5 +49,6 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 
 ## K5. the core checks spell targets and token reach
 
+- [x] L0 refactor(core): supply the default cast target and boost reach to the table and planner, keeping caster overrides.
 - [ ] L1 feat(core): each target's side, count, range and line of sight, and every boost or interference payer within 18".
 - [ ] L2 feat(solo): the player's spell picker asks the core for its candidates.

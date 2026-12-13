@@ -2933,6 +2933,15 @@ impl NmlCore {
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
     }
 
+    /// Defaults for callers without a per-caster registry value.
+    #[func]
+    fn spell_defaults(&self) -> VarDictionary {
+        let mut defaults = VarDictionary::new();
+        defaults.set("cast_target", nml_core::spell::CAST_BASE_TARGET);
+        defaults.set("aura_in", nml_core::spell::CASTER_BOOST_AURA_IN);
+        defaults
+    }
+
     /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`). A nil
     /// `base_target` is the core's own `spell::CAST_BASE_TARGET`; a caller's explicit value is used as given.
     #[func]

@@ -4550,7 +4550,7 @@ static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictiona
 	if amp != 0:
 		net += amp
 		notes.append("Spell Amplifier %+d" % amp)
-	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiSpell.CAST_BASE_TARGET))
+	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
 	return {"net": net, "notes": notes, "target": clampi(base - net, 2, 6)}
 
 
@@ -4579,7 +4579,7 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 ## the plan stays blind (`priced_net = 0`). The human resolver always folds.
 func caster_cast_target(unit: GameUnit, from_73_only := false) -> int:
 	if unit == null or (from_73_only and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36):
-		return AiSpell.CAST_BASE_TARGET
+		return int(AiEv.core.spell_defaults()["cast_target"])
 	var conduit := caster_conduit(unit)
 	return int(caster_casting_net(unit, int(conduit.get("mod", 0)))["target"])
 
@@ -4675,7 +4675,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 	# — Token economy (officially open — the EV heuristics fill it): boost from OTHER friendly casters
 	#   within 18" LoS (+1 each), gated by the difficulty's spend_boosts (default sharp AI spends). —
 	var threshold := int(chosen.get("threshold", 0))
-	var base_target := int(RulesRegistry.unit_param(member, "Caster", "cast_target", AiSpell.CAST_BASE_TARGET))
+	var base_target := int(RulesRegistry.unit_param(member, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
 	# MOR-15b — the AI prices the same casting net the table folds (records + conduit +
 	# amplifier from epoch 73), but returns the raw `base_target` so the resolver does not
 	# fold it twice.
@@ -5047,7 +5047,7 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array:
-	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiSpell.AURA_RANGE_IN))
+	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
 	var from := unit_centre(caster_unit)
 	var out: Array = []
 	# X3 (test game 2, B7): an ATTACHED caster hero appears TWICE in this walk — through its host's

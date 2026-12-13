@@ -1706,7 +1706,7 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 		assert_bool(body.contains("AiEv.core.%s(" % pair[1])).override_failure_message("%s must ask the core" % pair[0]).is_true()
 		for gone in ["match role", "for rd in", "for base in", "clampi(", "while inter <"]:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
-	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
+	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS", "const CAST_BASE_TARGET", "const AURA_RANGE_IN"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
 
 

@@ -23,15 +23,6 @@ extends RefCounted
 
 # ===== Constants (each cites its rule source) =====
 
-## The base cast roll target (v3.5.1 Caster(X): "Roll one die, on 4+ resolve the effect").
-## Data-driven at the call sites via RulesRegistry ("Caster".cast_target); this is the fallback seam.
-const CAST_BASE_TARGET: int = 4
-
-## The boost/interference aura range in inches (v3.5.1: "Models within 18\" in line of sight of the
-## caster's unit may spend any number of spell tokens ... to give the caster +1/-1 to the roll per
-## token"). Fallback for RulesRegistry "Caster".aura_in.
-const AURA_RANGE_IN: float = 18.0
-
 ## Marginal expected wounds a boost/interference token must buy before the deterministic token
 ## economy spends it — the opportunity-cost floor of the wave-6 heuristic (a documented convention,
 ## not a rule value: a token held is a future cast's currency).
@@ -412,7 +403,7 @@ static func official_pick_order(list_size: int, d3: int, caster_x: int) -> Array
 ## floor there made the AI re-roll 50/50 casts with payable tokens in hand (the D5 audit finding);
 ## above the coin flip the token is genuinely optional again and the floor applies as before.
 static func plan_boost(effect_value: float, available: int, interference_tokens: int = 0,
-		base_target: int = CAST_BASE_TARGET, min_gain: float = TOKEN_VALUE_EPS) -> int:
+		base_target: Variant = null, min_gain: float = TOKEN_VALUE_EPS) -> int:
 	var boost := 0
 	while boost < available:
 		var p_now := cast_success_chance(boost, interference_tokens, base_target)

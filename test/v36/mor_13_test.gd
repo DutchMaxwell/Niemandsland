@@ -18,6 +18,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests: restore
+	RulesRegistry.reset_cache()
 
 
 func _unit(pid: int, uid: String, x_in: float) -> GameUnit:
@@ -35,11 +36,11 @@ func _unit(pid: int, uid: String, x_in: float) -> GameUnit:
 	return u
 
 
-## A caster of P2 at the origin, a friendly caster of P2 10" east and an enemy caster of P1 10" west, both
-## holding tokens, well inside 18". The sight checker answers "no" for every pair: a wall between all.
-func _hidden_table() -> Dictionary:
+## A caster of P2 at the origin, a friendly caster of P2 east (10" by default) and an enemy caster of P1 10" west, both
+## holding tokens. The sight checker answers "no" for every pair: a wall between all.
+func _hidden_table(distance_in := 10.0) -> Dictionary:
 	var caster := _unit(2, "caster", 0.0)
-	var helper := _unit(2, "helper", 10.0)
+	var helper := _unit(2, "helper", distance_in)
 	var foe := _unit(1, "foe", -10.0)
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {caster.unit_id: caster, helper.unit_id: helper, foe.unit_id: foe}
@@ -85,3 +86,31 @@ func test_a_hidden_enemy_caster_joins_the_resist_pool_at_epoch_73() -> void:
 	var ids := _pool_ids(_hidden_table(), 1)
 	assert_array(ids).override_failure_message("rules 3.6: an enemy caster 10\" away resists unseen, pool: %s" % str(ids)) \
 		.contains(["foe"])
+
+
+func test_missing_caster_keys_use_the_core_target_and_inclusive_reach() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var params: Dictionary = RulesRegistry.lookup("gf", "", "Caster")["params"]
+	params.erase("cast_target")
+	params.erase("aura_in")
+	var table := _hidden_table(18.0)
+	var solo: SoloController = table["solo"]
+	assert_int(solo.caster_cast_target(table["caster"], true)).is_equal(4)
+	assert_array(_pool_ids(table, 2)).contains(["helper"])
+	assert_array(_pool_ids(_hidden_table(18.01), 2)).is_empty()
+
+
+func test_caster_overrides_win_before_the_clamp_and_sight_check() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var params: Dictionary = RulesRegistry.lookup("gf", "", "Caster")["params"]
+	params["cast_target"] = 5
+	params["aura_in"] = 9.0
+	var table := _hidden_table(9.0)
+	var solo: SoloController = table["solo"]
+	assert_int(solo.caster_cast_target(table["caster"], true)).is_equal(5)
+	assert_int(SoloController.caster_casting_net(table["caster"], 7)["target"]).is_equal(2)
+	assert_array(_pool_ids(table, 2)).contains(["helper"])
+	assert_array(_pool_ids(_hidden_table(9.01), 2)).is_empty()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
+	assert_array(_pool_ids(table, 2)).is_empty()
+	assert_int(solo.caster_cast_target(table["caster"], true)).is_equal(4)
