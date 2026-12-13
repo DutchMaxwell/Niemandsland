@@ -78,7 +78,6 @@
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_own_gap_refused",
       "scripts/solo/solo_controller.gd:scaled_attacks_report",
       "scripts/solo/solo_controller.gd:effective_attacks"
     ],
@@ -530,7 +529,8 @@
       ],
       "adapters": {
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
-        "scripts/solo/solo_controller.gd:_volley_silence": "words why a volley is silent for the log; decides nothing"
+        "scripts/solo/solo_controller.gd:_volley_silence": "words why a volley is silent for the log; decides nothing",
+        "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing"
       }
     }
   },
@@ -1469,6 +1469,15 @@
     ],
     "scripts/deployment_roll_off.gd:mint_seed": [
       "scripts/deployment_roll_off.gd:_host_roll"
+    ],
+    "scripts/solo/solo_controller.gd:scaled_attacks_report": [
+      "scripts/main.gd:_solo_shot_eligibility"
+    ],
+    "scripts/solo/solo_controller.gd:effective_attacks": [
+      "scripts/solo/solo_controller.gd:scaled_attacks_report"
+    ],
+    "scripts/solo/solo_controller.gd:_regroup_pick": [
+      "scripts/solo/solo_controller.gd:_act_regroup"
     ]
   },
   "owners": {
