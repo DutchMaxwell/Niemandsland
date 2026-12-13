@@ -39,31 +39,13 @@ MIRROR_RE = re.compile(r"^\+\s*static var rules_epoch\s*:\s*int\s*=\s*(\d+)")
 MIRROR_HOLD_RE = re.compile(r"MIRROR HOLD:\s*\S")
 
 
-def epochs_pinned(added_lines, max_epoch):
-    """Census of the epoch numbers the added lines pin, split by PIN FORM.
-
-    Four forms occur in this repo, three of which a naive `rules_epoch: <n>` grep misses:
-      a) struct literal   `Seams { rules_epoch: 12, .. }`             -> bare literal
-      b) positional arg   `build_for(.., 12)`, `epoch(49)` first arg  -> bare literal
-      c) the test's NAME  `..._at_epoch_12`, `..._below_epoch_17`     -> strong pin
-      d) the frozen constant `EPOCH_<n>_<NAME>`                       -> strong pin
-    A bare literal still COUNTS, but since #972 it no longer PROVES a leg: a renumber
-    moves the gate and leaves the literal below it; only (c)/(d) move with the constant.
-    Returns (strong, literal): epoch -> one naming line each. (b) counts only on plainly
-    test-call lines, and the #954 lookahead keeps BOTH of two integers in a row.
-    """
-    strong = {}
+def literal_pins(added_lines, max_epoch):
+    """Keep bare epoch numbers for diagnostics, never as proof on their own."""
     literal = {}
     for line in added_lines:
         low = line.lower()
         for m in re.finditer(r"rules_epoch\s*:\s*(\d+)", line):
             literal.setdefault(int(m.group(1)), line)
-        for m in re.finditer(r"\bEPOCH_(\d+)_[A-Z0-9_]+", line):
-            strong.setdefault(int(m.group(1)), line)
-        for m in re.finditer(r"fn\s+[a-z0-9_]*epoch_?(\d+)[a-z0-9_]*\s*\(", low):
-            strong.setdefault(int(m.group(1)), line)
-        for m in re.finditer(r"fn\s+[a-z0-9_]*?(?:at|below|above|from)_(\d+)[a-z0-9_]*\s*\(", low):
-            strong.setdefault(int(m.group(1)), line)
         # positional: a bare integer that could be an epoch, in a call, on a line that is
         # either in a test context or mentions epoch/build_for/stamp explicitly.
         if ("epoch" in low or "build_for" in low or "_of(" in low
@@ -77,7 +59,83 @@ def epochs_pinned(added_lines, max_epoch):
                 v = int(m.group(1))
                 if 1 <= v <= max_epoch:
                     literal.setdefault(v, line)
-    return strong, literal
+    return literal
+
+
+def outcome_pins(lines):
+    """Look for added Rust test assertions, not declarations, imports or stamp checks.
+
+    Follow simple local bindings within one test. This checks diff evidence only;
+    running the tests still establishes whether the outcomes actually differ.
+    """
+    pins = set()
+    rust = False
+    hunk = []
+    for line in [*lines, "@@"]:
+        if line.startswith(("diff --git ", "+++ ", "@@")):
+            if hunk:
+                pins.update(test_pins(hunk))
+                hunk = []
+            if line.startswith("+++ "):
+                rust = line.endswith(".rs")
+        elif rust and line.startswith(("+", " ")):
+            hunk.append(line)
+    return pins
+
+
+def arguments(args, names, aliases):
+    for arg in args.split(","):
+        arg = arg.strip().split("::")[-1]
+        epoch = re.fullmatch(r"EPOCH_(\d+)_[A-Z0-9_]+(\s*-\s*1)?", arg)
+        if epoch:
+            yield int(epoch[1]) - bool(epoch[2])
+        elif arg.isdecimal() and int(arg) in names:
+            yield int(arg)
+        else:
+            yield from aliases.get(arg, ())
+
+
+def asserted_epochs(code, names, aliases, results):
+    """A stamp is evidence only as a call argument. A result can be asserted directly."""
+    for var in re.findall(r"\b\w+\b", code):
+        yield from results.get(var, ())
+    for call in re.finditer(r"\b(\w+)\s*\(([^()]*)\)", code):
+        if call[1] != "rule_on":
+            yield from arguments(call[2], names, aliases)
+
+
+def test_pins(hunk):
+    # Keep an addition marker so unchanged context alone never proves a leg.
+    text = "\n".join(("\x01" if l[0] == "+" else "") + l[1:] for l in hunk)
+    text = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', ' ', text, flags=re.S)
+    for match in re.finditer(r"#\[test\][\s\x01]*fn\s+(\w+)\s*\([^)]*\)\s*\{", text):
+        names = {int(n) for n in re.findall(r"(?:epoch_?|(?:at|below|above|from)_)(\d+)", match[1])}
+        depth = 1
+        start = match.end()
+        aliases, results = {}, {}
+        for token in re.finditer(r"[{};]", text[start:]):
+            depth += (token[0] == "{") - (token[0] == "}")
+            if not depth or token[0] == ";":
+                end = match.end() + token.start()
+                first = start + len(text[start:end]) - len(text[start:end].lstrip())
+                added = "\x01" in text[text.rfind("\n", 0, first) + 1:end]
+                statement = text[start:end]
+                start = match.end() + token.end()
+                code = statement.replace("\x01", " ")
+                binding = re.search(r"\blet\s+(?:mut\s+)?(\w+)\s*=\s*(.*)", code, re.S)
+                assertion = re.search(r"\bassert(?:_eq|_ne)?!\s*\((.*)\)", code, re.S)
+                loop = re.search(r"\bfor\s+(\w+)\s+in\s+\[([^\]]+)\]", code)
+                if loop:
+                    aliases[loop[1]] = set(arguments(loop[2], names, aliases))
+                if binding:
+                    results[binding[1]] = set(asserted_epochs(binding[2], names, aliases, results))
+                    aliases[binding[1]] = set(arguments(binding[2], names, aliases))
+                elif assertion and added:
+                    yield from asserted_epochs(assertion[1], names, aliases, results)
+                    for subject in re.findall(r"\bmatch\s+([^{]+)\{", code):
+                        yield from asserted_epochs(subject, names, aliases, results)
+                if not depth:
+                    break
 
 
 def main(path):
@@ -139,7 +197,8 @@ def main(path):
             "EPOCH_<n>_<NAME> instead. First: %s" % (len(live), live[0].strip()[:110])
         )
 
-    strong, literal = epochs_pinned(added, new_epoch)
+    literal = literal_pins(added, new_epoch)
+    strong = outcome_pins(lines)
     # Rule 3 asks for the epoch IMMEDIATELY below the bump, not "any small number". The loose
     # reading let every test file pass on an unrelated literal; all five rules PRs of 2026-09-13/14
     # pin their exact predecessor, so the tight reading is both correct and achievable.
@@ -147,8 +206,8 @@ def main(path):
     # census but proves nothing; only the frozen constant or the test name pins a leg.
     old_leg = {old_epoch} & set(strong) if old_epoch is not None else set()
     old_leg_literal = {old_epoch} & set(literal) if old_epoch is not None else set()
-    new_leg = {e for e in strong if e >= new_epoch}
-    new_leg_literal = {e for e in literal if e >= new_epoch}
+    new_leg = {new_epoch} & strong
+    new_leg_literal = {new_epoch} & set(literal)
     if not old_leg:
         if old_leg_literal:
             fails.append(
@@ -163,7 +222,7 @@ def main(path):
                 "The OLD leg is unproven, so nothing asserts that already recorded games still replay "
                 "unchanged. Add a test that runs at {old} and asserts the PRE-bump outcome by value.".format(old=old_epoch)
             )
-    if not new_leg and not any(f"EPOCH_{new_epoch}_" in l for l in added):
+    if not new_leg:
         if new_leg_literal:
             fails.append(
                 f"rule 4: epoch {min(new_leg_literal)} is pinned only by a bare literal "
@@ -172,14 +231,14 @@ def main(path):
                 f"(EPOCH_{new_epoch}_<NAME>) or name the test with the epoch."
             )
         else:
-            fails.append(f"rule 4: no added test pins epoch {new_epoch} or its constant.")
+            fails.append(f"rule 4: add a test asserting the outcome at epoch {new_epoch} using its frozen constant or a named test.")
 
     if fails:
         print("epoch-gate: REFUSED")
         for f in fails:
             print(f"::error::epoch-gate: {f}")
         return 1
-    print(f"epoch-gate: OK - old leg pinned at {sorted(old_leg)}, new leg at {sorted(new_leg) or 'constant'}")
+    print(f"epoch-gate: OK - old leg pinned at {sorted(old_leg)}, new leg at {sorted(new_leg)}")
     return 0
 
 

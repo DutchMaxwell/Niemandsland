@@ -121,8 +121,9 @@ def test_epoch_bump_with_mirror_hold_marker_is_accepted(tmp_path):
         -pub const CURRENT_RULES_EPOCH: u32 = 32;
         +pub const CURRENT_RULES_EPOCH: u32 = 33;
         +pub const EPOCH_33_NEXT_FIX: u32 = 33;
+        +#[test]
         +fn next_fix_at_epoch_33_and_epoch_32_still_replays() {
-        +    let s = Seams { rules_epoch: 32, .. };
+        +    assert_eq!(surge_stamp_of("X", "gf", "faction", 32), 0);
         +    assert_eq!(surge_stamp_of("X", "gf", "faction", 33), 1);
         +}
         diff --git a/scripts/solo/act_recorder.gd b/scripts/solo/act_recorder.gd
@@ -149,6 +150,7 @@ def bump_diff(old, new, const_name, pin_lines, mirror=True):
         f"-pub const CURRENT_RULES_EPOCH: u32 = {old};",
         f"+pub const CURRENT_RULES_EPOCH: u32 = {new};",
         f"+pub const EPOCH_{new}_{const_name}: u32 = {new};",
+        "+#[test]",
         "+fn renumbered_still_replays() {",
     ] + [f"+{l}" for l in pin_lines] + ["+}"]
     if mirror:
@@ -191,10 +193,50 @@ def test_literal_only_old_leg_is_refused(tmp_path):
 def test_constant_old_leg_is_accepted(tmp_path):
     """The pin that MOVES: the old leg read through its frozen constant survives a renumber."""
     r = run_checker(tmp_path, bump_diff(32, 33, "NEXT_FIX", [
-        "    let s = Seams { rules_epoch: EPOCH_32_PRIOR_FIX, .. };",
+        "    let old = outcome(EPOCH_32_PRIOR_FIX);",
+        "    assert!(!old);",
+        "    assert!(outcome(",
+        "        EPOCH_33_NEXT_FIX));",
     ]))
     assert r.returncode == 0, r.stdout + r.stderr
     assert "epoch-gate: OK" in r.stdout
+
+
+def test_new_epoch_needs_an_asserted_outcome(tmp_path):
+    old = "    assert!(!outcome(EPOCH_139_PRIOR));"
+    for noise in [
+        "",
+        "    assert_eq!(EPOCH_140_NEXT, 140);",
+        "    assert!(rule_on(EPOCH_140_NEXT, EPOCH_140_NEXT));",
+        "    let stamp = EPOCH_140_NEXT;\n    assert_eq!(stamp, 140);",
+        "    assert!(!outcome(EPOCH_140_NEXT - 1));",
+        "    // assert!(outcome(EPOCH_140_NEXT));",
+        '    assert!(true, "outcome(EPOCH_140_NEXT)");',
+        "    let unused = outcome(EPOCH_140_NEXT); assert!(true);",
+        "}\nfn production() { assert!(outcome(EPOCH_140_NEXT));",
+    ]:
+        r = run_checker(tmp_path, bump_diff(139, 140, "NEXT", [old, *noise.splitlines()]))
+        assert r.returncode == 1, (noise, r.stdout, r.stderr)
+        assert "rule 4" in r.stdout and "rule 3" not in r.stdout
+
+
+def test_old_stamp_alone_does_not_exercise_the_old_rule(tmp_path):
+    r = run_checker(tmp_path, bump_diff(139, 140, "NEXT", [
+        "    assert_eq!(EPOCH_139_PRIOR, 139);",
+        "    assert!(outcome(EPOCH_140_NEXT));",
+    ]))
+    assert r.returncode == 1 and "rule 3" in r.stdout
+
+
+def test_match_arms_at_adjacent_epochs(tmp_path):
+    r = run_checker(tmp_path, bump_diff(139, 140, "NEXT", [
+        "    let new = EPOCH_140_NEXT;",
+        "    match outcome(new) { Some(value) => assert!(value), None => panic!() }",
+        "    for old in [EPOCH_140_NEXT - 1, EPOCH_130_PRIOR] {",
+        "        match outcome(old) { Some(value) => assert!(!value), None => panic!() }",
+        "    }",
+    ]))
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_bare_epoch_call_literal_is_refused(tmp_path):
