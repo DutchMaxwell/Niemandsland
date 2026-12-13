@@ -638,6 +638,10 @@ func _enter_step() -> void:
 	elif target == TutorialFlow.TARGET_PARKED_MODEL and is_instance_valid(_parked_node):
 		_focus_camera_on_nodes([_parked_node])
 
+	if target == TutorialFlow.TARGET_START_GAME and _left_panel is ScrollContainer \
+			and is_instance_valid(_start_game_button) and _left_panel.is_ancestor_of(_start_game_button):
+		(_left_panel as ScrollContainer).ensure_control_visible(_start_game_button)
+
 	if is_instance_valid(_coach):
 		var lesson := flow.current_lesson()
 		_coach.set_progress_text("LESSON %d/%d · %s — STEP %d/%d" % [
