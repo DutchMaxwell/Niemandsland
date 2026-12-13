@@ -216,3 +216,10 @@ existing deployment parity suites green with zero script errors.
   step; the arrival rules stay with the core doors `mission_reserve_judge` / `arrival_warning` (#4556).
 - [x] 14.4 chore(census): the live-base occupancy read (`SoloController.occupied_from_live_bases`) feeds the core door
   `arrive_one`; it decides nothing (#4559).
+
+## 15. Census bookings, 13.12. (doors without behaviour change)
+
+- [x] 15.1 refactor(deploy): the Re-Deployment pass packs only each row's geometry and the unit profile; the row's
+  Scout, Strider/Flying, skirmish chain and Re-Deployment carrier facts come from the core door
+  `NmlCore.redeploy_unit_facts` (`deployment::redeploy_unit_facts`), and `SoloController.redeployment_pass` is a
+  deployment adapter.

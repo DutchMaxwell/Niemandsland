@@ -2560,6 +2560,60 @@ fn redeployment_pass_skips_when_the_gain_is_below_three_inches() {
 }
 
 
+/// The Re-Deployment door (`deployment::redeploy_unit_facts`, asked as `NmlCore.redeploy_unit_facts`) answers exactly
+/// the three internal reads it composes, on a small fixture: the Scout flag (`unit_rule_active`), Strider / Flying and
+/// the skirmish chain (`deploy_unit_kind`), and the carrier (`redeploy_carrier`). RED on main: the door does not exist.
+#[test]
+fn redeploy_unit_facts_match_the_internal_reads() {
+    use nml_core::state::{MoveBands, Profile};
+    use nml_core::Registries;
+    let repo = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    let mut reg = Registries::new(&repo);
+    let mk = |system: &str, faction: &str, rules: &[&str], heroes: &[&str]| Profile {
+        cost: 0,
+        unit_id: "u".into(),
+        name: "u".into(),
+        quality: 4,
+        defense: 4,
+        tough: 1,
+        wounds_max: vec![],
+        model_count: 1,
+        weapons: vec![],
+        special_rules: rules.iter().map(|s| s.to_string()).collect(),
+        command_picks: Vec::new(),
+        aura_picks: Default::default(),
+        caster_value: 0,
+        base_radius: 0.0,
+        base_shape: String::new(),
+        base_w_mm: 0.0,
+        base_d_mm: 0.0,
+        game_system: system.into(),
+        faction_folder: faction.into(),
+        item_grants: vec![],
+        attached_hero_rules: heroes.iter().map(|s| vec![s.to_string()]).collect(),
+        move_bands: MoveBands::default(),
+    };
+    let epoch = nml_core::acts::CURRENT_RULES_EPOCH;
+    let gf = mk("gf", "blood_brothers", &["Re-Deployment", "Scout", "Strider"], &[]);
+    let f = deployment::redeploy_unit_facts(&mut reg, &gf, epoch);
+    let kind = deployment::deploy_unit_kind(&mut reg, &gf, epoch);
+    let (hero_index, max_units) = deployment::redeploy_carrier(&mut reg, &gf, epoch);
+    assert_eq!(f.scout, deployment::redeploy_scout(&mut reg, &gf, epoch), "the Scout leg is unit_rule_active");
+    assert_eq!((f.ignores_terrain, f.skirmish), (kind.ignores_terrain, kind.skirmish), "the deploy_unit_kind legs");
+    assert_eq!((f.hero_index, f.max_units), (hero_index, max_units), "the carrier leg");
+    assert_eq!((f.scout, f.ignores_terrain, f.skirmish), (true, true, false), "Scout + Strider, the gf 9\" chain");
+    assert_eq!((f.hero_index, f.max_units), (0, 2), "the unit itself carries Re-Deployment");
+    // A joined hero carries it: the host's row names the hero, the book's cap rides along.
+    let joined = mk("gf", "blood_brothers", &[], &["Re-Deployment"]);
+    let fj = deployment::redeploy_unit_facts(&mut reg, &joined, epoch);
+    assert_eq!((fj.hero_index, fj.max_units, fj.scout), (1, 2, false), "the joined carrier, no own Scout");
+    // A skirmish book: the 6" chain is the skirmish leg; nobody carries Re-Deployment.
+    let skirmish = mk("aofs", "beastmen", &["Scout"], &[]);
+    let fs = deployment::redeploy_unit_facts(&mut reg, &skirmish, epoch);
+    assert!(fs.skirmish, "aofs prints a 6\" chain");
+    assert_eq!((fs.scout, fs.hero_index, fs.max_units), (true, -1, 0), "Scout, no carrier");
+}
+
 /// D5: a whole crowded army deploys INSIDE a catalog disc (the 12" Attack & Defend zone) when the
 /// zone shape rides `deploy_side_in`; without it the same call spreads over the bounding rect.
 #[test]

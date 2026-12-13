@@ -2836,6 +2836,41 @@ pub fn redeploy_carrier(reg: &mut crate::rules::Registries, p: &crate::state::Pr
     (-1, 0)
 }
 
+/// The unit's Scout flag as the Re-Deployment pass read it (`RulesRegistry.unit_rule_active(unit, "Scout")`,
+/// solo_controller.gd:8668/8673): the own-rule read under the faction's primitive gate, exactly [`crate::unit::
+/// unit_rule_active`]. Distinct from [`deploy_scout`] on purpose (that is `SoloController.unit_has_scout`'s item-grant
+/// read); the pass used this one. The rule is the core's; the table only packs the profile.
+pub fn redeploy_scout(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> bool {
+    reg.set_rules_epoch(rules_epoch);
+    crate::unit::unit_rule_active(reg, p, "Scout")
+}
+
+/// The rule facts one Re-Deployment query row needs (`SoloController.redeployment_pass`, solo_controller.gd:8668-8676):
+/// the Scout flag, Strider / Flying, the book's skirmish chain, and the unit's Re-Deployment carrier. Every field is an
+/// existing core read ([`redeploy_scout`], [`deploy_unit_kind`], [`redeploy_carrier`]); this only packs them behind one
+/// door so the table reads no rule itself.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct RedeployUnitFacts {
+    /// `RulesRegistry.unit_rule_active(unit, "Scout")`.
+    pub scout: bool,
+    /// Strider or Flying ([`deploy_unit_kind`]'s `ignores_terrain`).
+    pub ignores_terrain: bool,
+    /// The unit's book keeps a coherency chain of 6" or less ([`deploy_unit_kind`]'s `skirmish`).
+    pub skirmish: bool,
+    /// [`redeploy_carrier`]'s carrier: -1 nobody, 0 the unit itself, k >= 1 its k-th living attached hero.
+    pub hero_index: i64,
+    /// The carrier's book entry `max_units` (2 when the entry names none, 0 when nobody carries).
+    pub max_units: i64,
+}
+
+/// The Re-Deployment row's rule facts of the unit `p` at `rules_epoch`, for `NmlCore.redeploy_unit_facts`.
+pub fn redeploy_unit_facts(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> RedeployUnitFacts {
+    let scout = redeploy_scout(reg, p, rules_epoch);
+    let kind = deploy_unit_kind(reg, p, rules_epoch);
+    let (hero_index, max_units) = redeploy_carrier(reg, p, rules_epoch);
+    RedeployUnitFacts { scout, ignores_terrain: kind.ignores_terrain, skirmish: kind.skirmish, hero_index, max_units }
+}
+
 /// [`redeployment_pass`] with the side that activates next (`first_side` 0 = side 1, 1 = side 2). From
 /// `EPOCH_122_REDEPLOY_BOOK` the book's law: each side holding the rule may re-place up to [`redeploy_cap`] of its
 /// [`redeploy_eligible`] units, the sides alternate one unit at a time starting with `first_side`, and a side that finds

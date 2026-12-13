@@ -2753,6 +2753,24 @@ impl NmlCore {
         d
     }
 
+    /// The rule facts of one Re-Deployment query row (`deployment::redeploy_unit_facts`), read off the unit `profile`:
+    /// `{"scout"` (`RulesRegistry.unit_rule_active`), `"ignores_terrain"` (Strider / Flying), `"skirmish"` (book chain at
+    /// or under 6"), `"hero_index"` (the Re-Deployment carrier, -1 nobody), `"max_units"` (the carrier's book entry)`}`.
+    /// The table packs the profile and lands the pass; it reads no rule itself.
+    #[func]
+    fn redeploy_unit_facts(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let f = nml_core::deployment::redeploy_unit_facts(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("scout", f.scout);
+        d.set("ignores_terrain", f.ignores_terrain);
+        d.set("skirmish", f.skirmish);
+        d.set("hero_index", f.hero_index);
+        d.set("max_units", f.max_units);
+        d
+    }
+
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;
     /// returns one bool per die, true = the unit arrives this round.
     #[func]
