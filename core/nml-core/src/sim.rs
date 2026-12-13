@@ -774,20 +774,21 @@ fn takedown_model_label(kits: &[crate::state::Kit], names: &[String], fallback_w
 
 #[cfg(test)]
 fn takedown_pick_cover_after(state: &State, ti: usize, cover: Cover, unit_flag: bool, groups: &[i64], picked: Option<usize>) -> bool {
-    takedown_pick_info_after(&[], state, ti, cover, unit_flag, None, groups, picked).0
+    let (in_cover, screened, _, _) = takedown_pick_info_after(&[], state, ti, cover, unit_flag, None, groups, picked);
+    in_cover || screened
 }
 
 /// Tray-exact S8 — `_solo_model_in_cover` and `_solo_model_label` for the Takedown pick: the centre probe of ITS square
 /// and the model's label. The table picks per profile (main.gd:4171), after the earlier Takedown groups of the volley landed
 /// inline, so this replays `land_takedown_groups` on a scratch copy of the target's slots: a killed pick is gone, a wounded
 /// one ranks first for removal and so never last for the sniper. A recorded node carries no board, so it keeps the unit's flag.
-/// `hidden` (the volley's `sight::Screen::hidden`, from 95 only) is the target's models behind a sight blocker,
-/// in slot order; the pick is in cover when its square gives cover OR it is hidden.
+/// `hidden` (the volley's `sight::Screen::hidden`, from 95 only) is the target's models behind a sight blocker, in slot order;
+/// returned separately from terrain cover so rules-3.6 Indirect can lift the sight-blocker half (`EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT`).
 #[allow(clippy::too_many_arguments)]
 fn takedown_pick_info_after(
     statics: &[UnitStatic], state: &State, ti: usize, cover: Cover, unit_flag: bool, hidden: Option<&[bool]>, groups: &[i64],
     picked: Option<usize>,
-) -> (bool, String, i64) {
+) -> (bool, bool, String, i64) {
     let names: &[String] = state.kit_names.get(ti).map_or(&[], |v| v.as_slice());
     let n0 = state.positions[ti].len() as i64;
     let fallback_w = state.roster.profile.get(ti)
@@ -807,7 +808,7 @@ fn takedown_pick_info_after(
     };
     for &g in groups.iter().filter(|&&g| g > 0) {
         if pos.is_empty() || wounds.len() != pos.len() {
-            return (unit_flag, "trooper".into(), n0 - pos.len() as i64);
+            return (unit_flag, false, "trooper".into(), n0 - pos.len() as i64);
         }
         // P4.0-5: the step API's answer names the first group's model; later groups keep the auto pick.
         let p = picked.take().filter(|&p| p < pos.len()).unwrap_or_else(|| pick(&kits, &pos, &wounds));
@@ -824,14 +825,15 @@ fn takedown_pick_info_after(
         }
     }
     if pos.is_empty() || wounds.len() != pos.len() {
-        return (unit_flag, "trooper".into(), n0 - pos.len() as i64);
+        return (unit_flag, false, "trooper".into(), n0 - pos.len() as i64);
     }
     let idx = picked.take().filter(|&p| p < pos.len()).unwrap_or_else(|| pick(&kits, &pos, &wounds));
     let in_cover = match cover {
         Cover::Board(t) => crate::terrain::gives_cover(t.type_at([pos[idx][0] as f32, pos[idx][1] as f32, pos[idx][2] as f32])),
         _ => unit_flag,
-    } || hid.get(idx).copied().unwrap_or(false);
-    (in_cover, takedown_model_label(&kits, names, fallback_w, idx), n0 - pos.len() as i64)
+    };
+    let screened = hid.get(idx).copied().unwrap_or(false);
+    (in_cover, screened, takedown_model_label(&kits, names, fallback_w, idx), n0 - pos.len() as i64)
 }
 
 /// Tray-exact S7 — `_solo_land_takedown_wounds` (main.gd, Bug 25 / TC-023): each Takedown group
@@ -1416,7 +1418,7 @@ fn land_blast_spill(
                 shred_boost_active(seams.rules_epoch),
                 rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING),
                 seams.tray_exact,
-                &|_| (false, "trooper".into(), 0), &|_, _| None, None, None, &[], tray,
+                &|_| (false, false, "trooper".into(), 0), &|_, _| None, None, None, &[], tray,
             );
             let before = (morale_alive(next, nj, seams), morale_wounds_left(next, nj, seams));
             // LANDING-INVARIANT find: the spread's wounds land on the neighbour (and its joined heroes) as landings of their own -
