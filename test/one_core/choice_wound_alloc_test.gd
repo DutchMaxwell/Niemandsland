@@ -668,3 +668,119 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_takes_the_cast(ti
 	assert_bool(SoloHarness.probe_casts(_main, caster, buff_report, h)).override_failure_message(
 		"probe_casts should still take non-damage buff when wound_alloc switch is OFF").is_true()
 	_main.solo_controller._core_node_ready().release(h)
+
+
+## Core door `NmlCore.wound_alloc_options`: verifies legal next slots after partial picks, Hero-last blocking & unlock
+## (GF/AoF v3.6.0 p. 14), Tough priority lead/blocked (p. 15, epoch 137 vs 136), kill-pip boundary, and fail-closed refusal.
+func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() -> void:
+	var core: Object = CoreActivation.rules_core()
+	# Hero-last + unlock after partial picks depleting host models
+	var hero_q := {"models": [
+		{"wounds": 1, "wounds_max": 1, "hero": false},
+		{"wounds": 1, "wounds_max": 1, "hero": false},
+		{"wounds": 3, "wounds_max": 3, "hero": true},
+	], "picks": [], "rules_epoch": AiActRecorder.rules_epoch}
+	var o0: Dictionary = core.wound_alloc_options(JSON.stringify(hero_q))
+	assert_bool(bool(o0.get("ok", false))).is_true()
+	assert_array(Array(o0["legal"])).is_equal([0, 1])
+	assert_array(Array(o0["hero_blocked"])).is_equal([2])
+	assert_array(Array(o0["kills"])).is_equal([0, 1])
+	assert_int(int(o0["total_remaining"])).is_equal(5)
+	assert_int(int(o0["tough_lead"])).is_equal(-1)
+
+	hero_q["picks"] = [0, 1]
+	var o_unlock: Dictionary = core.wound_alloc_options(JSON.stringify(hero_q))
+	assert_array(Array(o_unlock["legal"])).is_equal([2])
+	assert_array(Array(o_unlock["hero_blocked"])).is_empty()
+	assert_array(Array(o_unlock["kills"])).is_empty()
+	assert_int(int(o_unlock["total_remaining"])).is_equal(3)
+
+	# Tough priority (epoch 137 vs pre-137) + dead skip
+	var tough_q := {"models": [
+		{"wounds": 3, "wounds_max": 3, "hero": false},
+		{"wounds": 3, "wounds_max": 3, "hero": false},
+		{"wounds": 3, "wounds_max": 3, "hero": false},
+	], "picks": [2], "rules_epoch": AiActRecorder.rules_epoch}
+	var ot1: Dictionary = core.wound_alloc_options(JSON.stringify(tough_q))
+	assert_int(int(ot1["tough_lead"])).is_equal(2)
+	assert_array(Array(ot1["tough_blocked"])).is_equal([0, 1])
+	tough_q["rules_epoch"] = 136
+	var ot_old: Dictionary = core.wound_alloc_options(JSON.stringify(tough_q))
+	assert_int(int(ot_old["tough_lead"])).is_equal(-1)
+	assert_array(Array(ot_old["tough_blocked"])).is_empty()
+	tough_q["rules_epoch"] = AiActRecorder.rules_epoch
+	tough_q["picks"] = [2, 2, 2, 2]
+	var ot_dead: Dictionary = core.wound_alloc_options(JSON.stringify(tough_q))
+	assert_array(Array(ot_dead["legal"])).is_equal([0, 1])
+	assert_int(int(ot_dead["tough_lead"])).is_equal(-1)
+
+	# Fail-closed on malformed JSON or negative wounds
+	var bad_json: Dictionary = core.wound_alloc_options("{not json")
+	assert_bool(bad_json.is_empty()).is_true()
+	assert_str(str(core.last_error())).is_not_empty()
+	var bad_wounds: Dictionary = core.wound_alloc_options(JSON.stringify({
+		"models": [{"wounds": -1, "wounds_max": 1, "hero": false}], "picks": [], "rules_epoch": AiActRecorder.rules_epoch}))
+	assert_bool(bad_wounds.is_empty()).is_true()
+	assert_str(str(core.last_error())).contains("invalid model row")
+
+
+## Live prompt via `NmlCore.wound_alloc_options`: refuses clicks on a joined hero while any host model stands (logging
+## the exact rule-cite line each time), then immediately unlocks the hero once prior clicks deplete all host models.
+func test_prompt_refuses_joined_hero_while_host_stands_then_unlocks_hero(timeout := 120000) -> void:
+	var host: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Host", "models": 2, "x_in": 12.0,
+		"tough": 1}, true), {})
+	var hero: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Captain", "models": 1, "x_in": 12.5,
+		"tough": 3}, true), {})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var since: int = _main.battle_log.entries().size()
+	var clicks: Array = [[hero, 0], [host, 0], [hero, 0], [host, 1], [hero, 0], [null, -1]]
+	var timer := Timer.new()
+	timer.wait_time = 0.05
+	_main.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if clicks.is_empty() or not SoloHarness.model_pick_open(_main):
+			return
+		var next: Array = clicks[0]
+		if SoloHarness.wound_pick(_main, next[0], int(next[1])):
+			clicks.pop_front())
+	timer.start()
+	var picks: Array = []
+	var left: int = await SoloHarness.prompt_wound_allocation(_main, host, 4, picks)
+	timer.stop()
+	timer.queue_free()
+	assert_int(left).is_equal(1)
+	assert_array(picks).override_failure_message("hero clicks must be blocked until both host models fall").is_equal([0, 1, 2])
+	var text := _log_text(since)
+	assert_int(text.count("Captain is part of Host — its own models take wounds first")).override_failure_message(text).is_equal(2)
+	assert_array(_wounds(host)).is_equal([1, 1])
+	assert_array(_wounds(hero)).is_equal([3])
+
+
+## Live prompt cancellation via the "Auto-allocate the rest" banner button on an open prompt (`wounds = 0`):
+## initial budget comes from `NmlCore.wound_alloc_options.total_remaining` (9 across three Tough(3) models),
+## one click reduces it to 8, and pressing the button closes the prompt cleanly without wounding any model.
+func test_prompt_cancellation_by_button_and_open_budget(timeout := 120000) -> void:
+	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Wall", "models": 3, "x_in": 12.0,
+		"tough": 3}, true), {})
+	var step := [0]
+	var timer := Timer.new()
+	timer.wait_time = 0.05
+	_main.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if not SoloHarness.model_pick_open(_main):
+			return
+		if step[0] == 0 and SoloHarness.wound_pick(_main, wall, 2):
+			step[0] = 1
+		elif step[0] == 1 and SoloHarness.press_deploy_ui_button(_main, "Auto-allocate the rest"):
+			step[0] = 2)
+	timer.start()
+	var picks: Array = []
+	var left: int = await SoloHarness.prompt_wound_allocation(_main, wall, 0, picks)
+	timer.stop()
+	timer.queue_free()
+	assert_int(step[0]).override_failure_message("cancel button was not pressed").is_equal(2)
+	assert_array(picks).is_equal([2])
+	assert_int(left).override_failure_message("open budget 9 minus 1 click must leave 8").is_equal(8)
+	assert_bool(SoloHarness.model_pick_open(_main)).is_false()
+	assert_array(_wounds(wall)).is_equal([3, 3, 3])

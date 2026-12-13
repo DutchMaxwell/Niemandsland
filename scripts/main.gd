@@ -11415,71 +11415,68 @@ func _solo_reset_all_fatigue() -> void:
 
 
 ## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
-## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds. A click wounds nothing - it appends the
-## model's place among the target's living models to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
+## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds; `NmlCore.wound_alloc_options` decides
+## the open wound budget, legal next slots, hero-last refusal and kill-pip status after each partial pick. A click wounds
+## nothing - it appends the model's slot index to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
 func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
-	var chain: Array = _solo_joined_chain(target)
-	_solo_model_pick = {"unit": target, "chain": chain, "recommended": {}, "outcome": []}
+	var alive: Array = target.get_alive_models_with_attached()
+	var host_n: int = target.get_alive_models().size()
+	var models_q: Array = []
+	for i in range(alive.size()):
+		var m := alive[i] as ModelInstance
+		models_q.append({"wounds": int(m.wounds_current), "wounds_max": maxi(int(m.wounds_max), 1), "hero": i >= host_n})
+	var core: Object = CoreActivation.rules_core()
+	var ask_opts := func() -> Dictionary:
+		return {} if core == null else core.wound_alloc_options(JSON.stringify({
+			"models": models_q, "picks": collect, "rules_epoch": AiActRecorder.rules_epoch}))
+	var opts: Dictionary = ask_opts.call()
+	if opts.is_empty():
+		push_error("NmlCore.wound_alloc_options refused %s: %s" % [target.get_name(), str(core.last_error()) if core != null else "no core"])
+		return maxi(wounds, 0)
+	_solo_model_pick = {"unit": target, "chain": _solo_joined_chain(target), "recommended": {}, "outcome": []}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
-	var shown := {}   # collect mode: model -> wounds previewed on it
 	var open := wounds <= 0
-	var left := wounds
-	if open:
-		for m in target.get_alive_models_with_attached():
-			left += maxi(int((m as ModelInstance).wounds_current), 1)
+	var left := int(opts["total_remaining"]) if open else wounds
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
 			target.get_name(), count.call(wounds)], false)
-	_solo_deploy_ui_show(
-		"Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
-		"Auto-allocate the rest",
-		func() -> void: skipped.append(true))
+	_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
+		"Auto-allocate the rest", func() -> void: skipped.append(true))
 	while left > 0:
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
-			if not is_inside_tree():
-				break
+			if not is_inside_tree(): break
 			await get_tree().process_frame
-		if not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
-			break   # left the tree (End Battle) — stop waiting, unwind
-		if not skipped.is_empty() or _solo_model_pick.is_empty():
+		if (not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty()) \
+				or not skipped.is_empty() or _solo_model_pick.is_empty():
 			break
 		var pick := outcome.pop_back() as Dictionary
 		var pu := pick.get("unit") as GameUnit
 		var idx := int(pick.get("index", -1))
-		if pu == null:
-			break   # RMB: the recommended pick is empty by design — auto-allocate the rest
-		if idx < 0 or idx >= pu.models.size():
-			continue
+		if pu == null: break   # RMB: the recommended pick is empty by design — auto-allocate the rest
+		if idx < 0 or idx >= pu.models.size(): continue
 		var mi: ModelInstance = pu.models[idx]
-		if mi == null or not mi.is_alive:
-			continue
-		# #590 (GF v3.5.1 p.14): a joined hero is part of the unit — it may not take a wound while
-		# any of the unit's OWN models still stand. Re-checked on every click (never cached), so a
-		# host destroyed by an earlier click in this same batch opens the hero up immediately.
-		var host_standing: bool = target.get_alive_models().any(func(m: ModelInstance) -> bool:
-			return int(m.wounds_current) - int(shown.get(m, 0)) > 0)
-		if pu != target and host_standing:
+		var at := alive.find(mi) if mi != null else -1
+		if at < 0: continue
+		if (opts["hero_blocked"] as PackedInt64Array).has(at):
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT,
 					"%s is part of %s — its own models take wounds first (%s)" % [
 					pu.get_name(), target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], false)
 			continue
-		# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
-		var at := target.get_alive_models_with_attached().find(mi)
-		if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
-			continue
-		shown[mi] = int(shown.get(mi, 0)) + 1
+		if not (opts["legal"] as PackedInt64Array).has(at): continue
 		collect.append(at)
-		_vfx_pip(ResultPips.Kind.KILL if int(mi.wounds_current) - int(shown[mi]) <= 0 else ResultPips.Kind.WOUND, mi, 1, true)
+		_vfx_pip(ResultPips.Kind.KILL if (opts["kills"] as PackedInt64Array).has(at) else ResultPips.Kind.WOUND, mi, 1, true)
 		left -= 1
+		opts = ask_opts.call()
+		if opts.is_empty():
+			push_error("NmlCore.wound_alloc_options refused %s: %s" % [target.get_name(), str(core.last_error())])
+			break
 		if left > 0:
-			_solo_deploy_ui_show(
-				"Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
-				"Auto-allocate the rest",
-				func() -> void: skipped.append(true))
+			_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
+				"Auto-allocate the rest", func() -> void: skipped.append(true))
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
 	return left
