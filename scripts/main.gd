@@ -1935,12 +1935,11 @@ func solo_spend_speed_feat(unit: GameUnit) -> void:
 		return
 	var feat := CoreActivation.speed_feat_spend(solo_controller, unit)
 	if not bool(feat.get("open", false)):
+		if feat.has("reason"):
+			_log_rule_event(BattleLog.Category.MOVEMENT,
+				"%s: %s %s — the feat stays unspent" % [feat["name"], unit.get_name(), feat["reason"]])
 		return
 	var n := str(feat["name"])
-	if unit.is_activated:
-		_log_rule_event(BattleLog.Category.MOVEMENT,
-			"%s: %s has already activated this round — the feat stays unspent" % [n, unit.get_name()])
-		return
 	if core_door_refused(unit):   # one-core P3 step 64: the feat is spent INSIDE an activation (steps 37, 67 journal it)
 		return
 	var adv := int(feat["advance_mod"])

@@ -148,3 +148,9 @@ file).
 - [ ] 4.7 MV-17: `ai_shooting.gd`: the weapon readers the core adapter needs move to `battle_sim.gd`, the rest is
   deleted. Depends on the melee and pre-attack-beats deletions.
 - [ ] 4.8 MV-18: closing: census and blocker rows final, `docs/one_core/SWITCHES.md`, this change archived.
+
+## 5. Movement census
+
+- [x] 5.1 The Speed Feat spend door checks the activation window. The table applies its answer and logs the
+  refusal. The movement sweep lists the spend adapter and its ring display helpers. Move band calculation
+  and replay of the once-per-game bonus are unchanged.

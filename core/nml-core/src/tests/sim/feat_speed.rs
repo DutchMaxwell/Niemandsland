@@ -333,3 +333,16 @@ use crate::acts::{EPOCH_129_NO_RETREAT_UNIT as BELOW, EPOCH_130_SPEED_FEAT_FAMIL
         assert!((x - 6.0 * IN2M).abs() < 1e-6, "the human's endgame Advance clamps at 6\": {x}");
         assert!(crate::sim::speed_feat_open(&statics, &st, 0, FAMILY).is_some(), "the door still offers the human's feat");
     }
+
+    #[test]
+    fn activation_closes_only_the_speed_feat_spend_window() {
+        let (mut st, statics) = feat_line(FAMILY);
+        let open = |st: &State| crate::sim::speed_feat_open(&statics, st, 0, FAMILY).is_some();
+        assert!(open(&st));
+        st.activated[0] = true;
+        assert!(!open(&st), "an activated bearer has no activation left for the bonus");
+        st.activated[0] = false;
+        assert!(open(&st), "the unused feat is available again after reset");
+        Rc::make_mut(&mut st.feats_used)[0] = vec!["Speed Feat".into()];
+        assert!(!open(&st), "a spent feat stays spent");
+    }

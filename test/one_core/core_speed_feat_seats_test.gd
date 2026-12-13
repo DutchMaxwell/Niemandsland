@@ -180,3 +180,20 @@ func test_the_old_aura_flag_still_closes_the_feat() -> void:
 	assert_dict(door).override_failure_message("the door").is_equal({"ok": true, "open": false})
 	assert_dict(_allowance(u)).override_failure_message("round 4/4, aura flag set: %s" % _allowance(u)) \
 		.is_equal({"advance": 6.0, "rush": 12.0})
+
+
+func test_activation_closes_the_speed_feat_window_without_spending_it() -> void:
+	var sc := _game(1)
+	var u := _boyz(1, "gf", ["Speed Feat"])
+	_boyz(2, "gf", [])
+	assert_bool(_main.solo_speed_feat_open(u)).is_true()
+	u.activate(1)
+	var door := CoreActivation.speed_feat_spend(sc, u)
+	_main.solo_spend_speed_feat(u)
+	assert_array(_feat_lines()).contains_exactly(["Speed Feat: %s has already activated this round — the feat stays unspent" % u.get_name()])
+	assert_bool(bool(u.unit_properties.get(FLAG, false))).is_false()
+	assert_dict(_allowance(u)).is_equal({"advance": 6.0, "rush": 12.0})
+	assert_dict(door).is_equal({"ok": true, "open": false, "name": "Speed Feat", "reason": "has already activated this round"})
+	assert_bool(_main.solo_speed_feat_open(u)).is_false()
+	u.deactivate()
+	assert_bool(_main.solo_speed_feat_open(u)).is_true()
