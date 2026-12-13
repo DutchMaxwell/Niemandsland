@@ -7647,12 +7647,7 @@ fn solo_move_grant_mods_of(
     for (name, fast) in [("Fast", true), ("Slow", false)] {
         let params = {
             let map = reg.rules_for(&p.game_system);
-            map.lookup(&p.faction_folder, name).map(|e| {
-                (
-                    e.param_f("advance_mod", 0.0),
-                    e.param_f("rush_mod", e.param_f("charge_mod", 0.0)),
-                )
-            })
+            map.lookup(&p.faction_folder, name).map(|e| e.move_band_mods())
         };
         if let Some((adv, rsh)) = params {
             if fast {
@@ -7891,7 +7886,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) && unit_rule_active(reg, p, "Fast") {
         let map = reg.rules_for(&p.game_system);
         if let Some(e) = map.lookup(&p.faction_folder, "Fast") {
-            let (adv, rsh) = (e.param_f("advance_mod", 0.0), e.param_f("rush_mod", e.param_f("charge_mod", 0.0)));
+            let (adv, rsh) = e.move_band_mods();
             acc.advance += adv;
             acc.rush += rsh;
             hit = true;
@@ -7930,7 +7925,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         } else {
             let map = reg.rules_for(&p.game_system);
             if let Some(e) = map.lookup(&p.faction_folder, "Slow") {
-                let (adv, rsh) = (e.param_f("advance_mod", 0.0), e.param_f("rush_mod", e.param_f("charge_mod", 0.0)));
+                let (adv, rsh) = e.move_band_mods();
                 acc.advance += adv;
                 acc.rush += rsh;
                 hit = true;
