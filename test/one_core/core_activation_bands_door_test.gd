@@ -58,6 +58,41 @@ func _bands(solo: SoloController, unit: GameUnit, target: GameUnit, bounding_in:
 	return d
 
 
+func test_activation_preview_keeps_choices_without_borrowing_a_targets_modifiers() -> void:
+	var mover := _unit(2, "Mover", 0.0, ["Melee Shrouding"])
+	var foe := _unit(1, "Foe", 20.0, [])
+	var solo := _controller([mover, foe])
+	var core: Object = solo._core_node_ready()
+	var before := int(core.live_handles())
+	var h := CoreActivation.move_board(solo)
+	var query := func(id: int, actor: String, target: String) -> Dictionary:
+		return core.activation_bands(id, actor, target, 3.0, 2.0, 4.0, 2.0, AiActRecorder.rules_epoch)
+	var preview: Dictionary = query.call(h, mover.unit_id, "")
+	var named: Dictionary = query.call(h, mover.unit_id, foe.unit_id)
+	var self_target: Dictionary = query.call(h, mover.unit_id, mover.unit_id)
+	var unknown: Dictionary = query.call(h, mover.unit_id, "missing")
+	var absent: Dictionary = query.call(h, "missing", "")
+	var blank := CoreActivation.activation_bands(solo, h, mover, GameUnit.new(), 0.0, {})
+	core.release(h)
+	var stale: Dictionary = query.call(h, mover.unit_id, "")
+	assert_int(int(core.live_handles())).is_equal(before)
+	assert_bool(unknown.ok).is_false()
+	assert_bool(absent.ok).is_false()
+	assert_bool(blank.ok).is_false()
+	assert_bool(stale.ok).is_false()
+	assert_bool(named.ok).is_true()
+	assert_array(Array(self_target.shroud)).is_equal([2.0, 6.0])
+	assert_bool(preview.ok).override_failure_message(str(preview)).is_true()
+	if not preview.ok:
+		return
+	assert_array([preview.advance, preview.rush, preview.reach, preview.charge, preview.charge_band]).is_equal(
+		[11.0, 19.0, 21.0, 21.0, 21.0])
+	assert_array(Array(preview.shroud)).is_empty()
+	assert_float(preview.rapid_mark_in).is_equal(0.0)
+	var via_table := _bands(solo, mover, null, 3.0, {"advance_mod": 2.0, "rush_mod": 4.0}, 2.0)
+	assert_dict(via_table).is_equal(preview)
+
+
 func test_the_door_adds_the_rules_and_the_choices() -> void:
 	var charger := _unit(2, "Charger", 0.0, ["Musician"])
 	var target := _unit(1, "Target", 30.0, [])
