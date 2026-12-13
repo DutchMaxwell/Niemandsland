@@ -314,11 +314,15 @@ static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictio
 ## its Bounding roll gave, the Speed Feat it spends (`feat`: the spend door's answer, {} = none) and the Versatile Reach charge
 ## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
 ## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
+## Pass null before selecting a target. Only a selected target can supply a mark or shrouding.
 static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
 		vr_charge_in := 0.0) -> Dictionary:
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
-	return sc._core_node_ready().activation_bands(h, unit.unit_id, target.unit_id, bounding_in, float(feat.get("advance_mod", 0.0)),
+	if target != null and target.unit_id.is_empty():
+		return {"ok": false, "reason": "unknown unit"}
+	var target_id := target.unit_id if target != null else ""
+	return sc._core_node_ready().activation_bands(h, unit.unit_id, target_id, bounding_in, float(feat.get("advance_mod", 0.0)),
 		float(feat.get("rush_mod", 0.0)), vr_charge_in, AiActRecorder.rules_epoch)
 
 

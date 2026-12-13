@@ -9986,21 +9986,14 @@ func _solo_los_refusal_detail(shooter: GameUnit, target: GameUnit) -> String:
 
 
 func _solo_has_los(a: GameUnit, b: GameUnit) -> bool:
-	if SoloController.combined_alive(a) <= 0 or SoloController.combined_alive(b) <= 0:
-		return false
-	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
-		return true
-	# NML-005 step 3: the REAL unit heights (same source as the shooting path) instead of the old
-	# hardcoded 1/1 — melee display, breath and spell targeting judge like the dice do. Volumetric
-	# since the elevation program: the unit's anchor carries its real standing height, so a unit up on
-	# a container roof looks over what a unit on the table cannot. Terrain only, as before — the
-	# per-model shooting truth is the one that also weighs other units' bases.
+	var view: Object = terrain_overlay.sight() if terrain_overlay != null and terrain_overlay.has_method("sight") \
+		else ClassDB.instantiate("NmlSight")
 	var ca: Vector3 = _los_unit_centre(a)
 	var cb: Vector3 = _los_unit_centre(b)
-	return bool(terrain_overlay.sight().terrain_los(
+	return bool(view.unit_terrain_los(
 		PackedFloat64Array([ca.x, ca.y, ca.z, _solo_unit_base_radius_m(a), _solo_unit_los_height_m(a)]),
 		PackedFloat64Array([cb.x, cb.y, cb.z, _solo_unit_base_radius_m(b), _solo_unit_los_height_m(b)]),
-		SoloController.is_aircraft(b)))   # P6: an Aircraft is never hidden by terrain
+		SoloController.combined_alive(a), SoloController.combined_alive(b), SoloController.is_aircraft(b)))
 
 
 ## The unit's weapons incl. attached heroes' (range ring + validation read the combined reach).
