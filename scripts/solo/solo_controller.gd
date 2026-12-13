@@ -579,35 +579,36 @@ func is_eligible(unit) -> bool:
 ## delivered-vs-decided breaks scream instead of hiding for months. Live games
 ## log loudly; the trainings harness may later promote this to an abort.
 static var _honesty_env := -1
+static var honesty_sink: Callable = Callable()
 static func honesty_alarm(tag: String, detail: String) -> void:
+	if honesty_sink.is_valid():
+		honesty_sink.call(tag, detail)
 	if _honesty_env == -1:
 		_honesty_env = 1 if OS.get_environment("NML_HONESTY_ASSERT") == "1" else 0
 	if _honesty_env == 1:
 		printerr("[HONESTY] %s — %s" % [tag, detail])
 
 
-## NML-1035: a zero-attack weapon must be loggable, not just droppable — the
-## report carries WHY it stays silent ("silent" is "" when it fires), so the
-## volley caller can write the battle-log line instead of an invisible skip.
-static func scaled_attacks_report(member: GameUnit, profile: Dictionary,
-		sighted: int, max_models: int) -> Dictionary:
-	var copies: int = maxi(int(profile.get("count", 1)), 1)
-	if copies < max_models:
-		var per_copy: int = maxi(int(profile.get("attacks", 0)) / copies, 0)
-		var bearers: int = alive_bearers_of(member, str(profile.get("name", "")), per_copy)
-		if bearers >= 0:
-			if bearers == 0:
-				honesty_alarm("dead-weapon volley", "%s tried to fire '%s' with zero living bearers" % [
-					member.get_name(), str(profile.get("name", ""))])
-				return {"attacks": 0, "silent": "no living bearers"}
-			var scaled: int = per_copy * mini(bearers, sighted)
-			return {"attacks": scaled, "silent": "" if scaled > 0 else _volley_silence(sighted)}
-	var flat: int = effective_attacks(int(profile.get("attacks", 0)), sighted, max_models)
-	return {"attacks": flat, "silent": "" if flat > 0 else _volley_silence(sighted)}
+## NML-1035: per-profile scaled attacks and silence cause from `NmlCore.combat_scaled_attacks_report`.
+static func scaled_attacks_report(member: GameUnit, profile: Dictionary, sighted: int, max_models: int) -> Dictionary:
+	var has_loadout := false
+	var names := PackedStringArray()
+	var atks := PackedInt64Array()
+	for m in (member.models if member != null else []):
+		var ws: Array = (m as ModelInstance).properties.get("weapons", []) if m is ModelInstance else []
+		has_loadout = has_loadout or not ws.is_empty()
+		for w in (ws if m is ModelInstance and (m as ModelInstance).is_alive else []):
+			names.append(str(w.get("name", "")) if w is Dictionary else (str(w.name) if "name" in w else ""))
+			atks.append(int(w.get("attacks", 0)) if w is Dictionary else (int(w.attacks) if "attacks" in w else 0))
+	var ans: Dictionary = CoreActivation.rules_core().combat_scaled_attacks_report(int(profile.get("attacks", 0)),
+		int(profile.get("count", 1)), sighted, max_models, str(profile.get("name", "")), has_loadout, names, atks)
+	if str(ans.get("silence", "")) == "no_living_bearers" and member != null:
+		honesty_alarm("dead-weapon volley", "%s tried to fire '%s' with zero living bearers" % [member.get_name(), str(profile.get("name", ""))])
+	return {"attacks": int(ans.get("attacks", 0)), "silent": _volley_silence(str(ans.get("silence", "")))}
 
 
-static func _volley_silence(sighted: int) -> String:
-	return "no models in range or sight" if sighted <= 0 else "no attacks"
+static func _volley_silence(code: String) -> String:
+	return {"no_living_bearers": "no living bearers", "no_sighted": "no models in range or sight", "no_attacks": "no attacks"}.get(code, "")
 
 
 static func unit_in_reserve(u: GameUnit) -> bool:
