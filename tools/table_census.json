@@ -50,9 +50,7 @@
       "scripts/solo/solo_controller.gd:_act"
     ],
     "move_research": [],
-    "move_files": [
-      "scripts/solo/ai_shooting.gd"
-    ],
+    "move_files": [],
     "sight": [
       "scripts/main.gd:_solo_has_los",
       "scripts/main.gd:_solo_unit_los_height_m",
@@ -543,6 +541,24 @@
         "scripts/movement_range_controller.gd:_add_band": "Builds one labelled ring mesh for a given distance.",
         "scripts/movement_range_controller.gd:color_for_props": "Chooses the army colour for the rings.",
         "scripts/movement_range_controller.gd:band_radius_for_props": "Converts a supplied distance to a drawing radius from the base edge."
+      }
+    },
+    "weapon_profiles": {
+      "groups": [
+        "move_files"
+      ],
+      "adapter_files": [
+        "scripts/solo/ai_shooting.gd"
+      ],
+      "adapters": {
+        "scripts/solo/ai_shooting.gd:profiles_in_range": "Forwards range and epoch to NmlCore.weapon_profiles in ranged mode. The core filters and merges profiles.",
+        "scripts/solo/ai_shooting.gd:strafing_rule_name": "Chooses the log wording for resolved move-through profiles. The exact Crossing Strike name changes no eligibility or attack.",
+        "scripts/solo/ai_shooting.gd:strafing_profiles": "Requests the unmerged move-through list from NmlCore.weapon_profiles at the recorded epoch.",
+        "scripts/solo/ai_shooting.gd:melee_profiles": "Requests melee mode from NmlCore.weapon_profiles. The core handles Assault and move-through exclusions.",
+        "scripts/solo/ai_shooting.gd:_ap_of": "Requests the AP rating through _rating_of for the battle snapshot.",
+        "scripts/solo/ai_shooting.gd:_rating_of": "Forwards a weapon and rule name to NmlCore.weapon_rating.",
+        "scripts/solo/ai_shooting.gd:_has_rule": "Forwards a weapon and rule name to NmlCore.weapon_has_rule.",
+        "scripts/solo/ai_shooting.gd:_field_i": "Reads an integer from an object or dictionary, preserving zero and the supplied fallback. No production caller."
       }
     }
   },
