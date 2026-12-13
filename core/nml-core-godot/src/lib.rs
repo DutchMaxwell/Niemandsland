@@ -2388,6 +2388,12 @@ impl NmlCore {
             .collect()
     }
 
+    /// Clearance in metres for the fixed deployment grid, including the largest living base.
+    #[func]
+    fn deploy_footprint_radius(&self, n: i64, base_r: f64) -> f64 {
+        nml_core::deployment::deploy_footprint_radius(usize::try_from(n).unwrap_or(0), base_r)
+    }
+
     /// The checked deployment footprint of `n` models (`deployment::deploy_footprint_for`: base radius `base_r`, the
     /// chain of `system`'s book at `rules_epoch`), offsets in metres from the drop anchor - what the pregame and
     /// arrival dump tools record.
@@ -2764,7 +2770,8 @@ impl NmlCore {
     /// took the last activation; when given the core names the opener, `deployment::arrival_opener`, and `opener` is not
     /// read), `last` (slot or null), `held` ([slot 1,
     /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
-    /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
+    /// (0 = done), "ready", "alone"}`. Supplying `solo_epoch` also returns `refresh_blockers` for the
+    /// handover after a human placement. A bad query returns `{}` and sets `last_error()`.
     #[func]
     fn arrival_turn(&mut self, query_json: GString) -> VarDictionary {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
@@ -2961,6 +2968,15 @@ impl NmlCore {
     fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    /// Defaults for callers without a per-caster registry value.
+    #[func]
+    fn spell_defaults(&self) -> VarDictionary {
+        let mut defaults = VarDictionary::new();
+        defaults.set("cast_target", nml_core::spell::CAST_BASE_TARGET);
+        defaults.set("aura_in", nml_core::spell::CASTER_BOOST_AURA_IN);
+        defaults
     }
 
     /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`). A nil

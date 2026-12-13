@@ -122,3 +122,16 @@ func test_the_opener_door_matches_the_frozen_table_line_over_both_facts() -> voi
 	print("OPENER WITNESS: %d cases, %d diffs, inverted line differs in %d" % [cases, diffs.size(), inverted_diffs])
 	assert_array(diffs).override_failure_message("door vs frozen table opener: %s" % str(diffs.slice(0, 3))).is_empty()
 	assert_int(inverted_diffs).override_failure_message("the witness cannot tell the opener apart").is_greater(0)
+
+
+func test_only_solo_asks_for_the_post_placement_blockers() -> void:
+	var query := {"round": 2, "opener": 1, "held": [[{"key": "a"}], [{"key": "b"}]]}
+	var step := _turn(query)
+	assert_int(int(step["slot"])).is_equal(1)
+	assert_bool(step.has("refresh_blockers")).is_false()
+	for epoch in [141, 142]:
+		query["solo_epoch"] = epoch
+		var solo := _turn(query)
+		assert_bool(solo.get("refresh_blockers", null) == (epoch == 142)).is_true()
+		solo.erase("refresh_blockers")
+		assert_dict(solo).is_equal(step)

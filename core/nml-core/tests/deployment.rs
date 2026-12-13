@@ -602,6 +602,16 @@ fn deploy_footprint_radius_keeps_fixed_cols() {
     assert!((r12 - want).abs() < 1e-12, "cols stay at 5 even for 12 models, got {r12}");
 }
 
+#[test]
+fn compact_radius_keeps_five_columns_and_the_outer_base_margin() {
+    for (models, width, depth) in [(0, 0., 0.), (1, 0., 0.), (5, 0.08, 0.), (6, 0.08, 0.02), (11, 0.08, 0.04)] {
+        for base in [0.016, 0.03] {
+            let expected = f64::hypot(width, depth) + base + 0.01;
+            assert!((deployment::deploy_footprint_radius(models, base) - expected).abs() < 1e-12, "{models} models, {base} m");
+        }
+    }
+}
+
 // ==== NML-1155 step 4c — the banked PROP layer ====
 //
 // The v1 banks carried NO wall segments and NO prop geometry (0/50 banks had

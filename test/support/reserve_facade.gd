@@ -96,3 +96,7 @@ static func local_arrivals(main: Node, round_number: int, opener: int, solo: boo
 		main._solo_alternate_ambush_arrivals(round_number)
 	else:
 		main._hotseat_ambush_arrivals(round_number, opener)
+
+
+static func set_arrival_objective(main: Node, objective: Vector2) -> void:
+	main.solo_controller._deploy_objectives = [objective]

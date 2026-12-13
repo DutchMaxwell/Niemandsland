@@ -6015,9 +6015,10 @@ func _solo_side_has_caster_tokens(slot: int) -> bool:
 ## The boost/resist pool's reach in the battle log's words (rules-must-log). Rules 3.6 (EPOCH_73_V36, lead
 ## ruling D-SPELL-LOS): every caster within 18" counts, seen or not; rules 3.5 also asked for a line of sight.
 func _solo_aura_reach_words() -> String:
+	var reach := int(AiEv.core.spell_defaults()["aura_in"])
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return "within %d\", no line of sight needed" % int(AiSpell.AURA_RANGE_IN)
-	return "within %d\" and line of sight" % int(AiSpell.AURA_RANGE_IN)
+		return "within %d\", no line of sight needed" % reach
+	return "within %d\" and line of sight" % reach
 
 
 ## The note a pool's token line ends with from rules 3.6 on: the reach that let those casters in.
@@ -7507,7 +7508,7 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 		if is_instance_valid(dlg):
 			dlg.cancel())
 	var spent: int = await dlg.ask(str(ctx.get("caster", "")), str(ctx.get("spell", "")), str(ctx.get("targets", "")),
-		int(ctx.get("base", AiSpell.CAST_BASE_TARGET)), int(ctx.get("boost", 0)), options.size() - 1)
+		int(ctx.get("base", AiEv.core.spell_defaults()["cast_target"])), int(ctx.get("boost", 0)), options.size() - 1)
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	return str(clampi(spent, 0, options.size() - 1))
@@ -9216,8 +9217,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var own_slot: int = int(sides["own"])
+	var base_target := int(AiEv.core.spell_defaults()["cast_target"])
 	var cast := {"caster": member, "caster_unit": unit, "spell": entry, "name": spell_name, "targets": targets, "boost": 0,
-		"interference": 0, "base_target": AiSpell.CAST_BASE_TARGET, "threshold": threshold, "boost_sources": [],
+		"interference": 0, "base_target": base_target, "threshold": threshold, "boost_sources": [],
 		"interference_sources": [], "pools": [], "interference_open": false}
 	var cond: Dictionary = solo_controller.caster_conduit(member)
 	cast["conduit"] = cond.get("unit")
@@ -9233,13 +9235,13 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if pool > 0:
 		var dlg := InterferenceDialog.new()
 		add_child(dlg)
-		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), AiSpell.CAST_BASE_TARGET, 0, pool, "boost")
+		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), base_target, 0, pool, "boost")
 		cast["boost_sources"] = SoloController._draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
 			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
 				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
-				AiSpell.cast_target(int(cast["boost"]), 0, AiSpell.CAST_BASE_TARGET), _solo_aura_pool_note()])
+				AiSpell.cast_target(int(cast["boost"]), 0, base_target), _solo_aura_pool_note()])
 			_solo_log_accumulator_lends(cast["boost_sources"], member.get_name())
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
@@ -11023,7 +11025,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var last := 0
 	while true:
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
-		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator)
+		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
@@ -11047,7 +11049,10 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
 			if placed.is_empty():
 				passed[hs] = true   # "None this round — keep waiting"
-			else:
+			elif bool(step["refresh_blockers"]):
+				occupied = solo_controller.occupied_from_live_bases()
+				ai_enemies = solo_controller.arrival_projection_of(hs)["enemies"]
+			else:   # Earlier recordings booked one centre disc and kept the original rings.
 				for g in placed:
 					occupied.append({"pos": Vector2(solo_controller.unit_centre(g as GameUnit).x,
 						solo_controller.unit_centre(g as GameUnit).z), "radius": 0.05})
@@ -11111,7 +11116,7 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 ## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
 ## `last_activator` (> 0): the side that took the last activation; the core names the opener from it (`opener` unread).
 func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary,
-		last_activator: int = 0) -> Dictionary:
+		last_activator: int = 0, solo_epoch: Variant = null) -> Dictionary:
 	var sides: Array = []
 	for slot in [1, 2]:
 		var rows: Array = []
@@ -11123,7 +11128,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
-		"last_activator": last_activator if last_activator > 0 else null,
+		"last_activator": last_activator if last_activator > 0 else null, "solo_epoch": solo_epoch,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
 		push_error("arrival_turn: %s" % str(core.call("last_error")))
