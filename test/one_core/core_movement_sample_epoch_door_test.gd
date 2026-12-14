@@ -25,8 +25,8 @@ class BoardTap extends MovementRangeController:
 	func _terrain_sampler() -> Callable:
 		return super._terrain_sampler() if sampled else Callable()
 
-	func _flush_band_trace(props: Dictionary) -> void:
-		super._flush_band_trace(props)
+	func _flush_band_trace(props: Dictionary, log_verdict := true) -> void:
+		super._flush_band_trace(props, log_verdict)
 		boards.append(props.get("activation_board", {}))
 
 
@@ -114,6 +114,11 @@ func test_unit_and_ring_queries_pack_their_own_samples_and_flush_once() -> void:
 	assert_float(radii[1]).is_greater(radii[0])
 	var near := "Scout — Grounded Speed: within 1\" of terrain -> +2\"/+4\""
 	var far := "Scout — Grounded Speed: in the open -> no bonus"
+	assert_int(SoloController.move_bands_for_unit(unit, mrc, false).advance).is_equal(8)
+	assert_int(_log_text().count(near)).is_zero()
+	var preview: Dictionary = mrc.boards.pop_back()
+	assert_bool(preview.has("band_trace")).is_false()
+	assert_bool(preview.has("traced")).is_false()
 	assert_int(SoloController.move_bands_for_unit(unit, mrc).advance).is_equal(8)
 	assert_object(mrc.source).is_same(first)
 	assert_array(mrc.boards).has_size(1)
