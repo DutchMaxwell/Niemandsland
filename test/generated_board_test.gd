@@ -78,3 +78,17 @@ func test_a_stored_board_is_checked_against_this_builds() -> void:
 	older["version"] = 0
 	assert_str(gb.call("verify", older, core)).contains("board version 0").contains("this build makes version 1")
 	assert_str(gb.call("verify", {"seed": 7, "theme": ""}, core)).is_empty()
+
+
+## Startup already refused a missing core. Each lookup must still reach the generator.
+func test_board_records_do_not_repeat_the_startup_check() -> void:
+	var source := FileAccess.get_file_as_string(SCRIPT)
+	for method in ["resolve", "tiers", "_core_version", "verify"]:
+		var body := source.get_slice("static func %s(" % method, 1).get_slice("\nstatic func ", 0)
+		assert_str(body).override_failure_message("%s lost its core lookup" % method).contains('instantiate("NmlCore")')
+		assert_bool(body.contains('class_exists("NmlCore")')).override_failure_message(
+			"%s checks for the core after startup" % method).is_false()
+
+
+func test_missing_seed_gives_no_tiers() -> void:
+	assert_dict(GeneratedBoard.tiers({"theme": "deepworks"})).is_empty()
