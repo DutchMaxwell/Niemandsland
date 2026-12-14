@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 class NameProbe extends RefCounted:
 	var seen: Array = []
 	var passes: Array = []
+	var folds: Array = []
 	var real := CoreActivation.rules_core()
 
 	func movement_rule_names(rules: PackedStringArray) -> PackedStringArray:
@@ -16,6 +17,10 @@ class NameProbe extends RefCounted:
 	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
 		passes.append(Array(names))
 		return real.printed_movement(system, names)
+
+	func fold_move_bands_with_rules(a, r, c, sa, sr, printed, registry, widened, prior) -> Dictionary:
+		folds.append([Array(printed), Array(registry), Array(widened), prior.duplicate()])
+		return {"bands": real.fold_move_bands(a, r, c, sa, sr), "applied": PackedStringArray(["From fold"])}
 
 	func printed_move_delta(system: String, rule: String, swift: bool) -> Variant:
 		return real.printed_move_delta(system, rule, swift)
@@ -48,7 +53,8 @@ func test_the_core_names_feed_swift_printed_and_registry_passes_once() -> void:
 	assert_array(probe.seen).is_equal([raw])
 	assert_array(probe.passes).is_equal([["Swift", "Slow", "Quick", "Unrelated"]])
 	assert_dict(bands).is_equal({"advance": 8, "rush": 14, "charge": 14})
-	assert_array(applied).is_equal(["Quick"])
+	assert_array(probe.folds).is_equal([[["Quick"], [], [], []]])
+	assert_array(applied).is_equal(["From fold"])
 
 
 func test_ratings_suffixes_and_duplicates_keep_exact_names_and_applied_order() -> void:
@@ -75,3 +81,14 @@ func test_table_control_characters_are_trimmed_before_the_rating() -> void:
 	var bands := MovementRangeController.move_bands_for_props({"special_rules": ["\u001fQuick\u001f(2)"]}, applied)
 	assert_dict(bands).is_equal({"advance": 8, "rush": 14, "charge": 14})
 	assert_array(applied).is_equal(["Quick"])
+
+
+func test_existing_entries_keep_their_types_duplicates_and_exact_spelling() -> void:
+	var props := {"game_system": "gf", "faction_folder": "dark_elf_raiders",
+		"special_rules": ["Agile", "Quick", "Slow", "Rapid Rush", "Quick", "Agile"]}
+	var prior := [null, 4, "quick", "Agile", "", "Agile"]
+	MovementRangeController.move_bands_for_props(props, prior)
+	assert_array(prior).is_equal([null, 4, "quick", "Agile", "", "Agile", "Quick", "Rapid Rush"])
+	var typed: Array[String] = ["Rapid Rush"]
+	MovementRangeController.move_bands_for_props(props, typed)
+	assert_array(typed).is_equal(["Rapid Rush", "Quick", "Agile"])

@@ -17,6 +17,12 @@ class EligibilityProbe extends RefCounted:
 	func movement_rule_names(rules: PackedStringArray) -> PackedStringArray:
 		return real.movement_rule_names(rules)
 
+	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
+		return real.printed_movement(system, names)
+
+	func fold_move_bands_with_rules(a, r, c, sa, sr, printed, registry, widened, prior) -> Dictionary:
+		return real.fold_move_bands_with_rules(a, r, c, sa, sr, printed, registry, widened, prior)
+
 	func printed_move_delta(system: String, rule: String, swift: bool) -> Variant:
 		return real.printed_move_delta(system, rule, swift)
 
@@ -96,6 +102,21 @@ func test_caller_queries_core_door_and_consumes_keys_only_at_original_point() ->
 	# Fast (+2/+4) + Ethereal Aura (-2/-2) + Alias (+1/+3) = 7/17/17 (Alias Aura +5/+5 and FeatOnly +3/+3 skipped).
 	assert_dict(bands).is_equal({"advance": 7, "rush": 17, "charge": 17})
 	assert_array(applied).contains_exactly(["Fast", "Alias"])
+
+
+func test_the_last_gate_keeps_its_trace_even_when_it_adds_no_name() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	AiActRecorder.activation_serial = 17
+	var faction: Dictionary = RulesRegistry.map_for("aof")["factions"][FACTION]
+	faction["Trail"] = {"primitive": "Quick", "params": {"terrain_within_in": 1, "rush_mod": 3}}
+	for first in ["Trail", "Ethereal"]:
+		var board := {"positions": [Vector3.ZERO], "terrain_at": func(_p: Vector3) -> int: return TerrainRules.TerrainType.NONE}
+		var last := "Ethereal" if first == "Trail" else "Trail"
+		var props := {"game_system": "aof", "faction_folder": FACTION, "activation_board": board,
+			"special_rules": [first, "Alias", last, "Quick", "Alias Aura"]}
+		assert_array(Movement.move_band_rule_names_for_props(props)).is_equal(["Quick", "Alias"])
+		assert_str(str(board.get("band_trace", ""))).is_equal("Trail: in the open -> no bonus" if last == "Trail"
+			else "Ethereal: not placed — no movement penalty this activation")
 
 
 func test_speed_feat_never_leaks_into_permanent_movement_across_systems() -> void:

@@ -77,9 +77,6 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	var advance := initial.x
 	var rush := initial.y
 	var charge_extra := 0
-	# counted tracks WHICH BAND a rule already contributed, not just the rule name, so the registry
-	# pass fills exactly the band the name fallback left open (B10, test game 2).
-	var counted: Dictionary = {}  # rule base name -> {"advance": bool, "rush": bool} already applied
 	var reg_system := RulesRegistry.normalize_system(str(props.get("game_system", "")))
 	var reg_faction := str(props.get("faction_folder", ""))
 	# Swift cancels Slow by NAME ("This model may ignore the Slow rule"). The text-level negation
@@ -93,10 +90,6 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	advance += printed.delta.x
 	rush += printed.delta.y
 	charge_extra += printed.delta.z
-	for base: String in printed.consumed:
-		counted[base] = {"advance": true, "rush": true}
-	for base: String in printed.applied:
-		_note_band_rule(applied, base)
 	# Coverage wave (2026-07-23): REGISTRY pass — data aliases of the move-band family (Scurry /
 	# Highborn / Agile → Quick-style mods, Lustbound's charge half via Royal Legion, …) apply their
 	# params to any band the name pass did not already cover. NML-1115: with the description pass
@@ -107,14 +100,16 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	# book text's "-6\" when using Advance ... -6\" when using Rush/Charge") — the real "Teleport"
 	# rule's advance_bonus_in/rush_bonus_in params stay untouched (advance_mod/rush_mod default 0
 	# for it, so it never rides this pass; it stays a per-activation ability bonus, solo_controller.gd).
-	var applied_keys := PackedStringArray(counted.keys())
+	# Each accepted key consumes both bands. A skipped placement leaves its key available.
+	var applied_keys: PackedStringArray = printed.consumed
+	var registry_names := PackedStringArray()
+	var widened := PackedByteArray()
 	for base2: String in names:
 		var entry := RulesRegistry.lookup(reg_system, reg_faction, base2)
 		var key_v: Variant = core.permanent_move_band_key(base2, entry, applied_keys)
 		if key_v == null:
 			continue
 		var key2 := str(key_v)
-		var done2: Dictionary = counted.get(key2, {})
 		var rp: Dictionary = entry.get("params", {})
 		# Rules 3.6 (MOR-19b): Ethereal placement gate and band_trace verdict from `NmlCore.ethereal_band_gate`
 		# (`unit::ethereal_band_gate`): legacy always-on below EPOCH_73_V36; from 73 only when placed this activation.
@@ -140,19 +135,21 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 			_band_core = ClassDB.instantiate("NmlCore")
 		var delta: Dictionary = _band_core.call("movement_entry", int(rp.get("advance_mod", 0)),
 			int(rp.get("rush_mod", 0)), int(rp.get("charge_mod", 0)), rp.has("charge_mod"),
-			bool(rp.get("charge_only", false)), in_terrain, bool(done2.get("advance", false)), bool(done2.get("rush", false)))
+			bool(rp.get("charge_only", false)), in_terrain, false, false)
 		advance += int(delta.advance)
 		rush += int(delta.rush)
 		charge_extra += int(delta.charge_extra)
-		if bool(delta.widened):
-			_note_band_rule(applied, base2)
-		counted[key2] = {"advance": true, "rush": true}
+		registry_names.append(base2)
+		widened.append(int(delta.widened))
 		applied_keys.append(key2)
 	# NML-006: active spell tokens ('+2" advance / +4" rush') are stamped into props as "spell_move_mod";
 	# the final assembly (offsets, then the Charge floor after the charge-only extra) is the core's fold.
 	var spell_mod: Dictionary = props.get("spell_move_mod", {})
-	var bands: Array = Array(CoreActivation.rules_core().fold_move_bands(advance, rush, charge_extra,
-		int(spell_mod.get("advance", 0)), int(spell_mod.get("rush", 0))))
+	var folded: Dictionary = core.fold_move_bands_with_rules(advance, rush, charge_extra,
+		int(spell_mod.get("advance", 0)), int(spell_mod.get("rush", 0)), printed.applied, registry_names, widened, applied)
+	for rule_name: String in folded.applied:
+		applied.append(rule_name)
+	var bands: PackedInt64Array = folded.bands
 	return {"advance": int(bands[0]), "rush": int(bands[1]), "charge": int(bands[2])}
 
 
@@ -162,11 +159,6 @@ static func move_band_rule_names_for_props(props: Dictionary) -> Array:
 	var applied: Array = []
 	move_bands_for_props(props, applied)
 	return applied
-
-
-static func _note_band_rule(applied: Array, rule_name: String) -> void:
-	if not rule_name.is_empty() and not applied.has(rule_name):
-		applied.append(rule_name)
 
 
 ## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::grounded_in_terrain_at_epoch`)

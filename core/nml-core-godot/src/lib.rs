@@ -444,6 +444,18 @@ impl NmlCore {
         PackedInt64Array::from(&nml_core::activation::fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)[..])
     }
 
+    /// Return only the names to append. Keep the caller's array and its original element types intact.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn fold_move_bands_with_rules(&self, advance: i64, rush: i64, charge_extra: i64, spell_advance: i64, spell_rush: i64,
+        printed: PackedStringArray, registry: PackedStringArray, widened: PackedByteArray, prior: godot::builtin::AnyArray) -> VarDictionary {
+        let unpack = |names: PackedStringArray| names.as_slice().iter().map(GString::to_string).collect::<Vec<_>>();
+        let names = nml_core::activation::move_band_rules(&unpack(printed), &unpack(registry), widened.as_slice())
+            .into_iter().map(GString::from).filter(|name| !prior.contains(&name.to_variant())).collect::<PackedStringArray>();
+        let bands = self.fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush);
+        vdict! { "bands" => &bands, "applied" => &names }
+    }
+
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
     /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
