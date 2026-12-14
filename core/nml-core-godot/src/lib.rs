@@ -1796,6 +1796,21 @@ impl NmlCore {
         })
     }
 
+    /// Grounded Speed terrain check (`terrain::majority_in_terrain_within`): strict majority of `[x, y, z, r]` models
+    /// whose base widened by `within_in` inches touches any terrain (`terrain::is_any`) via `type_at(Vector3) -> int`.
+    #[func]
+    fn grounded_in_terrain(&self, rows: PackedFloat64Array, within_in: f64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let (at, radii): (Vec<[f32; 3]>, Vec<f64>) =
+            rows.as_slice().as_chunks::<4>().0.iter().map(|m| ([m[0] as f32, m[1] as f32, m[2] as f32], m[3])).unzip();
+        nml_core::terrain::majority_in_terrain_within(&at, &radii, nml_core::sim::DEFAULT_BASE_RADIUS_M, within_in, |p| {
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        })
+    }
+
     /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
     /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
     #[func]
