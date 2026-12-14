@@ -333,10 +333,17 @@ func scout_phase(placed: Array) -> void:
 
 
 ## The guided solo deployment's MAIN phase with the human on turn (`placed` already on record), the AI side out.
-func main_phase(placed: Array) -> void:
+func main_phase(placed: Array, human_scouts: PackedStringArray = PackedStringArray()) -> void:
 	scout_phase(placed)
 	main._solo_deploy_fsm["phase"] = "main"
 	main._solo_deploy_fsm["ai_out"] = true
+	if not human_scouts.is_empty():
+		main._solo_deploy_fsm["human_scouts"] = human_scouts
+
+
+## Open the human deployment turn panel for the current guided-deployment stage.
+func show_deploy_turn() -> void:
+	main._solo_deploy_show_human_turn()
 
 
 ## The human's "✓ Unit placed" in the guided deployment; true when the placement was taken (the unit is on record).
