@@ -16276,6 +16276,7 @@ func _start_lesson(_object_count: int) -> void:
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
 		"range_rings": range_ring_controller})
 	if _scenario_mode:
+		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
 		# D4: a lesson always plays the gentlest ladder grade, in memory only — the player's saved
 		# grade (SoloGrade.save) is deliberately never written from a lesson.
 		_solo_interactive_grade = "daemmerung"
