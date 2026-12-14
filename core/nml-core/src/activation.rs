@@ -274,6 +274,12 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
 }
 
+/// Simulation and recording add the bearer's Musician bonus once to the raw bands.
+/// None leaves the original dictionary intact, including absent keys and integer values.
+pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]> {
+    (bonus > 0.0).then(|| [raw.advance + bonus, raw.rush + bonus, raw.charge.unwrap_or(raw.rush) + bonus])
+}
+
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
 /// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
 /// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
@@ -5729,6 +5735,17 @@ mod ruin_floor_geometry_tests {
 #[cfg(test)]
 mod move_band_fold_tests {
     use super::fold_move_bands;
+
+    #[test]
+    fn recorded_bands_apply_only_a_positive_bonus_to_the_original_values() {
+        use crate::state::Bands;
+        let raw = Bands { advance: 3.5, rush: 9.0, charge: None };
+        assert_eq!(super::simulation_bands(raw, 0.25), Some([3.75, 9.25, 9.25]));
+        assert_eq!(super::simulation_bands(Bands { charge: Some(0.0), ..raw }, 1.0), Some([4.5, 10.0, 1.0]));
+        for bonus in [0.0, -0.5] {
+            assert_eq!(super::simulation_bands(raw, bonus), None);
+        }
+    }
 
     /// `move_bands_for_props`'s final assembly (`NmlCore.fold_move_bands`): the spell offsets join the printed bands,
     /// a missing/zero offset changes nothing, opposite signs land on their own band, the Rush offset also feeds Charge,

@@ -5556,13 +5556,7 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 ## seven sim sites read the raw bands and were 1" short for carriers. One
 ## wrapper, one future seam for further band-affecting rules.
 static func sim_move_bands(unit: GameUnit) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, null).duplicate()
-	var bonus := musician_move_bonus_in(unit)
-	if bonus > 0.0:
-		bands["advance"] = float(bands.get("advance", 6)) + bonus
-		bands["charge"] = float(bands.get("charge", bands.get("rush", 12))) + bonus
-		bands["rush"] = float(bands.get("rush", 12)) + bonus
-	return bands
+	return CoreActivation.rules_core().simulation_bands(move_bands_for_unit(unit, null), musician_move_bonus_in(unit))
 
 
 static func musician_move_bonus_in(unit: GameUnit) -> float:
