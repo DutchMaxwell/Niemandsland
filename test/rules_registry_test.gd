@@ -923,3 +923,10 @@ func test_a_rows_next_edition_answers_only_from_its_epoch() -> void:
 	AiActRecorder.rules_epoch = was
 	assert_int(int(below["params"]["reroll_save_low"])).override_failure_message("at 109: %s" % [below]).is_equal(5)
 	assert_int(int(from["params"]["reroll_save_low"])).override_failure_message("at 110: %s" % [from]).is_equal(4)
+
+
+func test_book_chain_does_not_repeat_the_startup_check() -> void:
+	var source := FileAccess.get_file_as_string("res://scripts/solo/rules_registry.gd")
+	var body := source.get_slice("static func book_chain_in(", 1).get_slice("\nstatic func ", 0)
+	assert_str(body).contains('call("book_chain_in"')
+	assert_bool(body.contains('class_exists("NmlCore")')).is_false()
