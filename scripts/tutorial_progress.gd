@@ -6,9 +6,10 @@ extends RefCounted
 ## never touch the player's real progress file.
 ##
 ## Schema (cfg):
-##   [meta]       version = 1
+##   [meta]       version = 2
 ##   [assessment] answered = bool, knows_opr_rules = bool, used_simulator = bool
-##   [lessons]    <lesson_id> = true            ; completed (or explicitly skipped)
+##   [lessons]    <lesson_id> = true            ; completed
+##   [skipped]    <lesson_id> = true            ; declined, still replayable
 
 # ===== Constants =====
 const DEFAULT_PATH := "user://tutorial.cfg"
@@ -16,6 +17,7 @@ const CFG_VERSION := 2
 const SECTION_META := "meta"
 const SECTION_ASSESSMENT := "assessment"
 const SECTION_LESSONS := "lessons"
+const SECTION_SKIPPED := "skipped"
 ## Lessons the assessment offers to skip for players who already know their way
 ## around a tabletop simulator: camera basics + select/move/rotate.
 const SIM_EXPERIENCED_SKIP: Array[String] = ["T-01", "T-02", "T-03"]
@@ -102,6 +104,17 @@ func mark_lesson_completed(lesson_id: String) -> void:
 	if lesson_id.is_empty():
 		return
 	_config.set_value(SECTION_LESSONS, lesson_id, true)
+	if _config.has_section_key(SECTION_SKIPPED, lesson_id):
+		_config.erase_section_key(SECTION_SKIPPED, lesson_id)
+
+
+func mark_lesson_skipped(lesson_id: String) -> void:
+	if not lesson_id.is_empty() and not is_lesson_completed(lesson_id):
+		_config.set_value(SECTION_SKIPPED, lesson_id, true)
+
+
+func is_lesson_skipped(lesson_id: String) -> bool:
+	return bool(_config.get_value(SECTION_SKIPPED, lesson_id, false))
 
 
 func is_lesson_completed(lesson_id: String) -> bool:
@@ -123,9 +136,9 @@ func completed_count(lesson_ids: Array[String]) -> int:
 	return count
 
 
-## First lesson in track order that is not yet completed ("" when all are done).
+## Resume past both completed and deliberately skipped lessons.
 func first_incomplete(lesson_ids: Array[String]) -> String:
 	for id in lesson_ids:
-		if not is_lesson_completed(id):
+		if not is_lesson_completed(id) and not is_lesson_skipped(id):
 			return id
 	return ""

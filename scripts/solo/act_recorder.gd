@@ -228,7 +228,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Rules-3.6 Indirect lifting sight-blocker cover on Takedown picks while keeping terrain cover (#1937) is stamped
 ## 141 with EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT.
 ## Solo arrivals refresh all live blockers after human placement from EPOCH_142_SOLO_ARRIVAL_BLOCKERS.
-static var rules_epoch: int = 142
+## Two human sides alternate successful Ambush placements from EPOCH_143_AMBUSH_ALTERNATION.
+static var rules_epoch: int = 143
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -370,6 +371,8 @@ const EPOCH_114_DELAYED_ACTION := 114
 ## The core's `EPOCH_136_ROUND_START_ORDER` (acts.rs): from it the round start runs recovery and the arrivals before the
 ## growth sweep (`NmlCore.round_start_beats`), round 1 included (`NmlCore.opening_growth_after_arrivals`).
 const EPOCH_136_ROUND_START_ORDER := 136
+## Preserve the model's share of the total for the rules core.
+const PENDING_EPOCH_GROWTH_BALANCES := 145
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
@@ -1053,9 +1056,9 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 ##                       may grant a second one in a round this table already closed — the #493
 ##                       shape, one layer over.
 ##   growth             sum of every "Growth Markers" rule's marker count the unit carries
-##                       (unit_properties["growth_<rule>"], main.gd:16979) — a single
-##                       counter, the training pool's own shape (#498: no bearer carries two
-##                       such rules). No "round" here on purpose: a fold can tell "already
+##                       (unit_properties["growth_<rule>"]). From epoch 145 the ledger also
+##                       identifies the Regenerative Strength share of that total.
+##                       No "round" here on purpose: a fold can tell "already
 ##                       ticked this round" from `ambush_arrived_round`/`attached_to`/`round`,
 ##                       already on state_before without this key's help.
 ##   second_wind_used   unit_properties["second_wind_used"] (solo_controller.gd:10474) — Second
@@ -1208,8 +1211,11 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 		ledger["act_moved_round"] = act_moved
 	var markers := 0
 	for e in RulesRegistry.unit_rules_of_primitive(u, "Growth Markers"):
-		var rn := str((e as Dictionary)["name"]).to_snake_case()
-		markers += int(u.unit_properties.get("growth_%s" % rn, 0))
+		var rule_name := str((e as Dictionary)["name"])
+		var count := int(u.unit_properties.get("growth_%s" % rule_name.to_snake_case(), 0))
+		markers += count
+		if rules_epoch >= PENDING_EPOCH_GROWTH_BALANCES and rule_name == "Regenerative Strength" and count > 0:
+			ledger["growth_regenerative_strength"] = count
 	if markers > 0:
 		ledger["growth"] = markers
 	# Wave 4 follow-up — Vengeance's marker pool ON the unit (main.gd:5898,

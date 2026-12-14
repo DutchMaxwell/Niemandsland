@@ -189,6 +189,9 @@ pub struct NmlCore {
     /// AI's many shooting-reach reads share one board without holding a live handle (`live_handles` never counts it)
     /// and it dies with this object.
     reach_board: Option<(nml_core::state::State, Rc<Vec<UnitStatic>>)>,
+    /// Bound table dice stream (`bind_dice_stream`): live `RandomNumberGenerator` handle whose state Rust reads and
+    /// advances inside stream-backed dice doors without table adapters touching an RNG.
+    dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
 #[godot_api]
@@ -1701,6 +1704,14 @@ impl NmlCore {
             rules_epoch.max(0) as u32)
     }
 
+    /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
+    #[func]
+    fn movement_rule_names(&self, rules: PackedStringArray) -> PackedStringArray {
+        rules.as_slice().iter()
+            .map(|rule| GString::from(nml_core::rules::movement_rule_base_name(&rule.to_string())))
+            .collect()
+    }
+
     /// The rating X of the host's unit-level "Name(X)" rule (`rules::unit_rating`), 0 when absent. `view` is
     /// `AiEv.rules_view` (its `special_rules`; a `{"name": ...}` entry carries no rating, as on the table).
     #[func]
@@ -2974,6 +2985,51 @@ impl NmlCore {
         out
     }
 
+    /// Bind a live `RandomNumberGenerator` handle to this `NmlCore` instance for stream-backed dice doors
+    /// (`mission_arrivals_draw`). Returns `false` and sets `last_error()` when `rng` is null.
+    #[func]
+    fn bind_dice_stream(&mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>) -> bool {
+        self.last_error.clear();
+        self.dice_stream = rng;
+        if self.dice_stream.is_none() {
+            self.last_error = "bind_dice_stream: null RandomNumberGenerator".to_string();
+            return false;
+        }
+        true
+    }
+
+    /// D8a mission reserves (`deployment::mission_arrival_draw`) on the stream bound via `bind_dice_stream`: draws
+    /// `count` d6s in held order (none before `from_round`), writes the advanced state back to the stream, and returns
+    /// `{"faces": PackedInt64Array, "arrives": Array[bool]}`. Fails closed (`{}` + `last_error()`) when unbound or
+    /// `count < 0`.
+    #[func]
+    fn mission_arrivals_draw(&mut self, count: i64, round_no: i64, from_round: i64, arrive_on: i64) -> VarDictionary {
+        self.last_error.clear();
+        let Some(mut stream) = self.dice_stream.clone() else {
+            self.last_error = "mission_arrivals_draw: null RandomNumberGenerator".to_string();
+            return VarDictionary::new();
+        };
+        if count < 0 {
+            self.last_error = format!("mission_arrivals_draw: negative count {count}");
+            return VarDictionary::new();
+        }
+        let mut core_rng = nml_core::rng::GodotRng {
+            state: stream.get_state(),
+            inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1,
+        };
+        let (faces, arrives) =
+            nml_core::deployment::mission_arrival_draw(&mut core_rng, count as usize, round_no, from_round, arrive_on);
+        stream.set_state(core_rng.state);
+        let mut arr = VarArray::new();
+        for b in arrives {
+            arr.push(&b.to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("faces", &PackedInt64Array::from(faces.as_slice()));
+        d.set("arrives", &arr);
+        d
+    }
+
     /// D8a: the slots a mission's reserve rule (`reserves_json` = the catalog entry) covers, attacker first
     /// (`deployment::mission_reserve_sides`). Returns `{"sides"}`; `{}` + `last_error()` on a malformed entry.
     #[func]
@@ -3369,6 +3425,17 @@ impl NmlCore {
     #[func]
     fn combat_musician_move_bonus_in(&self) -> f64 {
         nml_core::sim::MUSICIAN_MOVE_IN
+    }
+
+    /// The bearer's live rule names and the Musician row selected by the current book and epoch.
+    #[func]
+    fn musician_bearer_bonus_in(&self, rules: VarArray, book_empty: bool, row: VarDictionary) -> f64 {
+        let entry = nml_core::rules::Entry {
+            primitive: row.get("primitive").and_then(|v| v.try_to::<GString>().ok()).map(|s| s.to_string()),
+            params: mvcall::flat(&row.get("params").unwrap_or_default()),
+            ..Default::default()
+        };
+        nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
     }
 
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).

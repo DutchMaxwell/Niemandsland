@@ -4858,6 +4858,19 @@ pub fn mission_arrivals(faces: &[i64], round_no: i64, from_round: i64, arrive_on
     faces.iter().map(|&d| round_no >= from_round && d >= arrive_on).collect()
 }
 
+/// D8a mission reserves: draw one d6 per held unit in held order on `rng` and judge each against `from_round` and
+/// `arrive_on` via [`mission_arrivals`]. Before `from_round` (or when `count == 0`), draws nothing.
+pub fn mission_arrival_draw(
+    rng: &mut crate::rng::GodotRng, count: usize, round_no: i64, from_round: i64, arrive_on: i64,
+) -> (Vec<i64>, Vec<bool>) {
+    if round_no < from_round || count == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let faces: Vec<i64> = (0..count).map(|_| rng.randi_range(1, 6)).collect();
+    let arrives = mission_arrivals(&faces, round_no, from_round, arrive_on);
+    (faces, arrives)
+}
+
 /// D11a (Last Stand, R8a): at a round start (from `from_round` on, recycle missions only) a side with
 /// held mission reserves and no unit standing on the table loses those reserves.
 pub fn mission_reserves_lost(recycle: bool, round_no: i64, from_round: i64, on_table: usize, held: usize) -> bool {
@@ -5743,8 +5756,7 @@ pub fn arrival_round(u: &HeldReserve) -> i64 {
     }
 }
 
-/// Existing round-start drivers. Solo alternates until both sides are dry. The two
-/// human-table drivers give each side one opportunity, even after a placement.
+/// Solo alternates until both sides are dry. Two human players do the same from epoch 143.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArrivalMode {
@@ -5763,6 +5775,8 @@ pub enum ArrivalMode {
 #[serde(default)]
 pub struct ArrivalTurn {
     pub mode: ArrivalMode,
+    /// Two-human callers without a recorded epoch keep one opportunity per side.
+    pub rules_epoch: u32,
     pub round: i64,
     pub opener: u8,
     pub last_activator: Option<u8>,
@@ -5808,7 +5822,9 @@ pub fn arrival_next(t: &ArrivalTurn) -> ArrivalStep {
         None => 1,
     };
     let mut passed = t.passed;
-    if matches!(t.mode, ArrivalMode::Hotseat | ArrivalMode::Online) {
+    if matches!(t.mode, ArrivalMode::Hotseat | ArrivalMode::Online)
+        && !rule_on(t.rules_epoch, crate::acts::EPOCH_143_AMBUSH_ALTERNATION)
+    {
         // Once the second side has been asked, even a newly held unit cannot reopen the first turn.
         // A missing peer, a timeout and an explicit pass consume the same opportunity as a placement.
         if t.last == Some(3 - opener) {
