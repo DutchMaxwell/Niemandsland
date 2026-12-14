@@ -68,7 +68,7 @@ func test_finale_card_names_each_result_from_the_players_side(timeout := 60000) 
 	for owner in [1, 2, 0]:
 		for marker in 3:
 			_main.terrain_overlay.set_objective_owner(marker, owner)
-		card.show_complete(Spielschule.chapter("S-10").title, _main._solo_lesson_verdict())
+		_lesson.chapter_completed.emit("S-10")
 		var expected: String = ["Draw", "Victory", "Defeat"][owner]
 		assert_str(card.get_node("Content/StepText").text).is_equal("Chapter complete ✓\n" + expected)
 
