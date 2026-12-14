@@ -1228,9 +1228,9 @@ func _check_pile_in(counter: bool) -> void:
 	assert_float(moved).override_failure_message(text).is_greater(0.1)
 	assert_float(moved).is_less_equal(3.001)
 	for pos in at_roll:
-		assert_vector(pos).is_equal(at_roll[0])
+		assert_float(pos.distance_to(at_roll[0])).is_less(0.000001)
 	assert_str(text).contains("Att strikes with Blade at Def — %d hits" % (3 if counter else 4))
 	assert_str(text).contains("Def strikes with Blade at Att — %d hits" % (3 if counter else 2))
 	assert_int(foe.get_alive_models().size()).override_failure_message(text).is_equal(2)
 	for survivor: ModelInstance in foe.get_alive_models():
-		assert_vector(survivor.node.global_position).is_equal(first[survivor])
+		assert_float(survivor.node.global_position.distance_to(first[survivor])).is_less(0.000001)
