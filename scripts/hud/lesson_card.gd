@@ -85,9 +85,9 @@ func show_step(index: int, total: int, step: Dictionary) -> void:
 	_progress.text = "Step %d of %d" % [index + 1, total]
 	_progress.show()
 	var checks: Array = step.get("all", [])
-	var first: Dictionary = checks[0] if not checks.is_empty() else {}
-	_continue.visible = first.get("check") == "counter_grew" \
-		and first.get("args", {}).get("key") == "continue"
+	_continue.visible = checks.any(func(entry: Dictionary) -> bool:
+		return entry.get("check") == "counter_grew" and entry.get("args", {}).get("key") == "continue"
+	)
 	var action: Dictionary = step.get("action", {})
 	_action_fixture = String(action.get("fixture", ""))
 	_action.text = String(action.get("label", ""))

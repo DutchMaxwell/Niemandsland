@@ -3320,15 +3320,13 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
 	var saved_human: int = solo_controller.human_slot
 	var saved_ai: int = solo_controller.ai_slot
-	var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
-	var passed := {}
 	var last := 0
 	while true:
-		var step := _arrival_ask(round_number, opener, last, held, passed)
+		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
+		var step := _arrival_ask(round_number, opener, last, held, {}, 0, null, "hotseat")
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
-		passed[slot] = true   # KNOWN DEVIATION (D7 #2): one hand-over per side and round, not alternating until done
 		last = slot
 		# The real per-side prompt reuses the tested "human Ambush turn" with the controller's slots
 		# pointed at `slot` (its owner tray, its beacons, the other side as the enemy), restored after.
@@ -3350,13 +3348,6 @@ func _local_slot() -> int:
 		if s > 0:
 			return s
 	return 1
-
-
-## 3.4b: whether `slot` has a reserve unit that may arrive this round (host-side check).
-func _online_side_has_reserve(slot: int) -> bool:
-	if solo_controller == null or opr_army_manager == null:
-		return false
-	return int(_arrival_ask(opr_army_manager.current_round, slot, 0, {slot: _arrival_held_of(slot)}, {}).get("slot", 0)) == slot
 
 
 ## The online round-1 Rapid Ambush beat (army books 3.6: "may be deployed at the start of any round, including the
@@ -3383,9 +3374,15 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 	_ensure_solo_controller()   # the geometry controller of an agreed room (a released AI seat took its own along)
 	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
 		await _solo_mission_reserve_rolls(round_number)
-	for slot in [opener, 3 - opener]:
-		if not _online_side_has_reserve(slot):
-			continue
+	var last := 0
+	while solo_controller != null and opr_army_manager != null:
+		# Read the room again after a local placement, a guest reply or a timeout.
+		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
+		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, {}, 0, null, "online")
+		var slot := int(step.get("slot", 0))
+		if slot == 0:
+			break
+		last = slot
 		var peer: int = _solo_peer_for_slot(slot)
 		if peer == 0:
 			continue
@@ -9989,21 +9986,14 @@ func _solo_los_refusal_detail(shooter: GameUnit, target: GameUnit) -> String:
 
 
 func _solo_has_los(a: GameUnit, b: GameUnit) -> bool:
-	if SoloController.combined_alive(a) <= 0 or SoloController.combined_alive(b) <= 0:
-		return false
-	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
-		return true
-	# NML-005 step 3: the REAL unit heights (same source as the shooting path) instead of the old
-	# hardcoded 1/1 — melee display, breath and spell targeting judge like the dice do. Volumetric
-	# since the elevation program: the unit's anchor carries its real standing height, so a unit up on
-	# a container roof looks over what a unit on the table cannot. Terrain only, as before — the
-	# per-model shooting truth is the one that also weighs other units' bases.
+	var view: Object = terrain_overlay.sight() if terrain_overlay != null and terrain_overlay.has_method("sight") \
+		else ClassDB.instantiate("NmlSight")
 	var ca: Vector3 = _los_unit_centre(a)
 	var cb: Vector3 = _los_unit_centre(b)
-	return bool(terrain_overlay.sight().terrain_los(
+	return bool(view.unit_terrain_los(
 		PackedFloat64Array([ca.x, ca.y, ca.z, _solo_unit_base_radius_m(a), _solo_unit_los_height_m(a)]),
 		PackedFloat64Array([cb.x, cb.y, cb.z, _solo_unit_base_radius_m(b), _solo_unit_los_height_m(b)]),
-		SoloController.is_aircraft(b)))   # P6: an Aircraft is never hidden by terrain
+		SoloController.combined_alive(a), SoloController.combined_alive(b), SoloController.is_aircraft(b)))
 
 
 ## The unit's weapons incl. attached heroes' (range ring + validation read the combined reach).
@@ -11116,7 +11106,7 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 ## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
 ## `last_activator` (> 0): the side that took the last activation; the core names the opener from it (`opener` unread).
 func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary,
-		last_activator: int = 0, solo_epoch: Variant = null) -> Dictionary:
+		last_activator: int = 0, solo_epoch: Variant = null, mode: String = "solo") -> Dictionary:
 	var sides: Array = []
 	for slot in [1, 2]:
 		var rows: Array = []
@@ -11127,7 +11117,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 			rows.append(SoloController.held_reserve_row(gu))
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
+	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"mode": mode, "round": round_number, "opener": opener,
 		"last_activator": last_activator if last_activator > 0 else null, "solo_epoch": solo_epoch,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
@@ -11419,71 +11409,69 @@ func _solo_reset_all_fatigue() -> void:
 
 
 ## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
-## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds. A click wounds nothing - it appends the
-## model's place among the target's living models to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
+## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds; `NmlCore.wound_alloc_options` decides
+## the open wound budget, legal next slots, hero-last refusal and kill-pip status after each partial pick. A click wounds
+## nothing - it appends the model's slot index to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
 func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
-	var chain: Array = _solo_joined_chain(target)
-	_solo_model_pick = {"unit": target, "chain": chain, "recommended": {}, "outcome": []}
+	var alive: Array = target.get_alive_models_with_attached()
+	var cap: Dictionary = _solo_capture_for_morale(target)
+	var core: Object = cap.get("core")
+	var h := int(cap.get("h", 0))
+	var ask_opts := func() -> Dictionary:
+		return {} if core == null or h == 0 else core.wound_alloc_options(
+			h, target.unit_id, PackedInt64Array(collect), AiActRecorder.rules_epoch)
+	var opts: Dictionary = ask_opts.call()
+	if opts.is_empty():
+		if core != null and h != 0:
+			core.release(h)
+		push_error("NmlCore.wound_alloc_options refused %s: %s" % [
+			target.get_name(), str(core.last_error()) if core != null else "no core"])
+		return maxi(wounds, 0)
+	_solo_model_pick = {"unit": target, "chain": _solo_joined_chain(target), "recommended": {}, "outcome": []}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
-	var shown := {}   # collect mode: model -> wounds previewed on it
 	var open := wounds <= 0
-	var left := wounds
-	if open:
-		for m in target.get_alive_models_with_attached():
-			left += maxi(int((m as ModelInstance).wounds_current), 1)
+	var left := int(opts["total_remaining"]) if open else wounds
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
 			target.get_name(), count.call(wounds)], false)
-	_solo_deploy_ui_show(
-		"Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
-		"Auto-allocate the rest",
-		func() -> void: skipped.append(true))
+	_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
+		"Auto-allocate the rest", func() -> void: skipped.append(true))
 	while left > 0:
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
-			if not is_inside_tree():
-				break
+			if not is_inside_tree(): break
 			await get_tree().process_frame
-		if not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
-			break   # left the tree (End Battle) — stop waiting, unwind
-		if not skipped.is_empty() or _solo_model_pick.is_empty():
+		if (not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty()) \
+				or not skipped.is_empty() or _solo_model_pick.is_empty():
 			break
 		var pick := outcome.pop_back() as Dictionary
 		var pu := pick.get("unit") as GameUnit
 		var idx := int(pick.get("index", -1))
-		if pu == null:
-			break   # RMB: the recommended pick is empty by design — auto-allocate the rest
-		if idx < 0 or idx >= pu.models.size():
-			continue
+		if pu == null: break   # RMB: the recommended pick is empty by design — auto-allocate the rest
+		if idx < 0 or idx >= pu.models.size(): continue
 		var mi: ModelInstance = pu.models[idx]
-		if mi == null or not mi.is_alive:
-			continue
-		# #590 (GF v3.5.1 p.14): a joined hero is part of the unit — it may not take a wound while
-		# any of the unit's OWN models still stand. Re-checked on every click (never cached), so a
-		# host destroyed by an earlier click in this same batch opens the hero up immediately.
-		var host_standing: bool = target.get_alive_models().any(func(m: ModelInstance) -> bool:
-			return int(m.wounds_current) - int(shown.get(m, 0)) > 0)
-		if pu != target and host_standing:
+		var at := alive.find(mi) if mi != null else -1
+		if at < 0: continue
+		if (opts["hero_blocked"] as PackedInt64Array).has(at):
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT,
 					"%s is part of %s — its own models take wounds first (%s)" % [
 					pu.get_name(), target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], false)
 			continue
-		# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
-		var at := target.get_alive_models_with_attached().find(mi)
-		if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
-			continue
-		shown[mi] = int(shown.get(mi, 0)) + 1
+		if not (opts["legal"] as PackedInt64Array).has(at): continue
 		collect.append(at)
-		_vfx_pip(ResultPips.Kind.KILL if int(mi.wounds_current) - int(shown[mi]) <= 0 else ResultPips.Kind.WOUND, mi, 1, true)
+		_vfx_pip(ResultPips.Kind.KILL if (opts["kills"] as PackedInt64Array).has(at) else ResultPips.Kind.WOUND, mi, 1, true)
 		left -= 1
+		opts = ask_opts.call()
+		if opts.is_empty():
+			push_error("NmlCore.wound_alloc_options refused %s: %s" % [target.get_name(), str(core.last_error())])
+			break
 		if left > 0:
-			_solo_deploy_ui_show(
-				"Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
-				"Auto-allocate the rest",
-				func() -> void: skipped.append(true))
+			_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
+				"Auto-allocate the rest", func() -> void: skipped.append(true))
+	core.release(h)
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
 	return left

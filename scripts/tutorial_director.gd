@@ -655,17 +655,37 @@ func _enter_step() -> void:
 			flow.lesson_index + 1, flow.lesson_count(),
 			String(lesson.get("title", "")).to_upper(),
 			flow.step_index + 1, flow.step_count()])
-		var rect := _resolve_target_rect(target)
-		if target == TutorialFlow.TARGET_NONE or rect == Rect2():
-			_coach.show_banner(String(step.get("text", "")))
+		if target == TutorialFlow.TARGET_START_GAME:
+			_show_start_prompt()
 		else:
-			_coach.show_step(String(step.get("text", "")), rect, mask)
+			var rect := _resolve_target_rect(target)
+			if target == TutorialFlow.TARGET_NONE or rect == Rect2():
+				_coach.show_banner(String(step.get("text", "")))
+			else:
+				_coach.show_step(String(step.get("text", "")), rect, mask)
 
 	step_changed.emit(String(flow.current_lesson().get("id", "")), String(step.get("id", "")))
 	# UI-state events may already be satisfied when the step starts (e.g. the menu is
 	# already open) — no fresh edge would ever come, so complete such steps directly.
 	if _state_already_satisfied(event):
 		call_deferred("_on_event", event)
+
+
+## Opening the menu changes the hint without advancing the lesson.
+func _show_start_prompt() -> void:
+	if not is_instance_valid(_coach):
+		return
+	var prompt := String(flow.current_step().get("text", ""))
+	if not _menu_open():
+		prompt = "Open the menu at the top left."
+	elif _left_panel is ScrollContainer and is_instance_valid(_start_game_button) \
+			and _left_panel.is_ancestor_of(_start_game_button):
+		(_left_panel as ScrollContainer).ensure_control_visible(_start_game_button)
+	var rect := _resolve_target_rect(TutorialFlow.TARGET_START_GAME)
+	if rect == Rect2():
+		_coach.show_banner(prompt)
+	else:
+		_coach.show_step(prompt, rect, false)
 
 
 ## Tear down cleanly: stop processing, drop the seams, hide the overlay, report.
@@ -801,6 +821,8 @@ func _poll_ui_edges() -> void:
 	var menu_open := _menu_open()
 	if menu_open and not _prev_menu_open:
 		_on_event(TutorialFlow.Event.MENU_OPENED)
+	if menu_open != _prev_menu_open and flow.current_step().get("target") == TutorialFlow.TARGET_START_GAME:
+		_show_start_prompt()
 	_prev_menu_open = menu_open
 
 	var import_open := _import_open()
@@ -1015,7 +1037,7 @@ func _resolve_target_rect(target: String) -> Rect2:
 		TutorialFlow.TARGET_PRESENTED_CARD:
 			return _dock_rect("presented_rect")
 		TutorialFlow.TARGET_START_GAME:
-			return _control_rect(_start_game_button)
+			return _control_rect(_start_game_button if _menu_open() else _hamburger)
 		_:
 			return Rect2()
 

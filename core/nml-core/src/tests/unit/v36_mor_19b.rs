@@ -62,3 +62,42 @@ fn teleport_stays_out_of_the_static_bands_at_epoch_73() {
         "the real Teleport rule shares the primitive with NO band mods"
     );
 }
+
+#[test]
+fn ethereal_band_gate_covers_legacy_epoch_same_stale_unplaced_and_non_ethereal() {
+    // Legacy epochs <= 72 apply unconditionally with no band_trace.
+    let leg = ethereal_band_gate("Ethereal", -1, 5, -6, -6, EPOCH_72_PLAYTEST_RULES);
+    assert_eq!(leg, EtherealBandVerdict { apply: true, placed: false, trace: String::new() });
+    // Epoch 73: unplaced (-1) and stale serials (4, 6 != 5) skip penalty and trace not-placed.
+    for stamp in [-1, 4, 6] {
+        let v = ethereal_band_gate("Ethereal", stamp, 5, -6, -6, EPOCH_73_V36);
+        assert_eq!(
+            v,
+            EtherealBandVerdict {
+                apply: false,
+                placed: false,
+                trace: "Ethereal: not placed — no movement penalty this activation".into(),
+            },
+            "stamp {stamp} != serial 5"
+        );
+    }
+    // Epoch 73: matching serial applies penalty and traces exact -adv/-rush wording.
+    let placed = ethereal_band_gate("Ethereal", 5, 5, -6, -6, EPOCH_73_V36);
+    assert_eq!(
+        placed,
+        EtherealBandVerdict {
+            apply: true,
+            placed: true,
+            trace: "Ethereal: placed — -6\"/-6\" for this activation".into(),
+        }
+    );
+    // Non-Ethereal rules always pass through untraced.
+    assert_eq!(
+        ethereal_band_gate("Teleport", -1, 5, 0, 0, EPOCH_73_V36),
+        EtherealBandVerdict { apply: true, placed: false, trace: String::new() }
+    );
+    assert_eq!(
+        ethereal_band_gate("Fast", -1, 5, 2, 4, EPOCH_73_V36),
+        EtherealBandVerdict { apply: true, placed: false, trace: String::new() }
+    );
+}

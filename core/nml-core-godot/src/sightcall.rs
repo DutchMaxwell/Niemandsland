@@ -185,6 +185,14 @@ impl NmlSight {
         PackedFloat64Array::from(&out[..])
     }
 
+    /// Terrain sight between unit centres, with the living counts of both chains.
+    #[func]
+    fn unit_terrain_los(&self, from: PackedFloat64Array, to: PackedFloat64Array, from_alive: i64,
+        to_alive: i64, to_aircraft: bool) -> bool {
+        let (Some(a), Some(b)) = (cyl_of(&from), cyl_of(&to)) else { return false };
+        sight::unit_terrain_los(&a, &b, from_alive, to_alive, to_aircraft, &self.zones)
+    }
+
     /// Can `from` see `to` over the terrain alone, no model blocking.
     #[func]
     fn terrain_los(&self, from: PackedFloat64Array, to: PackedFloat64Array, to_aircraft: bool) -> bool {

@@ -37,6 +37,14 @@ func after_test() -> void:
 	_runner = null
 
 
+## The pending load is deferred even when the director is disabled. Let it finish
+## before teardown frees the scene and its save manager.
+func _finish_board_load() -> void:
+	var count: int = await _main.save_manager.load_completed
+	assert_int(count).is_greater(0)
+	await Boot.settle(get_tree())
+
+
 func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 60000) -> void:
 	# Arm the same flags StartupMenu._arm_tutorial_flags() sets. Must happen BEFORE the
 	# scene is instantiated: main.gd reads-and-clears both settings synchronously inside
@@ -54,8 +62,7 @@ func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 6000
 	# and the battle-log identity line are already set right here. The bundled board itself
 	# (two real armies, ~54 minis, real model loading) is only QUEUED at this point via
 	# call_deferred("_load_pending_battle", ...) — it has not started. Simulating frames
-	# before reading these would let that load actually begin, which this suite must not
-	# trigger (see the _tutorial_mode = false note below).
+	# before reading these would let that load actually begin, before the director is disabled.
 	assert_bool(_main._tutorial_mode).is_true()
 	assert_str(_main._tutorial_start_lesson).is_equal("")
 	# Load-bearing: only true when _ready() routed the pending load to
@@ -79,7 +86,7 @@ func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 6000
 	# never actually run in this suite.
 	_main._tutorial_mode = false
 
-	await Boot.settle(get_tree())
+	await _finish_board_load()
 
 
 ## Records what the autosave gate would write instead of writing it. The gate itself runs for real,
@@ -129,7 +136,7 @@ func test_the_tutorial_never_autosaves_into_a_real_slot(timeout := 60000) -> voi
 
 	SoloHarness.tutorial_mode(_main, false)
 	_piece.free()
-	await Boot.settle(get_tree())
+	await _finish_board_load()
 
 
 func test_finishing_the_tutorial_gives_the_table_its_autosave_back(timeout := 60000) -> void:
@@ -147,7 +154,7 @@ func test_finishing_the_tutorial_gives_the_table_its_autosave_back(timeout := 60
 	assert_int(recorder.saved_paths.size()).is_equal(1)
 
 	_piece.free()
-	await Boot.settle(get_tree())
+	await _finish_board_load()
 
 
 ## Stands in for SaveManager on the in-game Load path: records the path and loads nothing, so the
@@ -182,4 +189,4 @@ func test_loading_an_own_save_mid_tutorial_gives_it_autosave_back(timeout := 600
 
 	SoloHarness.tutorial_mode(_main, false)
 	_piece.free()
-	await Boot.settle(get_tree())
+	await _finish_board_load()
