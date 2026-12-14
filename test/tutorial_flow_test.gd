@@ -107,12 +107,13 @@ func test_start_at_unknown_lesson_is_rejected() -> void:
 	assert_str(String(flow.current_lesson().get("id", ""))).is_equal("T-01")
 
 
-func test_skip_current_lesson_completes_and_advances() -> void:
+func test_skip_current_lesson_advances_without_completion() -> void:
 	var flow := _new_flow()
 	flow.consume(Flow.Event.CAMERA_ORBIT)  # mid-lesson
 	var result := flow.skip_current_lesson()
 	assert_bool(result.advanced).is_true()
-	assert_str(String(result.lesson_completed)).is_equal("T-01")
+	assert_str(String(result.lesson_completed)).is_empty()
+	assert_str(result.get("lesson_skipped", "")).is_equal("T-01")
 	assert_str(String(flow.current_lesson().get("id", ""))).is_equal("T-02")
 
 
@@ -120,7 +121,8 @@ func test_skip_on_last_lesson_finishes() -> void:
 	var flow := _new_flow()
 	flow.start_at("W7")
 	var result := flow.skip_current_lesson()
-	assert_str(String(result.lesson_completed)).is_equal("W7")
+	assert_str(String(result.lesson_completed)).is_empty()
+	assert_str(result.get("lesson_skipped", "")).is_equal("W7")
 	assert_bool(result.finished).is_true()
 	assert_bool(flow.finished).is_true()
 
