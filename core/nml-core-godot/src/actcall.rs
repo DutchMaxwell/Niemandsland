@@ -3,7 +3,7 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input, UnitDelta};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
@@ -222,8 +222,12 @@ pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
 }
 
 pub(crate) fn delta_array(before: &State, after: &State) -> VarArray {
+    pack_delta(delta_of(before, after))
+}
+
+fn pack_delta(rows: Vec<UnitDelta>) -> VarArray {
     let mut out = VarArray::new();
-    for u in delta_of(before, after) {
+    for u in rows {
         let mut removed = VarArray::new();
         for i in &u.removed {
             removed.push(&(*i as i64).to_variant());
@@ -601,7 +605,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("healed", &healed.iter().map(|h| vdict! { "unit" => h.key.as_str(), "slot" => h.slot as i64, "wounds_left" => h.wounds_left }.to_variant()).collect::<VarArray>());
                 out.set("delta", &VarArray::new());
             } else {
-                out.set("delta", &delta_array(state, &s));
+                out.set("delta", &pack_delta(step_delta(state, &s, unit, t)));
             }
             out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))));
             next = Some(s);
