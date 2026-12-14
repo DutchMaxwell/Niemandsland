@@ -664,6 +664,28 @@ pub struct RulesMap {
 }
 
 impl RulesMap {
+    /// Advance, Rush and Charge-only offsets, then consumed and widening names in first-seen order.
+    pub fn printed_movement<'a>(&self, names: &'a [String]) -> ([i32; 3], Vec<&'a str>, Vec<&'a str>) {
+        let swift = names.iter().any(|n| n == "Swift");
+        let (mut delta, mut consumed, mut applied) = ([0; 3], Vec::new(), Vec::new());
+        for name in names.iter().map(String::as_str) {
+            if consumed.contains(&name) { continue; }
+            let [a, r, c] = match name {
+                "Quick" => [2, 2, 0],
+                "Rapid Rush" => [0, 6, -6], // Charge starts from Rush, without its six extra inches.
+                "Rapid Advance" => [4, 0, 0],
+                _ => match self.printed_move_delta(name, swift) {
+                    Some([a, r]) => [a, r, 0],
+                    None => continue,
+                },
+            };
+            delta = [delta[0] + a, delta[1] + r, delta[2] + c];
+            consumed.push(name);
+            if a > 0 || r > 0 { applied.push(name); }
+        }
+        (delta, consumed, applied)
+    }
+
     /// Printed names use common bands even before a faction is known. Swift consumes Slow at zero.
     pub fn printed_move_delta(&self, name: &str, swift: bool) -> Option<[i32; 2]> {
         match name {
@@ -1024,6 +1046,19 @@ pub(crate) fn intern(name: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn printed_movement_consumes_the_first_copy_even_if_swift_cancels_slow() {
+        let map = RulesMap::default();
+        for order in [["Swift", "Slow"], ["Slow", "Swift"]] {
+            let names = ["Rapid Rush", "Quick", "Rapid Rush", "Fast Aura", "Rapid Advance",
+                order[0], "Quick", order[1], "Fast"].map(String::from);
+            let (delta, consumed, applied) = map.printed_movement(&names);
+            assert_eq!(delta, [8, 12, -6]);
+            assert_eq!(consumed, ["Rapid Rush", "Quick", "Rapid Advance", "Slow", "Fast"]);
+            assert_eq!(applied, ["Rapid Rush", "Quick", "Rapid Advance", "Fast"]);
+        }
+    }
 
     #[test]
     fn printed_move_delta_uses_common_mechanics_even_with_no_unit_profile() {

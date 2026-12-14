@@ -191,6 +191,9 @@ file).
   counted. See `test/one_core/core_permanent_move_band_door_test.gd`.
 - [x] 5.4 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
   from the core without capturing a board. Keep the remaining movement pass counted.
+- [x] 5.4a refactor(movement): complete the printed pass with Quick, Rapid Advance and Rapid Rush.
+  Return consumed and widening names in order. Keep the registry pass counted.
+  See `test/movement_range_controller_test.gd`.
 - [x] 5.5 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
   `sim::grounded_speed_bonus_in`), expose `NmlCore.grounded_in_terrain(rows, within_in, type_at)`, route
   `MovementRangeController._grounded_in_terrain` through it (preserving first-model input, strict-majority ties,

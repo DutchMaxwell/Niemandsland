@@ -20,13 +20,6 @@ const ROOT_NODE_NAME: String = "MovementRange"
 const NEUTRAL_COLOR: Color = Color(0.6, 0.6, 0.65)
 const DEFAULT_BASE_RADIUS_M: float = 0.016  # 32 mm base
 
-## OPR army-book "Rapid Rush": "+6" when using Rush actions" — Rush band only, Advance untouched.
-const RAPID_RUSH_BONUS: int = 6
-## OPR army-book "Quick": +2" on Advance AND Rush/Charge (the Scurry shape, unlike Fast's +2/+4).
-const QUICK_BONUS: int = 2
-## OPR army-book "Rapid Advance": "+4" when using Advance actions" — Advance band only.
-const RAPID_ADVANCE_BONUS: int = 4
-
 const RING_Y: float = 0.004
 const RING_SEGMENTS: int = 48
 const RING_BAND_M: float = 0.004  # 4 mm visible band
@@ -96,40 +89,14 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	for r in props.get("special_rules", []):
 		raw_rules.append(str(r))
 	var names: PackedStringArray = CoreActivation.rules_core().movement_rule_names(raw_rules)
-	var swift_by_name := names.has("Swift")
-	for base: String in names:
-		var done: Dictionary = counted.get(base, {})
-		var adv_done := bool(done.get("advance", false))
-		var rush_done := bool(done.get("rush", false))
-		if adv_done and rush_done:
-			continue
-		var delta: Variant = core.printed_move_delta(reg_system, base, swift_by_name)
-		if delta != null:
-			if not adv_done:
-				advance += delta.x
-			if not rush_done:
-				rush += delta.y
-			if delta.x > 0 or delta.y > 0:
-				_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
-		elif base == "Rapid Rush":
-			if not rush_done:
-				rush += RAPID_RUSH_BONUS
-				charge_extra -= RAPID_RUSH_BONUS
-				_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
-		elif base == "Quick":
-			if not adv_done:
-				advance += QUICK_BONUS
-			if not rush_done:
-				rush += QUICK_BONUS
-			_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
-		elif base == "Rapid Advance":
-			if not adv_done:
-				advance += RAPID_ADVANCE_BONUS
-				_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
+	var printed: Dictionary = core.printed_movement(reg_system, names)
+	advance += printed.delta.x
+	rush += printed.delta.y
+	charge_extra += printed.delta.z
+	for base: String in printed.consumed:
+		counted[base] = {"advance": true, "rush": true}
+	for base: String in printed.applied:
+		_note_band_rule(applied, base)
 	# Coverage wave (2026-07-23): REGISTRY pass — data aliases of the move-band family (Scurry /
 	# Highborn / Agile → Quick-style mods, Lustbound's charge half via Royal Legion, …) apply their
 	# params to any band the name pass did not already cover. NML-1115: with the description pass

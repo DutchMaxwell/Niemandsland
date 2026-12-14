@@ -471,6 +471,16 @@ impl NmlCore {
     }
 
     #[func]
+    fn printed_movement(&mut self, system: GString, names: PackedStringArray) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let names: Vec<_> = names.as_slice().iter().map(GString::to_string).collect();
+        let ([a, r, c], consumed, applied) = reg.rules_for(&system.to_string()).printed_movement(&names);
+        let packed = |rows: Vec<&str>| rows.into_iter().map(GString::from).collect::<PackedStringArray>();
+        vdict! { "delta" => Vector3i::new(a, r, c), "consumed" => &packed(consumed), "applied" => &packed(applied) }
+    }
+
+    #[func]
     fn printed_move_delta(&mut self, system: GString, name: GString, swift: bool) -> Variant {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));

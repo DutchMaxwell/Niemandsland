@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 
 class NameProbe extends RefCounted:
 	var seen: Array = []
+	var passes: Array = []
 	var real := CoreActivation.rules_core()
 
 	func movement_rule_names(rules: PackedStringArray) -> PackedStringArray:
@@ -11,6 +12,10 @@ class NameProbe extends RefCounted:
 
 	func base_move_bands() -> Vector2i:
 		return real.base_move_bands()
+
+	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
+		passes.append(Array(names))
+		return real.printed_movement(system, names)
 
 	func printed_move_delta(system: String, rule: String, swift: bool) -> Variant:
 		return real.printed_move_delta(system, rule, swift)
@@ -41,6 +46,7 @@ func test_the_core_names_feed_swift_printed_and_registry_passes_once() -> void:
 		"game_system": "gf", "faction_folder": "daemons_of_war", "special_rules": raw}, applied)
 	AiEv.core = probe.real
 	assert_array(probe.seen).is_equal([raw])
+	assert_array(probe.passes).is_equal([["Swift", "Slow", "Quick", "Unrelated"]])
 	assert_dict(bands).is_equal({"advance": 8, "rush": 14, "charge": 14})
 	assert_array(applied).is_equal(["Quick"])
 
