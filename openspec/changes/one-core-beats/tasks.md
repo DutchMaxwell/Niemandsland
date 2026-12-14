@@ -100,6 +100,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `CoreActivation.human_strafe_drop_open` and `CoreActivation.strafing_pick` (preserving core Fire/End single-strike
   handoff, `table_struck` free-roll fallback, once-per-round stamp, and exact log wording), and reclassify
   `_solo_human_strafing` from `groups.beats` into `sweeps.beats.adapters`.
+- [x] 7.3 Return the consumed round with a successful `sim::strafing_pick`. Apply that stamp on the
+  manual drop path before the free roll. Keep refusals silent and leave the manual handoff counted.
 
 ## 8. deny-lift
 

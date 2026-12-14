@@ -143,6 +143,8 @@ func test_s06_six_steps_complete(timeout := 60000) -> void:
 	assert_bool(await _wait_index(2)).override_failure_message("charge reached contact: index=%d gap=%s" % [
 		_lesson.current_index(), str(_lesson._facts.snapshot().tags.get("alpha", {}).get("enemy_gap_in"))]).is_true()   # charge reached contact
 
+	# Keep Alpha on the table after the strike-back so the game-over panel cannot cover Continue.
+	_main.seed_tray_rng(2)
 	await _main._run_human_attack(alpha, target, true)
 
 	# The whole melee resolves inside that one call: pile-in, strike-back and consolidation all

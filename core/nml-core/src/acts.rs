@@ -1172,6 +1172,11 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 /// Keep the model's ignored wounds separate from the unit's Growth markers.
 pub const PENDING_EPOCH_GROWTH_BALANCES: u32 = 145;
 
+/// Post-melee charger separation moves straight back the minimum legal distance reaching >= 1" from all
+/// living enemies (extending past 1" when wrapped by defender pile-in), or the largest legal backward gap
+/// when blocked ("if possible"); human `post_melee` validation accepts that minimum separating distance.
+pub const PENDING_EPOCH_POST_MELEE_SEPARATION: u32 = 146;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
