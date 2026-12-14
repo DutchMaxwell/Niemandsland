@@ -673,6 +673,22 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
 
 
+def test_regroup_keeps_the_query_and_the_ai_preference_separate():
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    query = "scripts/solo/solo_controller.gd:_regroup_pick"
+    choice = "scripts/solo/solo_controller.gd:_regroup_prefers_rush"
+    assert query not in manifest["groups"]["coherency"]
+    assert query in manifest["sweeps"]["coherency"]["adapters"]
+    assert choice in manifest["ai_layer"]
+
+
+def test_effective_attacks_is_a_targeting_adapter():
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    forward = "scripts/solo/solo_controller.gd:effective_attacks"
+    assert forward not in manifest["groups"]["targeting"]
+    assert forward in manifest["sweeps"]["targeting"]["adapters"]
+
+
 # The round planner file and the four choosing functions of the controller are AI layer now (manifest `ai_layer`).
 PROFILE_FILE = "scripts/solo/ai_shooting.gd"
 MOVE_TREE_GROUP = ["scripts/solo/solo_controller.gd:_act"]
