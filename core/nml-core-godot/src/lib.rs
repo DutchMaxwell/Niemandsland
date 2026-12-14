@@ -2163,6 +2163,27 @@ impl NmlCore {
     }
 
     /// One raw movement entry. The table stores Charge as an offset from Rush.
+    /// Permanent movement band eligibility and Aura-alias deduplication key (`unit::permanent_move_band_key`):
+    /// returns the dedup key (`base_name` with trailing `" Aura"` stripped) when `entry` carries an accepted
+    /// permanent movement primitive and `uses_per_game <= 0` and the key is not already in `applied_keys`, or
+    /// `null` otherwise. Callers record consumed keys only at the original consumption point.
+    #[func]
+    fn permanent_move_band_key(
+        &self, base_name: GString, entry: VarDictionary, applied_keys: PackedStringArray,
+    ) -> Variant {
+        let parsed = nml_core::rules::Entry {
+            primitive: entry.get("primitive").and_then(|v| {
+                v.try_to::<GString>().ok().map(|s| s.to_string())
+                    .or_else(|| v.try_to::<StringName>().ok().map(|s| s.to_string()))
+            }),
+            params: mvcall::flat(&entry.get("params").unwrap_or_default()),
+            ..Default::default()
+        };
+        let applied: Vec<String> = applied_keys.as_slice().iter().map(|s| s.to_string()).collect();
+        nml_core::unit::permanent_move_band_key(&base_name.to_string(), &parsed, &applied)
+            .map_or_else(Variant::nil, |k| GString::from(k.as_str()).to_variant())
+    }
+
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn movement_entry(&self, advance: i64, rush: i64, charge: i64, has_charge: bool, charge_only: bool,
