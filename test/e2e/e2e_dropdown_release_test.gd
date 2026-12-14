@@ -54,7 +54,7 @@ func _open_menu_with_solo() -> void:
 
 func _grade_option() -> OptionButton:
 	for c in _main.solo_panel_box.get_children():
-		if c is OptionButton and (c as OptionButton).item_count > 0 and str((c as OptionButton).get_item_metadata(0)) == "daemmerung":
+		if c is OptionButton and (c as OptionButton).item_count > 0 and str((c as OptionButton).get_item_metadata(0)) == "nachtmahr":
 			return c
 	return null
 
