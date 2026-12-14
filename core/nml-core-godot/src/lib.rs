@@ -431,6 +431,16 @@ impl NmlCore {
         nml_core::activation::rush_blocks_shooting(kind)
     }
 
+    /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
+    /// `scripts/movement_range_controller.gd:220-226`, `nml_core::activation::fold_move_bands`): the active spell movement
+    /// offsets join the printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is
+    /// added BEFORE the independent floor, and every band floors at 0. `[advance, rush, charge]` in inches; a missing
+    /// offset is 0.
+    #[func]
+    fn fold_move_bands(&self, advance: i64, rush: i64, charge_extra: i64, spell_advance: i64, spell_rush: i64) -> PackedInt64Array {
+        PackedInt64Array::from(&nml_core::activation::fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)[..])
+    }
+
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
     /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
@@ -2254,6 +2264,22 @@ impl NmlCore {
         d
     }
 
+    /// MOR-19b (`unit::ethereal_band_gate`): Ethereal placement gate and exact `band_trace` line at `rules_epoch`.
+    #[func]
+    fn ethereal_band_gate(
+        &self, rule_name: GString, teleport_activation: i64, activation_serial: i64,
+        advance_mod: i64, rush_mod: i64, rules_epoch: i64,
+    ) -> VarDictionary {
+        let v = nml_core::unit::ethereal_band_gate(
+            &rule_name.to_string(), teleport_activation, activation_serial, advance_mod, rush_mod,
+            u32::try_from(rules_epoch).unwrap_or(0));
+        let mut d = VarDictionary::new();
+        d.set("apply", v.apply);
+        d.set("placed", v.placed);
+        d.set("trace", &GString::from(v.trace.as_str()));
+        d
+    }
+
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
@@ -3471,6 +3497,45 @@ impl NmlCore {
     #[func]
     fn weapon_rating(&self, weapon: Variant, rule: GString) -> i64 {
         nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
+    }
+
+    /// Whether a human drag qualifies for move-through Strafing (`sim::human_strafe_drop_open`: `EPOCH_73_V36`, non-AI, > 0.1").
+    #[func]
+    fn human_strafe_drop_open(&self, rules_epoch: i64, inches: f64, is_ai: bool) -> bool {
+        nml_core::sim::human_strafe_drop_open(u32::try_from(rules_epoch).unwrap_or(0), inches, is_ai)
+    }
+
+    /// Strafing / Crossing Strike eligibility and nearest-crossed-target pick (`sim::strafing_pick`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn strafing_pick(
+        &self, strafe_round: i64, current_round: i64, weapons: Variant, rules_epoch: i64,
+        unit_centre: Vector3, trails: VarArray, enemies: VarArray,
+    ) -> VarDictionary {
+        let plain_weapons: Vec<nml_core::state::Weapon> = plain::any_array(&weapons).iter_shared().map(|w| weapon_of(&w).0).collect();
+        let mut legs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for t in trails.iter_shared() {
+            let pts: Vec<Vector3> = plain::any_array(&t).iter_shared().filter_map(|p| p.try_to::<Vector3>().ok()).collect();
+            legs.extend(pts.windows(2).map(|p| ([p[0].x as f64, p[0].z as f64], [p[1].x as f64, p[1].z as f64])));
+        }
+        let enemy_rows: Vec<nml_core::sim::StrafeEnemy> = enemies.iter_shared().map(|e| {
+            let d = e.try_to::<VarDictionary>().unwrap_or_default();
+            let c = d.get("centre").and_then(|v| v.try_to::<Vector3>().ok()).unwrap_or(Vector3::ZERO);
+            let flat = d.get("discs").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default();
+            nml_core::sim::StrafeEnemy {
+                alive: d.get("alive").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                in_reserve: d.get("in_reserve").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                attached: d.get("attached").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                centre_xz: [c.x as f64, c.z as f64],
+                discs: flat.as_slice().as_chunks::<3>().0.to_vec(),
+            }
+        }).collect();
+        let mut out = VarDictionary::new();
+        if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
+                u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
+            out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+        } else { out.set("ok", false); }
+        out
     }
 
     #[func]
