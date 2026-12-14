@@ -67,11 +67,10 @@ pub struct LiveMod {
     /// `duration == "game"` — persists for the whole game (Precision Target),
     /// never expires at the round change.
     pub game: bool,
-    /// The record's own name — the table's `spell` key (main.gd:3751), what
-    /// `_solo_log_defense_parts` names each contribution by (main.gd:5560).
-    /// SEAM 4 step 2: carried for the rules-must-log line only; no fold reads
-    /// it, and the census never counts it (it is the record's NAME key, not a
-    /// rule param).
+    /// Source name from the record's `spell` key. The save log uses it to
+    /// identify each Defense modifier, e.g. Shroud Field (+1 to Defense rolls,
+    /// GF Goblin Reclaimers v3.6.1). The Defense calculation reads the numeric
+    /// fields. The parameter census excludes this label.
     pub name: Rc<str>,
 }
 
