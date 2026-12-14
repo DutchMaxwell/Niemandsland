@@ -42,13 +42,9 @@
     "move_research": [],
     "move_files": [],
     "sight": [],
-    "coherency": [
-      "scripts/solo/solo_controller.gd:_regroup_pick"
-    ],
+    "coherency": [],
     "round_flow": [],
-    "targeting": [
-      "scripts/solo/solo_controller.gd:effective_attacks"
-    ],
+    "targeting": [],
     "cover": [],
     "wounds": [],
     "morale": [],
@@ -60,8 +56,6 @@
       "scripts/movement_range_controller.gd:bands_for_unit_board",
       "scripts/movement_range_controller.gd:ui_bands_for_model",
       "scripts/movement_range_controller.gd:_with_human_move_rules",
-      "scripts/movement_range_controller.gd:_with_bounding",
-      "scripts/movement_range_controller.gd:_with_musician",
       "scripts/movement_range_controller.gd:_activation_bands"
     ]
   },
@@ -138,7 +132,8 @@
     "scripts/solo/ai_ev.gd:SIX_P": "The chance of a six for the AI's estimates (profile_ev, block_chance, charge_score); it rolls nothing.",
     "scripts/solo/ai_ev.gd:REGENERATION_TARGET": "The default Regeneration target of the AI's estimates (profile_ev, ravage_ev, impact_ev, AiSpell.spell_damage_ev) when the context names none; the core rolls Regeneration.",
     "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER": "The reference defender of the AI's shooter/fighter classification and the empty estimate context (classify, ctx_for); a convention, not a rule value.",
-    "scripts/solo/ai_ev.gd:versatile_enabled": "Measurement seam of the AI's estimate: the arena's NML_VERSATILE=0 leg stops stamp_sergeant from stamping Versatile Attack; the core never reads it."
+    "scripts/solo/ai_ev.gd:versatile_enabled": "Measurement seam of the AI's estimate: the arena's NML_VERSATILE=0 leg stops stamp_sergeant from stamping Versatile Attack; the core never reads it.",
+    "scripts/solo/solo_controller.gd:_regroup_prefers_rush": "The AI prefers Advance and only tries a longer Rush if the core refuses Advance or reports that the unit remains torn."
   },
   "sweeps": {
     "shoot_target": {
@@ -516,7 +511,8 @@
       "adapters": {
         "scripts/solo/solo_controller.gd:_regroup_land": "lands the core move door's Regroup answer through CoreActivation.land_move, or holds the unit with the core's refusal reason when the answer is not ok; decides nothing",
         "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing",
-        "scripts/solo/solo_controller.gd:_act_regroup": "Lands and reports the gather chosen by _regroup_pick. Asks NmlCore.rush_blocks_shooting before forwarding the target pick and cast plan. The action and epoch checks only name the move in the report and log."
+        "scripts/solo/solo_controller.gd:_act_regroup": "Lands and reports the gather chosen by _regroup_pick. Asks NmlCore.rush_blocks_shooting before forwarding the target pick and cast plan. The action and epoch checks only name the move in the report and log.",
+        "scripts/solo/solo_controller.gd:_regroup_pick": "Queries activation bands and NmlCore.unit_move on one board. The AI preference requests a second gather. Only an accepted core answer replaces the first. Releases the board."
       }
     },
     "targeting": {
@@ -528,7 +524,8 @@
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
         "scripts/solo/solo_controller.gd:scaled_attacks_report": "packs raw living-model weapon entries for NmlCore.combat_scaled_attacks_report, emits the dead-weapon alarm on the core's no_living_bearers code, and words the silence code; decides nothing",
         "scripts/solo/solo_controller.gd:_volley_silence": "words the core's VolleySilence code for the battle log; decides nothing",
-        "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing"
+        "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing",
+        "scripts/solo/solo_controller.gd:effective_attacks": "Forwards the base attack count, living models and starting size to NmlCore.combat_effective_attacks. The core scales and rounds the result."
       }
     },
     "movement": {
@@ -1482,15 +1479,9 @@
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
     ],
-    "scripts/movement_range_controller.gd:_with_bounding": [
-      "scripts/movement_range_controller.gd:_with_human_move_rules"
-    ],
     "scripts/movement_range_controller.gd:_with_human_move_rules": [
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:ui_bands_for_model"
-    ],
-    "scripts/movement_range_controller.gd:_with_musician": [
-      "scripts/movement_range_controller.gd:_with_human_move_rules"
     ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",
