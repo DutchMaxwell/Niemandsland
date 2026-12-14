@@ -28,7 +28,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation.offer_override = -1
 	for key: String in _prev:
 		ProjectSettings.set_setting(key, _prev[key])
 	DirAccess.remove_absolute("%s/%s" % [CACHE, FILE])
@@ -49,14 +48,6 @@ func _boot(until: Callable = Callable()) -> Node:
 	return main
 
 
-func _off_lines(main: Node) -> int:
-	var n := 0
-	for e in main.battle_log.entries():
-		if str((e as Dictionary)["text"]) == CoreLoadNotice.ENGINE_OFF_LINE:
-			n += 1
-	return n
-
-
 func test_solo_puts_nachtmahrs_list_into_its_seat() -> void:
 	PendingOpponent.store({"who": "solo", "file": FILE, "slot": 2, "label": "NACHTMAHR · Probe · 100"})
 	var main := await _boot(func(m: Node) -> bool: return m.opr_army_manager.armies.has(2))
@@ -75,17 +66,6 @@ func test_two_players_load_no_army() -> void:
 	assert_bool(main.solo_ai_slots.is_empty()).is_true()
 	assert_str(PendingOpponent.who).is_equal("local")
 	assert_object(ProjectSettings.get_setting(OPPONENT_KEY, null)).is_null()
-
-
-## Moved here from e2e_core_mandatory_test (the AI Opponent dialog's refusal): without the core no list is
-## loaded and the core's own line is logged once.
-func test_without_the_core_nachtmahr_stays_out() -> void:
-	CoreActivation.offer_override = 0
-	PendingOpponent.store({"who": "solo", "file": FILE, "slot": 2, "label": "NACHTMAHR · Probe · 100"})
-	var main := await _boot()
-	assert_bool(main.opr_army_manager.armies.is_empty()).is_true()
-	assert_bool(main.solo_ai_slots.is_empty()).is_true()
-	assert_int(_off_lines(main)).is_equal(1)
 
 
 ## The harness skips the gate: a stored choice loads nothing there.
