@@ -315,6 +315,7 @@ static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictio
 ## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
 ## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
 ## Pass null before selecting a target. Only a selected target can supply a mark or shrouding.
+## On move_board(sc, unit), gather_advance and gather_rush include that unit's board verdict before activation choices.
 static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
 		vr_charge_in := 0.0) -> Dictionary:
 	if h == 0:
@@ -328,7 +329,7 @@ static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target:
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
 ## `stamp` may edit the plain form before the core reads it. 0 without a core or when the header is refused.
-static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) -> int:
+static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, gather: GameUnit = null) -> int:
 	var core: Object = sc._core_node_ready()
 	if core == null or sc.army_manager == null:
 		return 0
@@ -355,7 +356,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 			if sig != sc._core_terrain_sig and bool(core.set_terrain(syn)):
 				sc._core_terrain_sig = sig
 		SoloController.core_join_units(core, state)
-	var plain := BattleSim.state_to_plain(state)
+	var plain := BattleSim.state_to_plain(state, true, gather, sc.movement_range)
 	if stamp.is_valid():
 		stamp.call(plain)
 	AiActRecorder._stamp_gate_reads(state, plain)
@@ -4331,10 +4332,10 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
 ## The caller releases it.
-static func move_board(sc: SoloController) -> int:
+static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
 	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
 		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
-			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget}, -1, gather)
 
 
 ## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).

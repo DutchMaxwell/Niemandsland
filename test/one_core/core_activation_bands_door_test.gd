@@ -98,11 +98,11 @@ func test_the_door_adds_the_rules_and_the_choices() -> void:
 	var target := _unit(1, "Target", 30.0, [])
 	var solo := _controller([charger, target])
 	var plain := _bands(solo, charger, target, 0.0, {})
-	assert_bool(plain.get("regroup_compatible", false)).is_true()
+	assert_array([plain.get("gather_advance"), plain.get("gather_rush")]).is_equal([7.0, 13.0])
 	assert_array([plain["advance"], plain["rush"], plain["reach"], plain["charge"], plain["charge_band"]]).is_equal(
 		[7.0, 13.0, 13.0, 13.0, 13.0])
 	var chose := _bands(solo, charger, target, 3.0, {"open": true, "advance_mod": 2.0, "rush_mod": 4.0}, 2.0)
-	assert_bool(chose.get("regroup_compatible", true)).is_false()
+	assert_array([chose.get("gather_advance"), chose.get("gather_rush")]).is_equal([7.0, 13.0])
 	assert_array([chose["advance"], chose["rush"], chose["reach"], chose["charge"]]).override_failure_message(
 		"Musician 1 + Bounding 3 + feat 2/4 + Versatile Reach 2 on the charge").is_equal([12.0, 20.0, 22.0, 22.0])
 
@@ -176,9 +176,13 @@ class GatherCore extends RefCounted:
 		if mode == "no bands":
 			return {"ok": false, "reason": "bands refused"}
 		var b: Dictionary = real.activation_bands(h, unit, target, bounding, adv, rush, vr, epoch)
+		reported = [b.get("gather_advance"), b.get("gather_rush")]
 		if mode == "equal":
-			b["rush"] = b["advance"]
-		reported = [b["advance"], b["rush"]]
+			b["gather_rush"] = b.get("gather_advance")
+			reported[1] = reported[0]
+		# A gather never takes the attacker's activation-only bonuses.
+		b["advance"] = 25.0
+		b["rush"] = 33.0
 		return b
 
 	func unit_move(h: int, unit: String, kind: int, goal: Vector3, target: String, band: float, fast: bool,
@@ -261,8 +265,33 @@ func test_regroup_preserves_the_first_model_then_majority_terrain_read() -> void
 			_add_model(unit, -7.0 * sign_in)
 			var wire := _gather(unit, "both refused", true)
 			var h := int(wire.boards[0])
-			assert_array(wire.reported).is_equal([6.0, 12.0] if sign_in > 0.0 else [8.0, 16.0])
 			var bonus: bool = sign_in > 0.0 if epoch < AiActRecorder.EPOCH_76_MOVE_FIXES else sign_in < 0.0
+			assert_array(wire.reported).is_equal([8.0, 16.0] if bonus else [6.0, 12.0])
 			assert_array(wire.moves).is_equal([[h, CoreActivation.CAP_ADVANCE, 8.0 if bonus else 6.0],
 				[h, CoreActivation.CAP_RUSH, 16.0 if bonus else 12.0]])
 	AiActRecorder.rules_epoch = saved
+
+
+func test_regroup_samples_terrain_before_the_spell_floor_and_adds_musician_once() -> void:
+	var unit := _unit(2, "Escort", 5.0, ["Grounded Speed", "Musician", "Speed Feat"], "volcanic_dwarves")
+	unit.unit_properties["spell_move_mod"] = {"advance": -7, "rush": -13}
+	_add_model(unit, 10.5)
+	var wire := _gather(unit, "both refused", true)
+	var h := int(wire.boards[0])
+	assert_array(wire.reported).is_equal([2.0, 4.0])
+	assert_array(wire.moves).is_equal([[h, CoreActivation.CAP_ADVANCE, 2.0], [h, CoreActivation.CAP_RUSH, 4.0]])
+
+
+func test_regroup_uses_only_this_activations_ethereal_placement() -> void:
+	var saved := AiActRecorder.activation_serial
+	for stamp in [0, 1]:
+		var unit := _unit(2, "Ghosts", 0.0, ["Ethereal"], "ghostly_undead")
+		unit.unit_properties["teleport_activation"] = stamp
+		_add_model(unit, 10.5)
+		var wire := _gather(unit, "both refused", true)
+		var h := int(wire.boards[0])
+		var expected := [0.0, 6.0] if stamp == 1 else [6.0, 12.0]
+		assert_array(wire.reported).is_equal(expected)
+		assert_array(wire.moves).is_equal([[h, CoreActivation.CAP_ADVANCE, expected[0]],
+			[h, CoreActivation.CAP_RUSH, expected[1]]])
+	AiActRecorder.activation_serial = saved
