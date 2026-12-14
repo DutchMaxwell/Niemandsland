@@ -434,6 +434,25 @@ impl NmlCore {
         nml_core::activation::rush_blocks_shooting(kind)
     }
 
+    /// Boardless so the recording path can use it while constructing a snapshot.
+    #[func]
+    fn simulation_bands(&self, raw: VarDictionary, bonus: f64) -> VarDictionary {
+        let mut out = raw.duplicate_shallow();
+        let defaults = nml_core::state::Bands::default();
+        let read = |key: &str| raw.get(key).as_ref().map(plain::num);
+        let bands = nml_core::state::Bands {
+            advance: read("advance").unwrap_or(defaults.advance),
+            rush: read("rush").unwrap_or(defaults.rush),
+            charge: read("charge"),
+        };
+        if let Some([advance, rush, charge]) = nml_core::activation::simulation_bands(bands, bonus) {
+            out.set("advance", advance);
+            out.set("charge", charge);
+            out.set("rush", rush);
+        }
+        out
+    }
+
     /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
     /// `scripts/movement_range_controller.gd:220-226`, `nml_core::activation::fold_move_bands`): the active spell movement
     /// offsets join the printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is
@@ -3658,6 +3677,7 @@ impl NmlCore {
         if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
                 u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
             out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+            out.set("strafe_round", pick.strafe_round);
         } else { out.set("ok", false); }
         out
     }

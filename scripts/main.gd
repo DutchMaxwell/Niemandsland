@@ -34,6 +34,7 @@ const GROUP_ROTATION_SPEED: float = 90.0  # degrees per second
 ## (F6/F7) are intentionally NOT in this set, so settings stay reachable mid-load.
 const _OBJECT_EDIT_KEYS: Array[int] = [
 	KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
+	KEY_PLUS, KEY_EQUAL, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT,
 	KEY_A, KEY_B, KEY_C, KEY_V, KEY_D, KEY_L, KEY_F, KEY_R, KEY_Z, KEY_Y,
 	KEY_DELETE, KEY_BACKSPACE,
 ]
@@ -4338,8 +4339,8 @@ func _solo_phase_start(i: int, owed: int) -> void:
 		var done: Array = solo_controller.deploy_place_n(owed)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
 		_solo_log_vanguard_notes()
-		_log_rule_event(BattleLog.Category.GENERAL, "Phase %d of %d (%s, %s): NACHTMAHR deploys %d unit(s)" % [
-			i + 1, phases.size(), role, share, done.size()], true)
+		_log_rule_event(BattleLog.Category.GENERAL, "Phase %d of %d (%s, %s): NACHTMAHR deploys %d unit(s)" % [i + 1, phases.size(), role, share, done.size()], true)
+		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array(done.map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
 		_solo_deploy_fsm["phase_done"] = owed
 		_solo_deploy_fsm["human_turn"] = false
 		return
@@ -4584,8 +4585,10 @@ static func solo_scout_band_words() -> String:
 
 
 ## The human's MAIN/SCOUT-phase turn panel: place ONE unit, then hand over by click.
-func _solo_deploy_show_human_turn() -> void:
+func _solo_deploy_show_human_turn(handoff: bool = false) -> void:
 	_solo_deploy_fsm["human_turn"] = true
+	if handoff:
+		_solo_deploy_fsm.merge({"handoff_units": (_solo_deploy_fsm.get("ai_placed", []) as Array).duplicate(), "ai_placed": [], "handoff_seq": int(_solo_deploy_fsm.get("handoff_seq", 0)) + 1}, true)
 	if _solo_deploy_fsm.has("phases"):   # D7a: the phase panel, never the one-for-one alternation text
 		_solo_phase_panel()
 		return
@@ -4593,12 +4596,9 @@ func _solo_deploy_show_human_turn() -> void:
 	var ai_left: int = solo_controller.deploy_pending() if phase == "main" else solo_controller.deploy_scouts_pending()
 	var what := "one unit" if phase == "main" else "one SCOUT unit (%s)" % solo_scout_band_words()
 	if ai_left > 0:
-		_solo_deploy_ui_show("Your turn: place %s on your side, then hand over.\n(NACHTMAHR has %d left.)" % [what, ai_left],
-			"✓ Unit placed", func() -> void: _solo_deploy_human_done_one(),
-			"No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out())
+		_solo_deploy_ui_show("Your turn: place %s on your side, then hand over.\n(NACHTMAHR has %d left.)" % [what, ai_left], "✓ Unit placed", func() -> void: _solo_deploy_human_done_one(), "No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out())
 	else:
-		_solo_deploy_ui_show("NACHTMAHR is done — place your remaining %s.\nThen close the phase." % ("units" if phase == "main" else "scouts"),
-			"✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
+		_solo_deploy_ui_show("NACHTMAHR is done — place your remaining %s.\nThen close the phase." % ("units" if phase == "main" else "scouts"), "✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
 
 
 func _solo_deploy_human_done_one() -> void:
@@ -4699,19 +4699,18 @@ func _solo_log_vanguard_notes() -> void:
 func _solo_deploy_ai_turn(alone: bool) -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	if alone:
+		var prev: int = (solo_controller._deploy_alt.get("placed", []) as Array).size()
 		var n: int = solo_controller.deploy_remaining_main() if phase == "main" else solo_controller.deploy_remaining_scouts()
-		if n > 0 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
+		if n > 0 and battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
+		if n > 0: (_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array((solo_controller._deploy_alt.get("placed", []) as Array).slice(prev).map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
 		_solo_deploy_phase_advance(solo_controller.ai_slot)
 		return
 	var unit: GameUnit = solo_controller.deploy_next_one() if phase == "main" else solo_controller.deploy_next_scout()
 	if unit != null:
 		_solo_log_vanguard_notes()
 		_solo_focus_on_unit(unit)
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
-		_solo_show_explain("NACHTMAHR deploys %s — your turn" % unit.get_name())
+		if battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
+		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append(unit.get_name())
 	_solo_deploy_phase_advance(solo_controller.ai_slot)
 
 
@@ -4811,7 +4810,7 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 	if ai_named:   # adapter: the named side's turn
 		_solo_deploy_ai_turn(bool(step["alone"]))
 	else:
-		_solo_deploy_show_human_turn()
+		_solo_deploy_show_human_turn(true)
 	return false
 
 
@@ -4919,14 +4918,14 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 
 ## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): asks the core door
 ## `CoreActivation.strafing_pick` (`NmlCore.strafing_pick`) for once-per-round eligibility, carrier Strafing
-## weapons, crossed enemy and rule wording, then stamps the round and hands the strike to the player as a free
+## weapons, crossed enemy, rule wording and round stamp, then hands the strike to the player as a free
 ## roll. A core unit with an open activation never gets here unless `table_struck` (`_solo_human_strafing`).
 func _solo_apply_strafing(unit: GameUnit, trails: Array) -> void:
 	var pick: Dictionary = CoreActivation.strafing_pick(self, unit, trails)
 	if pick.is_empty():
 		return
 	var target := pick["target"] as GameUnit
-	unit.unit_properties["strafe_round"] = opr_army_manager.current_round
+	unit.unit_properties["strafe_round"] = pick["strafe_round"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
@@ -11793,6 +11792,20 @@ func _free_if_valid(n: Node) -> void:
 		n.queue_free()
 
 
+## True while a modal +/- stepper dialog (wounds/casts) is visible, so German KEY_PLUS never
+## falls through to row-spacing shortcuts behind the dialog.
+func _is_step_dialog_open() -> bool:
+	if radial_menu_controller == null:
+		return false
+	var wd = radial_menu_controller.get("wounds_dialog")
+	if wd != null and is_instance_valid(wd) and wd.visible:
+		return true
+	var cd = radial_menu_controller.get("casts_dialog")
+	if cd != null and is_instance_valid(cd) and cd.visible:
+		return true
+	return false
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	# F12: capture a bug report (current view screenshot + scrubbed log) to the Desktop,
 	# regardless of focus, so an in-game visual glitch ships WITH the report.
@@ -11819,7 +11832,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	# While a text field (e.g. the chat input) is focused, no game shortcut may
 	# fire — especially Delete/Backspace (deletes objects) and the number keys.
-	if get_viewport().gui_get_focus_owner() is LineEdit:
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit or focus_owner is TextEdit:
 		return
 	# Enter focuses the chat input during a live session (Esc inside it returns).
 	if event is InputEventKey and event.pressed and not event.echo \
@@ -11853,6 +11867,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			var rows = event.keycode - KEY_0
 			object_manager.arrange_selected_in_rows(rows)
 			get_viewport().set_input_as_handled()
+		# Row-spacing shortcuts (+/- after 1-9): step base-edge gap by 1/4" between 0" and 1"
+		elif event.keycode in [KEY_PLUS, KEY_EQUAL, KEY_KP_ADD] \
+				and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+			if not _is_step_dialog_open() and object_manager.adjust_row_spacing(1):
+				get_viewport().set_input_as_handled()
+		elif event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT] \
+				and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+			if not _is_step_dialog_open() and object_manager.adjust_row_spacing(-1):
+				get_viewport().set_input_as_handled()
 		# Arrow formation (Shift+A), centred on the unit's current centre
 		elif event.keycode == KEY_A and event.shift_pressed and not event.ctrl_pressed:
 			object_manager.arrange_selected_arrow()

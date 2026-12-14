@@ -1,6 +1,6 @@
 # Tasks
 
-- [ ] 1.1 After this proposal merges (and coordinated with defender pile-in landing), implement the
+- [x] 1.1 After this proposal merges (and coordinated with defender pile-in landing), implement the
   minimum-separating post-melee pullback and `apply_post_melee` minimum-distance allowance behind
   `PENDING_EPOCH_POST_MELEE_SEPARATION = 146` in `core/nml-core`. Start with red-first tests on the
   five-vs-ten melee contact board (asymmetric casualties without wrap, wrapped flanks after pile-in,

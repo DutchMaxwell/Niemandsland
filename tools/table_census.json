@@ -63,8 +63,7 @@
       "scripts/movement_range_controller.gd:_with_human_move_rules",
       "scripts/movement_range_controller.gd:_with_bounding",
       "scripts/movement_range_controller.gd:_with_musician",
-      "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/solo/solo_controller.gd:sim_move_bands"
+      "scripts/movement_range_controller.gd:_activation_bands"
     ]
   },
   "ai_layer": {
@@ -552,6 +551,7 @@
         "scripts/solo/solo_controller.gd:charge_illegal_why": "Formats the first clause returned by NmlCore.charge_gate using the core gap and band, or forwards the lookup error. It decides nothing.",
         "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
         "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
+        "scripts/solo/solo_controller.gd:sim_move_bands": "Forwards raw bands and the bearer bonus to NmlCore.simulation_bands while recording the board.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
         "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions, per-model radii, props fallback radius and rules_epoch for NmlCore.grounded_in_terrain (terrain::grounded_in_terrain_at_epoch) and writes the band_trace wording once; decides nothing.",
         "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing."
@@ -1516,11 +1516,6 @@
     ],
     "scripts/movement_range_controller.gd:ui_bands_for_model": [
       "scripts/object_manager.gd:_human_bands"
-    ],
-    "scripts/solo/solo_controller.gd:sim_move_bands": [
-      "scripts/solo/battle_sim.gd:_unit_profile",
-      "scripts/solo/battle_sim.gd:state_to_plain",
-      "tools/plain_state_replay.gd:_stand_in_unit"
     ]
   },
   "owners": {
