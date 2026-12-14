@@ -3254,6 +3254,11 @@ impl NmlCore {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
     }
 
+    #[func]
+    fn profile_waives_sight(&self, indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
+        nml_core::sim::profile_waives_sight(indirect, waiver, own_grant, target_grant)
+    }
+
     /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
     #[func]
     #[allow(clippy::too_many_arguments)]
@@ -3268,6 +3273,7 @@ impl NmlCore {
         let mut d = VarDictionary::new();
         d.set("attacks", rep.attacks);
         d.set("silence", rep.silence.code());
+        d.set("bearers", rep.bearers);
         d
     }
 

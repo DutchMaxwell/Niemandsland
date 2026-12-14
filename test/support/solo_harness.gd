@@ -562,6 +562,11 @@ static func unit_held(main: Node, unit: GameUnit) -> bool:
 	return main._solo_unit_held(unit)
 
 
+## Read one animation row through the same eligibility query as the shot recorder.
+static func shot_eligibility(main: Node, shot: Dictionary, target: GameUnit) -> Dictionary:
+	return main._solo_shot_eligibility(shot.member, shot.profile, shot, target, false)
+
+
 ## The drag lines' Indirect waiver of `attacker` against `target` (`_solo_volley_indirect`).
 static func volley_indirect(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
 	return main._solo_volley_indirect(attacker, target)
