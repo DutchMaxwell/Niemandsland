@@ -365,3 +365,71 @@ fn wrapped_pullback_rolls_dangerous_terrain_when_crossing_dangerous_cells() {
     assert_eq!(shot.rolls[0].count, 5, "all 5 pulling-back models roll dangerous terrain");
     assert_eq!(st.alive[0], 4, "the single rolled 1 must inflict 1 wound and remove 1 model");
 }
+
+#[test]
+fn boxed_zero_move_consolidation_pins_epoch_145_stamp_and_146_no_stamp() {
+    let (mut base, statics) = vr_charge_line(0.0);
+    base.player = vec![1, 2];
+    base.round = 1;
+    base.moved_round = vec![-1, -1];
+    base.act_moved_round = vec![-1, -1];
+    base.positions[0] = vec![[0.0, 0.0, 0.0]];
+    base.positions[1] = vec![[0.0, 0.0, -2.0 * IN2M]];
+    base.radii = Rc::new(vec![vec![IN2M], vec![IN2M]]);
+    let board = flat_board(
+        [4.0, 4.0],
+        vec![
+            [[-5.0 * IN2M, 1.02 * IN2M], [5.0 * IN2M, 1.02 * IN2M]],
+            [[-1.02 * IN2M, -5.0 * IN2M], [-1.02 * IN2M, 5.0 * IN2M]],
+            [[1.02 * IN2M, -5.0 * IN2M], [1.02 * IN2M, 5.0 * IN2M]],
+        ],
+    );
+
+    // Below 146 (epoch 145): legacy plain_move returns Some(zero-move Landing) and stamps moved_round.
+    let mut old = base.clone();
+    run_consolidate(&mut old, &statics, &board, PENDING_EPOCH_POST_MELEE_SEPARATION - 1);
+    assert_eq!(old.positions[0][0], base.positions[0][0]);
+    assert_eq!(old.moved_round[0], 1, "epoch 145 must preserve legacy zero-move moved_round stamp");
+    assert_eq!(old.act_moved_round[0], 1, "epoch 145 must preserve legacy zero-move act_moved_round stamp");
+
+    // Epoch 146: boxed-in zero-move pullback leaves moved_round unstamped.
+    let mut new = base.clone();
+    run_consolidate(&mut new, &statics, &board, PENDING_EPOCH_POST_MELEE_SEPARATION);
+    assert_eq!(new.positions[0][0], base.positions[0][0]);
+    assert_eq!(new.moved_round[0], -1, "epoch 146 unmoved pullback must not stamp moved_round");
+    assert_eq!(new.act_moved_round[0], -1, "epoch 146 unmoved pullback must not stamp act_moved_round");
+}
+
+#[test]
+fn human_zero_move_pullback_log_wording_gated_at_epoch_145_vs_146() {
+    let (mut base, statics) = vr_charge_line(0.0);
+    base.player = vec![1, 2];
+    // Charger's surviving rear model is already > 1" from the living defender, so a human zero-move
+    // post_melee answer ("") is accepted under both epoch 145 and epoch 146.
+    base.positions[0] = vec![[0.0, 0.0, 1.2 * IN2M]];
+    base.positions[1] = vec![[0.0, 0.0, -2.0 * IN2M]];
+    base.radii = Rc::new(vec![vec![IN2M], vec![IN2M]]);
+    let board = flat_board([4.0, 4.0], vec![]);
+    let pm_id = format!("post_melee:{}", base.roster.keys[0]);
+
+    let run_human = |epoch: u32| -> Vec<String> {
+        let mut st = base.clone();
+        let mut tray = Tray::supplied(vec![]);
+        tray.offer_free(pm_id.clone(), Some(String::new()));
+        let mut shot = ShootResult::default();
+        let seams = Seams { movement: true, rules_epoch: epoch, ..Seams::default() };
+        consolidate_after_melee(&mut st, &statics, Cover::Board(&board), seams, 0, 1, Some((&mut tray, &mut shot)));
+        tray.all_lines().into_iter().map(|l| l.text).collect()
+    };
+
+    let said_145 = run_human(PENDING_EPOCH_POST_MELEE_SEPARATION - 1);
+    assert!(
+        said_145.iter().any(|l| l.contains("holds its ground (enemy destroyed")),
+        "epoch 145 must keep legacy human zero-move log wording: {said_145:?}"
+    );
+    let said_146 = run_human(PENDING_EPOCH_POST_MELEE_SEPARATION);
+    assert!(
+        said_146.iter().any(|l| l.contains("stays put (no legal spot to move back 1\"")),
+        "epoch 146 must emit the pullback stays-put wording: {said_146:?}"
+    );
+}

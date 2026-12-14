@@ -12966,7 +12966,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         for u in std::iter::once(winner).chain(next.attached[winner].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
             next.positions[u] = cand.positions[u].clone();
         }
-        say(&mut dice, if !moved && sep { format!("Consolidation: {wname} stays put (no legal spot to move back 1\" — {CITE})") }
+        say(&mut dice, if !moved && sep_146 { format!("Consolidation: {wname} stays put (no legal spot to move back 1\" — {CITE})") }
             else if !moved { format!("Consolidation: {wname} holds its ground (enemy destroyed — {CITE})") }
             else if sep { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
             else { format!("{wname} consolidates up to 3\" (enemy destroyed — {CITE})") });
@@ -13053,7 +13053,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         for (i, m) in land.movers.iter().enumerate() {
             next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
         }
-        if moved {
+        if !sep_146 || moved {
             // Wave 4 (port-entrenched) — consolidation counts as moving. Lead ruling R2 (3.6.1): only a move in the unit's
             // OWN activation counts for the not-moved rules, so a winner that is not the active unit keeps its own stamp.
             let own = next.act_moved_round.clone();
