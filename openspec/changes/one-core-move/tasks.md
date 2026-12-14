@@ -169,6 +169,9 @@ file).
   349 (+325, 63 call sites) and movement adapters rise by +71 lines; no production code or gameplay changes.
 - [x] 5.2n refactor(movement): ask the rules core once for the ordered movement rule names, preserving
   table edge trimming, case and Aura suffixes. Remove `_rule_base_name` and keep the band passes counted.
+- [x] 5.2p chore(census): classify `SoloController.charge_illegal_why` as a movement adapter. The
+  core selects the first failed clause. The table formats it and passes through errors.
+  See `test/one_core/core_band_callers_test.gd` and `test/solo_charge_corridor_gate_test.gd`.
 - [x] 5.3 refactor(movement): add `combat::charge_from_distance_in` (epoch-73 centre-vs-flat-edge rule using
   `contact_gap_in(..., None)`, preserving supplied `centre_in` below epoch 73, on null target, and on `INF` without
   altering `distance_in` at epoch 66 or `charge_estimate_gap_in`), expose `NmlCore.charge_from_in`, route
@@ -181,7 +184,7 @@ file).
 - [x] 5.2k refactor(movement): ask the core for the Musician bearer's movement bonus from the live
   rule names and selected book entry. Preserve the missing-book fallback and explicit zero. See
   `test/one_core/core_musician_movement_test.gd`.
-- [x] 5.2p refactor(movement): route permanent movement band eligibility and Aura-alias deduplication
+- [x] 5.2q refactor(movement): route permanent movement band eligibility and Aura-alias deduplication
   (`unit::permanent_move_band_key` -> `NmlCore.permanent_move_band_key`) into the core for
   `MovementRangeController.move_bands_for_props`, covering accepted primitives, Aura suffix, duplicates,
   `uses_per_game` exclusion (Speed Feat), and original-point key consumption while keeping `move_bands_for_props`

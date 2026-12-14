@@ -124,7 +124,7 @@ func test_the_opener_door_matches_the_frozen_table_line_over_both_facts() -> voi
 	assert_int(inverted_diffs).override_failure_message("the witness cannot tell the opener apart").is_greater(0)
 
 
-func test_two_human_modes_finish_after_each_side_had_one_offer() -> void:
+func test_two_human_modes_finish_after_one_offer_without_an_epoch_or_before_143() -> void:
 	for mode in ["hotseat", "online"]:
 		for opener in [1, 2]:
 			var held := [[{"key": "a"}, {"key": "b"}], [{"key": "c"}, {"key": "d"}]]
@@ -136,9 +136,13 @@ func test_two_human_modes_finish_after_each_side_had_one_offer() -> void:
 			assert_int(int(_turn(query)["slot"])).is_equal(3 - opener)
 			query["last"] = 3 - opener
 			assert_int(int(_turn(query)["slot"])).is_equal(0)
+			query["rules_epoch"] = 142
+			assert_int(int(_turn(query)["slot"])).is_equal(0)
+			query["rules_epoch"] = 143
+			query["passed"] = [opener == 2, opener == 1]
+			assert_int(int(_turn(query)["slot"])).is_equal(opener)
 			# Solo still alternates after a placement, including when one side has passed.
 			query["mode"] = "solo"
-			query["passed"] = [opener == 2, opener == 1]
 			assert_int(int(_turn(query)["slot"])).is_equal(opener)
 
 
