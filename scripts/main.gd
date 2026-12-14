@@ -6256,22 +6256,6 @@ func _solo_unit_los_height_m(unit: GameUnit) -> float:
 	return SoloController.unit_sight_height_m(unit)
 
 
-## AIG-G2 R3 (rules-must-log, EPOCH_73_V36): a Crossing Strike weapon never strikes in melee, so the strike
-## of its carrier names the book rule once per such weapon (the host's and each attached hero's).
-func _solo_log_crossing_strike_melee(striker: GameUnit) -> void:
-	if battle_log == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return
-	for m in [striker] + striker.get_attached_heroes():
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0 or not member.source_data is OPRApiClient.OPRUnit:
-			continue
-		for p in AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons):
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s attacks only when %s moves through an enemy unit — it does not strike in melee" % [
-				AiShooting.strafing_rule_name([p]), str((p as Dictionary).get("name", "?")), member.get_name()], true)
-
-
-# === Solo combat facets (goal 003 P3 — shared pure-module math: cover / hits / wounds / regen / tough) ===
-
 ## The Blast battle-log line — ALWAYS emitted (community #169): a capped ×1 blast used to
 ## stay silent, which read as "full blast, cap missing". When the cap clamps the
 ## multiplier below X, the line names the model count that did it. Static + pure for the
@@ -6661,18 +6645,6 @@ func _solo_has_storm(unit: GameUnit) -> bool:
 		for e in RulesRegistry.unit_rules_of_primitive(bu, "Storm Attack"):
 			if not bool(bu.unit_properties.get("storm_used_%s" % str((e as Dictionary)["name"]).to_snake_case(), false)):
 				return true
-	return false
-
-
-## H-8: a living bearer of a Mind Control entry (primitive; Mind Control, Fatigue Debuff) in `unit`'s chain.
-func _solo_has_mind_control(unit: GameUnit) -> bool:
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		chain = chain + unit.get_attached_heroes()
-	for b in chain:
-		var bu := b as GameUnit
-		if bu != null and bu.get_alive_count() > 0 and not RulesRegistry.unit_rules_of_primitive(bu, "Mind Control").is_empty():
-			return true
 	return false
 
 
@@ -8879,7 +8851,11 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		return
 	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
-	var bands: Dictionary = SoloController.move_bands_for_unit(unit, solo_controller.movement_range)
+	# Match player_intent: sample the whole unit, include Musician, and leave the manual
+	# drag's maximum Bounding roll out of these automatic actions.
+	var bands: Dictionary = CoreActivation.rules_core().human_preview_bands(
+		SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false),
+		SoloController.musician_move_bonus_in(unit), 0.0)
 	var band: float
 	var verb_label: String
 	match verb:
@@ -8969,7 +8945,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if added > 0 and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Auto: +%d model%s reanimated — not in the preview" % [
 			added, "" if added == 1 else "s"], true)
-	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point)
+	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point, true)
 	if intent.has("refused"):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
