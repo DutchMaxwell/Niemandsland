@@ -1018,6 +1018,24 @@ use super::*;
     }
 
     #[test]
+    fn separate_growth_keeps_the_item_grant_in_the_resolved_rules() {
+        let header = read_act_header(GROWTH_RS_HEADER).expect("header");
+        let mut p = header.profiles.get("rs_carrier").expect("carrier").clone();
+        p.faction_folder = "dark_elf_raiders".into();
+        p.special_rules = vec!["Piercing Frenzy".into()];
+        p.item_grants = vec!["Regenerative Strength".into()];
+        let mut reg = Registries::new(&repo_root());
+        let mut names = |p: &Profile, epoch| {
+            growth_of_epoch(&mut reg, p, epoch, &mut Vec::new()).into_iter().map(|g| g.name).collect::<Vec<_>>()
+        };
+        let epoch = crate::acts::PENDING_EPOCH_GROWTH_BALANCES;
+        assert_eq!(names(&p, 144), ["Piercing Frenzy"]);
+        assert_eq!(names(&p, epoch), ["Piercing Frenzy", "Regenerative Strength"]);
+        p.item_grants = vec!["Regenerative Strength Aura".into()];
+        assert_eq!(names(&p, epoch), ["Piercing Frenzy"]);
+    }
+
+    #[test]
     fn the_base_rule_stamps_the_registry_charge_bonus_and_a_non_carrier_stamps_none() {
         let header = read_act_header(VR_HEADER).expect("header");
         let mut reg = Registries::new(&repo_root());

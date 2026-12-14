@@ -274,6 +274,12 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
 }
 
+/// Simulation and recording add the bearer's Musician bonus once to the raw bands.
+/// None leaves the original dictionary intact, including absent keys and integer values.
+pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]> {
+    (bonus > 0.0).then(|| [raw.advance + bonus, raw.rush + bonus, raw.charge.unwrap_or(raw.rush) + bonus])
+}
+
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
 /// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
 /// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
@@ -1417,8 +1423,7 @@ pub struct UnitDelta {
     pub limited_used: Vec<String>,
     pub storm_used: Vec<String>,
     pub precision_used: Vec<String>,
-    /// C-13: the unit's Growth Markers counter AFTER (inventory class (a), `State::growth_markers`). One counter per unit
-    /// whatever rules it carries; `land_delta` writes it through the unit's Growth Markers rule.
+    /// Total Growth markers after the activation. See `growth_by_rule` for the individual balances.
     pub growth_markers: i64,
     /// C-12: the Piercing-Tag bearer's once-per-game placement latch AFTER (inventory row of the same name):
     /// the core's placement closed its own copy; `land_delta` closes the table's flag, so the next capture
@@ -1564,6 +1569,29 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
     ]
 }
 
+/// Name both balances for a bearer of Regenerative Strength, even when one is zero.
+/// Two other Growth rules would still share the unit counter. Leave that ambiguity visible.
+pub fn growth_by_rule<'a>(
+    statics: &'a [UnitStatic], state: &State, key: &str, rules_epoch: u32,
+) -> Vec<(&'a str, i64)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES) {
+        return Vec::new();
+    }
+    let Some(&i) = state.roster.index.get(key) else { return Vec::new() };
+    let rules = &statics[state.roster.profile[i]].growth;
+    if rules.len() > 2 || !rules.iter().any(|g| g.name == "Regenerative Strength") {
+        return Vec::new();
+    }
+    rules.iter().map(|g| {
+        let count = if g.name == "Regenerative Strength" {
+            state.growth_regenerative_strength[i]
+        } else {
+            state.growth_markers[i]
+        };
+        (g.name.as_str(), count)
+    }).collect()
+}
+
 /// Every unit whose alive, shaken, positions or moved_round changed. `removed`
 /// holds the positions of `before` that no longer appear in `after`, by exact
 /// f64 equality: removal shifts slots but never edits a survivor.
@@ -1598,6 +1626,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || before.storm_used[u] != after.storm_used[u]
             || before.precision_used[u] != after.precision_used[u]
             || before.growth_markers[u] != after.growth_markers[u]
+            || before.growth_regenerative_strength[u] != after.growth_regenerative_strength[u]
             || before.piercing_tag_used[u] != after.piercing_tag_used[u]
             || before.piercing_tag_persistent[u] != after.piercing_tag_persistent[u]
             || before.surprise_attack_used[u] != after.surprise_attack_used[u]
@@ -1624,7 +1653,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 limited_used: gained(&before.limited_used[u], &after.limited_used[u]),
                 storm_used: gained(&before.storm_used[u], &after.storm_used[u]),
                 precision_used: gained(&before.precision_used[u], &after.precision_used[u]),
-                growth_markers: after.growth_markers[u],
+                growth_markers: after.growth_total(u),
                 piercing_tag_used: after.piercing_tag_used[u],
                 piercing_tag_persistent: after.piercing_tag_persistent[u],
                 surprise_attack_used: after.surprise_attack_used[u],
@@ -4661,6 +4690,18 @@ mod tests {
         assert_eq!(d.iter().find(|x| x.key == "a").map(|x| x.limited_used.clone()), Some(vec!["rifle".to_string()]), "{d:?}");
     }
 
+    #[test]
+    fn separate_growth_wound_only_changes_return_the_total() {
+        let (st, _) = volley_line();
+        let mut after = st.clone();
+        after.growth_regenerative_strength[2] = 5;
+        let d = delta_of(&st, &after);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].growth_markers, 5);
+        after.growth_markers[2] = 2;
+        assert_eq!(delta_of(&st, &after)[0].growth_markers, 7);
+    }
+
     /// C-13: a unit whose only change is its Growth marker count gets a row carrying the count AFTER; a core volley that fully
     /// destroys a target spends the kill into the shooter's counter and the row says so (the table's `_solo_growth_on_kill` did not
     /// run on that path). RED: drop the term from the change test -> no row; drop the field from the push -> 0.
@@ -5746,6 +5787,17 @@ mod ruin_floor_geometry_tests {
 #[cfg(test)]
 mod move_band_fold_tests {
     use super::fold_move_bands;
+
+    #[test]
+    fn recorded_bands_apply_only_a_positive_bonus_to_the_original_values() {
+        use crate::state::Bands;
+        let raw = Bands { advance: 3.5, rush: 9.0, charge: None };
+        assert_eq!(super::simulation_bands(raw, 0.25), Some([3.75, 9.25, 9.25]));
+        assert_eq!(super::simulation_bands(Bands { charge: Some(0.0), ..raw }, 1.0), Some([4.5, 10.0, 1.0]));
+        for bonus in [0.0, -0.5] {
+            assert_eq!(super::simulation_bands(raw, bonus), None);
+        }
+    }
 
     #[test]
     fn widening_names_keep_first_exact_spelling_and_skip_non_bonuses() {

@@ -4338,8 +4338,8 @@ func _solo_phase_start(i: int, owed: int) -> void:
 		var done: Array = solo_controller.deploy_place_n(owed)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
 		_solo_log_vanguard_notes()
-		_log_rule_event(BattleLog.Category.GENERAL, "Phase %d of %d (%s, %s): NACHTMAHR deploys %d unit(s)" % [
-			i + 1, phases.size(), role, share, done.size()], true)
+		_log_rule_event(BattleLog.Category.GENERAL, "Phase %d of %d (%s, %s): NACHTMAHR deploys %d unit(s)" % [i + 1, phases.size(), role, share, done.size()], true)
+		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array(done.map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
 		_solo_deploy_fsm["phase_done"] = owed
 		_solo_deploy_fsm["human_turn"] = false
 		return
@@ -4584,8 +4584,10 @@ static func solo_scout_band_words() -> String:
 
 
 ## The human's MAIN/SCOUT-phase turn panel: place ONE unit, then hand over by click.
-func _solo_deploy_show_human_turn() -> void:
+func _solo_deploy_show_human_turn(handoff: bool = false) -> void:
 	_solo_deploy_fsm["human_turn"] = true
+	if handoff:
+		_solo_deploy_fsm.merge({"handoff_units": (_solo_deploy_fsm.get("ai_placed", []) as Array).duplicate(), "ai_placed": [], "handoff_seq": int(_solo_deploy_fsm.get("handoff_seq", 0)) + 1}, true)
 	if _solo_deploy_fsm.has("phases"):   # D7a: the phase panel, never the one-for-one alternation text
 		_solo_phase_panel()
 		return
@@ -4593,12 +4595,9 @@ func _solo_deploy_show_human_turn() -> void:
 	var ai_left: int = solo_controller.deploy_pending() if phase == "main" else solo_controller.deploy_scouts_pending()
 	var what := "one unit" if phase == "main" else "one SCOUT unit (%s)" % solo_scout_band_words()
 	if ai_left > 0:
-		_solo_deploy_ui_show("Your turn: place %s on your side, then hand over.\n(NACHTMAHR has %d left.)" % [what, ai_left],
-			"✓ Unit placed", func() -> void: _solo_deploy_human_done_one(),
-			"No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out())
+		_solo_deploy_ui_show("Your turn: place %s on your side, then hand over.\n(NACHTMAHR has %d left.)" % [what, ai_left], "✓ Unit placed", func() -> void: _solo_deploy_human_done_one(), "No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out())
 	else:
-		_solo_deploy_ui_show("NACHTMAHR is done — place your remaining %s.\nThen close the phase." % ("units" if phase == "main" else "scouts"),
-			"✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
+		_solo_deploy_ui_show("NACHTMAHR is done — place your remaining %s.\nThen close the phase." % ("units" if phase == "main" else "scouts"), "✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
 
 
 func _solo_deploy_human_done_one() -> void:
@@ -4699,19 +4698,18 @@ func _solo_log_vanguard_notes() -> void:
 func _solo_deploy_ai_turn(alone: bool) -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	if alone:
+		var prev: int = (solo_controller._deploy_alt.get("placed", []) as Array).size()
 		var n: int = solo_controller.deploy_remaining_main() if phase == "main" else solo_controller.deploy_remaining_scouts()
-		if n > 0 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
+		if n > 0 and battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
+		if n > 0: (_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array((solo_controller._deploy_alt.get("placed", []) as Array).slice(prev).map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
 		_solo_deploy_phase_advance(solo_controller.ai_slot)
 		return
 	var unit: GameUnit = solo_controller.deploy_next_one() if phase == "main" else solo_controller.deploy_next_scout()
 	if unit != null:
 		_solo_log_vanguard_notes()
 		_solo_focus_on_unit(unit)
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
-		_solo_show_explain("NACHTMAHR deploys %s — your turn" % unit.get_name())
+		if battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
+		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append(unit.get_name())
 	_solo_deploy_phase_advance(solo_controller.ai_slot)
 
 
@@ -4811,7 +4809,7 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 	if ai_named:   # adapter: the named side's turn
 		_solo_deploy_ai_turn(bool(step["alone"]))
 	else:
-		_solo_deploy_show_human_turn()
+		_solo_deploy_show_human_turn(true)
 	return false
 
 
@@ -5370,13 +5368,7 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## the effect would apply" persists until consumed; "until the end of the round" (and any
 ## unrecognized wording) expires with the round, as before.
 func _solo_spell_lasts_once(caster: GameUnit, spell_name: String, effect: Dictionary = {}) -> bool:
-	if opr_army_manager != null and opr_army_manager.has_method("get_spells_for_unit"):
-		for sp in opr_army_manager.get_spells_for_unit(caster):
-			if str((sp as Dictionary).get("name", "")) == spell_name:
-				var t := str((sp as Dictionary).get("effect", ""))
-				if not t.is_empty():
-					return SoloController.spell_text_lasts_once(t)
-	return bool(effect.get("once", str(effect.get("duration", "")) == "once"))
+	return SoloController.spell_lasts_once(opr_army_manager, caster, spell_name, effect)
 
 
 func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
@@ -5582,19 +5574,9 @@ func _solo_record_spell_mod(tu: GameUnit, spell_name: String, effect: Dictionary
 
 ## The record a spell effect leaves on its target ({} = nothing to record: no modifier and no grant).
 func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
-	var modifier: Dictionary = effect.get("modifier", {})
-	var grants := str(effect.get("grants_rule", ""))
-	if modifier.is_empty() and grants.is_empty():
+	var rec := SpellsRegistry.effect_fields(spell_name, effect)
+	if rec.is_empty():
 		return {}
-	var rec := {"spell": spell_name, "hit_mod": int(modifier.get("hit_mod", 0)),
-		"def_mod": int(modifier.get("def_mod", 0)),
-		"casting_mod": int(modifier.get("casting_mod", 0)),
-		"morale_mod": int(modifier.get("morale_mod", 0)),
-		"range_in": int(modifier.get("range_in", 0)),
-		"advance_in": int(modifier.get("advance_in", 0)),
-		"rush_in": int(modifier.get("rush_in", 0)),
-		"grants_rule": grants, "scope": str(effect.get("scope", "")),
-		"beneficiary": str(effect.get("beneficiary", "")), "duration": str(effect.get("duration", "round"))}
 	if _solo_is_regen_grant(rec):
 		rec["used"] = bool(effect.get("used", false))
 	# #845 option (b): a vs-target Mark's record carries NO live overlay of its own — its
@@ -5604,7 +5586,7 @@ func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
 		rec["no_live_grant"] = true
 	if rec["hit_mod"] == 0 and rec["def_mod"] == 0 and rec["casting_mod"] == 0 \
 			and rec["morale_mod"] == 0 and rec["range_in"] == 0 and rec["advance_in"] == 0 \
-			and rec["rush_in"] == 0 and grants.is_empty():
+			and rec["rush_in"] == 0 and rec["grants_rule"].is_empty():
 		return {}
 	return rec
 
@@ -7183,7 +7165,8 @@ func seed_tray_rng(seed_value: int) -> void:
 func _solo_tray_begin(count: int, success_target: int, owner: String, roll_kind: String, purpose: String) -> Array:
 	CoreActivation.note_die(self)   # one-core P3 step 35: a batch roll may not emit roll_started; idempotent
 	_solo_tray_busy = true   # NML-954: the ONE tray is exclusive — see _on_transport_spill_dangerous
-	_next_roll_kind = roll_kind   # Bug 16: the dice-log line words saves as "defends … blocks"
+	# A cast uses the attack tray. Only the log distinguishes it from the spell's actual attacks.
+	_next_roll_kind = "cast" if _solo_leg == "cast" and roll_kind == "attack" else roll_kind
 	if purpose.is_empty():
 		purpose = roll_purpose_fallback(owner, success_target)
 	_next_roll_purpose = purpose

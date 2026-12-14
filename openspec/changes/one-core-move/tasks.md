@@ -184,6 +184,9 @@ file).
 - [x] 5.2k refactor(movement): ask the core for the Musician bearer's movement bonus from the live
   rule names and selected book entry. Preserve the missing-book fallback and explicit zero. See
   `test/one_core/core_musician_movement_test.gd`.
+- [x] 5.2l refactor(movement): fold the positive Musician bonus once in the core for simulation,
+  recording and replay. A missing Charge starts from the original Rush. See
+  `test/parity_musician_bands_test.gd`.
 - [x] 5.2q refactor(movement): route permanent movement band eligibility and Aura-alias deduplication
   (`unit::permanent_move_band_key` -> `NmlCore.permanent_move_band_key`) into the core for
   `MovementRangeController.move_bands_for_props`, covering accepted primitives, Aura suffix, duplicates,
