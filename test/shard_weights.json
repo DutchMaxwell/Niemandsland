@@ -154,7 +154,6 @@
 "test/core_assets_test.gd": 0.1,
 "test/core_extension_loaded_test.gd": 0.1,
 "test/core_load_notice_test.gd": 0.1,
-"test/core_mandatory_test.gd": 0.1,
 "test/core_required_test.gd": 0.5,
 "test/core_self_heal_test.gd": 0.1,
 "test/core_terrain_tiers_test.gd": 0.1,
