@@ -31,6 +31,7 @@ env:
 
 jobs:
   linux-tract:
+    if: github.event_name != 'workflow_dispatch'
     name: linux tract (golden + size)
     runs-on: ubuntu-latest
     # Cold-cache runs (PRs no longer save caches) took 26 min once and hit the old 30 min cap in the build step later.
@@ -82,6 +83,7 @@ jobs:
             || { echo "::error::no ONNX_SIZE line for tract/linux"; exit 1; }
 
   linux-ort:
+    if: github.event_name != 'workflow_dispatch'
     name: linux ort (golden + size)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -130,6 +132,7 @@ jobs:
             || { echo "::error::no ONNX_SIZE line for ort/linux"; exit 1; }
 
   windows-size-tract:
+    if: github.event_name != 'workflow_dispatch'
     name: windows tract (cross size)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -165,6 +168,7 @@ jobs:
             || { echo "::error::no ONNX_SIZE line for tract/windows"; exit 1; }
 
   windows-size-ort:
+    if: github.event_name != 'workflow_dispatch'
     name: windows ort (cross size)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -245,7 +249,47 @@ jobs:
           grep -qE '^ONNX_SPIKE runtime=tract ' spike-win-tract.log \
             || { echo "::error::no ONNX_SPIKE line for tract/windows"; exit 1; }
 
+  windows-tract-candidate:
+    name: windows tract (golden, candidate)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          # Only main saves: a PR-scoped save wrote ~1 GB per spike run (repo cache cap 10 GB).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: MinGW on PATH and windows-gnu target
+        shell: bash
+        run: |
+          echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
+          rustup target add x86_64-pc-windows-gnu
+      - name: Golden vectors (tract, windows-gnu)
+        shell: bash
+        # Compile each dependency once. Cross-crate LTO repeats optimisation for four test binaries.
+        # Keep release optimisation and the two-job memory bound. Export and size profiles stay separate.
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          set -o pipefail
+          cargo test --release --target x86_64-pc-windows-gnu \
+            --manifest-path core/nml-core-godot/Cargo.toml \
+            --features onnx-tract --test onnx_golden --test onnx_loader \
+            --test onnx_hook --test onnx_parity -- --nocapture 2>&1 | tee spike-win-tract.log
+      - name: Gate on result lines
+        shell: bash
+        run: |
+          cat spike-win-tract.log 2>/dev/null || true
+          grep -qE '^ONNX_SPIKE runtime=tract ' spike-win-tract.log \
+            || { echo "::error::no ONNX_SPIKE line for tract/windows"; exit 1; }
+
   windows-ort:
+    if: github.event_name != 'workflow_dispatch'
     name: windows ort (golden)
     runs-on: windows-latest
     timeout-minutes: 30
