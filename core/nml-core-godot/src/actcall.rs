@@ -327,7 +327,13 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
 #[allow(clippy::too_many_arguments)]
 pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, bounding_in: f64, feat: [f64; 2],
     vr_in: f64, seams: Seams, terrain: &Terrain) -> VarDictionary {
-    let (Some(&si), Some(&ti)) = (state.roster.index.get(unit), state.roster.index.get(target)) else { return not_ok("unknown unit") };
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    let ti = if target.is_empty() {
+        None
+    } else {
+        let Some(&index) = state.roster.index.get(target) else { return not_ok("unknown unit") };
+        Some(index)
+    };
     let b = activation_bands(statics, state, si, ti, bounding_in, feat, vr_in, seams, terrain);
     let mut d = VarDictionary::new();
     d.set("ok", true);
@@ -369,6 +375,9 @@ pub fn speed_feat_spend_of(statics: &[UnitStatic], state: &State, unit: &str, ru
         d.set("name", spec.name.as_str());
         d.set("advance_mod", spec.advance_mod);
         d.set("rush_mod", spec.rush_mod);
+    } else if let Some(unspent) = nml_core::sim::unspent_speed_feat(statics, state, si, rules_epoch) {
+        d.set("name", unspent.name.as_str());
+        d.set("reason", "has already activated this round");
     }
     d
 }

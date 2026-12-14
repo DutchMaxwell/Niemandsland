@@ -122,3 +122,34 @@ func test_the_opener_door_matches_the_frozen_table_line_over_both_facts() -> voi
 	print("OPENER WITNESS: %d cases, %d diffs, inverted line differs in %d" % [cases, diffs.size(), inverted_diffs])
 	assert_array(diffs).override_failure_message("door vs frozen table opener: %s" % str(diffs.slice(0, 3))).is_empty()
 	assert_int(inverted_diffs).override_failure_message("the witness cannot tell the opener apart").is_greater(0)
+
+
+func test_two_human_modes_finish_after_each_side_had_one_offer() -> void:
+	for mode in ["hotseat", "online"]:
+		for opener in [1, 2]:
+			var held := [[{"key": "a"}, {"key": "b"}], [{"key": "c"}, {"key": "d"}]]
+			var query := {"round": 2, "opener": opener, "mode": mode, "held": held}
+			assert_int(int(_turn(query)["slot"])).is_equal(opener)
+			# One placement, then a refusal or a timeout leaves the other side's pool intact.
+			held[opener - 1].pop_front()
+			query["last"] = opener
+			assert_int(int(_turn(query)["slot"])).is_equal(3 - opener)
+			query["last"] = 3 - opener
+			assert_int(int(_turn(query)["slot"])).is_equal(0)
+			# Solo still alternates after a placement, including when one side has passed.
+			query["mode"] = "solo"
+			query["passed"] = [opener == 2, opener == 1]
+			assert_int(int(_turn(query)["slot"])).is_equal(opener)
+
+
+func test_only_solo_asks_for_the_post_placement_blockers() -> void:
+	var query := {"round": 2, "opener": 1, "held": [[{"key": "a"}], [{"key": "b"}]]}
+	var step := _turn(query)
+	assert_int(int(step["slot"])).is_equal(1)
+	assert_bool(step.has("refresh_blockers")).is_false()
+	for epoch in [141, 142]:
+		query["solo_epoch"] = epoch
+		var solo := _turn(query)
+		assert_bool(solo.get("refresh_blockers", null) == (epoch == 142)).is_true()
+		solo.erase("refresh_blockers")
+		assert_dict(solo).is_equal(step)

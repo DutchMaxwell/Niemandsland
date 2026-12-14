@@ -94,6 +94,12 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   target once per round and hands the strike to the players as a free roll
   (`aig_g2_crossing_strike_human_test`). A blanket by-hand line would lose the crossing check and the
   once-per-round stamp. The arm goes with the DROP, with the crossing detection kept.
+- [x] 7.2 refactor(beats): move Strafing / Crossing Strike eligibility and nearest-crossed-target selection into the
+  rules core (`sim::human_strafe_drop_open` / `sim::strafing_pick`, exposed as `NmlCore.human_strafe_drop_open` and
+  `NmlCore.strafing_pick`), route `_solo_human_strafing` and `_solo_apply_strafing` through
+  `CoreActivation.human_strafe_drop_open` and `CoreActivation.strafing_pick` (preserving core Fire/End single-strike
+  handoff, `table_struck` free-roll fallback, once-per-round stamp, and exact log wording), and reclassify
+  `_solo_human_strafing` from `groups.beats` into `sweeps.beats.adapters`.
 
 ## 8. deny-lift
 
@@ -119,6 +125,13 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   (`EPOCH_119_RULE_SIGHT`; 118 is reserved). Before, they read only the `los_pairs` matrix, which no door capture sends,
   so they were open in the game. The 3.5.x Breath Attack (AoF Regiments) is gated the same way: its book text names line
   of sight.
+- [x] 10.2 chore(census): route `SoloController.unit_sight_height_m` through the core door `NmlSight.unit_shape`
+  (so the core computes both the living-model maximum across host plus joined heroes and the 32 mm floor at the live
+  rules epoch) and reclassify `main.gd:_solo_unit_los_height_m` (6 lines) and `SoloController._has_los` (12 lines;
+  pure callable dispatch between `unit_los_checker`, `los_checker`, and unwired default `true`) into
+  `sweeps.sight.adapters` (`-18` counted lines, `+18` adapters), pinned by living-max, lone-hero, oval-base epoch,
+  missing-checker, and contradictory-callback tests (`test/v36/g4r3_t_sight_lone_test.gd`). `_solo_has_los` (19 lines)
+  remains counted in `groups.sight`.
 
 ## 11. round-start
 

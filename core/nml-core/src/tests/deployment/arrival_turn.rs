@@ -104,3 +104,60 @@ fn the_window_opens_in_the_round_the_snapshot_carries() {
         assert_eq!(arrival_round(&u), first, "{}: the window opens where may_arrive first says yes", u.key);
     }
 }
+
+#[test]
+fn two_human_tables_consume_an_offer_even_when_the_held_list_does_not_change() {
+    for mode in ["hotseat", "online"] {
+        for opener in [1, 2] {
+            let mut t: ArrivalTurn = serde_json::from_value(serde_json::json!({
+                "round": 2, "opener": opener, "mode": mode,
+                "held": [[{"key": "a"}, {"key": "b"}], [{"key": "c"}, {"key": "d"}]]
+            })).unwrap();
+            assert_eq!(arrival_next(&t).slot, Some(opener));
+            t.last = Some(opener);
+            let other = usize::from(2 - opener);
+            t.held[other].remove(0);
+            let next = arrival_next(&t);
+            assert_eq!(next.slot, Some(3 - opener));
+            assert_eq!(next.ready, vec![t.held[other][0].key.clone()]);
+            assert!(next.alone);
+            t.last = next.slot;
+            assert_eq!(arrival_next(&t), ArrivalStep::default());
+            t.last = None;
+            t.held[other].clear();
+            assert_eq!(arrival_next(&t).slot, Some(opener));
+            t.last = Some(opener);
+            assert_eq!(arrival_next(&t), ArrivalStep::default(), "timeout or pass with no opponent");
+        }
+    }
+}
+
+/// The objective lies near an end of the line, outside the legacy centre disc.
+#[test]
+fn solo_handover_keeps_the_old_landing_only_before_epoch_142() {
+    use crate::acts::{EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT, EPOCH_142_SOLO_ARRIVAL_BLOCKERS};
+    use crate::deployment::{arrival_projection, arrive_one_in, ArrivalZone, FieldUnit, Occupied, Rect};
+
+    fn gap(epoch: u32) -> f64 {
+        let board = super::empty_board();
+        let half = 24.0 * crate::IN2M;
+        let zone = ArrivalZone::Rect(Rect::new(-half, -half, 2.0 * half, 2.0 * half));
+        let r = 0.016;
+        let models = (-3..=3).map(|i| ((f64::from(i) * 0.04, 0.0), r)).collect();
+        let line = FieldUnit { alive: true, models, ..FieldUnit::default() };
+        let turn = ArrivalTurn { solo_epoch: Some(epoch), ..ArrivalTurn::default() };
+        let (mut occupied, enemies) = if turn.refresh_solo_blockers() {
+            let bases = line.models.iter().map(|&(pos, radius)| Occupied { pos, radius }).collect();
+            (bases, arrival_projection(std::slice::from_ref(&line)).enemies)
+        } else {
+            (vec![Occupied { pos: (0.0, 0.0), radius: 0.05 }], vec![])
+        };
+        let (x, y) = arrive_one_in(&zone, None, &[(0.10, 0.0)], &mut occupied, &enemies, &[], 9.0 * crate::IN2M,
+            &board, r, &[], r, false, epoch);
+        assert!(x.is_finite() && y.is_finite());
+        line.models.iter().map(|&((a, b), radius)| (x - a).hypot(y - b) - r - radius).fold(f64::INFINITY, f64::min)
+    }
+
+    assert!(gap(EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT) < 0.0, "the old landing overlaps the line");
+    assert!(gap(EPOCH_142_SOLO_ARRIVAL_BLOCKERS) > 9.0 * crate::IN2M, "every new base projects its distance");
+}

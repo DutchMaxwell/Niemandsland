@@ -2182,6 +2182,41 @@ fn deploy_place_next(
     }
 }
 
+/// One placed enemy base passed into `deploy_turn_for_enemies` (`NmlCore.deploy_place`): the base disc (`Occupied`)
+/// plus the core-derived `scout` flag (`deploy_scout`) of its owning unit.
+#[derive(Clone, Copy, Debug)]
+pub struct DeployEnemyBase {
+    pub base: Occupied,
+    pub scout: bool,
+}
+
+/// Which placed enemy bases count for `spec`'s live deployment turn (`NmlCore.deploy_place`): a Scout ignores enemy
+/// Scout bases (rules-neutral door parity with the pre-door live table; Vanguard/gates alignment vs `place_turn` is
+/// tracked separately under its own rules epoch). Every non-Scout unit sees all enemy bases.
+pub fn deploy_turn_enemy_bases(spec: &UnitSpec, enemies: &[DeployEnemyBase]) -> Vec<Occupied> {
+    enemies.iter().filter(|e| !(spec.scout && e.scout)).map(|e| e.base).collect()
+}
+
+/// `deploy_turn` taking unfiltered enemy bases with their core-derived `scout` flags (`NmlCore.deploy_place`): the
+/// core decides which enemy bases apply (`deploy_turn_enemy_bases`) instead of asking the table to pre-filter them.
+#[allow(clippy::too_many_arguments)]
+pub fn deploy_turn_for_enemies(
+    spec: &UnitSpec,
+    section: i64,
+    zone: &Rect,
+    zones: Option<&[Zone]>,
+    gates: Option<&Gates>,
+    occupied: &mut Vec<Occupied>,
+    friends: &[Occupied],
+    enemies: &[DeployEnemyBase],
+    objectives: &[(f64, f64)],
+    board: &Terrain,
+    rules_epoch: u32,
+) -> (Placement, Vec<DeployEvent>) {
+    let filtered = deploy_turn_enemy_bases(spec, enemies);
+    deploy_turn(spec, section, zone, zones, gates, occupied, friends, &filtered, objectives, board, rules_epoch)
+}
+
 /// One AI deployment turn for the live game (`NmlCore.deploy_place`): `spec` lands in `zone` (its `section`, or the
 /// Scout band) through the same ladder a whole-side deployment uses, against the side's own `occupied` discs so far
 /// (the search's retry marks and the new footprint are appended), the side's placed model bases (`friends`, the friend
@@ -4850,6 +4885,19 @@ pub fn mission_arrivals(faces: &[i64], round_no: i64, from_round: i64, arrive_on
     faces.iter().map(|&d| round_no >= from_round && d >= arrive_on).collect()
 }
 
+/// D8a mission reserves: draw one d6 per held unit in held order on `rng` and judge each against `from_round` and
+/// `arrive_on` via [`mission_arrivals`]. Before `from_round` (or when `count == 0`), draws nothing.
+pub fn mission_arrival_draw(
+    rng: &mut crate::rng::GodotRng, count: usize, round_no: i64, from_round: i64, arrive_on: i64,
+) -> (Vec<i64>, Vec<bool>) {
+    if round_no < from_round || count == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let faces: Vec<i64> = (0..count).map(|_| rng.randi_range(1, 6)).collect();
+    let arrives = mission_arrivals(&faces, round_no, from_round, arrive_on);
+    (faces, arrives)
+}
+
 /// D11a (Last Stand, R8a): at a round start (from `from_round` on, recycle missions only) a side with
 /// held mission reserves and no unit standing on the table loses those reserves.
 pub fn mission_reserves_lost(recycle: bool, round_no: i64, from_round: i64, on_table: usize, held: usize) -> bool {
@@ -5735,20 +5783,42 @@ pub fn arrival_round(u: &HeldReserve) -> i64 {
     }
 }
 
+/// Existing round-start drivers. Solo alternates until both sides are dry. The two
+/// human-table drivers give each side one opportunity, even after a placement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrivalMode {
+    #[default]
+    Solo,
+    Hotseat,
+    Online,
+}
+
 /// D7 — the round-start arrival hand-over the table asks about: `held` per side ([slot 1, slot 2]), `opener` = the
-/// side that activates next, `last` = the side that placed last (none at the start), `passed` = a side that said
+/// side that activates next, `last` = the side last offered a turn (none at the start), `passed` = a side that said
 /// "none this round" or has no legal spot left (dry for the rest of this round). `last_activator` = the side that took
 /// the last activation of the previous round (round 1: the roll-off loser); when given, the core names the opener from
 /// it (`arrival_opener`) and `opener` is not read.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct ArrivalTurn {
+    pub mode: ArrivalMode,
     pub round: i64,
     pub opener: u8,
     pub last_activator: Option<u8>,
+    /// Only the solo driver hands a human placement to the computer's spot search.
+    pub solo_epoch: Option<u32>,
     pub last: Option<u8>,
     pub held: [Vec<HeldReserve>; 2],
     pub passed: [bool; 2],
+}
+
+impl ArrivalTurn {
+    /// After a successful human placement, rebuild both occupancy and enemy distance rings.
+    /// A beacon can waive the distance but cannot waive physical overlap.
+    pub fn refresh_solo_blockers(&self) -> bool {
+        self.solo_epoch.is_some_and(|epoch| rule_on(epoch, crate::acts::EPOCH_142_SOLO_ARRIVAL_BLOCKERS))
+    }
 }
 
 /// Whose arrival it is: `slot` (`None` = the round's arrivals are over), the keys that side may land now, and
@@ -5772,18 +5842,29 @@ pub fn arrival_opener(last_activator: u8) -> u8 {
 /// units, starting with the player that activates next." A side with nothing that may arrive, or that passed, is
 /// skipped; both dry = done.
 pub fn arrival_next(t: &ArrivalTurn) -> ArrivalStep {
-    let ready = |k: usize| -> Vec<String> {
-        if t.passed[k] {
-            return Vec::new();
-        }
-        t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
-    };
-    let r = [ready(0), ready(1)];
     let opener = match t.last_activator {
         Some(a) => arrival_opener(a),
         None if t.opener == 2 => 2,
         None => 1,
     };
+    let mut passed = t.passed;
+    if matches!(t.mode, ArrivalMode::Hotseat | ArrivalMode::Online) {
+        // Once the second side has been asked, even a newly held unit cannot reopen the first turn.
+        // A missing peer, a timeout and an explicit pass consume the same opportunity as a placement.
+        if t.last == Some(3 - opener) {
+            return ArrivalStep::default();
+        }
+        if t.last == Some(opener) {
+            passed[usize::from(opener - 1)] = true;
+        }
+    }
+    let ready = |k: usize| -> Vec<String> {
+        if passed[k] {
+            return Vec::new();
+        }
+        t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
+    };
+    let r = [ready(0), ready(1)];
     match alternate(opener, t.last, [r[0].len(), r[1].len()]) {
         None => ArrivalStep::default(),
         Some((slot, _, alone)) => ArrivalStep { slot: Some(slot), ready: r[usize::from(slot - 1)].clone(), alone },

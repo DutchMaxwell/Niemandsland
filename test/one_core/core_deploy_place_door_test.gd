@@ -366,3 +366,45 @@ func test_the_core_leaves_scout_enemies_out_of_the_scout_gap() -> void:
 	q["enemy_facts"] = [[true, false, false], [false, true, false]]
 	assert_str(str((_core().call("deploy_break", JSON.stringify(q)) as Dictionary).get("kind", ""))) \
 		.override_failure_message("a Scout and a reserve unit do not count for the gap").is_equal("")
+
+
+## deploy_place filters enemy Scout bases inside the core (deployment::deploy_turn_enemy_bases): SoloController.deploy_spot
+## and bases_of_slot send unfiltered enemy bases plus core-derived enemy_scouts flags; mismatched lengths fail closed.
+func test_deploy_place_filters_enemy_scouts_in_the_core() -> void:
+	var core := _core()
+	var blocker := [0.0, -5.0 * IN2M, 0.016]
+	var q := {"unit": {"key": "AI Scouts", "models": [[false, 32, 32, 1]], "scout": true, "ignores_terrain": false,
+			"vanguard": false, "place_in_in": 9.0, "regiment": false, "skirmish": false, "facing_rad": 0.0},
+		"section": 1, "zone": [ZONE.position.x, ZONE.position.y, ZONE.size.x, ZONE.size.y], "zones": [], "gates": {},
+		"occupied": [], "friends": [], "enemy": [blocker], "enemy_scouts": [true],
+		"objectives": [[0.0, -6.0 * IN2M]], "table_ft": [6.0, 4.0], "rules_epoch": AiActRecorder.rules_epoch}
+	var near_scout: Dictionary = core.call("deploy_place", JSON.stringify(q, "", false, true), null)
+	assert_dict(near_scout).is_not_empty()
+	var spot_s: Vector2 = near_scout["spot"]
+	var gap_s := (spot_s.distance_to(Vector2(blocker[0], blocker[1])) - 0.032) / IN2M
+	assert_float(gap_s).override_failure_message("AI Scout must ignore enemy Scout (gap %.2f in)" % gap_s).is_less(9.0)
+
+	q["enemy_scouts"] = [false]
+	var near_line: Dictionary = core.call("deploy_place", JSON.stringify(q, "", false, true), null)
+	assert_dict(near_line).is_not_empty()
+	var spot_n: Vector2 = near_line["spot"]
+	var gap_n := (spot_n.distance_to(Vector2(blocker[0], blocker[1])) - 0.032) / IN2M
+	assert_float(gap_n).override_failure_message("AI Scout must respect non-Scout enemy (gap %.2f in)" % gap_n).is_greater_equal(8.95)
+
+	# Mismatched enemy_scouts length fails closed.
+	q["enemy_scouts"] = [true, false]
+	assert_dict(core.call("deploy_place", JSON.stringify(q, "", false, true), null)).is_empty()
+	assert_str(str(core.call("last_error"))).contains("enemy_scouts")
+
+	# Live SoloController.deploy_spot hands unfiltered bases (incl. enemy Scout) to deploy_place and matches the core.
+	var enemy_scout := _unit(1, "HumanScouts", [Vector3(0.0, 0.0, -5.0 * IN2M)], {"special_rules": ["Scout"]})
+	var ai_scout := _unit(2, "AIScouts", [Vector3(2.0, 0.0, 2.0)], {"special_rules": ["Scout"]})
+	var solo := _solo([enemy_scout, ai_scout])
+	solo.deploy_begin(ZONE, [Vector2(0.0, -6.0 * IN2M)], Callable(), Callable(), 17)
+	var raw_bases := solo.bases_of_slot(1)
+	assert_int(raw_bases.size()).override_failure_message("bases_of_slot must stay unfiltered").is_equal(1)
+	assert_bool(bool((raw_bases[0] as Dictionary).get("scout", false))).is_true()
+	var live: Dictionary = solo.deploy_spot(ai_scout, 1, true)
+	assert_dict(live).is_not_empty()
+	var live_gap := ((live["spot"] as Vector2).distance_to(Vector2(0.0, -5.0 * IN2M)) - 0.032) / IN2M
+	assert_float(live_gap).override_failure_message("live deploy_spot AI Scout ignores enemy Scout via core (gap %.2f in)" % live_gap).is_less(9.0)

@@ -87,3 +87,56 @@ func test_a_players_indirect_volley_marks_no_foe_it_cannot_see(timeout := 600000
 	for s in 3:
 		assert_bool(await _mark_lands(false, s)).override_failure_message("seed %d: in the open the Mark lands" % s).is_true()
 		assert_bool(await _mark_lands(true, s)).override_failure_message("seed %d: behind the wall the Mark lands" % s).is_false()
+
+
+func _drive_cover_volley(att_name: String, att_models: int, weapon: Dictionary, foe_models: int,
+		wall_c_in: Vector2, wall_he_in: Vector2, seed_n: int) -> Array:
+	_wall(wall_c_in, wall_he_in)
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": att_name, "models": att_models,
+		"x_in": 0.0, "quality": 2, "faction_folder": "battle_brothers", "rules": []}, true), weapon)
+	var foe := _unit(2, "Foe", 12.0, foe_models, [], "battle_brothers", {})
+	_main.seed_tray_rng(seed_n)
+	var before: int = (_main.battle_log.entries() as Array).size()
+	var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": foe.unit_id}]
+	var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att, t, false)
+	assert_str(str(r.get("step", ""))).override_failure_message("%s: %s" % [att_name, r]).is_equal("done")
+	var lines: Array = []
+	for e in (_main.battle_log.entries() as Array).slice(before):
+		lines.append(str((e as Dictionary).get("text", "")))
+	Harness._free_units(_main, [att, foe])
+	CoreActivation.reset_all(_main)
+	_wall_off()
+	await _main.get_tree().process_frame
+	return lines
+
+
+## #1937 played-path proof at the live table door: a container hides 3 of 5 models -> +1 Defense cover, lifted by held
+## 3.6 Indirect; a Takedown pick behind a container gets +1 Defense, and held 3.6 Indirect lifts it from epoch 141.
+@warning_ignore('unused_parameter')
+func test_cover_from_container_indirect_lift_and_takedown_at_the_door(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	var epoch_was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 141
+	var rifle := {"name": "Rifle", "range_in": 24, "attacks": 4, "count": 3, "rules": []}
+	var plain := await _drive_cover_volley("Gunners", 3, rifle, 5, Vector2(10.5, 1.2), Vector2(0.4, 1.5), 11)
+	assert_bool(plain.any(func(l: String) -> bool: return l.contains("Cover: Foe is behind a sight blocker from Gunners (3 of 5 models) - +1 Defense"))).override_failure_message("container screen line: %s" % [plain]).is_true()
+	assert_bool(plain.any(func(l: String) -> bool: return l.contains("Foe is in cover: +1 Defense (saves on 3+)"))).override_failure_message("container +1 Defense: %s" % [plain]).is_true()
+
+	var mortar := {"name": "Mortar", "range_in": 24, "attacks": 4, "count": 3, "rules": ["Indirect"]}
+	var ind := await _drive_cover_volley("Mortars", 3, mortar, 5, Vector2(10.5, 1.2), Vector2(0.4, 1.5), 11)
+	assert_bool(ind.any(func(l: String) -> bool: return l.contains("Indirect: Mortar ignores Foe's cover from sight blockers"))).override_failure_message("Indirect lift line: %s" % [ind]).is_true()
+	assert_bool(ind.any(func(l: String) -> bool: return l.contains("Foe is in cover: +1 Defense"))).override_failure_message("container cover must be lifted: %s" % [ind]).is_false()
+
+	var sniper := {"name": "Sniper", "range_in": 24, "attacks": 6, "count": 1, "rules": ["Takedown"]}
+	var td_plain := await _drive_cover_volley("Snipers", 1, sniper, 3, Vector2(10.5, 1.05), Vector2(0.4, 0.4), 11)
+	assert_bool(td_plain.any(func(l: String) -> bool: return l.contains("Takedown (Sniper)") and l.contains("in cover: +1 Defense") and l.contains("saves on 3+"))).override_failure_message("plain Takedown behind container gets 3+: %s" % [td_plain]).is_true()
+
+	var ind_sniper := {"name": "Indirect Sniper", "range_in": 24, "attacks": 6, "count": 1, "rules": ["Takedown", "Indirect"]}
+	var td_ind := await _drive_cover_volley("IndSnipers", 1, ind_sniper, 3, Vector2(10.5, 1.05), Vector2(0.4, 0.4), 11)
+	assert_bool(td_ind.any(func(l: String) -> bool: return l.contains("Indirect: Indirect Sniper ignores Foe's cover from sight blockers"))).override_failure_message("Takedown Indirect lift line: %s" % [td_ind]).is_true()
+	assert_bool(td_ind.any(func(l: String) -> bool: return l.contains("Takedown (Indirect Sniper)") and l.contains("no cover of its own") and l.contains("saves on 4+"))).override_failure_message("Takedown Indirect lifts container cover -> 4+: %s" % [td_ind]).is_true()
+
+	AiActRecorder.rules_epoch = 140
+	var td_old := await _drive_cover_volley("IndSnipers", 1, ind_sniper, 3, Vector2(10.5, 1.05), Vector2(0.4, 0.4), 11)
+	assert_bool(td_old.any(func(l: String) -> bool: return l.contains("Takedown (Indirect Sniper)") and l.contains("in cover: +1 Defense") and l.contains("saves on 3+"))).override_failure_message("pre-141 keeps legacy Takedown cover -> 3+: %s" % [td_old]).is_true()
+	AiActRecorder.rules_epoch = epoch_was

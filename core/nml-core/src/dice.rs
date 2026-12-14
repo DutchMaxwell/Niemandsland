@@ -1917,8 +1917,8 @@ pub fn resolve_volley_with_tray(
 /// `EPOCH_94_PARITY_BATCH`: the caller's landing of one weapon's Deadly groups on a scratch state; answers the models the target's chain
 /// still has (0 = wiped).
 pub(crate) type InlineLand<'a> = &'a mut dyn FnMut(&[(i64, i64)]) -> i64;
-/// The Takedown pick callback: after `groups`, (the next pick in cover, its label, models the groups killed so far).
-pub(crate) type TakedownPickInfo<'a> = &'a dyn Fn(&[i64]) -> (bool, String, i64);
+/// The Takedown pick callback: after `groups`, (in terrain cover, behind a sight blocker, its label, models the groups killed so far).
+pub(crate) type TakedownPickInfo<'a> = &'a dyn Fn(&[i64]) -> (bool, bool, String, i64);
 
 /// The table's resolve-first rank of a shot (`_solo_shot_priority`): Takedown, then Deadly, then the rest.
 pub fn shot_rank(p: &ShootProfile) -> u8 {
@@ -1954,7 +1954,7 @@ pub fn resolve_volley_leg(
 ) -> ShootResult {
     resolve_volley_with_pick_label(shooters, def, def_owner, dist_in, mod_dist_in, cond_ap_dice, surge_gates,
         shred_alias_dice, shred_boost_dice, deadly_per_model, takedown_exact,
-        &|gr| (takedown_cover(gr), "trooper".into(), 0), sighted, None, None, &[], tray)
+        &|gr| (takedown_cover(gr), false, "trooper".into(), 0), sighted, None, None, &[], tray)
 }
 
 /// `resolve_volley_leg` whose Takedown pick callback also answers the picked model's label (the table's `_solo_model_label`),
@@ -2421,10 +2421,10 @@ pub(crate) fn resolve_volley_with_pick_label(
             m = own;
         }
         let unit_of_one = takedown_exact && p.takedown;
-        let (td_own, td_label, _) = if unit_of_one {
+        let (td_terrain, td_screened, td_label, _) = if unit_of_one {
             takedown_pick_info(&out.takedown_groups)
         } else {
-            (false, String::new(), 0)
+            (false, false, String::new(), 0)
         };
         if unit_of_one {
             let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
@@ -2792,7 +2792,9 @@ pub(crate) fn resolve_volley_with_pick_label(
         // A moved Indirect gun without the Hold its entry needs is not firing indirectly: no lift, mark or not (lead 21.11.).
         let lifts_screen = (p.indirect || (def.indirect_mark && rule_on(att.rules_epoch, EPOCH_73_V36)))
             && !(p.indirect_cover_needs_hold && !att.held);
+        let td_lift_epoch = rule_on(att.rules_epoch, crate::acts::EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT);
         let in_cover = def.in_cover || (def.screened && !lifts_screen);
+        let td_own = td_terrain || (td_screened && !(lifts_screen && td_lift_epoch));
         let cov_def = covered_defense(base, if pierce { false } else if unit_of_one { td_own } else { in_cover }, def.def_floor());
         let save_def = if skips_cover { base } else { cov_def };
         if pierce && !pierce_logged {
@@ -2874,7 +2876,8 @@ pub(crate) fn resolve_volley_with_pick_label(
             say_rule(tray, "cover_kept", def.side, || format!(
                 "Indirect: {} — {def_owner}'s cover counts (only sight-blocker cover is ignored)", sh.owner));
         }
-        if def.screened && lifts_screen && !skips_cover && !screen_lift_logged.contains(&p.name) {
+        let screen_lifted = if unit_of_one && td_lift_epoch { td_screened } else { def.screened };
+        if screen_lifted && lifts_screen && !skips_cover && !screen_lift_logged.contains(&p.name) {
             screen_lift_logged.push(p.name.clone());
             out.log.push(format!("Indirect: {} ignores {def_owner}'s cover from sight blockers", p.name));
             say_rule(tray, "cover_screen_lift", def.side, || format!("Indirect: {} ignores {def_owner}'s cover from sight blockers", p.name));
@@ -3090,7 +3093,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             // A lone Takedown weapon lands the same way (coverage ledger): its casualty line, then its own line, right after its saves.
             if tray.feed().is_some() {
                 out.takedown_marks.push(tray.mark());
-                let killed = takedown_pick_info(&out.takedown_groups).2;
+                let killed = takedown_pick_info(&out.takedown_groups).3;
                 if n_shots > 1 && killed > 0 {
                     live_models = def.blast_models.map(|m| m - killed);
                 }

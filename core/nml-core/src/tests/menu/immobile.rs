@@ -118,6 +118,7 @@ use super::*;
             retreating_strike_round: vec![-1; n],
             mind_control_moved_round: vec![-1; n],
             growth_markers: vec![0; n],
+            growth_regenerative_strength: vec![0; n],
             vengeance_markers: vec![0; n],
             growth_round: vec![-1; n],
             growth_strike_round: vec![-1; n],

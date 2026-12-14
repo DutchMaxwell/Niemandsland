@@ -236,6 +236,11 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// The Rush restriction alone. An activation supplies its effective kind, a Regroup its chosen gather.
+pub fn rush_blocks_shooting(kind: i64) -> bool {
+    kind == RUSH
+}
+
 /// Not moving is Hold: the core reads the declaration from the selector, never
 /// from distance. ADVANCE or RUSH with no placement, or with every model within
 /// `DROP_FLOOR_IN` (horizontal, the table's measure) of its start, is HOLD;
@@ -269,6 +274,17 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
 }
 
+/// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
+/// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
+/// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
+/// independent floor, and every band floors at 0. Pure arithmetic over the numbers the table already folded — it decides
+/// no rule and reads no state, so a missing offset is simply 0. `[advance, rush, charge]` in inches.
+pub fn fold_move_bands(advance: i64, rush: i64, charge_extra: i64, spell_advance: i64, spell_rush: i64) -> [i64; 3] {
+    let advance = advance + spell_advance;
+    let rush = rush + spell_rush;
+    [advance.max(0), rush.max(0), (rush + charge_extra).max(0)]
+}
+
 /// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
 /// `reach` is the charge band without the target's Rapid Charge Mark (the adopted-charge re-gate band from
 /// `EPOCH_73_V36`), `charge` with it, `charge_band` that charge with the target's Melee Shrouding folded; `shroud` is
@@ -281,22 +297,24 @@ pub struct ActBands {
     pub lines: Vec<String>,
 }
 
+/// Pass `None` to preview the chosen bands before choosing a target. No target can grant a mark or shrouding then.
 /// `si`'s `ActBands` against `ti` in `state`: the `band_parts` of each mode with the activation's choices handed in.
 /// `bounding_in` is the inches its Bounding roll gave (`unit::bounding_roll`; never rolled here), `feat` the Speed Feat
 /// `[advance, rush]` the seat chose to spend (the core's own endgame spend stays out), `vr_in` the Versatile Reach charge
 /// inches its pick took (0.0: the range half or no pick). The target's Rapid Charge grant is the core's own read inside
 /// `band_parts` (`sim::rapid_charge_mark_bonus_in`); its Melee Shrouding is `target_shroud`.
 #[allow(clippy::too_many_arguments)]
-pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: usize, bounding_in: f64, feat: [f64; 2], vr_in: f64,
+pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: impl Into<Option<usize>>, bounding_in: f64, feat: [f64; 2], vr_in: f64,
     seams: Seams, terrain: &Terrain) -> ActBands {
+    let ti = ti.into();
     let us = &statics[state.roster.profile[si]];
     let part = |k: i64| BandParts {
         feat: if k == ADVANCE { feat[0] } else { feat[1] },
         vr: if k == CHARGE { vr_in } else { 0.0 },
-        ..band_parts(statics, state, state, si, k, Some(ti), bounding_in, Cover::Board(terrain), seams, false)
+        ..band_parts(statics, state, state, si, k, ti, bounding_in, Cover::Board(terrain), seams, false)
     };
     let (advance, rush, charge) = (part(ADVANCE), part(RUSH), part(CHARGE));
-    let shroud = target_shroud(statics, state, ti, seams.rules_epoch);
+    let shroud = ti.and_then(|target| target_shroud(statics, state, target, seams.rules_epoch));
     let total = charge.total();
     let mut lines = Vec::new();
     if let Some(g) = us.grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
@@ -894,7 +912,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
-    if kind == RUSH && shoot.is_some() {
+    if rush_blocks_shooting(kind) && shoot.is_some() {
         return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
     }
     // CC-9b: route every `Choice` by id prefix (`takedown_model:`, `wound_alloc:`, `interference:`); any other prefix is
@@ -2337,6 +2355,13 @@ mod tests {
         assert!(matches!(end, ActStep::Done { .. }), "no unsaved wound, no choice: {end:?}");
     }
 
+    #[test]
+    fn the_rush_restriction_reads_the_supplied_action() {
+        assert!(rush_blocks_shooting(RUSH));
+        assert!(!rush_blocks_shooting(ADVANCE));
+        assert!(!rush_blocks_shooting(effective_kind(RUSH, &[[0.; 3]], None)));
+    }
+
     /// O3: a unit that moved as a Rush cannot shoot (RED: drop the Rush check).
     #[test]
     fn a_rush_cannot_shoot() {        let (st, statics) = volley_line();
@@ -2732,6 +2757,7 @@ mod tests {
         st.retreating_strike_round = vec![-1; n];
         st.mind_control_moved_round = vec![-1; n];
         st.growth_markers = vec![0; n];
+        st.growth_regenerative_strength = vec![0; n];
         st.vengeance_markers = vec![0; n];
         st.growth_round = vec![-1; n];
         st.growth_strike_round = vec![-1; n];
@@ -4731,6 +4757,8 @@ mod tests {
         st.shroud[b] = Some([3.0, 6.0]);
         let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
         assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
+        let preview = activation_bands(&statics, &st, 0, None, 3.0, [2.0, 4.0], 2.0, seams(), &Terrain::default());
+        assert_eq!(preview, chose, "an unselected target contributes neither Rapid Charge Mark nor Melee Shrouding");
         statics[0].melee_shroud_unmoved = true;
         st.act_moved_round[b] = st.round;
         assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).charge_band, 16.0, "3.6.1: the moved target's shrouding is gone");
@@ -5695,5 +5723,28 @@ mod ruin_floor_geometry_tests {
             .map(|(d, j)| ((d * 1000.0).round() / 1000.0, j.len()));
         assert_eq!(down([-0.075438, 0.0635]), Some((6.0, 0)), "two plain drops, 3 in each");
         assert_eq!(down([-0.075438, -0.1270]), Some((0.0, 1)), "one 6 in jump");
+    }
+}
+
+#[cfg(test)]
+mod move_band_fold_tests {
+    use super::fold_move_bands;
+
+    /// `move_bands_for_props`'s final assembly (`NmlCore.fold_move_bands`): the spell offsets join the printed bands,
+    /// a missing/zero offset changes nothing, opposite signs land on their own band, the Rush offset also feeds Charge,
+    /// and the charge-only extra is added BEFORE the independent floor (a negative raw Rush with a positive extra
+    /// still floors the Charge band at 0, not at the extra).
+    #[test]
+    fn the_fold_joins_spell_offsets_and_floors_charge_after_the_extra() {
+        // missing and zero offsets: the printed 6"/12" bands, Charge equal to Rush.
+        assert_eq!(fold_move_bands(6, 12, 0, 0, 0), [6, 12, 12]);
+        // opposite signs: each offset lands on its own band, Charge follows the Rush offset.
+        assert_eq!(fold_move_bands(6, 12, 0, 2, -4), [8, 8, 8]);
+        // the Rush offset feeds Charge (+4 on both), never Advance.
+        assert_eq!(fold_move_bands(6, 12, 0, 0, 4), [6, 16, 16]);
+        // negative raw Rush with a positive charge-only extra: the Charge floor is independent of the Rush floor.
+        assert_eq!(fold_move_bands(6, -8, 4, 0, 0), [6, 0, 0]);
+        // and the extra still widens a nonnegative raw Rush before the floor.
+        assert_eq!(fold_move_bands(6, 12, 4, 0, 0), [6, 12, 16]);
     }
 }

@@ -7,6 +7,10 @@ static func reserves_lost(main: Node, round_number: int) -> void:
 	main._solo_recycle_reserves_lost(round_number)
 
 
+static func mission_reserve_rolls(main: Node, round_number: int) -> void:
+	await main._solo_mission_reserve_rolls(round_number)
+
+
 ## Opens the human's round-start Ambush prompt for `pool` (not awaited: it waits on the buttons).
 static func open_human_ambush_prompt(main: Node, round_number: int, pool: Array) -> void:
 	main._solo_ambush_human_turn(round_number, pool)
@@ -87,3 +91,16 @@ static func prompt_open(main: Node) -> bool:
 ## The host's Next Round (an online room: the advance and its round-start beats).
 static func next_round(main: Node) -> void:
 	await main._do_next_round()
+
+
+## Begin the real round-start turns without waiting on the owner's buttons.
+static func local_arrivals(main: Node, round_number: int, opener: int, solo: bool) -> void:
+	if solo:
+		main._solo_ai_took_last_activation = opener == main.solo_controller.human_slot
+		main._solo_alternate_ambush_arrivals(round_number)
+	else:
+		main._hotseat_ambush_arrivals(round_number, opener)
+
+
+static func set_arrival_objective(main: Node, objective: Vector2) -> void:
+	main.solo_controller._deploy_objectives = [objective]

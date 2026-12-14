@@ -579,35 +579,36 @@ func is_eligible(unit) -> bool:
 ## delivered-vs-decided breaks scream instead of hiding for months. Live games
 ## log loudly; the trainings harness may later promote this to an abort.
 static var _honesty_env := -1
+static var honesty_sink: Callable = Callable()
 static func honesty_alarm(tag: String, detail: String) -> void:
+	if honesty_sink.is_valid():
+		honesty_sink.call(tag, detail)
 	if _honesty_env == -1:
 		_honesty_env = 1 if OS.get_environment("NML_HONESTY_ASSERT") == "1" else 0
 	if _honesty_env == 1:
 		printerr("[HONESTY] %s — %s" % [tag, detail])
 
 
-## NML-1035: a zero-attack weapon must be loggable, not just droppable — the
-## report carries WHY it stays silent ("silent" is "" when it fires), so the
-## volley caller can write the battle-log line instead of an invisible skip.
-static func scaled_attacks_report(member: GameUnit, profile: Dictionary,
-		sighted: int, max_models: int) -> Dictionary:
-	var copies: int = maxi(int(profile.get("count", 1)), 1)
-	if copies < max_models:
-		var per_copy: int = maxi(int(profile.get("attacks", 0)) / copies, 0)
-		var bearers: int = alive_bearers_of(member, str(profile.get("name", "")), per_copy)
-		if bearers >= 0:
-			if bearers == 0:
-				honesty_alarm("dead-weapon volley", "%s tried to fire '%s' with zero living bearers" % [
-					member.get_name(), str(profile.get("name", ""))])
-				return {"attacks": 0, "silent": "no living bearers"}
-			var scaled: int = per_copy * mini(bearers, sighted)
-			return {"attacks": scaled, "silent": "" if scaled > 0 else _volley_silence(sighted)}
-	var flat: int = effective_attacks(int(profile.get("attacks", 0)), sighted, max_models)
-	return {"attacks": flat, "silent": "" if flat > 0 else _volley_silence(sighted)}
+## NML-1035: per-profile scaled attacks and silence cause from `NmlCore.combat_scaled_attacks_report`.
+static func scaled_attacks_report(member: GameUnit, profile: Dictionary, sighted: int, max_models: int) -> Dictionary:
+	var has_loadout := false
+	var names := PackedStringArray()
+	var atks := PackedInt64Array()
+	for m in (member.models if member != null else []):
+		var ws: Array = (m as ModelInstance).properties.get("weapons", []) if m is ModelInstance else []
+		has_loadout = has_loadout or not ws.is_empty()
+		for w in (ws if m is ModelInstance and (m as ModelInstance).is_alive else []):
+			names.append(str(w.get("name", "")) if w is Dictionary else (str(w.name) if "name" in w else ""))
+			atks.append(int(w.get("attacks", 0)) if w is Dictionary else (int(w.attacks) if "attacks" in w else 0))
+	var ans: Dictionary = CoreActivation.rules_core().combat_scaled_attacks_report(int(profile.get("attacks", 0)),
+		int(profile.get("count", 1)), sighted, max_models, str(profile.get("name", "")), has_loadout, names, atks)
+	if str(ans.get("silence", "")) == "no_living_bearers" and member != null:
+		honesty_alarm("dead-weapon volley", "%s tried to fire '%s' with zero living bearers" % [member.get_name(), str(profile.get("name", ""))])
+	return {"attacks": int(ans.get("attacks", 0)), "silent": _volley_silence(str(ans.get("silence", "")))}
 
 
-static func _volley_silence(sighted: int) -> String:
-	return "no models in range or sight" if sighted <= 0 else "no attacks"
+static func _volley_silence(code: String) -> String:
+	return {"no_living_bearers": "no living bearers", "no_sighted": "no models in range or sight", "no_attacks": "no attacks"}.get(code, "")
 
 
 static func unit_in_reserve(u: GameUnit) -> bool:
@@ -2865,9 +2866,8 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 		"rule": "%s: a unit out of coherency at activation start MUST act to regroup — gather the stragglers before anything else" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"candidates": [], "chosen": "regroup (rush)" if rush else "regroup", "why": "torn at activation start (casualties)",
 		"data": {"models": models.size(), "now_coherent": bool(r.get("ok", false)) and not bool(r.get("torn", true))}})
-	# Post-move shooting: an Advance may fire — open the gate against whatever is now reachable.
-	var shoot_range := _gate_reach_in(unit) if not rush else 0
-	if shoot_range > 0:
+	# Regroup uses the chosen gather even when a best-effort move leaves the unit torn.
+	if not CoreActivation.rules_core().rush_blocks_shooting(int(pick["kind"])):
 		var retgt := best_shoot_target_now(unit, false)   # a regroup move never Holds
 		if retgt != null:
 			report["target"] = retgt
@@ -4550,7 +4550,7 @@ static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictiona
 	if amp != 0:
 		net += amp
 		notes.append("Spell Amplifier %+d" % amp)
-	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiSpell.CAST_BASE_TARGET))
+	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
 	return {"net": net, "notes": notes, "target": clampi(base - net, 2, 6)}
 
 
@@ -4579,7 +4579,7 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 ## the plan stays blind (`priced_net = 0`). The human resolver always folds.
 func caster_cast_target(unit: GameUnit, from_73_only := false) -> int:
 	if unit == null or (from_73_only and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36):
-		return AiSpell.CAST_BASE_TARGET
+		return int(AiEv.core.spell_defaults()["cast_target"])
 	var conduit := caster_conduit(unit)
 	return int(caster_casting_net(unit, int(conduit.get("mod", 0)))["target"])
 
@@ -4675,7 +4675,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 	# — Token economy (officially open — the EV heuristics fill it): boost from OTHER friendly casters
 	#   within 18" LoS (+1 each), gated by the difficulty's spend_boosts (default sharp AI spends). —
 	var threshold := int(chosen.get("threshold", 0))
-	var base_target := int(RulesRegistry.unit_param(member, "Caster", "cast_target", AiSpell.CAST_BASE_TARGET))
+	var base_target := int(RulesRegistry.unit_param(member, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
 	# MOR-15b — the AI prices the same casting net the table folds (records + conduit +
 	# amplifier from epoch 73), but returns the raw `base_target` so the resolver does not
 	# fold it twice.
@@ -5047,7 +5047,7 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array:
-	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiSpell.AURA_RANGE_IN))
+	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
 	var from := unit_centre(caster_unit)
 	var out: Array = []
 	# X3 (test game 2, B7): an ATTACHED caster hero appears TWICE in this walk — through its host's
@@ -5400,35 +5400,37 @@ static func sight_axes_mm(model: ModelInstance) -> Vector2:
 	return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32)))
 
 
+static func _sight_heights_for(epoch: int) -> Object:
+	if _sight_heights == null:
+		_sight_heights = ClassDB.instantiate("NmlSight")
+		_sight_heights_epoch = -1
+	if _sight_heights_epoch != epoch:
+		_sight_heights.load_terrain({}, epoch)
+		_sight_heights_epoch = epoch
+	return _sight_heights
+
+
 ## A model's height (metres) off the core's base table at the game's rules epoch (`NmlSight.shaped_height_m`): the eye
 ## every sight caller uses. A null model is a 32 mm infantry model.
 static func sight_height_m(model: ModelInstance) -> float:
 	var axes := sight_axes_mm(model)
-	if _sight_heights == null:
-		_sight_heights = ClassDB.instantiate("NmlSight")
-	return float(_sight_heights.shaped_height_m(model_base_radius_m(model), axes.x, axes.y, AiActRecorder.rules_epoch))
+	return float(_sight_heights_for(AiActRecorder.rules_epoch).shaped_height_m(
+		model_base_radius_m(model), axes.x, axes.y, AiActRecorder.rules_epoch))
 
 
 static var _sight_heights: Object = null
+static var _sight_heights_epoch: int = -1
 
 
-## Representative sight height (METRES) of a unit: its TALLEST alive model incl. attached heroes, each off the core's
-## table, floored at a 32 mm infantry model (core `sight::unit_height_m`). The shooting gate's cylinder and the sight
-## fan's eye both read it.
+## Representative sight height (METRES) of a unit: packs living model rows (host plus attached heroes) and asks
+## `NmlSight.unit_shape` (core `sight::unit_height_m`: tallest living model, floored at 32 mm). The shooting gate's
+## cylinder and the sight fan's eye both read it.
 static func unit_sight_height_m(unit: GameUnit) -> float:
-	var h: float = sight_height_m(null)
-	if unit == null:
-		return h
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for mm in members:
-		var member := mm as GameUnit
-		if member == null:
-			continue
-		for m in member.get_alive_models():
-			h = maxf(h, sight_height_m(m))
-	return h
+	var rows := PackedFloat64Array()
+	if unit != null:
+		for m in unit.get_alive_models_with_attached():
+			rows.append_array(sight_row(m))
+	return float(_sight_heights_for(AiActRecorder.rules_epoch).unit_shape(rows)[1])
 
 
 ## The largest base radius among the moving models (unit + attached heroes) — the planner clearance.
@@ -5564,9 +5566,13 @@ static func sim_move_bands(unit: GameUnit) -> Dictionary:
 
 
 static func musician_move_bonus_in(unit: GameUnit) -> float:
-	if unit == null or not RulesRegistry.unit_rule_active(unit, "Musician"):
-		return 0.0
-	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", CoreActivation.rules_core().combat_musician_move_bonus_in()))
+	var system := RulesRegistry.system_of_unit(unit)
+	# Live rosters can carry Array[String]. The binding accepts an untyped array including dictionary entries.
+	var rules: Array = []
+	if unit != null:
+		rules.assign(unit.get_special_rules())
+	return float(CoreActivation.rules_core().musician_bearer_bonus_in(rules,
+		RulesRegistry.map_for(system).is_empty(), RulesRegistry.lookup(system, RulesRegistry.faction_of_unit(unit), "Musician")))
 
 
 ## The Bounding family's carried rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...), [] without one.
@@ -6687,7 +6693,7 @@ func state_digest() -> String:
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
 ## winner through as `first_opener`.
 func roll_off() -> int:
-	var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+	var r: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("roll_off_stream", _rng)   # the rules core draws the dice and advances _rng inside the binding
 	for pair: Array in r["attempts"]:
 		_record_roll_off(int(pair[0]), int(pair[1]))
 	return int(r["winner"])
@@ -6931,10 +6937,11 @@ func filter_limited(unit: GameUnit, profiles: Array) -> Array:
 
 ## OPR "Determine Attacks": only living models' weapons count, so scale
 ## a weapon group's attacks by alive/max. Pure — used by the real combat path to stop dead models attacking.
+## The rules core answers the scaling (`NmlCore.combat_effective_attacks`, `combat::effective_attacks` — the same
+## ratio the resolver already scales by); this stays the forwarding adapter its callers (the volley report and
+## the tests) read: no bearer choice happens here, the core computes the number the table shows.
 static func effective_attacks(base_attacks: int, alive: int, max_models: int) -> int:
-	if max_models <= 0:
-		return base_attacks
-	return maxi(0, int(round(float(base_attacks) * float(alive) / float(max_models))))
+	return int(CoreActivation.rules_core().combat_effective_attacks(base_attacks, alive, max_models))
 
 
 ## X2 (test game 2, B15 — dead bearers kept fighting): copies of the named weapon in LIVING models'
@@ -7655,14 +7662,10 @@ func unit_centre(unit: GameUnit) -> Vector3:
 	return MoveIntent.anchor_of(pts)
 
 
-## D-GATE6 (rules 3.6): the distance a charge is measured from — before any model moves, closest model to
-## closest model, base edge to base edge (the core's `modifier_distance_in`, no height filter). Below
-## EPOCH_73_V36 the intent's unit-centre distance `centre_in` stands; a pair with no live shapes keeps it too.
+## D-GATE6 (rules 3.6): pre-charge / nearest-model distance asked of `CoreActivation.charge_from_in` ->
+## `NmlCore.charge_from_in` (`combat::charge_from_distance_in`); forwards living bases + `centre_in` + `start_xz`.
 func charge_from_in(unit: GameUnit, target: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
-	if target == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return centre_in
-	var gap: float = CoreActivation.melee_gap(unit, target, false, start_xz)["gap_in"]
-	return gap if gap != INF else centre_in
+	return CoreActivation.charge_from_in(unit, target, centre_in, start_xz)
 
 
 ## AI-G4 (rules 3.6, Shooting): a model fires when its weapon reaches a MODEL of the target, so the AI's reach
@@ -8395,15 +8398,15 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
 	var kind := deploy_unit_kind(unit)
+	var enemy_bases := bases_of_slot(human_slot)
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
 			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
 			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
 			"facing_rad": first.rotation.y if first != null and is_instance_valid(first) else 0.0},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
-		"occupied": discs.call(_deploy_alt["occupied"]),
-		"friends": discs.call(friends),
-		"enemy": discs.call(bases_of_slot(human_slot, null, is_scout)),
+		"occupied": discs.call(_deploy_alt["occupied"]), "friends": discs.call(friends),
+		"enemy": discs.call(enemy_bases), "enemy_scouts": enemy_bases.map(func(o): return bool((o as Dictionary).get("scout", false))),
 		"objectives": marks, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048],
 		"rules_epoch": AiActRecorder.rules_epoch}
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -8585,11 +8588,10 @@ static func _gate_in(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, floorf(v)) else "%.1f" % v
 
 
-## Live bases of one slot's units on the table as [{"pos", "radius"}], optionally without one unit. A model still on
-## its side tray (off the table) is no deployed unit: it never counts for a distance gate ("within 6\" of a friendly
-## unit", "more than 12\" from enemy units") nor as an enemy of the AI's placement.
-func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool = false,
-		non_vanguard_only: bool = false) -> Array:
+## Live bases of one slot's units on the table as [{"pos", "radius", "scout"}], optionally without one unit.
+## A model still on its side tray (off the table) is no deployed unit. `scout` is the core door's fact
+## (`NmlCore.deploy_scout`); filtering enemy bases for a rule belongs to the core (`NmlCore.deploy_place`).
+func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
@@ -8598,17 +8600,14 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool
 		var gu := u as GameUnit
 		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
 			continue
-		if non_scout_only and unit_has_scout(gu):
-			continue
-		if non_vanguard_only and unit_has_vanguard(gu):
-			continue
+		var is_scout := unit_has_scout(gu)
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null and is_instance_valid(mi.node):
 				var p := mi.node.global_position
 				if absf(p.x) > half.x or absf(p.z) > half.y:
 					continue   # on the side tray
-				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi)})
+				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi), "scout": is_scout})
 	return out
 
 
@@ -9117,16 +9116,28 @@ func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
 	return ans
 
 
-## D8a adapter: throws the round's arrival die once for every unit in `held` (the core's `rolls`; `die` is
-## Callable() -> int, the real tray in a game), asks the core door mission_arrivals who arrives and stamps the answer
-## (online the stamp rides the wire: the host rolls, the owner's hand-over reads it). Returns [{unit, roll, arrives}].
-func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arrive_on: int, die: Callable) -> Array:
+## D8a adapter: asks the rules core (`NmlCore.mission_arrivals_draw` when `die` is a stream-bound `NmlCore` instance,
+## or `NmlCore.mission_arrivals` when a unit test supplies a `Callable() -> int`) for each held unit's arrival die and
+## verdict, stamps `mission_arrival_round` (synced online via `_sync_unit_latch`), and returns `[{unit, roll, arrives}]`.
+func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arrive_on: int, die: Variant) -> Array:
 	var out: Array = []
 	var faces := PackedInt64Array()
-	for gu in held:
-		faces.append(int(die.call()))   # the tray throws; the rules core says who arrives
-	var arrives: Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
-	for i in held.size():
+	var arrives: Array = []
+	if die is Callable:
+		for gu in held:
+			faces.append(int((die as Callable).call()))
+		arrives = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
+	elif die is Object:
+		var ans: Dictionary = (die as Object).call("mission_arrivals_draw", held.size(), round_number, from_round, arrive_on)
+		if ans.is_empty():
+			push_error("NmlCore.mission_arrivals_draw refused: %s" % str((die as Object).call("last_error")))
+			return out
+		faces = ans["faces"]
+		arrives = ans["arrives"]
+	else:
+		push_error("mission_arrival_rolls: expected NmlCore or die callable")
+		return out
+	for i in mini(held.size(), faces.size()):
 		var ok: bool = i < arrives.size() and bool(arrives[i])
 		_sync_unit_latch(held[i] as GameUnit, "mission_arrival_round", round_number if ok else 0)
 		out.append({"unit": held[i], "roll": int(faces[i]), "arrives": ok})
@@ -9520,13 +9531,8 @@ func occupied_from_live_bases() -> Array:
 	return out
 
 
-const DEPLOY_SPACING_M := 0.04   # compact deployment grid: model-centre spacing (~1.6", coherent)
-const DEPLOY_COLS := 5           # models per rank in the deployment grid
-
-
-## The models a deployment drop places: the unit's own alive models PLUS its attached heroes' — heroes
-## deploy with their unit, in the same grid (coherency).
 func _deploy_models(unit: GameUnit) -> Array:
+	# Joined heroes deploy in the same grid as their host.
 	var out: Array = unit.get_alive_models()
 	if unit.has_method("get_attached_heroes"):
 		for h in unit.get_attached_heroes():
@@ -9535,17 +9541,10 @@ func _deploy_models(unit: GameUnit) -> Array:
 	return out
 
 
-## Footprint radius of the COMPACT grid the unit takes at deployment (not its staging formation). Includes
-## the outer models' BASE radius so the whole footprint — bases, not just centres — is measured for clear
-## ground and spacing (field-test finding 1: a model centre cleared terrain but its base overlapped it).
+## Give the core the live grid size and the largest base radius, including joined heroes.
 func _deploy_footprint_radius(unit: GameUnit) -> float:
 	var models: Array = _deploy_models(unit)
-	var n: int = maxi(models.size(), 1)
-	var cols: int = mini(n, DEPLOY_COLS)
-	var rows: int = int(ceil(float(n) / float(DEPLOY_COLS)))
-	var half_w: float = float(cols - 1) * DEPLOY_SPACING_M * 0.5
-	var half_d: float = float(rows - 1) * DEPLOY_SPACING_M * 0.5
-	return sqrt(half_w * half_w + half_d * half_d) + _deploy_base_radius(models) + 0.01
+	return CoreActivation.rules_core().deploy_footprint_radius(models.size(), _deploy_base_radius(models))
 
 
 ## The largest base radius (metres) among a unit's deployment models — the per-model base extent the
