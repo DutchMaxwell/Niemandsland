@@ -850,3 +850,40 @@ func test_esc_after_a_point_advance_holds_fire(timeout := 60000) -> void:
 	assert_int(_main._solo_pending_replies).is_equal(0)
 	for r in rings:
 		assert_bool(is_instance_valid(r)).override_failure_message("a lit ring survived Esc").is_false()
+
+
+## The automatic actions use Musician, but do not roll Wolfborn or include its manual drag maximum.
+func test_musician_auto_rings_match_the_reachable_landings(timeout := 60000) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Pack", 0.0)
+	unit.unit_properties.merge({"game_system": "gf", "faction_folder": "wolf_brothers",
+		"base_size_round": 32, "special_rules": ["Musician", "Wolfborn"]})
+	var foe := _pickable(2, "Foe", -13.75)
+	foe.unit_properties["base_size_round"] = 32
+	foe.is_activated = true
+	await _runner.simulate_frames(1)
+	var model := unit.models[0] as ModelInstance
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	var goal := cam.unproject_position(Vector3(21.0 * INCH, 0, 0))
+	for verb in [AiDecision.Action.CHARGE, AiDecision.Action.RUSH, AiDecision.Action.ADVANCE]:
+		await _begin_auto(unit, verb)
+		var root := model.node.get_node(RangeRingController.SPELL_PREVIEW_NODE_NAME)
+		var ring := root.find_children("*", "MeshInstance3D", true, false).front() as MeshInstance3D
+		var reach := (ring.mesh.get_aabb().size.x * 0.5 - SoloController.model_base_radius_m(model)) / INCH
+		assert_float(reach).is_equal_approx(7.0 if verb == AiDecision.Action.ADVANCE else 13.0, 0.01)
+		if verb == AiDecision.Action.CHARGE:
+			var gap := CoreActivation.melee_gap_in(unit, foe)
+			assert_float(gap).is_greater(12.0)
+			await _click(_pick_point(foe))
+			assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+			assert_float(gap).is_less_equal(reach)
+		else:
+			await _click(goal)
+			assert_float(_shown_point_landing()[0].pos.x / INCH).is_equal_approx(reach, 0.01)
+		if verb == AiDecision.Action.ADVANCE:
+			await _runner.simulate_frames(1)
+			await _click(goal)
+			await E2EBoot.settle(get_tree())
+			assert_float(model.node.global_position.x / INCH).is_equal_approx(reach, 0.01)
+		else:
+			await _click(goal, MOUSE_BUTTON_RIGHT)
