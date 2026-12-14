@@ -40,6 +40,24 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
+## makes the whole set unsuitable for the core's on-table activation query.
+static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+	var ids := PackedStringArray()
+	var rows := PackedInt64Array()
+	for u in units:
+		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
+			return {"ok": false, "reason": "unit_id"}
+		var host := u.get_attached_to() as GameUnit
+		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) or army.transport_of(u) != null:
+			return {"ok": false, "reason": "reserve_or_cargo"}
+		ids.append(u.unit_id)
+		rows.append(int(u.is_activated))
+		rows.append(u.get_alive_count())
+		rows.append(host.get_alive_count() if host != null else -1)
+	return rules_core().activation_set(ids, rows, AiActRecorder.rules_epoch)
+
+
 ## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
 ## its living models' positions and base radii and the models it was built with, over the controller's board read
 ## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.

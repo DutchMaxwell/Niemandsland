@@ -783,7 +783,11 @@ func eligible_units_for(slot: int) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
-	for u in army_manager.get_game_units_for_player(slot):
+	var units := army_manager.get_game_units_for_player(slot)
+	var batch := CoreActivation.activation_pool(army_manager, units)
+	if batch.ok:
+		return Array(batch.ids).map(army_manager.get_game_unit_by_id)
+	for u in units:
 		if is_eligible(u):
 			out.append(u)
 	return out

@@ -658,6 +658,28 @@ impl NmlCore {
         st.can_activate_table(u, player, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// One owner's on-table units in army order. Rows are activated, alive, host alive (-1 if unattached).
+    /// Refuse the whole set if an old record and the table disagree about a lone hero.
+    #[func]
+    fn activation_set(&self, ids: PackedStringArray, rows: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
+        if rows.len() != 3 * ids.len() { return actcall::not_ok("activation rows"); }
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let mut eligible = PackedStringArray::new();
+        let mut reasons = VarDictionary::new();
+        for (id, row) in ids.as_slice().iter().zip(rows.as_slice().chunks_exact(3)) {
+            let host = (row[2] >= 0).then_some(row[2]);
+            let blocker = nml_core::state::activation_blocker(row[0] != 0, row[1], host, epoch);
+            if blocker == Some("legacy_host") { return actcall::not_ok("legacy_host"); }
+            if blocker.is_none() { eligible.push(id); }
+            reasons.set(id, blocker.unwrap_or("eligible"));
+        }
+        let mut out = VarDictionary::new();
+        out.set("ok", true);
+        out.set("ids", &eligible);
+        out.set("reasons", &reasons);
+        out
+    }
+
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
     /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
     /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",

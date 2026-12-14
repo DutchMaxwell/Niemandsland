@@ -767,6 +767,16 @@ pub struct State {
     pub precision_used: Rc<Vec<Vec<String>>>,
 }
 
+/// Activation within one owner's roster. Only a folded hero supplies a host count.
+/// A pre-139 recording refuses the lone hero where the live table lets it act.
+pub fn activation_blocker(activated: bool, alive: i64, host_alive: Option<i64>, rules_epoch: u32) -> Option<&'static str> {
+    if activated { return Some("activated"); }
+    if alive <= 0 { return Some("destroyed"); }
+    let host = host_alive?;
+    if host > 0 { return Some("attached"); }
+    (!crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_139_LONE_HERO_ACTIVATES)).then_some("legacy_host")
+}
+
 impl State {
 
     /// NML-1073 M5 D1-B4b — may unit `i` take an activation of its OWN this
@@ -794,14 +804,10 @@ impl State {
         // GF Advanced Rules v3.5.1 p.14: a joined hero whose host unit is wiped out "fights on alone" — it IS the
         // unit now and activates on its own (`SoloController.is_eligible` solo_controller.gd:561-571, NML-1087).
         // Below `EPOCH_139_LONE_HERO_ACTIVATES` every joined hero is refused, as the core always answered.
-        let lone_hero = self.attached_to[i].is_some_and(|host| {
-            crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_139_LONE_HERO_ACTIVATES)
-                && self.alive.get(host).copied().unwrap_or(0) <= 0
-        });
+        let host_alive = self.attached_to[i].filter(|_| hero_attach)
+            .map(|host| self.alive.get(host).copied().unwrap_or(0));
         self.player[i] == player
-            && !self.activated[i]
-            && self.alive[i] > 0
-            && !(hero_attach && self.attached_to[i].is_some() && !lone_hero)
+            && activation_blocker(self.activated[i], self.alive[i], host_alive, rules_epoch).is_none()
     }
 
     /// The TABLE's activation reading (`SoloController.is_eligible`): the joined-hero fold (`hero_attach` on) with
@@ -966,6 +972,17 @@ mod lone_hero_tests {
 
     fn living_host() -> State {
         state(1, "[1]", "[0.016]", "[[0.0,0.0,0.0]]")
+    }
+
+    #[test]
+    fn activation_reasons_distinguish_the_legacy_lone_hero_gap() {
+        let epoch = EPOCH_139_LONE_HERO_ACTIVATES;
+        assert_eq!(activation_blocker(false, 1, None, epoch), None);
+        assert_eq!(activation_blocker(true, 1, None, epoch), Some("activated"));
+        assert_eq!(activation_blocker(false, 0, None, epoch), Some("destroyed"));
+        assert_eq!(activation_blocker(false, 1, Some(1), epoch), Some("attached"));
+        assert_eq!(activation_blocker(false, 1, Some(0), epoch), None);
+        assert_eq!(activation_blocker(false, 1, Some(0), EPOCH_138_GENERIC_AURA), Some("legacy_host"));
     }
 
     /// GF Advanced Rules v3.5.1 p.14: a lone joined hero "fights on alone" and
