@@ -4,10 +4,9 @@
   gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs > shard3.log      (one per shard job)
   shard_weights_from_logs.py shard*.log [-o test/shard_weights.json]
 
-A suite's seconds = the timestamp of the next `Run Test Suite:` line (the `Overall Summary:` line
-for the last suite of a log) minus its own. Logs of several runs are fine: the median per suite wins.
-Suites that no longer exist on disk (cwd = repo root) are dropped, because shard_assign.py --check
-rejects a weight line for a deleted suite; --keep-missing turns that off. Output format = the
+Use complete successful first-attempt job logs. Each process prints its log after it finishes,
+so only gdUnit's own elapsed fields measure suite time. Take the median across runs. Drop paths
+missing on disk unless --keep-missing is set. Output format matches the
 existing file: sorted keys, one decimal, minimum 0.1.
 """
 import argparse
@@ -15,33 +14,75 @@ import os
 import re
 import statistics
 import sys
-from datetime import datetime, timezone
+from pathlib import Path
 
-ANSI = re.compile(r"\x1b\[[0-9;]*m")
-STAMP = r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z"
-SUITE = re.compile(rf"^{STAMP} Run Test Suite: res://(\S+)")
-SUMMARY = re.compile(rf"^{STAMP} Overall Summary:")
+ANSI = re.compile(r"\x1b\[[0-9;]*[mK]")
+STAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ")
+ELAPSED = re.compile(r"(?:(?:(?:(\d+)h )?(\d+)min )?(\d+)s )?(\d+)ms")
+COUNTS = r"(\d+) test cases \| 0 errors \| 0 failures \| \d+ flaky \| \d+ skipped \| \d+ orphans \|"
 
 
-def epoch(sec, frac):
-    t = datetime.strptime(sec, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
-    return t.timestamp() + (float("0." + frac) if frac else 0.0)
+def milliseconds(value):
+    match = ELAPSED.fullmatch(value)
+    if not match:
+        raise ValueError(f"invalid elapsed time {value!r}")
+    h, m, s, ms = map(int, match.groups("0"))
+    if h >= 24 or m >= 60 or s >= 60 or ms >= 1000:
+        raise ValueError(f"elapsed time out of range {value!r}")
+    return ((h * 60 + m) * 60 + s) * 1000 + ms
 
 
 def suite_seconds(text):
-    """{suite: seconds} of one log. A last suite without an Overall Summary line has no end: skipped."""
-    starts, end = [], None
+    """Validate each process independently before accepting the whole job."""
+    results, expected, declared = {}, {}, set()
+    path = None
+    pending = count = cases = total = 0
+    summary = executed = False
     for raw in text.splitlines():
-        line = ANSI.sub("", raw).lstrip("\ufeff")
-        m = SUITE.match(line)
-        if m:
-            starts.append((epoch(m[1], m[2]), m[3]))
-            continue
-        m = SUMMARY.match(line)
-        if m:
-            end = epoch(m[1], m[2])
-    stops = [t for t, _ in starts[1:]] + ([end] if end is not None else [])
-    return {path: stop - t for (t, path), stop in zip(starts, stops)}
+        line = STAMP.sub("", ANSI.sub("", raw).lstrip("\ufeff")).strip()
+        if m := re.fullmatch(r"slice (\d+): (\d+) suite\(s\)", line):
+            if m[1] in declared or not int(m[2]):
+                raise ValueError("duplicate or empty slice")
+            declared.add(m[1])
+            expected[m[1]] = int(m[2])
+        elif line.startswith("##[group]slice "):
+            m = re.fullmatch(r"##\[group\]slice (\d+) \(exit 0\)", line)
+            if not m or pending or count or m[1] not in expected:
+                raise ValueError("failed or incomplete slice")
+            pending = expected.pop(m[1])
+        elif line.startswith("Run Test Suite:"):
+            m = re.fullmatch(r"Run Test Suite: res://(test/\S+_test\.gd)", line)
+            if not m or summary or m[1] in results or path is not None or (declared and not pending):
+                raise ValueError("duplicate or unmatched suite")
+            path = m[1]
+            count += 1
+        elif line.startswith("Statistics:"):
+            m = re.fullmatch(r"Statistics: " + COUNTS + r" PASSED (.+)", line)
+            if not m or not count or path is None:
+                raise ValueError("failed or unmatched suite statistics")
+            elapsed = milliseconds(m[2])
+            cases += int(m[1])
+            total += elapsed
+            results[path] = elapsed / 1000
+            path = None
+        elif line.startswith("Overall Summary:"):
+            m = re.fullmatch(r"Overall Summary: " + COUNTS, line)
+            if not m or summary or not count or path is not None or int(m[1]) != cases:
+                raise ValueError("incomplete suite summary")
+            summary = True
+        elif line.startswith("Executed test suites:"):
+            if not summary or executed or line != f"Executed test suites: ({count}/{count})":
+                raise ValueError("incomplete suite count")
+            executed = True
+        elif line.startswith("Total execution time:"):
+            # GdUnitTestReporter accumulates the same integer milliseconds at each suite end.
+            if not executed or (pending and count != pending) or not total or milliseconds(line.split(": ")[-1]) != total:
+                raise ValueError("inconsistent slice total")
+            pending = count = cases = total = 0
+            summary = executed = False
+    if not results or count or pending or expected:
+        raise ValueError("empty or incomplete job log")
+    return results
 
 
 def median_weights(logs):
@@ -64,7 +105,10 @@ def main():
     ap.add_argument("-o", "--output", help="write here instead of stdout")
     ap.add_argument("--keep-missing", action="store_true", help="keep suites that are not on disk")
     a = ap.parse_args()
-    weights = median_weights([open(p, encoding="utf-8", errors="replace").read() for p in a.logs])
+    try:
+        weights = median_weights(Path(p).read_text(encoding="utf-8", errors="replace") for p in a.logs)
+    except ValueError as exc:
+        ap.error(str(exc))
     if not a.keep_missing:
         gone = sorted(p for p in weights if not os.path.exists(p))
         weights = {p: w for p, w in weights.items() if p not in gone}
