@@ -15254,7 +15254,32 @@ func _on_load_failed(error: String) -> void:
 ## Load a battle from a path passed via the startup menu
 func _load_pending_battle(path: String) -> void:
 	print("Loading pending battle from startup menu: %s" % path.get_file())
+	var loading: LoadingOverlay
+	if _tutorial_board_pending or _scenario_mode:
+		var state: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var specs := ScenarioLoader.model_specs(state) if state is Dictionary else []
+		while not specs.is_empty():
+			loading = LoadingOverlay.new()
+			loading.fade_in = false
+			add_child(loading)
+			_army_loading_overlay = loading
+			if await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading):
+				break
+			# Release any pending catalogue update before retrying.
+			_army_loading_overlay = null
+			loading.queue_free()
+			var prompt := PromptCard.new("Miniatures unavailable",
+				"Check your connection and try again.", "Retry", "Main menu")
+			add_child(prompt)
+			if not await prompt.answer():
+				_on_end_battle_confirmed()
+				return
+		if _tutorial_board_pending and _tutorial_mode:
+			call_deferred("_start_tutorial")
 	var error = await save_manager.load_game(path)
+	if loading != null:
+		_army_loading_overlay = null
+		loading.queue_free()
 	if error != OK:
 		push_error("Failed to load pending battle: %d" % error)
 
@@ -16159,8 +16184,8 @@ func _on_table_revealed() -> void:
 		fade.tween_property(backdrop.get_child(0), "modulate:a", 0.0, HudTokens.DUR_SCREEN)
 		fade.tween_callback(backdrop.queue_free)
 
-	# Guided tutorial: the UI is now revealed, so start the director on the live table.
-	if _tutorial_mode:
+	# A bundled board starts the director after prefetch, outside the download wait.
+	if _tutorial_mode and not _tutorial_board_pending:
 		call_deferred("_start_tutorial")
 
 
@@ -16169,8 +16194,8 @@ func _on_table_revealed() -> void:
 ## ============================================================================
 
 ## How long to wait for the bundled tutorial board to produce units before running
-## the tutorial degraded (banner-only spotlights, no unit target). Generous: the very
-## first tutorial launch may download both factions' models (54 minis) from the CDN.
+## the tutorial degraded (banner-only spotlights, no unit target). Model downloads
+## finish before this timer starts.
 const TUTORIAL_BOARD_TIMEOUT_S := 120.0
 
 ## Wait for the bundled board (queued on the pending-load path), then hand control to
