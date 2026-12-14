@@ -4801,13 +4801,11 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 			weapons.append_array((mem.source_data as OPRApiClient.OPRUnit).weapons)
 	var units: Array = []
 	var enemies: Array = []
-	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.ai_slot):
-		var eu := e as GameUnit
+	for eu: GameUnit in main.opr_army_manager.get_game_units_for_player(main.solo_controller.ai_slot):
 		if eu == null:
 			continue
 		var discs := PackedFloat64Array()
-		for m in eu.models:
-			var mi := m as ModelInstance
+		for mi: ModelInstance in eu.models:
 			if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
 				discs.append_array(PackedFloat64Array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)]))
 		units.append(eu)
