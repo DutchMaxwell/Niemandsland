@@ -283,6 +283,31 @@ func test_the_menu_button_opens_and_closes_the_column(timeout := 120000) -> void
 	assert_bool(_scroll().visible).override_failure_message("× did not close the game menu").is_false()
 
 
+func test_scrolled_menu_keeps_close_clicks_out_of_next_round(timeout := 120000) -> void:
+	await _open_menu()
+	var panel := _scroll()
+	var menu: Button = _main.hamburger_button
+	var next_round := _button("Next Round")
+	# Make the short empty-table menu scroll as far as a game with two armies.
+	var spacer: Control = auto_free(Control.new())
+	spacer.custom_minimum_size.y = panel.size.y
+	panel.get_node("LeftPanelVBox").add_child(spacer)
+	await _runner.simulate_frames(3)
+	var at := menu.get_global_rect().get_center()
+	panel.scroll_vertical = roundi(next_round.get_global_rect().get_center().y - at.y)
+	await _runner.simulate_frames(3)
+	assert_bool(panel.get_global_rect().has_point(at)).is_false()
+	assert_bool(next_round.get_global_rect().has_point(at)).override_failure_message(
+		"the scrolled row must overlap the close point in canvas coordinates").is_true()
+	var actions: Array[String] = []
+	next_round.pressed.connect(func() -> void: actions.append("round"))
+	menu.pressed.connect(func() -> void: actions.append("close"))
+	await _click(menu)
+	await get_tree().create_timer(0.3).timeout
+	assert_array(actions).is_equal(["close"])
+	assert_bool(panel.visible).is_false()
+
+
 func test_every_control_of_rows_2_to_4_is_in_the_open_menu(timeout := 120000) -> void:
 	var missing: Array = await _missing_controls()
 	assert_array(missing).override_failure_message("today's menu controls missing: %s" % str(missing)).is_empty()
