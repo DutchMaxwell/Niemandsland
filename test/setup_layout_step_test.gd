@@ -296,6 +296,11 @@ func test_the_board_card_waits_for_its_kit() -> void:
 	assert_bool(card.disabled).override_failure_message("a board without its kit can be chosen").is_true()
 	var texts: Array = card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 	assert_array(texts).contains(["Downloading the board kit ... 37 %"])
+	answer["state"] = "offline"
+	step.call("poll_kit")
+	assert_bool(card.disabled).is_true()
+	texts = card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+	assert_array(texts).contains(["The board kit could not be downloaded. Check your connection."])
 	answer.merge({"state": "ready", "pct": 100}, true)   # in place: the stub holds this dictionary
 	step.call("poll_kit")
 	assert_bool(card.disabled).is_false()
@@ -402,18 +407,8 @@ func test_the_rails_rows_stand_flush() -> void:
 	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)
 
 
-## GENCLICK: without the rules core the board card says so in its caption, and a click puts the reason under the cards
-## (red before: the caption offered Tiefwerk and the click did nothing).
-func test_the_board_card_without_the_rules_core_says_why() -> void:
-	var step := _step(Vector2(4, 4), "gff")
-	if step == null or _way(step, "board") == null:
-		return
-	_layout.set("core_loaded", false)
-	step.call("_refresh")
-	var card := _way(step, "board")
-	var texts: Array = card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
-	assert_bool(texts.any(func(t: String) -> bool: return t.contains("rules core"))) \
-		.override_failure_message("caption: %s" % [texts]).is_true()
-	card.pressed.emit()
-	var note := (step.get("_note") as Label).text
-	assert_str(note).contains("rules core")
+## The start menu already refuses to open setup without the core.
+func test_the_board_card_does_not_repeat_the_startup_check() -> void:
+	var source := FileAccess.get_file_as_string(SCRIPT)
+	assert_str(source).contains("func _refresh(")
+	assert_bool(source.contains("core_loaded") or source.contains('class_exists("NmlCore")')).is_false()

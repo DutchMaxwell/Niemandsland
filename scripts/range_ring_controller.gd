@@ -18,6 +18,7 @@ const RING_RANGES_INCHES: Array[int] = [3, 6, 9, 12, 18, 24]
 ## previewing a spell's reach on hover never touches the player's cycled rings.
 const SPELL_PREVIEW_NODE_NAME: String = "SpellRangePreview"
 const SPELL_PREVIEW_COLOR: Color = Color(0.8, 0.53, 1.0, 0.75)  # purple, matches the spell colour
+var _preview_inches := 0
 var _preview_models: Array = []  # nodes currently showing a spell preview ring
 ## Custom minis without a player_id use this neutral colour.
 const NEUTRAL_COLOR: Color = Color(0.6, 0.6, 0.65)
@@ -69,13 +70,19 @@ func cycle_next_index(index: int) -> int:
 ## Advance every given model's ring one step (off → 3 → 6 → … → 24 → off) and rebuild.
 func cycle(model_nodes: Array) -> void:
 	for node in model_nodes:
-		if not (node is Node3D) or not is_instance_valid(node):
+		if not is_instance_valid(node) or not node is Node3D:
 			continue
-		set_range_for(node, cycle_next_index(_state.get(node, -1)))
+		_set_range(node, cycle_next_index(_state.get(node, -1)))
+	_place_labels(_state.keys())
 
 
 ## Set a model's ring to a specific range index (-1 = off) and (re)build the visual.
 func set_range_for(model_node: Node3D, index: int) -> void:
+	_set_range(model_node, index)
+	_place_labels(_state.keys())
+
+
+func _set_range(model_node: Node3D, index: int) -> void:
 	if not is_instance_valid(model_node):
 		return
 	_clear_ring_node(model_node)
@@ -93,8 +100,7 @@ func current_range_inches(model_node: Node3D) -> int:
 
 
 func clear(model_node: Node3D) -> void:
-	_clear_ring_node(model_node)
-	_state.erase(model_node)
+	set_range_for(model_node, -1)
 
 
 func clear_all() -> void:
@@ -120,10 +126,12 @@ func show_spell_preview(model_nodes: Array, range_inches: int) -> void:
 	clear_spell_preview()
 	if range_inches <= 0:
 		return
+	_preview_inches = range_inches
 	for node in model_nodes:
-		if node is Node3D and is_instance_valid(node):
+		if is_instance_valid(node) and node is Node3D and not _preview_models.has(node):
 			_build_preview_ring(node, range_inches)
 			_preview_models.append(node)
+	_place_labels(_preview_models, _preview_inches)
 
 
 ## Remove the spell-range preview ring(s).
@@ -154,18 +162,6 @@ func _build_preview_ring(model_node: Node3D, range_inches: int) -> void:
 	ring.material_override = mat
 	ring.position = Vector3(0, RING_Y, 0)
 	root.add_child(ring)
-	var label := Label3D.new()
-	label.text = "%d\"" % range_inches
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.render_priority = 9  # above ground stains (issue #82)
-	label.pixel_size = LABEL_PIXEL_SIZE
-	label.font_size = LABEL_FONT_SIZE
-	label.modulate = SPELL_PREVIEW_COLOR
-	label.outline_modulate = Color.BLACK
-	label.outline_size = LABEL_OUTLINE
-	label.position = Vector3(0, RING_Y + 0.02, outer)
-	root.add_child(label)
 	model_node.add_child(root)
 
 
@@ -192,7 +188,62 @@ func _build_ring(model_node: Node3D, range_inches: int) -> void:
 	ring.material_override = mat
 	ring.position = Vector3(0, RING_Y, 0)
 	root.add_child(ring)
+	model_node.add_child(root)
 
+
+## Same distance on different units (or unbound minis) still needs separate labels.
+func _unit_key(model: Node3D) -> Object:
+	if model.has_meta("game_unit") and model.get_meta("game_unit") is GameUnit:
+		return model.get_meta("game_unit")
+	if model.has_meta("model_instance"):
+		var instance := model.get_meta("model_instance") as ModelInstance
+		if instance and instance.unit is GameUnit:
+			return instance.unit
+	return model
+
+
+func _place_labels(models: Array, preview_inches := 0) -> void:
+	var bands := {}
+	var root_name := SPELL_PREVIEW_NODE_NAME if preview_inches else RING_NODE_NAME
+	for model: Node3D in models:
+		var inches := preview_inches if preview_inches else current_range_inches(model)
+		var units: Dictionary = bands.get_or_add(inches, {})
+		units.get_or_add(_unit_key(model), []).append(model)
+		var old := model.get_node(root_name).get_node_or_null("RangeLabel")
+		if old:
+			old.free()
+		var leaving := _model_left.bind(model)
+		if not model.tree_exiting.is_connected(leaving):
+			model.tree_exiting.connect(leaving, CONNECT_ONE_SHOT)
+	for inches in bands:
+		for group in bands[inches].values():
+			_label_band(group, inches, root_name)
+
+
+func _model_left(model: Node3D) -> void:
+	if _state.erase(model):
+		_place_labels(_state.keys())
+	if model in _preview_models:
+		_preview_models.erase(model)
+		_place_labels(_preview_models, _preview_inches)
+
+
+## Local +Z faces the target. For a group use a rear diagonal, choosing the circle
+## that reaches furthest in that direction so the number sits on the outer contour.
+func _label_band(models: Array, range_inches: int, root_name: String) -> void:
+	var owner: Node3D = models[0]
+	var offset := Vector3.BACK * ring_outer_radius_for_props(_props_of(owner), range_inches)
+	if models.size() > 1:
+		var away := (owner.global_basis * Vector3(1, 0, -1)).normalized()
+		var furthest := -INF
+		for model: Node3D in models:
+			var radius := ring_outer_radius_for_props(_props_of(model), range_inches)
+			var local := (model.global_basis.inverse() * away).normalized() * radius
+			var reach := model.to_global(local).dot(away)
+			if reach > furthest:
+				furthest = reach
+				owner = model
+				offset = local
 	var label := Label3D.new()
 	label.name = "RangeLabel"
 	label.text = "%d\"" % range_inches
@@ -201,13 +252,11 @@ func _build_ring(model_node: Node3D, range_inches: int) -> void:
 	label.render_priority = 9  # above ground stains (issue #82)
 	label.pixel_size = LABEL_PIXEL_SIZE
 	label.font_size = LABEL_FONT_SIZE
-	label.modulate = Color.WHITE
+	label.modulate = SPELL_PREVIEW_COLOR if root_name == SPELL_PREVIEW_NODE_NAME else Color.WHITE
 	label.outline_modulate = Color.BLACK
 	label.outline_size = LABEL_OUTLINE
-	label.position = Vector3(0, RING_Y + 0.02, outer)  # at the ring's front, lifted a touch
-	root.add_child(label)
-
-	model_node.add_child(root)
+	label.position = offset + Vector3.UP * (RING_Y + 0.02)
+	owner.get_node(root_name).add_child(label)
 
 
 func _clear_ring_node(model_node: Node3D) -> void:
