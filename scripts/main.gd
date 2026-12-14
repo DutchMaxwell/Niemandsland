@@ -5370,13 +5370,7 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## the effect would apply" persists until consumed; "until the end of the round" (and any
 ## unrecognized wording) expires with the round, as before.
 func _solo_spell_lasts_once(caster: GameUnit, spell_name: String, effect: Dictionary = {}) -> bool:
-	if opr_army_manager != null and opr_army_manager.has_method("get_spells_for_unit"):
-		for sp in opr_army_manager.get_spells_for_unit(caster):
-			if str((sp as Dictionary).get("name", "")) == spell_name:
-				var t := str((sp as Dictionary).get("effect", ""))
-				if not t.is_empty():
-					return SoloController.spell_text_lasts_once(t)
-	return bool(effect.get("once", str(effect.get("duration", "")) == "once"))
+	return SoloController.spell_lasts_once(opr_army_manager, caster, spell_name, effect)
 
 
 func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
@@ -5582,19 +5576,9 @@ func _solo_record_spell_mod(tu: GameUnit, spell_name: String, effect: Dictionary
 
 ## The record a spell effect leaves on its target ({} = nothing to record: no modifier and no grant).
 func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
-	var modifier: Dictionary = effect.get("modifier", {})
-	var grants := str(effect.get("grants_rule", ""))
-	if modifier.is_empty() and grants.is_empty():
+	var rec := SpellsRegistry.effect_fields(spell_name, effect)
+	if rec.is_empty():
 		return {}
-	var rec := {"spell": spell_name, "hit_mod": int(modifier.get("hit_mod", 0)),
-		"def_mod": int(modifier.get("def_mod", 0)),
-		"casting_mod": int(modifier.get("casting_mod", 0)),
-		"morale_mod": int(modifier.get("morale_mod", 0)),
-		"range_in": int(modifier.get("range_in", 0)),
-		"advance_in": int(modifier.get("advance_in", 0)),
-		"rush_in": int(modifier.get("rush_in", 0)),
-		"grants_rule": grants, "scope": str(effect.get("scope", "")),
-		"beneficiary": str(effect.get("beneficiary", "")), "duration": str(effect.get("duration", "round"))}
 	if _solo_is_regen_grant(rec):
 		rec["used"] = bool(effect.get("used", false))
 	# #845 option (b): a vs-target Mark's record carries NO live overlay of its own — its
@@ -5604,7 +5588,7 @@ func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
 		rec["no_live_grant"] = true
 	if rec["hit_mod"] == 0 and rec["def_mod"] == 0 and rec["casting_mod"] == 0 \
 			and rec["morale_mod"] == 0 and rec["range_in"] == 0 and rec["advance_in"] == 0 \
-			and rec["rush_in"] == 0 and grants.is_empty():
+			and rec["rush_in"] == 0 and rec["grants_rule"].is_empty():
 		return {}
 	return rec
 

@@ -154,3 +154,20 @@ static func entry_for(system: String, faction: String, spell_name: String) -> Di
 		if str((sp as Dictionary).get("name", "")) == spell_name:
 			return sp
 	return {}
+
+
+## Common fields of a live spell record, before adding grant bookkeeping.
+static func effect_fields(spell_name: String, effect: Dictionary) -> Dictionary:
+	var modifier: Dictionary = effect.get("modifier", {})
+	var grants := str(effect.get("grants_rule", ""))
+	if modifier.is_empty() and grants.is_empty():
+		return {}
+	return {"spell": spell_name, "hit_mod": int(modifier.get("hit_mod", 0)),
+		"def_mod": int(modifier.get("def_mod", 0)),
+		"casting_mod": int(modifier.get("casting_mod", 0)),
+		"morale_mod": int(modifier.get("morale_mod", 0)),
+		"range_in": int(modifier.get("range_in", 0)),
+		"advance_in": int(modifier.get("advance_in", 0)),
+		"rush_in": int(modifier.get("rush_in", 0)),
+		"grants_rule": grants, "scope": str(effect.get("scope", "")),
+		"beneficiary": str(effect.get("beneficiary", "")), "duration": str(effect.get("duration", "round"))}
