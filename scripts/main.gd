@@ -234,6 +234,7 @@ var _autosave_controller: AutosaveController = null   # kept so a Game School le
 var _scenario_mode: bool = false              # Game School: a bundled lesson scenario is being loaded
 var _scenario_loader: ScenarioLoader = null   # holds the paused-autosave + captured-table lesson state
 var _scenario_chapter: String = ""
+var _lesson_game_over_logged := false
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -2312,9 +2313,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 			if core_h > 0:
 				solo_controller._core_node_ready().release(core_h)
 			PhaseTimer.mark("round", _prof_rd_t0)
-			if not _solo_game_finished:
-				_solo_game_finished = true
-				_solo_show_game_summary()
+			_finish_match_once()
 			break
 		# NML-1003: round-end bookkeeping the single-AI driver runs in
 		# _solo_end_round — fatigue ends with the round; spell records expire via _solo_core_round_begin.
@@ -2627,9 +2626,7 @@ func _solo_end_round() -> void:
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
-		if not _solo_game_finished:
-			_solo_game_finished = true
-			_solo_show_game_summary()
+		_finish_match_once()
 		return
 	_solo_core_round_begin_pending = core_h > 0
 	opr_army_manager.advance_round()
@@ -3016,6 +3013,21 @@ func _solo_lesson_verdict() -> String:
 	return "Draw"
 
 
+func _finish_match_once() -> void:
+	if _solo_game_finished:
+		return
+	if _scenario_mode:
+		var lesson := get_node_or_null("LessonRunner") as LessonRunner
+		if lesson != null and lesson.keeps_table_open():
+			# The final round can be reported more than once after the last unit routs.
+			if not _lesson_game_over_logged:
+				_lesson_game_over_logged = true
+				_log_rule_event(BattleLog.Category.GENERAL, "Game over suppressed while the practice lesson is active.")
+			return
+	_solo_game_finished = true
+	_solo_show_game_summary()
+
+
 ## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — NmlCore.mission_winner
 ## names the winner from the mission's OWN currency (NML-1048), never from a second count taken here.
 ## A battle-log block + a results dialog; the table stays as-is (the Next-Round button still works for
@@ -3253,9 +3265,7 @@ func _hotseat_end_round() -> void:
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
-		if not _solo_game_finished:
-			_solo_game_finished = true
-			_solo_show_game_summary()
+		_finish_match_once()
 		return
 	var opener: int = _hotseat_turn.next_round_opener() if _hotseat_turn != null else TwoHumanTurn.NONE
 	if save_manager != null:
@@ -16259,6 +16269,7 @@ func _start_tutorial() -> void:
 
 ## Start state checks only after the bundled table has fully loaded.
 func _start_lesson(_object_count: int) -> void:
+	_lesson_game_over_logged = false
 	var facts := LessonFacts.new()
 	facts.setup({"camera_pivot": camera_pivot, "object_manager": object_manager,
 		"army_manager": opr_army_manager, "table": table,
