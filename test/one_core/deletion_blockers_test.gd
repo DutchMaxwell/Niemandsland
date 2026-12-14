@@ -238,6 +238,15 @@ func test_the_target_side_of_the_non_opr_clause_is_gone() -> void:
 		assert_bool(body.contains(asks)).override_failure_message("%s lost %s" % [header, asks]).is_true()
 
 
+func test_solo_panel_and_start_question_do_not_repeat_the_startup_check() -> void:
+	var src := _source(MAIN)
+	for header in ["func _refresh_solo_panel(", "func _rules_start_question_due("]:
+		var body := _span(src, header)
+		assert_str(body).is_not_empty()
+		for needle in ["engine_offered", "ENGINE_OFF_LINE"]:
+			assert_bool(body.contains(needle)).override_failure_message("%s still uses %s" % [header, needle]).is_false()
+
+
 ## one-core-melee M1 retired the row "parity_table_melee.gd drives the melee resolver": the table's AI melee (`_run_ai_melee`) is gone,
 ## nothing drives it, and the melee parity reads its frozen record (test/parity/golden/melee/, melee_frozen_parity_test.gd).
 ## RED on main: `main._run_ai_melee(` is still in parity_table_melee.gd and `func _run_ai_melee(` in main.gd.
