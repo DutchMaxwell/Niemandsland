@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
-## E2E — the NACHTMAHR difficulty ladder (grill 25.09.2026, NML-1018): the saved `solo_grade` setting
-## decides the grade the real scenes/main.tscn plays, the game start logs ONE battle-log line naming
-## grade + brain, and without a saved setting the game plays exactly today's Albtraum.
+## E2E — solo opponent menu and start line: the solo menu offers only NACHTMAHR at the strongest shipped
+## preset, with no difficulty grade names anywhere (picker, tooltip, start text). Any saved lower grade is
+## raised to the strongest preset on load; the Erlkönig fallback warning stays truthful.
 ##
 ## Real: scenes/main.tscn with its real _ready(), the real SoloController and BattleLog, the real
 ## game-phase seam (OPRArmyManager.start_game -> game_phase_changed). Constructed: the saved setting
@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const CFG := "user://e2e_solo_grade_test.cfg"
 const OVERRIDE := "niemandsland/solo_cfg_override"
+const RETIRED_NAMES := ["Dämmerung", "Zwielicht", "Finsternis", "Albtraum", "coming"]
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -47,7 +48,7 @@ func _grade_lines() -> Array:
 	var out: Array = []
 	for e in _main.battle_log.entries():
 		var t := str((e as Dictionary)["text"])
-		if t.begins_with("NACHTMAHR — "):
+		if t.begins_with("NACHTMAHR (") or t.begins_with("NACHTMAHR — "):
 			out.append(t)
 	return out
 
@@ -57,44 +58,55 @@ func _seat_ai() -> SoloDifficulty:
 	return _main.solo_controller.difficulty_by_slot.get(2, null)
 
 
-## Today's behaviour pinned (control, green before the ladder): no saved setting -> the "nachtmahr"
-## pin, resolved to Erlkönig with core + brain up, else the tree ceiling.
-func test_without_a_saved_grade_the_game_plays_todays_albtraum(timeout := 120000) -> void:
+func _expected_start_line(d: SoloDifficulty) -> String:
+	var missing := SoloGrade.erlkoenig_missing(_main.solo_controller.shipped_brain_ready())
+	return ("NACHTMAHR (core search — Erlkönig did not load)" if missing else "NACHTMAHR (Erlkönig)") \
+		if d.planner else "NACHTMAHR (decision tree — Erlkönig did not load)"
+
+
+func _assert_no_grade_names(text: String, where: String) -> void:
+	for word in RETIRED_NAMES:
+		assert_str(text) \
+			.override_failure_message("%s leaked retired grade text '%s': %s" % [where, word, text]) \
+			.not_contains(word)
+
+
+## Fresh setup (no saved file): plays the strongest shipped preset and logs NACHTMAHR with no grade name.
+func test_fresh_setup_plays_strongest_shipped_preset_and_logs_without_grade_name(timeout := 120000) -> void:
 	await _boot("")
 	assert_str(_main._solo_interactive_grade).is_equal("nachtmahr")
 	var d := _seat_ai()
 	var ran := SoloDifficulty.preset_for_nachtmahr(_main.solo_controller.shipped_brain_ready())
 	assert_str(d.grade_name).is_equal(ran)
-	await E2EBoot.settle(get_tree())
-
-
-func test_game_start_logs_albtraum_and_its_brain_once(timeout := 120000) -> void:
-	await _boot("")
-	var d := _seat_ai()
-	var missing := SoloGrade.erlkoenig_missing(_main.solo_controller.shipped_brain_ready())
-	var want := ("NACHTMAHR — Albtraum (core search — Erlkönig did not load)" if missing else "NACHTMAHR — Albtraum (Erlkönig)") \
-		if d.planner else "NACHTMAHR — Albtraum (decision tree — Erlkönig did not load)"
+	var want := _expected_start_line(d)
 	_main.opr_army_manager.start_game()
 	await E2EBoot.settle(get_tree())
-	assert_array(_grade_lines()).contains_exactly([want])
+	var lines := _grade_lines()
+	assert_array(lines).contains_exactly([want])
+	_assert_no_grade_names(str(lines[0]), "fresh start line")
 
 
-func test_a_saved_grade_decides_the_game_and_its_start_line(timeout := 120000) -> void:
+## Saved lower grade: raised to the strongest shipped preset on load, logs once with no grade name.
+func test_a_saved_lower_grade_is_raised_to_strongest_on_load(timeout := 120000) -> void:
 	await _boot("zwielicht")
-	assert_str(_main._solo_interactive_grade).is_equal("zwielicht")
+	assert_str(_main._solo_interactive_grade).is_equal("nachtmahr")
 	var d := _seat_ai()
-	assert_str(d.grade_name if d != null else "none").is_equal("zwielicht")
-	assert_bool(d != null and d.planner).override_failure_message("Zwielicht routed through the planner").is_false()
+	var ran := SoloDifficulty.preset_for_nachtmahr(_main.solo_controller.shipped_brain_ready())
+	assert_str(d.grade_name if d != null else "none").is_equal(ran)
+	assert_bool(d != null and d.planner) \
+		.override_failure_message("saved lower grade was not raised to the planner").is_true()
 	assert_array(_grade_lines()).override_failure_message("logged before the game started").is_empty()
 	_main.opr_army_manager.start_game()
 	await E2EBoot.settle(get_tree())
-	assert_array(_grade_lines()).contains_exactly(["NACHTMAHR — Zwielicht (decision tree)"])
+	var want := _expected_start_line(d)
+	var lines := _grade_lines()
+	assert_array(lines).contains_exactly([want])
+	_assert_no_grade_names(str(lines[0]), "raised start line")
 	_main._solo_apply_difficulty()   # a mid-game re-apply (controller rebuild) does not repeat it
 	assert_int(_grade_lines().size()).is_equal(1)
 
 
-## Start Game without the guided deployment: NACHTMAHR takes its seat at the first activation, and the
-## line comes the moment it does (not never, not twice).
+## Start Game without guided deployment: a saved lower grade still raises to NACHTMAHR on arrival.
 func test_a_game_started_before_nachtmahr_sits_down_logs_it_on_arrival(timeout := 120000) -> void:
 	await _boot("finsternis")
 	_main.solo_ai_slots = {2: true}
@@ -102,10 +114,13 @@ func test_a_game_started_before_nachtmahr_sits_down_logs_it_on_arrival(timeout :
 	await E2EBoot.settle(get_tree())
 	assert_array(_grade_lines()).is_empty()
 	SoloHarness.controller(_main)
-	assert_array(_grade_lines()).contains_exactly(["NACHTMAHR — Finsternis (decision tree)"])
+	var d: SoloDifficulty = _main.solo_controller.difficulty_by_slot.get(2, null)
+	var lines := _grade_lines()
+	assert_array(lines).contains_exactly([_expected_start_line(d)])
+	_assert_no_grade_names(str(lines[0]), "arrival start line")
 
 
-# === Step 2 — the picker in the AI row of the real left-menu solo panel ===
+# === Side menu picker in the AI row of the real left-menu solo panel ===
 
 func _ai_checkbox(pid: int) -> CheckButton:
 	for c in _main.solo_panel_box.get_children():
@@ -116,7 +131,7 @@ func _ai_checkbox(pid: int) -> CheckButton:
 
 func _grade_option() -> OptionButton:
 	for c in _main.solo_panel_box.get_children():
-		if c is OptionButton and (c as OptionButton).item_count > 0 and str((c as OptionButton).get_item_metadata(0)) == "daemmerung":
+		if c is OptionButton and (c as OptionButton).item_count > 0 and str((c as OptionButton).get_item_metadata(0)) == "nachtmahr":
 			return c
 	return null
 
@@ -131,68 +146,51 @@ func _panel_with_ai_on_p2() -> void:
 	await E2EBoot.settle(get_tree())
 
 
-func test_the_ai_row_offers_the_five_grades_with_descriptions(timeout := 120000) -> void:
+func test_the_ai_row_offers_only_nachtmahr_with_no_grade_names(timeout := 120000) -> void:
 	await _boot("")
 	await _panel_with_ai_on_p2()
 	var opt := _grade_option()
-	assert_object(opt).override_failure_message("no grade picker in the solo panel").is_not_null()
+	assert_object(opt).override_failure_message("no NACHTMAHR picker in the solo panel").is_not_null()
 	if opt == null:
 		return
 	assert_int(opt.get_index()).override_failure_message("the picker is not in P2's AI row").is_equal(_ai_checkbox(2).get_index() + 1)
+	var desc := SoloGrade.description("nachtmahr", _main._solo_erlkoenig_missing())
 	var texts: Array = []
 	for i in opt.item_count:
 		texts.append(opt.get_item_text(i))
-	assert_array(texts).contains_exactly([
-		"Dämmerung — still learning; makes visible mistakes",
-		"Zwielicht — plays solidly, misses some chances",
-		"Finsternis — plays the rules hard and punishes mistakes",
-		"Albtraum — " + (SoloGrade.description("albtraum", _main._solo_erlkoenig_missing())),
-		"NACHTMAHR — coming"])
-	assert_bool(opt.is_item_disabled(4)).override_failure_message("NACHTMAHR is selectable").is_true()
-	assert_bool(opt.is_item_disabled(3)).is_false()
-	assert_int(opt.selected).override_failure_message("the default is not Albtraum").is_equal(3)
+	assert_array(texts).contains_exactly(["NACHTMAHR — " + desc])
+	assert_bool(opt.is_item_disabled(0)).override_failure_message("NACHTMAHR must be selectable").is_false()
+	assert_int(opt.selected).is_equal(0)
+	assert_str(opt.text).is_equal("NACHTMAHR")
+	assert_str(opt.tooltip_text).contains(desc)
+	assert_str(opt.tooltip_text).not_contains("difficulty grade")
+	_assert_no_grade_names(opt.text, "picker button text")
+	_assert_no_grade_names(opt.tooltip_text, "picker tooltip")
+	_assert_no_grade_names(opt.get_item_text(0), "picker item text")
 
 
-## Picker polish (maintainer 26.09.2026): closed, the dropdown shows ONLY the grade name; the one-line
-## description lives in the opened list and in the tooltip.
-func test_the_closed_picker_shows_only_the_grade_name(timeout := 120000) -> void:
-	await _boot("")
+func test_saved_low_grade_shows_nachtmahr_in_picker_and_survives_restart(timeout := 180000) -> void:
+	await _boot("daemmerung")
 	await _panel_with_ai_on_p2()
 	var opt := _grade_option()
-	assert_object(opt).override_failure_message("no grade picker in the solo panel").is_not_null()
+	assert_object(opt).override_failure_message("no NACHTMAHR picker in the solo panel").is_not_null()
 	if opt == null:
 		return
-	var albtraum := SoloGrade.description("albtraum", _main._solo_erlkoenig_missing())
-	assert_str(opt.text).is_equal("Albtraum")
-	assert_str(opt.tooltip_text).contains(albtraum)
-	assert_str(opt.get_item_text(3)).is_equal("Albtraum — " + albtraum)   # the opened list keeps the line
-	opt.select(1)
-	opt.item_selected.emit(1)   # the player picks Zwielicht
-	assert_str(opt.text).is_equal("Zwielicht")
-	assert_str(opt.tooltip_text).contains("plays solidly, misses some chances")
-
-
-func test_a_picked_grade_plays_logs_and_survives_a_restart(timeout := 180000) -> void:
-	await _boot("")
-	await _panel_with_ai_on_p2()
-	var opt := _grade_option()
-	assert_object(opt).override_failure_message("no grade picker in the solo panel").is_not_null()
-	if opt == null:
-		return
-	opt.select(1)
-	opt.item_selected.emit(1)   # the player picks Zwielicht
-	# "Start Deployment" seats NACHTMAHR first (main.gd _on_solo_deploy_pressed -> _ensure_solo_controller);
-	# the end of the deployment flips the game to PLAYING.
+	assert_int(opt.selected).is_equal(0)
+	assert_str(opt.text).is_equal("NACHTMAHR")
+	opt.item_selected.emit(0)
 	SoloHarness.controller(_main)
 	var d: SoloDifficulty = _main.solo_controller.difficulty_by_slot.get(2, null)
-	assert_str(d.grade_name if d != null else "none").is_equal("zwielicht")
+	var ran := SoloDifficulty.preset_for_nachtmahr(_main.solo_controller.shipped_brain_ready())
+	assert_str(d.grade_name if d != null else "none").is_equal(ran)
 	_main.opr_army_manager.start_game()
 	await E2EBoot.settle(get_tree())
-	assert_array(_grade_lines()).contains_exactly(["NACHTMAHR — Zwielicht (decision tree)"])
-	# Restart: a fresh main.tscn on the same saved file shows the downshift still selected.
+	assert_array(_grade_lines()).contains_exactly([_expected_start_line(d)])
+	# Restart: a fresh main.tscn on the same saved file stays on NACHTMAHR.
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	await _mount()
-	assert_str(_main._solo_interactive_grade).is_equal("zwielicht")
+	assert_str(_main._solo_interactive_grade).is_equal("nachtmahr")
 	await _panel_with_ai_on_p2()
 	var again := _grade_option()
-	assert_int(again.selected if again != null else -1).override_failure_message("Zwielicht was not remembered").is_equal(1)
+	assert_int(again.selected if again != null else -1).is_equal(0)
+	assert_str(again.text if again != null else "").is_equal("NACHTMAHR")
