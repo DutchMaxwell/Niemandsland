@@ -151,6 +151,9 @@ file).
 
 ## 5. Movement census
 
+- [x] 5.2h refactor(movement): ask the core for the signed movement changes and widening decision
+  for one raw registry entry. Preserve explicit Charge overrides, duplicate consumption and log order.
+  See `test/one_core/core_movement_entry_test.gd`.
 - [x] 5.1 The Speed Feat spend door checks the activation window. The table applies its answer and logs the
   refusal. The movement sweep lists the spend adapter and its ring display helpers. Move band calculation
   and replay of the once-per-game bonus are unchanged.
@@ -164,3 +167,25 @@ file).
   (`_flush_band_trace`, `_terrain_sampler`, `base_radius_for_props`, `CoreActivation.bounding_worst_reach_in`) as
   `sweeps.movement.adapters` alongside the existing display-only ring helpers. Counted movement lines rise from 24 to
   349 (+325, 63 call sites) and movement adapters rise by +71 lines; no production code or gameplay changes.
+- [x] 5.3 refactor(movement): add `combat::charge_from_distance_in` (epoch-73 centre-vs-flat-edge rule using
+  `contact_gap_in(..., None)`, preserving supplied `centre_in` below epoch 73, on null target, and on `INF` without
+  altering `distance_in` at epoch 66 or `charge_estimate_gap_in`), expose `NmlCore.charge_from_in`, route
+  `SoloController.charge_from_in` through `CoreActivation.charge_from_in` (preserving joined bases and pre-drag
+  `start_xz`), and reclassify `SoloController.charge_from_in` (with `CoreActivation.charge_from_in`) from
+  `groups.movement` into `sweeps.movement.adapters`.
+- [x] 5.2a refactor(movement): ask for activation bands before a target is selected. An empty target ID at
+  the binding skips target modifiers and preserves chosen movement bonuses. Keep rejecting unknown nonempty
+  targets and stale handles. See `test/one_core/core_activation_bands_door_test.gd`.
+- [x] 5.4 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
+  from the core without capturing a board. Keep the remaining movement pass counted.
+- [x] 5.5 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
+  `sim::grounded_speed_bonus_in`), expose `NmlCore.grounded_in_terrain(rows, within_in, type_at)`, route
+  `MovementRangeController._grounded_in_terrain` through it (preserving first-model input, strict-majority ties,
+  actual vs fallback radii, proximity inches, invalid/absent/empty board untraced false, and exact `band_trace` once
+  with zero board capture), and reclassify `_grounded_in_terrain` from `groups.movement` into
+  `sweeps.movement.adapters`.
+- [x] 5.6 refactor(movement): port the MOR-19b Ethereal placement gate and `band_trace` verdict into
+  `unit::ethereal_band_gate`, expose `NmlCore.ethereal_band_gate`, and route `move_bands_for_props` through it
+  (preserving legacy always-on penalty through epoch 72, no-placement vs same-activation vs stale-activation checks
+  from epoch 73, empty-board no-trace behavior, and exact single `band_trace` line; `move_bands_for_props` stays
+  counted while remaining band rules are ported).

@@ -74,6 +74,11 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
+## The melee hover's terrain sight between the current unit centres.
+static func centre_sight(main: Node, observer: GameUnit, target: GameUnit) -> bool:
+	return main._solo_has_los(observer, target)
+
+
 ## The shooting target check as the player's pick asks it (shoot-target door): the rules
 ## core answers from the attacker's open activation, so this opens one on the CURRENT board
 ## (closing a stale one first: a fixture may have moved units since), asks
@@ -345,6 +350,28 @@ static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
 		return false
 	outcome.append({} if index < 0 else {"unit": target, "index": index})
 	return true
+
+
+## Opens the #172 wound-allocation prompt (`_solo_prompt_wound_allocation`) via the harness.
+static func prompt_wound_allocation(
+	main: Node, target: GameUnit, wounds: int, collect: Array
+) -> int:
+	return await main._solo_prompt_wound_allocation(target, wounds, collect)
+
+
+## Presses the first visible Button with `label` inside the active solo deploy/prompt banner.
+static func press_deploy_ui_button(main: Node, label: String) -> bool:
+	if main._solo_deploy_ui == null or not is_instance_valid(main._solo_deploy_ui):
+		return false
+	var stack: Array = [main._solo_deploy_ui]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is Button and (node as Button).text == label:
+			(node as Button).pressed.emit()
+			return true
+		for child in node.get_children():
+			stack.append(child)
+	return false
 
 
 ## Models that died through the seam every landing ends in (`_solo_remove_dead_models`:

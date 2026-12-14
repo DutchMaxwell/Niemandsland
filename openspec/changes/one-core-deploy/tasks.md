@@ -249,3 +249,5 @@ existing deployment parity suites green with zero script errors.
   `DeploymentRollOff.core_roll` GDScript wrapper and emptying `groups.deploy_sequence` (`-7` counted lines, 0 adapter
   growth). `SoloController.roll_off` hands `_rng` directly to `roll_off_stream`; no dice or stream-state logic remains
   in table code.
+- [x] 15.7 refactor(deploy): `NmlCore.arrival_turn` selects the next offer from fresh held units and the previous
+  offer, preserving the single opportunity per side in hotseat and online and the existing solo alternation.
