@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## E2E walk of Game School chapter 6 (S-06, Melee) over the real scenes/main.tscn:
 ## move alpha into contact, resolve the melee (the defender piles in, strikes back and consolidates)
-## — the five steps complete the chapter, and an idle boot stays on step 0 and uncompleted.
+## — the six steps complete the chapter, and an idle boot stays on step 0 and uncompleted.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Flow := preload("res://test/e2e/school_flow.gd")
@@ -117,16 +117,30 @@ func _continue_and_wait(from_index: int) -> bool:
 	return false
 
 
-## Battle-log lines that mention a consolidation (the S-06 marker `log:consolidate` reads the same text).
-func _consolidation_lines() -> int:
-	var n := 0
+func _suppression_count() -> int:
+	var count := 0
 	for entry in _main.battle_log.entries():
-		if String(entry.get("text", "")).to_lower().contains("consolidat"):
-			n += 1
-	return n
+		if String(entry.get("text", "")).contains("Game over suppressed"):
+			count += 1
+	return count
 
 
 func test_s06_six_steps_complete(timeout := 60000) -> void:
+	await _complete_s06(2)
+	assert_int(_suppression_count()).is_equal(0)
+
+
+func test_s06_unlucky_melee_keeps_continue_available(timeout := 60000) -> void:
+	await _complete_s06(47)
+	assert_int(_suppression_count()).is_equal(1)
+
+	# Once the chapter is complete, the same table can end normally.
+	await RoundHarness.end_solo_round(_main)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_true()
+	assert_bool(_main.has_node("GameOverLayer")).is_true()
+
+
+func _complete_s06(tray_seed: int) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	var alpha := _find("alpha")
 	assert_object(alpha).is_not_null()
@@ -143,14 +157,17 @@ func test_s06_six_steps_complete(timeout := 60000) -> void:
 	assert_bool(await _wait_index(2)).override_failure_message("charge reached contact: index=%d gap=%s" % [
 		_lesson.current_index(), str(_lesson._facts.snapshot().tags.get("alpha", {}).get("enemy_gap_in"))]).is_true()   # charge reached contact
 
-	# Keep Alpha on the table after the strike-back so the game-over panel cannot cover Continue.
-	_main.seed_tray_rng(2)
+	_main.seed_tray_rng(tray_seed)
 	await _main._run_human_attack(alpha, target, true)
 
 	# The whole melee resolves inside that one call: pile-in, strike-back and consolidation all
 	# happened, so the last three steps (each "then press Continue") need three Continue presses.
 	# Each press waits (bounded) for the runner to leave the step, so no two land back-to-back.
 	assert_bool(await _wait_index(3)).is_true()   # the fight resolved, pile-in step is current
+	if tray_seed == 47:
+		assert_int(alpha.get_alive_count()).is_equal(0)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
+	assert_bool(_main.has_node("GameOverLayer")).override_failure_message("Game over covers Continue at the pile-in step").is_false()
 	assert_bool(await _continue_and_wait(3)).is_true()   # pile-in read
 	assert_bool(await _continue_and_wait(4)).is_true()   # strike-back read
 	assert_bool(await _continue_and_wait(5)).is_true()   # the last read; the chapter completes
