@@ -196,11 +196,11 @@ static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: S
 ## The Advance/Rush bands (inches) for a model NODE — resolves its effective props (base upgrade +
 ## movement rules + auras) then computes the bands. Public entry for callers like the movement cap.
 ## B10: an unresolvable node is NAMED loudly instead of silently moving at the bare 6"/12" bands.
-func bands_for_model(model_node: Node3D) -> Dictionary:
+func bands_for_model(model_node: Node3D, human_preview := false) -> Dictionary:
 	var props := _props_of(model_node)
 	if props.is_empty():
 		push_warning("bands_for_model: no GameUnit resolved for '%s' — bare 6\"/12\" OPR bands in effect" % model_node.name)
-	return _activation_bands(model_node, props)
+	return _model_bands(model_node, props, human_preview)
 
 
 ## E3 (EPOCH_76_MOVE_FIXES): the unit's bands from all valid living models (`nodes`, `radii`); the core door
@@ -227,7 +227,26 @@ func bands_for_unit_board(nodes: Array, radii: Array) -> Dictionary:
 ## bands_for_model itself because the AI adds the same inches on top of that call (musician_move_bonus_in,
 ## its own seeded Bounding roll in _act).
 func ui_bands_for_model(model_node: Node3D) -> Dictionary:
-	return _with_human_move_rules(bands_for_model(model_node), _game_unit_of(model_node))
+	return bands_for_model(model_node, true)
+
+
+## Compare once on the selected model. A traced terrain or placement verdict always needs a fresh
+## single-model sample and log. The live allowance already includes Musician, never add it twice.
+func _model_bands(model_node: Node3D, props: Dictionary, human_preview: bool) -> Dictionary:
+	var unit := _game_unit_of(model_node)
+	var main := get_parent()
+	var context := CoreActivation.preview_context(main, unit, model_node)
+	var live := CoreActivation.bands(main, unit) if not context.is_empty() else {}
+	var key := [model_node.get_instance_id(), AiActRecorder.activation_serial, human_preview, live]
+	if not live.is_empty() and context.get("matched") == key:
+		return {"advance": int(live.advance), "rush": int(live.rush), "charge": int(live.charge)}
+	var raw := _activation_bands(model_node, props)
+	var result := _with_human_move_rules(raw, unit) if human_preview else raw
+	var board: Dictionary = props.get("activation_board", {})
+	if not live.is_empty() and not board.is_empty() and not board.has("traced") \
+			and live.advance == result.advance and live.rush == result.rush and live.charge == result.charge:
+		context["matched"] = key
+	return result
 
 
 static func _with_human_move_rules(bands: Dictionary, unit: GameUnit) -> Dictionary:
@@ -303,6 +322,7 @@ func _flush_band_trace(props: Dictionary) -> void:
 	board.erase("band_trace")
 	if trace.is_empty():
 		return
+	board["traced"] = true
 	var unit := str(props.get("name", ""))
 	var msg := trace if unit.is_empty() else "%s — %s" % [unit, trace]
 	var n: Node = self
@@ -328,7 +348,7 @@ func _terrain_sampler() -> Callable:
 
 func _build_indicator(model_node: Node3D) -> void:
 	var props := _props_of(model_node)
-	var bands := _with_human_move_rules(_activation_bands(model_node, props), _game_unit_of(model_node))
+	var bands := _model_bands(model_node, props, true)
 	var base_color := color_for_props(props)
 
 	var root := Node3D.new()
@@ -395,9 +415,12 @@ func _props_of(model_node: Node3D) -> Dictionary:
 	# Anchor the bands to the model's ACTUAL base: a per-model Tough upgrade enlarges it (the mesh
 	# stays natural-sized, but the base — and so the measuring edge — grows).
 	var effective := OPRArmyManager.effective_base_props(game_unit.unit_properties, model_tough_of(model_node))
+	# An unchanged base returns the unit's own dictionary. Keep the sampler and trace local to this read.
+	if is_same(effective, game_unit.unit_properties):
+		effective = effective.duplicate()
 	# Fold in aura-granted movement rules from the rest of the combined unit, so a hero's "Swift
 	# Aura" (which grants Swift to the whole unit) affects every model's reach — not just the
-	# hero's (#79 aura). effective_base_props already duplicated the dict, so this is non-mutating.
+	# hero's (#79 aura).
 	effective["rule_descriptions"] = _combined_unit_rule_descriptions(
 		game_unit, effective.get("rule_descriptions", {}))
 	return effective

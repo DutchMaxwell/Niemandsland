@@ -221,3 +221,6 @@ file).
   pack all valid living model nodes/radii into `bands_for_unit_board` (and `move_bands_for_props({})` for null units,
   with zero GDScript epoch branch), and reclassify `move_bands_for_unit` from `groups.movement` into
   `sweeps.movement.adapters`.
+- [x] 5.2r refactor(movement): borrow the open activation's allowance for matching model reads.
+  Keep raw and human comparisons separate. Sample and log terrain and placement on every read.
+  Exercise ring labels, both drag caps, stale handles and board sizes in `test/one_core/core_live_preview_bands_test.gd`.

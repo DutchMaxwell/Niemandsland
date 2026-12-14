@@ -3589,6 +3589,9 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	for u in [gu] + gu.get_attached_heroes():   # step 32: each moved_round before the Start (null = none), for the reset
 		s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
+	# A handle is local to the core that captured it. A new board can reuse both the id and the handle number.
+	s["band_owner"] = [main.solo_controller._core_node_ready().get_instance_id(), gu.get_instance_id(), round_no]
+	s["preview"] = {"epoch": AiActRecorder.rules_epoch, "terrain": main.solo_controller._core_terrain_sig}
 	_sessions[gu.unit_id] = s
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name())   # P4.0-7 (D5): what a mid-step save stores
@@ -3604,6 +3607,22 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	return true
 
 
+## Only the original model and its unchanged activation can reuse a preview comparison.
+## The proof dies with the session. It never keeps a board alive.
+static func preview_context(main, gu: GameUnit, model: Node3D) -> Dictionary:
+	if gu == null or not _sessions.has(gu.unit_id) or main == null or not main.has_method("core_bands"):
+		return {}
+	var s: Dictionary = _sessions[gu.unit_id]
+	var sc: SoloController = main.solo_controller
+	if sc == null or not s.has("preview") or s.preview.epoch != AiActRecorder.rules_epoch or s.preview.terrain != sc._core_terrain_sig \
+			or s.journal.all.get(gu.get_instance_id()) != gu.unit_properties:
+		return {}
+	for m: ModelInstance in s.start_own:
+		if m.node == model and m.is_alive and m.unit == gu:
+			return s.preview
+	return {}
+
+
 ## The core's move bands of `gu` ({advance, rush, charge} inches, from its session's capture) when `gu` has a session
 ## and is on the move path; else {}: every other unit keeps the table's bands.
 static func bands(main, gu: GameUnit) -> Dictionary:
@@ -3617,7 +3636,11 @@ static func bands(main, gu: GameUnit) -> Dictionary:
 	var pm: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("post_melee", {})
 	if not pm.is_empty():   # the move after a melee drags on its own allowance (begin_post_melee_move)
 		return {"advance": int(pm["in"]), "rush": int(pm["in"]), "charge": int(pm["in"])}
-	var a: Dictionary = core.move_allowance(int(_sessions[gu.unit_id]["handle"]), gu.unit_id) if core != null else {}
+	var s: Dictionary = _sessions[gu.unit_id]
+	if core == null or s.get("band_owner") != [core.get_instance_id(), gu.get_instance_id(), main.opr_army_manager.current_round] \
+			or main.opr_army_manager.game_units.get(gu.unit_id) != gu:
+		return {}
+	var a: Dictionary = core.move_allowance(int(s.handle), gu.unit_id)
 	if a.is_empty():
 		return {}
 	return {"advance": a["advance"], "rush": a["rush"], "charge": a["charge"]}
