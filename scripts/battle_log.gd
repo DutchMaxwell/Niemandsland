@@ -204,7 +204,10 @@ func on_dice_rolled(count: int, hits: int, target: int, player: String = "", fac
 		for f in sorted_faces:
 			parts.append(str(int(f)))
 		var faces_str := " ".join(parts)
-		if target > 0 and kind == "morale":
+		if kind == "cast":
+			# The spell's result line owns the verdict, including interference.
+			log_event(Category.COMBAT, "%s%s → casting attempt (%d+)" % [prefix, faces_str, target])
+		elif target > 0 and kind == "morale":
 			log_event(Category.COMBAT, "%s%s → %s (%d+)" % [prefix, faces_str, "passed" if hits > 0 else "failed", target])
 		elif kind == "dangerous":
 			# Dangerous terrain (GF p.12): a 1 wounds, never a 6+, so the line counts the 1s and agrees with the

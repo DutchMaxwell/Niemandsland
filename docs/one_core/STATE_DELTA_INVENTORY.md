@@ -103,7 +103,7 @@ same commit as the struct change.
 | `retreating_strike_round` | main.gd:8888 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `mind_control_moved_round` | main.gd:24569 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `growth_markers` | main.gd:24962 | yes (`land_delta`, C-13 / #2921) | no | no (delta) |
-| `growth_regenerative_strength` | `AiActRecorder._ledger_of` | no (input only until rules-epoch-145 task 1.3) | no | no (pending epoch 145) |
+| `growth_regenerative_strength` | `AiActRecorder._ledger_of` | yes (`growth_by_rule` from epoch 145) | no | no (`CoreActivation._land_growth`) |
 | `growth_round` | main.gd:24968 | no | no | **YES** |
 | `growth_strike_round` | main.gd:9335 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `vengeance_markers` | main.gd:8827 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |

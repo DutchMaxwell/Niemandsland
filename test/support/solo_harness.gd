@@ -179,6 +179,15 @@ static func fire(main: Node, att: GameUnit, target: GameUnit) -> void:
 	await main._run_human_attack(att, target, false)
 
 
+## Show a fixed die on the same tray and leg as a core spell roll.
+static func show_spell_die(main: Node, kind: String, owner: String, face: int, target: int) -> void:
+	var mapping: Array = CoreActivation.CAST_KINDS[kind]
+	var previous: String = main._solo_leg
+	main._solo_leg = mapping[1]
+	await main._solo_tray_show([face], target, owner, mapping[0])
+	main._solo_leg = previous
+
+
 ## The tray's current roll as "count@target" (read in a `roll_finnished` handler:
 ## the roll's own dice and threshold).
 static func tray_roll(main: Node) -> String:

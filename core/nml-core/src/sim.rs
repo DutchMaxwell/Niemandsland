@@ -10676,12 +10676,12 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     let mut interference = c.interference.max(0);
     let mut target = (base - c.boost.max(0) + interference).clamp(2, 6);
-    let standing: Vec<&str> = c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str())).filter(|&&t| state.alive[t] > 0).map(|&t| name(t)).collect();
+    let standing: Vec<&str> = standing_idx.iter().map(|&i| name(i)).collect();
     let mut tokens = format!("{} token{}", c.threshold, if c.threshold == 1 { "" } else { "s" });
     tokens += &(if c.boost > 0 { format!(", +{} boost", c.boost) } else { String::new() });
     tokens += &(if c.interference > 0 { format!(", -{} interference", c.interference) } else { String::new() });
-    cast_say(tray, side, format!("{} casts {} at {}", name(si), c.spell, standing[0]));
-    cast_say(tray, side, format!("{caster} casts {} at {} — needs {target}+ ({tokens})", c.spell, standing.join(", ")));
+    let host = if ci == si { String::new() } else { format!(" (with {})", name(si)) };
+    cast_say(tray, side, format!("{caster}{host} casts {} at {} — needs {target}+ ({tokens})", c.spell, standing.join(", ")));
     // CC-9c: open human interference per foe slot in `c.pools`, spending in list order and logging the table's lines (`main.gd:6490-6542`).
     if c.open {
         let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
@@ -12911,6 +12911,13 @@ fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: 
     if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
 }
 
+/// Publish the positions already resolved by the core, in living capture-slot order.
+fn land_melee_positions(next: &State, unit: usize, tray: &mut Tray) {
+    for u in std::iter::once(unit).chain(next.attached[unit].iter().copied()).filter(|&u| next.alive[u] > 0) {
+        tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to: next.positions[u].clone() });
+    }
+}
+
 fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cover, seams: Seams, si: usize, ti: usize, mut dice: Option<(&mut Tray, &mut ShootResult)>) {
     let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
     let (sa, ta) = if v36 { (combined_alive(next, si, seams), combined_alive(next, ti, seams)) } else { (next.alive[si], next.alive[ti]) };
@@ -12938,12 +12945,9 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
         if is_auto { auto_pm = true; return None; }
-        for u in std::iter::once(winner).chain(next.attached[winner].iter().copied())
-            .chain(sep.then_some(ti).into_iter().flat_map(|e| std::iter::once(e).chain(next.attached[e].iter().copied())))
-            .filter(|&u| next.alive[u] > 0)
-        {
-            let moved_to = next.positions[u].clone();
-            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+        // The defender already landed at pile-in, even when it now gets to consolidate.
+        if winner == si {
+            land_melee_positions(next, si, tray);
         }
         let hint_band = if sep {
             let need = sep_146.then(|| solve_post_melee_separation(next, t, winner, ti, seams)).flatten()
@@ -14971,7 +14975,8 @@ fn resolve_with(
                     // G4-C8b: the defender's mandatory pile-in, before Counter, Impact and every strike.
                     if let (true, Cover::Board(t)) = (rule_on(seams.rules_epoch, EPOCH_73_V36), cover) {
                         let n = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).pile_in_state(&mut next, t, si, ti, seams.hero_attach);
-                        if let (true, Some((_, shot))) = (n > 0, dice.as_mut()) {
+                        if let (true, Some((tray, shot))) = (n > 0, dice.as_mut()) {
+                            land_melee_positions(&next, ti, tray);
                             shot.log.push(format!("Pile In: {}: {n} model{} pile in up to 3\"", statics[next.roster.profile[ti]].name, if n == 1 { "" } else { "s" }));
                         }
                         if let Some((tray, _)) = dice.as_mut() {

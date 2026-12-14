@@ -198,6 +198,9 @@ var _drag_probe_top_y: float = SURFACE_PROBE_TOP_Y
 ## (Casual, deployment, or a non-model drag). Resolved at drag start and re-resolved live if the
 ## action selector is switched mid-drag; the painted ARC hard-stops here.
 var _strict_cap_meters: float = 0.0
+## Negative outside a session. Zero remaining on an open move must never mean unlimited.
+var _walked_before_drag := -1.0
+var _session_cap := false
 ## MOVE_GAPS D2 (maintainer, 12.11.): set once a dragged model's path touched Difficult terrain;
 ## the strict cap then stays at DIFFICULT_CAP_IN for the rest of this drag.
 var _drag_hit_difficult: bool = false
@@ -232,6 +235,17 @@ const METERS_TO_INCHES: float = 39.3701
 ## Max edge gap (meters) used when auto-arranging, so the smallest base stays
 ## within OPR 1" coherency of its neighbour (kept just under 1" = 0.0254 m).
 const ARRANGE_COHERENCY_GAP: float = 0.022
+## Row-arrangement edge-gap stepping (+/- after 1-9): 0" (base contact) to 1" (coherency) in 1/4" steps.
+const ARRANGE_EDGE_GAP_STEP_M: float = 0.00635  # 0.25" = 6.35 mm
+const ARRANGE_DEFAULT_GAP_STEPS: int = 1        # 0.25" default before +/- is used
+const ARRANGE_MAX_GAP_STEPS: int = 4            # 1.00" = OPR 1" coherency limit
+## 0.05 mm f32 safety margin so 0" never reads negative overlap and 1" stays <= 1.000" in f32 coherency checks.
+const _ARRANGE_GAP_F32_MARGIN_M: float = 0.00005
+
+## Per-unit remembered row edge-gap step (0..ARRANGE_MAX_GAP_STEPS), keyed by _arrange_unit_key().
+var _unit_row_gap_steps: Dictionary = {}
+var _last_row_arrange_key: String = ""
+var _last_row_arrange_rows: int = 0
 
 # Network manager reference
 var _network_manager: Node = null
@@ -831,7 +845,46 @@ func _selected_model_nodes() -> Array:
 func set_movement_cap(mode: int) -> void:
 	_movement_cap = mode
 	if _is_dragging:
-		_strict_cap_meters = _compute_strict_cap_meters()
+		_resolve_drag_caps()
+
+
+## A formation translates together, so its least remaining distance governs. Only the models
+## picked up pay for their own earlier trails. Difficult terrain still applies to the whole unit.
+func _pickup_budget() -> void:
+	_walked_before_drag = -1.0
+	_drag_hit_difficult = false
+	var main := get_node_or_null("/root/Main")
+	var anchor := _cap_anchor_model_node()
+	if main == null or anchor == null or _is_reserve_placement(anchor):
+		return
+	var unit := _drag_unit_of(anchor)
+	var paths := CoreActivation.pickup_paths(main, unit)
+	if paths.is_empty():
+		return
+	for node in paths:
+		if node == anchor or _drag_start_positions.has(node):
+			var path: PackedVector2Array = paths[node]
+			var climb := float(_climb_report(path, node)["climb_in"]) / METERS_TO_INCHES
+			_walked_before_drag = maxf(_walked_before_drag, MoveLedger.length_meters(path) + climb)
+	_drag_hit_difficult = CoreActivation.drag_difficult(main, unit, {}) == 1
+
+
+func _difficult_left() -> float:
+	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
+
+
+func _resolve_drag_caps() -> void:
+	_movement_cap_meters = _compute_movement_cap_meters()
+	_strict_cap_meters = _compute_strict_cap_meters()
+	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
+	_session_cap = _walked_before_drag >= 0.0 and full > 0.0
+	if not _session_cap:
+		return
+	_movement_cap_meters = maxf(0.0, full - _walked_before_drag)
+	if _drag_hit_difficult:
+		_movement_cap_meters = minf(_movement_cap_meters, _difficult_left())
+	if _strict_cap_meters > 0.0:
+		_strict_cap_meters = _movement_cap_meters
 
 
 ## The active cap distance in metres for the current selection (0 = no cap). Reads the selected
@@ -1422,13 +1475,8 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	if move_trails != null:
 		move_trails.begin_live(_live_trail_specs())
 
-	# Resolve the movement cap (Advance/Rush inches → metres) once for this drag.
-	_movement_cap_meters = _compute_movement_cap_meters()
-
-	# Resolve the STRICT "dry brush" arc cap once: the anchor model's MAX legal band
-	# (Rush/Charge). 0 unless Strict is enforced AND play has begun AND this is a model drag.
-	_drag_hit_difficult = false
-	_strict_cap_meters = _compute_strict_cap_meters()
+	_pickup_budget()
+	_resolve_drag_caps()
 
 	# Remember where on the table the cursor grabbed, so the unit keeps that grab offset
 	# while dragging instead of snapping its first model onto the cursor.
@@ -2686,7 +2734,9 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 		# Movement cap (opt-in, legacy straight-line delta clamp) — only when the STRICT arc cap
 		# below is NOT governing, so the two never fight. Composes after the axis-lock (direction).
-		if _strict_cap_meters <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
+		if _session_cap and _movement_cap_meters == 0.0:
+			delta_xz = Vector3.ZERO
+		elif _strict_cap_meters <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
 			delta_xz = delta_xz.normalized() * _movement_cap_meters
 
 		# Path painting + STRICT "dry brush" cap: the anchor model's NET traversed ARC is the
@@ -2728,13 +2778,21 @@ func _update_drag(screen_pos: Vector2) -> void:
 				# rest of the drag. Only this frame's new leg is tested: every older leg was tested
 				# when it was painted, and retrace only erases. Ticket 12: an open core activation
 				# asks the core instead (the whole unit, every drop of this move, the debuff).
-				var difficult_m := DIFFICULT_CAP_IN / METERS_TO_INCHES
+				var difficult_m := _difficult_left()
 				if not _drag_hit_difficult and _strict_cap_meters > difficult_m:
 					_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
 				if _drag_hit_difficult and _strict_cap_meters > difficult_m:
 					_strict_cap_meters = difficult_m
+					_movement_cap_meters = difficult_m
 					committed = MoveLedger.truncate_to_length(MoveLedger.with_final(committed, head), difficult_m)
 					head = committed[committed.size() - 1]
+			elif _session_cap and _movement_cap_meters > _difficult_left() \
+					and _drag_touches_difficult(committed, committed[-1], head):
+				_drag_hit_difficult = true
+				_movement_cap_meters = _difficult_left()
+				var origin := Vector2(_drag_anchor_position.x, _drag_anchor_position.z)
+				head = origin + (head - origin).limit_length(_movement_cap_meters)
+				committed = MoveLedger.retrace(_drag_path_points, head, _retrace_tolerance_m())
 			# Commit the (capped) head forward once it has advanced a sample step.
 			if committed.is_empty():
 				committed = PackedVector2Array([head])
@@ -2805,10 +2863,10 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 		distance_changed.emit(consumed_inches, _drag_anchor_position, current_anchor_pos)
 
-		# STRICT feedback: report consumed vs the cap + the "dry" flag so the HUD shows
+		# Report consumed vs the cap + the "dry" flag so the HUD shows
 		# "X.X/Y.Y″" and a colour once the budget is spent.
-		if _strict_cap_meters > 0.0:
-			var cap_in := _strict_cap_meters * METERS_TO_INCHES
+		if _strict_cap_meters > 0.0 or _session_cap:
+			var cap_in := (_movement_cap_meters if _session_cap else _strict_cap_meters) * METERS_TO_INCHES
 			var reason := climb_reason
 			if _drag_hit_difficult:
 				reason += ("; " if not reason.is_empty() else "") + DIFFICULT_CAP_REASON
@@ -4515,6 +4573,9 @@ func clear_all_objects(broadcast: bool = true) -> void:
 
 	_selected_objects.clear()
 	_object_counter = 0
+	_unit_row_gap_steps.clear()
+	_last_row_arrange_key = ""
+	_last_row_arrange_rows = 0
 
 	# Clear OPR army state and unit boundary outlines too. The boundary
 	# visualizer renders from OPRArmyManager.game_units, which is otherwise never
@@ -4728,51 +4789,227 @@ func _live_objects(objs: Array) -> Array[Node3D]:
 	return result
 
 
-## Arrange selected objects in N rows, centred on the unit's current centre (keys 1-9)
-func arrange_selected_in_rows(num_rows: int) -> void:
-	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
-	if objects.size() < 2:
-		return
-	objects = _drag_gate(objects)   # one-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed
-	if objects.size() < 2:
-		return
+## Stable per-unit key for remembered row spacing. Joined Heroes resolve to their host unit via
+## SeparationChecker.effective_unit() so selecting host or host+hero shares one remembered gap.
+func _arrange_unit_key(objects: Array[Node3D]) -> String:
+	var units: Array[GameUnit] = []
+	for obj in objects:
+		var gu := SeparationChecker.effective_unit(UnitUtils.get_game_unit(obj))
+		if gu != null and not (gu in units):
+			units.append(gu)
+	if units.size() == 1:
+		var u := units[0]
+		return "unit:%s" % (u.unit_id if not u.unit_id.is_empty() else str(u.get_instance_id()))
+	var ids: Array[String] = []
+	for obj in objects:
+		ids.append(str(obj.get_instance_id()))
+	ids.sort()
+	return "sel:%s" % ",".join(ids)
 
+
+## Authoritative BaseShape for row arrangement (round or rotated oval, incl. per-model Tough scale).
+func _arrange_base_shape(obj: Node3D) -> SeparationChecker.BaseShape:
+	var mi := UnitUtils.get_model_instance(obj)
+	if mi != null:
+		var s := SeparationChecker.shape_for_model(mi)
+		if s != null:
+			return s
+	var fp := _base_footprint(obj)
+	var c := Vector2(obj.global_position.x, obj.global_position.z)
+	if absf(fp.x - fp.y) > 0.0001:
+		return SeparationChecker.BaseShape.make_oval(c, obj.global_rotation.y, fp.x * 0.5, fp.y * 0.5)
+	return SeparationChecker.BaseShape.make_round(c, fp.x * 0.5)
+
+
+## Half-extent (metres) of `shape` along world +X/-X, matching SeparationChecker's directional support.
+func _shape_half_x(shape: SeparationChecker.BaseShape) -> float:
+	if shape.kind == SeparationChecker.BaseShape.Kind.ROUND:
+		return shape.radius
+	var local := Vector2(1.0, 0.0).rotated(-shape.yaw)
+	if shape.kind == SeparationChecker.BaseShape.Kind.OVAL:
+		var a := shape.semi_x
+		var b := shape.semi_z
+		var denom := sqrt(b * b * local.x * local.x + a * a * local.y * local.y)
+		if denom < SeparationChecker.EPSILON_M:
+			return (a + b) * 0.5
+		return (a * b) / denom
+	var lx := absf(local.x)
+	var lz := absf(local.y)
+	var tx := INF if lx < SeparationChecker.EPSILON_M else shape.semi_x / lx
+	var tz := INF if lz < SeparationChecker.EPSILON_M else shape.semi_z / lz
+	return minf(tx, tz)
+
+
+## Target base-edge gap (metres) for a discrete 1/4" step index (0..ARRANGE_MAX_GAP_STEPS).
+func _arrange_row_gap_m(step: int) -> float:
+	var clamped := clampi(step, 0, ARRANGE_MAX_GAP_STEPS)
+	var nominal := float(clamped) * ARRANGE_EDGE_GAP_STEP_M
+	var max_m := float(ARRANGE_MAX_GAP_STEPS) * ARRANGE_EDGE_GAP_STEP_M
+	return clampf(nominal, _ARRANGE_GAP_F32_MARGIN_M, max_m - _ARRANGE_GAP_F32_MARGIN_M)
+
+
+## Minimum edge-to-edge gap (inches) between all models in `prev_indices` and `curr_indices`
+## when every model in `curr_indices` is placed at `z_val`.
+func _min_row_pair_gap_in(
+	shapes: Array,
+	prev_indices: Array[int],
+	curr_indices: Array[int],
+	pos_x: PackedFloat64Array,
+	z_val: float
+) -> float:
+	for idx in curr_indices:
+		(shapes[idx] as SeparationChecker.BaseShape).center = Vector2(pos_x[idx], z_val)
+	var best := INF
+	for a in prev_indices:
+		var sa := shapes[a] as SeparationChecker.BaseShape
+		for b in curr_indices:
+			var sb := shapes[b] as SeparationChecker.BaseShape
+			best = minf(best, SeparationChecker.edge_distance(sa, sb))
+	return best
+
+
+## Shared row-layout execution for 1-9 row keys and +/- spacing adjustments. Handles mixed round
+## and rotated oval bases with exact edge gaps, zero overlap, 1" row-to-row coherency, and exact
+## centroid preservation; retains #192 no-gain clamping, MP broadcast, and play-time move drops.
+func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: String) -> void:
 	# #192: remember the pre-reform positions — the no-gain clamp measures against them.
 	var before_reform: Array = []
 	for obj in objects:
 		before_reform.append(obj.global_position)
 
-	var count = objects.size()
-	var cols = ceili(float(count) / num_rows)
+	var count := objects.size()
+	var actual_rows := clampi(num_rows, 1, count)
+	var cols := ceili(float(count) / float(actual_rows))
 
-	# Per-axis spacing, capped so neighbours stay within ~1" coherency on each
-	# axis (handles oval bases and a big joined-Hero base correctly).
-	var spacing := _arrange_spacing(objects)
+	var step: int = int(_unit_row_gap_steps.get(unit_key, ARRANGE_DEFAULT_GAP_STEPS))
+	var target_gap_m := _arrange_row_gap_m(step)
+	var target_gap_in := target_gap_m / SeparationChecker.INCHES_TO_METERS
 
-	# Anchor on the unit's CURRENT centre (not the cursor) and centre the whole block on it, so
-	# re-forming tidies the unit in place instead of dropping it off to one side (playtest feedback).
-	var centre := _selection_centroid(objects)
-	var start_x = centre.x - (cols - 1) * spacing.x * 0.5
-	var start_z = centre.z - (num_rows - 1) * spacing.y * 0.5
+	var shapes: Array = []
+	var half_x := PackedFloat64Array()
+	half_x.resize(count)
+	for i in range(count):
+		var s := _arrange_base_shape(objects[i])
+		shapes.append(s)
+		half_x[i] = _shape_half_x(s)
 
-	var idx = 0
-	for row in range(num_rows):
-		for col in range(cols):
+	# Partition into non-empty rows of up to `cols` models each.
+	var rows_list: Array = []
+	var idx := 0
+	for _r in range(actual_rows):
+		if idx >= count:
+			break
+		var row_indices: Array[int] = []
+		for _c in range(cols):
 			if idx >= count:
 				break
-			var obj = objects[idx]
-			if is_instance_valid(obj):
-				obj.global_position = Vector3(
-					start_x + col * spacing.x,
-					obj.global_position.y,
-					start_z + row * spacing.y
-				)
+			row_indices.append(idx)
 			idx += 1
+		rows_list.append(row_indices)
+
+	var pos_x := PackedFloat64Array()
+	var pos_z := PackedFloat64Array()
+	pos_x.resize(count)
+	pos_z.resize(count)
+
+	# Place each row along +X (left base edges aligned at x = 0, exact edge gap between neighbours)
+	# and place row r along +Z via bisection so min edge gap to all earlier rows == target_gap_in.
+	var placed_indices: Array[int] = []
+	var prev_row_z := 0.0
+	for r in range(rows_list.size()):
+		var row_indices: Array[int] = rows_list[r]
+		var first_i := row_indices[0]
+		pos_x[first_i] = half_x[first_i]
+		for c in range(1, row_indices.size()):
+			var prev_i := row_indices[c - 1]
+			var curr_i := row_indices[c]
+			pos_x[curr_i] = pos_x[prev_i] + half_x[prev_i] + target_gap_m + half_x[curr_i]
+
+		var row_z := 0.0
+		if r > 0:
+			var max_prev_edge := 0.0
+			for a in placed_indices:
+				max_prev_edge = maxf(max_prev_edge, pos_z[a] + (shapes[a] as SeparationChecker.BaseShape).bounding_radius())
+			var max_curr_rad := 0.0
+			for b in row_indices:
+				max_curr_rad = maxf(max_curr_rad, (shapes[b] as SeparationChecker.BaseShape).bounding_radius())
+			var lo := prev_row_z
+			var hi := max_prev_edge + target_gap_m + max_curr_rad + 0.01
+			for _iter in range(24):
+				var mid := (lo + hi) * 0.5
+				if _min_row_pair_gap_in(shapes, placed_indices, row_indices, pos_x, mid) >= target_gap_in:
+					hi = mid
+				else:
+					lo = mid
+			row_z = hi
+		for i in row_indices:
+			pos_z[i] = row_z
+			(shapes[i] as SeparationChecker.BaseShape).center = Vector2(pos_x[i], row_z)
+			placed_indices.append(i)
+		prev_row_z = row_z
+
+	# Anchor on the unit's CURRENT centre so re-forming and +/- spacing breathe around it without drift.
+	var centre := _selection_centroid(objects)
+	var placed_sum_x := 0.0
+	var placed_sum_z := 0.0
+	for i in range(count):
+		placed_sum_x += pos_x[i]
+		placed_sum_z += pos_z[i]
+	var placed_cx := placed_sum_x / float(count)
+	var placed_cz := placed_sum_z / float(count)
+
+	for i in range(count):
+		var obj := objects[i]
+		if is_instance_valid(obj):
+			obj.global_position = Vector3(
+				centre.x + (pos_x[i] - placed_cx),
+				obj.global_position.y,
+				centre.z + (pos_z[i] - placed_cz)
+			)
+
+	_last_row_arrange_key = unit_key
+	_last_row_arrange_rows = actual_rows
 
 	_reform_no_gain_clamp(objects, before_reform)
 	_broadcast_arrange_positions(objects)
 	_formation_drop(objects, before_reform)
 	arrangement_applied.emit("rows")
+
+
+## Arrange selected objects in N rows, centred on the unit's current centre (keys 1-9)
+func arrange_selected_in_rows(num_rows: int) -> void:
+	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
+	if objects.size() < 2:
+		return
+	objects = _drag_gate(objects)  # one-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed
+	if objects.size() < 2:
+		return
+	var unit_key := _arrange_unit_key(objects)
+	_apply_row_arrangement(objects, num_rows, unit_key)
+
+
+## Step the active row arrangement's base-edge gap (+/- after 1-9) by `step_delta` quarter-inches,
+## clamped between 0" (base contact) and 1" (OPR coherency limit), remembered per unit until changed.
+## Returns true when a row arrangement is active for the selection (even if already clamped at min/max).
+func adjust_row_spacing(step_delta: int) -> bool:
+	if step_delta == 0:
+		return false
+	var objects: Array[Node3D] = _movable_selection()
+	if objects.size() < 2:
+		return false
+	var unit_key := _arrange_unit_key(objects)
+	if unit_key.is_empty() or unit_key != _last_row_arrange_key or _last_row_arrange_rows <= 0:
+		return false
+	objects = _drag_gate(objects)
+	if objects.size() < 2:
+		return false
+	var current_step: int = int(_unit_row_gap_steps.get(unit_key, ARRANGE_DEFAULT_GAP_STEPS))
+	var next_step: int = clampi(current_step + step_delta, 0, ARRANGE_MAX_GAP_STEPS)
+	if next_step == current_step:
+		return true
+	_unit_row_gap_steps[unit_key] = next_step
+	_apply_row_arrangement(objects, _last_row_arrange_rows, unit_key)
+	return true
 
 
 
@@ -4833,6 +5070,8 @@ func arrange_selected_arrow() -> void:
 		row += 1
 		row_count += 1
 
+	_last_row_arrange_key = ""
+	_last_row_arrange_rows = 0
 	_reform_no_gain_clamp(objects, before_reform)
 	_broadcast_arrange_positions(objects)
 	_formation_drop(objects, before_reform)

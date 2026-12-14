@@ -6700,8 +6700,11 @@ fn growth_of_epoch(
         if e.primitive.as_deref() != Some("Growth Markers") {
             continue;
         }
+        // A model can carry Regenerative Strength solely through a live item grant.
+        let granted_strength = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES)
+            && n == "Regenerative Strength" && has_special_rule(&p.item_grants, &n);
         if rule_on(rules_epoch, EPOCH_73_V36)
-            && !most_models_family_on(p, &n, rules_epoch) {
+            && !granted_strength && !most_models_family_on(p, &n, rules_epoch) {
             continue;
         }
         let g = GrowthRule {
