@@ -20,6 +20,9 @@ signal caching_finished()
 ## Emitted after the live CDN manifest is fetched + applied over the bundled fallback.
 signal manifest_refreshed(model_count: int)
 
+## A lesson can keep the same asset hashes from prefetch through the last spawn.
+var defer_refresh_until: Signal
+
 # === Constants ===
 
 const BUNDLED_MANIFEST_PATH: String = "res://assets/model_manifest.json"
@@ -588,6 +591,8 @@ func _refresh_remote_manifest() -> void:
 	var data: Variant = JSON.parse_string(text)
 	if typeof(data) != TYPE_DICTIONARY or typeof((data as Dictionary).get("models")) != TYPE_DICTIONARY:
 		return  # malformed -> keep the bundled manifest
+	if not defer_refresh_until.is_null():
+		await defer_refresh_until
 	apply_manifest_text(text)
 	print("[ModelLibrary] live manifest applied: %d models" % _models.size())
 	manifest_refreshed.emit(_models.size())
