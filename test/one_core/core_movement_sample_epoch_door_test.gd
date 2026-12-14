@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## Door and live-caller proof for SoloController.move_bands_for_unit -> MovementRangeController._grounded_in_terrain
-## -> NmlCore.grounded_in_terrain (`terrain::grounded_in_terrain_at_epoch`): null default, no controller,
+## Door and live-caller proof for SoloController.move_bands_for_unit -> MovementRangeController.move_bands_for_props
+## -> NmlCore.registry_move_bands (`terrain::grounded_in_terrain_at_epoch`): null default, no controller,
 ## empty/dead/invalid nodes, raw bands before Musician/feat/Bounding, opposing first-valid-model (<76) vs
 ## majority-with-model-radii (>=76) outcomes, and live AI & Regroup callers.
 

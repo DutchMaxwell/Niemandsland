@@ -4,15 +4,6 @@ const Movement := preload("res://scripts/movement_range_controller.gd")
 const FACTION := "band_entry_fixture"
 
 
-class Probe:
-	extends RefCounted
-	var calls := 0
-
-	func movement_entry(_a, _r, _c, _has_c, _only, _terrain, _adv_done, _rush_done) -> Dictionary:
-		calls += 1
-		return {"advance": 3, "rush": 5, "charge": 7, "charge_extra": 2, "widened": false}
-
-
 func before_test() -> void:
 	var factions: Dictionary = RulesRegistry.map_for("aof")["factions"]
 	factions[FACTION] = {
@@ -38,16 +29,10 @@ func _bands(rules: Array, names: Array) -> Dictionary:
 	return Movement.move_bands_for_props({"game_system": "aof", "faction_folder": FACTION, "special_rules": rules}, names)
 
 
-func test_caller_consumes_one_answer_even_when_it_does_not_widen() -> void:
-	var script: Script = Movement
-	var old = script.get("_band_core")
-	var probe := Probe.new()
-	script.set("_band_core", probe)
+func test_a_penalty_consumes_its_alias_without_logging_a_bonus() -> void:
 	var names: Array = []
-	var bands := _bands(["Stride", "Stride Aura"], names)
-	script.set("_band_core", old)
-	assert_int(probe.calls).is_equal(1)
-	assert_dict(bands).is_equal({"advance": 9, "rush": 17, "charge": 19})
+	var bands := _bands(["Brake", "Brake Aura"], names)
+	assert_dict(bands).is_equal({"advance": 4, "rush": 11, "charge": 12})
 	assert_array(names).is_empty()
 
 

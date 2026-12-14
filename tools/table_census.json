@@ -546,7 +546,7 @@
         "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
         "scripts/solo/solo_controller.gd:sim_move_bands": "Forwards raw bands and the bearer bonus to NmlCore.simulation_bands while recording the board.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
-        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions, per-model radii, props fallback radius and rules_epoch for NmlCore.grounded_in_terrain (terrain::grounded_in_terrain_at_epoch) and writes the band_trace wording once; decides nothing.",
+        "scripts/movement_range_controller.gd:_band_terrain": "Packs the activation sampler, positions, radii and fallback radius for NmlCore.registry_move_bands. The core decides when to sample and returns the verdict.",
         "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing.",
         "scripts/movement_range_controller.gd:bands_for_model": "Resolves model properties, warns by node name if missing and forwards the selected model to _activation_bands.",
         "scripts/movement_range_controller.gd:bands_for_unit_board": "Takes properties from the first valid node and packs all supplied positions and radii in order when terrain sampling is available. Forwards to move_bands_for_props and flushes once.",
