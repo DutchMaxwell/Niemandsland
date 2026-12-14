@@ -1,5 +1,65 @@
 use super::*;
 
+    fn mixed_growth() -> Vec<GrowthRule> {
+        vec![
+            GrowthRule { name: "Piercing Frenzy".into(), on_kill: true, max_markers: 2, ap_per_marker: 1, ..Default::default() },
+            GrowthRule { name: "Regenerative Strength".into(), on_ignore_wound: true, max_markers: 4, attacks_per_marker: 1, ..Default::default() },
+        ]
+    }
+
+    #[test]
+    fn separate_growth_two_kills_pay_for_ap_and_one_ignored_wound_pays_for_one_die() {
+        let (mut st, mut statics) = buff_line();
+        statics[0].growth = mixed_growth();
+        st.growth_regenerative_strength[0] = 1;
+        let seams = hero_seams(crate::acts::PENDING_EPOCH_GROWTH_BALANCES);
+        let mut tray = Tray::supplied(Vec::new());
+        for kills in [1, 2, 2] {
+            growth_credit_kill(&statics, &mut st, 0, seams, &mut tray);
+            assert_eq!(st.growth_markers[0], kills);
+            assert_eq!(st.growth_regenerative_strength[0], 1);
+            assert_eq!(st.growth_markers[1], 0);
+        }
+        let parts = melee_parts(&statics, &st, 0, 2, seams);
+        assert_eq!(parts[0].2.growth_ap_mod, 2);
+        assert_eq!(parts[0].2.growth_wound_dice, 1, "an item grant also pays in dice");
+        assert_eq!(parts[1].2.growth_wound_dice, 0, "the hero has its own balance");
+        assert_eq!(tray.all_lines().iter().filter(|l| l.text.contains("Piercing Frenzy")).count(), 2);
+
+        statics[0].ctx.growth_wounds_not_attacks = true;
+        st.growth_markers[0] = 0;
+        assert_eq!(melee_parts(&statics, &st, 0, 2, seams)[0].2.growth_wound_dice, 1);
+        st.growth_markers[0] = 2;
+        assert_eq!(melee_parts(&statics, &st, 0, 2, hero_seams(144))[0].2.growth_wound_dice, 2);
+    }
+
+    #[test]
+    fn separate_growth_a_fifth_ignored_wound_keeps_the_kill_cap_intact() {
+        let (mut st, mut statics) = buff_line();
+        statics[2].growth = mixed_growth();
+        statics[2].ctx.regeneration = true;
+        statics[2].ctx.regen_target = 2;
+        statics[2].ctx.regen_target_spell = 2;
+        statics[0].shoot = vec![gun("Rifle", 20, 24)];
+        st.growth_markers[2] = 2;
+        st.growth_regenerative_strength[2] = 4;
+        let seams = hero_seams(crate::acts::PENDING_EPOCH_GROWTH_BALANCES);
+        let (next, shot) = resolve_stochastic_tray_on_board(
+            &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+            seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(27),
+        ).unwrap();
+        let gained = next.growth_regenerative_strength[2] - 4;
+        assert!(gained > 0, "expected ignored wounds in {:?}", shot.log);
+        assert_eq!(next.growth_markers[2], 2);
+        assert_eq!(next.growth_regenerative_strength[0], 0);
+        assert!(shot.log.iter().any(|l| l.contains(&format!("Regenerative Strength: b banks {gained} "))));
+
+        st.growth_regenerative_strength[2] = 0;
+        let legacy = run_growth(&st, &statics, &buff_action(Some("b")), hero_seams(144), 27);
+        assert_eq!(legacy.growth_markers[2], 4, "the same volley still uses the shared cap below 145");
+        assert_eq!(legacy.growth_regenerative_strength[2], 0);
+    }
+
     // -------------------------------------- block B7: Growth Markers ---
 
     /// `_solo_growth_round_start` main.gd:16984: +1 marker at this unit's own

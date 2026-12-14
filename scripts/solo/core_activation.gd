@@ -40,6 +40,24 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
+## makes the whole set unsuitable for the core's on-table activation query.
+static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+	var ids := PackedStringArray()
+	var rows := PackedInt64Array()
+	for u in units:
+		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
+			return {"ok": false, "reason": "unit_id"}
+		var host := u.get_attached_to() as GameUnit
+		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) or army.transport_of(u) != null:
+			return {"ok": false, "reason": "reserve_or_cargo"}
+		ids.append(u.unit_id)
+		rows.append(int(u.is_activated))
+		rows.append(u.get_alive_count())
+		rows.append(host.get_alive_count() if host != null else -1)
+	return rules_core().activation_set(ids, rows, AiActRecorder.rules_epoch)
+
+
 ## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
 ## its living models' positions and base radii and the models it was built with, over the controller's board read
 ## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
@@ -315,6 +333,7 @@ static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictio
 ## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
 ## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
 ## Pass null before selecting a target. Only a selected target can supply a mark or shrouding.
+## On move_board(sc, unit), gather_advance and gather_rush include that unit's board verdict before activation choices.
 static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
 		vr_charge_in := 0.0) -> Dictionary:
 	if h == 0:
@@ -328,7 +347,7 @@ static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target:
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
 ## `stamp` may edit the plain form before the core reads it. 0 without a core or when the header is refused.
-static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) -> int:
+static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, gather: GameUnit = null) -> int:
 	var core: Object = sc._core_node_ready()
 	if core == null or sc.army_manager == null:
 		return 0
@@ -355,7 +374,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 			if sig != sc._core_terrain_sig and bool(core.set_terrain(syn)):
 				sc._core_terrain_sig = sig
 		SoloController.core_join_units(core, state)
-	var plain := BattleSim.state_to_plain(state)
+	var plain := BattleSim.state_to_plain(state, true, gather, sc.movement_range)
 	if stamp.is_valid():
 		stamp.call(plain)
 	AiActRecorder._stamp_gate_reads(state, plain)
@@ -912,8 +931,14 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not replace_pick.is_empty(): await main.get_tree().process_frame
+	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
+		await main.get_tree().process_frame
+	if not is_same(replace_pick.get("out"), out):
+		return ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
+	if not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
+		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
+			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
 	var spots := PackedStringArray()
 	for k in alive.size():
@@ -1150,6 +1175,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
 			var option: String = await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
 				_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
+			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
+				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
 			if id.begins_with("wound_alloc:"):
 				unsaved.erase(str(r["owner"]))
@@ -1181,7 +1208,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var prev_actor := _beat_actor
 			if not ai and prev_actor == null and not _beats_paid(transcript):
 				_beat_actor = unit   # #4316: no table runs a player's beats, the core resolves them with the action: it writes them first
-			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
+			var delta := _preserve_placed_cast_move_stamps(
+				unit, transcript, keep_handle, _tokens_the_core_changed(core, h, r.get("delta", []))
+			)
+			await land_delta(main, delta, start_models, landed,
 				new_breaks(core, h, r.get("illegal", [])))
 			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
@@ -3082,11 +3112,15 @@ static func _land_once_latches(main, gu: GameUnit, d: Dictionary) -> void:
 			main._sync_unit_property(gu, PRECISION_FLAGS[str(name)], true)
 
 
-## C-13: the unit's Growth Markers count after the activation (the delta's `growth_markers`). `State` keeps ONE counter per unit, the
-## table one property per rule (`growth_<rule>`, what `_ledger_of` sums): the table's writers (`_solo_growth_on_kill`, the ignore-wound
-## bank) did not run on a path the core resolved, so the core's count lands on the unit's rule. A unit with no such rule or with two
-## cannot be attributed: reported, nothing written. A count the table already holds is no news.
+## Apply the absolute balance of each named rule once. An aggregate alone still needs a unique owner.
 static func _land_growth(main, gu: GameUnit, d: Dictionary) -> void:
+	var balances: Dictionary = d.get("growth_by_rule", {})
+	if not balances.is_empty():
+		for rule in balances:
+			var key := "growth_%s" % str(rule).to_snake_case()
+			if int(gu.unit_properties.get(key, 0)) != int(balances[rule]):
+				main._sync_unit_property(gu, key, int(balances[rule]))
+		return
 	var keys: Array = RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers").map(
 		func(e: Variant) -> String: return "growth_%s" % str((e as Dictionary)["name"]).to_snake_case())
 	var held := 0
@@ -3442,6 +3476,49 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 		if row.has("casts") and was != null and int(was) == int(row["casts"]):
 			row = row.duplicate()
 			row.erase("casts")
+		out.append(row)
+	return out
+
+
+## On a mid-activation human cast after a move (`[begin, placed, casts, ..]`, `keep_handle`), the core measures the cast
+## from the placement and puts the caster chain back on its pre-move start so the later intent still accounts for the whole
+## path (`activation.rs`). Because that cast-only step did not resolve movement, its delta still carries the pre-move
+## `moved_round` and `act_moved_round` stamps for the activating chain alongside the token spend. Drop only those two
+## pre-move stamps for the activating chain on this placed cast-only landing so the live table keeps its drop stamps until
+## End/Fire/Charge checks them; every other stamp, every other unit, stationary casts and the final End check stay intact.
+static func _preserve_placed_cast_move_stamps(
+	unit: GameUnit, transcript: Array, keep_handle: bool, delta: Array
+) -> Array:
+	if not keep_handle or unit == null:
+		return delta
+	var has_placed := false
+	var has_casts := false
+	for e in transcript:
+		var kind := str((e as Dictionary).get("t", ""))
+		if kind == "placed":
+			has_placed = true
+		elif kind == "casts":
+			has_casts = true
+	if not has_placed or not has_casts:
+		return delta
+	var chain := {unit.unit_id: true}
+	if unit.has_method("get_attached_heroes"):
+		for hero in unit.get_attached_heroes():
+			if hero is GameUnit:
+				chain[(hero as GameUnit).unit_id] = true
+	var attached_host: Variant = unit.unit_properties.get("attached_to")
+	if attached_host is GameUnit:
+		chain[(attached_host as GameUnit).unit_id] = true
+	var out: Array = []
+	for d in delta:
+		var row: Dictionary = d
+		if chain.has(str(row.get("unit", ""))) and row.has("stamps"):
+			var stamps: Dictionary = (row["stamps"] as Dictionary).duplicate()
+			if stamps.has("moved_round") or stamps.has("act_moved_round"):
+				stamps.erase("moved_round")
+				stamps.erase("act_moved_round")
+				row = row.duplicate()
+				row["stamps"] = stamps
 		out.append(row)
 	return out
 
@@ -3994,6 +4071,17 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 
 static var human_charges := 0
 static var _skip_post_melee := ""
+static var _charging: GameUnit
+
+
+## End must wait through the last owner choice and the landing, including both fatigue flags.
+static func charge_pending(main) -> bool:
+	if _charging == null and not replace_pick.has("band"):
+		return false
+	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
+	main._show_toast(prompt if replace_pick.has("band") else "Finish the melee first.")
+	return true
+
 
 ## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
 ## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
@@ -4018,6 +4106,7 @@ static func _merge_paid(t: Array, patch: Dictionary) -> void:
 
 static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := false) -> bool:
 	if not applies(main): return false
+	if charge_pending(main): return true
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
@@ -4057,9 +4146,14 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
 	var show := {"cur": "Charge", "att": attacker, "def": tu}
+	_charging = attacker
 	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"), false,
 		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
 		func(line: Dictionary) -> void: await _melee_line(main, show, line))
+	if str(r["step"]) == "cancelled":
+		if temp_h != 0: core.release(temp_h)
+		return true
+	_charging = null
 	_skip_post_melee = ""
 	main._solo_stage_end()
 	if temp_h != 0: core.release(temp_h)
@@ -4122,6 +4216,8 @@ static var _ending: Dictionary = {}
 ## (the reason is logged and toasted, the player sees why), or answered otherwise (a defect, reported), or this End is
 ## already running (a second press while the dice roll).
 static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
+	if charge_pending(main):
+		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
 		return fall_lock(main, gu)
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or last_target != null or table_struck(gu):
@@ -4331,10 +4427,10 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
 ## The caller releases it.
-static func move_board(sc: SoloController) -> int:
+static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
 	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
 		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
-			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget}, -1, gather)
 
 
 ## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).
@@ -4922,6 +5018,8 @@ static func reset_all(main) -> void:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
 	_announced.clear()
 	_ending.clear()   # step 69
+	_charging = null
+	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
 	replace_pick.clear()
 	last_target = null

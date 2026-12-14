@@ -765,6 +765,48 @@ func _seed_rolling(min_face: int) -> int:
 	return 1
 
 
+func _seed_rolling_below(max_excl: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	for s in range(1, 200):
+		rng.seed = s
+		if rng.randi_range(1, 6) < max_excl:
+			return s
+	return 1
+
+
+func _move_and_drop(u: GameUnit, dx_in: float) -> void:
+	var delta := Vector3(dx_in * 0.0254, 0.0, 0.0)
+	var moves: Array = []
+	var chain: Array = [u] + (u.get_attached_heroes() if u.has_method("get_attached_heroes") else [])
+	for member in chain:
+		for m in (member as GameUnit).get_alive_models():
+			(m as ModelInstance).node.global_position += delta
+			moves.append({"node": (m as ModelInstance).node, "inches": absf(dx_in)})
+	var placed: Dictionary = CoreActivation.place(
+		_main, u, CoreActivation.declared_mode(_main), {}
+	)
+	(
+		assert_bool(bool(placed.get("ok", false)))
+		. override_failure_message("place refused for %s: %s" % [u.get_name(), str(placed)])
+		. is_true()
+	)
+	await SoloHarness.drop(_main, moves)
+
+
+func _session_pos0(s: Dictionary, uid: String) -> Vector3:
+	var core: Object = (_main.solo_controller as SoloController)._core_node_ready()
+	var plain: Dictionary = core.plain_of(int(s["handle"]))
+	var unit_plain: Dictionary = (plain.get("units", {}) as Dictionary).get(uid, {})
+	var positions: Array = unit_plain.get("positions", [])
+	assert_int(positions.size()).is_greater(0)
+	if positions.is_empty():
+		return Vector3.ZERO
+	var p: Variant = positions[0]
+	if p is Array and (p as Array).size() >= 3:
+		return Vector3(float(p[0]), float(p[1]), float(p[2]))
+	return p as Vector3
+
+
 ## Hotseat damage cast at a Tough(3) human defender: the core opens `wound_alloc:<caster>:<target>:cast:0`, the local defender
 ## clicks slot 2 twice and slot 1 once, and those exact wounds land (not the core's automatic slot-0 kill).
 func test_hotseat_damage_cast_opens_local_wound_alloc_and_lands_pick(timeout := 120000) -> void:
@@ -949,6 +991,239 @@ func test_online_peer_drop_mid_cast_wound_alloc_falls_back_to_auto_once(timeout 
 		)
 		. is_equal([3, 3])
 	)
+
+
+## Moving, casting and ending across two rounds preserves the live table's `moved_round` and `act_moved_round`
+## throughout both a succeeding cast and a failed cast roll, without losing the pre-move start position on the
+## session handle for final path accounting. Also covers a moved host + joined Caster Hero chain.
+func test_moved_cast_and_end_across_two_rounds_preserves_live_move_round(
+	timeout := 120000
+) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var seer_fail := _unit(SEER.merged({"key": "seer_fail", "name": "SeerFail"}, true), RIFLE)
+	for m in seer_fail.models:
+		(m as ModelInstance).node.global_position += Vector3(0.0, 0.0, 4.0 * 0.0254)
+	var host := _unit(
+		SEER.merged({"key": "host", "name": "Host", "models": 2, "rules": []}, true),
+		RIFLE.merged({"count": 2}, true)
+	)
+	var hero := _unit(
+		SEER.merged({"key": "hero", "name": "JoinedSeer", "rules": ["Hero", "Caster"]}, true),
+		RIFLE
+	)
+	for m in host.models:
+		(m as ModelInstance).node.global_position += Vector3(0.0, 0.0, -4.0 * 0.0254)
+	for m in hero.models:
+		(m as ModelInstance).node.global_position += Vector3(0.0, 0.0, -5.5 * 0.0254)
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	var foe := _unit(FOE.merged({"models": 10}, true))
+
+	var splits_before := CoreActivation.stamp_splits
+
+	# Round 1: move and End for each caster (0 tokens so no neighbor opens a boost prompt later).
+	for u in [seer, seer_fail, host]:
+		_started(u, ObjectManager.MovementCap.ADVANCE, 0)
+		await _move_and_drop(u, 3.0)
+		assert_bool(await CoreActivation.end(_main, u)).is_false()
+		CoreActivation.close_session(_main, u.unit_id)
+	hero.casts_current = 0
+	for u in [seer, seer_fail, host, hero]:
+		assert_int(int((u as GameUnit).unit_properties.get("moved_round", -1))).is_equal(1)
+		assert_int(int((u as GameUnit).unit_properties.get("act_moved_round", -1))).is_equal(1)
+	(
+		assert_int(CoreActivation.stamp_splits)
+		. override_failure_message("round 1 move + End produced stamp splits")
+		. is_equal(splits_before)
+	)
+
+	# Round 2: advance round and reset activations.
+	_main.opr_army_manager.current_round = 2
+	for u in [seer, seer_fail, host, hero]:
+		(u as GameUnit).is_activated = false
+
+	# Case A: Round 2 move -> succeeding cast -> End.
+	var start_a := (seer.models[0] as ModelInstance).node.global_position
+	var s_a := _started(seer, ObjectManager.MovementCap.ADVANCE, 1)
+	await _move_and_drop(seer, 3.0)
+	assert_int(int(seer.unit_properties.get("moved_round", -1))).is_equal(2)
+	assert_int(int(seer.unit_properties.get("act_moved_round", -1))).is_equal(2)
+	_main.seed_tray_rng(_seed_rolling(4))
+	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
+	assert_int(seer.casts_current).override_failure_message("cast did not spend 1 token").is_equal(0)
+	(
+		assert_int(CoreActivation.stamp_splits)
+		. override_failure_message("succeeding cast after move reported a stamp split")
+		. is_equal(splits_before)
+	)
+	(
+		assert_int(int(seer.unit_properties.get("moved_round", -1)))
+		. override_failure_message("moved_round was overwritten after succeeding cast")
+		. is_equal(2)
+	)
+	(
+		assert_int(int(seer.unit_properties.get("act_moved_round", -1)))
+		. override_failure_message("act_moved_round was overwritten after succeeding cast")
+		. is_equal(2)
+	)
+	var core_pos_a := _session_pos0(s_a, seer.unit_id)
+	(
+		assert_float(
+			Vector2(core_pos_a.x, core_pos_a.z).distance_to(Vector2(start_a.x, start_a.z))
+		)
+		. override_failure_message("post-cast session handle lost the original start position")
+		. is_less(0.001)
+	)
+	# Final path accounting still measures from original start: +4" more (+7" total > 6" Advance) is refused.
+	(seer.models[0] as ModelInstance).node.global_position += Vector3(4.0 * 0.0254, 0.0, 0.0)
+	var over_band: Dictionary = CoreActivation.place(
+		_main, seer, ObjectManager.MovementCap.ADVANCE, {}
+	)
+	(
+		assert_bool(bool(over_band.get("ok", false)))
+		. override_failure_message(
+			"post-cast over-band move was not refused against original start: %s" % str(over_band)
+		)
+		. is_false()
+	)
+	(seer.models[0] as ModelInstance).node.global_position -= Vector3(4.0 * 0.0254, 0.0, 0.0)
+	assert_bool(await CoreActivation.end(_main, seer)).is_false()
+	CoreActivation.close_session(_main, seer.unit_id)
+	(
+		assert_int(CoreActivation.stamp_splits)
+		. override_failure_message("End after succeeding cast reported a stamp split")
+		. is_equal(splits_before)
+	)
+	assert_int(int(seer.unit_properties.get("moved_round", -1))).is_equal(2)
+	assert_int(int(seer.unit_properties.get("act_moved_round", -1))).is_equal(2)
+	assert_int(seer.casts_current).is_equal(0)
+
+	# Case B: Round 2 move -> FAILED cast roll -> End.
+	var start_b := (seer_fail.models[0] as ModelInstance).node.global_position
+	var s_b := _started(seer_fail, ObjectManager.MovementCap.ADVANCE, 1)
+	await _move_and_drop(seer_fail, 3.0)
+	assert_int(int(seer_fail.unit_properties.get("moved_round", -1))).is_equal(2)
+	assert_int(int(seer_fail.unit_properties.get("act_moved_round", -1))).is_equal(2)
+	var since_b: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(_seed_rolling_below(4))
+	await SoloHarness.cast(_main, seer_fail, PSYCHIC_BLAST, [foe])
+	var log_b := _log_since(since_b)
+	assert_str(log_b).override_failure_message("expected failed cast roll: %s" % log_b).contains(
+		"— FAILED"
+	)
+	assert_int(seer_fail.casts_current).override_failure_message("failed cast did not spend 1 token").is_equal(0)
+	(
+		assert_int(CoreActivation.stamp_splits)
+		. override_failure_message("failed cast after move reported a stamp split")
+		. is_equal(splits_before)
+	)
+	(
+		assert_int(int(seer_fail.unit_properties.get("moved_round", -1)))
+		. override_failure_message("moved_round was overwritten after failed cast")
+		. is_equal(2)
+	)
+	(
+		assert_int(int(seer_fail.unit_properties.get("act_moved_round", -1)))
+		. override_failure_message("act_moved_round was overwritten after failed cast")
+		. is_equal(2)
+	)
+	var core_pos_b := _session_pos0(s_b, seer_fail.unit_id)
+	(
+		assert_float(
+			Vector2(core_pos_b.x, core_pos_b.z).distance_to(Vector2(start_b.x, start_b.z))
+		)
+		. override_failure_message("post-failed-cast session handle lost original start position")
+		. is_less(0.001)
+	)
+	assert_bool(await CoreActivation.end(_main, seer_fail)).is_false()
+	CoreActivation.close_session(_main, seer_fail.unit_id)
+	(
+		assert_int(CoreActivation.stamp_splits)
+		. override_failure_message("End after failed cast reported a stamp split")
+		. is_equal(splits_before)
+	)
+	assert_int(int(seer_fail.unit_properties.get("moved_round", -1))).is_equal(2)
+	assert_int(int(seer_fail.unit_properties.get("act_moved_round", -1))).is_equal(2)
+	assert_int(seer_fail.casts_current).is_equal(0)
+
+	# Case C: Round 2 moved host + joined Caster Hero -> hero casts -> End.
+	hero.casts_current = 1
+	var s_c := _started(host, ObjectManager.MovementCap.ADVANCE, 0)
+	var start_c := (host.models[0] as ModelInstance).node.global_position
+	await _move_and_drop(host, 3.0)
+	_main.seed_tray_rng(_seed_rolling(4))
+	await SoloHarness.cast(_main, host, BLOODTHIRST, [foe], hero)
+	assert_int(hero.casts_current).is_equal(0)
+	(
+		assert_int(CoreActivation.stamp_splits)
+		. override_failure_message("joined hero cast after move reported a stamp split")
+		. is_equal(splits_before)
+	)
+	for u in [host, hero]:
+		assert_int(int((u as GameUnit).unit_properties.get("moved_round", -1))).is_equal(2)
+		assert_int(int((u as GameUnit).unit_properties.get("act_moved_round", -1))).is_equal(2)
+	var core_pos_c := _session_pos0(s_c, host.unit_id)
+	assert_float(
+		Vector2(core_pos_c.x, core_pos_c.z).distance_to(Vector2(start_c.x, start_c.z))
+	).is_less(0.001)
+	assert_bool(await CoreActivation.end(_main, host)).is_false()
+	CoreActivation.close_session(_main, host.unit_id)
+	(
+		assert_int(CoreActivation.stamp_splits)
+		. override_failure_message("End after joined hero cast reported a stamp split")
+		. is_equal(splits_before)
+	)
+	for u in [host, hero]:
+		assert_int(int((u as GameUnit).unit_properties.get("moved_round", -1))).is_equal(2)
+		assert_int(int((u as GameUnit).unit_properties.get("act_moved_round", -1))).is_equal(2)
+
+
+## The `moved_round` split check is NOT silenced: a genuine mismatch on a stationary cast (no placement)
+## or at End (when the table holds a stale stamp after a moved activation) still increments `stamp_splits`.
+func test_moved_round_mismatch_still_reports_on_stationary_cast_and_at_end(
+	timeout := 120000
+) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var seer_end := _unit(SEER.merged({"key": "seer_end", "name": "SeerEnd"}, true), RIFLE)
+	for m in seer_end.models:
+		(m as ModelInstance).node.global_position += Vector3(0.0, 0.0, 4.0 * 0.0254)
+	var foe := _unit(FOE.merged({"models": 10}, true))
+	for u in [seer, seer_end]:
+		(u as GameUnit).unit_properties["moved_round"] = 1
+		(u as GameUnit).unit_properties["act_moved_round"] = 1
+	_main.opr_army_manager.current_round = 2
+
+	# Stationary cast (no placement): tampering table moved_round to 2 must still trigger a split.
+	var splits := CoreActivation.stamp_splits
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 1)
+	seer.unit_properties["moved_round"] = 2
+	_main.seed_tray_rng(_seed_rolling(4))
+	await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+	(
+		assert_int(CoreActivation.stamp_splits - splits)
+		. override_failure_message("stationary cast silently ignored a genuine moved_round mismatch")
+		. is_equal(1)
+	)
+	CoreActivation.close_session(_main, seer.unit_id)
+
+	# Moved cast without table drop stamp: End still catches table=1 vs core=2.
+	splits = CoreActivation.stamp_splits
+	_started(seer_end, ObjectManager.MovementCap.ADVANCE, 1)
+	(seer_end.models[0] as ModelInstance).node.global_position += Vector3(3.0 * 0.0254, 0.0, 0.0)
+	var placed: Dictionary = CoreActivation.place(
+		_main, seer_end, CoreActivation.declared_mode(_main), {}
+	)
+	assert_bool(bool(placed.get("ok", false))).is_true()
+	_main.seed_tray_rng(_seed_rolling(4))
+	await SoloHarness.cast(_main, seer_end, BLOODTHIRST, [foe])
+	assert_int(CoreActivation.stamp_splits - splits).is_equal(0)
+	assert_bool(await CoreActivation.end(_main, seer_end)).is_false()
+	(
+		assert_int(CoreActivation.stamp_splits - splits)
+		. override_failure_message("End silently ignored a stale table moved_round after move")
+		. is_equal(1)
+	)
+	CoreActivation.close_session(_main, seer_end.unit_id)
 
 
 func _card(title := "Enemy spell!") -> PromptCard:

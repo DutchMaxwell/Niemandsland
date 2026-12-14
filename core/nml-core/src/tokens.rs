@@ -233,7 +233,7 @@ fn unit_token(
     t[39] = (mo.rush / 12.0) as f32;
     t[40] = b(state.vs_mark_round[i] >= 0);
     t[41] = b(state.hit_and_run_round[i] == state.round);
-    t[42] = (state.growth_markers[i] as f64 / 5.0) as f32;
+    t[42] = (state.growth_total(i) as f64 / 5.0) as f32;
     t[43] = b(state.second_wind_used[i]);
     t[44] = b(state.attached_to[i].is_some());
     t[45] = (state.attached[i].len() as f64 / 3.0) as f32;
@@ -774,6 +774,17 @@ mod tests {
                 ..Default::default()
             },
         ]
+    }
+
+    #[test]
+    fn separate_growth_keeps_the_total_in_the_existing_feature() {
+        let (mut st, statics) = fixture();
+        st.growth_markers[0] = 2;
+        st.growth_regenerative_strength[0] = 1;
+        let mut enc = RowEncoder::new(&repo_root());
+        let t = build(&st, 1, &statics, &terrain_fixture(), &mut enc, &[], -1, false, false,
+            crate::acts::PENDING_EPOCH_GROWTH_BALANCES).unwrap();
+        near(t.units[0][42], 3.0 / 5.0, "combined Growth total");
     }
 
     fn near(a: f32, b: f32, name: &str) {

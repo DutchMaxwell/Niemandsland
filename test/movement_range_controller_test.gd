@@ -53,6 +53,31 @@ func test_printed_bands_keep_signed_deltas_and_one_widening_name_without_a_book(
 		assert_array(applied).is_equal(row[3])
 
 
+func test_printed_mix_keeps_the_first_names_and_rapid_rush_out_of_charge() -> void:
+	for rules in [
+		["Rapid Rush", "Slow", "Quick", "Rapid Advance", "Swift", "Quick(2)", "Rapid Rush"],
+		["Rapid Rush", "Swift", "Quick", "Rapid Advance", "Slow", "Rapid Advance"],
+	]:
+		var applied := []
+		var bands := _controller().move_bands_for_props({"special_rules": rules}, applied)
+		assert_dict(bands).is_equal({"advance": 12, "rush": 20, "charge": 14})
+		assert_array(applied).is_equal(["Rapid Rush", "Quick", "Rapid Advance"])
+	var rush := _controller().move_bands_for_props({"special_rules": ["Rapid Rush", "Rapid Rush"]})
+	assert_dict(rush).is_equal({"advance": 6, "rush": 18, "charge": 12})
+
+
+func test_the_printed_pass_returns_consumed_names_before_the_registry_pass() -> void:
+	var core := CoreActivation.rules_core()
+	if not core.has_method("printed_movement"):
+		fail("missing printed movement pass")
+		return
+	var names := PackedStringArray(["Rapid Advance", "Fast Aura", "Slow", "Swift", "Quick", "Quick"])
+	var answer: Dictionary = core.printed_movement("gf", names)
+	assert_vector(answer.delta).is_equal(Vector3i(6, 2, 0))
+	assert_array(Array(answer.consumed)).is_equal(["Rapid Advance", "Slow", "Quick"])
+	assert_array(Array(answer.applied)).is_equal(["Rapid Advance", "Quick"])
+
+
 func test_printed_movement_uses_the_core_even_without_a_board() -> void:
 	var core := CoreActivation.rules_core()
 	if not core.has_method("printed_move_delta") or not core.has_method("base_move_bands"):

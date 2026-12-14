@@ -389,6 +389,10 @@ struct RedeployUnit {
     re_deploy: bool,
     /// The registry's `max_units` for a carrier (2 = the book).
     max_units: i64,
+    /// `[x, y, w, h]` metres: the rectangle this unit's deployment recorded; absent = none. The core takes a side's
+    /// zone of record from its first non-Scout row in list order (`deployment::redeploy_side_zone`).
+    #[serde(default)]
+    zone: Option<[f64; 4]>,
 }
 
 #[derive(Deserialize)]
@@ -412,6 +416,7 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
     let q: RedeployQuery = parse(query_json)?;
     let board = &board_of(terrain, q.table_ft)?;
     let mut specs: [Vec<UnitSpec>; 2] = [Vec::new(), Vec::new()];
+    let mut row_zones: [Vec<Option<Rect>>; 2] = [Vec::new(), Vec::new()];
     let mut sides = [SideDeploy::default(), SideDeploy::default()];
     for u in &q.units {
         let s = match u.side { 1 => 0, 2 => 1, _ => return Err(format!("unit {:?}: side must be 1 or 2", u.key)) };
@@ -435,14 +440,15 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
         spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
         let spot = (u.pos[0], u.pos[1]);
         sides[s].placements.push(Placement { key: u.key.clone(), section: 0, scout: u.scout, spot, vanguard_pushed: false, models: Vec::new() });
+        row_zones[s].push(u.zone.map(|r| Rect::new(r[0], r[1], r[2], r[3])));
         specs[s].push(spec);
     }
     let first = match q.first_side { 1 => 0, 2 => 1, _ => return Err("first_side must be 1 or 2".into()) };
     let z = |r: [f64; 4]| Rect::new(r[0], r[1], r[2], r[3]);
     let objectives: Vec<(f64, f64)> = q.objectives.iter().map(|o| (o[0], o[1])).collect();
     let [side1, side2] = &mut sides;
-    let out = deployment::redeployment_pass_from(&specs[0], &specs[1], side1, side2, &z(q.zones[0]), &z(q.zones[1]),
-        &objectives, board, first, q.rules_epoch);
+    let out = deployment::redeployment_pass_from_row_zones(&specs[0], &specs[1], side1, side2, &row_zones[0], &row_zones[1],
+        z(q.zones[0]), z(q.zones[1]), &objectives, board, first, q.rules_epoch);
     let mut rows = VarArray::new();
     for r in &out.re_placed {
         let side = &sides[(r.side - 1) as usize];

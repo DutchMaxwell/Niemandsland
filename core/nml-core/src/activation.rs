@@ -300,6 +300,8 @@ pub fn fold_move_bands(advance: i64, rush: i64, charge_extra: i64, spell_advance
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActBands {
     pub advance: f64, pub rush: f64, pub reach: f64, pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>,
+    /// Advance and Rush at capture, before any activation choices or grants. A Regroup capture already sampled terrain.
+    pub gather: [f64; 2],
     pub lines: Vec<String>,
 }
 
@@ -334,6 +336,7 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
         lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
     }
     ActBands {
+        gather: [advance.base, rush.base],
         advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
         charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
     }
@@ -1409,8 +1412,7 @@ pub struct UnitDelta {
     pub limited_used: Vec<String>,
     pub storm_used: Vec<String>,
     pub precision_used: Vec<String>,
-    /// C-13: the unit's Growth Markers counter AFTER (inventory class (a), `State::growth_markers`). One counter per unit
-    /// whatever rules it carries; `land_delta` writes it through the unit's Growth Markers rule.
+    /// Total Growth markers after the activation. See `growth_by_rule` for the individual balances.
     pub growth_markers: i64,
     /// C-12: the Piercing-Tag bearer's once-per-game placement latch AFTER (inventory row of the same name):
     /// the core's placement closed its own copy; `land_delta` closes the table's flag, so the next capture
@@ -1556,6 +1558,29 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
     ]
 }
 
+/// Name both balances for a bearer of Regenerative Strength, even when one is zero.
+/// Two other Growth rules would still share the unit counter. Leave that ambiguity visible.
+pub fn growth_by_rule<'a>(
+    statics: &'a [UnitStatic], state: &State, key: &str, rules_epoch: u32,
+) -> Vec<(&'a str, i64)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES) {
+        return Vec::new();
+    }
+    let Some(&i) = state.roster.index.get(key) else { return Vec::new() };
+    let rules = &statics[state.roster.profile[i]].growth;
+    if rules.len() > 2 || !rules.iter().any(|g| g.name == "Regenerative Strength") {
+        return Vec::new();
+    }
+    rules.iter().map(|g| {
+        let count = if g.name == "Regenerative Strength" {
+            state.growth_regenerative_strength[i]
+        } else {
+            state.growth_markers[i]
+        };
+        (g.name.as_str(), count)
+    }).collect()
+}
+
 /// Every unit whose alive, shaken, positions or moved_round changed. `removed`
 /// holds the positions of `before` that no longer appear in `after`, by exact
 /// f64 equality: removal shifts slots but never edits a survivor.
@@ -1590,6 +1615,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || before.storm_used[u] != after.storm_used[u]
             || before.precision_used[u] != after.precision_used[u]
             || before.growth_markers[u] != after.growth_markers[u]
+            || before.growth_regenerative_strength[u] != after.growth_regenerative_strength[u]
             || before.piercing_tag_used[u] != after.piercing_tag_used[u]
             || before.piercing_tag_persistent[u] != after.piercing_tag_persistent[u]
             || before.surprise_attack_used[u] != after.surprise_attack_used[u]
@@ -1616,7 +1642,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 limited_used: gained(&before.limited_used[u], &after.limited_used[u]),
                 storm_used: gained(&before.storm_used[u], &after.storm_used[u]),
                 precision_used: gained(&before.precision_used[u], &after.precision_used[u]),
-                growth_markers: after.growth_markers[u],
+                growth_markers: after.growth_total(u),
                 piercing_tag_used: after.piercing_tag_used[u],
                 piercing_tag_persistent: after.piercing_tag_persistent[u],
                 surprise_attack_used: after.surprise_attack_used[u],
@@ -4653,6 +4679,18 @@ mod tests {
         assert_eq!(d.iter().find(|x| x.key == "a").map(|x| x.limited_used.clone()), Some(vec!["rifle".to_string()]), "{d:?}");
     }
 
+    #[test]
+    fn separate_growth_wound_only_changes_return_the_total() {
+        let (st, _) = volley_line();
+        let mut after = st.clone();
+        after.growth_regenerative_strength[2] = 5;
+        let d = delta_of(&st, &after);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].growth_markers, 5);
+        after.growth_markers[2] = 2;
+        assert_eq!(delta_of(&st, &after)[0].growth_markers, 7);
+    }
+
     /// C-13: a unit whose only change is its Growth marker count gets a row carrying the count AFTER; a core volley that fully
     /// destroys a target spends the kill into the shooter's counter and the row says so (the table's `_solo_growth_on_kill` did not
     /// run on that path). RED: drop the term from the change test -> no row; drop the field from the push -> 0.
@@ -4754,14 +4792,17 @@ mod tests {
         let b = st.roster.index["b"];
         let ab = |st: &State, statics: &[UnitStatic], bounding, feat, vr| activation_bands(statics, st, 0, b, bounding, feat, vr, seams(), &Terrain::default());
         let plain = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!(plain.gather, [6.0, 12.0]);
         assert_eq!((plain.advance, plain.rush, plain.reach, plain.charge, plain.charge_band, plain.shroud), (6.0, 12.0, 12.0, 12.0, 12.0, None));
         let chose = ab(&st, &statics, 3.0, [2.0, 4.0], 2.0);
+        assert_eq!(chose.gather, plain.gather, "Bounding and a spent feat must never widen the gather");
         assert_eq!((chose.advance, chose.rush, chose.reach, chose.charge), (11.0, 19.0, 21.0, 21.0), "D3 3 + feat 2/4 + VR 2 on the charge");
         statics[0].rapid_charge_grant_in = 4.0;
         st.buffs[b].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
             range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
         st.shroud[b] = Some([3.0, 6.0]);
         let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!(marked.gather, plain.gather, "charge-only modifiers leave both gather bands alone");
         assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
         let preview = activation_bands(&statics, &st, 0, None, 3.0, [2.0, 4.0], 2.0, seams(), &Terrain::default());
         assert_eq!(preview, chose, "an unselected target contributes neither Rapid Charge Mark nor Melee Shrouding");

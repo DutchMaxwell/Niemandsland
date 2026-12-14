@@ -288,8 +288,7 @@ var movement_range_controller: Node = null  # MovementRangeController (Advance/R
 var landing_preview: LandingPreview = null  # Automodus landing ghosts + shooting lines (display-only)
 var solo_controller: SoloController = null   # Solo/AI — drives the designated AI army (F11 = whole side)
 var solo_ai_slots: Dictionary = {}           # player_id -> true: armies the Solo AI controls (goal 001)
-var _solo_interactive_grade: String = SoloGrade.base_preset(SoloGrade.load_saved())  # the saved ladder grade's
-                                                  # preset (grill 25.09.2026); default Albtraum = "nachtmahr".
+var _solo_interactive_grade: String = SoloGrade.base_preset(SoloGrade.load_saved())  # strongest shipped solo preset ("nachtmahr")
                                                   # WITHOUT a grade active_difficulty()==null
                                                   # → the naive baseline AI (no position solver, no knobs).
 var _solo_grade_logged := ""   # the grade line this game already logged ("" = none yet)
@@ -5371,13 +5370,7 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## the effect would apply" persists until consumed; "until the end of the round" (and any
 ## unrecognized wording) expires with the round, as before.
 func _solo_spell_lasts_once(caster: GameUnit, spell_name: String, effect: Dictionary = {}) -> bool:
-	if opr_army_manager != null and opr_army_manager.has_method("get_spells_for_unit"):
-		for sp in opr_army_manager.get_spells_for_unit(caster):
-			if str((sp as Dictionary).get("name", "")) == spell_name:
-				var t := str((sp as Dictionary).get("effect", ""))
-				if not t.is_empty():
-					return SoloController.spell_text_lasts_once(t)
-	return bool(effect.get("once", str(effect.get("duration", "")) == "once"))
+	return SoloController.spell_lasts_once(opr_army_manager, caster, spell_name, effect)
 
 
 func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
@@ -5583,19 +5576,9 @@ func _solo_record_spell_mod(tu: GameUnit, spell_name: String, effect: Dictionary
 
 ## The record a spell effect leaves on its target ({} = nothing to record: no modifier and no grant).
 func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
-	var modifier: Dictionary = effect.get("modifier", {})
-	var grants := str(effect.get("grants_rule", ""))
-	if modifier.is_empty() and grants.is_empty():
+	var rec := SpellsRegistry.effect_fields(spell_name, effect)
+	if rec.is_empty():
 		return {}
-	var rec := {"spell": spell_name, "hit_mod": int(modifier.get("hit_mod", 0)),
-		"def_mod": int(modifier.get("def_mod", 0)),
-		"casting_mod": int(modifier.get("casting_mod", 0)),
-		"morale_mod": int(modifier.get("morale_mod", 0)),
-		"range_in": int(modifier.get("range_in", 0)),
-		"advance_in": int(modifier.get("advance_in", 0)),
-		"rush_in": int(modifier.get("rush_in", 0)),
-		"grants_rule": grants, "scope": str(effect.get("scope", "")),
-		"beneficiary": str(effect.get("beneficiary", "")), "duration": str(effect.get("duration", "round"))}
 	if _solo_is_regen_grant(rec):
 		rec["used"] = bool(effect.get("used", false))
 	# #845 option (b): a vs-target Mark's record carries NO live overlay of its own — its
@@ -5605,7 +5588,7 @@ func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
 		rec["no_live_grant"] = true
 	if rec["hit_mod"] == 0 and rec["def_mod"] == 0 and rec["casting_mod"] == 0 \
 			and rec["morale_mod"] == 0 and rec["range_in"] == 0 and rec["advance_in"] == 0 \
-			and rec["rush_in"] == 0 and grants.is_empty():
+			and rec["rush_in"] == 0 and rec["grants_rule"].is_empty():
 		return {}
 	return rec
 
@@ -7392,10 +7375,7 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## the returned option against the core's options; "" always means "automatic".
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
-		var local: String = await _solo_choice_local(unit, id, options, wounds, ctx)
-		if local.is_empty() and id.begins_with("post_melee:") and not _solo_is_ai_unit(unit) and not _solo_batch and battle_log != null:
-			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
-		return local
+		return await _solo_choice_local(unit, id, options, wounds, ctx)
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
 	if owner_peer == 0 and _rejoin_handshake_pending():
 		var wait_until := Time.get_ticks_msec() + int(OWNER_REJOIN_WAIT_S * 1000.0)
@@ -12165,6 +12145,8 @@ func _on_next_round() -> void:
 ## hand-marked Shaken unit) never saw their round-start rolls — which also made the
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 func _do_next_round() -> void:
+	if CoreActivation.charge_pending(self):
+		return
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
 	if _online_turn_room() and not _turn_is_host():
@@ -12807,6 +12789,9 @@ func _build_movement_cap_row() -> void:
 
 
 func _on_movement_cap_pressed(mode: int) -> void:
+	if CoreActivation.charge_pending(self):
+		_update_movement_cap_display()
+		return
 	var gu := _core_mode_switch_unit(mode)
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
@@ -15252,7 +15237,32 @@ func _on_load_failed(error: String) -> void:
 ## Load a battle from a path passed via the startup menu
 func _load_pending_battle(path: String) -> void:
 	print("Loading pending battle from startup menu: %s" % path.get_file())
+	var loading: LoadingOverlay
+	if _tutorial_board_pending or _scenario_mode:
+		var state: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var specs := ScenarioLoader.model_specs(state) if state is Dictionary else []
+		while not specs.is_empty():
+			loading = LoadingOverlay.new()
+			loading.fade_in = false
+			add_child(loading)
+			_army_loading_overlay = loading
+			if await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading):
+				break
+			# Release any pending catalogue update before retrying.
+			_army_loading_overlay = null
+			loading.queue_free()
+			var prompt := PromptCard.new("Miniatures unavailable",
+				"Check your connection and try again.", "Retry", "Main menu")
+			add_child(prompt)
+			if not await prompt.answer():
+				_on_end_battle_confirmed()
+				return
+		if _tutorial_board_pending and _tutorial_mode:
+			call_deferred("_start_tutorial")
 	var error = await save_manager.load_game(path)
+	if loading != null:
+		_army_loading_overlay = null
+		loading.queue_free()
 	if error != OK:
 		push_error("Failed to load pending battle: %d" % error)
 
@@ -16157,8 +16167,8 @@ func _on_table_revealed() -> void:
 		fade.tween_property(backdrop.get_child(0), "modulate:a", 0.0, HudTokens.DUR_SCREEN)
 		fade.tween_callback(backdrop.queue_free)
 
-	# Guided tutorial: the UI is now revealed, so start the director on the live table.
-	if _tutorial_mode:
+	# A bundled board starts the director after prefetch, outside the download wait.
+	if _tutorial_mode and not _tutorial_board_pending:
 		call_deferred("_start_tutorial")
 
 
@@ -16167,8 +16177,8 @@ func _on_table_revealed() -> void:
 ## ============================================================================
 
 ## How long to wait for the bundled tutorial board to produce units before running
-## the tutorial degraded (banner-only spotlights, no unit target). Generous: the very
-## first tutorial launch may download both factions' models (54 minis) from the CDN.
+## the tutorial degraded (banner-only spotlights, no unit target). Model downloads
+## finish before this timer starts.
 const TUTORIAL_BOARD_TIMEOUT_S := 120.0
 
 ## Wait for the bundled board (queued on the pending-load path), then hand control to
@@ -16669,14 +16679,14 @@ func _solo_erlkoenig_missing() -> bool:
 	return SoloGrade.erlkoenig_missing(dev_brain or solo_controller == null or solo_controller.shipped_brain_ready())   # no controller yet: not yet known to be missing
 
 
-## The grade dropdown: name + one-line description per grade, NACHTMAHR greyed "coming" (grill Q5/Q6).
+## The solo opponent dropdown: offers only NACHTMAHR at the strongest shipped preset (no grade names).
 func _solo_grade_option() -> OptionButton:
 	var opt := OptionButton.new()
 	var missing := _solo_erlkoenig_missing()
-	# Closed, the button shows ONLY the grade name; its line goes to the tooltip (maintainer 26.09.2026).
+	# Closed, the button shows only the opponent name; the engine summary lives in the list and tooltip.
 	var show_closed := func(g: String) -> void:
 		opt.text = SoloGrade.display_name(g)
-		opt.tooltip_text = "%s — %s\nNACHTMAHR's difficulty grade. Your choice is kept for the next game." % [
+		opt.tooltip_text = "%s — %s" % [
 			SoloGrade.display_name(g), SoloGrade.description(g, missing)]
 	opt.focus_mode = Control.FOCUS_NONE
 	opt.fit_to_longest_item = false   # the long descriptions live in the list, not in the panel width
