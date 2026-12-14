@@ -673,6 +673,16 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
 
 
+def test_movement_board_queries_are_covered_by_the_movement_sweep():
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    sweep = manifest["sweeps"]["movement"]
+    names = ("bands_for_model", "bands_for_unit_board", "_activation_bands")
+    queries = {f"scripts/movement_range_controller.gd:{name}" for name in names}
+    assert "movement" in sweep["groups"]
+    assert not queries.intersection(manifest["groups"]["movement"])
+    assert queries.issubset(sweep["adapters"])
+
+
 def test_regroup_keeps_the_query_and_the_ai_preference_separate():
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     query = "scripts/solo/solo_controller.gd:_regroup_pick"
