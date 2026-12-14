@@ -586,6 +586,10 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn has_primitive(&self) -> bool {
+        self.primitive.as_deref().is_some_and(|p| !p.is_empty())
+    }
+
     pub fn param_i(&self, key: &str, fallback: i64) -> i64 {
         match self.params.get(key) {
             Some(Value::Number(n)) => n.as_f64().map(|f| f as i64).unwrap_or(fallback),
@@ -733,10 +737,7 @@ impl RulesMap {
     /// `RulesRegistry.has_primitive` rules_registry.gd:73-75 — an unautomated
     /// entry carries an explicit `"primitive": null`, which must NOT count.
     pub fn has_primitive(&self, faction: &str, rule_name: &str) -> bool {
-        match self.lookup(faction, rule_name) {
-            Some(e) => e.primitive.as_deref().map(|p| !p.is_empty()).unwrap_or(false),
-            None => false,
-        }
+        self.lookup(faction, rule_name).is_some_and(Entry::has_primitive)
     }
 }
 

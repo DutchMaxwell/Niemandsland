@@ -176,6 +176,9 @@ file).
 - [x] 5.2a refactor(movement): ask for activation bands before a target is selected. An empty target ID at
   the binding skips target modifiers and preserves chosen movement bonuses. Keep rejecting unknown nonempty
   targets and stale handles. See `test/one_core/core_activation_bands_door_test.gd`.
+- [x] 5.2k refactor(movement): ask the core for the Musician bearer's movement bonus from the live
+  rule names and selected book entry. Preserve the missing-book fallback and explicit zero. See
+  `test/one_core/core_musician_movement_test.gd`.
 - [x] 5.4 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
   from the core without capturing a board. Keep the remaining movement pass counted.
 - [x] 5.5 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
