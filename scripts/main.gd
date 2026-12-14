@@ -10388,20 +10388,6 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	human_attack_resolved.emit(attacker, melee)
 
 
-## Shared marker placement (AI auto-spot + the radial spot): property, VISIBLE "Spotted"
-## token on the target, log + float (rules-must-log).
-func _solo_place_spot_marker(spotter: GameUnit, target: GameUnit) -> void:
-	var n := int(target.unit_properties.get("spot_markers", 0)) + 1
-	_sync_unit_property(target, "spot_markers", n)   # NML-927: the COUNT rides the wire, not just the token
-	if n == 1:
-		CoreActivation.spot_token(self, target, true)
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.COMBAT,
-			"Precision Spotter: %s marks %s (%d marker%s — attackers may remove markers for +1 to hit each)" % [
-			spotter.get_name(), target.get_name(), n, ("" if n == 1 else "s")], _solo_is_ai_unit(spotter))
-	_solo_rule_float(target, "Spotted!", Color(1.0, 0.6, 0.9))
-
-
 ## The attacker's marker dialog (+/- stepper): how many of the target's `sm` markers to remove.
 func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int) -> int:
 	var dlg := InterferenceDialog.new()
