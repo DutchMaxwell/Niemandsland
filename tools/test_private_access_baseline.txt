@@ -269,7 +269,6 @@ _solo_phase_gates 5
 _solo_pick_interference 2
 _solo_pick_unit_at 6
 _solo_place_spell_tokens 9
-_solo_place_spot_marker 9
 _solo_player_label 3
 _solo_points_advice_text 4
 _solo_present_move_start 1
