@@ -174,7 +174,12 @@ func test_guest_verb_runs_on_the_guest_and_replicates(timeout := 60000) -> void:
 	await _main.solo_begin_auto(mine, AiDecision.Action.ADVANCE)
 	# 1.8f: the guest clicks a table point 10" toward the host's unit (the 6" Advance ends 10" away), then its shot.
 	if _main._solo_target_mode.has("auto_point"):   # a closed mode must fail below, not crash the run
-		await _main._solo_auto_point_click(start + Vector3(-10.0 * inch, 0.0, 0.0))
+		var goal := start + Vector3(-10.0 * inch, 0.0, 0.0)
+		await SoloHarness.click_auto_point(_main, goal)
+		assert_int(_main.landing_preview.ghost_count()).is_greater(0)
+		assert_vector(mine.models[0].node.global_position).is_equal(start)
+		await _runner.simulate_frames(1)
+		await SoloHarness.click_auto_point(_main, goal)
 	var log_text := ""
 	for e in _main.battle_log.entries():
 		log_text += str((e as Dictionary)["text"]) + " | "

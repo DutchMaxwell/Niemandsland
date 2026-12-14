@@ -8930,10 +8930,10 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	_solo_target_mode["auto_dimmed"] = dimmed
 	_solo_target_mode["auto_dim_rings"] = dimmed.keys().map(func(du: GameUnit) -> Node:   # a dim grey ring each
 		return _solo_spawn_pulse_ring(solo_controller.unit_centre(du), Color(0.6, 0.6, 0.6, 0.35)))
-	var prompt := "Hover a lit enemy to preview, then click to charge"
+	var prompt := "Hover or click a lit enemy to preview. Click that enemy to charge"
 	if to_point:
 		_solo_target_mode["auto_point"] = true
-		prompt = "Hover a point to preview, then click to " + ("rush" if verb == AiDecision.Action.RUSH else "advance")
+		prompt = "Hover or click a point to preview. Click that point to " + ("rush" if verb == AiDecision.Action.RUSH else "advance")
 	_solo_target_mode["auto_hint"] = _make_status_banner("AutoMoveHint",
 		prompt + "  ·  Esc or right-click cancels", STATUS_LANE_BANNER)
 	if band > 0 and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
@@ -9071,6 +9071,7 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 	if _solo_target_mode.get("auto_hovered") == target:
 		return
 	_solo_target_mode["auto_hovered"] = target
+	_solo_target_mode["auto_preview_frame"] = Engine.get_process_frames()
 	var cache: Dictionary = _solo_target_mode.get("auto_previews", {})
 	var key := target.get_instance_id()
 	if not cache.has(key):
@@ -9418,12 +9419,23 @@ func _solo_auto_point_at(screen_pos: Vector2) -> Variant:
 	return Vector3(snappedf((hit as Vector3).x, cell), (hit as Vector3).y, snappedf((hit as Vector3).z, cell))
 
 
-## Automodus steps 1.8b/1.8f (factored for headless tests and the two-instance harness): a click on the table point
-## `goal` runs the mode's verb (Rush or Advance) there. 1.8e: a click inside the unit's own footprint (`on_unit` is
-## what the pick ray hit) is no move — nothing happens, the mode stays open.
+## A cached plan may be stale or refused. Even two input events in one frame must
+## leave a new landing on the table long enough to be seen before it can be accepted.
+func _solo_landing_shown(choice: Variant) -> bool:
+	return landing_preview != null and landing_preview.ghost_count() > 0 \
+		and _solo_target_mode.get("auto_hovered") == choice \
+		and int(_solo_target_mode.get("auto_preview_frame")) < Engine.get_process_frames()
+
+
+## A click inside the unit's own footprint leaves targeting open. Elsewhere the first
+## click on an unseen point replaces even a different pending hover, without waiting.
 func _solo_auto_point_click(goal: Variant, on_unit: GameUnit = null) -> void:
 	var unit: GameUnit = _solo_target_mode.get("unit")
 	if goal == null or on_unit == unit or _solo_on_own_base(unit, goal):
+		return
+	if not _solo_landing_shown(goal):
+		_solo_hover_auto_point(goal)
+		_solo_show_auto_point(goal)
 		return
 	var verb: int = int(_solo_target_mode.get("auto_verb", AiDecision.Action.RUSH))
 	_solo_end_targeting()
@@ -9462,6 +9474,7 @@ func _solo_show_auto_point(point: Variant) -> void:
 	if landing_preview == null or point == _solo_target_mode.get("auto_hovered"):
 		return
 	_solo_target_mode["auto_hovered"] = point
+	_solo_target_mode["auto_preview_frame"] = Engine.get_process_frames()
 	var cache: Dictionary = _solo_target_mode.get("auto_previews", {})
 	if point != null and not cache.has(point):
 		cache[point] = _solo_preview_for(_solo_target_mode.get("unit"),
@@ -9473,8 +9486,8 @@ func _solo_show_auto_point(point: Variant) -> void:
 		landing_preview.clear()
 
 
-## Automodus step 1.8 (#1828, factored for headless tests like _solo_cast_click): only a LIT target
-## executes — through the engine executor, never the manual attack flow. Any other unit (the own base
+## Automodus step 1.8 (#1828, factored for headless tests like _solo_cast_click): only a previewed lit charge target
+## or a lit shot target executes — through the engine executor, never the manual attack flow. Any other unit (the own base
 ## included, which used to take the suggestion) says why, and the mode stays open.
 func _solo_auto_click(target: GameUnit) -> void:
 	var unit: GameUnit = _solo_target_mode.get("unit")
@@ -9488,6 +9501,9 @@ func _solo_auto_click(target: GameUnit) -> void:
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Auto: %s is not a valid target for %s (%s)" % [
 				target.get_name(), str(_solo_target_mode.get("auto_label", "")), why])
+		return
+	if shot_after < 0 and not _solo_landing_shown(target):
+		_solo_show_auto_preview(target)
 		return
 	_solo_end_targeting()
 	if shot_after >= 0:
