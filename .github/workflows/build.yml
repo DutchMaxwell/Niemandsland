@@ -62,7 +62,7 @@ jobs:
       - name: Shard count (single source)
         id: shards
         run: |
-          COUNT=12
+          COUNT=18
           # gdUnit processes per runner (PLAN_CI_THROUGHPUT step 1 measured CPU and peak RSS per process).
           PROCS=3
           [ $((COUNT % PROCS)) -eq 0 ] || { echo "::error::COUNT=$COUNT not divisible by PROCS=$PROCS"; exit 1; }
