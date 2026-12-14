@@ -167,6 +167,52 @@ func test_epoch_75_vs_76_opposing_first_model_and_majority_plus_live_ai_caller(t
 		direct_rows, 0.016, 1.0, AiActRecorder.EPOCH_76_MOVE_FIXES, sample))).is_false()
 
 
+class SwitchableTerrain extends MovementRangeController:
+	var enabled := true
+
+	func _terrain_sampler() -> Callable:
+		return super._terrain_sampler() if enabled else Callable()
+
+	func replay_trace(board: Dictionary) -> void:
+		board["band_trace"] = "Repeated movement verdict"
+		_flush_band_trace({"activation_board": board})
+
+
+func test_only_one_verdict_is_logged_per_query_even_if_replayed() -> void:
+	var mrc := SwitchableTerrain.new()
+	_main.add_child(mrc)
+	var board := {}
+	mrc.replay_trace(board)
+	mrc.replay_trace(board)
+	assert_bool(board.has("band_trace")).is_false()
+	assert_int(_log_text().count("Repeated movement verdict")).is_equal(1)
+	mrc.replay_trace({})
+	assert_int(_log_text().count("Repeated movement verdict")).is_equal(2)
+
+
+func test_a_missing_sampler_cannot_reuse_a_previous_grounded_bonus() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_76_MOVE_FIXES
+	_paint_ruins_east_of(0.30)
+	var mrc := SwitchableTerrain.new()
+	_main.add_child(mrc)
+	var unit := _make_grounded_unit(2, "UnchangedBase", [Vector3(0.45, 0.0, 0.0)])
+	var model := unit.models[0].node
+	assert_int(SoloController.move_bands_for_unit(unit, mrc).advance).is_equal(8)
+	assert_int(mrc.bands_for_model(model).advance).is_equal(8)
+	mrc.toggle([model])
+	mrc.clear(model)
+	assert_int(_log_text().count("UnchangedBase — Grounded Speed:")).is_equal(3)
+	# Opening an activation after displaying the ring packs bands without a gathering unit.
+	var state := {"units": {unit.unit_id: {"unit": unit}}, "round": 1, "rounds_total": 4, "scoring": {}}
+	var plain := BattleSim.state_to_plain(state, true, null, mrc)
+	assert_int(plain.units[unit.unit_id].bands.advance).is_equal(6)
+	mrc.enabled = false
+	assert_int(mrc.bands_for_model(model).advance).is_equal(6)
+	assert_int(SoloController.move_bands_for_unit(unit, mrc).advance).is_equal(6)
+	assert_int(_log_text().count("UnchangedBase — Grounded Speed:")).is_equal(3)
+	assert_bool(unit.unit_properties.has("activation_board")).is_false()
+
+
 func test_live_regroup_caller_flips_advance_vs_rush_across_epoch_75_and_76(timeout := 60000) -> void:
 	_paint_ruins_east_of(0.40)
 	var sc: SoloController = _main.solo_controller
