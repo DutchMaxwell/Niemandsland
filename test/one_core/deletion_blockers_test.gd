@@ -917,6 +917,19 @@ func test_the_table_bounding_dice_parse_is_gone() -> void:
 		"NmlCore.bounding_dice is missing").is_true()
 
 
+func test_movement_queries_keep_one_core_fold_without_a_table_loop_or_board_capture() -> void:
+	var src := _source("res://scripts/movement_range_controller.gd")
+	var raw := _span(src, "static func move_bands_for_props(")
+	for query in ["movement_rule_names", "printed_movement", "registry_move_bands"]:
+		assert_int(raw.count("." + query + "(")).override_failure_message(query).is_equal(1)
+	for old in ["_band_core", "permanent_move_band_key", "ethereal_band_gate", "movement_entry",
+			"fold_move_bands", "CoreActivation.capture", "BattleSim.state_to_plain"]:
+		assert_str(src).not_contains(old)
+	assert_str(_span(src, "static func _with_human_move_rules(")).contains(".human_preview_bands(")
+	assert_str(_span(src, "func ui_bands_for_model(")).contains("_with_human_move_rules(")
+	assert_str(_span(src, "static func move_band_rule_names_for_props(")).contains("move_bands_for_props(")
+
+
 ## move1 door: the Bounding family's worst-case activation move is the core's member pick (`NmlCore.bounding_place`, read by
 ## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings and the capture's worst-case
 ## advance ask the core. RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
