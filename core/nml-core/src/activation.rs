@@ -294,6 +294,8 @@ pub fn fold_move_bands(advance: i64, rush: i64, charge_extra: i64, spell_advance
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActBands {
     pub advance: f64, pub rush: f64, pub reach: f64, pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>,
+    /// Advance and Rush at capture, before any activation choices or grants. A Regroup capture already sampled terrain.
+    pub gather: [f64; 2],
     pub lines: Vec<String>,
 }
 
@@ -328,6 +330,7 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
         lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
     }
     ActBands {
+        gather: [advance.base, rush.base],
         advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
         charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
     }
@@ -4748,14 +4751,17 @@ mod tests {
         let b = st.roster.index["b"];
         let ab = |st: &State, statics: &[UnitStatic], bounding, feat, vr| activation_bands(statics, st, 0, b, bounding, feat, vr, seams(), &Terrain::default());
         let plain = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!(plain.gather, [6.0, 12.0]);
         assert_eq!((plain.advance, plain.rush, plain.reach, plain.charge, plain.charge_band, plain.shroud), (6.0, 12.0, 12.0, 12.0, 12.0, None));
         let chose = ab(&st, &statics, 3.0, [2.0, 4.0], 2.0);
+        assert_eq!(chose.gather, plain.gather, "Bounding and a spent feat must never widen the gather");
         assert_eq!((chose.advance, chose.rush, chose.reach, chose.charge), (11.0, 19.0, 21.0, 21.0), "D3 3 + feat 2/4 + VR 2 on the charge");
         statics[0].rapid_charge_grant_in = 4.0;
         st.buffs[b].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
             range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
         st.shroud[b] = Some([3.0, 6.0]);
         let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!(marked.gather, plain.gather, "charge-only modifiers leave both gather bands alone");
         assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
         let preview = activation_bands(&statics, &st, 0, None, 3.0, [2.0, 4.0], 2.0, seams(), &Terrain::default());
         assert_eq!(preview, chose, "an unselected target contributes neither Rapid Charge Mark nor Melee Shrouding");

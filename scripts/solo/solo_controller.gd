@@ -2852,26 +2852,20 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 	return report
 
 
-## The Regroup's action, the AI's pick (ai_layer; the core answers the legal gather per band, it never picks the action): an
-## Advance (it may shoot after), unless the core says the Advance gather is refused or leaves the unit torn, then a Rush
-## when the core lands that one. Both on one capture of the board; the bands are the unit's Advance / Rush moves (with a
-## Musician's bonus). Returns {answer, kind, band_in}.
+## Prefer Advance, then a longer Rush if the first gather is refused or still torn.
 func _regroup_pick(unit: GameUnit, goal: Vector3) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
-	var musician_in := musician_move_bonus_in(unit)
-	var advance_in := float(bands.get("advance", 6)) + musician_in
-	var rush_in := float(bands.get("rush", 12)) + musician_in
-	var h := CoreActivation.move_board(self)
-	if h == 0:
-		return {"answer": {"ok": false, "reason": "the core could not read the board"}, "kind": CoreActivation.CAP_ADVANCE,
-			"band_in": advance_in}
-	var pick := {"answer": CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, advance_in),
-		"kind": CoreActivation.CAP_ADVANCE, "band_in": advance_in}
-	var adv: Dictionary = pick["answer"]
-	if (not bool(adv.get("ok", false)) or bool(adv.get("torn", false))) and rush_in > advance_in:
-		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, rush_in)
-		if bool(rush.get("ok", false)):
-			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": rush_in}
+	var h := CoreActivation.move_board(self, unit)
+	var bands := CoreActivation.activation_bands(self, h, unit, null, 0.0, {})
+	if not bands.ok:
+		if h != 0:
+			_core_node_ready().release(h)
+		return {"answer": bands, "kind": CoreActivation.CAP_ADVANCE, "band_in": 0.0}
+	var adv := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, bands.gather_advance)
+	var pick := {"answer": adv, "kind": CoreActivation.CAP_ADVANCE, "band_in": bands.gather_advance}
+	if (not adv.ok or adv.get("torn", false)) and bands.gather_rush > bands.gather_advance:
+		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, bands.gather_rush)
+		if rush.ok:
+			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": bands.gather_rush}
 	_core_node_ready().release(h)
 	return pick
 
@@ -5523,8 +5517,8 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 ## applies the Musician +1" inside _act() on top of move_bands_for_unit — the
 ## seven sim sites read the raw bands and were 1" short for carriers. One
 ## wrapper, one future seam for further band-affecting rules.
-static func sim_move_bands(unit: GameUnit) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, null).duplicate()
+static func sim_move_bands(unit: GameUnit, movement: MovementRangeController = null) -> Dictionary:
+	var bands: Dictionary = move_bands_for_unit(unit, movement).duplicate()
 	var bonus := musician_move_bonus_in(unit)
 	if bonus > 0.0:
 		bands["advance"] = float(bands.get("advance", 6)) + bonus

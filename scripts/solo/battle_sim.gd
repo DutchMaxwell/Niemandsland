@@ -481,7 +481,8 @@ const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "in_cover", "shaken", "fatig
 ## `with_profile` false skips the per-unit STATIC profile (identical on every
 ## node of one game — a recorder that already wrote it once, e.g. NML-1073's
 ## nodes.jsonl header line, passes false to save the recompute AND the bytes).
-static func state_to_plain(state: Dictionary, with_profile := true) -> Dictionary:
+static func state_to_plain(state: Dictionary, with_profile := true, gather: GameUnit = null,
+		movement: MovementRangeController = null) -> Dictionary:
 	var units := {}
 	for uid in state["units"]:
 		var su: Dictionary = state["units"][uid]
@@ -490,16 +491,11 @@ static func state_to_plain(state: Dictionary, with_profile := true) -> Dictionar
 			if su.has(k):
 				pu[k] = su[k]
 		pu["positions"] = _plain_vec3s(su.get("positions", []))
-		# NML-1073 M2-0c: the MOVE BANDS belong to the dynamic layer, not to the
-		# once-written static profile. move_bands_for_props (movement_range_
-		# controller.gd:80) derives them from unit_properties["rule_descriptions"],
-		# and that dict GROWS during a live game — a unit with an attached aura
-		# hero picks up the hero's texts (incl. "Slow"), so the same GameUnit
-		# answered rush 12 at the first activation and rush 8 three activations
-		# later. The core presence evaluator reads them on every score, so a
-		# replay off a stale profile drifts the whole eval. Recorder-only call
-		# (state_to_plain has no game-path caller); one read per unit per line.
-		pu["bands"] = SoloController.sim_move_bands(su["unit"])
+		# NML-1073 M2-0c: move bands are dynamic. An attached aura can change the same unit's
+		# Rush from 12 to 8. The presence evaluator reads these bands at every score.
+		# Only the gathering unit needs the board sample and verdict in this pass, before
+		# the spell floor and the single Musician bonus.
+		pu["bands"] = SoloController.sim_move_bands(su["unit"], movement if su["unit"] == gather else null)
 		if su.has("los"):
 			pu["los"] = su["los"]
 		elif (state.get("los_at", Callable()) as Callable).is_valid():
