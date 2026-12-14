@@ -102,7 +102,7 @@ func test_grounded_speed_invalid_sampler_absent_and_empty_board_stay_untraced() 
 
 	# Direct core door check with invalid Callable returns false cleanly.
 	assert_bool(bool(CoreActivation.rules_core().grounded_in_terrain(
-		PackedFloat64Array([0.0, 0.0, 0.0, 0.016]), 1.0, Callable()))).is_false()
+		PackedFloat64Array([0.0, 0.0, 0.0, 0.016]), 0.016, 1.0, AiActRecorder.EPOCH_76_MOVE_FIXES, Callable()))).is_false()
 
 
 func test_grounded_speed_matches_painted_terrain_overlay_on_cell_boundary() -> void:
@@ -123,12 +123,15 @@ func test_grounded_speed_matches_painted_terrain_overlay_on_cell_boundary() -> v
 	var core := CoreActivation.rules_core()
 	for pt in [p_near, p_far]:
 		var script_ans: bool = TerrainRules.base_in_terrain_id(pt, 0.016 + 0.0254, sample, TerrainRules.TerrainClass.ANY)
-		var core_ans: bool = bool(core.grounded_in_terrain(PackedFloat64Array([pt.x, pt.y, pt.z, 0.016]), 1.0, sample))
+		var core_ans: bool = bool(core.grounded_in_terrain(
+			PackedFloat64Array([pt.x, pt.y, pt.z, 0.016]), 0.016, 1.0, AiActRecorder.EPOCH_76_MOVE_FIXES, sample))
 		assert_bool(core_ans).is_equal(script_ans)
 		var props := _grounded_props(32)
 		props["activation_board"] = {"positions": [pt], "radii": [0.016], "terrain_at": sample}
 		var b := MovementScript.move_bands_for_props(props)
 		assert_int(int(b["advance"])).is_equal(8 if script_ans else 6)
 		assert_int(int(b["rush"])).is_equal(16 if script_ans else 12)
-	assert_bool(bool(core.grounded_in_terrain(PackedFloat64Array([p_near.x, p_near.y, p_near.z, 0.016]), 1.0, sample))).is_true()
-	assert_bool(bool(core.grounded_in_terrain(PackedFloat64Array([p_far.x, p_far.y, p_far.z, 0.016]), 1.0, sample))).is_false()
+	assert_bool(bool(core.grounded_in_terrain(
+		PackedFloat64Array([p_near.x, p_near.y, p_near.z, 0.016]), 0.016, 1.0, AiActRecorder.EPOCH_76_MOVE_FIXES, sample))).is_true()
+	assert_bool(bool(core.grounded_in_terrain(
+		PackedFloat64Array([p_far.x, p_far.y, p_far.z, 0.016]), 0.016, 1.0, AiActRecorder.EPOCH_76_MOVE_FIXES, sample))).is_false()

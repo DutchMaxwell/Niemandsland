@@ -154,3 +154,6 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 12.1 refactor(beats): the once-per-round spot gate (`spotted_round == current_round`) asks the rules core
   (`NmlCore.spot_round_open`); `main.gd:solo_begin_spot` relabels to `sweeps.beats.adapters` (a table adapter that rings
   the core's spot answers and writes the log texts, decides nothing). No rules-epoch change.
+- [x] 12.2 refactor(round): use one ordered activation set with per-unit reasons for a matching side.
+  `SoloController.is_eligible` asks the live scalar core query for individual checks and refused sets
+  (cargo, reserves and legacy lone heroes). No change to captured transport state or replay epochs.
