@@ -74,6 +74,12 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
+## Click a point (metres) through the player's current Advance or Rush mode.
+static func click_auto_point(main: Node, goal: Vector3) -> void:
+	if main._solo_target_mode.has("auto_point"):
+		await main._solo_auto_point_click(goal)
+
+
 ## The melee hover's terrain sight between the current unit centres.
 static func centre_sight(main: Node, observer: GameUnit, target: GameUnit) -> bool:
 	return main._solo_has_los(observer, target)

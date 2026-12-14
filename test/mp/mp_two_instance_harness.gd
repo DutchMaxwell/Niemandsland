@@ -308,7 +308,7 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "answer_interference":
 		ok = _answer_interference()
 	elif action == "auto_verb":
-		# 3.5 (OD 9): the guest previews Advance & Shoot through the hover path, keeps the landing and clicks.
+		# 3.5 (OD 9): the guest previews Advance & Shoot with the first click, keeps the landing and clicks.
 		# Fire-and-forget: the volley at the host's unit waits for the host's own save roll (3.6).
 		ok = _require_role("guest", action) and await _auto_verb_preview()
 		if ok:
@@ -695,7 +695,8 @@ func _auto_verb_preview() -> bool:
 		return false
 	var aim: Vector3 = _main.solo_controller.unit_centre(_unit(P1C_UNIT))
 	_auto_goal = Vector3(aim.x, _main.solo_controller.unit_centre(unit).y, aim.z)
-	_main._solo_show_auto_point(_auto_goal)
+	await SoloHarness.click_auto_point(_main, _auto_goal)
+	await get_tree().process_frame
 	var preview: Dictionary = _main._solo_target_mode.get("auto_previews", {}).get(_auto_goal, {})
 	_auto_preview = preview.get("landing", []).map(func(spot: Dictionary) -> Array: return _rounded(spot["pos"]))
 	return not _auto_preview.is_empty()
@@ -703,7 +704,7 @@ func _auto_verb_preview() -> bool:
 
 ## The click on the point moves the unit; the shot pick that follows lights P1 Charlie, and the click on it fires.
 func _run_auto_verb_click() -> void:
-	await _main._solo_auto_point_click(_auto_goal)
+	await SoloHarness.click_auto_point(_main, _auto_goal)
 	await _main._solo_auto_click(_unit(P1C_UNIT))
 	_auto_verb_done = true
 
