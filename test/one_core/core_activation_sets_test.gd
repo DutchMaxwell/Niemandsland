@@ -13,12 +13,17 @@ class BatchProbe extends RefCounted:
 	var seen: Array = []
 	var reply := {}
 	var real := CoreActivation.rules_core()
+	var invert_live := false
 
 	func activation_set(ids: PackedStringArray, rows: PackedInt64Array, epoch: int) -> Dictionary:
 		seen.append(Array(ids))
 		if reply.is_empty() and real.has_method("activation_set"):
 			reply = real.activation_set(ids, rows, epoch)
 		return reply
+
+	func live_unit_eligible(activated: bool, alive: int, host_alive: int, held: bool, ride_held: Variant, ai: bool) -> bool:
+		var actual: bool = real.live_unit_eligible(activated, alive, host_alive, held, ride_held, ai)
+		return not actual if invert_live else actual
 
 
 func before_test() -> void:
@@ -179,7 +184,23 @@ func test_batch_reports_every_reason_and_keeps_the_legacy_lone_hero_on_the_table
 	assert_str(probe.reply.get("reason", "")).is_equal("legacy_host")
 
 
-func test_one_unrepresented_passenger_or_reserve_keeps_the_entire_owner_on_the_old_path() -> void:
+func test_a_refused_pool_and_individual_checks_both_use_the_live_core_answer() -> void:
+	var ride := _unit(2, "ride", ["Transport(6)"])
+	var cargo := _unit(2, "cargo")
+	assert_bool(_army.set_unit_embarked(cargo, ride, true)).is_true()
+	var probe := BatchProbe.new()
+	probe.invert_live = true
+	assert_array(_pool(2, probe)).is_empty()
+	ride.unit_properties["ambush_reserve"] = true
+	AiEv.core = probe
+	var allowed := _sc.is_eligible(cargo)
+	AiEv.core = probe.real
+	assert_bool(allowed).is_true()
+	assert_bool(_sc.is_eligible(cargo)).is_false()
+	assert_bool(_sc.is_eligible(null)).is_false()
+
+
+func test_one_unrepresented_passenger_or_reserve_keeps_the_entire_owner_on_the_scalar_path() -> void:
 	for pid in [1, 2]:
 		var first := _unit(pid, "first")
 		var ride := _unit(pid, "ride", ["Transport(6)"])

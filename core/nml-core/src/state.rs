@@ -772,9 +772,16 @@ pub struct State {
 pub fn activation_blocker(activated: bool, alive: i64, host_alive: Option<i64>, rules_epoch: u32) -> Option<&'static str> {
     if activated { return Some("activated"); }
     if alive <= 0 { return Some("destroyed"); }
-    let host = host_alive?;
-    if host > 0 { return Some("attached"); }
+    if host_alive? > 0 { return Some("attached"); }
     (!crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_139_LONE_HERO_ACTIVATES)).then_some("legacy_host")
+}
+
+/// Live table only. Ambush holds the unit and its passengers off table. Only AI cargo auto-activates
+/// to disembark (Solo p.58). A lone hero already acted on the table before recordings caught up at 139.
+pub fn live_unit_eligible(activated: bool, alive: i64, host_alive: Option<i64>, held: bool,
+    ride_held: Option<bool>, ai: bool) -> bool {
+    !held && ride_held.is_none_or(|reserved| ai && !reserved)
+        && activation_blocker(activated, alive, host_alive, crate::acts::CURRENT_RULES_EPOCH).is_none()
 }
 
 impl State {
@@ -983,6 +990,21 @@ mod lone_hero_tests {
         assert_eq!(activation_blocker(false, 1, Some(1), epoch), Some("attached"));
         assert_eq!(activation_blocker(false, 1, Some(0), epoch), None);
         assert_eq!(activation_blocker(false, 1, Some(0), EPOCH_138_GENERIC_AURA), Some("legacy_host"));
+    }
+
+    #[test]
+    fn live_activation_only_auto_picks_passengers_of_the_ai_in_a_deployed_ride() {
+        for ai in [false, true] {
+            for ride in [None, Some(false), Some(true)] {
+                let expected = ride.is_none() || (ai && ride == Some(false));
+                assert_eq!(live_unit_eligible(false, 1, None, false, ride, ai), expected);
+                assert_eq!(live_unit_eligible(false, 1, Some(0), false, ride, ai), expected);
+                assert!(!live_unit_eligible(false, 1, Some(1), false, ride, ai));
+                assert!(!live_unit_eligible(false, 1, None, true, ride, ai));
+                assert!(!live_unit_eligible(true, 1, None, false, ride, ai));
+                assert!(!live_unit_eligible(false, 0, None, false, ride, ai));
+            }
+        }
     }
 
     /// GF Advanced Rules v3.5.1 p.14: a lone joined hero "fights on alone" and

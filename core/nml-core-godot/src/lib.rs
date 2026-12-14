@@ -674,11 +674,14 @@ impl NmlCore {
             if blocker.is_none() { eligible.push(id); }
             reasons.set(id, blocker.unwrap_or("eligible"));
         }
-        let mut out = VarDictionary::new();
-        out.set("ok", true);
-        out.set("ids", &eligible);
-        out.set("reasons", &reasons);
-        out
+        vdict! { "ok" => true, "ids" => &eligible, "reasons" => &reasons }
+    }
+
+    /// Live roster facts only. A null ride flag means the unit is not embarked.
+    #[func]
+    fn live_unit_eligible(&self, activated: bool, alive: i64, host_alive: i64, held: bool, ride_held: Variant, ai: bool) -> bool {
+        nml_core::state::live_unit_eligible(activated, alive, (host_alive >= 0).then_some(host_alive),
+            held, ride_held.try_to::<bool>().ok(), ai)
     }
 
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed

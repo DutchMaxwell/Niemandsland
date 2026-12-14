@@ -529,46 +529,16 @@ func _knob_seed_parts(unit: GameUnit) -> Array:
 
 # === Activation eligibility ===
 
-## Eligible = alive, not yet activated, and NOT an attached hero: a joined hero deploys, activates and
-## moves WITH its host unit (GF Advanced Rules v3.5.1 "Hero": "may deploy as part of one multi-model
-## unit" — one unit, one activation; GameUnit.activate() already cascades to attached heroes). Letting
-## the hero count as its own activation made the AI's D6 pick move him SOLO out of his unit
-## (maintainer field-test bug) and made the round-over check wait for a phantom second activation.
+## Live single-unit checks and the fallback for a refused pool. A null ride flag means no transport.
 func is_eligible(unit) -> bool:
 	var u := unit as GameUnit
-	if u == null or u.is_activated or u.is_destroyed():
+	if u == null:
 		return false
-	# A unit still HELD in Ambush reserve is off the table and cannot be activated until it arrives
-	# (GF/AoF Advanced Rules v3.5.1 p.13: "May be set aside before deployment. At the start of any round
-	# after the first, may be deployed…"). Field-test finding 5: reserve units were eligible in round 1
-	# (the AI activated a not-yet-arrived unit); arrival then read as if it had already spent its turn.
-	if unit_in_reserve(u):
-		return false
-	# Embarked cargo is parked off-table inside its transport (S1.5, community #160). The
-	# HUMAN's cargo can never be auto-activated (it exits via the radial; phantom eligibility
-	# would stall the round-over check forever) — but #230 makes the AI's OWN cargo eligible:
-	# its activation IS the mandatory first-activation disembark (official Solo rules p.58).
-	if army_manager != null:
-		var tr := army_manager.transport_of(u)
-		if tr != null:
-			if int(u.unit_properties.get("player_id", 0)) != ai_slot:
-				return false
-			# TC-081 side-fix: cargo inside a RESERVE transport is off the table WITH it
-			# (S1.5: "it rides its transport's reserve and arrives inside it") — activating
-			# it would disembark at tray coordinates.
-			if unit_in_reserve(tr):
-				return false
-	# A joined hero has no activation of its own — it acts inside its host. The ONE exception is the
-	# host being wiped: "fights on alone" (GF v3.5.1 p.14) means the hero IS the unit now, and refusing
-	# it an activation strands a living unit for the rest of the game. NML-1087 (maintainer game
-	# 27.08.): two AI units never activated again after the volley that killed their last host model,
-	# and one of them stayed Shaken to the end — recovery needs the activation it never got.
-	# Exactly one of host/hero is eligible at any time (a live host refuses the hero; a dead host is
-	# is_destroyed above), so this can never hand the side a second activation.
-	if u.has_method("is_attached") and u.is_attached():
-		var host := u.get_attached_to() as GameUnit
-		return host != null and host.get_alive_count() <= 0
-	return true
+	var host := u.get_attached_to() as GameUnit
+	var ride := army_manager.transport_of(u) if army_manager != null else null
+	return CoreActivation.rules_core().live_unit_eligible(u.is_activated, u.get_alive_count(),
+		host.get_alive_count() if host != null else -1, unit_in_reserve(u),
+		unit_in_reserve(ride) if ride != null else null, int(u.unit_properties.get("player_id", 0)) == ai_slot)
 
 
 ## Whether a unit is still HELD in Ambush reserve (off-table, not yet arrived — GF/AoF v3.5.1 p.13). The

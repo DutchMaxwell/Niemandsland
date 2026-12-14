@@ -48,9 +48,7 @@
     "coherency": [
       "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
-    "round_flow": [
-      "scripts/solo/solo_controller.gd:is_eligible"
-    ],
+    "round_flow": [],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
       "scripts/solo/solo_controller.gd:effective_attacks"
@@ -463,7 +461,8 @@
         "scripts/main.gd:_solo_round_start": "runs the round-start beats of the solo and the both-AI table in the order the core door round_start_beats names (SoloController.round_start_beats); each beat is its own function; decides nothing",
         "scripts/solo/core_activation.gd:activation_pool": "packs one owner's on-table facts for activation_set, declining unrepresented sets as a whole; decides no eligibility",
         "scripts/solo/solo_controller.gd:eligible_ai_units": "lists the AI side's units through eligible_units_for; decides nothing",
-        "scripts/solo/solo_controller.gd:eligible_units_for": "resolves the ordered IDs from activation_set or asks the counted is_eligible for an unsupported set; decides nothing",
+        "scripts/solo/solo_controller.gd:eligible_units_for": "resolves ordered activation_set IDs or asks the scalar door for every unit of an unsupported set; decides nothing",
+        "scripts/solo/solo_controller.gd:is_eligible": "passes live unit, host, reserve and ride facts to live_unit_eligible for individual checks and refused pools; decides nothing",
         "scripts/solo/solo_controller.gd:pending_replies_at_round_start": "AI pump bookkeeping: one reply owed iff the core's first turn is the AI's; decides nothing",
         "scripts/solo/solo_controller.gd:reset_round_claims": "clears the AI's per-round claims ledger (overkill claims, marker runners, sidestep budget) at a round start; AI bookkeeping, decides no rule",
         "scripts/solo/solo_controller.gd:round_start_beats": "asks the core door round_start_beats for the round-start beat order; decides nothing",
