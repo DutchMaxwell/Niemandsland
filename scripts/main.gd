@@ -7262,15 +7262,16 @@ func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind
 ## then restore the player's previous tray settings.
 func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
 		purpose: String = "") -> Array:
+	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
 	if _solo_batch:
 		var _inst: Array[int] = []
 		for _di in count:
 			_inst.append(_tray_rng.randi_range(1, 6))
-		return await _solo_tray_show(_inst, success_target, owner, roll_kind, purpose)
-	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
-	dice_roller_control.roll()
-	await dice_roller_control.roll_finnished
-	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+		dice_roller_control.show_faces(_inst)
+	else:
+		dice_roller_control.roll()
+		await dice_roller_control.roll_finnished
+		await _solo_pace_hold(SoloController.Pace.RESOLVE)
 	return _solo_tray_finish(count, success_target, owner, roll_kind, prev)
 
 

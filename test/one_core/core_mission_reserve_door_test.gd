@@ -60,13 +60,20 @@ func test_the_phase_quota_is_the_cores() -> void:
 			.is_equal(int(_core().call("deploy_phase_quota", row[0], row[1], row[2])))
 
 
-func test_mission_arrivals_stream_matches_godot_rng_order_and_guards_round() -> void:
+func test_mission_arrivals_draw_matches_godot_rng_order_and_guards_round() -> void:
 	var core := _core()
+	# Fail closed when unbound or given null stream.
+	assert_dict(core.call("mission_arrivals_draw", 2, 2, 2, 4)).is_empty()
+	assert_str(str(core.call("last_error"))).is_not_empty()
+	assert_bool(bool(core.call("bind_dice_stream", null))).is_false()
+	assert_str(str(core.call("last_error"))).is_not_empty()
+
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
+	assert_bool(bool(core.call("bind_dice_stream", rng))).is_true()
 	var state0: int = rng.state
 	# Round guard: before from_round draws nothing and does not advance the stream.
-	var early: Dictionary = core.call("mission_arrivals_stream", 3, 1, 2, 4, rng)
+	var early: Dictionary = core.call("mission_arrivals_draw", 3, 1, 2, 4)
 	assert_int((early["faces"] as PackedInt64Array).size()).is_equal(0)
 	assert_array(early["arrives"]).is_empty()
 	assert_int(rng.state).is_equal(state0)
@@ -78,15 +85,13 @@ func test_mission_arrivals_stream_matches_godot_rng_order_and_guards_round() -> 
 		want_faces.append(ref.randi_range(1, 6))
 	var want_arrives: Array = core.call("mission_arrivals", want_faces, 2, 2, 4)
 
-	var ans: Dictionary = core.call("mission_arrivals_stream", 4, 2, 2, 4, rng)
+	var ans: Dictionary = core.call("mission_arrivals_draw", 4, 2, 2, 4)
 	assert_array(Array(ans["faces"])).is_equal(Array(want_faces))
 	assert_array(ans["arrives"]).is_equal(want_arrives)
 	assert_int(rng.state).is_equal(ref.state)
 
-	# Fail closed on null stream or negative count.
-	assert_dict(core.call("mission_arrivals_stream", 2, 2, 2, 4, null)).is_empty()
-	assert_str(str(core.call("last_error"))).is_not_empty()
-	assert_dict(core.call("mission_arrivals_stream", -1, 2, 2, 4, rng)).is_empty()
+	# Fail closed on negative count.
+	assert_dict(core.call("mission_arrivals_draw", -1, 2, 2, 4)).is_empty()
 	assert_str(str(core.call("last_error"))).is_not_empty()
 
 

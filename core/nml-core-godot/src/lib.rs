@@ -2918,24 +2918,36 @@ impl NmlCore {
         true
     }
 
-    /// D8a mission reserves (`deployment::mission_arrival_draw`) on an explicit `RandomNumberGenerator`: draws `count`
-    /// d6s in held order (none before `from_round`), writes the advanced state back to `rng`, and returns
-    /// `{"faces": PackedInt64Array, "arrives": Array[bool]}`. Fails closed (`{}` + `last_error()`) on null `rng` or
-    /// negative `count`.
-    #[func]
-    fn mission_arrivals_stream(
-        &mut self, count: i64, round_no: i64, from_round: i64, arrive_on: i64,
-        rng: Option<Gd<godot::classes::RandomNumberGenerator>>,
-    ) -> VarDictionary {
-        self.mission_arrivals_on_stream("mission_arrivals_stream", count, round_no, from_round, arrive_on, rng)
-    }
-
-    /// D8a mission reserves (`deployment::mission_arrival_draw`) on the stream bound via `bind_dice_stream`.
-    /// Fails closed (`{}` + `last_error()`) when unbound or `count < 0`.
+    /// D8a mission reserves (`deployment::mission_arrival_draw`) on the stream bound via `bind_dice_stream`: draws
+    /// `count` d6s in held order (none before `from_round`), writes the advanced state back to the stream, and returns
+    /// `{"faces": PackedInt64Array, "arrives": Array[bool]}`. Fails closed (`{}` + `last_error()`) when unbound or
+    /// `count < 0`.
     #[func]
     fn mission_arrivals_draw(&mut self, count: i64, round_no: i64, from_round: i64, arrive_on: i64) -> VarDictionary {
-        let stream = self.dice_stream.clone();
-        self.mission_arrivals_on_stream("mission_arrivals_draw", count, round_no, from_round, arrive_on, stream)
+        self.last_error.clear();
+        let Some(mut stream) = self.dice_stream.clone() else {
+            self.last_error = "mission_arrivals_draw: null RandomNumberGenerator".to_string();
+            return VarDictionary::new();
+        };
+        if count < 0 {
+            self.last_error = format!("mission_arrivals_draw: negative count {count}");
+            return VarDictionary::new();
+        }
+        let mut core_rng = nml_core::rng::GodotRng {
+            state: stream.get_state(),
+            inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1,
+        };
+        let (faces, arrives) =
+            nml_core::deployment::mission_arrival_draw(&mut core_rng, count as usize, round_no, from_round, arrive_on);
+        stream.set_state(core_rng.state);
+        let mut arr = VarArray::new();
+        for b in arrives {
+            arr.push(&b.to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("faces", &PackedInt64Array::from(faces.as_slice()));
+        d.set("arrives", &arr);
+        d
     }
 
     /// D8a: the slots a mission's reserve rule (`reserves_json` = the catalog entry) covers, attacker first
@@ -3458,39 +3470,6 @@ impl NmlCore {
     }
 
     // ------------------------------------------------------------ internals --
-
-    /// Shared body of `mission_arrivals_stream` and `mission_arrivals_draw`: fails closed (`{}` + `last_error()`)
-    /// when no stream is available or `count < 0`, otherwise advances `stream.state` via `GodotRng` and returns
-    /// `{"faces": PackedInt64Array, "arrives": Array[bool]}`.
-    fn mission_arrivals_on_stream(
-        &mut self, op: &str, count: i64, round_no: i64, from_round: i64, arrive_on: i64,
-        rng: Option<Gd<godot::classes::RandomNumberGenerator>>,
-    ) -> VarDictionary {
-        self.last_error.clear();
-        let Some(mut stream) = rng else {
-            self.last_error = format!("{op}: null RandomNumberGenerator");
-            return VarDictionary::new();
-        };
-        if count < 0 {
-            self.last_error = format!("{op}: negative count {count}");
-            return VarDictionary::new();
-        }
-        let mut core_rng = nml_core::rng::GodotRng {
-            state: stream.get_state(),
-            inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1,
-        };
-        let (faces, arrives) =
-            nml_core::deployment::mission_arrival_draw(&mut core_rng, count as usize, round_no, from_round, arrive_on);
-        stream.set_state(core_rng.state);
-        let mut arr = VarArray::new();
-        for b in arrives {
-            arr.push(&b.to_variant());
-        }
-        let mut d = VarDictionary::new();
-        d.set("faces", &PackedInt64Array::from(faces.as_slice()));
-        d.set("arrives", &arr);
-        d
-    }
 
     /// A deployment door's body: an error or a panic leaves an empty dictionary and `last_error()` (fail closed).
     fn deploy_call(&mut self, name: &str, f: impl FnOnce() -> Result<VarDictionary, String>) -> VarDictionary {
