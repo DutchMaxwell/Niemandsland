@@ -7167,7 +7167,8 @@ func seed_tray_rng(seed_value: int) -> void:
 func _solo_tray_begin(count: int, success_target: int, owner: String, roll_kind: String, purpose: String) -> Array:
 	CoreActivation.note_die(self)   # one-core P3 step 35: a batch roll may not emit roll_started; idempotent
 	_solo_tray_busy = true   # NML-954: the ONE tray is exclusive — see _on_transport_spill_dangerous
-	_next_roll_kind = roll_kind   # Bug 16: the dice-log line words saves as "defends … blocks"
+	# A cast uses the attack tray. Only the log distinguishes it from the spell's actual attacks.
+	_next_roll_kind = "cast" if _solo_leg == "cast" and roll_kind == "attack" else roll_kind
 	if purpose.is_empty():
 		purpose = roll_purpose_fallback(owner, success_target)
 	_next_roll_purpose = purpose

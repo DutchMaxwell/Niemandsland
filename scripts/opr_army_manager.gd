@@ -85,8 +85,9 @@ const TRAY_MARGIN: float = 0.05  # 5cm gap from table edge
 const TRAY_DROP_HEIGHT: float = 0.5  # Start 50cm above table
 const TRAY_DROP_DURATION: float = 1.5  # Animation duration in seconds
 
-## Live spawn-drop tweens, so settle_spawn_drop() can finish them before the rules read positions.
+## Live spawn-drop tweens, so settle_spawn_drop() / cancel_spawn_drop() can finish or abort them cleanly.
 var _spawn_drop_tweens: Array[Tween] = []
+var _drop_generation: int = 0
 
 ## Ambush/Scout deployment band on the army tray (representation only — no rules enforcement).
 ## A staging strip across the tray's near (-Z) third, split Ambush-LEFT / Scout-RIGHT by a thin
@@ -957,17 +958,24 @@ func regiment_wound_readout(tray: RegimentTray) -> Dictionary:
 
 ## Defer regiment forming until the spawn drop animation has settled.
 func _form_regiments_after_drop(army) -> void:
+	var gen := _drop_generation
 	await get_tree().create_timer(TRAY_DROP_DURATION + 0.1).timeout
+	if not is_inside_tree() or gen != _drop_generation or armies.get(army.player_id) != army:
+		return
 	form_all_regiments(army)
 
 
 ## Animate tray and models dropping from above - smooth deceleration
 func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float) -> void:
+	if not is_instance_valid(tray):
+		return
 	# Position tray at elevated height
 	tray.position.y = start_height
 
-	# Create tween for smooth drop animation (fast start, gradual slowdown)
+	# Create tween for smooth drop animation (fast start, gradual slowdown), bound to the tray so
+	# freeing the tray (table clear/load/re-import) immediately invalidates it.
 	var tween = create_tween()
+	tween.bind_node(tray)
 	tween.set_ease(Tween.EASE_OUT)
 	tween.set_trans(Tween.TRANS_CUBIC)  # Smooth deceleration, no bounce
 
@@ -975,15 +983,21 @@ func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float
 	tween.tween_property(tray, "position:y", 0.0, TRAY_DROP_DURATION)
 	_spawn_drop_tweens.append(tween)
 
-	# Animate all models dropping together
+	# Animate all models dropping together, each tween bound to its model node and validity-guarded.
 	for model in models:
+		if not is_instance_valid(model):
+			continue
 		var model_tween = create_tween()
+		model_tween.bind_node(model)
 		model_tween.set_ease(Tween.EASE_OUT)
 		model_tween.set_trans(Tween.TRANS_CUBIC)  # Smooth deceleration, no bounce
 		var target_y = 0.0
 		model_tween.tween_property(model, "global_position:y", target_y, TRAY_DROP_DURATION)
-		# Ensure final position is exactly at table surface
-		model_tween.tween_callback(func(): model.global_position.y = 0.0)
+		# Ensure final position is exactly at table surface (only if the model still exists)
+		model_tween.tween_callback(func() -> void:
+			if is_instance_valid(model):
+				model.global_position.y = 0.0
+		)
 		_spawn_drop_tweens.append(model_tween)
 
 
@@ -1002,6 +1016,16 @@ func settle_spawn_drop() -> void:
 		var tw := t as Tween
 		if tw != null and tw.is_valid():
 			tw.custom_step(TRAY_DROP_DURATION + 1.0)   # runs the final callback: y == exactly 0.0
+			tw.kill()
+	_spawn_drop_tweens.clear()
+
+
+## Cancel every in-flight spawn-drop tween and deferred regiment timer before clearing/reloading.
+func cancel_spawn_drop() -> void:
+	_drop_generation += 1
+	for t in _spawn_drop_tweens:
+		var tw := t as Tween
+		if tw != null and tw.is_valid():
 			tw.kill()
 	_spawn_drop_tweens.clear()
 
@@ -2423,6 +2447,7 @@ func start_game() -> void:
 
 ## Clear all armies and spawned models
 func clear_all() -> void:
+	cancel_spawn_drop()
 	# Remove all spawned models. Guard against double-free: ObjectManager.
 	# clear_all_objects() may have already queued these (the models are its
 	# children) before delegating here.
