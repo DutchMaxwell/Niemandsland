@@ -306,6 +306,17 @@ pub fn fold_move_bands(advance: i64, rush: i64, charge_extra: i64, spell_advance
     [advance.max(0), rush.max(0), (rush + charge_extra).max(0)]
 }
 
+/// Printed bonuses come first. Use each registry row's own widening verdict so that
+/// opposing modifiers can cancel without silencing a contributor.
+pub fn move_band_rules<'a>(printed: &'a [String], registry: &'a [String], widened: &[u8]) -> Vec<&'a str> {
+    let extra = registry.iter().zip(widened).filter_map(|(name, &yes)| (yes != 0).then_some(name));
+    let mut names = Vec::new();
+    for name in printed.iter().chain(extra).map(String::as_str) {
+        if !name.is_empty() && !names.contains(&name) { names.push(name); }
+    }
+    names
+}
+
 /// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
 /// `reach` is the charge band without the target's Rapid Charge Mark (the adopted-charge re-gate band from
 /// `EPOCH_73_V36`), `charge` with it, `charge_band` that charge with the target's Melee Shrouding folded; `shroud` is
@@ -5867,6 +5878,14 @@ mod move_band_fold_tests {
         for bonus in [0.0, -0.5] {
             assert_eq!(super::simulation_bands(raw, bonus), None);
         }
+    }
+
+    #[test]
+    fn widening_names_keep_first_exact_spelling_and_skip_non_bonuses() {
+        let printed = ["Quick", "", "Quick", "Rapid Rush"].map(String::from);
+        let registry = ["Slow", "Quick", "Agile Aura", "Agile", "quick", "", "Agile Aura", "Slow"].map(String::from);
+        assert_eq!(super::move_band_rules(&printed, &registry, &[0, 1, 1, 1, 1, 1, 1, 1]),
+            ["Quick", "Rapid Rush", "Agile Aura", "Agile", "quick", "Slow"]);
     }
 
     /// `move_bands_for_props`'s final assembly (`NmlCore.fold_move_bands`): the spell offsets join the printed bands,

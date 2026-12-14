@@ -212,6 +212,10 @@ file).
   from epoch 73, empty-board no-trace behavior, and exact single `band_trace` line; `move_bands_for_props` stays
   counted while remaining band rules are ported).
 
+- [x] 5.4b refactor(movement): return ordered widening names alongside the final bands. Preserve caller entries,
+  printed-first order, registry eligibility and trace order. Keep the public movement pass counted.
+  See `test/v36/dat_16a_move_test.gd` and `test/one_core/core_movement_rule_name_test.gd`.
+
 ## Census bookings, 2026-12-13
 
 - [x] 5.7 refactor(movement): the spell movement offsets and the final nonnegative band assembly of `move_bands_for_props` come from `NmlCore.fold_move_bands`.

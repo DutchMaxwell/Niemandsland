@@ -70,6 +70,17 @@ func test_an_agile_move_names_agile_in_the_battle_log() -> void:
 		.contains("move bands widened by Agile")
 
 
+func test_a_drop_logs_each_widening_rule_once_in_pass_order() -> void:
+	var u := _carrier(1, "Dark Riders", "dark_elf_raiders",
+		["Agile", "Quick", "Slow", "Rapid Rush", "Quick", "Agile"])
+	_drop(u)
+	var lines := []
+	for line in _log_text().split("\n"):
+		if line.contains("move bands widened by "):
+			lines.append(line.get_slice("move bands widened by ", 1))
+	assert_array(lines).is_equal(["Quick, Rapid Rush, Agile"])
+
+
 ## Ratmen Clans' Scurry (+1\"/+2\") — the same shape, named by its own book name.
 func test_a_scurry_move_names_scurry_in_the_battle_log() -> void:
 	var u := _carrier(1, "Scurriers", "ratmen_clans", ["Scurry"])
