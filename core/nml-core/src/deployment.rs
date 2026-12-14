@@ -4858,6 +4858,19 @@ pub fn mission_arrivals(faces: &[i64], round_no: i64, from_round: i64, arrive_on
     faces.iter().map(|&d| round_no >= from_round && d >= arrive_on).collect()
 }
 
+/// D8a mission reserves: draw one d6 per held unit in held order on `rng` and judge each against `from_round` and
+/// `arrive_on` via [`mission_arrivals`]. Before `from_round` (or when `count == 0`), draws nothing.
+pub fn mission_arrival_draw(
+    rng: &mut crate::rng::GodotRng, count: usize, round_no: i64, from_round: i64, arrive_on: i64,
+) -> (Vec<i64>, Vec<bool>) {
+    if round_no < from_round || count == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let faces: Vec<i64> = (0..count).map(|_| rng.randi_range(1, 6)).collect();
+    let arrives = mission_arrivals(&faces, round_no, from_round, arrive_on);
+    (faces, arrives)
+}
+
 /// D11a (Last Stand, R8a): at a round start (from `from_round` on, recycle missions only) a side with
 /// held mission reserves and no unit standing on the table loses those reserves.
 pub fn mission_reserves_lost(recycle: bool, round_no: i64, from_round: i64, on_table: usize, held: usize) -> bool {

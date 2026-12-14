@@ -675,6 +675,7 @@ pub fn mint_template_slot(
     st.retreating_strike_round.push(-1);
     st.mind_control_moved_round.push(-1);
     st.growth_markers.push(0);
+    st.growth_regenerative_strength.push(0);
     st.vengeance_markers.push(0);
     st.growth_round.push(-1);
     st.growth_strike_round.push(-1);

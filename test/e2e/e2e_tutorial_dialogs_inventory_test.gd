@@ -82,7 +82,7 @@ func test_start_records_both_answers_and_starts_when_no_skip_is_offered() -> voi
 	assert_object(_skip_dialog()).override_failure_message("no skip offer without simulator experience").is_null()
 
 
-func test_simulator_veteran_gets_the_skip_offer_and_skip_the_basics_marks_them_done() -> void:
+func test_skip_the_basics_preserves_answers_without_awarding_completion() -> void:
 	_checks()[1].button_pressed = true
 	_dir._assessment_dialog.get_ok_button().pressed.emit()
 	await get_tree().process_frame
@@ -95,7 +95,9 @@ func test_simulator_veteran_gets_the_skip_offer_and_skip_the_basics_marks_them_d
 	d.get_ok_button().pressed.emit()
 	assert_int(_dir.started).is_equal(1)
 	for id in TutorialProgress.skip_offer_lessons(true):
-		assert_bool(_progress.is_lesson_completed(id)).override_failure_message("%s was not marked done" % id).is_true()
+		assert_bool(_progress.is_lesson_completed(id)).is_false()
+		assert_bool(_progress.is_lesson_skipped(id)).is_true()
+	assert_bool(_progress.used_simulator()).is_true()
 
 
 func test_play_everything_starts_without_marking_anything() -> void:

@@ -1041,11 +1041,9 @@ fn point_in_obb(p: [f32; 2], s: &Obb) -> bool {
 ///
 /// `class_check` is a plain fn pointer, the same specialisation the GDScript
 /// gets from passing `TerrainRules.is_difficult` as the Callable.
-pub fn base_in_terrain(centre: V3, radius: f64, t: &Terrain, class_check: fn(i32) -> bool) -> bool {
-    if !t.is_valid() {
-        return false;
-    }
-    if class_check(t.type_at(centre)) {
+/// `base_in_terrain` over any terrain-type sampler (board `Terrain` or live GDScript `type_at` callback).
+pub fn base_in_terrain_at(centre: V3, radius: f64, class_check: fn(i32) -> bool, type_at: &impl Fn(V3) -> i32) -> bool {
+    if class_check(type_at(centre)) {
         return true;
     }
     if radius <= 0.0 {
@@ -1053,15 +1051,32 @@ pub fn base_in_terrain(centre: V3, radius: f64, t: &Terrain, class_check: fn(i32
     }
     for k in 0..BASE_RING_SAMPLES {
         let ang = std::f64::consts::TAU * k as f64 / BASE_RING_SAMPLES as f64;
-        // `Vector3(cos(ang) * radius, 0.0, sin(ang) * radius)` — the f64 product
-        // narrows in the constructor, then the add is f32.
+        // `Vector3(cos(ang) * radius, 0.0, sin(ang) * radius)` — f64 product narrows in constructor, then f32 add.
         let off: V3 = [(ang.cos() * radius) as f32, 0.0, (ang.sin() * radius) as f32];
-        let edge = crate::geom::add(centre, off);
-        if class_check(t.type_at(edge)) {
+        if class_check(type_at(crate::geom::add(centre, off))) {
             return true;
         }
     }
     false
+}
+
+pub fn base_in_terrain(centre: V3, radius: f64, t: &Terrain, class_check: fn(i32) -> bool) -> bool {
+    t.is_valid() && base_in_terrain_at(centre, radius, class_check, &|p| t.type_at(p))
+}
+
+/// Strict majority of `positions` whose base (widened by `within_in` inches) touches any terrain (`is_any`).
+/// Shared by `sim::grounded_speed_bonus_in` and `NmlCore.grounded_in_terrain`.
+pub fn majority_in_terrain_within(
+    positions: &[V3], radii: &[f64], fallback_radius_m: f64, within_in: f64, type_at: impl Fn(V3) -> i32,
+) -> bool {
+    if positions.is_empty() {
+        return false;
+    }
+    let prox_m = within_in.max(0.0) * crate::IN2M;
+    let near = positions.iter().enumerate().filter(|&(i, &p)| {
+        base_in_terrain_at(p, radii.get(i).copied().unwrap_or(fallback_radius_m) + prox_m, is_any, &type_at)
+    }).count();
+    near * 2 > positions.len()
 }
 
 /// Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12, D15): one base FULLY inside cover terrain - its centre AND 8 rim
@@ -1521,5 +1536,38 @@ mod slab_drop_tests {
         let t = board(vec![slab([2.0, 0.5], 4.0, std::f64::consts::FRAC_PI_2)]);
         assert!(t.slab_drops(&[[0.0, 0.0], [0.0, 1.5 * I]], 4.0 * I).is_empty(), "along its length: still on it");
         assert_eq!(t.slab_drops(&[[0.0, 0.0], [1.5 * I, 0.0]], 4.0 * I).len(), 1, "across its width: off it");
+    }
+
+    #[test]
+    fn majority_in_terrain_within_matches_board_boundaries_ties_and_fallback_radius() {
+        // Painted ruin box covering x >= 0.05 m (e.g. a 2m x 2m box centred at x=1.05).
+        let t = Terrain::build(&PlainTerrain {
+            cell_params: CellParams {
+                table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: crate::IN2M,
+            },
+            sandbox: vec![Obb { c: [1.05, 0.0], he: [1.0, 1.0], yaw: 0.0, kind: RUINS, slabs: vec![] }],
+            ..Default::default()
+        });
+        let sampler = |p: V3| if p[0] >= 0.05 { RUINS } else { NONE };
+        let r_std = 0.016; // 32 mm base radius -> widened by 1" (0.0254) = 0.0414 m
+        let just_in: V3 = [0.009, 0.0, 0.0];  // 0.009 + 0.0414 = 0.0504 >= 0.05
+        let just_out: V3 = [0.008, 0.0, 0.0]; // 0.008 + 0.0414 = 0.0494 < 0.05
+        // Empty positions -> false.
+        assert!(!majority_in_terrain_within(&[], &[], r_std, 1.0, sampler));
+        // Boundary parity between callback sampler and painted Terrain board.
+        assert!(majority_in_terrain_within(&[just_in], &[r_std], r_std, 1.0, sampler));
+        assert!(majority_in_terrain_within(&[just_in], &[r_std], r_std, 1.0, |p| t.type_at(p)));
+        assert!(!majority_in_terrain_within(&[just_out], &[r_std], r_std, 1.0, sampler));
+        assert!(!majority_in_terrain_within(&[just_out], &[r_std], r_std, 1.0, |p| t.type_at(p)));
+        // Strict majority: 1 of 2 tie -> false, 2 of 2 -> true, 2 of 3 -> true, 1 of 3 -> false.
+        assert!(!majority_in_terrain_within(&[just_in, just_out], &[r_std, r_std], r_std, 1.0, sampler));
+        assert!(majority_in_terrain_within(&[just_in, just_in], &[r_std, r_std], r_std, 1.0, sampler));
+        assert!(majority_in_terrain_within(&[just_out, just_in, just_in], &[r_std; 3], r_std, 1.0, sampler));
+        assert!(!majority_in_terrain_within(&[just_in, just_out, just_out], &[r_std; 3], r_std, 1.0, sampler));
+        // Actual radius vs fallback radius: 60 mm (0.030 m) reaches from x=-0.005 (0.030+0.0254=0.0554 -> 0.0504), 32 mm does not.
+        let wide_pt: V3 = [-0.005, 0.0, 0.0];
+        assert!(majority_in_terrain_within(&[wide_pt], &[0.030], r_std, 1.0, sampler));
+        assert!(!majority_in_terrain_within(&[wide_pt], &[r_std], 0.030, 1.0, sampler));
+        assert!(majority_in_terrain_within(&[wide_pt], &[], 0.030, 1.0, sampler));
     }
 }

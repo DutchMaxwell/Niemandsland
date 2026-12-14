@@ -331,13 +331,19 @@ func test_the_table_beat_runners_are_gone() -> void:
 
 
 ## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
-## player's drop). RED: the AI's planner paths, the AI held line or the table's shot profile build back in its body.
+## player's drop), and eligibility + nearest-crossed-target selection ask the core (`CoreActivation.strafing_pick` /
+## `CoreActivation.human_strafe_drop_open`). RED: table crossing scan, sort or min-move check back in their bodies.
 func test_the_table_strafe_has_no_ai_arm() -> void:
 	var body := _span(_source(MAIN), "func _solo_apply_strafing(")
 	assert_str(body).override_failure_message("_solo_apply_strafing not found: the scan is blind").is_not_empty()
-	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot"]:
-		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI arm is back: %s" % f).is_false()
+	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot",
+			"trails_cross_unit_bases(", "sort_custom(", "AiShooting.strafing_profiles("]:
+		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI/rule arm is back: %s" % f).is_false()
+	assert_bool(body.contains("CoreActivation.strafing_pick(")).override_failure_message("the table strafe lost its core door").is_true()
 	assert_bool(body.contains("_solo_human_free_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
+	var drop := _span(_source(MAIN), "func _solo_human_strafing(")
+	assert_bool(drop.contains("CoreActivation.human_strafe_drop_open(")).override_failure_message("_solo_human_strafing lost its core drop gate").is_true()
+	assert_bool(drop.contains("<= 0.1")).override_failure_message("_solo_human_strafing keeps its own min-move threshold").is_false()
 
 
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
@@ -1419,6 +1425,7 @@ func test_no_table_code_filters_or_judges_the_mission_reserves() -> void:
 	for pair: Array in [[slots, "\"mission_reserve_sides\"", "who == role"],
 			[lost, "mission_reserve_round(", "on_table += 1"], [lost, "mission_reserve_round(", "get_game_units_for_player"],
 			[rolls, "mission_reserve_round(", "get_game_units_for_player"], [rolls, "mission_reserve_round(", "round_number < "],
+			[rolls, "_solo_tray_show(", "_solo_tray_roll("],
 			[judge, "\"mission_reserve_judge\"", "point_in_deploy_zone("], [judge, "\"mission_reserve_judge\"", "gate_violation("],
 			[stamp, "\"mission_arrivals\"", "get_game_units_for_player"], [stamp, "\"mission_arrivals\"", "round_number < from_round"]]:
 		var body: String = pair[0]

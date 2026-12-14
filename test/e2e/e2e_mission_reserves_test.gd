@@ -258,3 +258,68 @@ func test_a_landed_human_reserve_destroyed_for_the_first_time_returns_once_in_la
 	var copies: Array = _main.opr_army_manager.get_game_units_for_player(1).filter(func(g: GameUnit) -> bool:
 		return bool(g.unit_properties.get("recycled", false)))
 	assert_int(copies.size()).override_failure_message("one full-strength copy in reserve: %s" % _log_text()).is_equal(1)
+
+
+func test_reserve_rolls_draw_from_core_stream_preserve_order_and_display_in_tray() -> void:
+	var both: Array = await _deploy()
+	var ai: Array = both[0]
+	var hu: Array = both[1]
+	var held_hu: Array = hu.filter(func(u: GameUnit) -> bool: return bool(u.unit_properties.get("mission_reserve", false)))
+	var held_ai: Array = ai.filter(func(u: GameUnit) -> bool: return bool(u.unit_properties.get("mission_reserve", false)))
+	_main.battle_log.clear()
+	_main.solo_controller.drain_decisions()
+	_main.seed_tray_rng(123)
+
+	var ref := RandomNumberGenerator.new()
+	ref.seed = 123
+
+	# Round guard: round 1 draws nothing, logs nothing, records no dice.
+	await ReserveFacade.mission_reserve_rolls(_main, 1)
+	assert_str(_log_text()).not_contains("Reserve roll:")
+	var r1_dice: Array = _main.solo_controller.drain_decisions().filter(func(d: Dictionary) -> bool:
+		return str(d.get("kind", "")) == "dice")
+	assert_array(r1_dice).is_empty()
+
+	# Round 2: attacker (human, 2 held) then defender (AI, 3 held) match exact core stream order.
+	var want_hu: Array = [ref.randi_range(1, 6), ref.randi_range(1, 6)]
+	var want_ai: Array = [ref.randi_range(1, 6), ref.randi_range(1, 6), ref.randi_range(1, 6)]
+	await ReserveFacade.mission_reserve_rolls(_main, 2)
+	var text := _log_text()
+	for i in held_hu.size():
+		var gu := held_hu[i] as GameUnit
+		var face := int(want_hu[i])
+		var expected := "Reserve roll: %s rolls %d (needs 4+) — %s" % [
+			gu.get_name(), face, "arrives this round" if face >= 4 else "stays off the table"]
+		assert_str(text).contains(expected)
+		assert_bool(SoloController.may_arrive_this_round(gu, 2)).is_equal(face >= 4)
+	for i in held_ai.size():
+		var gu := held_ai[i] as GameUnit
+		var face := int(want_ai[i])
+		var expected := "Reserve roll: %s rolls %d (needs 4+) — %s" % [
+			gu.get_name(), face, "arrives this round" if face >= 4 else "stays off the table"]
+		assert_str(text).contains(expected)
+		assert_bool(SoloController.may_arrive_this_round(gu, 2)).is_equal(face >= 4)
+
+	# Tray display shows the last rolled side's exact faces, and dice trace records both sides in order.
+	var tray_per: Dictionary = _main.dice_roller_control.per_dice_result()
+	var shown: Array = []
+	for i in tray_per.size():
+		shown.append(int(tray_per.get("die_%d" % i, 0)))
+	assert_array(shown).is_equal(want_ai)
+	var r2_dice: Array = _main.solo_controller.drain_decisions().filter(func(d: Dictionary) -> bool:
+		return str(d.get("kind", "")) == "dice")
+	assert_int(r2_dice.size()).is_equal(2)
+	if r2_dice.size() >= 2:
+		assert_array(r2_dice[0]["faces"]).is_equal(want_hu)
+		assert_array(r2_dice[1]["faces"]).is_equal(want_ai)
+
+	# Stream continuity: round 3 continues directly from the advanced core stream.
+	var next_hu: Array = [ref.randi_range(1, 6), ref.randi_range(1, 6)]
+	var next_ai: Array = [ref.randi_range(1, 6), ref.randi_range(1, 6), ref.randi_range(1, 6)]
+	await ReserveFacade.mission_reserve_rolls(_main, 3)
+	var r3_dice: Array = _main.solo_controller.drain_decisions().filter(func(d: Dictionary) -> bool:
+		return str(d.get("kind", "")) == "dice")
+	assert_int(r3_dice.size()).is_equal(2)
+	if r3_dice.size() >= 2:
+		assert_array(r3_dice[0]["faces"]).is_equal(next_hu)
+		assert_array(r3_dice[1]["faces"]).is_equal(next_ai)

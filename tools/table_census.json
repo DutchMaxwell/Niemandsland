@@ -17,9 +17,7 @@
   ],
   "groups": {
     "deploy_sequence": [],
-    "deploy_arrival": [
-      "scripts/main.gd:_solo_mission_reserve_rolls"
-    ],
+    "deploy_arrival": [],
     "deploy_reinforcement": [],
     "deploy_placement": [],
     "marker_setup": [],
@@ -31,8 +29,7 @@
     "hit_save_shared": [],
     "dangerous_morale": [],
     "beats": [
-      "scripts/main.gd:_solo_apply_strafing",
-      "scripts/main.gd:_solo_human_strafing"
+      "scripts/main.gd:_solo_apply_strafing"
     ],
     "cast": [],
     "human_cast": [],
@@ -60,18 +57,12 @@
     "morale": [],
     "objectives": [],
     "movement": [
-      "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES",
-      "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES",
-      "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS",
-      "scripts/movement_range_controller.gd:FAST_RUSH_BONUS",
       "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS",
       "scripts/movement_range_controller.gd:QUICK_BONUS",
       "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
       "scripts/movement_range_controller.gd:move_bands_for_props",
-      "scripts/movement_range_controller.gd:_rule_base_name",
       "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
       "scripts/movement_range_controller.gd:_note_band_rule",
-      "scripts/movement_range_controller.gd:_grounded_in_terrain",
       "scripts/movement_range_controller.gd:bands_for_model",
       "scripts/movement_range_controller.gd:bands_for_unit_board",
       "scripts/movement_range_controller.gd:ui_bands_for_model",
@@ -81,8 +72,7 @@
       "scripts/movement_range_controller.gd:_activation_bands",
       "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:move_bands_for_unit",
-      "scripts/solo/solo_controller.gd:sim_move_bands",
-      "scripts/solo/solo_controller.gd:musician_move_bonus_in"
+      "scripts/solo/solo_controller.gd:sim_move_bands"
     ]
   },
   "ai_layer": {
@@ -410,9 +400,11 @@
         "scripts/main.gd:_solo_reserve_slots": "asks the core door mission_reserve_sides which slots the catalog's reserve rule covers (attacker first); decides nothing",
         "scripts/main.gd:_solo_mission_reserves_set_aside": "after the last Attack & Defend phase sets aside, per side the core door mission_reserve_sides covers, the units that side did not deploy: the AI's queue leftover (its own pick) and the human's main-stage units (core door deploy_side_units) he left off the table (his choice); the count is the core door deploy_turn's reserved_N, checked by _solo_deploy_follow; writes the log line; decides nothing",
         "scripts/main.gd:_solo_recycle_reserves_lost": "removes the units the core door mission_reserve_round names as lost (lost_units: Last Stand, nothing on the table, every held reserve) and names them in the log line; decides nothing",
+        "scripts/main.gd:_solo_mission_reserve_rolls": "runs the round-start mission reserve rolls through the core doors mission_reserve_round and mission_arrivals_draw (via SoloController.mission_arrival_rolls), displays the core's faces in the tray via _solo_tray_show, logs each verdict and hands the arrival zone and gates to the controller; decides nothing",
+        "scripts/main.gd:_solo_tray_show": "displays faces already drawn by the rules core in the real dice tray (sets count, target highlight, purpose, owner, dice trace/shadow, interactive pacing, restores settings); draws and decides nothing",
         "scripts/main.gd:_solo_reserve_arrival_violation": "packs the human's placed units (mission reserve or not, centre, bases), the AI's bases and the markers for the core door mission_reserve_judge and words its answer as the warning text; decides nothing",
         "scripts/main.gd:_solo_reserve_table_presence": "reads the human reserve units' alive models' positions against the table rectangle and reports which stand fully on it for the Ambush hand-over; the rectangle is the physical board and the arrival rules belong to the core doors mission_reserve_judge and arrival_warning; decides nothing",
-        "scripts/solo/solo_controller.gd:mission_arrival_rolls": "throws one tray die per unit the core door mission_reserve_round named, asks the core door mission_arrivals who arrives and stamps mission_arrival_round; decides nothing",
+        "scripts/solo/solo_controller.gd:mission_arrival_rolls": "asks the core door mission_arrivals_draw (on a stream-bound NmlCore) or mission_arrivals (for unit-test callables) for each held unit's arrival die and verdict, stamps mission_arrival_round and returns the results in held order; decides nothing",
         "scripts/solo/solo_controller.gd:mission_arrival_set": "stores the catalog's arrival zone and gate inches for the placer's arrive_one query; decides nothing",
         "scripts/solo/solo_controller.gd:_mission_arrival": "the stored arrival zone and gate inches the placer packs into the core door arrive_one; decides nothing",
         "scripts/solo/solo_controller.gd:mission_reserve_set": "flags the units set aside as mission reserves (held) and lists the AI's in its paced arrival list; decides nothing",
@@ -492,7 +484,10 @@
       ],
       "adapters": {
         "scripts/main.gd:solo_begin_spot": "rings the core's Precision Spotter answers as pulse rings and target-mode state: the once-per-round gate asks the door spot_round_open, the free-roll branch asks is_core_unit, the candidates come from spot_targets; only the refusal and prompt texts are its own; decides nothing",
-        "scripts/solo/core_activation.gd:spot_round_open": "relays the once-per-ACTIVATION stamp question to the core door NmlCore.spot_round_open and returns its answer; decides nothing"
+        "scripts/main.gd:_solo_human_strafing": "groups each human unit's drop trails passing CoreActivation.human_strafe_drop_open (NmlCore.human_strafe_drop_open) and hands non-core or table-struck drops to _solo_apply_strafing while leaving core Fire/End strikes untouched; decides nothing",
+        "scripts/solo/core_activation.gd:human_strafe_drop_open": "relays the human move-through Strafing drop gate (EPOCH_73_V36, non-AI, > 0.1\") to NmlCore.human_strafe_drop_open; decides nothing",
+        "scripts/solo/core_activation.gd:spot_round_open": "relays the once-per-ACTIVATION stamp question to the core door NmlCore.spot_round_open and returns its answer; decides nothing",
+        "scripts/solo/core_activation.gd:strafing_pick": "packs living carrier weapons, drop trails and enemy base discs for NmlCore.strafing_pick (sim::strafing_pick) and maps the core's target index back to a GameUnit; decides nothing"
       }
     },
     "wounds": {
@@ -560,7 +555,9 @@
         "scripts/movement_range_controller.gd:_terrain_sampler": "Locates and caches TerrainOverlay.get_terrain_at_world_position from the scene tree; decides nothing.",
         "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule.",
         "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
-        "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing."
+        "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
+        "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
+        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions and radii for NmlCore.grounded_in_terrain (terrain::majority_in_terrain_within) and writes the band_trace wording once; decides nothing."
       }
     },
     "weapon_profiles": {
@@ -1311,6 +1308,7 @@
     "scripts/main.gd:_solo_apply_strafing": [
       "scripts/main.gd:_solo_activate_one_ai_body",
       "scripts/main.gd:_solo_pay_dangerous",
+      "scripts/main.gd:_solo_human_strafing",
       "@beats"
     ],
     "scripts/main.gd:_solo_human_strafing": [
@@ -1492,18 +1490,6 @@
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
-    "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:FAST_RUSH_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
     "scripts/movement_range_controller.gd:QUICK_BONUS": [
       "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
@@ -1517,13 +1503,7 @@
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
     ],
-    "scripts/movement_range_controller.gd:_grounded_in_terrain": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
     "scripts/movement_range_controller.gd:_note_band_rule": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:_rule_base_name": [
       "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
     "scripts/movement_range_controller.gd:_with_bounding": [
@@ -1566,14 +1546,6 @@
       "scripts/solo/solo_controller.gd:_regroup_pick",
       "scripts/solo/solo_controller.gd:activation_payoff",
       "scripts/solo/solo_controller.gd:delayed_action_reach_in",
-      "scripts/solo/solo_controller.gd:player_intent",
-      "scripts/solo/solo_controller.gd:sim_move_bands",
-      "scripts/solo/solo_controller.gd:suggest_target"
-    ],
-    "scripts/solo/solo_controller.gd:musician_move_bonus_in": [
-      "scripts/movement_range_controller.gd:_with_musician",
-      "scripts/solo/solo_controller.gd:_ai_record_action",
-      "scripts/solo/solo_controller.gd:_regroup_pick",
       "scripts/solo/solo_controller.gd:player_intent",
       "scripts/solo/solo_controller.gd:sim_move_bands",
       "scripts/solo/solo_controller.gd:suggest_target"

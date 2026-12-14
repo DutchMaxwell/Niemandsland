@@ -94,6 +94,12 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   target once per round and hands the strike to the players as a free roll
   (`aig_g2_crossing_strike_human_test`). A blanket by-hand line would lose the crossing check and the
   once-per-round stamp. The arm goes with the DROP, with the crossing detection kept.
+- [x] 7.2 refactor(beats): move Strafing / Crossing Strike eligibility and nearest-crossed-target selection into the
+  rules core (`sim::human_strafe_drop_open` / `sim::strafing_pick`, exposed as `NmlCore.human_strafe_drop_open` and
+  `NmlCore.strafing_pick`), route `_solo_human_strafing` and `_solo_apply_strafing` through
+  `CoreActivation.human_strafe_drop_open` and `CoreActivation.strafing_pick` (preserving core Fire/End single-strike
+  handoff, `table_struck` free-roll fallback, once-per-round stamp, and exact log wording), and reclassify
+  `_solo_human_strafing` from `groups.beats` into `sweeps.beats.adapters`.
 
 ## 8. deny-lift
 

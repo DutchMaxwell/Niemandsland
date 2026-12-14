@@ -412,12 +412,16 @@ fn faction_alias(system: &str, faction: &str) -> Option<String> {
 
 /// `RulesRegistry.base_rule_name` rules_registry.gd:123-124 — "Armor(4)" -> "Armor".
 pub fn base_rule_name(rule: &str) -> String {
-    rule.trim()
-        .split('(')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string()
+    base_rule_name_with_edges(rule, char::is_whitespace).to_owned()
+}
+
+fn base_rule_name_with_edges(rule: &str, edge: impl Fn(char) -> bool) -> &str {
+    rule.split_once('(').map_or(rule, |(name, _)| name).trim_matches(edge)
+}
+
+/// Movement used the table's strip_edges: ASCII controls and spaces, preserving non-breaking spaces.
+pub fn movement_rule_base_name(rule: &str) -> &str {
+    base_rule_name_with_edges(rule, |c| c <= ' ')
 }
 
 /// `base_rule_name(rule) == base` without the `String` it allocates — the grant reads compare one base
@@ -586,6 +590,10 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn has_primitive(&self) -> bool {
+        self.primitive.as_deref().is_some_and(|p| !p.is_empty())
+    }
+
     pub fn param_i(&self, key: &str, fallback: i64) -> i64 {
         match self.params.get(key) {
             Some(Value::Number(n)) => n.as_f64().map(|f| f as i64).unwrap_or(fallback),
@@ -598,6 +606,9 @@ impl Entry {
             Some(Value::Number(n)) => n.as_f64().unwrap_or(fallback),
             _ => fallback,
         }
+    }
+    pub(crate) fn move_band_mods(&self) -> (f64, f64) {
+        (self.param_f("advance_mod", 0.0), self.param_f("rush_mod", self.param_f("charge_mod", 0.0)))
     }
     pub fn param_b(&self, key: &str) -> bool {
         matches!(self.params.get(key), Some(Value::Bool(true)))
@@ -653,6 +664,26 @@ pub struct RulesMap {
 }
 
 impl RulesMap {
+    /// Printed names use common bands even before a faction is known. Swift consumes Slow at zero.
+    pub fn printed_move_delta(&self, name: &str, swift: bool) -> Option<[i32; 2]> {
+        match name {
+            "Slow" if swift => return Some([0, 0]),
+            "Fast" | "Slow" => {}
+            _ => return None,
+        }
+        // A preview without installed maps still gets the printed bands shared by all five books.
+        let entry = self.lookup(COMMON, name).or_else(|| {
+            static PRINTED: OnceLock<HashMap<String, Entry>> = OnceLock::new();
+            PRINTED.get_or_init(|| {
+                let book: Value = serde_json::from_str(include_str!("../../../assets/solo/rules_mechanics_gf.json"))
+                    .expect("valid default mechanics");
+                entries_of(&book[COMMON])
+            }).get(name)
+        })?;
+        let (advance, rush) = entry.move_band_mods();
+        Some([advance as i32, rush as i32])
+    }
+
     /// The faction key a lookup reads: its own key when the map holds one, else
     /// the 3.6 same-system alias once the rules epoch has reached the gate.
     fn resolved_faction(&self, faction: &str) -> Option<String> {
@@ -710,10 +741,7 @@ impl RulesMap {
     /// `RulesRegistry.has_primitive` rules_registry.gd:73-75 — an unautomated
     /// entry carries an explicit `"primitive": null`, which must NOT count.
     pub fn has_primitive(&self, faction: &str, rule_name: &str) -> bool {
-        match self.lookup(faction, rule_name) {
-            Some(e) => e.primitive.as_deref().map(|p| !p.is_empty()).unwrap_or(false),
-            None => false,
-        }
+        self.lookup(faction, rule_name).is_some_and(Entry::has_primitive)
     }
 }
 
@@ -997,6 +1025,21 @@ pub(crate) fn intern(name: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
 
+    #[test]
+    fn printed_move_delta_uses_common_mechanics_even_with_no_unit_profile() {
+        let map = RulesMap {
+            common: entries_of(&serde_json::json!({
+                "Fast": {"params": {"advance_mod": 3, "charge_mod": 7}},
+                "Slow": {"params": {"advance_mod": -1, "rush_mod": -5, "charge_mod": -4}}
+            })),
+            ..Default::default()
+        };
+        let delta = |name, swift| map.printed_move_delta(name, swift);
+        assert_eq!(delta("Fast", false), Some([3, 7]));
+        assert_eq!(delta("Slow", false), Some([-1, -5]));
+        assert_eq!(delta("Slow", true), Some([0, 0]));
+    }
+
     /// EPOCH_110_EDITION_361: a row's `"next"` answers from its own `since_epoch`, the row itself below it; a
     /// `since_epoch` row stays invisible below its gate whatever its `next` says. RED: `answer` returning the row itself ->
     /// the 110 leg reads 5.
@@ -1020,6 +1063,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn movement_keeps_table_edges_and_the_full_aura_name() {
+        let movement = movement_rule_base_name;
+        assert_eq!(movement(" \tFast Aura (3) (spell)"), "Fast Aura");
+        assert_eq!(movement(" (2)"), "");
+        assert_eq!(movement("sWiFt (spell"), "sWiFt");
+        assert_eq!(movement("\u{1f}Quick\u{1f}(2)"), "Quick");
+        assert_eq!(movement("\u{a0}Fast (3)"), "\u{a0}Fast");
+        assert_eq!(base_rule_name("\u{a0}Fast (3)"), "Fast");
+        assert_eq!(base_rule_name("\u{1f}Quick(2)"), "\u{1f}Quick");
+    }
 
     #[test]
     fn ratings_and_prefixes_match_gdscript() {
