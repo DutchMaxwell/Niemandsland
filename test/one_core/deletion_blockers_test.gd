@@ -364,6 +364,7 @@ func test_the_table_strafe_has_no_ai_arm() -> void:
 ## RED: any of the deleted functions back in main.gd, or the table fallback back in the attack door.
 func test_the_table_melee_is_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_log_crossing_strike_melee")).override_failure_message("_solo_log_crossing_strike_melee is back in main.gd").is_false()
 	for name in ["_run_human_melee", "_solo_melee_strike_phase", "_solo_charge_impact", "_solo_parry_strike",
 			"_solo_consolidate_melee", "_solo_log_melee_result", "_solo_retreating_strike"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
