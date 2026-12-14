@@ -285,7 +285,7 @@ func test_round_zero_cannot_open_an_online_turn_even_with_ready_reserves() -> vo
 	assert_bool(SoloController.unit_in_reserve(guest)).is_true()
 
 
-func test_guest_timeout_hands_over_to_the_host_once_with_two_ready_units() -> void:
+func test_guest_timeout_keeps_the_guest_out_while_the_host_continues() -> void:
 	_main.opr_army_manager.current_round = 2
 	var first := _unit(1, "HostFirst", TRAY)
 	var second := _unit(1, "HostSecond", TRAY)
@@ -309,6 +309,10 @@ func test_guest_timeout_hands_over_to_the_host_once_with_two_ready_units() -> vo
 	assert_bool(SoloController.unit_in_reserve(first)).is_false()
 	assert_bool(SoloController.unit_in_reserve(second)).is_true()
 	assert_bool(SoloController.unit_in_reserve(guest)).is_true()
+	assert_bool(Reserve.prompt_open(_main)).is_true()
+	assert_str(Reserve.prompt_text(_main)).contains(second.get_name()).not_contains(first.get_name())
+	Reserve.keep_waiting(_main)
+	await _runner.simulate_frames(4)
 	assert_bool(Reserve.prompt_open(_main)).is_false()
 	assert_int(_ambush_requests_for(1)).is_equal(0)
 	assert_int(_ambush_requests_for(2)).is_equal(1)
