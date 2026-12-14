@@ -8655,7 +8655,8 @@ func solo_auto_eligible(unit: GameUnit) -> bool:
 	if network_manager != null and network_manager.is_multiplayer_active():
 		return _solo_i_own_unit(unit) and (not solo_ai_slots.is_empty() or _online_turn_room())
 	if not solo_ai_slots.is_empty():
-		return true
+		# Local solo offers the moves only after Activate. A joined hero acts with its host.
+		return CoreActivation.session_open(_solo_combat_unit(unit).unit_id)
 	return _solo_engine_automatic() and hotseat_turn_refusal(unit_owner_slot(unit.unit_properties)) == ""
 
 

@@ -322,6 +322,41 @@ func test_a_transport_and_its_neighbour_reach_every_entry(timeout := 240000) -> 
 
 # === 0.3.14: the player's Automodus verbs are hidden ==========================================
 
+func test_auto_offer_requires_an_open_activation_for_the_selected_unit(timeout := 120000) -> void:
+	var squad := _unit(1, "Wardens", [Vector3.ZERO, Vector3(1.2 * INCH, 0, 0)])
+	var other := _unit(1, "Scouts", [Vector3(-0.2, 0, 0)])
+	_solo_playing_on()
+	assert_bool(_main.solo_auto_eligible(squad)).override_failure_message("Activate first").is_false()
+	await _open(squad)
+	assert_bool(await _pick("toggle_activate")).is_true()
+	assert_bool(CoreActivation.session_open(squad.unit_id)).is_true()
+	assert_bool(_main.solo_auto_eligible(squad)).is_true()
+	assert_bool(_main.solo_auto_eligible(other)).override_failure_message("Only Wardens started").is_false()
+	await _open(squad)
+	var offered := _ids() + _tier_ids()
+	for id in AUTO:
+		assert_bool(offered.has(id)).override_failure_message("The hide switch still wins for %s" % id).is_false()
+	_menu().close()
+	await _reset(squad)
+
+
+## Supply the pre-switch offer to the real menu. Click through its hit test, signal and controller.
+func test_hidden_auto_entries_dispatch_inside_the_open_activation(timeout := 120000) -> void:
+	var squad := _unit(1, "Wardens", [Vector3.ZERO, Vector3(1.2 * INCH, 0, 0)])
+	_unit(2, "Sentries", [Vector3(0, 0, 6 * INCH)])
+	_solo_playing_on()
+	var prompts := ["lit for Charge", "click to advance there", "click to rush there"]
+	for i in AUTO.size():
+		assert_bool(await E2EBoot.start_activation(_main, squad)).is_true()
+		var items := RadialMenu.create_unit_menu(squad, _main.solo_combat_available(squad), _main.solo_auto_eligible(squad))
+		_menu().open(OPEN_AT, items, {"game_unit": squad})
+		await get_tree().create_timer(0.2).timeout
+		var before := _log_count()
+		assert_bool(await _pick(AUTO[i])).override_failure_message(AUTO[i]).is_true()
+		assert_str(_log_since(before)).contains(prompts[i])
+		await _reset(squad)
+
+
 func test_the_auto_verbs_are_hidden_while_the_switch_is_off(timeout := 120000) -> void:
 	var squad := _unit(1, "Wardens", [Vector3.ZERO, Vector3(1.2 * INCH, 0, 0)])
 	_solo_playing_on()
