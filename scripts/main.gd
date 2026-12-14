@@ -7392,10 +7392,7 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## the returned option against the core's options; "" always means "automatic".
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
-		var local: String = await _solo_choice_local(unit, id, options, wounds, ctx)
-		if local.is_empty() and id.begins_with("post_melee:") and not _solo_is_ai_unit(unit) and not _solo_batch and battle_log != null:
-			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
-		return local
+		return await _solo_choice_local(unit, id, options, wounds, ctx)
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
 	if owner_peer == 0 and _rejoin_handshake_pending():
 		var wait_until := Time.get_ticks_msec() + int(OWNER_REJOIN_WAIT_S * 1000.0)
@@ -12165,6 +12162,8 @@ func _on_next_round() -> void:
 ## hand-marked Shaken unit) never saw their round-start rolls — which also made the
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 func _do_next_round() -> void:
+	if CoreActivation.charge_pending(self):
+		return
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
 	if _online_turn_room() and not _turn_is_host():
@@ -12807,6 +12806,9 @@ func _build_movement_cap_row() -> void:
 
 
 func _on_movement_cap_pressed(mode: int) -> void:
+	if CoreActivation.charge_pending(self):
+		_update_movement_cap_display()
+		return
 	var gu := _core_mode_switch_unit(mode)
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
