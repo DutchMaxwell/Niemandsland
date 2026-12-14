@@ -671,6 +671,32 @@ impl NmlCore {
         st.can_activate_table(u, player, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// One owner's on-table units in army order. Rows are activated, alive, host alive (-1 if unattached).
+    /// Refuse the whole set if an old record and the table disagree about a lone hero.
+    #[func]
+    fn activation_set(&self, ids: PackedStringArray, rows: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<3>();
+        if !rest.is_empty() || facts.len() != ids.len() { return actcall::not_ok("activation rows"); }
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let mut eligible = PackedStringArray::new();
+        let mut reasons = VarDictionary::new();
+        for (id, &[activated, alive, host_alive]) in ids.as_slice().iter().zip(facts) {
+            let host = (host_alive >= 0).then_some(host_alive);
+            let blocker = nml_core::state::activation_blocker(activated != 0, alive, host, epoch);
+            if blocker == Some("legacy_host") { return actcall::not_ok("legacy_host"); }
+            if blocker.is_none() { eligible.push(id); }
+            reasons.set(id, blocker.unwrap_or("eligible"));
+        }
+        vdict! { "ok" => true, "ids" => &eligible, "reasons" => &reasons }
+    }
+
+    /// Live roster facts only. A null ride flag means the unit is not embarked.
+    #[func]
+    fn live_unit_eligible(&self, activated: bool, alive: i64, host_alive: i64, held: bool, ride_held: Variant, ai: bool) -> bool {
+        nml_core::state::live_unit_eligible(activated, alive, (host_alive >= 0).then_some(host_alive),
+            held, ride_held.try_to::<bool>().ok(), ai)
+    }
+
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
     /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
     /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",
