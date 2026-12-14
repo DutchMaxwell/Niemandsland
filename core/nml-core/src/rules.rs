@@ -412,12 +412,16 @@ fn faction_alias(system: &str, faction: &str) -> Option<String> {
 
 /// `RulesRegistry.base_rule_name` rules_registry.gd:123-124 — "Armor(4)" -> "Armor".
 pub fn base_rule_name(rule: &str) -> String {
-    rule.trim()
-        .split('(')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string()
+    base_rule_name_with_edges(rule, char::is_whitespace).to_owned()
+}
+
+fn base_rule_name_with_edges(rule: &str, edge: impl Fn(char) -> bool) -> &str {
+    rule.split_once('(').map_or(rule, |(name, _)| name).trim_matches(edge)
+}
+
+/// Movement used the table's strip_edges: ASCII controls and spaces, preserving non-breaking spaces.
+pub fn movement_rule_base_name(rule: &str) -> &str {
+    base_rule_name_with_edges(rule, |c| c <= ' ')
 }
 
 /// `base_rule_name(rule) == base` without the `String` it allocates — the grant reads compare one base
@@ -1059,6 +1063,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn movement_keeps_table_edges_and_the_full_aura_name() {
+        let movement = movement_rule_base_name;
+        assert_eq!(movement(" \tFast Aura (3) (spell)"), "Fast Aura");
+        assert_eq!(movement(" (2)"), "");
+        assert_eq!(movement("sWiFt (spell"), "sWiFt");
+        assert_eq!(movement("\u{1f}Quick\u{1f}(2)"), "Quick");
+        assert_eq!(movement("\u{a0}Fast (3)"), "\u{a0}Fast");
+        assert_eq!(base_rule_name("\u{a0}Fast (3)"), "Fast");
+        assert_eq!(base_rule_name("\u{1f}Quick(2)"), "\u{1f}Quick");
+    }
 
     #[test]
     fn ratings_and_prefixes_match_gdscript() {
