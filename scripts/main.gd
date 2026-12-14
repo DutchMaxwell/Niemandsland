@@ -6704,17 +6704,6 @@ func _solo_vengeance_on_destroyed(dead: GameUnit, destroyer: GameUnit) -> void:
 			rule_name, dead.get_name(), markers, ("" if markers == 1 else "s"), destroyer.get_name()], true)
 
 
-## Battle-log line naming an applied to-hit modifier and the resulting threshold (transparency: the tray
-## shows the modified target, this line explains WHY). Silent when the net modifier is zero.
-func _solo_log_hit_mod(info: Dictionary, target: GameUnit, to_hit: int) -> void:
-	if battle_log == null or not BattleLog.hit_mod_worth_logging(
-			int(info.get("mod", 0)), str(info.get("note", ""))):
-		return
-	battle_log.log_event(BattleLog.Category.COMBAT, "To-hit vs %s: %s → hits on %d+" % [
-		target.get_name(), str(info.get("note", "")), to_hit], true)
-	_solo_rule_float(target, str(info.get("note", "")))
-
-
 ## Transparency stage 2: float one rule text over a unit's table position (cascades in
 ## FloatingRuleText). Safe no-op headless-batch or when the unit has no live node.
 func _solo_rule_float(unit: GameUnit, text: String, color: Color = Color(1.0, 0.92, 0.5)) -> void:
@@ -14253,7 +14242,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 ## Host, second player seated: is the one-time "play with rules automation?" question due? Never on a local
 ## table, with an AI seat ticked (automation is locked on there), once Automatic is on, or twice in a room.
 func _rules_start_question_due() -> bool:
-	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() and CoreActivation.engine_offered() \
+	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() \
 		and network_manager != null and network_manager.is_multiplayer_active() and opr_army_manager != null \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
 
@@ -16277,6 +16266,9 @@ func _start_tutorial() -> void:
 ## Start state checks only after the bundled table has fully loaded.
 func _start_lesson(_object_count: int) -> void:
 	_lesson_game_over_logged = false
+	if _scenario_mode and Spielschule.OPENING_VIEWS.has(_scenario_chapter):
+		var view: Vector2 = Spielschule.OPENING_VIEWS[_scenario_chapter]
+		camera_pivot.frame_view(Vector3(0, 0, view.x), view.y)
 	var facts := LessonFacts.new()
 	facts.setup({"camera_pivot": camera_pivot, "object_manager": object_manager,
 		"army_manager": opr_army_manager, "table": table,
@@ -16649,17 +16641,7 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	var offered := CoreActivation.engine_offered()
-	if not offered:   # M-3: no core, no NACHTMAHR seat - say why instead of the tick (a seat a save or peer brought stays tickable off)
-		var why := Label.new()
-		why.text = CoreLoadNotice.ENGINE_OFF_LINE
-		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		why.theme_type_variation = HouseStyle.CAPTION
-		why.custom_minimum_size.x = 220.0   # a wrapping Label measures width 0 in a container without a floor
-		solo_panel_box.add_child(why)
 	for pid in pids:
-		if not offered and not solo_ai_slots.has(int(pid)):
-			continue
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]
