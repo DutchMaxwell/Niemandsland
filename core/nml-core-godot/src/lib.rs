@@ -453,6 +453,21 @@ impl NmlCore {
             [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
     }
 
+    /// Raw movement before a board exists. The components are Advance and Rush in inches.
+    #[func]
+    fn base_move_bands(&self) -> Vector2i {
+        let b = nml_core::state::Bands::default();
+        Vector2i::new(b.advance as i32, b.rush as i32)
+    }
+
+    #[func]
+    fn printed_move_delta(&mut self, system: GString, name: GString, swift: bool) -> Variant {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.rules_for(&system.to_string()).printed_move_delta(&name.to_string(), swift)
+            .map_or_else(Variant::nil, |[a, r]| Vector2i::new(a, r).to_variant())
+    }
+
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
     /// inches and `"widened_by"` (the rules that add to the printed band). Empty, with `last_error()` set, for an
     /// unknown handle or unit. A `done` step_activation answer also carries `"delta"` (what changed, per unit).
@@ -1784,6 +1799,21 @@ impl NmlCore {
         })
     }
 
+    /// Grounded Speed terrain check (`terrain::majority_in_terrain_within`): strict majority of `[x, y, z, r]` models
+    /// whose base widened by `within_in` inches touches any terrain (`terrain::is_any`) via `type_at(Vector3) -> int`.
+    #[func]
+    fn grounded_in_terrain(&self, rows: PackedFloat64Array, within_in: f64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let (at, radii): (Vec<[f32; 3]>, Vec<f64>) =
+            rows.as_slice().as_chunks::<4>().0.iter().map(|m| ([m[0] as f32, m[1] as f32, m[2] as f32], m[3])).unzip();
+        nml_core::terrain::majority_in_terrain_within(&at, &radii, nml_core::sim::DEFAULT_BASE_RADIUS_M, within_in, |p| {
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        })
+    }
+
     /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
     /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
     #[func]
@@ -2081,6 +2111,22 @@ impl NmlCore {
             Some((o.get(0)?.to_string(), o.get(1)?.try_to::<i64>().ok()?, o.get(2)?.try_to::<bool>().ok()?, [f64::from(c.x), f64::from(c.y)]))
         }).collect();
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
+    }
+
+    /// One raw movement entry. The table stores Charge as an offset from Rush.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn movement_entry(&self, advance: i64, rush: i64, charge: i64, has_charge: bool, charge_only: bool,
+        in_terrain: bool, advance_done: bool, rush_done: bool) -> VarDictionary {
+        let entry = nml_core::unit::movement_entry(advance, rush, has_charge.then_some(charge), charge_only,
+            in_terrain, advance_done, rush_done);
+        let mut out = VarDictionary::new();
+        out.set("advance", entry.advance);
+        out.set("rush", entry.rush);
+        out.set("charge", entry.charge);
+        out.set("charge_extra", entry.charge_extra());
+        out.set("widened", entry.widened);
+        out
     }
 
     /// How many D3 a Bounding-family placement rolls (`nml_core::unit::bounding_dice_count`): the rule entry's
