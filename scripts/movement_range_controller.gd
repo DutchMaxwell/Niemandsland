@@ -20,13 +20,6 @@ const ROOT_NODE_NAME: String = "MovementRange"
 const NEUTRAL_COLOR: Color = Color(0.6, 0.6, 0.65)
 const DEFAULT_BASE_RADIUS_M: float = 0.016  # 32 mm base
 
-## OPR army-book "Rapid Rush": "+6" when using Rush actions" — Rush band only, Advance untouched.
-const RAPID_RUSH_BONUS: int = 6
-## OPR army-book "Quick": +2" on Advance AND Rush/Charge (the Scurry shape, unlike Fast's +2/+4).
-const QUICK_BONUS: int = 2
-## OPR army-book "Rapid Advance": "+4" when using Advance actions" — Advance band only.
-const RAPID_ADVANCE_BONUS: int = 4
-
 const RING_Y: float = 0.004
 const RING_SEGMENTS: int = 48
 const RING_BAND_M: float = 0.004  # 4 mm visible band
@@ -96,40 +89,14 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	for r in props.get("special_rules", []):
 		raw_rules.append(str(r))
 	var names: PackedStringArray = CoreActivation.rules_core().movement_rule_names(raw_rules)
-	var swift_by_name := names.has("Swift")
-	for base: String in names:
-		var done: Dictionary = counted.get(base, {})
-		var adv_done := bool(done.get("advance", false))
-		var rush_done := bool(done.get("rush", false))
-		if adv_done and rush_done:
-			continue
-		var delta: Variant = core.printed_move_delta(reg_system, base, swift_by_name)
-		if delta != null:
-			if not adv_done:
-				advance += delta.x
-			if not rush_done:
-				rush += delta.y
-			if delta.x > 0 or delta.y > 0:
-				_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
-		elif base == "Rapid Rush":
-			if not rush_done:
-				rush += RAPID_RUSH_BONUS
-				charge_extra -= RAPID_RUSH_BONUS
-				_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
-		elif base == "Quick":
-			if not adv_done:
-				advance += QUICK_BONUS
-			if not rush_done:
-				rush += QUICK_BONUS
-			_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
-		elif base == "Rapid Advance":
-			if not adv_done:
-				advance += RAPID_ADVANCE_BONUS
-				_note_band_rule(applied, base)
-			counted[base] = {"advance": true, "rush": true}
+	var printed: Dictionary = core.printed_movement(reg_system, names)
+	advance += printed.delta.x
+	rush += printed.delta.y
+	charge_extra += printed.delta.z
+	for base: String in printed.consumed:
+		counted[base] = {"advance": true, "rush": true}
+	for base: String in printed.applied:
+		_note_band_rule(applied, base)
 	# Coverage wave (2026-07-23): REGISTRY pass — data aliases of the move-band family (Scurry /
 	# Highborn / Agile → Quick-style mods, Lustbound's charge half via Royal Legion, …) apply their
 	# params to any band the name pass did not already cover. NML-1115: with the description pass
@@ -140,20 +107,15 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	# book text's "-6\" when using Advance ... -6\" when using Rush/Charge") — the real "Teleport"
 	# rule's advance_bonus_in/rush_bonus_in params stay untouched (advance_mod/rush_mod default 0
 	# for it, so it never rides this pass; it stays a per-activation ability bonus, solo_controller.gd).
+	var applied_keys := PackedStringArray(counted.keys())
 	for base2: String in names:
-		# NML-1123: "X Aura" and the bare X the aura expansion stamps beside it are ONE rule — same-rule
-		# effects don't stack (AoF/GF Advanced Rules v3.5.1 p.13) — so both share one `counted` key.
-		var key2 := base2.trim_suffix(" Aura")
-		var done2: Dictionary = counted.get(key2, {})
-		if bool(done2.get("advance", false)) and bool(done2.get("rush", false)):
-			continue
 		var entry := RulesRegistry.lookup(reg_system, reg_faction, base2)
-		var prim: Variant = entry.get("primitive")
-		if not (prim is String) or not ["Fast", "Slow", "Quick", "Rapid Advance", "Rapid Rush", "Royal Legion", "Teleport"].has(str(prim)):
+		var key_v: Variant = core.permanent_move_band_key(base2, entry, applied_keys)
+		if key_v == null:
 			continue
+		var key2 := str(key_v)
+		var done2: Dictionary = counted.get(key2, {})
 		var rp: Dictionary = entry.get("params", {})
-		if int(rp.get("uses_per_game", 0)) > 0:
-			continue   # once-per-game feats (Speed Feat) never ride the permanent bands
 		# Rules 3.6 (MOR-19b): Ethereal placement gate and band_trace verdict from `NmlCore.ethereal_band_gate`
 		# (`unit::ethereal_band_gate`): legacy always-on below EPOCH_73_V36; from 73 only when placed this activation.
 		var eth: Dictionary = CoreActivation.rules_core().ethereal_band_gate(base2,
@@ -185,6 +147,7 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		if bool(delta.widened):
 			_note_band_rule(applied, base2)
 		counted[key2] = {"advance": true, "rush": true}
+		applied_keys.append(key2)
 	# NML-006: active spell tokens ('+2" advance / +4" rush') are stamped into props as "spell_move_mod";
 	# the final assembly (offsets, then the Charge floor after the charge-only extra) is the core's fold.
 	var spell_mod: Dictionary = props.get("spell_move_mod", {})
@@ -206,9 +169,9 @@ static func _note_band_rule(applied: Array, rule_name: String) -> void:
 		applied.append(rule_name)
 
 
-## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::majority_in_terrain_within`)
-## for the Grounded Speed majority-within-proximity verdict; traces the verdict into `activation_board["band_trace"]`
-## once when a valid board/sampler is present, returning false untraced otherwise.
+## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::grounded_in_terrain_at_epoch`)
+## for the Grounded Speed terrain verdict at `AiActRecorder.rules_epoch`; traces the verdict into
+## `activation_board["band_trace"]` once when a valid board/sampler is present, returning false untraced otherwise.
 static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: String) -> bool:
 	var board: Dictionary = props.get("activation_board", {})
 	var sample_v: Variant = board.get("terrain_at")
@@ -223,7 +186,7 @@ static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: S
 		var p: Vector3 = positions[i]
 		rows.append_array([p.x, p.y, p.z, float(radii[i]) if i < radii.size() else fallback_r])
 	var near_ok: bool = bool(CoreActivation.rules_core().grounded_in_terrain(
-		rows, float(rp.get("terrain_within_in", 0.0)), sample))
+		rows, fallback_r, float(rp.get("terrain_within_in", 0.0)), AiActRecorder.rules_epoch, sample))
 	board["band_trace"] = ("%s: within %d\" of terrain -> +%d\"/+%d\"" % [rule_name,
 		int(rp.get("terrain_within_in", 0.0)), int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0))]) \
 		if near_ok else ("%s: in the open -> no bonus" % rule_name)
@@ -240,10 +203,9 @@ func bands_for_model(model_node: Node3D) -> Dictionary:
 	return _activation_bands(model_node, props)
 
 
-## E3 (EPOCH_76_MOVE_FIXES): the AI's bands for a whole unit — `nodes` are its alive models (activation start: the AI
-## reads its bands before it moves), `radii` their bases. The terrain-gated verdict (Grounded Speed) then asks the
-## majority of the unit, as the core does; the props come from the first node. The human's rings keep the one-node
-## board of bands_for_model.
+## E3 (EPOCH_76_MOVE_FIXES): the unit's bands from all valid living models (`nodes`, `radii`); the core door
+## `NmlCore.grounded_in_terrain` picks first-model (<76) vs strict-majority (>=76) by `AiActRecorder.rules_epoch`,
+## while props come from the first node. The human's rings keep the one-node board of `bands_for_model`.
 func bands_for_unit_board(nodes: Array, radii: Array) -> Dictionary:
 	var props := _props_of(nodes[0])
 	if props.is_empty():
