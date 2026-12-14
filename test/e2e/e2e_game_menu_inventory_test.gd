@@ -671,21 +671,24 @@ func test_the_solo_section_appears_with_armies_and_every_control_works(timeout :
 	deploy.pressed.connect(handler)
 	assert_int(presses[0]).override_failure_message("a click on Start Deployment did not press it").is_equal(1)
 
-	# AI plays P2: NACHTMAHR takes the slot and the grade picker joins that row (the section rebuilds).
-	assert_object(_solo_option("daemmerung")).override_failure_message("a grade picker without an AI seat").is_null()
+	# AI plays P2: NACHTMAHR takes the slot and the opponent selector joins that row (the section rebuilds).
+	assert_object(_solo_option("nachtmahr")).override_failure_message("an opponent selector without an AI seat").is_null()
 	await _click(_button("AI plays P2 — Army"))
 	await E2EBoot.settle(get_tree())
 	assert_bool(_main.solo_ai_slots.has(2)).override_failure_message("AI plays P2 did not seat NACHTMAHR").is_true()
-	var grade := _solo_option("daemmerung")
-	assert_object(grade).override_failure_message("no grade picker in the AI row").is_not_null()
+	var grade := _solo_option("nachtmahr")
+	assert_object(grade).override_failure_message("no NACHTMAHR selector in the AI row").is_not_null()
 	if grade == null:
 		return
 	assert_int(grade.get_index()).is_equal(_button("AI plays P2 — Army").get_index() + 1)
-	assert_str(grade.text).is_equal("Albtraum")
-	await _pick(grade, 1)   # the player picks Zwielicht
-	assert_str(grade.text).is_equal("Zwielicht")
-	assert_str(_main._solo_interactive_grade).is_equal("zwielicht")
-	assert_bool(FileAccess.file_exists(SOLO_CFG)).override_failure_message("the grade was not saved").is_true()
+	assert_int(grade.item_count).is_equal(1)
+	assert_bool(grade.is_item_disabled(0)).is_false()
+	assert_str(grade.text).is_equal("NACHTMAHR")
+	await _pick(grade, 0)
+	assert_str(grade.text).is_equal("NACHTMAHR")
+	assert_str(_main._solo_interactive_grade).is_equal("nachtmahr")
+	for retired in ["Dämmerung", "Zwielicht", "Finsternis", "Albtraum", "difficulty grade"]:
+		assert_str(grade.tooltip_text).not_contains(retired)
 	await E2EBoot.settle(get_tree())
 
 
