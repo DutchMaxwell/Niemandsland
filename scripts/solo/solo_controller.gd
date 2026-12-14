@@ -5530,14 +5530,11 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 	if unit == null:
 		return MovementRangeController.move_bands_for_props({})
 	if mrc != null:
-		var majority := bool(CoreActivation.rules_core().movement_sample_majority(AiActRecorder.rules_epoch))
 		var nodes: Array = []
 		var radii: Array = []
 		for m in unit.get_alive_models():
 			var node := (m as ModelInstance).node
 			if node != null and is_instance_valid(node):
-				if not majority:
-					return mrc.bands_for_model(node)
 				nodes.append(node)
 				radii.append(model_base_radius_m(m as ModelInstance))
 		if not nodes.is_empty():

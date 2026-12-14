@@ -1809,26 +1809,24 @@ impl NmlCore {
         })
     }
 
-    /// Grounded Speed terrain check (`terrain::majority_in_terrain_within`): strict majority of `[x, y, z, r]` models
-    /// whose base widened by `within_in` inches touches any terrain (`terrain::is_any`) via `type_at(Vector3) -> int`.
+    /// Epoch-aware Grounded Speed terrain check (`terrain::grounded_in_terrain_at_epoch`): below `EPOCH_76_MOVE_FIXES`
+    /// samples only the first `[x, y, z, r]` model with `fallback_radius_m`; from 76 evaluates strict majority across
+    /// all models with their per-model radii widened by `within_in` inches via `type_at(Vector3) -> int`.
     #[func]
-    fn grounded_in_terrain(&self, rows: PackedFloat64Array, within_in: f64, type_at: Callable) -> bool {
+    fn grounded_in_terrain(
+        &self, rows: PackedFloat64Array, fallback_radius_m: f64, within_in: f64, rules_epoch: i64, type_at: Callable,
+    ) -> bool {
         if !type_at.is_valid() {
             return false;
         }
         let (at, radii): (Vec<[f32; 3]>, Vec<f64>) =
             rows.as_slice().as_chunks::<4>().0.iter().map(|m| ([m[0] as f32, m[1] as f32, m[2] as f32], m[3])).unzip();
-        nml_core::terrain::majority_in_terrain_within(&at, &radii, nml_core::sim::DEFAULT_BASE_RADIUS_M, within_in, |p| {
+        let fallback = if fallback_radius_m > 0.0 { fallback_radius_m } else { nml_core::sim::DEFAULT_BASE_RADIUS_M };
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::terrain::grounded_in_terrain_at_epoch(&at, &radii, fallback, within_in, epoch, |p| {
             let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
             i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
         })
-    }
-
-    /// Epoch-specific movement terrain-sample mode (`terrain::movement_sample_majority`):
-    /// `false` below `EPOCH_76_MOVE_FIXES` (first valid living model), `true` from 76 (unit majority with model radii).
-    #[func]
-    fn movement_sample_majority(&self, rules_epoch: i64) -> bool {
-        nml_core::terrain::movement_sample_majority(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`

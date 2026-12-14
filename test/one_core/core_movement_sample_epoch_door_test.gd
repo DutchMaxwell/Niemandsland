@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
-## Door and live-caller proof for SoloController.move_bands_for_unit -> NmlCore.movement_sample_majority:
-## null default, no controller, empty/dead/invalid nodes, raw bands before Musician/feat/Bounding,
-## opposing first-valid-model (<76) vs majority-with-model-radii (>=76) outcomes, and live AI & Regroup callers.
+## Door and live-caller proof for SoloController.move_bands_for_unit -> MovementRangeController._grounded_in_terrain
+## -> NmlCore.grounded_in_terrain (`terrain::grounded_in_terrain_at_epoch`): null default, no controller,
+## empty/dead/invalid nodes, raw bands before Musician/feat/Bounding, opposing first-valid-model (<76) vs
+## majority-with-model-radii (>=76) outcomes, and live AI & Regroup callers.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const M_PER_IN := 0.0254
@@ -137,7 +138,7 @@ func test_epoch_75_vs_76_opposing_first_model_and_majority_plus_live_ai_caller(t
 
 
 	# Epoch 76 uses per-model base radii (`model_base_radius_m`), whereas pre-76 uses model 0's unit fallback radius.
-	# Find the exact painted HILL east edge so 60mm base radius (0.030m) + 1" reaches it while 32mm (0.016m) does not.
+	# Find the exact painted RUINS east edge so 60mm base radius (0.030m) + 1" reaches it while 32mm (0.016m) does not.
 	var ov: Node = _main.terrain_overlay
 	var edge_x := 0.30
 	while edge_x > -0.50 and ov.get_terrain_at_world_position(Vector3(edge_x - 0.001, 0.0, 0.0)) != TerrainRules.TerrainType.NONE:
@@ -152,6 +153,18 @@ func test_epoch_75_vs_76_opposing_first_model_and_majority_plus_live_ai_caller(t
 	assert_int(int(SoloController.move_bands_for_unit(rad_u, mrc)["advance"])).is_equal(6)
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_76_MOVE_FIXES
 	assert_int(int(SoloController.move_bands_for_unit(rad_u, mrc)["advance"])).is_equal(8)
+
+	# Direct NmlCore.grounded_in_terrain epoch-75 vs epoch-76 parity check (first-model + fallback vs majority + radii).
+	var sample := Callable(ov, "get_terrain_at_world_position")
+	var direct_rows := PackedFloat64Array([
+		in_ruins.x, in_ruins.y, in_ruins.z, 0.016,
+		in_open.x, in_open.y, in_open.z, 0.016,
+		in_open.x, in_open.y, in_open.z, 0.016,
+	])
+	assert_bool(bool(CoreActivation.rules_core().grounded_in_terrain(
+		direct_rows, 0.016, 1.0, AiActRecorder.EPOCH_76_MOVE_FIXES - 1, sample))).is_true()
+	assert_bool(bool(CoreActivation.rules_core().grounded_in_terrain(
+		direct_rows, 0.016, 1.0, AiActRecorder.EPOCH_76_MOVE_FIXES, sample))).is_false()
 
 
 func test_live_regroup_caller_flips_advance_vs_rush_across_epoch_75_and_76(timeout := 60000) -> void:

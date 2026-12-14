@@ -557,8 +557,8 @@
         "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
         "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
-        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions and radii for NmlCore.grounded_in_terrain (terrain::majority_in_terrain_within) and writes the band_trace wording once; decides nothing.",
-        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Asks NmlCore.movement_sample_majority(rules_epoch) for the epoch-76 sample mode and dispatches valid living model nodes/radii to bands_for_model, bands_for_unit_board, or raw move_bands_for_props (null unit -> empty props); decides nothing."
+        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions, per-model radii, props fallback radius and rules_epoch for NmlCore.grounded_in_terrain (terrain::grounded_in_terrain_at_epoch) and writes the band_trace wording once; decides nothing.",
+        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing."
       }
     },
     "weapon_profiles": {
@@ -1522,8 +1522,7 @@
     ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",
-      "scripts/object_manager.gd:_human_bands",
-      "scripts/solo/solo_controller.gd:move_bands_for_unit"
+      "scripts/object_manager.gd:_human_bands"
     ],
     "scripts/movement_range_controller.gd:bands_for_unit_board": [
       "scripts/solo/solo_controller.gd:move_bands_for_unit"
