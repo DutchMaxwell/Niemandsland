@@ -5254,16 +5254,17 @@ func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Diction
 		granted_indirect: bool, moved: bool = false) -> Dictionary:
 	var pairs: Array = []
 	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
-	var waive_los: bool = (bool(profile.get("indirect", false)) and CoreActivation.indirect_waives(member, not moved, true)) \
-		or granted_indirect or CoreActivation.indirect_granted(null, target)   # GH #325
+	var indirect := bool(profile.get("indirect", false))
+	# Skip gathering the chain's live profiles when the core cannot use the native waiver.
+	var waiver := CoreActivation.indirect_waives(member, not moved, true) if indirect else false
+	var waive_los := bool(CoreActivation.rules_core().profile_waives_sight(
+		indirect, waiver, granted_indirect, CoreActivation.indirect_granted(null, target)))
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
 	if sighted == 0 and _solo_own_gap_refused(member, target, reach_in, waive_los):
 		_solo_log_own_gap_refusal(member, target, str(profile.get("name", "?")))
-	var copies: int = maxi(int(profile.get("count", 1)), 1)
+	var report := SoloController.scaled_attacks_report(member, profile, sighted, int(shot["max"]))
 	return {"pairs": pairs, "sighted": sighted, "alive": member.get_alive_count(),
-		"report": SoloController.scaled_attacks_report(member, profile, sighted, int(shot["max"])),
-		"bearers": SoloController.alive_bearers_of(member, str(profile.get("name", "")),
-			maxi(int(profile.get("attacks", 0)) / copies, 0)) if copies < int(shot["max"]) else -1}
+		"report": report, "bearers": report["bearers"]}
 
 
 ## NML-1073 M5 D6a-B6: one AI shot's table facts for the env-gated shot dump (AiShotRecorder); one-core P3 step 42c:

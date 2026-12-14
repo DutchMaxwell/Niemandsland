@@ -49,7 +49,6 @@
       "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
-      "scripts/main.gd:_solo_shot_eligibility",
       "scripts/solo/solo_controller.gd:effective_attacks"
     ],
     "cover": [],
@@ -531,6 +530,7 @@
         "targeting"
       ],
       "adapters": {
+        "scripts/main.gd:_solo_shot_eligibility": "Packs the live profile and grant facts for the core sight waiver, forwards sight pairs and the core bearer report in cue order, and logs own-gap refusals.",
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
         "scripts/solo/solo_controller.gd:scaled_attacks_report": "packs raw living-model weapon entries for NmlCore.combat_scaled_attacks_report, emits the dead-weapon alarm on the core's no_living_bearers code, and words the silence code; decides nothing",
         "scripts/solo/solo_controller.gd:_volley_silence": "words the core's VolleySilence code for the battle log; decides nothing",
@@ -1381,10 +1381,6 @@
     ],
     "scripts/main.gd:_solo_round_start": [
       "scripts/main.gd:_solo_end_round"
-    ],
-    "scripts/main.gd:_solo_shot_eligibility": [
-      "scripts/solo/core_activation.gd:_present",
-      "scripts/solo/core_activation.gd:_record_shots"
     ],
     "scripts/main.gd:_solo_shred_facet_applies": [
       "scripts/main.gd:_solo_stamp_unit_shred"
