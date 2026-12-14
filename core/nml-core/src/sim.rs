@@ -2229,6 +2229,60 @@ fn bearer_legs(state: &State, next: &State, bidx: usize) -> Vec<([f64; 2], [f64;
         .collect()
 }
 
+/// Minimum moved distance (inches) for a human drag to qualify for move-through Strafing (`EPOCH_73_V36`).
+pub const HUMAN_STRAFE_MIN_MOVE_IN: f64 = 0.1;
+
+/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached flags, XZ centre, and base discs `[x, z, r]`.
+pub struct StrafeEnemy {
+    pub alive: bool,
+    pub in_reserve: bool,
+    pub attached: bool,
+    pub centre_xz: [f64; 2],
+    pub discs: Vec<[f64; 3]>,
+}
+
+/// Outcome of [`strafing_pick`]: index of nearest crossed eligible enemy and rule wording (`"Crossing Strike"` / `"Strafing"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrafePick {
+    pub target_index: usize,
+    pub rule_name: &'static str,
+}
+
+/// Pure 2D XZ segment-vs-disc crossing test (world metres), matching `SoloController.trails_cross_unit_bases`.
+pub fn legs_cross_discs(legs: &[([f64; 2], [f64; 2])], discs: &[[f64; 3]]) -> bool {
+    discs.iter().any(|&[cx, cz, r]| legs.iter().any(|&(a, b)| {
+        let seg = [b[0] - a[0], b[1] - a[1]];
+        let l2 = seg[0] * seg[0] + seg[1] * seg[1];
+        let t = if l2 < 1e-6 { 0.0 } else { (((cx - a[0]) * seg[0] + (cz - a[1]) * seg[1]) / l2).clamp(0.0, 1.0) };
+        let (dx, dz) = (a[0] + seg[0] * t - cx, a[1] + seg[1] * t - cz);
+        dx * dx + dz * dz <= r * r
+    }))
+}
+
+/// Whether one human drag qualifies for move-through Strafing (`EPOCH_73_V36`, non-AI, moved > 0.1").
+pub fn human_strafe_drop_open(rules_epoch: u32, inches: f64, is_ai: bool) -> bool {
+    rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && !is_ai && inches > HUMAN_STRAFE_MIN_MOVE_IN
+}
+
+/// Human/table Strafing eligibility and nearest-crossed-target pick (3.5 Strafing / 3.6 Crossing Strike).
+pub fn strafing_pick(
+    strafe_round: i64, current_round: i64, weapons: &[crate::state::Weapon], rules_epoch: u32,
+    unit_centre_xz: [f64; 2], legs: &[([f64; 2], [f64; 2])], enemies: &[StrafeEnemy],
+) -> Option<StrafePick> {
+    if strafe_round == current_round || legs.is_empty() { return None; }
+    let profiles = crate::unit::table_profiles(weapons, crate::unit::TableList::Strafing, rules_epoch);
+    if profiles.is_empty() { return None; }
+    let rule_name = crate::unit::strafing_rule_name(profiles.iter().map(|(_, p)| p));
+    let dist2 = |ti: usize| {
+        let (dx, dz) = (enemies[ti].centre_xz[0] - unit_centre_xz[0], enemies[ti].centre_xz[1] - unit_centre_xz[1]);
+        dx * dx + dz * dz
+    };
+    let target_index = (0..enemies.len())
+        .filter(|&ti| enemies[ti].alive && !enemies[ti].in_reserve && !enemies[ti].attached && legs_cross_discs(legs, &enemies[ti].discs))
+        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))?;
+    Some(StrafePick { target_index, rule_name })
+}
+
 /// Whether any leg in `legs` crosses an alive model's base disc of `ti`.
 fn legs_cross_unit(next: &State, legs: &[([f64; 2], [f64; 2])], ti: usize) -> bool {
     (0..next.positions[ti].len()).any(|m| {
@@ -15898,5 +15952,55 @@ mod cast_fold_tests {
         assert!(boards_with_tough_block > 20, "property test must exercise Tough blocking ({boards_with_tough_block})");
         assert!(boards_with_hero_block > 20, "property test must exercise Hero-last blocking ({boards_with_hero_block})");
         assert!(boards_with_tied_tough > 20, "property test must exercise multi-wounded Tough boards ({boards_with_tied_tough})");
+    }
+
+    #[test]
+    fn strafing_pick_checks_round_weapons_filters_crossing_and_nearest_tie() {
+        use crate::acts::EPOCH_73_V36;
+        use crate::state::Weapon;
+        // human_strafe_drop_open: epoch 73 gate, non-AI, > 0.1"
+        assert!(!human_strafe_drop_open(EPOCH_73_V36 - 1, 6.0, false), "below epoch 73 closed");
+        assert!(!human_strafe_drop_open(EPOCH_73_V36, 6.0, true), "AI unit skipped");
+        assert!(!human_strafe_drop_open(EPOCH_73_V36, 0.1, false), "0.1\" boundary skipped");
+        assert!(human_strafe_drop_open(EPOCH_73_V36, 0.11, false), "above 0.1\" open");
+
+        let plain = Weapon { name: "Rifle".into(), range: 24.0, attacks: 1, count: 1, ap: 0, rules: vec![] };
+        let strafe35 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Strafing".into()] };
+        let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
+        let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
+        let mk = |alive: bool, in_reserve: bool, attached: bool, x_in: f64, z_in: f64| StrafeEnemy {
+            alive, in_reserve, attached, centre_xz: [x_in * IN2M, z_in * IN2M],
+            discs: vec![[x_in * IN2M, z_in * IN2M, 0.02]],
+        };
+        let enemies = vec![
+            mk(false, false, false, 8.0, 0.0), // dead
+            mk(true, true, false, 8.0, 0.0),   // in reserve
+            mk(true, false, true, 8.0, 0.0),   // attached hero
+            mk(true, false, false, 2.0, 0.0),  // farther from unit centre at 10"
+            mk(true, false, false, 7.0, 0.0),  // nearest crossed eligible (3" away)
+            mk(true, false, false, 5.0, 5.0),  // not crossed
+        ];
+        // Once per round gate & empty trails & non-strafing weapons
+        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), None);
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+
+        // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
+        assert_eq!(
+            strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            Some(StrafePick { target_index: 4, rule_name: "Crossing Strike" })
+        );
+        // 3.5 Strafing wording when only Strafing carried
+        assert_eq!(
+            strafing_pick(-1, 2, &[strafe35], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            Some(StrafePick { target_index: 4, rule_name: "Strafing" })
+        );
+        // Tie breaking: first crossed enemy wins when exactly equidistant (symmetric +/-z around [5", 0])
+        let tie_leg = [([5.0 * IN2M, -2.0 * IN2M], [5.0 * IN2M, 2.0 * IN2M])];
+        let tied = vec![mk(true, false, false, 5.0, -1.0), mk(true, false, false, 5.0, 1.0)];
+        assert_eq!(
+            strafing_pick(-1, 2, &[cross36], EPOCH_73_V36, [5.0 * IN2M, 0.0], &tie_leg, &tied),
+            Some(StrafePick { target_index: 0, rule_name: "Crossing Strike" })
+        );
     }
 }

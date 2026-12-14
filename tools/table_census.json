@@ -31,8 +31,7 @@
     "hit_save_shared": [],
     "dangerous_morale": [],
     "beats": [
-      "scripts/main.gd:_solo_apply_strafing",
-      "scripts/main.gd:_solo_human_strafing"
+      "scripts/main.gd:_solo_apply_strafing"
     ],
     "cast": [],
     "human_cast": [],
@@ -487,7 +486,10 @@
       ],
       "adapters": {
         "scripts/main.gd:solo_begin_spot": "rings the core's Precision Spotter answers as pulse rings and target-mode state: the once-per-round gate asks the door spot_round_open, the free-roll branch asks is_core_unit, the candidates come from spot_targets; only the refusal and prompt texts are its own; decides nothing",
-        "scripts/solo/core_activation.gd:spot_round_open": "relays the once-per-ACTIVATION stamp question to the core door NmlCore.spot_round_open and returns its answer; decides nothing"
+        "scripts/main.gd:_solo_human_strafing": "groups each human unit's drop trails passing CoreActivation.human_strafe_drop_open (NmlCore.human_strafe_drop_open) and hands non-core or table-struck drops to _solo_apply_strafing while leaving core Fire/End strikes untouched; decides nothing",
+        "scripts/solo/core_activation.gd:human_strafe_drop_open": "relays the human move-through Strafing drop gate (EPOCH_73_V36, non-AI, > 0.1\") to NmlCore.human_strafe_drop_open; decides nothing",
+        "scripts/solo/core_activation.gd:spot_round_open": "relays the once-per-ACTIVATION stamp question to the core door NmlCore.spot_round_open and returns its answer; decides nothing",
+        "scripts/solo/core_activation.gd:strafing_pick": "packs living carrier weapons, drop trails and enemy base discs for NmlCore.strafing_pick (sim::strafing_pick) and maps the core's target index back to a GameUnit; decides nothing"
       }
     },
     "wounds": {
@@ -1307,6 +1309,7 @@
     "scripts/main.gd:_solo_apply_strafing": [
       "scripts/main.gd:_solo_activate_one_ai_body",
       "scripts/main.gd:_solo_pay_dangerous",
+      "scripts/main.gd:_solo_human_strafing",
       "@beats"
     ],
     "scripts/main.gd:_solo_human_strafing": [
