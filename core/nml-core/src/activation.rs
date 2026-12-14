@@ -1411,6 +1411,7 @@ pub struct UnitDelta {
     pub casts: i64,
     /// P4.0-4e: the per-unit once-per-round stamps AFTER (inventory class (a)), keyed by the `State`
     /// field name; `land_delta` maps the two names the table spells differently.
+    /// A placed cast omits unchanged movement stamps on the activating unit and its joined heroes.
     pub stamps: Vec<(&'static str, i64)>,
     /// P4.0-4f: the per-unit marker pools AFTER (inventory class (a)), keyed by the table's own
     /// property name (every name is 1:1; absent on the table reads 0).
@@ -1600,6 +1601,20 @@ pub fn growth_by_rule<'a>(
 /// holds the positions of `before` that no longer appear in `after`, by exact
 /// f64 equality: removal shifts slots but never edits a survivor.
 pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
+    unit_deltas(before, after, None)
+}
+
+/// A placed cast measures from the drop, then restores the start for the later intent (see `step_recorded`).
+/// Its unchanged movement stamps still describe that start. Only report actual changes until the move resolves.
+pub fn step_delta(before: &State, after: &State, unit: &str, t: &[Input]) -> Vec<UnitDelta> {
+    let pending = match t {
+        [Input::Begin, Input::Placed { .. }, Input::Casts, ..] => before.roster.index.get(unit).map(|&i| before.attached_to[i].unwrap_or(i)),
+        _ => None,
+    };
+    unit_deltas(before, after, pending)
+}
+
+fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<UnitDelta> {
     let mut out = Vec::new();
     for (u, key) in before.roster.keys.iter().enumerate() {
         let (b, a) = (&before.positions[u], &after.positions[u]);
@@ -1640,6 +1655,14 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || cast_gained_of(after, u).next().is_some()
             || !beat_buffs_left.is_empty()
         {
+            let mut stamps = stamps_of(after, u);
+            if pending.is_some_and(|host| u == host || before.attached[host].contains(&u)) {
+                stamps.retain(|&(key, value)| match key {
+                    "moved_round" => value != before.moved_round[u],
+                    "act_moved_round" => value != before.act_moved_round[u],
+                    _ => true,
+                });
+            }
             out.push(UnitDelta {
                 key: key.clone(),
                 removed,
@@ -1650,7 +1673,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 positions: if moved { a.clone() } else { Vec::new() },
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
-                stamps: stamps_of(after, u),
+                stamps,
                 pools: pools_of(after, u),
                 versatile_pick_mode: after.versatile_pick_mode[u],
                 feats_used: gained(&before.feats_used[u], &after.feats_used[u]),
@@ -5447,10 +5470,25 @@ mod tests {
         let (still, still_lines, _) = drive_done(&statics, &st, head(None), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
         assert!(still_lines.iter().any(|l| l.text.contains("Pierce +1 AP (over half range)")), "from the start: {still_lines:?}");
         assert_eq!(still.positions[0], start);
-        let (moved, lines, _) = drive_done(&statics, &st, head(Some(to)), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
+        let placed_cast = head(Some(to));
+        let (moved, lines, _) = drive_done(&statics, &st, placed_cast.clone(), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
         assert!(!lines.iter().any(|l| l.text.contains("Pierce +1 AP")), "from the placement (5\"): {lines:?}");
         assert_eq!(moved.positions[0], start, "the board keeps the caster on its start for the later intent");
         assert!(moved.casts[0] < st.casts[0], "the cast's tokens are spent on the answer's board");
+        let rows = step_delta(&st, &moved, "a", &placed_cast);
+        let caster = rows.iter().find(|row| row.key == "a").unwrap();
+        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round")));
+        assert_eq!(caster.stamps.len(), stamps_of(&st, 0).len() - 2);
+        let stationary = step_delta(&st, &still, "a", &head(None));
+        assert_eq!(stationary.iter().find(|row| row.key == "a").unwrap().stamps, stamps_of(&still, 0));
+        let mut changed = moved.clone();
+        changed.act_moved_round[0] += 1;
+        changed.shaken[2] = !st.shaken[2];
+        let rows = step_delta(&st, &changed, "a", &placed_cast);
+        let caster = rows.iter().find(|row| row.key == "a").unwrap();
+        assert!(caster.stamps.contains(&("act_moved_round", changed.act_moved_round[0])));
+        assert!(!caster.stamps.iter().any(|(key, _)| *key == "moved_round"));
+        assert_eq!(rows.iter().find(|row| row.key == st.roster.keys[2]).unwrap().stamps, stamps_of(&changed, 2));
         let ActStep::Refused { index, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &head(Some(vec![[0.0; 3]; 9])), true) else {
             panic!("a placement of the wrong size is refused")
         };

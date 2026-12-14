@@ -673,6 +673,22 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
 
 
+def test_regroup_keeps_the_query_and_the_ai_preference_separate():
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    query = "scripts/solo/solo_controller.gd:_regroup_pick"
+    choice = "scripts/solo/solo_controller.gd:_regroup_prefers_rush"
+    assert query not in manifest["groups"]["coherency"]
+    assert query in manifest["sweeps"]["coherency"]["adapters"]
+    assert choice in manifest["ai_layer"]
+
+
+def test_effective_attacks_is_a_targeting_adapter():
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    forward = "scripts/solo/solo_controller.gd:effective_attacks"
+    assert forward not in manifest["groups"]["targeting"]
+    assert forward in manifest["sweeps"]["targeting"]["adapters"]
+
+
 # The round planner file and the four choosing functions of the controller are AI layer now (manifest `ai_layer`).
 PROFILE_FILE = "scripts/solo/ai_shooting.gd"
 MOVE_TREE_GROUP = ["scripts/solo/solo_controller.gd:_act"]
@@ -912,6 +928,38 @@ def chain_repo(root, *names):
     layer = {"scripts/solo/chain.gd:" + n: "claims to be a choice" for n in names}
     (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": layer}))
     return root
+
+
+def test_only_the_core_move_query_bypasses_the_table_writer(tmp_path):
+    root = chain_repo(tmp_path, "ask_move")
+    script = root / "scripts/solo/chain.gd"
+    fixture = """class_name Chain
+
+static func ask_move(sc: SoloController, other):
+    return sc._core_node_ready().unit_move(1)
+
+static func unit_move(value):
+    return land_move()
+
+static func land_move():
+    return randi_range(1, 6)
+"""
+    script.write_text(fixture)
+    res = run(root, "--write")
+    assert res.returncode == 0, res.stdout
+    for call in ("unit_move(1)", "Chain.unit_move(1)", "other.unit_move(1)",
+                 "other._core_node_ready().unit_move(1)", "sc._core_node_ready().unit_move(unit_move(1))"):
+        script.write_text(fixture.replace("sc._core_node_ready().unit_move(1)", call))
+        res = run(root, "--check")
+        assert res.returncode == 1 and (
+            "chain.gd:unit_move -> scripts/solo/chain.gd:land_move -> randi_range" in res.stdout), call
+    script.write_text(fixture.replace("sc: SoloController", "sc"))
+    assert "chain.gd:unit_move -> scripts/solo/chain.gd:land_move -> randi_range" in run(root, "--check").stdout
+    (root / "scripts/solo/helper.gd").write_text(
+        "class_name SoloController\nfunc _core_node_ready():\n    return randi_range(1, 6)\n")
+    script.write_text(fixture)
+    res = run(root, "--check")
+    assert res.returncode == 1 and "helper.gd:_core_node_ready -> randi_range" in res.stdout
 
 
 def test_check_is_red_when_a_helper_of_an_ai_layer_id_rolls(tmp_path):
