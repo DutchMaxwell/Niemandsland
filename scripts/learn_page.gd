@@ -39,7 +39,8 @@ func _build(key: String) -> void:
 	var trial := _trial
 	var track := TutorialFlow.build_tool_track()
 	_track("ClassicTrack", ["CLASSIC TUTORIAL", "Learn the controls", "Camera, miniatures and tools, on a prepared table."],
-		track, tutorial.is_lesson_completed, tutorial.is_lesson_skipped, track.map(func(_l: Dictionary) -> bool: return true),
+		track, tutorial.is_lesson_completed, tutorial.is_lesson_skipped,
+		track.map(func(_l: Dictionary) -> bool: return true),
 		func(_lesson: Dictionary) -> void: tutorial_requested.emit(""),
 		func(lesson: Dictionary) -> void: tutorial_requested.emit(str(lesson.id)))
 	var chapters := Spielschule.chapters()
@@ -92,10 +93,13 @@ func _track(key: String, words: Array, lessons: Array, completed: Callable, skip
 	_lessons[key] = [lessons, states, playable, next, words[0].get_slice(" · ", 0), launch]
 	var line := HBoxContainer.new()
 	var tally := _text("%d / %d LESSONS" % [count, lessons.size()], HouseStyle.MENU_FONT_EYEBROW, HouseStyle.mono())
-	tally.size_flags_horizontal = SIZE_EXPAND_FILL
+	line.add_theme_constant_override(&"separation", 12)
 	line.add_child(tally)
 	var next_label := _text("" if next < 0 else "NEXT: " + str(lessons[next].title).to_upper(),
 		HouseStyle.MENU_FONT_EYEBROW, HouseStyle.mono())
+	next_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	next_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	next_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.add_child(next_label)
 	box.add_child(line)
 	var button := HouseStyle.button("Start" if count == 0 else "Continue with lesson %d" % (next + 1),

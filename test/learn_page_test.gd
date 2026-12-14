@@ -95,6 +95,14 @@ func test_skips_keep_both_counts_and_leave_the_next_untouched_lesson_playable() 
 	assert_array(_card(page, "TrialTrack").texts).contains(["1 / 11 LESSONS"])
 
 
+func test_skipping_the_three_basics_keeps_the_long_next_title_clear_of_the_grid() -> void:
+	var page := await _page(0, 0, 3) as LearnPage
+	await get_tree().process_frame
+	var track := page.find_child("ClassicTrack", true, false) as Control
+	assert_array(_texts(track)).contains(["0 / 11 LESSONS", "NEXT: MEASURING, RINGS & THE LINES YOU ALREADY SEE"])
+	assert_float(track.get_global_rect().end.x).is_less(page.right.get_global_rect().position.x)
+
+
 func test_only_skips_left_offers_replay_without_declaring_the_track_done() -> void:
 	var page := await _page(9, 9, 2)
 	var requested := []
