@@ -229,7 +229,7 @@ func test_esc_clears_the_hover_preview(timeout := 60000) -> void:
 	var shooter := _shooter(1, "Riflemen", 0.0, 3)
 	var foe := _shooter(2, "Foe", 8.0)
 	await _begin_auto(shooter, AiDecision.Action.CHARGE)
-	assert_str(_move_hint()).contains("lit enemy")
+	assert_str(_move_hint()).contains("Hover or click a lit enemy to preview")
 	assert_str(_move_hint()).contains("Esc or right-click cancels")
 	_main._solo_show_auto_preview(foe)
 	assert_int(_main.landing_preview.ghost_count()).is_equal(3)
@@ -262,10 +262,10 @@ func test_a_refused_hover_shows_nothing_and_says_why_once(timeout := 60000) -> v
 
 # --- Automodus step 1.8: a click on a lit target executes, and nothing else does ---
 
-## A left click on `pt` through the SAME targeting handler main._unhandled_input feeds.
-func _click(pt: Vector2) -> void:
+## A click on `pt` through the SAME targeting handler main._unhandled_input feeds.
+func _click(pt: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	var ev := InputEventMouseButton.new()
-	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.button_index = button
 	ev.pressed = true
 	ev.position = pt
 	ev.global_position = pt
@@ -296,6 +296,7 @@ func _hover_then_click(unit: GameUnit, foe: GameUnit, verb: int) -> Array:
 	var previews: Dictionary = _main._solo_target_mode.get("auto_previews", {})
 	var landing: Array = (previews.get(foe.get_instance_id(), {}) as Dictionary).get("landing", [])
 	assert_int(landing.size()).override_failure_message("fixture: the hover showed no preview").is_greater(0)
+	await _runner.simulate_frames(1)
 	await _click(pt)
 	await E2EBoot.settle(get_tree())
 	return landing
@@ -348,6 +349,68 @@ func test_an_unlit_click_moves_nothing_and_says_why(timeout := 60000) -> void:
 	_main._solo_end_targeting()
 
 
+func _shown_point_landing() -> Array:
+	var mode: Dictionary = _main._solo_target_mode
+	return mode.get("auto_previews", {}).get(mode.get("auto_hovered"), {}).get("landing", [])
+
+
+func test_fast_rush_click_replaces_pending_hover_before_confirming(timeout := 60000) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Runners", 0.0, 3)
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	var left := cam.unproject_position(Vector3(-8.0 * INCH, 0, 0))
+	var right := cam.unproject_position(Vector3(8.0 * INCH, 0, 0))
+	await _begin_auto(unit, AiDecision.Action.RUSH)
+	var before := _board()
+	_clock(1000)
+	await _hover(left)
+	_clock(1200)
+	await _runner.simulate_frames(1)
+	await _hover(cam.unproject_position(Vector3(5.0 * INCH, 0, 0)))
+	await _click(right)   # neither the shown cell nor the pending one
+	assert_array(_board()).is_equal(before)
+	if SoloHarness.targeting_unit(_main) != unit:
+		fail("The new point moved the unit before showing its landing")
+		return
+	await _click(right)   # two events in the same frame cannot skip the preview
+	assert_array(_board()).is_equal(before)
+	_clock(1500)
+	var landing := _shown_point_landing()
+	assert_int(landing.size()).is_equal(3)
+	for spot in landing:
+		assert_float((spot["pos"] as Vector3).x / INCH).is_between(7.5, 8.5)
+	await _runner.simulate_frames(1)
+	await _click(right)
+	await E2EBoot.settle(get_tree())
+	assert_bool(unit.is_activated).is_true()
+	_assert_on_the_ghosts(landing)
+
+
+func test_switching_lit_charge_targets_only_previews_and_right_click_cancels(timeout := 60000) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Chargers", 0.0)
+	var left := _pickable(2, "Left", -8.0)
+	var right := _pickable(2, "Right", 8.0)
+	await _runner.simulate_frames(1)
+	await _begin_auto(unit, AiDecision.Action.CHARGE)
+	var before := _board()
+	for foe in [left, right, left]:
+		var pt := _pick_point(foe)
+		assert_bool(pt.is_finite()).is_true()
+		await _click(pt)
+		assert_array(_board()).is_equal(before)
+		assert_that(_main._solo_target_mode.get("auto_hovered")).is_equal(foe)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+		if SoloHarness.targeting_unit(_main) != unit:
+			return
+		await _runner.simulate_frames(1)
+	await _click(_pick_point(left), MOUSE_BUTTON_RIGHT)
+	assert_that(SoloHarness.targeting_unit(_main)).is_null()
+	assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+	assert_array(_board()).is_equal(before)
+	assert_bool(unit.is_activated).is_false()
+
+
 ## Automodus step 1.8b (OD 5): Rush goes to a FREE table point — no enemy is lit, the hover anywhere shows
 ## where the models end (clamped to the Rush reach), and the click there executes.
 func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
@@ -358,14 +421,13 @@ func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
 	var start: Vector3 = _main.solo_controller.unit_centre(runners)
 	var pt: Vector2 = _main.get_viewport().get_camera_3d().unproject_position(start + Vector3(30.0 * INCH, 0, 0))
 	await _begin_auto(runners, AiDecision.Action.RUSH)
-	assert_str(_move_hint()).contains("point to preview")
-	assert_str(_move_hint()).contains("click to rush")
+	assert_str(_move_hint()).contains("Hover or click a point to preview")
+	assert_str(_move_hint()).contains("Click that point to rush")
 	assert_array(_main._solo_target_mode.get("cast_rings", ["no mode"])).override_failure_message("Rush lit an enemy").is_empty()
 	_clock(0)
 	await _hover(pt)   # 30" away, beyond the 12" Rush reach
 	_clock(500)   # 1.8e: the cell is planned once the cursor rested on it
-	var previews: Dictionary = _main._solo_target_mode.get("auto_previews", {})
-	var landing: Array = (previews.get(_main._solo_target_mode.get("auto_hovered"), {}) as Dictionary).get("landing", [])
+	var landing: Array = _shown_point_landing()
 	assert_int(_main.landing_preview.ghost_count()).is_equal(3)
 	assert_int(landing.size()).is_equal(3)
 	var centre := Vector3.ZERO
@@ -374,6 +436,7 @@ func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
 	assert_float(MoveIntent.distance_inches(start, centre)).override_failure_message("ghosts not at the 12\" reach") \
 		.is_between(11.5, 12.01)
 	assert_float(centre.x - start.x).override_failure_message("ghosts not toward the hovered point").is_greater(11.0 * INCH)
+	await _runner.simulate_frames(1)
 	await _click(pt)
 	await E2EBoot.settle(get_tree())
 	assert_str(_move_hint()).is_empty()
@@ -669,8 +732,8 @@ func _hover_then_click_point(unit: GameUnit, verb: int, offset: Vector3) -> Dict
 	_clock(0)
 	await _hover(pt)
 	_clock(500)   # 1.8e: the cell is planned once the cursor rested on it
-	var previews: Dictionary = _main._solo_target_mode.get("auto_previews", {})
-	entry["landing"] = (previews.get(_main._solo_target_mode.get("auto_hovered"), {}) as Dictionary).get("landing", [])
+	entry["landing"] = _shown_point_landing()
+	await _runner.simulate_frames(1)
 	await _click(pt)
 	await _runner.simulate_frames(1)   # the shot pick is a raycast: let physics register the moved bodies
 	return entry
@@ -700,8 +763,8 @@ func test_advance_previews_goes_to_a_free_point_then_shoots(timeout := 60000) ->
 	far.is_activated = true
 	var start: Vector3 = _main.solo_controller.unit_centre(shooter)
 	var shot := await _hover_then_click_point(shooter, AiDecision.Action.ADVANCE, Vector3(10.0 * INCH, 0, 0))
-	assert_str(shot["hint"]).contains("point to preview")
-	assert_str(shot["hint"]).contains("click to advance")
+	assert_str(shot["hint"]).contains("Hover or click a point to preview")
+	assert_str(shot["hint"]).contains("Click that point to advance")
 	assert_bool(shot["point_mode"]).override_failure_message("Advance opened no point mode (log: %s)" % _log_text().strip_edges()) \
 		.is_true()
 	assert_int(shot["lit_at_entry"]).override_failure_message("Advance lit enemies before the move").is_equal(0)
