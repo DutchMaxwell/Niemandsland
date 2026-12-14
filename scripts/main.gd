@@ -4917,14 +4917,14 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 
 ## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): asks the core door
 ## `CoreActivation.strafing_pick` (`NmlCore.strafing_pick`) for once-per-round eligibility, carrier Strafing
-## weapons, crossed enemy and rule wording, then stamps the round and hands the strike to the player as a free
+## weapons, crossed enemy, rule wording and round stamp, then hands the strike to the player as a free
 ## roll. A core unit with an open activation never gets here unless `table_struck` (`_solo_human_strafing`).
 func _solo_apply_strafing(unit: GameUnit, trails: Array) -> void:
 	var pick: Dictionary = CoreActivation.strafing_pick(self, unit, trails)
 	if pick.is_empty():
 		return
 	var target := pick["target"] as GameUnit
-	unit.unit_properties["strafe_round"] = opr_army_manager.current_round
+	unit.unit_properties["strafe_round"] = pick["strafe_round"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
