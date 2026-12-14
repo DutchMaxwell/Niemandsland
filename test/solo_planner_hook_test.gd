@@ -363,3 +363,41 @@ func test_an_adopted_charge_inside_the_charge_band_but_beyond_rush_is_not_regate
 func test_an_adopted_charge_beyond_rush_is_still_regated_below_epoch_73() -> void:
 	var r := _regate_scene(AiActRecorder.EPOCH_73_V36 - 1)
 	assert_int(int((r["report"] as Dictionary)["action"])).is_equal(AiDecision.Action.RUSH)
+
+
+## The nearer enemy has acted. The official key passes it for Enemy, but a cached plan can
+## still pick that nearer unit or a different fresh one. Neither inherits Enemy's explanation.
+func _planned_move(target_id: String, verb: int) -> Dictionary:
+	var sc := _controller()
+	sc.round_provider = func() -> int: return 1
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	var taker: GameUnit = sc.army_manager.game_units["Taker"]
+	var near := _unit(1, [Vector3(22.0 * IN2M, 0, 0)], "Near")
+	near.is_activated = true
+	sc.army_manager.game_units["Near"] = near
+	sc.army_manager.game_units["Other"] = _unit(1, [Vector3(44.0 * IN2M, 0, 0)], "Other")
+	assert_object(sc.nearest_human_unit(taker)).is_same(sc.army_manager.game_units["Enemy"])
+	assert_bool(sc.last_target_passed_activated).is_true()
+	var target: GameUnit = sc.army_manager.game_units[target_id]
+	assert_object(sc.peek_next_ai_unit()).is_same(taker)
+	sc._planner_intent = {"unit": taker, "round": sc.army_manager.current_round, "target": target,
+		"action": {"kind": verb}, "expectation": {"before": 0.4, "after": 0.5}, "why": "cached move"}
+	assert_object(sc.activate_next_ai_unit()).is_same(taker)
+	var report := sc.last_report
+	assert_object(report["target"]).is_same(target)
+	assert_int(int(report["action"])).is_equal(verb)
+	return report
+
+
+func test_planner_retarget_drops_the_first_targets_turn_reason() -> void:
+	for id in ["Near", "Other"]:
+		var report := _planned_move(id, AiDecision.Action.ADVANCE)
+		assert_bool(report["target_acts_soon"]).override_failure_message(id).is_false()
+
+
+func test_only_a_move_toward_the_ranked_fresh_enemy_keeps_its_turn_reason() -> void:
+	var enemy := _planned_move("Enemy", AiDecision.Action.ADVANCE)
+	assert_bool(enemy["target_acts_soon"]).is_true()
+	var marker := _planned_move("Enemy", AiDecision.Action.RUSH)
+	assert_bool(marker["to_objective"]).is_true()
+	assert_bool(marker["target_acts_soon"]).is_false()
