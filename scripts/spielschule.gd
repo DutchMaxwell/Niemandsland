@@ -17,6 +17,23 @@ extends RefCounted
 ##   scenario : String  res:// path to the bundled .nml lesson, or "" when none is bundled yet
 ##                      (the picker then shows "scenario coming soon" and disables the row).
 
+## Opening shots for the fixed lesson saves. Each pair is the orbit centre's Z and the
+## camera distance, both in metres. Leave room above the action for the instruction card.
+const OPENING_VIEWS := {
+	"S-01": Vector2(0.23, 0.46),   # First squad, with space to orbit and pan.
+	"S-02": Vector2(-0.10, 1.65),  # Keep the whole surface for layout and deployment.
+	"S-03": Vector2(-0.10, 1.65),
+	"S-04": Vector2(-0.12, 1.32),
+	"S-05": Vector2(-0.26, 1.27),  # Include the target at the far rim.
+	"S-06": Vector2(-0.01, 0.53),
+	"S-07": Vector2(-0.09, 1.05),
+	"S-08": Vector2(-0.02, 0.93),
+	"S-SPELL": Vector2(-0.04, 0.70),
+	"S-09": Vector2(0.01, 1.00),
+	"S-10": Vector2(-0.14, 1.34),  # Both forces and all three objectives.
+}
+
+
 ## The eleven curriculum chapters, in menu order (the spell lesson follows S-08, printed-rulebook
 ## order p.11 terrain then p.13 caster).
 static func chapters() -> Array:

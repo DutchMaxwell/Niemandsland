@@ -6256,22 +6256,6 @@ func _solo_unit_los_height_m(unit: GameUnit) -> float:
 	return SoloController.unit_sight_height_m(unit)
 
 
-## AIG-G2 R3 (rules-must-log, EPOCH_73_V36): a Crossing Strike weapon never strikes in melee, so the strike
-## of its carrier names the book rule once per such weapon (the host's and each attached hero's).
-func _solo_log_crossing_strike_melee(striker: GameUnit) -> void:
-	if battle_log == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return
-	for m in [striker] + striker.get_attached_heroes():
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0 or not member.source_data is OPRApiClient.OPRUnit:
-			continue
-		for p in AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons):
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s attacks only when %s moves through an enemy unit — it does not strike in melee" % [
-				AiShooting.strafing_rule_name([p]), str((p as Dictionary).get("name", "?")), member.get_name()], true)
-
-
-# === Solo combat facets (goal 003 P3 — shared pure-module math: cover / hits / wounds / regen / tough) ===
-
 ## The Blast battle-log line — ALWAYS emitted (community #169): a capped ×1 blast used to
 ## stay silent, which read as "full blast, cap missing". When the cap clamps the
 ## multiplier below X, the line names the model count that did it. Static + pure for the
@@ -6703,17 +6687,6 @@ func _solo_vengeance_on_destroyed(dead: GameUnit, destroyer: GameUnit) -> void:
 		_log_rule_event(BattleLog.Category.COMBAT,
 			"%s: %s falls — %d Vengeance marker%s on %s (its enemies get +1 to hit per marker)" % [
 			rule_name, dead.get_name(), markers, ("" if markers == 1 else "s"), destroyer.get_name()], true)
-
-
-## Battle-log line naming an applied to-hit modifier and the resulting threshold (transparency: the tray
-## shows the modified target, this line explains WHY). Silent when the net modifier is zero.
-func _solo_log_hit_mod(info: Dictionary, target: GameUnit, to_hit: int) -> void:
-	if battle_log == null or not BattleLog.hit_mod_worth_logging(
-			int(info.get("mod", 0)), str(info.get("note", ""))):
-		return
-	battle_log.log_event(BattleLog.Category.COMBAT, "To-hit vs %s: %s → hits on %d+" % [
-		target.get_name(), str(info.get("note", "")), to_hit], true)
-	_solo_rule_float(target, str(info.get("note", "")))
 
 
 ## Transparency stage 2: float one rule text over a unit's table position (cascades in
@@ -8852,7 +8825,11 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		return
 	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
-	var bands: Dictionary = SoloController.move_bands_for_unit(unit, solo_controller.movement_range)
+	# Match player_intent: sample the whole unit, include Musician, and leave the manual
+	# drag's maximum Bounding roll out of these automatic actions.
+	var bands: Dictionary = CoreActivation.rules_core().human_preview_bands(
+		SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false),
+		SoloController.musician_move_bonus_in(unit), 0.0)
 	var band: float
 	var verb_label: String
 	match verb:
@@ -8942,7 +8919,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if added > 0 and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Auto: +%d model%s reanimated — not in the preview" % [
 			added, "" if added == 1 else "s"], true)
-	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point)
+	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point, true)
 	if intent.has("refused"):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
@@ -14250,7 +14227,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 ## Host, second player seated: is the one-time "play with rules automation?" question due? Never on a local
 ## table, with an AI seat ticked (automation is locked on there), once Automatic is on, or twice in a room.
 func _rules_start_question_due() -> bool:
-	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() and CoreActivation.engine_offered() \
+	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() \
 		and network_manager != null and network_manager.is_multiplayer_active() and opr_army_manager != null \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
 
@@ -16274,6 +16251,9 @@ func _start_tutorial() -> void:
 ## Start state checks only after the bundled table has fully loaded.
 func _start_lesson(_object_count: int) -> void:
 	_lesson_game_over_logged = false
+	if _scenario_mode and Spielschule.OPENING_VIEWS.has(_scenario_chapter):
+		var view: Vector2 = Spielschule.OPENING_VIEWS[_scenario_chapter]
+		camera_pivot.frame_view(Vector3(0, 0, view.x), view.y)
 	var facts := LessonFacts.new()
 	facts.setup({"camera_pivot": camera_pivot, "object_manager": object_manager,
 		"army_manager": opr_army_manager, "table": table,
@@ -16281,6 +16261,7 @@ func _start_lesson(_object_count: int) -> void:
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
 		"range_rings": range_ring_controller})
 	if _scenario_mode:
+		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
 		# D4: a lesson always plays the gentlest ladder grade, in memory only — the player's saved
 		# grade (SoloGrade.save) is deliberately never written from a lesson.
 		_solo_interactive_grade = "daemmerung"
@@ -16646,17 +16627,7 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	var offered := CoreActivation.engine_offered()
-	if not offered:   # M-3: no core, no NACHTMAHR seat - say why instead of the tick (a seat a save or peer brought stays tickable off)
-		var why := Label.new()
-		why.text = CoreLoadNotice.ENGINE_OFF_LINE
-		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		why.theme_type_variation = HouseStyle.CAPTION
-		why.custom_minimum_size.x = 220.0   # a wrapping Label measures width 0 in a container without a floor
-		solo_panel_box.add_child(why)
 	for pid in pids:
-		if not offered and not solo_ai_slots.has(int(pid)):
-			continue
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]

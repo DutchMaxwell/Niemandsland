@@ -903,7 +903,7 @@ static func _add_board_cells(line: Dictionary) -> void:
 ## Plan step 27-pre: a generated board's ledges for the terrain line - `{"tiers", "solid_cells"}` of the board on the table
 ## (main's `generated_board()`, main being the overlay's ancestor: its seed and theme, through `NmlCore.boardgen_tiers`, the
 ## core's `to_plain`) from
-## `EPOCH_106_CORE_TIERS`; {} below it, with no generated board or without the core, so that line keeps its bytes.
+## `EPOCH_106_CORE_TIERS`; {} below it or with no generated board, so that line keeps its bytes.
 static func _tiers_for_line(ov: Object, epoch: int) -> Dictionary:
 	# main owns the overlay: the nearest ancestor that answers `generated_board` (the tree's current scene is not main
 	# under every runner, so it is not asked)
@@ -924,9 +924,9 @@ static func tiers_at_epoch(board: Dictionary, epoch: int) -> Dictionary:
 
 
 ## The ledges of `board` (`{"seed", "theme"}`, main's `generated_board()`) and its cover cells as `board_cells` (GEN-8):
-## {} for none or without the core.
+## {} for no board or a result without tiers.
 static func tiers_of_board(board: Dictionary) -> Dictionary:
-	if board.is_empty() or not ClassDB.class_exists("NmlCore"):
+	if board.is_empty():
 		return {}
 	var core := ClassDB.instantiate("NmlCore") as Object
 	var t: Dictionary = core.call("boardgen_tiers_of", str(board.get("layout", ""))) if bool(board.get("from_layout", false)) \

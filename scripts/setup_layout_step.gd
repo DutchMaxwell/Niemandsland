@@ -457,9 +457,7 @@ func _refresh() -> void:
 	_cards["board"].visible = not boards.is_empty()
 	if not boards.is_empty():
 		var caption := "This game's own battlefield: %s. Generate again until you like it." % str(BOARD_NAMES.get(boards[0], boards[0]))
-		if not _layout.core_loaded:   # GENCLICK: say it on the card, not only after a click
-			caption = "Needs the game's rules core, which did not load. Reinstall the game."
-		elif _kit.state == "waiting":
+		if _kit.state == "waiting":
 			caption = "Downloading the board kit ... %d %%" % int(_kit.pct)
 		elif _kit.state == "offline":
 			caption = "The board kit could not be downloaded. Check your connection."

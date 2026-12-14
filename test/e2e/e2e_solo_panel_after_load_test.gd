@@ -74,3 +74,21 @@ func test_a_loaded_two_army_save_restores_the_solo_panel(timeout := 120000) -> v
 		.override_failure_message("the player label of a loaded army degrades to 'P1'") \
 		.is_equal("P1 (Synthetic Host 1)")
 	await E2EBoot.settle(get_tree())
+
+
+func test_a_tick_designates_the_ai_seat() -> void:
+	_main._on_solo_ai_toggled(true, 2)
+	assert_bool(_main.solo_ai_slots.has(2)).is_true()
+
+
+func test_an_import_with_the_ai_box_ticked_seats_the_ai() -> void:
+	var army := OPRApiClient.OPRArmy.new()
+	army.name = "Synthetic"
+	await _main._on_opr_army_imported(army, 2, true)
+	assert_bool(_main.solo_ai_slots.has(2)).is_true()
+
+
+func test_unticking_the_last_ai_seat_clears_the_designation() -> void:
+	_main.solo_ai_slots = {2: true}
+	_main._on_solo_ai_toggled(false, 2)
+	assert_bool(_main.solo_ai_slots.is_empty()).is_true()
