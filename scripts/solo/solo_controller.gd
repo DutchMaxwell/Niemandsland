@@ -2853,6 +2853,11 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 
 
 ## Prefer Advance, then a longer Rush if the first gather is refused or still torn.
+static func _regroup_prefers_rush(advance: Dictionary, bands: Dictionary) -> bool:
+	return (not advance.ok or advance.get("torn", false)) and bands.gather_rush > bands.gather_advance
+
+
+## Ask for both gathers on the same board. Only a successful Rush replaces the Advance answer.
 func _regroup_pick(unit: GameUnit, goal: Vector3) -> Dictionary:
 	var h := CoreActivation.move_board(self, unit)
 	var bands := CoreActivation.activation_bands(self, h, unit, null, 0.0, {})
@@ -2862,7 +2867,7 @@ func _regroup_pick(unit: GameUnit, goal: Vector3) -> Dictionary:
 		return {"answer": bands, "kind": CoreActivation.CAP_ADVANCE, "band_in": 0.0}
 	var adv := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, bands.gather_advance)
 	var pick := {"answer": adv, "kind": CoreActivation.CAP_ADVANCE, "band_in": bands.gather_advance}
-	if (not adv.ok or adv.get("torn", false)) and bands.gather_rush > bands.gather_advance:
+	if _regroup_prefers_rush(adv, bands):
 		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, bands.gather_rush)
 		if rush.ok:
 			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": bands.gather_rush}
