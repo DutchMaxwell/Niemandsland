@@ -140,20 +140,15 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	# book text's "-6\" when using Advance ... -6\" when using Rush/Charge") — the real "Teleport"
 	# rule's advance_bonus_in/rush_bonus_in params stay untouched (advance_mod/rush_mod default 0
 	# for it, so it never rides this pass; it stays a per-activation ability bonus, solo_controller.gd).
+	var applied_keys := PackedStringArray(counted.keys())
 	for base2: String in names:
-		# NML-1123: "X Aura" and the bare X the aura expansion stamps beside it are ONE rule — same-rule
-		# effects don't stack (AoF/GF Advanced Rules v3.5.1 p.13) — so both share one `counted` key.
-		var key2 := base2.trim_suffix(" Aura")
-		var done2: Dictionary = counted.get(key2, {})
-		if bool(done2.get("advance", false)) and bool(done2.get("rush", false)):
-			continue
 		var entry := RulesRegistry.lookup(reg_system, reg_faction, base2)
-		var prim: Variant = entry.get("primitive")
-		if not (prim is String) or not ["Fast", "Slow", "Quick", "Rapid Advance", "Rapid Rush", "Royal Legion", "Teleport"].has(str(prim)):
+		var key_v: Variant = core.permanent_move_band_key(base2, entry, applied_keys)
+		if key_v == null:
 			continue
+		var key2 := str(key_v)
+		var done2: Dictionary = counted.get(key2, {})
 		var rp: Dictionary = entry.get("params", {})
-		if int(rp.get("uses_per_game", 0)) > 0:
-			continue   # once-per-game feats (Speed Feat) never ride the permanent bands
 		# Rules 3.6 (MOR-19b): Ethereal placement gate and band_trace verdict from `NmlCore.ethereal_band_gate`
 		# (`unit::ethereal_band_gate`): legacy always-on below EPOCH_73_V36; from 73 only when placed this activation.
 		var eth: Dictionary = CoreActivation.rules_core().ethereal_band_gate(base2,
@@ -185,6 +180,7 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		if bool(delta.widened):
 			_note_band_rule(applied, base2)
 		counted[key2] = {"advance": true, "rush": true}
+		applied_keys.append(key2)
 	# NML-006: active spell tokens ('+2" advance / +4" rush') are stamped into props as "spell_move_mod";
 	# the final assembly (offsets, then the Charge floor after the charge-only extra) is the core's fold.
 	var spell_mod: Dictionary = props.get("spell_move_mod", {})

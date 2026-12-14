@@ -181,6 +181,11 @@ file).
 - [x] 5.2k refactor(movement): ask the core for the Musician bearer's movement bonus from the live
   rule names and selected book entry. Preserve the missing-book fallback and explicit zero. See
   `test/one_core/core_musician_movement_test.gd`.
+- [x] 5.2p refactor(movement): route permanent movement band eligibility and Aura-alias deduplication
+  (`unit::permanent_move_band_key` -> `NmlCore.permanent_move_band_key`) into the core for
+  `MovementRangeController.move_bands_for_props`, covering accepted primitives, Aura suffix, duplicates,
+  `uses_per_game` exclusion (Speed Feat), and original-point key consumption while keeping `move_bands_for_props`
+  counted. See `test/one_core/core_permanent_move_band_door_test.gd`.
 - [x] 5.4 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
   from the core without capturing a board. Keep the remaining movement pass counted.
 - [x] 5.5 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
