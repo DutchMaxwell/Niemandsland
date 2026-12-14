@@ -3,6 +3,7 @@ extends RefCounted
 ## Activate on the card, set the Movement row, drag, shoot / cast, press End activation or Cancel. Every press goes
 ## through the same buttons and handlers the UI uses; nothing here writes a model position or a flag.
 
+const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 
 
@@ -29,6 +30,19 @@ static func press(main: Node, label: String) -> bool:
 			b.pressed.emit()
 			return true
 	return false
+
+
+## Click the visible control after the new prompt has been laid out.
+static func click_continue(main: Node) -> bool:
+	await Boot.settle(main.get_tree())
+	var button := main.get_node("UI/LessonCard/Content/ContinueButton") as Button
+	if not button.is_visible_in_tree() or button.disabled:
+		return false
+	var center := button.get_global_rect().get_center()
+	Boot.motion_canvas(main.get_viewport(), center)
+	Boot.click_canvas(main.get_viewport(), center, true)
+	Boot.click_canvas(main.get_viewport(), center, false)
+	return true
 
 
 ## Presses a button of the Movement row (ObjectManager.MovementCap: 1 Advance, 2 Rush, 3 Charge).
