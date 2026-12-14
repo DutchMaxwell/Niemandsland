@@ -324,6 +324,7 @@ func test_the_table_beat_runners_are_gone() -> void:
 		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
 	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
 		.override_failure_message("the radial Spot does not ask the core").is_true()
+	assert_bool(src.contains("_solo_has_mind_control")).override_failure_message("_solo_has_mind_control is back in main.gd").is_false()
 	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
 		"forced_straight_move (Mind Control's table move) is back").is_false()
 	assert_bool(_source(CONTROLLER).contains("func precision_spot_dice_of(")).override_failure_message(
@@ -352,6 +353,7 @@ func test_the_table_strafe_has_no_ai_arm() -> void:
 ## RED: any of the deleted functions back in main.gd, or the table fallback back in the attack door.
 func test_the_table_melee_is_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_log_crossing_strike_melee")).override_failure_message("_solo_log_crossing_strike_melee is back in main.gd").is_false()
 	for name in ["_run_human_melee", "_solo_melee_strike_phase", "_solo_charge_impact", "_solo_parry_strike",
 			"_solo_consolidate_melee", "_solo_log_melee_result", "_solo_retreating_strike"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
@@ -367,6 +369,7 @@ func test_the_table_melee_is_gone() -> void:
 ## RED: either function, or a call to one, back in main.gd.
 func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
 	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	assert_bool(_source(MAIN).contains("_solo_log_hit_mod")).override_failure_message("_solo_log_hit_mod is back in main.gd").is_false()
 	for name in ["_solo_hits", "_solo_apply_vs_marks"]:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
