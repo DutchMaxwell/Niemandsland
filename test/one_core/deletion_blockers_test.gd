@@ -208,6 +208,16 @@ func test_no_table_code_picks_the_main_stage_units() -> void:
 			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
 
 
+## Startup already requires the rules core. Table state, handles and board records can still be invalid.
+func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
+	var source := _source(MAIN)
+	for method in ["_solo_core_round_end", "apply_generated_board", "restore_generated_board"]:
+		var body := _span(source, "func %s(" % method)
+		assert_str(body).override_failure_message("%s not found" % method).is_not_empty()
+		assert_bool(body.contains('class_exists("NmlCore")')).override_failure_message(
+			"%s checks for the core after startup" % method).is_false()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
