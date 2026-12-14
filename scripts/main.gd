@@ -16293,6 +16293,9 @@ func _start_tutorial() -> void:
 ## Start state checks only after the bundled table has fully loaded.
 func _start_lesson(_object_count: int) -> void:
 	_lesson_game_over_logged = false
+	if _scenario_mode and Spielschule.OPENING_VIEWS.has(_scenario_chapter):
+		var view: Vector2 = Spielschule.OPENING_VIEWS[_scenario_chapter]
+		camera_pivot.frame_view(Vector3(0, 0, view.x), view.y)
 	var facts := LessonFacts.new()
 	facts.setup({"camera_pivot": camera_pivot, "object_manager": object_manager,
 		"army_manager": opr_army_manager, "table": table,
