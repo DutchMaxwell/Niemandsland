@@ -325,6 +325,7 @@ func test_the_table_beat_runners_are_gone() -> void:
 		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
 	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
 		.override_failure_message("the radial Spot does not ask the core").is_true()
+	assert_bool(src.contains("_solo_has_mind_control")).override_failure_message("_solo_has_mind_control is back in main.gd").is_false()
 	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
 		"forced_straight_move (Mind Control's table move) is back").is_false()
 	assert_bool(_source(CONTROLLER).contains("func precision_spot_dice_of(")).override_failure_message(

@@ -6649,18 +6649,6 @@ func _broadcast_restored_position(model: ModelInstance) -> void:
 	network_manager.broadcast_move(node.get_meta("network_id"), node.global_position)
 
 
-## H-8: a living bearer of a Mind Control entry (primitive; Mind Control, Fatigue Debuff) in `unit`'s chain.
-func _solo_has_mind_control(unit: GameUnit) -> bool:
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		chain = chain + unit.get_attached_heroes()
-	for b in chain:
-		var bu := b as GameUnit
-		if bu != null and bu.get_alive_count() > 0 and not RulesRegistry.unit_rules_of_primitive(bu, "Mind Control").is_empty():
-			return true
-	return false
-
-
 ## The attack-die rule a striker benefits from ("" when none): the wave-4 MELEE-ONLY Unpredictable
 ## Fighter (Mummified) or the generic army-book Unpredictable ("when attacking" — shooting and melee,
 ## registry-gated the wave-5 way). Exact-match so neither rule fires the other, and never both.
