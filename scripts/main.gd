@@ -8263,6 +8263,7 @@ func _solo_spawn_move_label(path: Array, arc_m: float, budget_in: float) -> void
 	label.global_position = Vector3(mid.x, mid.y + 0.06, mid.z)
 	var tw := label.create_tween()
 	tw.tween_property(label, "modulate:a", 0.0, SoloController.PACE_TRAIL_FADE_S)
+	tw.parallel().tween_property(label, "outline_modulate:a", 0.0, SoloController.PACE_TRAIL_FADE_S)
 	tw.tween_callback(label.queue_free)
 
 
