@@ -96,3 +96,22 @@ func test_idle_s03_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-03")).is_false()
 	await Boot.settle(get_tree())
+
+
+func test_deployment_starts_clear_and_dice_remain_reachable(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var rail := _main.get_node("UI/HUD/ToolRail") as ToolRail
+	var dice := rail.button(&"dice")
+	assert_bool(dice.is_visible_in_tree()).is_true()
+	assert_bool(rail.panel(&"dice").visible).is_false()
+	for opening in [true, false]:
+		var at := dice.get_global_rect().get_center()
+		Boot.motion_canvas(dice.get_viewport(), at)
+		Boot.click_canvas(dice.get_viewport(), at, true)
+		Boot.click_canvas(dice.get_viewport(), at, false)
+		await Boot.settle(get_tree())
+		assert_bool(rail.panel(&"dice").visible).is_equal(opening)
+	_main.dice_roller_control.show_faces([2, 5])
+	await Boot.settle(get_tree())
+	assert_bool(rail.panel(&"dice").is_visible_in_tree()).is_true()
+	assert_int(_lesson.current_index()).is_equal(0)
