@@ -156,24 +156,16 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		var rp: Dictionary = entry.get("params", {})
 		if int(rp.get("uses_per_game", 0)) > 0:
 			continue   # once-per-game feats (Speed Feat) never ride the permanent bands
-		# Rules 3.6 (MOR-19b): Ethereal's place-within-6" is optional, so the -6"/-6" band
-		# penalty rides only in the activation that took the placement. The Teleport beat stamps
-		# `teleport_activation` with the live activation serial; this PURE read prices the
-		# penalty only while the stamp still equals that serial. Every read in the activation
-		# (range preview, candidate scoring, the move) gets the same answer, and the next
-		# activation's serial drops it. Nothing here mutates the unit. Below the epoch the
-		# penalty stays permanently folded (today's 3.5 behaviour).
-		if base2 == "Ethereal" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			var placed := int(props.get("teleport_activation", -1)) == AiActRecorder.activation_serial
-			var trace_board: Dictionary = props.get("activation_board", {})
-			if not trace_board.is_empty():
-				var verdict := "not placed — no movement penalty this activation"
-				if placed:
-					verdict = "placed — -%d\"/-%d\" for this activation" % [
-						abs(int(rp.get("advance_mod", 0))), abs(int(rp.get("rush_mod", 0)))]
-				trace_board["band_trace"] = "%s: %s" % [base2, verdict]
-			if not placed:
-				continue
+		# Rules 3.6 (MOR-19b): Ethereal placement gate and band_trace verdict from `NmlCore.ethereal_band_gate`
+		# (`unit::ethereal_band_gate`): legacy always-on below EPOCH_73_V36; from 73 only when placed this activation.
+		var eth: Dictionary = CoreActivation.rules_core().ethereal_band_gate(base2,
+			int(props.get("teleport_activation", -1)), AiActRecorder.activation_serial,
+			int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0)), AiActRecorder.rules_epoch)
+		var trace_board: Dictionary = props.get("activation_board", {})
+		if not trace_board.is_empty() and not str(eth.get("trace", "")).is_empty():
+			trace_board["band_trace"] = str(eth["trace"])
+		if not bool(eth.get("apply", true)):
+			continue
 		# Grounded Speed (sweep F 2026-09-14): a terrain-gated entry (`terrain_within_in` > 0) adds
 		# its mods ONLY while the unit is within that proximity of terrain AT ACTIVATION — the same
 		# verdict the core answers (sim.rs grounded_speed_bonus_in) over the table's twin query
@@ -195,13 +187,12 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		if bool(delta.widened):
 			_note_band_rule(applied, base2)
 		counted[key2] = {"advance": true, "rush": true}
-	# NML-006: active spell tokens with movement modifiers ('+2" advance / +4" rush', once) are stamped
-	# into props as "spell_move_mod" by the solo layer — read here so the AI's bands AND the human's
-	# move rings shrink/grow through this ONE band source (stays pure: props in, bands out).
+	# NML-006: active spell tokens ('+2" advance / +4" rush') are stamped into props as "spell_move_mod";
+	# the final assembly (offsets, then the Charge floor after the charge-only extra) is the core's fold.
 	var spell_mod: Dictionary = props.get("spell_move_mod", {})
-	advance += int(spell_mod.get("advance", 0))
-	rush += int(spell_mod.get("rush", 0))
-	return {"advance": maxi(0, advance), "rush": maxi(0, rush), "charge": maxi(0, rush + charge_extra)}
+	var bands: Array = Array(CoreActivation.rules_core().fold_move_bands(advance, rush, charge_extra,
+		int(spell_mod.get("advance", 0)), int(spell_mod.get("rush", 0))))
+	return {"advance": int(bands[0]), "rush": int(bands[1]), "charge": int(bands[2])}
 
 
 ## A rule's base name without its rating parenthetical: "Swift(3)" -> "Swift", "Fast" -> "Fast".
@@ -222,38 +213,28 @@ static func _note_band_rule(applied: Array, rule_name: String) -> void:
 		applied.append(rule_name)
 
 
-## The terrain verdict for a registry entry gated on `terrain_within_in` (the Grounded Speed
-## family): the MAJORITY of the unit's models — the board's activation positions, each base
-## radius widened by the entry's own proximity — within ANY terrain at activation, over the
-## table's own query TerrainRules.base_in_terrain_id (the twin the core mirrors, terrain.rs:597;
-## the untyped class "any cell but NONE" is applied directly as TerrainRules.is_any through the
-## id-rail — no Callable is constructed in this static pass: both a lambda and a static-method
-## Callable here crashed Godot 4.6 with signal 11 at the gdUnit scanner teardown). A valid
-## verdict is TRACED into the board dict ("band_trace": "<rule>: within 1\" of terrain ->
-## +2\"/+4\"" / "…in the open -> no bonus") for the caller's rules-must-log; no board context
-## reads false and stays untraced.
+## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::majority_in_terrain_within`)
+## for the Grounded Speed majority-within-proximity verdict; traces the verdict into `activation_board["band_trace"]`
+## once when a valid board/sampler is present, returning false untraced otherwise.
 static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: String) -> bool:
 	var board: Dictionary = props.get("activation_board", {})
 	var sample_v: Variant = board.get("terrain_at")
 	var sample: Callable = sample_v if sample_v is Callable else Callable()
-	if not sample.is_valid():
-		return false
 	var positions: Array = board.get("positions", [])
-	if positions.is_empty():
+	if not sample.is_valid() or positions.is_empty():
 		return false
-	var prox_m := float(rp.get("terrain_within_in", 0.0)) * INCHES_TO_METERS
-	var near := 0
 	var radii: Array = board.get("radii", [])
+	var fallback_r := base_radius_for_props(props)
+	var rows := PackedFloat64Array()
 	for i in range(positions.size()):
-		var radius := float(radii[i]) if i < radii.size() else base_radius_for_props(props)
-		if TerrainRules.base_in_terrain_id(positions[i], radius + prox_m, sample, TerrainRules.TerrainClass.ANY):
-			near += 1
-	if near * 2 > positions.size():
-		board["band_trace"] = "%s: within %d\" of terrain -> +%d\"/+%d\"" % [rule_name,
-			int(rp.get("terrain_within_in", 0.0)), int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0))]
-		return true
-	board["band_trace"] = "%s: in the open -> no bonus" % rule_name
-	return false
+		var p: Vector3 = positions[i]
+		rows.append_array([p.x, p.y, p.z, float(radii[i]) if i < radii.size() else fallback_r])
+	var near_ok: bool = bool(CoreActivation.rules_core().grounded_in_terrain(
+		rows, float(rp.get("terrain_within_in", 0.0)), sample))
+	board["band_trace"] = ("%s: within %d\" of terrain -> +%d\"/+%d\"" % [rule_name,
+		int(rp.get("terrain_within_in", 0.0)), int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0))]) \
+		if near_ok else ("%s: in the open -> no bonus" % rule_name)
+	return near_ok
 
 
 ## The Advance/Rush bands (inches) for a model NODE — resolves its effective props (base upgrade +
