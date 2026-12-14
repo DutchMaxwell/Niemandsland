@@ -7604,6 +7604,33 @@ pub fn action_gate(reg: &mut Registries, p: &Profile, rules_epoch: u32, action: 
     ActionGate { action, shoot, rule: String::new() }
 }
 
+/// Signed inches from one registry entry on raw properties, before any profile stamp.
+#[derive(Debug, PartialEq, Eq)]
+pub struct MovementEntry {
+    pub advance: i64,
+    pub rush: i64,
+    pub charge: i64,
+    pub widened: bool,
+}
+
+impl MovementEntry {
+    /// Offset added to the table's running Rush distance.
+    pub fn charge_extra(&self) -> i64 {
+        self.charge - self.rush
+    }
+}
+
+/// A missing Charge inherits the printed Rush even on a charge-only entry. The caller
+/// consumes the key even when terrain or a nonpositive modifier leaves no bonus to log.
+pub fn movement_entry(advance: i64, rush: i64, charge: Option<i64>, charge_only: bool,
+    in_terrain: bool, advance_done: bool, rush_done: bool) -> MovementEntry {
+    let advance = if in_terrain && !advance_done { advance } else { 0 };
+    let eligible = in_terrain && !rush_done;
+    let charge = if eligible { charge.unwrap_or(rush) } else { 0 };
+    let rush = if eligible && !charge_only { rush } else { 0 };
+    MovementEntry { advance, rush, charge, widened: advance > 0 || rush > 0 || charge > 0 }
+}
+
 /// The SOLO move-grant family's own registry params (`EPOCH_19_MOVE_GRANTS_FOLD`),
 /// stamped per profile exactly the way `move_rule_mods_of` stamps the printed
 /// carriers: the table's band pass (movement_range_controller.gd:126-150)
@@ -7647,12 +7674,7 @@ fn solo_move_grant_mods_of(
     for (name, fast) in [("Fast", true), ("Slow", false)] {
         let params = {
             let map = reg.rules_for(&p.game_system);
-            map.lookup(&p.faction_folder, name).map(|e| {
-                (
-                    e.param_f("advance_mod", 0.0),
-                    e.param_f("rush_mod", e.param_f("charge_mod", 0.0)),
-                )
-            })
+            map.lookup(&p.faction_folder, name).map(|e| e.move_band_mods())
         };
         if let Some((adv, rsh)) = params {
             if fast {
@@ -7891,7 +7913,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) && unit_rule_active(reg, p, "Fast") {
         let map = reg.rules_for(&p.game_system);
         if let Some(e) = map.lookup(&p.faction_folder, "Fast") {
-            let (adv, rsh) = (e.param_f("advance_mod", 0.0), e.param_f("rush_mod", e.param_f("charge_mod", 0.0)));
+            let (adv, rsh) = e.move_band_mods();
             acc.advance += adv;
             acc.rush += rsh;
             hit = true;
@@ -7930,7 +7952,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         } else {
             let map = reg.rules_for(&p.game_system);
             if let Some(e) = map.lookup(&p.faction_folder, "Slow") {
-                let (adv, rsh) = (e.param_f("advance_mod", 0.0), e.param_f("rush_mod", e.param_f("charge_mod", 0.0)));
+                let (adv, rsh) = e.move_band_mods();
                 acc.advance += adv;
                 acc.rush += rsh;
                 hit = true;
@@ -7996,6 +8018,32 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         acc.charge = Some(acc.rush + charge_delta);
     }
     if hit { Some(acc) } else { None }
+}
+
+/// MOR-19b (`EPOCH_73_V36`): Ethereal placement gate for one movement-band entry (`move_bands_for_props`).
+/// Non-Ethereal rules and epochs below `EPOCH_73_V36` apply unconditionally (`apply = true`, `trace = ""`).
+/// From `EPOCH_73_V36`, Ethereal applies only when `teleport_activation == activation_serial`, returning the exact
+/// single `band_trace` verdict line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EtherealBandVerdict {
+    pub apply: bool,
+    pub placed: bool,
+    pub trace: String,
+}
+
+pub fn ethereal_band_gate(
+    rule_name: &str, teleport_activation: i64, activation_serial: i64, advance_mod: i64, rush_mod: i64, rules_epoch: u32,
+) -> EtherealBandVerdict {
+    if rule_name != "Ethereal" || !rule_on(rules_epoch, EPOCH_73_V36) {
+        return EtherealBandVerdict { apply: true, placed: false, trace: String::new() };
+    }
+    let placed = teleport_activation == activation_serial;
+    let trace = if placed {
+        format!("{rule_name}: placed — -{}\"/-{}\" for this activation", advance_mod.abs(), rush_mod.abs())
+    } else {
+        format!("{rule_name}: not placed — no movement penalty this activation")
+    };
+    EtherealBandVerdict { apply: placed, placed, trace }
 }
 
 /// G4R4 C-GRANTED-RANGE (`EPOCH_73_V36`): the Royal Legion-primitive rules (with their `range_bonus_in`) that a spell of

@@ -603,6 +603,9 @@ impl Entry {
             _ => fallback,
         }
     }
+    pub(crate) fn move_band_mods(&self) -> (f64, f64) {
+        (self.param_f("advance_mod", 0.0), self.param_f("rush_mod", self.param_f("charge_mod", 0.0)))
+    }
     pub fn param_b(&self, key: &str) -> bool {
         matches!(self.params.get(key), Some(Value::Bool(true)))
     }
@@ -657,6 +660,26 @@ pub struct RulesMap {
 }
 
 impl RulesMap {
+    /// Printed names use common bands even before a faction is known. Swift consumes Slow at zero.
+    pub fn printed_move_delta(&self, name: &str, swift: bool) -> Option<[i32; 2]> {
+        match name {
+            "Slow" if swift => return Some([0, 0]),
+            "Fast" | "Slow" => {}
+            _ => return None,
+        }
+        // A preview without installed maps still gets the printed bands shared by all five books.
+        let entry = self.lookup(COMMON, name).or_else(|| {
+            static PRINTED: OnceLock<HashMap<String, Entry>> = OnceLock::new();
+            PRINTED.get_or_init(|| {
+                let book: Value = serde_json::from_str(include_str!("../../../assets/solo/rules_mechanics_gf.json"))
+                    .expect("valid default mechanics");
+                entries_of(&book[COMMON])
+            }).get(name)
+        })?;
+        let (advance, rush) = entry.move_band_mods();
+        Some([advance as i32, rush as i32])
+    }
+
     /// The faction key a lookup reads: its own key when the map holds one, else
     /// the 3.6 same-system alias once the rules epoch has reached the gate.
     fn resolved_faction(&self, faction: &str) -> Option<String> {
@@ -1000,6 +1023,21 @@ pub(crate) fn intern(name: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn printed_move_delta_uses_common_mechanics_even_with_no_unit_profile() {
+        let map = RulesMap {
+            common: entries_of(&serde_json::json!({
+                "Fast": {"params": {"advance_mod": 3, "charge_mod": 7}},
+                "Slow": {"params": {"advance_mod": -1, "rush_mod": -5, "charge_mod": -4}}
+            })),
+            ..Default::default()
+        };
+        let delta = |name, swift| map.printed_move_delta(name, swift);
+        assert_eq!(delta("Fast", false), Some([3, 7]));
+        assert_eq!(delta("Slow", false), Some([-1, -5]));
+        assert_eq!(delta("Slow", true), Some([0, 0]));
+    }
 
     /// EPOCH_110_EDITION_361: a row's `"next"` answers from its own `since_epoch`, the row itself below it; a
     /// `since_epoch` row stays invisible below its gate whatever its `next` says. RED: `answer` returning the row itself ->

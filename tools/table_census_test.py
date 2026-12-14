@@ -624,8 +624,8 @@ def test_the_real_manifest_retires_the_reanimation_start():
     assert run(REPO, "--check", "--base", "HEAD").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
-    "_solo_apply_strafing", "_solo_human_strafing"))   # DROP-1 deleted _solo_apply_surprise_attack, R5 _solo_resolve_spot;
-# solo_begin_spot is a beats adapter since the core answers its once-per-round gate (NmlCore.spot_round_open)
+    "_solo_apply_strafing",))   # DROP-1 deleted _solo_apply_surprise_attack, R5 _solo_resolve_spot;
+# solo_begin_spot (NmlCore.spot_round_open) and _solo_human_strafing (NmlCore.human_strafe_drop_open) are beats adapters
 
 
 def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():

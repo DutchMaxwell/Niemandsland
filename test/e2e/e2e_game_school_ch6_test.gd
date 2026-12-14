@@ -100,11 +100,11 @@ func _wait_index(target: int) -> bool:
 	return false
 
 
-## Emit one Continue press and wait (bounded) until the runner leaves `from_index` — either it advanced
+## Click one Continue press and wait (bounded) until the runner leaves `from_index` — either it advanced
 ## or the chapter completed. Never fire two Continue presses back-to-back without this wait.
 func _continue_and_wait(from_index: int) -> bool:
-	var card := _main.get_node("UI/LessonCard") as LessonCard
-	card.continue_pressed.emit()
+	if not await Flow.click_continue(_main):
+		return false
 	var progress := SpielschuleProgress.new(TEST_CFG)
 	var deadline := Time.get_ticks_msec() + 4000
 	while Time.get_ticks_msec() < deadline:

@@ -4900,64 +4900,36 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 				node.visible = vis
 
 
-## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): if the unit (incl. joined heroes) carries a
-## Strafing weapon and `trails` (this activation's executed paths) passed over an enemy unit's bases, the nearest crossed enemy
-## is named and the strike becomes a free dice roll the player resolves by hand. Once per activation (round-stamped). A core
-## unit with an open activation never gets here: the core strikes with its Fire / End (`_solo_human_strafing`).
+## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): asks the core door
+## `CoreActivation.strafing_pick` (`NmlCore.strafing_pick`) for once-per-round eligibility, carrier Strafing
+## weapons, crossed enemy and rule wording, then stamps the round and hands the strike to the player as a free
+## roll. A core unit with an open activation never gets here unless `table_struck` (`_solo_human_strafing`).
 func _solo_apply_strafing(unit: GameUnit, trails: Array) -> void:
-	if unit == null or solo_controller == null or trails.is_empty():
+	var pick: Dictionary = CoreActivation.strafing_pick(self, unit, trails)
+	if pick.is_empty():
 		return
-	if int(unit.unit_properties.get("strafe_round", -1)) == opr_army_manager.current_round:
-		return   # once per activation: the player's bearer already fired this round
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var profiles: Array = []
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			profiles.append_array(AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons))
-	if profiles.is_empty():
-		return
-	var crossed: Array = []
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
-		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-			continue
-		if eu.has_method("is_attached") and eu.is_attached():
-			continue
-		if SoloController.trails_cross_unit_bases(trails, eu.models):
-			crossed.append(eu)
-	if crossed.is_empty():
-		return
-	crossed.sort_custom(func(a, b) -> bool:
-		return MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(a)) \
-			< MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(b)))
-	var target := crossed[0] as GameUnit
+	var target := pick["target"] as GameUnit
 	unit.unit_properties["strafe_round"] = opr_army_manager.current_round
-	# The rules core did not take this strike, so the player's own mandatory attack must never vanish: it becomes a free dice
-	# roll the player resolves by hand.
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-			AiShooting.strafing_rule_name(profiles), unit.get_name(), target.get_name()], true)
+			str(pick["rule_name"]), unit.get_name(), target.get_name()], true)
 	CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
 	_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
 
 
-## AIG-G2 R3 (EPOCH_73_V36): the same move-through trigger after the PLAYER's own drop in a solo game — each
-## unit's executed paths (a joined hero counts with its host) go through `_solo_apply_strafing` above.
+## AIG-G2 R3 (EPOCH_73_V36) adapter: groups each human unit's eligible drop trails (asking the core door
+## `CoreActivation.human_strafe_drop_open`) and dispatches non-core / table-struck units to `_solo_apply_strafing`,
+## preserving single-strike core resolution on Fire / End.
 func _solo_human_strafing(moves: Array) -> void:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or solo_controller == null or solo_ai_slots.is_empty():
+	if solo_controller == null or solo_ai_slots.is_empty():
 		return
 	var legs := {}   # unit -> its models' executed paths, as Vector3 legs
 	for mv in moves:
 		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
 		if unit != null and unit.is_attached() and unit.get_attached_to() is GameUnit:
 			unit = unit.get_attached_to()
-		if unit == null or _solo_is_ai_unit(unit) or float((mv as Dictionary).get("inches", 0.0)) <= 0.1:
+		if unit == null or not CoreActivation.human_strafe_drop_open(float((mv as Dictionary).get("inches", 0.0)), _solo_is_ai_unit(unit)):
 			continue
 		var leg: Array = []
 		for p in (mv as Dictionary).get("path", PackedVector2Array()):

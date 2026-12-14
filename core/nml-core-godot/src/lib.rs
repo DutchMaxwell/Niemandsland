@@ -431,6 +431,16 @@ impl NmlCore {
         nml_core::activation::rush_blocks_shooting(kind)
     }
 
+    /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
+    /// `scripts/movement_range_controller.gd:220-226`, `nml_core::activation::fold_move_bands`): the active spell movement
+    /// offsets join the printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is
+    /// added BEFORE the independent floor, and every band floors at 0. `[advance, rush, charge]` in inches; a missing
+    /// offset is 0.
+    #[func]
+    fn fold_move_bands(&self, advance: i64, rush: i64, charge_extra: i64, spell_advance: i64, spell_rush: i64) -> PackedInt64Array {
+        PackedInt64Array::from(&nml_core::activation::fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)[..])
+    }
+
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
     /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
@@ -448,6 +458,21 @@ impl NmlCore {
         let slot = self.slab[i].as_ref().unwrap();
         actcall::activation_bands_of(&slot.statics, &slot.cap.state, &unit.to_string(), &target.to_string(), bounding_in,
             [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
+    }
+
+    /// Raw movement before a board exists. The components are Advance and Rush in inches.
+    #[func]
+    fn base_move_bands(&self) -> Vector2i {
+        let b = nml_core::state::Bands::default();
+        Vector2i::new(b.advance as i32, b.rush as i32)
+    }
+
+    #[func]
+    fn printed_move_delta(&mut self, system: GString, name: GString, swift: bool) -> Variant {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.rules_for(&system.to_string()).printed_move_delta(&name.to_string(), swift)
+            .map_or_else(Variant::nil, |[a, r]| Vector2i::new(a, r).to_variant())
     }
 
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
@@ -1789,6 +1814,21 @@ impl NmlCore {
         })
     }
 
+    /// Grounded Speed terrain check (`terrain::majority_in_terrain_within`): strict majority of `[x, y, z, r]` models
+    /// whose base widened by `within_in` inches touches any terrain (`terrain::is_any`) via `type_at(Vector3) -> int`.
+    #[func]
+    fn grounded_in_terrain(&self, rows: PackedFloat64Array, within_in: f64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let (at, radii): (Vec<[f32; 3]>, Vec<f64>) =
+            rows.as_slice().as_chunks::<4>().0.iter().map(|m| ([m[0] as f32, m[1] as f32, m[2] as f32], m[3])).unzip();
+        nml_core::terrain::majority_in_terrain_within(&at, &radii, nml_core::sim::DEFAULT_BASE_RADIUS_M, within_in, |p| {
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        })
+    }
+
     /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
     /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
     #[func]
@@ -2088,6 +2128,22 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// One raw movement entry. The table stores Charge as an offset from Rush.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn movement_entry(&self, advance: i64, rush: i64, charge: i64, has_charge: bool, charge_only: bool,
+        in_terrain: bool, advance_done: bool, rush_done: bool) -> VarDictionary {
+        let entry = nml_core::unit::movement_entry(advance, rush, has_charge.then_some(charge), charge_only,
+            in_terrain, advance_done, rush_done);
+        let mut out = VarDictionary::new();
+        out.set("advance", entry.advance);
+        out.set("rush", entry.rush);
+        out.set("charge", entry.charge);
+        out.set("charge_extra", entry.charge_extra());
+        out.set("widened", entry.widened);
+        out
+    }
+
     /// How many D3 a Bounding-family placement rolls (`nml_core::unit::bounding_dice_count`): the rule entry's
     /// `dice_count`, else the head of an "NdM" `place_die` ("2d3" -> 2), else one. `params_json` is the registry entry's
     /// `params` as JSON (malformed = no params = one die).
@@ -2213,6 +2269,22 @@ impl NmlCore {
         d.set("reason", &GString::from(reason));
         d.set("gap_in", gap);
         d.set("height_in", height);
+        d
+    }
+
+    /// MOR-19b (`unit::ethereal_band_gate`): Ethereal placement gate and exact `band_trace` line at `rules_epoch`.
+    #[func]
+    fn ethereal_band_gate(
+        &self, rule_name: GString, teleport_activation: i64, activation_serial: i64,
+        advance_mod: i64, rush_mod: i64, rules_epoch: i64,
+    ) -> VarDictionary {
+        let v = nml_core::unit::ethereal_band_gate(
+            &rule_name.to_string(), teleport_activation, activation_serial, advance_mod, rush_mod,
+            u32::try_from(rules_epoch).unwrap_or(0));
+        let mut d = VarDictionary::new();
+        d.set("apply", v.apply);
+        d.set("placed", v.placed);
+        d.set("trace", &GString::from(v.trace.as_str()));
         d
     }
 
@@ -3422,6 +3494,45 @@ impl NmlCore {
     #[func]
     fn weapon_rating(&self, weapon: Variant, rule: GString) -> i64 {
         nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
+    }
+
+    /// Whether a human drag qualifies for move-through Strafing (`sim::human_strafe_drop_open`: `EPOCH_73_V36`, non-AI, > 0.1").
+    #[func]
+    fn human_strafe_drop_open(&self, rules_epoch: i64, inches: f64, is_ai: bool) -> bool {
+        nml_core::sim::human_strafe_drop_open(u32::try_from(rules_epoch).unwrap_or(0), inches, is_ai)
+    }
+
+    /// Strafing / Crossing Strike eligibility and nearest-crossed-target pick (`sim::strafing_pick`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn strafing_pick(
+        &self, strafe_round: i64, current_round: i64, weapons: Variant, rules_epoch: i64,
+        unit_centre: Vector3, trails: VarArray, enemies: VarArray,
+    ) -> VarDictionary {
+        let plain_weapons: Vec<nml_core::state::Weapon> = plain::any_array(&weapons).iter_shared().map(|w| weapon_of(&w).0).collect();
+        let mut legs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for t in trails.iter_shared() {
+            let pts: Vec<Vector3> = plain::any_array(&t).iter_shared().filter_map(|p| p.try_to::<Vector3>().ok()).collect();
+            legs.extend(pts.windows(2).map(|p| ([p[0].x as f64, p[0].z as f64], [p[1].x as f64, p[1].z as f64])));
+        }
+        let enemy_rows: Vec<nml_core::sim::StrafeEnemy> = enemies.iter_shared().map(|e| {
+            let d = e.try_to::<VarDictionary>().unwrap_or_default();
+            let c = d.get("centre").and_then(|v| v.try_to::<Vector3>().ok()).unwrap_or(Vector3::ZERO);
+            let flat = d.get("discs").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default();
+            nml_core::sim::StrafeEnemy {
+                alive: d.get("alive").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                in_reserve: d.get("in_reserve").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                attached: d.get("attached").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                centre_xz: [c.x as f64, c.z as f64],
+                discs: flat.as_slice().as_chunks::<3>().0.to_vec(),
+            }
+        }).collect();
+        let mut out = VarDictionary::new();
+        if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
+                u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
+            out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+        } else { out.set("ok", false); }
+        out
     }
 
     #[func]
