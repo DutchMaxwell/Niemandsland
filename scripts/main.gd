@@ -8870,7 +8870,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	# Match player_intent: sample the whole unit, include Musician, and leave the manual
 	# drag's maximum Bounding roll out of these automatic actions.
 	var bands: Dictionary = CoreActivation.rules_core().human_preview_bands(
-		SoloController.move_bands_for_unit(unit, solo_controller.movement_range),
+		SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false),
 		SoloController.musician_move_bonus_in(unit), 0.0)
 	var band: float
 	var verb_label: String
@@ -8961,7 +8961,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if added > 0 and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Auto: +%d model%s reanimated — not in the preview" % [
 			added, "" if added == 1 else "s"], true)
-	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point)
+	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point, true)
 	if intent.has("refused"):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,

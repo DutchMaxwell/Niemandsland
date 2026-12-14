@@ -136,7 +136,7 @@ func bands_for_model(model_node: Node3D) -> Dictionary:
 ## E3 (EPOCH_76_MOVE_FIXES): the unit's bands from all valid living models (`nodes`, `radii`); the core door
 ## `NmlCore.grounded_in_terrain` picks first-model (<76) vs strict-majority (>=76) by `AiActRecorder.rules_epoch`,
 ## while props come from the first node. The human's rings keep the one-node board of `bands_for_model`.
-func bands_for_unit_board(nodes: Array, radii: Array) -> Dictionary:
+func bands_for_unit_board(nodes: Array, radii: Array, log_verdict := true) -> Dictionary:
 	var props := _props_of(nodes[0])
 	if props.is_empty():
 		push_warning("bands_for_unit_board: no GameUnit resolved for '%s' — bare 6\"/12\" OPR bands in effect" % nodes[0].name)
@@ -147,7 +147,7 @@ func bands_for_unit_board(nodes: Array, radii: Array) -> Dictionary:
 			positions.append((n as Node3D).global_position)
 		props["activation_board"] = {"positions": positions, "radii": radii, "terrain_at": sample}
 	var bands := move_bands_for_props(props)
-	_flush_band_trace(props)
+	_flush_band_trace(props, log_verdict)
 	return bands
 
 
@@ -227,11 +227,11 @@ func _activation_bands(model_node: Node3D, props: Dictionary) -> Dictionary:
 
 ## The verdict trace into the battle log (main's _log_rule_event — the radial-menu climb),
 ## then wiped so the next model's evaluation starts clean. Silent without the channel.
-func _flush_band_trace(props: Dictionary) -> void:
+func _flush_band_trace(props: Dictionary, log_verdict := true) -> void:
 	var board: Dictionary = props.get("activation_board", {})
 	var trace := str(board.get("band_trace", ""))
 	board.erase("band_trace")
-	if trace.is_empty() or board.has("traced"):
+	if not log_verdict or trace.is_empty() or board.has("traced"):
 		return
 	board["traced"] = true
 	var n: Node = self
