@@ -5528,12 +5528,9 @@ func _unit_weapons(unit: GameUnit) -> Array:
 ## Robot Legions Slow unit advanced the full 6"). Static so it is unit-testable without a scene.
 static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) -> Dictionary:
 	if unit == null:
-		return {"advance": 6, "rush": 12, "charge": 12}
+		return MovementRangeController.move_bands_for_props({})
 	if mrc != null:
-		# E3 (EPOCH_76_MOVE_FIXES): a terrain-gated band rule (Grounded Speed) asks the MAJORITY of the unit — every
-		# alive model's activation-start spot and base, the board the core reads (sim.rs grounded_speed_bonus_in over
-		# state.positions/radii). Below 76 the first alive model decides alone (the frozen replay reading).
-		var majority := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_76_MOVE_FIXES
+		var majority := bool(CoreActivation.rules_core().movement_sample_majority(AiActRecorder.rules_epoch))
 		var nodes: Array = []
 		var radii: Array = []
 		for m in unit.get_alive_models():

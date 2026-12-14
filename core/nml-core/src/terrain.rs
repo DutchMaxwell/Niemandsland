@@ -1079,6 +1079,29 @@ pub fn majority_in_terrain_within(
     near * 2 > positions.len()
 }
 
+/// Epoch-specific movement terrain-sample choice (`EPOCH_76_MOVE_FIXES`, E3):
+/// `false` below 76 (first valid living model alone, frozen replay reading);
+/// `true` from 76 (strict majority of all living models with their base radii).
+pub fn movement_sample_majority(rules_epoch: u32) -> bool {
+    crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_76_MOVE_FIXES)
+}
+
+/// Epoch-aware Grounded Speed terrain check over ordered living model bases:
+/// below `EPOCH_76_MOVE_FIXES` samples only the first model with `fallback_radius_m`;
+/// from 76 evaluates strict majority across all bases via [`majority_in_terrain_within`].
+pub fn grounded_in_terrain_at_epoch(
+    positions: &[V3], radii: &[f64], fallback_radius_m: f64, within_in: f64, rules_epoch: u32,
+    type_at: impl Fn(V3) -> i32,
+) -> bool {
+    if positions.is_empty() {
+        return false;
+    }
+    if !movement_sample_majority(rules_epoch) {
+        return majority_in_terrain_within(&positions[..1], &[], fallback_radius_m, within_in, type_at);
+    }
+    majority_in_terrain_within(positions, radii, fallback_radius_m, within_in, type_at)
+}
+
 /// Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12, D15): one base FULLY inside cover terrain - its centre AND 8 rim
 /// points at `r` all give cover; `r <= 0` reads the centre alone ("mostly inside"). `type_at` is the board read.
 pub fn base_fully_in_cover(p: V3, r: f64, type_at: &impl Fn(V3) -> i32) -> bool {
@@ -1569,5 +1592,34 @@ mod slab_drop_tests {
         assert!(majority_in_terrain_within(&[wide_pt], &[0.030], r_std, 1.0, sampler));
         assert!(!majority_in_terrain_within(&[wide_pt], &[r_std], 0.030, 1.0, sampler));
         assert!(majority_in_terrain_within(&[wide_pt], &[], 0.030, 1.0, sampler));
+    }
+
+    #[test]
+    fn grounded_in_terrain_at_epoch_flips_first_model_to_majority_at_epoch_76() {
+        use crate::acts::EPOCH_76_MOVE_FIXES;
+        let sampler = |p: V3| if p[0] >= 0.05 { RUINS } else { NONE };
+        let r_std = 0.016;
+        let just_in: V3 = [0.009, 0.0, 0.0];
+        let just_out: V3 = [0.008, 0.0, 0.0];
+        let wide_pt: V3 = [-0.005, 0.0, 0.0];
+
+        assert!(!movement_sample_majority(EPOCH_76_MOVE_FIXES - 1));
+        assert!(movement_sample_majority(EPOCH_76_MOVE_FIXES));
+        assert!(!grounded_in_terrain_at_epoch(&[], &[], r_std, 1.0, EPOCH_76_MOVE_FIXES - 1, sampler));
+        assert!(!grounded_in_terrain_at_epoch(&[], &[], r_std, 1.0, EPOCH_76_MOVE_FIXES, sampler));
+
+        // First in terrain, majority open: true at 75, false at 76.
+        let first_in = [just_in, just_out, just_out];
+        assert!(grounded_in_terrain_at_epoch(&first_in, &[r_std; 3], r_std, 1.0, EPOCH_76_MOVE_FIXES - 1, sampler));
+        assert!(!grounded_in_terrain_at_epoch(&first_in, &[r_std; 3], r_std, 1.0, EPOCH_76_MOVE_FIXES, sampler));
+
+        // First open, majority in terrain: false at 75, true at 76.
+        let maj_in = [just_out, just_in, just_in];
+        assert!(!grounded_in_terrain_at_epoch(&maj_in, &[r_std; 3], r_std, 1.0, EPOCH_76_MOVE_FIXES - 1, sampler));
+        assert!(grounded_in_terrain_at_epoch(&maj_in, &[r_std; 3], r_std, 1.0, EPOCH_76_MOVE_FIXES, sampler));
+
+        // Model radii apply from 76 while pre-76 uses the unit's fallback radius on model 0.
+        assert!(!grounded_in_terrain_at_epoch(&[wide_pt], &[0.030], r_std, 1.0, EPOCH_76_MOVE_FIXES - 1, sampler));
+        assert!(grounded_in_terrain_at_epoch(&[wide_pt], &[0.030], r_std, 1.0, EPOCH_76_MOVE_FIXES, sampler));
     }
 }

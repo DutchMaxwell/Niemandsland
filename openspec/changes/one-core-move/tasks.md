@@ -184,3 +184,9 @@ file).
   actual vs fallback radii, proximity inches, invalid/absent/empty board untraced false, and exact `band_trace` once
   with zero board capture), and reclassify `_grounded_in_terrain` from `groups.movement` into
   `sweeps.movement.adapters`.
+- [x] 5.8 refactor(movement): add `terrain::movement_sample_majority` + `terrain::grounded_in_terrain_at_epoch`
+  (reusing `terrain::majority_in_terrain_within`), expose `NmlCore.movement_sample_majority(rules_epoch)`, route
+  `SoloController.move_bands_for_unit` through it and `MovementRangeController.move_bands_for_props({})` for null
+  units (preserving pre-76 first valid living model, from-76 majority with model radii, invalid-node/empty/no-controller
+  raw fallbacks before Musician/feat/Bounding, and live AI/Regroup caller parity), and reclassify `move_bands_for_unit`
+  from `groups.movement` into `sweeps.movement.adapters`.

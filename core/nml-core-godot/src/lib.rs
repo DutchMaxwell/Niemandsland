@@ -1811,6 +1811,13 @@ impl NmlCore {
         })
     }
 
+    /// Epoch-specific movement terrain-sample mode (`terrain::movement_sample_majority`):
+    /// `false` below `EPOCH_76_MOVE_FIXES` (first valid living model), `true` from 76 (unit majority with model radii).
+    #[func]
+    fn movement_sample_majority(&self, rules_epoch: i64) -> bool {
+        nml_core::terrain::movement_sample_majority(u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// The melee/shooting gate of a unit-level facet (`unit::facet_applies`): the mechanics entry's `params`
     /// (`melee_only`, `shooting_only`) against a weapon profile of `profile_range` inches (0 = melee).
     #[func]
