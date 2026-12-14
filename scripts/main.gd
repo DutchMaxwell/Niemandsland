@@ -93,6 +93,8 @@ const GROUP_ROTATION_BROADCAST_INTERVAL: float = 0.1  # 10 Hz
 # Hamburger menu
 @onready var hamburger_button: Button = %HamburgerButton
 @onready var left_panel_scroll: ScrollContainer = $UI/HUD/LeftPanelScroll
+var _menu_fade: Tween
+var _menu_target_open := false
 
 # Dice Roller Plugin UI
 @onready var dice_roller_control: DiceTray = %DiceRollerControl
@@ -12550,33 +12552,35 @@ func _other_peer_id() -> int:
 	return 2
 
 
-## Toggle the left panel menu visibility with slide animation
+## While closing the panel is still visible, but the button already offers to open it again.
 func _on_hamburger_pressed() -> void:
-	var is_opening = not left_panel_scroll.visible
+	_menu_target_open = not _menu_target_open
+	if _menu_fade != null and _menu_fade.is_valid():
+		_menu_fade.kill()   # cancel the old completion callback and keep the current opacity
+	_menu_fade = create_tween()
 
 	# The panel fades via modulate, so it is on-screen and hit-testable while still fully transparent.
 	# It owns every pixel it PAINTS: the ScrollContainer draws the panel background across its whole
 	# rect (opaque, plus a drop shadow), so the empty tail below the last button is menu, not table,
 	# and must eat clicks too — measured, after a first attempt made that tail click-through and put a
 	# 200x246 px hole in the middle of the visible menu at 1080p.
-	if is_opening:
-		# Fading IN: an INVISIBLE surface over the table is a click-eater. IGNORE until it is solid.
-		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Show panel and animate in
-		left_panel_scroll.visible = true
-		left_panel_scroll.modulate.a = 0.0
-		var tween = create_tween()
-		tween.tween_property(left_panel_scroll, "modulate:a", 1.0, 0.2)
-		tween.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
+	if _menu_target_open:
+		if not left_panel_scroll.visible:
+			# A fresh opening starts transparent. A reversal keeps owning the visible panel.
+			left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			left_panel_scroll.modulate.a = 0.0
+			left_panel_scroll.visible = true
+		var seconds := 0.2 * (1.0 - left_panel_scroll.modulate.a)
+		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 1.0, seconds)
+		_menu_fade.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
 		hamburger_button.text = "×"   # U+00D7: Inter (the UI font) has no U+2715 — it drew a hex box
 	else:
 		# Fading OUT: the menu is still VISIBLE and still solid for most of the fade, so it must keep
 		# owning its clicks the whole way down. Dropping the filter up front re-created this very bug
 		# for 0.15 s — a click on the closing menu went through to the table.
-		var tween = create_tween()
-		tween.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15)
-		tween.tween_callback(func():
-			left_panel_scroll.visible = false)
+		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15 * left_panel_scroll.modulate.a)
+		_menu_fade.tween_callback(func(): left_panel_scroll.visible = false)
 		hamburger_button.text = "☰"
 
 
