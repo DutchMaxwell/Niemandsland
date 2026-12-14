@@ -9113,16 +9113,28 @@ func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
 	return ans
 
 
-## D8a adapter: throws the round's arrival die once for every unit in `held` (the core's `rolls`; `die` is
-## Callable() -> int, the real tray in a game), asks the core door mission_arrivals who arrives and stamps the answer
-## (online the stamp rides the wire: the host rolls, the owner's hand-over reads it). Returns [{unit, roll, arrives}].
-func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arrive_on: int, die: Callable) -> Array:
+## D8a adapter: asks the rules core (`NmlCore.mission_arrivals_draw` when `die` is a stream-bound `NmlCore` instance,
+## or `NmlCore.mission_arrivals` when a unit test supplies a `Callable() -> int`) for each held unit's arrival die and
+## verdict, stamps `mission_arrival_round` (synced online via `_sync_unit_latch`), and returns `[{unit, roll, arrives}]`.
+func mission_arrival_rolls(held: Array, round_number: int, from_round: int, arrive_on: int, die: Variant) -> Array:
 	var out: Array = []
 	var faces := PackedInt64Array()
-	for gu in held:
-		faces.append(int(die.call()))   # the tray throws; the rules core says who arrives
-	var arrives: Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
-	for i in held.size():
+	var arrives: Array = []
+	if die is Callable:
+		for gu in held:
+			faces.append(int((die as Callable).call()))
+		arrives = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
+	elif die is Object:
+		var ans: Dictionary = (die as Object).call("mission_arrivals_draw", held.size(), round_number, from_round, arrive_on)
+		if ans.is_empty():
+			push_error("NmlCore.mission_arrivals_draw refused: %s" % str((die as Object).call("last_error")))
+			return out
+		faces = ans["faces"]
+		arrives = ans["arrives"]
+	else:
+		push_error("mission_arrival_rolls: expected NmlCore or die callable")
+		return out
+	for i in mini(held.size(), faces.size()):
 		var ok: bool = i < arrives.size() and bool(arrives[i])
 		_sync_unit_latch(held[i] as GameUnit, "mission_arrival_round", round_number if ok else 0)
 		out.append({"unit": held[i], "roll": int(faces[i]), "arrives": ok})

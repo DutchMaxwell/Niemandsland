@@ -189,6 +189,9 @@ pub struct NmlCore {
     /// AI's many shooting-reach reads share one board without holding a live handle (`live_handles` never counts it)
     /// and it dies with this object.
     reach_board: Option<(nml_core::state::State, Rc<Vec<UnitStatic>>)>,
+    /// Bound table dice stream (`bind_dice_stream`): live `RandomNumberGenerator` handle whose state Rust reads and
+    /// advances inside stream-backed dice doors without table adapters touching an RNG.
+    dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
 #[godot_api]
@@ -2972,6 +2975,51 @@ impl NmlCore {
             out.push(&b.to_variant());
         }
         out
+    }
+
+    /// Bind a live `RandomNumberGenerator` handle to this `NmlCore` instance for stream-backed dice doors
+    /// (`mission_arrivals_draw`). Returns `false` and sets `last_error()` when `rng` is null.
+    #[func]
+    fn bind_dice_stream(&mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>) -> bool {
+        self.last_error.clear();
+        self.dice_stream = rng;
+        if self.dice_stream.is_none() {
+            self.last_error = "bind_dice_stream: null RandomNumberGenerator".to_string();
+            return false;
+        }
+        true
+    }
+
+    /// D8a mission reserves (`deployment::mission_arrival_draw`) on the stream bound via `bind_dice_stream`: draws
+    /// `count` d6s in held order (none before `from_round`), writes the advanced state back to the stream, and returns
+    /// `{"faces": PackedInt64Array, "arrives": Array[bool]}`. Fails closed (`{}` + `last_error()`) when unbound or
+    /// `count < 0`.
+    #[func]
+    fn mission_arrivals_draw(&mut self, count: i64, round_no: i64, from_round: i64, arrive_on: i64) -> VarDictionary {
+        self.last_error.clear();
+        let Some(mut stream) = self.dice_stream.clone() else {
+            self.last_error = "mission_arrivals_draw: null RandomNumberGenerator".to_string();
+            return VarDictionary::new();
+        };
+        if count < 0 {
+            self.last_error = format!("mission_arrivals_draw: negative count {count}");
+            return VarDictionary::new();
+        }
+        let mut core_rng = nml_core::rng::GodotRng {
+            state: stream.get_state(),
+            inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1,
+        };
+        let (faces, arrives) =
+            nml_core::deployment::mission_arrival_draw(&mut core_rng, count as usize, round_no, from_round, arrive_on);
+        stream.set_state(core_rng.state);
+        let mut arr = VarArray::new();
+        for b in arrives {
+            arr.push(&b.to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("faces", &PackedInt64Array::from(faces.as_slice()));
+        d.set("arrives", &arr);
+        d
     }
 
     /// D8a: the slots a mission's reserve rule (`reserves_json` = the catalog entry) covers, attacker first
