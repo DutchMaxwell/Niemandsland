@@ -317,6 +317,65 @@ pub fn move_band_rules<'a>(printed: &'a [String], registry: &'a [String], widene
     names
 }
 
+/// First pass over the printed names. A cancelled Slow is consumed but never logged.
+#[derive(Default)]
+pub struct PrintedMovement {
+    pub delta: [i32; 3],
+    pub consumed: Vec<String>,
+    pub applied: Vec<String>,
+}
+
+pub struct RegistryBands {
+    pub bands: [i64; 3],
+    pub applied: Vec<String>,
+    pub band_trace: String,
+}
+
+/// Fold ordered base names paired with their registry entries. Ask for terrain only after
+/// eligibility and placement. No sample differs from a clear board: only the latter logs.
+pub fn registry_move_bands(
+    printed: PrintedMovement, entries: impl IntoIterator<Item = (String, crate::rules::Entry)>,
+    teleport_activation: i64, activation_serial: i64, rules_epoch: u32, spell: [i64; 2],
+    mut grounded: impl FnMut(f64) -> Option<bool>,
+) -> RegistryBands {
+    use crate::unit::{ethereal_band_gate, movement_entry, permanent_move_band_key};
+    let base = crate::state::Bands::default();
+    let [a, r, mut extra] = printed.delta.map(i64::from);
+    let (mut advance, mut rush) = (base.advance as i64 + a, base.rush as i64 + r);
+    let mut keys = printed.consumed;
+    let (mut names, mut widened, mut trace) = (Vec::new(), Vec::new(), String::new());
+    for (name, entry) in entries {
+        let Some(key) = permanent_move_band_key(&name, &entry, &keys) else { continue };
+        let (a, r) = (entry.param_i("advance_mod", 0), entry.param_i("rush_mod", 0));
+        let eth = ethereal_band_gate(&name, teleport_activation, activation_serial, a, r, rules_epoch);
+        if !eth.trace.is_empty() { trace = eth.trace; }
+        if !eth.apply { continue; }
+        let within = entry.param_f("terrain_within_in", 0.0);
+        let in_terrain = if within > 0.0 {
+            let verdict = grounded(within);
+            if let Some(near) = verdict {
+                trace = if near {
+                    format!("{name}: within {}\" of terrain -> +{a}\"/+{r}\"", within as i64)
+                } else {
+                    format!("{name}: in the open -> no bonus")
+                };
+            }
+            verdict.unwrap_or(false)
+        } else { true };
+        let charge = entry.params.get("charge_mod").map(|_| entry.param_i("charge_mod", 0));
+        let delta = movement_entry(a, r, charge, entry.param_b("charge_only"), in_terrain, false, false);
+        advance += delta.advance;
+        rush += delta.rush;
+        extra += delta.charge_extra();
+        names.push(name);
+        widened.push(u8::from(delta.widened));
+        keys.push(key);
+    }
+    let bands = fold_move_bands(advance, rush, extra, spell[0], spell[1]);
+    let applied = move_band_rules(&printed.applied, &names, &widened).into_iter().map(str::to_owned).collect();
+    RegistryBands { bands, applied, band_trace: trace }
+}
+
 /// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
 /// `reach` is the charge band without the target's Rapid Charge Mark (the adopted-charge re-gate band from
 /// `EPOCH_73_V36`), `charge` with it, `charge_band` that charge with the target's Melee Shrouding folded; `shroud` is
@@ -5859,6 +5918,79 @@ mod ruin_floor_geometry_tests {
 #[cfg(test)]
 mod move_band_fold_tests {
     use super::fold_move_bands;
+    use super::{registry_move_bands, PrintedMovement};
+
+    fn row(name: &str, primitive: &str, params: serde_json::Value) -> (String, crate::rules::Entry) {
+        (name.into(), crate::rules::Entry { primitive: Some(primitive.into()), params, ..Default::default() })
+    }
+
+    #[test]
+    fn registry_preserves_printed_keys_charge_overrides_order_and_spell_floor() {
+        use serde_json::json;
+        let printed = PrintedMovement {
+            delta: [2, 8, -6], consumed: ["Quick", "Slow", "Rapid Rush"].map(String::from).into(),
+            applied: vec!["Quick".into(), "Rapid Rush".into()],
+        };
+        let rows = [
+            row("Slow Aura", "Slow", json!({"advance_mod": -2, "terrain_within_in": 1})),
+            row("Quick", "Quick", json!({"rush_mod": 2})),
+            row("Speed Feat", "Fast", json!({"uses_per_game": 1, "rush_mod": 10})),
+            row("Other", "Fast Aura", json!({"advance_mod": 3})),
+            row("Agile Aura", "Quick", json!({"advance_mod": 1.9, "rush_mod": 3, "charge_mod": 0})),
+            row("Agile", "Quick", json!({"advance_mod": 1})),
+            row("Lustbound", "Royal Legion", json!({"rush_mod": 5, "charge_only": true})),
+            row("Penalty", "Slow", json!({"advance_mod": -2, "rush_mod": -1})),
+        ];
+        let result = registry_move_bands(printed, rows, -1, 0, 76, [-8, -17], |_| panic!("skipped terrain"));
+        assert_eq!(result.bands, [0, 5, 1]);
+        assert_eq!(result.applied, ["Quick", "Rapid Rush", "Agile Aura", "Lustbound"]);
+        assert!(result.band_trace.is_empty());
+    }
+
+    #[test]
+    fn registry_unplaced_ethereal_leaves_its_key_for_the_next_alias() {
+        use serde_json::json;
+        let read = |stamp, epoch| registry_move_bands(PrintedMovement::default(), [
+            row("Ethereal", "Teleport", json!({"advance_mod": -6, "rush_mod": -6})),
+            row("Ethereal Aura", "Quick", json!({"advance_mod": 1})),
+        ], stamp, 9, epoch, [0; 2], |_| unreachable!());
+        let stale = read(8, 73);
+        assert_eq!(stale.bands, [7, 12, 12]);
+        assert_eq!(stale.applied, ["Ethereal Aura"]);
+        assert_eq!(stale.band_trace, "Ethereal: not placed — no movement penalty this activation");
+        let placed = read(9, 73);
+        assert_eq!(placed.bands, [0, 6, 6]);
+        assert!(placed.applied.is_empty());
+        assert_eq!(placed.band_trace, "Ethereal: placed — -6\"/-6\" for this activation");
+        assert_eq!(read(8, 72).bands, [0, 6, 6]);
+        assert!(read(8, 72).band_trace.is_empty());
+    }
+
+    #[test]
+    fn registry_missing_sample_preserves_the_previous_trace_and_terrain_misses_consume_the_key() {
+        use serde_json::json;
+        let read = |answer| {
+            let mut asks = Vec::new();
+            let result = registry_move_bands(PrintedMovement::default(), [
+                row("Ethereal", "Teleport", json!({"advance_mod": -6, "rush_mod": -6, "terrain_within_in": 9})),
+                row("Grounded Speed", "Fast", json!({"advance_mod": 2, "rush_mod": 4, "terrain_within_in": 1.5})),
+                row("Grounded Speed Aura", "Fast", json!({"advance_mod": 9, "terrain_within_in": 2})),
+            ], -1, 7, 76, [0; 2], |within| { asks.push(within); answer });
+            assert_eq!(asks, [1.5]);
+            result
+        };
+        let missing = read(None);
+        assert_eq!(missing.bands, [6, 12, 12]);
+        assert_eq!(missing.band_trace, "Ethereal: not placed — no movement penalty this activation");
+        let open = read(Some(false));
+        assert_eq!(open.bands, [6, 12, 12]);
+        assert!(open.applied.is_empty());
+        assert_eq!(open.band_trace, "Grounded Speed: in the open -> no bonus");
+        let near = read(Some(true));
+        assert_eq!(near.bands, [8, 16, 16]);
+        assert_eq!(near.applied, ["Grounded Speed"]);
+        assert_eq!(near.band_trace, "Grounded Speed: within 1\" of terrain -> +2\"/+4\"");
+    }
 
     #[test]
     fn preview_truncates_each_bonus_before_adding_only_positive_inches() {

@@ -194,6 +194,17 @@ pub struct NmlCore {
     dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
+fn movement_registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
+    nml_core::rules::Entry {
+        primitive: entry.get("primitive").and_then(|v| {
+            v.try_to::<GString>().ok().map(|s| s.to_string())
+                .or_else(|| v.try_to::<StringName>().ok().map(|s| s.to_string()))
+        }),
+        params: mvcall::flat(&entry.get("params").unwrap_or_default()),
+        ..Default::default()
+    }
+}
+
 #[godot_api]
 impl NmlCore {
     /// Where `assets/solo/rules_mechanics_<system>.json` and
@@ -2219,6 +2230,42 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// One ordered registry pass. The table pairs each base name with its lookup, including misses.
+    /// An absent terrain sample must not overwrite an earlier placement trace.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn registry_move_bands(
+        &self, names: PackedStringArray, printed: VarDictionary, entries: Array<VarDictionary>,
+        teleport_activation: i64, activation_serial: i64, rules_epoch: i64,
+        spell_advance: i64, spell_rush: i64,
+        terrain: VarDictionary, prior: godot::builtin::AnyArray,
+    ) -> VarDictionary {
+        let list = |key: &str| printed.get(key)?.try_to::<PackedStringArray>().ok();
+        let (Some(delta), Some(consumed), Some(applied)) = (
+            printed.get("delta").and_then(|v| v.try_to::<Vector3i>().ok()), list("consumed"), list("applied"),
+        ) else { return VarDictionary::new() };
+        if names.len() != entries.len() { return VarDictionary::new(); }
+        let unpack = |arr: PackedStringArray| arr.as_slice().iter().map(GString::to_string).collect();
+        let pass = nml_core::activation::PrintedMovement {
+            delta: [delta.x, delta.y, delta.z], consumed: unpack(consumed), applied: unpack(applied),
+        };
+        let rows = names.as_slice().iter().zip(entries.iter_shared()).map(|(name, entry)| {
+            (name.to_string(), movement_registry_entry(&entry))
+        });
+        let grounded = |within| {
+            let sample = terrain.get("terrain_at")?.try_to::<Callable>().ok()?;
+            let points = terrain.get("rows")?.try_to::<PackedFloat64Array>().ok()?;
+            if !sample.is_valid() || points.is_empty() { return None; }
+            Some(self.grounded_in_terrain(points, plain::num(&terrain.get("fallback")?), within, rules_epoch, sample))
+        };
+        let result = nml_core::activation::registry_move_bands(pass, rows, teleport_activation, activation_serial,
+            u32::try_from(rules_epoch).unwrap_or(0), [spell_advance, spell_rush], grounded);
+        let applied = result.applied.iter().map(GString::from)
+            .filter(|name| !prior.contains(&name.to_variant())).collect::<PackedStringArray>();
+        vdict! { "bands" => &PackedInt64Array::from(&result.bands[..]), "applied" => &applied,
+            "band_trace" => &GString::from(result.band_trace.as_str()) }
+    }
+
     /// One raw movement entry. The table stores Charge as an offset from Rush.
     /// Permanent movement band eligibility and Aura-alias deduplication key (`unit::permanent_move_band_key`):
     /// returns the dedup key (`base_name` with trailing `" Aura"` stripped) when `entry` carries an accepted
@@ -2228,14 +2275,7 @@ impl NmlCore {
     fn permanent_move_band_key(
         &self, base_name: GString, entry: VarDictionary, applied_keys: PackedStringArray,
     ) -> Variant {
-        let parsed = nml_core::rules::Entry {
-            primitive: entry.get("primitive").and_then(|v| {
-                v.try_to::<GString>().ok().map(|s| s.to_string())
-                    .or_else(|| v.try_to::<StringName>().ok().map(|s| s.to_string()))
-            }),
-            params: mvcall::flat(&entry.get("params").unwrap_or_default()),
-            ..Default::default()
-        };
+        let parsed = movement_registry_entry(&entry);
         let applied: Vec<String> = applied_keys.as_slice().iter().map(|s| s.to_string()).collect();
         nml_core::unit::permanent_move_band_key(&base_name.to_string(), &parsed, &applied)
             .map_or_else(Variant::nil, |k| GString::from(k.as_str()).to_variant())
