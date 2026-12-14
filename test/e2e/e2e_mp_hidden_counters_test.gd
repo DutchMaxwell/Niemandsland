@@ -109,11 +109,10 @@ func _first(key: String) -> Dictionary:
 ## Placing a mark sends its COUNT, and a second mark on the same unit sends the new count — the
 ## "Spotted" token is placed exactly once, so it can never carry this by itself.
 func test_each_placed_spot_marker_sends_its_count(timeout := 120000) -> void:
-	var spotter := _reg(2, "Scout Team", [_at(0.0)])
 	var victim := _reg(1, "Riflemen", [_at(10.0), _at(11.0)])
 
-	_main._solo_place_spot_marker(spotter, victim)
-	_main._solo_place_spot_marker(spotter, victim)
+	E2EBoot.land_spot_count(_main, victim, 1)
+	E2EBoot.land_spot_count(_main, victim, 2)
 
 	assert_int(int(victim.unit_properties.get("spot_markers", 0))) \
 		.override_failure_message("fixture check: two marks must actually stack locally") \
@@ -192,10 +191,9 @@ func test_an_unchanged_restamp_stays_off_the_wire(timeout := 120000) -> void:
 ## message and no error on a NetworkManager that refuses to send.
 func test_solo_without_peers_sends_nothing_and_still_counts(timeout := 120000) -> void:
 	_fake.active = false
-	var spotter := _reg(2, "Scout Team", [_at(0.0)])
 	var victim := _reg(1, "Riflemen", [_at(10.0), _at(11.0)])
 
-	_main._solo_place_spot_marker(spotter, victim)
+	E2EBoot.land_spot_count(_main, victim, 1)
 	_main._solo_record_spell_mod(victim, "Quicken",
 		{"modifier": {"advance_in": 4, "rush_in": 4}, "duration": "round"})
 
@@ -211,10 +209,9 @@ func test_solo_without_peers_sends_nothing_and_still_counts(timeout := 120000) -
 ## The receive side, on the REAL NetworkManager handler: the arguments main put on the wire
 ## reconstruct the number on a peer that never saw the roll.
 func test_the_delta_reconstructs_the_number_on_the_receiving_peer(timeout := 120000) -> void:
-	var spotter := _reg(2, "Scout Team", [_at(0.0)])
 	var victim := _reg(1, "Riflemen", [_at(10.0), _at(11.0)])
-	for _i in 3:
-		_main._solo_place_spot_marker(spotter, victim)
+	for count in range(1, 4):
+		E2EBoot.land_spot_count(_main, victim, count)
 	var wire: Array = _sent("spot_markers")
 	assert_int(wire.size()) \
 		.override_failure_message("fixture check: three transitions, three deltas (sent: %s)" % str(_fake.sent)) \
