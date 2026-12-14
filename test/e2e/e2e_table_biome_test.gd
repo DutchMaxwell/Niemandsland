@@ -16,9 +16,11 @@ const Materials := preload("res://scripts/visual/reference_materials.gd")
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _preset_before: int
 
 
 func before_test() -> void:
+	_preset_before = GraphicsSettings.current_preset
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -27,6 +29,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	GraphicsSettings.current_preset = _preset_before
 	TreePass.clear_sources()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	Materials.set_tier(false)   # static: a table-tier build leaves its surface in the mirror for later suites
@@ -240,17 +243,34 @@ func test_layout_events_during_play_do_not_rebuild(timeout := 120000) -> void:
 
 
 func test_biome_daylight_wins_and_night_weather_follow_atmosphere(timeout := 120000) -> void:
+	# Exercise every dressed tier even on a fresh install. Applying a preset would save it to disk.
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.MEDIUM
+	await _check_desert_light(1.0, 1.0)
+	for tier in [GraphicsSettings.QualityPreset.HIGH, GraphicsSettings.QualityPreset.ULTRA]:
+		GraphicsSettings.current_preset = tier
+		await _check_desert_light(0.45, 0.40)
+
+
+func _assert_desert_sun(direct_share: float) -> void:
+	# The desert rig keeps its base energy (2.90 * 3.0 / 2.55) when the cloud projector dims the sun.
+	const BASE_ENERGY := 3.411765
+	var context := "%s %s" % [GraphicsSettings.get_current_preset_name(), _main.atmosphere_controller.get_current_atmosphere()]
+	var base := float(_main.lighting_controller.current_preset.sun_energy)
+	assert_float(base).append_failure_message(context).is_equal_approx(BASE_ENERGY, 0.0001)
+	assert_float(_sun().light_energy).append_failure_message(context).is_equal_approx(BASE_ENERGY * direct_share, 0.0001)
+
+
+func _check_desert_light(sunset_share: float, day_share: float) -> void:
 	var presenter := await _dress("arid_desert")
 	assert_bool(presenter.is_dressed()).is_true()
 	var profile: Dictionary = Biomes.get_profile("arid_desert")
 	var atmosphere = _main.atmosphere_controller
 
 	# The intro ends with restore_saved() — an INSTANT re-apply of the saved mood (default Sunset). The profile's
-	# sunset color still wins over "Warm Sunset". The approved 3.0-energy grassland rig scales the
-	# desert's 2.90/2.55 relative energy to 3.411765 (recorded by the delivered desert broker capture).
+	# sunset color still wins over "Warm Sunset".
 	atmosphere.apply_atmosphere("Sunset", true)
 	await _runner.simulate_frames(2)
-	assert_float(_sun().light_energy).is_equal_approx(3.411765, 0.0001)
+	_assert_desert_sun(sunset_share)
 	assert_bool(_sun().light_color.is_equal_approx(profile["sun_color_sunset"])) \
 		.override_failure_message("after the atmosphere re-applied Sunset the sun is %s, not the profile's sunset %s" % [_sun().light_color, profile["sun_color_sunset"]]) \
 		.is_true()
@@ -269,7 +289,7 @@ func test_biome_daylight_wins_and_night_weather_follow_atmosphere(timeout := 120
 	atmosphere.apply_atmosphere("Day", true)
 	await _runner.simulate_frames(2)
 	assert_bool(_sun().light_color.is_equal_approx(profile["sun_color_day"])).is_true()
-	assert_float(_sun().light_energy).is_equal_approx(3.411765, 0.0001)
+	_assert_desert_sun(day_share)
 
 
 # === Tree pass (table_tree_pass.gd): the dressed biome's reference trees replace the table's trees ===
