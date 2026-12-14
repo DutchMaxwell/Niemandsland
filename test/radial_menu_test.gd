@@ -103,3 +103,14 @@ func test_auto_verbs_appear_when_auto_ok() -> void:
 	assert_bool(ids.has("solo_auto_charge")).is_true()
 	assert_bool(ids.has("solo_auto_advance")).is_true()
 	assert_bool(ids.has("solo_auto_rush")).is_true()
+
+
+func test_auto_move_tooltips_explain_the_point_before_any_shot() -> void:
+	var tips := {}
+	for item in RadialMenu.solo_combat_items(GameUnit.new(), true):
+		tips[item.id] = item.tooltip
+	for id in ["solo_auto_advance", "solo_auto_rush"]:
+		assert_str(tips.get(id, "")).contains("Pick a point on the table")
+		assert_str(tips.get(id, "")).not_contains("pick the enemy")
+	assert_str(tips.get("solo_auto_advance", "")).contains("lit enemy")
+	assert_str(tips.get("solo_auto_rush", "")).contains("Quick Shot")

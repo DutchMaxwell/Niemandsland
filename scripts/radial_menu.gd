@@ -622,12 +622,12 @@ static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false,
 		out.append(RadialMenuItem.new("solo_auto_charge", "Charge", "⚡", true,
 			"Charge: the engine moves the unit along a legal path into base contact and fights — pick the enemy"))
 		# The " (& Shoot)" note follows the label's own drop-the-parenthetical convention (see
-		# "Speed Feat (once per game)"): a crowded wedge shows "Advance", the tooltip always says
-		# "Advance & Shoot" in full.
+		# "Speed Feat (once per game)"): a crowded wedge shows "Advance" and the tooltip adds
+		# the full label above the instructions.
 		out.append(RadialMenuItem.new("solo_auto_advance", "Advance (& Shoot)", "»→", true,
-			"Advance & Shoot: the engine advances toward the enemy (or steps back into range if already close) and fires — pick the enemy"))
+			"Pick a point on the table to advance. After moving, you may shoot a lit enemy."))
 		out.append(RadialMenuItem.new("solo_auto_rush", "Rush", "→→", true,
-			"Rush: the engine moves the unit its full Rush distance toward the enemy — pick the enemy"))
+			"Pick a point on the table to rush toward. Only units with Quick Shot can shoot after rushing."))
 	# Spell wave F2: a unit that fields a caster (itself or a joined hero) with tokens can cast —
 	# spell picker -> target -> boost -> automatic resolution.
 	if game_unit != null and _caster_member_of(game_unit) != null:
