@@ -150,3 +150,13 @@ func test_the_cast_numbers() -> void:
 	assert_int(AiSpell.plan_interference(0.0, 4)).is_equal(0)
 	assert_int(AiSpell.plan_interference(3.0, 9, 0, 3)).is_equal(3)
 	assert_int(AiSpell.plan_interference(3.0, 9, 0, 6)).is_equal(0)
+
+
+func test_spell_defaults_and_the_boost_planners_optional_target() -> void:
+	assert_int(AiSpell.plan_boost(2.0, 8)).is_equal(2)
+	assert_int(AiSpell.plan_boost(2.0, 8, 0, 5)).is_equal(3)
+	assert_bool(AiEv.core.has_method("spell_defaults")).is_true()
+	if AiEv.core.has_method("spell_defaults"):
+		var defaults: Dictionary = AiEv.core.call("spell_defaults")
+		assert_int(defaults["cast_target"]).is_equal(4)
+		assert_float(defaults["aura_in"]).is_equal(18.0)

@@ -475,6 +475,19 @@ pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<
     out
 }
 
+/// D-GATE6 (rules 3.6, `EPOCH_73_V36`): pre-charge / nearest-model measure (`SoloController.charge_from_in`).
+/// Below `EPOCH_73_V36` returns the supplied `centre_in` (keeping older games exact, distinct from `distance_in` at
+/// epoch 66 and `charge_estimate_gap_in` which returns 0.0 below 73); from `EPOCH_73_V36` measures the flat nearest
+/// base-edge gap (`contact_gap_in(a, b, None)`) over living models incl. joined heroes, falling back to `centre_in`
+/// when either side has no live bases (`INF`).
+pub fn charge_from_distance_in(a: &[ContactBase], b: &[ContactBase], centre_in: f64, rules_epoch: u32) -> f64 {
+    if !rule_on(rules_epoch, EPOCH_73_V36) {
+        return centre_in;
+    }
+    let (gap, _) = contact_gap_in(a, b, None);
+    if gap.is_finite() { gap } else { centre_in }
+}
+
 /// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, read through
 /// the `NmlCore.melee_engage_verdict` door): the measured gap facts of two units against the engage distance
 /// ([`crate::sim::MELEE_ENGAGE_IN`], GF/AoF Advanced Rules v3.5.1 p.8/p.9 — a charge landing within 1" of base
@@ -1171,6 +1184,25 @@ mod tests {
         assert!(!at_or_below_half(3, 4));
     }
 
+    /// The door's own answer (`NmlCore.combat_effective_attacks`, which forwards to `combat::effective_attacks`)
+    /// is the value the table's ratio rule gave on the fixture the volley scales: a full-strength unit keeps its
+    /// base, half strength rounds 1.5 away from zero (a floor would say 1, and 0.8 rounds up where a floor says
+    /// 0), a wiped unit fires nothing, an unknown or negative maximum keeps the base, and counts above or below
+    /// the maximum are not clamped away from the ratio. RED before: the door did not exist and the table
+    /// computed the ratio itself.
+    #[test]
+    fn the_effective_attacks_door_matches_the_table_ratio_rule() {
+        assert_eq!(effective_attacks(6, 5, 5), 6, "full strength keeps the base");
+        assert_eq!(effective_attacks(6, 2, 5), 2, "2 of 5 models: 6 * 2 / 5 = 2.4 rounds to 2");
+        assert_eq!(effective_attacks(3, 1, 2), 2, "1.5 rounds away from zero - a floor would say 1");
+        assert_eq!(effective_attacks(1, 4, 5), 1, "0.8 rounds up - a floor would say 0");
+        assert_eq!(effective_attacks(6, 0, 5), 0, "a wiped unit fires nothing");
+        assert_eq!(effective_attacks(6, 5, 0), 6, "no maximum known: the base is unchanged");
+        assert_eq!(effective_attacks(6, 5, -3), 6, "a negative maximum keeps the base");
+        assert_eq!(effective_attacks(4, 6, 4), 6, "alive above the maximum is not clamped down");
+        assert_eq!(effective_attacks(4, -1, 4), 0, "a negative count lands on the floor of 0");
+    }
+
     #[test]
     fn striking_models_counts_only_those_within_2in_of_an_enemy_at_epoch_72() {
         // Ten models in a line, one inch apart, an enemy at the head of the
@@ -1449,5 +1481,28 @@ mod contact_gap_tests {
             assert_eq!(height_in, w_height);
         }
         assert_eq!(crate::sim::MELEE_ENGAGE_IN, 1.0, "the door reads the core's engage distance");
+    }
+
+    #[test]
+    fn charge_from_distance_switches_at_epoch_73_and_preserves_fallbacks() {
+        let a = [base(0.0, 0.0, 0.0)];
+        let b = [base(8.0, 0.0, 0.0)];
+        let want_flat = contact_gap_in(&a, &b, None).0;
+        // Epochs 66 and 72 keep supplied centre_in (distinct from charge_estimate_gap_in -> 0.0).
+        for ep in [crate::acts::EPOCH_66_DISTANCE_TRUTH, crate::acts::EPOCH_72_PLAYTEST_RULES] {
+            assert_eq!(charge_from_distance_in(&a, &b, 8.0, ep), 8.0, "epoch {ep} keeps centre_in");
+            assert_eq!(charge_estimate_gap_in(ep, || want_flat), 0.0, "charge_estimate_gap_in stays 0 below 73");
+        }
+        // Epoch 73 uses the flat nearest base-edge gap, ignoring vertical elevation (> 4").
+        assert!((charge_from_distance_in(&a, &b, 8.0, crate::acts::EPOCH_73_V36) - want_flat).abs() < 1e-9);
+        let high = [base(8.0, 6.0, 0.0)];
+        assert!((charge_from_distance_in(&a, &high, 9.5, crate::acts::EPOCH_73_V36) - want_flat).abs() < 1e-9);
+        // Empty side (null target or no live bases) falls back to supplied centre_in, including INF.
+        assert_eq!(charge_from_distance_in(&a, &[], 8.0, crate::acts::EPOCH_73_V36), 8.0);
+        assert_eq!(charge_from_distance_in(&[], &b, f64::INFINITY, crate::acts::EPOCH_73_V36), f64::INFINITY);
+        // Joined / multi-model unit measures from the closest living base.
+        let joined = [base(0.0, 0.0, 0.0), base(3.0, 0.0, 0.0)];
+        let close_gap = contact_gap_in(&[base(3.0, 0.0, 0.0)], &b, None).0;
+        assert!((charge_from_distance_in(&joined, &b, 8.0, crate::acts::EPOCH_73_V36) - close_gap).abs() < 1e-9);
     }
 }

@@ -415,6 +415,19 @@ pub fn first_blocking_unit(a: [f64; 3], b: [f64; 3], blockers: &[Blocker], skip:
     None
 }
 
+/// Unit-centre sight for the melee preview. Both chains need a living model even
+/// with no terrain or an Aircraft target. Other units do not block this preview.
+pub fn unit_terrain_los(
+    from: &Cyl,
+    to: &Cyl,
+    from_alive: i64,
+    to_alive: i64,
+    to_aircraft: bool,
+    zones: &[Zone],
+) -> bool {
+    from_alive > 0 && to_alive > 0 && has_los(from, to, to_aircraft, zones, &[])
+}
+
 /// `VolumetricLos.has_los`. `to_aircraft` is the P6 rule: an Aircraft is
 /// abstract, so nothing on the table hides one.
 pub fn has_los(
@@ -1074,6 +1087,20 @@ mod tests {
     /// A 6 x 2 board of 3 in cells (x from -9 to 9 in), the columns given by `levels` (same on both rows).
     fn strip(levels: [f64; 6]) -> Terrain {
         terrain::tier_board_for_test(6, 2, (0..12).map(|i| levels[i % 6]).collect(), Vec::new())
+    }
+
+    #[test]
+    fn centre_sight_requires_two_living_units_even_for_aircraft_and_empty_boards() {
+        let t = strip([0.0, 0.0, 6.0, 6.0, 0.0, 0.0]);
+        let zones = zones_of_at(&t, EPOCH_94_PARITY_BATCH);
+        let (a, b) = (cyl_on(-6.0, 0.0, 32.0), cyl_on(6.0, 0.0, 32.0));
+        let sees = |source, target, aircraft, board: &[Zone]| unit_terrain_los(&a, &b, source, target, aircraft, board);
+        assert!(sees(2, 1, false, &[]));
+        assert!(!sees(2, 1, false, &zones));
+        assert!(sees(1, 1, true, &zones));
+        assert!(!sees(0, 1, true, &zones), "a dead observer cannot see an Aircraft");
+        assert!(!sees(1, 0, true, &zones), "a dead Aircraft is no target");
+        assert!(!sees(1, 0, false, &[]), "no overlay still requires a living target");
     }
 
     /// Heightfield plan step 10b. Red before: a tier made no zone, two models on the ground saw each other through a

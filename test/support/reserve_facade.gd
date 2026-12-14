@@ -7,6 +7,10 @@ static func reserves_lost(main: Node, round_number: int) -> void:
 	main._solo_recycle_reserves_lost(round_number)
 
 
+static func mission_reserve_rolls(main: Node, round_number: int) -> void:
+	await main._solo_mission_reserve_rolls(round_number)
+
+
 ## Opens the human's round-start Ambush prompt for `pool` (not awaited: it waits on the buttons).
 static func open_human_ambush_prompt(main: Node, round_number: int, pool: Array) -> void:
 	main._solo_ambush_human_turn(round_number, pool)

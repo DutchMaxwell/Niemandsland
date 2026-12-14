@@ -39,3 +39,6 @@
   torn: the AI's pick, `ai_layer`); the table gather (`_finalize_placement`, `_pull_stragglers_coherent_world` and the gate
   chain only it calls) is deleted. Proof: `test/one_core/core_regroup_door_test.gd` (a 3.9" gap regroups
   with an Advance inside its 6"; a 9.5" straggler regroups with a Rush the core lands), red on the table gather.
+- [x] 4.3 refactor(coherency): share the activation's Rush shooting refusal with the Regroup report through
+  `NmlCore.rush_blocks_shooting`. Keep the gather choice counted. Exercise an Advance, a Rush and a Rush
+  that still leaves a gap with the same reachable target in `test/one_core/core_regroup_door_test.gd`.

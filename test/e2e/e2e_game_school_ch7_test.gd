@@ -81,13 +81,14 @@ func test_s07_four_steps_complete(timeout := 60000) -> void:
 	assert_object(tough).is_not_null()
 	assert_int((tough.models[0] as ModelInstance).wounds_current).is_equal(1)   # Tough(3) with 2 wounds
 
-	var card := _main.get_node("UI/LessonCard") as LessonCard
-
-	card.continue_pressed.emit()
+	assert_bool(await Flow.click_continue(_main)).is_true()
 	assert_bool(await _wait_index(1)).is_true()   # read the S token
 
+	# An early press cannot replace inspecting the leader.
+	assert_bool(await Flow.click_continue(_main)).is_true()
+	await Boot.settle(get_tree())
+	assert_int(_lesson.current_index()).is_equal(1)
 	_main.unit_dock.present_unit(tough)
-	card.continue_pressed.emit()
 	assert_bool(await _wait_index(2)).is_true()   # read the half-strength Tough model card
 
 	# Charlie is Shaken: Activate, then End activation (it idles); the S token is removed from the menu.
@@ -97,7 +98,10 @@ func test_s07_four_steps_complete(timeout := 60000) -> void:
 	assert_bool(shaken.is_activated).is_true()
 	if shaken.is_shaken:
 		_main.radial_menu_controller.card_toggle_shaken(shaken)
-	card.continue_pressed.emit()
+	# Recovery alone cannot replace a press on this step.
+	await Boot.settle(get_tree())
+	assert_int(_lesson.current_index()).is_equal(2)
+	assert_bool(await Flow.click_continue(_main)).is_true()
 	assert_bool(await _wait_index(3)).is_true()   # idled, activated and recovered
 
 	var alpha := _find("alpha")
@@ -107,7 +111,7 @@ func test_s07_four_steps_complete(timeout := 60000) -> void:
 	await _main._run_human_attack(alpha, target, false)
 	assert_bool(await _wait_index(4)).is_true()   # the volley forced the morale test
 
-	card.continue_pressed.emit()
+	assert_bool(await Flow.click_continue(_main)).is_true()
 	var progress := SpielschuleProgress.new(TEST_CFG)
 	var deadline := Time.get_ticks_msec() + 8000
 	while Time.get_ticks_msec() < deadline:

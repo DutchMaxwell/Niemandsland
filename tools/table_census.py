@@ -344,6 +344,21 @@ def sweeps(root, manifest, sources):
                 callers.setdefault(callee, set()).add(ident(node))
     for sweep, sw in sorted(spec.items()):
         adapters = sw.get("adapters", {})
+        # A file retired from whole-file counting still owns every function, including unused helpers.
+        # Only class metadata and comments can live outside the individually checked adapters.
+        for file in sw.get("adapter_files", []):
+            src = sources.get(file)
+            if not src or not src.funcs or not file.startswith("scripts/"):
+                bad.append(f"adapter file {file} needs a production script with functions")
+                continue
+            for line, code in enumerate(src.code):
+                if not code.strip() or (line > src.funcs[0][0] and code[0].isspace()):
+                    continue
+                if m := FUNC.match(code):
+                    if f"{file}:{m[1]}" not in adapters:
+                        bad.append(f"adapter file {file}: unclassified function {m[1]} in sweep {sweep}")
+                elif not re.fullmatch(r"(?:class_name\s+\w+|extends\s+RefCounted)\s*", code):
+                    bad.append(f"adapter file {file}: unclassified declaration at line {line + 1}")
         for i, reason in sorted(adapters.items()):
             file, _, name = i.partition(":")
             src = sources.get(file)
@@ -577,7 +592,7 @@ def tool_callers(root, manifest, files):
     return rows, hits
 
 
-def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None, adapters=None):
+def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None, adapters=None, adapter_files=()):
     """`groups`: the manifest's group names; a group whose functions are all deleted (an empty list) still prints its
     `TOTAL 0` row, so the report shows the retired group. `ai`: the ai_layer rows (None = the manifest has no such
     section, nothing is printed; an empty list prints `AI LAYER LINES: 0`). They never enter the counter."""
@@ -598,6 +613,8 @@ def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None, adapt
     if adapters:
         out.append(f"ADAPTER LINES: {sum(r[2] for r in adapters)}")
         out += [f"adapter {sweep} {ident} {n} {reason}" for sweep, ident, n, reason in adapters]
+    # Keep whole-file identity, line and caller growth visible to the ratchet without counting spans twice.
+    out += [f"adapter_file {file} {n} {prod}" for _, file, n, prod, _ in adapter_files]
     out.append(f"TABLE LINES LEFT: {total}")
     if callers:
         out += ["", "TEST CALLERS BY TAG"] + [f"test_callers {tag} {n} {sites}" for tag, (n, sites) in sorted(callers.items())]
@@ -908,7 +925,9 @@ def main(argv=None):
     gate = hits.get(args.gate_tag, []) if args.gate_tag else []
     for ident in gate:
         print(f"::error::test caller of {args.gate_tag}: {ident}")
-    text = render(rows, tags, callers, owners, manifest["groups"], ai_rows, adapter_rows)
+    files = [f for sw in manifest.get("sweeps", {}).values() for f in sw.get("adapter_files", [])]
+    coverage = census(args.root, {"groups": {"adapter_file": files}}, sources=sources)[0] if files and not sweep_bad else []
+    text = render(rows, tags, callers, owners, manifest["groups"], ai_rows, adapter_rows, coverage)
     for problem in untagged + ai_bad + sweep_bad:
         print(f"::error::{problem}")
     for callee, caller in unowned:

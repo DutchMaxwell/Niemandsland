@@ -73,6 +73,13 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
 
 
+## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
+## living bases (host plus joined heroes, with pre-drag `start_xz` applied) and forwards `centre_in` and `rules_epoch`.
+static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
+	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}), centre_in,
+		AiActRecorder.rules_epoch))
+
+
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
 ## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
 ## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced
@@ -307,11 +314,15 @@ static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictio
 ## its Bounding roll gave, the Speed Feat it spends (`feat`: the spend door's answer, {} = none) and the Versatile Reach charge
 ## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
 ## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
+## Pass null before selecting a target. Only a selected target can supply a mark or shrouding.
 static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
 		vr_charge_in := 0.0) -> Dictionary:
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
-	return sc._core_node_ready().activation_bands(h, unit.unit_id, target.unit_id, bounding_in, float(feat.get("advance_mod", 0.0)),
+	if target != null and target.unit_id.is_empty():
+		return {"ok": false, "reason": "unknown unit"}
+	var target_id := target.unit_id if target != null else ""
+	return sc._core_node_ready().activation_bands(h, unit.unit_id, target_id, bounding_in, float(feat.get("advance_mod", 0.0)),
 		float(feat.get("rush_mod", 0.0)), vr_charge_in, AiActRecorder.rules_epoch)
 
 
@@ -2935,6 +2946,8 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		if bool(d["shaken"]) != gu.is_shaken:
 			main.radial_menu_controller.card_toggle_shaken(gu)
 			main._solo_mirror_shaken(gu)
+			if gu.is_shaken:
+				main._solo_drop_carried(gu, "shaken")
 		_land_positions(main, gu, d, start_models, illegal)
 		_land_ledger(main, gu, d, done)
 		_land_versatile_mode(main, gu, d)   # before the stamps: it reads the table's own `versatile_pick_round`
@@ -4655,6 +4668,47 @@ static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool,
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")
 	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold)
+
+
+## Relays the human move-through Strafing drop gate to `NmlCore.human_strafe_drop_open`. Decides nothing.
+static func human_strafe_drop_open(inches: float, is_ai: bool) -> bool:
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	return bool(_roll_core.call("human_strafe_drop_open", AiActRecorder.rules_epoch, inches, is_ai))
+
+
+## Packs living carrier weapons and enemy base discs for `NmlCore.strafing_pick`; returns `{"target", "rule_name"}` or `{}`.
+static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
+	if unit == null or main == null or main.solo_controller == null or trails.is_empty():
+		return {}
+	var members: Array = [unit] + (unit.get_attached_heroes() if unit.has_method("get_attached_heroes") else [])
+	var weapons: Array = []
+	for m in members:
+		var mem := m as GameUnit
+		if mem != null and mem.get_alive_count() > 0 and mem.source_type == "opr" and mem.source_data is OPRApiClient.OPRUnit:
+			weapons.append_array((mem.source_data as OPRApiClient.OPRUnit).weapons)
+	var units: Array = []
+	var enemies: Array = []
+	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.ai_slot):
+		var eu := e as GameUnit
+		if eu == null:
+			continue
+		var discs := PackedFloat64Array()
+		for m in eu.models:
+			var mi := m as ModelInstance
+			if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
+				discs.append_array(PackedFloat64Array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)]))
+		units.append(eu)
+		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.unit_in_reserve(eu),
+			"attached": eu.has_method("is_attached") and eu.is_attached(),
+			"centre": main.solo_controller.unit_centre(eu), "discs": discs})
+	if _roll_core == null:
+		_roll_core = ClassDB.instantiate("NmlCore")
+	var ans: Dictionary = _roll_core.call("strafing_pick", int(unit.unit_properties.get("strafe_round", -1)),
+		main.opr_army_manager.current_round, weapons, AiActRecorder.rules_epoch,
+		main.solo_controller.unit_centre(unit), trails, enemies)
+	var idx := int(ans.get("target_index", -1)) if bool(ans.get("ok", false)) else -1
+	return {} if idx < 0 or idx >= units.size() else {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing"))}
 
 
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,

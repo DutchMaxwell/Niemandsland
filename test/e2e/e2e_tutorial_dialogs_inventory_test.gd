@@ -29,6 +29,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_dir.queue_free()
+	await get_tree().process_frame
 
 
 func _checks() -> Array[CheckButton]:
@@ -74,16 +75,16 @@ func test_assessment_has_title_intro_both_questions_and_start() -> void:
 
 func test_start_records_both_answers_and_starts_when_no_skip_is_offered() -> void:
 	_checks()[0].button_pressed = true
-	_dir._assessment_dialog.confirmed.emit()
+	_dir._assessment_dialog.get_ok_button().pressed.emit()
 	await get_tree().process_frame
 	assert_bool(_progress.assessment_answered()).is_true()
 	assert_int(_dir.started).is_equal(1)
 	assert_object(_skip_dialog()).override_failure_message("no skip offer without simulator experience").is_null()
 
 
-func test_simulator_veteran_gets_the_skip_offer_and_skip_the_basics_marks_them_done() -> void:
+func test_skip_the_basics_preserves_answers_without_awarding_completion() -> void:
 	_checks()[1].button_pressed = true
-	_dir._assessment_dialog.confirmed.emit()
+	_dir._assessment_dialog.get_ok_button().pressed.emit()
 	await get_tree().process_frame
 	var d := _skip_dialog()
 	assert_object(d).is_not_null()
@@ -91,24 +92,26 @@ func test_simulator_veteran_gets_the_skip_offer_and_skip_the_basics_marks_them_d
 	assert_str(d.cancel_button_text).is_equal("PLAY EVERYTHING")
 	assert_str(d.dialog_text).contains("Skip the camera and select/move basics")
 	assert_int(_dir.started).is_equal(0)
-	d.confirmed.emit()
+	d.get_ok_button().pressed.emit()
 	assert_int(_dir.started).is_equal(1)
 	for id in TutorialProgress.skip_offer_lessons(true):
-		assert_bool(_progress.is_lesson_completed(id)).override_failure_message("%s was not marked done" % id).is_true()
+		assert_bool(_progress.is_lesson_completed(id)).is_false()
+		assert_bool(_progress.is_lesson_skipped(id)).is_true()
+	assert_bool(_progress.used_simulator()).is_true()
 
 
 func test_play_everything_starts_without_marking_anything() -> void:
 	_checks()[1].button_pressed = true
-	_dir._assessment_dialog.confirmed.emit()
+	_dir._assessment_dialog.get_ok_button().pressed.emit()
 	await get_tree().process_frame
-	_skip_dialog().canceled.emit()
+	_skip_dialog().get_cancel_button().pressed.emit()
 	assert_int(_dir.started).is_equal(1)
 	for id in TutorialProgress.skip_offer_lessons(true):
 		assert_bool(_progress.is_lesson_completed(id)).is_false()
 
 
 func test_cancelling_the_assessment_starts_but_asks_again_next_time() -> void:
-	_dir._assessment_dialog.canceled.emit()
+	_dir._assessment_dialog.get_cancel_button().pressed.emit()
 	assert_int(_dir.started).is_equal(1)
 	assert_bool(_progress.assessment_answered()).is_false()
 
@@ -120,7 +123,7 @@ func test_both_dialogs_wear_the_house_chrome_and_the_checks_stay_toggles() -> vo
 	for c in _checks():
 		assert_str(String(c.theme_type_variation)).override_failure_message("a question became a button line").is_equal("")
 	_checks()[1].button_pressed = true
-	d.confirmed.emit()
+	d.get_ok_button().pressed.emit()
 	await get_tree().process_frame
 	var skip := _skip_dialog()
 	assert_object(skip.theme).is_same(HouseStyle.theme())

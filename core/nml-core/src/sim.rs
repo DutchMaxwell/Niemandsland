@@ -560,6 +560,16 @@ pub(crate) struct AllocPicks {
     used: usize,
 }
 
+/// GF/AoF v3.6.0 p.14 (Hero): a joined hero (`u != ti`) cannot take a wound while any host model stands.
+#[inline]
+fn hero_blocked_by_host(state: &State, ti: usize, u: usize) -> bool { u != ti && state.alive[ti] > 0 }
+
+/// GF/AoF v3.6.0 p.15 (Tough): from `EPOCH_137_TOUGH_OWNER_PICKS`, a host Tough model other than `lead` is blocked.
+#[inline]
+fn tough_pick_blocked(state: &State, ti: usize, i: usize, lead: Option<usize>) -> bool {
+    lead.is_some_and(|j| j != i && state.kits[ti].get(i).is_some_and(|k| k.wounds_max > 1))
+}
+
 impl AllocPicks {
     /// Current `(unit, model_idx)` of the next picked model that still stands (skips dead models and enforces the Hero
     /// rule: a joined hero cannot take a wound while any host model lives).
@@ -567,7 +577,7 @@ impl AllocPicks {
         let found = self.picks.find_map(|s| {
             let i = self.slots.iter().position(|x| *x == s)?;
             let u = self.units[i];
-            if u != ti && state.alive[ti] > 0 {
+            if hero_blocked_by_host(state, ti, u) {
                 return None;
             }
             state.positions[u].iter().position(|p| *p == self.at[i]).map(|m| (u, m))
@@ -589,6 +599,56 @@ impl AllocPicks {
 fn wounded_tough_lead(state: &State, ti: usize, rules_epoch: u32) -> Option<usize> {
     let j = crate::casualty::chain_casualty_order(state, ti, Some(1), rules_epoch)?.first().copied()?;
     state.kits[ti].get(j).is_some_and(|k| k.wounds_max > 1 && state.wounds[ti][j] < k.wounds_max).then_some(j)
+}
+
+/// Core answer for `NmlCore.wound_alloc_options` after replaying partial `picks` over `ti` and its living joined heroes.
+/// Reuses `hero_blocked_by_host`, `land_wounds_in_order`, `wounded_tough_lead` and `tough_pick_blocked` directly on `State`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WoundAllocOptions {
+    pub legal: Vec<usize>,
+    pub hero_blocked: Vec<usize>,
+    pub kills: Vec<usize>,
+    pub remaining: Vec<i64>,
+    pub total_remaining: i64,
+    pub tough_lead: Option<usize>,
+    pub tough_blocked: Vec<usize>,
+}
+
+/// Legal next wound-allocation slots for `ti` and its living joined heroes after replaying partial `picks`.
+pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], rules_epoch: u32) -> WoundAllocOptions {
+    if ti >= state.wounds.len() { return WoundAllocOptions::default(); }
+    let chain = std::iter::once(ti).chain(state.attached[ti].iter().copied()).filter(|&u| u < state.wounds.len() && state.alive[u] > 0);
+    let (mut live_slots, mut total_slots) = (Vec::new(), 0usize);
+    for u in chain {
+        let n = state.wounds[u].len();
+        live_slots.push((u, (total_slots..total_slots + n).collect::<Vec<_>>()));
+        total_slots += n;
+    }
+    let mut st = state.clone();
+    for &slot in picks {
+        let Some((ci, u, m)) = live_slots.iter().enumerate()
+            .find_map(|(ci, &(u, ref s))| s.iter().position(|&x| x == slot).map(|m| (ci, u, m))) else { continue };
+        if hero_blocked_by_host(&st, ti, u) { continue; }
+        land_wounds_in_order(&mut st, u, 1, vec![m]);
+        if st.wounds[u].len() < live_slots[ci].1.len() { live_slots[ci].1.remove(m); }
+    }
+    let lead_m = (st.alive[ti] > 0 && rule_on(rules_epoch, EPOCH_137_TOUGH_OWNER_PICKS))
+        .then(|| wounded_tough_lead(&st, ti, rules_epoch)).flatten();
+    let mut out = WoundAllocOptions { remaining: vec![0; total_slots], ..Default::default() };
+    for &(u, ref slots) in &live_slots {
+        for (m, &slot) in slots.iter().enumerate() {
+            let w = st.wounds[u][m];
+            out.remaining[slot] = w;
+            out.total_remaining += w;
+            if w <= 0 { continue; }
+            if hero_blocked_by_host(&st, ti, u) { out.hero_blocked.push(slot); continue; }
+            out.legal.push(slot);
+            if w == 1 { out.kills.push(slot); }
+            if u == ti && lead_m == Some(m) { out.tough_lead = Some(slot); }
+            else if u == ti && tough_pick_blocked(&st, ti, m, lead_m) { out.tough_blocked.push(slot); }
+        }
+    }
+    out
 }
 
 /// Group `gi`'s wound-allocation choice (`_solo_wound_choice_matters`, main.gd:16939), opened where the group's landing
@@ -683,7 +743,8 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
     while left > 0 {
         let Some((u, mut i)) = alloc.next(state, ti) else { break };
         let lead = if u == ti && rule_on(rules_epoch, EPOCH_137_TOUGH_OWNER_PICKS) { wounded_tough_lead(state, ti, rules_epoch) } else { None };
-        if let Some(j) = lead.filter(|&j| j != i && state.kits[ti].get(i).is_some_and(|k| k.wounds_max > 1)) {
+        if tough_pick_blocked(state, ti, i, lead) {
+            let j = lead.unwrap();
             let slot = |m: usize| alloc.slot_of(state, ti, m).map_or("?".into(), |s| s.to_string());
             tray.refuse_wound_alloc(&alloc.id, format!("slot:{} is refused for {}: the wounded Tough model at slot:{} takes the wounds until \
                 it is killed, before the next Tough model (Tough, GF/AoF Advanced Rulebook 3.6.0 p.15)", slot(i), alloc.id, slot(j)));
@@ -2166,6 +2227,60 @@ fn bearer_legs(state: &State, next: &State, bidx: usize) -> Vec<([f64; 2], [f64;
         })
         .filter(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]) > f64::EPSILON)
         .collect()
+}
+
+/// Minimum moved distance (inches) for a human drag to qualify for move-through Strafing (`EPOCH_73_V36`).
+pub const HUMAN_STRAFE_MIN_MOVE_IN: f64 = 0.1;
+
+/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached flags, XZ centre, and base discs `[x, z, r]`.
+pub struct StrafeEnemy {
+    pub alive: bool,
+    pub in_reserve: bool,
+    pub attached: bool,
+    pub centre_xz: [f64; 2],
+    pub discs: Vec<[f64; 3]>,
+}
+
+/// Outcome of [`strafing_pick`]: index of nearest crossed eligible enemy and rule wording (`"Crossing Strike"` / `"Strafing"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrafePick {
+    pub target_index: usize,
+    pub rule_name: &'static str,
+}
+
+/// Pure 2D XZ segment-vs-disc crossing test (world metres), matching `SoloController.trails_cross_unit_bases`.
+pub fn legs_cross_discs(legs: &[([f64; 2], [f64; 2])], discs: &[[f64; 3]]) -> bool {
+    discs.iter().any(|&[cx, cz, r]| legs.iter().any(|&(a, b)| {
+        let seg = [b[0] - a[0], b[1] - a[1]];
+        let l2 = seg[0] * seg[0] + seg[1] * seg[1];
+        let t = if l2 < 1e-6 { 0.0 } else { (((cx - a[0]) * seg[0] + (cz - a[1]) * seg[1]) / l2).clamp(0.0, 1.0) };
+        let (dx, dz) = (a[0] + seg[0] * t - cx, a[1] + seg[1] * t - cz);
+        dx * dx + dz * dz <= r * r
+    }))
+}
+
+/// Whether one human drag qualifies for move-through Strafing (`EPOCH_73_V36`, non-AI, moved > 0.1").
+pub fn human_strafe_drop_open(rules_epoch: u32, inches: f64, is_ai: bool) -> bool {
+    rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && !is_ai && inches > HUMAN_STRAFE_MIN_MOVE_IN
+}
+
+/// Human/table Strafing eligibility and nearest-crossed-target pick (3.5 Strafing / 3.6 Crossing Strike).
+pub fn strafing_pick(
+    strafe_round: i64, current_round: i64, weapons: &[crate::state::Weapon], rules_epoch: u32,
+    unit_centre_xz: [f64; 2], legs: &[([f64; 2], [f64; 2])], enemies: &[StrafeEnemy],
+) -> Option<StrafePick> {
+    if strafe_round == current_round || legs.is_empty() { return None; }
+    let profiles = crate::unit::table_profiles(weapons, crate::unit::TableList::Strafing, rules_epoch);
+    if profiles.is_empty() { return None; }
+    let rule_name = crate::unit::strafing_rule_name(profiles.iter().map(|(_, p)| p));
+    let dist2 = |ti: usize| {
+        let (dx, dz) = (enemies[ti].centre_xz[0] - unit_centre_xz[0], enemies[ti].centre_xz[1] - unit_centre_xz[1]);
+        dx * dx + dz * dz
+    };
+    let target_index = (0..enemies.len())
+        .filter(|&ti| enemies[ti].alive && !enemies[ti].in_reserve && !enemies[ti].attached && legs_cross_discs(legs, &enemies[ti].discs))
+        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))?;
+    Some(StrafePick { target_index, rule_name })
 }
 
 /// Whether any leg in `legs` crosses an alive model's base disc of `ti`.
@@ -7418,27 +7533,44 @@ pub fn indirect_sight_waiver(members: &[UnitStatic], held: bool) -> bool {
     })
 }
 
-/// `SoloController.scaled_attacks_report` solo_controller.gd:477-490 — the ONE
-/// attack-scaling truth of every table volley. A weapon carried by FEWER models
-/// than the unit has fires `per-copy x living bearers`, capped by the sighted
-/// count; every other weapon keeps the `sighted/max` ratio.
-///
-/// THE APPROXIMATION, and it is the largest one on this rung: `alive_bearers_of`
-/// (:7720-7739) counts the weapon in LIVING models' hands off the per-model
-/// loadout. Without `living` this port assumes the special weapons' bearers are
-/// the last to fall — `min(copies, alive)`. Measured on `~/selfplay_out/qbe_ref`:
-/// that reproduces the recorded `attacks` on 919 of the 1052 shots that take this
-/// path (and the flat path, 1065 shots, needs no bearer count). SHO-PAR-F4: from
-/// `EPOCH_73_V36` the caller passes `living`, the count off the recorded kits
-/// (`shot_bearers`); zero living bearers fire nothing, like the table's silent
-/// "no living bearers" branch.
-fn bearer_scaled_attacks(p: &ShootProfile, alive: i64, model_count: i64, sighted: i64, living: Option<i64>) -> i64 {
-    let copies = p.count.max(1);
-    if copies < model_count && living != Some(-1) {   // 42d: -1 = no per-model loadout, the table's ratio below
-        let bearers = living.unwrap_or_else(|| copies.min(alive));
-        return (p.attacks / copies).max(0) * bearers.min(sighted);
+/// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolleySilence { None, NoLivingBearers, NoSighted, NoAttacks }
+
+impl VolleySilence {
+    pub fn code(self) -> &'static str {
+        match self { Self::None => "", Self::NoLivingBearers => "no_living_bearers", Self::NoSighted => "no_sighted", Self::NoAttacks => "no_attacks" }
     }
-    effective_attacks(p.attacks, sighted, model_count)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScaledAttacksReport { pub attacks: i64, pub silence: VolleySilence }
+
+/// Living copies matching `(weapon_name, per_copy)` across living models; `None` when loadout is absent or name empty.
+pub fn count_living_bearers(weapon_name: &str, attacks: i64, count: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> Option<i64> {
+    if !has_loadout || weapon_name.is_empty() { return None; }
+    let per_copy = (attacks / count.max(1)).max(0);
+    Some(alive_weapons.iter().filter(|&&(n, a)| n == weapon_name && (a <= 0 || a == per_copy)).count() as i64)
+}
+
+/// Per-profile attack scaling + explicit silence cause (`SoloController.scaled_attacks_report`, `bearer_scaled_attacks`).
+pub fn bearer_scaled_attacks_report(attacks: i64, count: i64, model_count: i64, sighted: i64, living: Option<i64>) -> ScaledAttacksReport {
+    let copies = count.max(1);
+    let silence_of = |a: i64| if a > 0 { VolleySilence::None } else if sighted <= 0 { VolleySilence::NoSighted } else { VolleySilence::NoAttacks };
+    if copies < model_count {
+        if let Some(bearers) = living.filter(|&b| b >= 0) {
+            if bearers == 0 { return ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoLivingBearers }; }
+            let scaled = (attacks / copies).max(0) * bearers.min(sighted).max(0);
+            return ScaledAttacksReport { attacks: scaled, silence: silence_of(scaled) };
+        }
+    }
+    let flat = effective_attacks(attacks, sighted, model_count);
+    ScaledAttacksReport { attacks: flat, silence: silence_of(flat) }
+}
+
+fn bearer_scaled_attacks(p: &ShootProfile, alive: i64, model_count: i64, sighted: i64, living: Option<i64>) -> i64 {
+    let resolved = match living { Some(-1) => None, Some(b) => Some(b), None => Some(p.count.max(1).min(alive)) };
+    bearer_scaled_attacks_report(p.attacks, p.count, model_count, sighted, resolved).attacks
 }
 
 /// T-DUP-WEAPON-BEARERS (`EPOCH_89_SHARED_BEARERS`) — a unit that lists one weapon twice (two profiles of one
@@ -12644,30 +12776,11 @@ fn grounded_speed_bonus_in(
     let Cover::Board(t) = cover else {
         return 0.0;
     };
-    let models = state.positions[si].len();
-    if models == 0 {
+    if !t.is_valid() || state.positions[si].is_empty() {
         return 0.0;
     }
-    let near = state
-        .positions
-        .get(si)
-        .map(|ps| {
-            ps.iter()
-                .enumerate()
-                .filter(|(m, p)| {
-                    let r = state.radii[si].get(*m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)
-                        + gs.terrain_within_in * IN2M;
-                    crate::terrain::base_in_terrain(
-                        crate::geom::to_f32(**p),
-                        r,
-                        t,
-                        crate::terrain::is_any,
-                    )
-                })
-                .count()
-        })
-        .unwrap_or(0);
-    if near * 2 <= models {
+    let pts: Vec<crate::geom::V3> = state.positions[si].iter().map(|&p| crate::geom::to_f32(p)).collect();
+    if !crate::terrain::majority_in_terrain_within(&pts, &state.radii[si], DEFAULT_BASE_RADIUS_M, gs.terrain_within_in, |p| t.type_at(p)) {
         return 0.0;
     }
     (match kind {
@@ -15139,6 +15252,59 @@ mod d6a_tests {
         // the count this port drew before D6a, and it is a different number.
         assert_ne!(bearer_scaled_attacks(&rifle, 5, 5, 3, None), bearer_scaled_attacks(&rifle, 5, 5, 5, None));
     }
+
+    #[test]
+    fn scaled_attacks_report_preserves_per_copy_key_silence_and_missing_loadout() {
+        // Duplicate weapon names with different per-copy attacks (Bash A2 x1 + Bash A1 x2 in 6-model unit).
+        let alive = [("Bash", 2), ("Bash", 1), ("Bash", 1)];
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &alive), Some(1));
+        assert_eq!(count_living_bearers("Bash", 2, 2, true, &alive), Some(2));
+        // Thin loadout (attacks <= 0) matches by name regardless of per-copy attacks.
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &[("Bash", 0), ("Bash", -1)]), Some(2));
+        // Missing loadout vs zero living bearers: None -> ratio fallback, Some(0) -> NoLivingBearers.
+        assert_eq!(count_living_bearers("Fusion", 4, 1, false, &[]), None);
+        assert_eq!(count_living_bearers("", 4, 1, true, &[("Fusion", 4)]), None);
+        assert_eq!(count_living_bearers("Fusion", 4, 1, true, &[("Rifle", 1)]), Some(0));
+        // Ratio fallback on missing loadout (None and Some(-1) agree), distinct from zero living bearers.
+        let miss = bearer_scaled_attacks_report(4, 1, 2, 1, None);
+        assert_eq!(miss, ScaledAttacksReport { attacks: 2, silence: VolleySilence::None });
+        assert_eq!(bearer_scaled_attacks_report(4, 1, 2, 1, Some(-1)), miss);
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 1, 2, 1, Some(0)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoLivingBearers }
+        );
+        // Zero living bearers takes precedence over sighted == 0.
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 1, 3, 0, Some(0)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoLivingBearers }
+        );
+        // Sighted cap & explicit NoSighted / NoAttacks reasons + count <= 0 default to 1.
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 2, 5, 1, Some(2)),
+            ScaledAttacksReport { attacks: 2, silence: VolleySilence::None }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(4, 2, 5, 0, Some(2)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoSighted }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(1, 2, 5, 2, Some(2)),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoAttacks }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(3, 0, 3, 2, Some(1)),
+            ScaledAttacksReport { attacks: 3, silence: VolleySilence::None }
+        );
+        // Ratio path silence reasons.
+        assert_eq!(
+            bearer_scaled_attacks_report(3, 3, 3, 0, None),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoSighted }
+        );
+        assert_eq!(
+            bearer_scaled_attacks_report(0, 3, 3, 2, None),
+            ScaledAttacksReport { attacks: 0, silence: VolleySilence::NoAttacks }
+        );
+    }
 }
 
 #[cfg(test)]
@@ -15511,5 +15677,330 @@ mod cast_fold_tests {
         // Without the hero fold neither counts the hero.
         assert_eq!(combined_alive(&st, 0, Seams::default()), 3);
         assert_eq!(crate::unit::combined_alive(st.alive[0], std::iter::empty()), 3);
+    }
+
+    fn alloc_state(
+        system: &str,
+        host_models: Vec<(crate::state::Kit, [f64; 3], i64)>,
+        heroes: Vec<Vec<(crate::state::Kit, [f64; 3], i64)>>,
+    ) -> State {
+        let (mut st, _statics) = host_and_caster_hero();
+        let list: Vec<_> = st.profiles.list.iter().map(|p| {
+            let mut q = p.clone();
+            q.game_system = system.to_string();
+            q
+        }).collect();
+        st.profiles = Rc::new(crate::state::Profiles { list, index: st.profiles.index.clone() });
+        if st.kits.len() < st.units() {
+            st.kits.resize_with(st.units(), || Rc::new(Vec::new()));
+        }
+        let fill = |st: &mut State, u: usize, models: Vec<(crate::state::Kit, [f64; 3], i64)>| {
+            let mut kits = Vec::with_capacity(models.len());
+            let mut pos = Vec::with_capacity(models.len());
+            let mut wounds = Vec::with_capacity(models.len());
+            for (k, p, w) in models {
+                kits.push(k);
+                pos.push(p);
+                wounds.push(w);
+            }
+            let n = wounds.len();
+            st.alive[u] = n as i64;
+            st.positions[u] = pos;
+            st.wounds[u] = wounds;
+            st.kits[u] = Rc::new(kits);
+            Rc::make_mut(&mut st.radii)[u] = vec![DEFAULT_BASE_RADIUS_M; n];
+        };
+        fill(&mut st, 0, host_models);
+        let mut attached = Vec::new();
+        // Reset heroes on unit slots 1 and 2 (host_and_caster_hero creates 4 units).
+        for (idx, h_models) in heroes.into_iter().enumerate() {
+            let hu = idx + 1;
+            fill(&mut st, hu, h_models);
+            attached.push(hu);
+            Rc::make_mut(&mut st.attached_to)[hu] = Some(0);
+        }
+        Rc::make_mut(&mut st.attached)[0] = attached;
+        st.casualty_f32 = true;
+        st
+    }
+
+    /// Tied pre-wounded Tough models with different kits: `wound_alloc_options` MUST agree with `wounded_tough_lead`
+    /// (`chain_casualty_order` picks the cheaper kit at slot 1, NOT the lowest index slot 0).
+    #[test]
+    fn wound_alloc_options_tied_wounded_tough_follows_chain_casualty_order() {
+        use crate::state::Kit;
+        let expensive = Kit { weapons: vec![0, 1], equipment: 1, wounds_max: 3 };
+        let plain = Kit { weapons: vec![0], equipment: 0, wounds_max: 3 };
+        let st = alloc_state(
+            "gf",
+            vec![
+                (expensive, [0.0, 0.0, 0.0], 2),
+                (plain.clone(), [0.05, 0.0, 0.0], 2),
+                (plain, [0.10, 0.0, 0.0], 3),
+            ],
+            vec![],
+        );
+        assert_eq!(wounded_tough_lead(&st, 0, EPOCH_137_TOUGH_OWNER_PICKS), Some(1));
+        let opts = wound_alloc_options(&st, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS);
+        assert_eq!(opts.tough_lead, Some(1), "cheaper tied wounded Tough model must lead");
+        assert_eq!(opts.tough_blocked, vec![0, 2]);
+        assert_eq!(opts.legal, vec![0, 1, 2]);
+        assert_eq!(opts.remaining, vec![2, 2, 3]);
+        assert_eq!(opts.total_remaining, 7);
+        // Below epoch 137: Tough continuation not enforced on owner picks.
+        let old = wound_alloc_options(&st, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS - 1);
+        assert_eq!(old.tough_lead, None);
+        assert!(old.tough_blocked.is_empty());
+    }
+
+    /// AoF: Regiments (`aofr`, back-row order): `wound_alloc_options` matches `wounded_tough_lead` when the back row is
+    /// wounded (lead = back row) AND when only the front row is wounded while back row stands untouched (lead = None).
+    #[test]
+    fn wound_alloc_options_aofr_back_row_matches_wounded_tough_lead() {
+        use crate::state::Kit;
+        let k = Kit { weapons: vec![0], equipment: 0, wounds_max: 3 };
+        let front_wounded = alloc_state(
+            "aofr",
+            vec![(k.clone(), [0.0, 0.0, 0.0], 2), (k.clone(), [0.05, 0.0, 0.0], 3), (k.clone(), [0.10, 0.0, 0.0], 3)],
+            vec![],
+        );
+        assert_eq!(wounded_tough_lead(&front_wounded, 0, EPOCH_137_TOUGH_OWNER_PICKS), None);
+        let o_front = wound_alloc_options(&front_wounded, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS);
+        assert_eq!(o_front.tough_lead, None);
+        assert!(o_front.tough_blocked.is_empty());
+
+        let back_wounded = alloc_state(
+            "aofr",
+            vec![(k.clone(), [0.0, 0.0, 0.0], 2), (k.clone(), [0.05, 0.0, 0.0], 3), (k, [0.10, 0.0, 0.0], 2)],
+            vec![],
+        );
+        assert_eq!(wounded_tough_lead(&back_wounded, 0, EPOCH_137_TOUGH_OWNER_PICKS), Some(2));
+        let o_back = wound_alloc_options(&back_wounded, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS);
+        assert_eq!(o_back.tough_lead, Some(2));
+        assert_eq!(o_back.tough_blocked, vec![0, 1]);
+    }
+
+    /// Hero-last (GF/AoF p.14): joined hero is blocked while any host model stands, unlocks once prior picks deplete
+    /// the host, and dead/out-of-range picks are skipped without mutating survivors.
+    #[test]
+    fn wound_alloc_options_hero_last_unlocks_and_skips_dead_or_bad_picks() {
+        use crate::state::Kit;
+        let k1 = Kit { weapons: vec![0], equipment: 0, wounds_max: 1 };
+        let k3 = Kit { weapons: vec![0], equipment: 0, wounds_max: 3 };
+        let st = alloc_state(
+            "gf",
+            vec![(k1.clone(), [0.0, 0.0, 0.0], 1), (k1, [0.05, 0.0, 0.0], 1)],
+            vec![vec![(k3, [0.10, 0.0, 0.0], 3)]],
+        );
+        // Premature hero pick (slot 2) and out-of-range pick (99) are skipped while host stands.
+        let o0 = wound_alloc_options(&st, 0, &[2, 99], EPOCH_137_TOUGH_OWNER_PICKS);
+        assert_eq!(o0.legal, vec![0, 1]);
+        assert_eq!(o0.hero_blocked, vec![2]);
+        assert_eq!(o0.kills, vec![0, 1]);
+        assert_eq!(o0.remaining, vec![1, 1, 3]);
+        assert_eq!(o0.total_remaining, 5);
+        // Killing both host models unlocks the hero; repeated dead-slot picks are skipped.
+        let o1 = wound_alloc_options(&st, 0, &[0, 0, 1, 99], EPOCH_137_TOUGH_OWNER_PICKS);
+        assert_eq!(o1.legal, vec![2]);
+        assert!(o1.hero_blocked.is_empty());
+        assert!(o1.kills.is_empty());
+        assert_eq!(o1.remaining, vec![0, 0, 3]);
+        assert_eq!(o1.total_remaining, 3);
+        // Two more picks leave the hero on its kill pip (1 wound left).
+        let o2 = wound_alloc_options(&st, 0, &[0, 1, 2, 2], EPOCH_137_TOUGH_OWNER_PICKS);
+        assert_eq!(o2.legal, vec![2]);
+        assert_eq!(o2.kills, vec![2]);
+        assert_eq!(o2.remaining, vec![0, 0, 1]);
+        assert_eq!(o2.total_remaining, 1);
+    }
+
+    /// 128-board randomized property test: across random host sizes, mixed Tough(1/3/6) and weapon/equipment kits,
+    /// pre-wounded ties, attached heroes, `gf` + `aofr` systems, partial picks, and epochs 136/137, proves exact
+    /// agreement between `wound_alloc_options` and the step path (`wounded_tough_lead`, `land_pool_picked`, `AllocPicks::next`).
+    #[test]
+    fn wound_alloc_options_matches_step_path_across_128_random_boards() {
+        use crate::state::Kit;
+        let mut seed: u64 = 0x5EED_4588_C0DE_1337;
+        let mut next_u64 = || -> u64 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed
+        };
+        let mut next_usize = |bound: usize| -> usize { (next_u64() >> 32) as usize % bound };
+        let mut boards_with_tough_block = 0usize;
+        let mut boards_with_hero_block = 0usize;
+        let mut boards_with_tied_tough = 0usize;
+
+        for board in 0..128usize {
+            let system = if board % 4 == 0 { "aofr" } else { "gf" };
+            let host_n = 1 + next_usize(6);
+            let mut host_models = Vec::with_capacity(host_n);
+            let mut wounded_tough_count = 0usize;
+            for i in 0..host_n {
+                let wmax = match next_usize(4) {
+                    0 => 1,
+                    1 | 2 => 3,
+                    _ => 6,
+                };
+                // Distinct positions so `AllocPicks::next` position-lookup matches every model unambiguously.
+                let pos = [(i as f64) * 0.035 + (next_usize(3) as f64) * 0.005, 0.0, (next_usize(4) as f64) * 0.03];
+                let w_count = 1 + next_usize(3);
+                let weapons: Vec<u16> = (0..w_count).map(|_| next_usize(4) as u16).collect();
+                let equipment = next_usize(3) as u16;
+                let wounds = if wmax > 1 && next_usize(2) == 0 {
+                    wounded_tough_count += 1;
+                    // Force occasional exact wound-taken ties between Tough models.
+                    if wmax >= 3 && next_usize(2) == 0 { wmax - 1 } else { 1 + next_usize((wmax - 1) as usize) as i64 }
+                } else {
+                    wmax
+                };
+                host_models.push((Kit { weapons, equipment, wounds_max: wmax }, pos, wounds));
+            }
+            if wounded_tough_count >= 2 {
+                boards_with_tied_tough += 1;
+            }
+            let hero_count = next_usize(3);
+            let mut heroes = Vec::with_capacity(hero_count);
+            for h in 0..hero_count {
+                let wmax = if next_usize(2) == 0 { 3 } else { 1 };
+                let wounds = 1 + next_usize(wmax as usize) as i64;
+                let pos = [1.0 + (h as f64) * 0.05, 0.0, 0.05];
+                heroes.push(vec![(Kit { weapons: vec![0], equipment: 0, wounds_max: wmax }, pos, wounds)]);
+            }
+            let total_slots = host_n + hero_count;
+            let st = alloc_state(system, host_models, heroes);
+            let pick_len = next_usize(7);
+            let picks: Vec<usize> = (0..pick_len).map(|_| next_usize(total_slots + 1)).collect();
+
+            // Independently replay picks to get the post-prefix state and initial-slot table.
+            let mut replayed = st.clone();
+            let mut live_map: Vec<(usize, usize, usize)> = Vec::new(); // (initial_slot, unit, model_idx)
+            let mut cur_slot = 0usize;
+            for u in std::iter::once(0).chain(st.attached[0].iter().copied()) {
+                for m in 0..st.wounds[u].len() {
+                    live_map.push((cur_slot, u, m));
+                    cur_slot += 1;
+                }
+            }
+            for &p in &picks {
+                let Some(pos_idx) = live_map.iter().position(|&(s, _, _)| s == p) else { continue };
+                let (_, u, m) = live_map[pos_idx];
+                if hero_blocked_by_host(&replayed, 0, u) {
+                    continue;
+                }
+                let before_len = replayed.wounds[u].len();
+                land_wounds_in_order(&mut replayed, u, 1, vec![m]);
+                if replayed.wounds[u].len() < before_len {
+                    live_map.remove(pos_idx);
+                    for entry in &mut live_map {
+                        if entry.1 == u && entry.2 > m {
+                            entry.2 -= 1;
+                        }
+                    }
+                }
+            }
+
+            for epoch in [EPOCH_137_TOUGH_OWNER_PICKS - 1, EPOCH_137_TOUGH_OWNER_PICKS] {
+                let opts = wound_alloc_options(&st, 0, &picks, epoch);
+                if !opts.tough_blocked.is_empty() {
+                    boards_with_tough_block += 1;
+                }
+                if !opts.hero_blocked.is_empty() {
+                    boards_with_hero_block += 1;
+                }
+                // 1. Direct agreement with wounded_tough_lead on the replayed state.
+                let expected_lead = if replayed.alive[0] > 0 && rule_on(epoch, EPOCH_137_TOUGH_OWNER_PICKS) {
+                    wounded_tough_lead(&replayed, 0, epoch)
+                        .and_then(|lm| live_map.iter().find(|&&(_, u, m)| u == 0 && m == lm).map(|&(s, _, _)| s))
+                } else {
+                    None
+                };
+                assert_eq!(opts.tough_lead, expected_lead, "board {board} system {system} epoch {epoch}");
+
+                // 2. Direct agreement with `land_pool_picked` and `AllocPicks::next` for every living slot.
+                let slots_vec: Vec<usize> = live_map.iter().map(|&(s, _, _)| s).collect();
+                let units_vec: Vec<usize> = live_map.iter().map(|&(_, u, _)| u).collect();
+                let at_vec: Vec<[f64; 3]> = live_map.iter().map(|&(_, u, m)| replayed.positions[u][m]).collect();
+                for &(s, _, _) in &live_map {
+                    let mut probe = replayed.clone();
+                    let mut tray = Tray::supplied(vec![]);
+                    tray.offer_wound_alloc("probe".into(), Some(vec![s]));
+                    let mut alloc = AllocPicks {
+                        id: "probe".into(),
+                        picks: vec![s].into_iter(),
+                        slots: slots_vec.clone(),
+                        units: units_vec.clone(),
+                        at: at_vec.clone(),
+                        used: 0,
+                    };
+                    let left = land_pool_picked(&mut probe, 0, 1, &mut alloc, &mut tray, epoch);
+                    let refused = tray.feed().unwrap().wound_choices[0].bad.is_some();
+                    if opts.hero_blocked.contains(&s) {
+                        assert_eq!(alloc.used, 0, "hero-blocked slot {s} must be skipped by AllocPicks::next (board {board})");
+                        assert_eq!(left, 1);
+                        assert!(!refused);
+                    } else if opts.tough_blocked.contains(&s) {
+                        assert!(refused, "tough-blocked slot {s} must be refused by land_pool_picked (board {board} epoch {epoch})");
+                    } else {
+                        assert!(opts.legal.contains(&s), "unblocked living slot {s} must be legal (board {board})");
+                        assert_eq!(alloc.used, 1, "legal slot {s} must be accepted by AllocPicks::next (board {board})");
+                        assert_eq!(left, 0);
+                        assert!(!refused, "non-tough-blocked legal slot {s} must NOT be refused by land_pool_picked (board {board} epoch {epoch})");
+                    }
+                }
+            }
+        }
+        assert!(boards_with_tough_block > 20, "property test must exercise Tough blocking ({boards_with_tough_block})");
+        assert!(boards_with_hero_block > 20, "property test must exercise Hero-last blocking ({boards_with_hero_block})");
+        assert!(boards_with_tied_tough > 20, "property test must exercise multi-wounded Tough boards ({boards_with_tied_tough})");
+    }
+
+    #[test]
+    fn strafing_pick_checks_round_weapons_filters_crossing_and_nearest_tie() {
+        use crate::acts::EPOCH_73_V36;
+        use crate::state::Weapon;
+        // human_strafe_drop_open: epoch 73 gate, non-AI, > 0.1"
+        assert!(!human_strafe_drop_open(EPOCH_73_V36 - 1, 6.0, false), "below epoch 73 closed");
+        assert!(!human_strafe_drop_open(EPOCH_73_V36, 6.0, true), "AI unit skipped");
+        assert!(!human_strafe_drop_open(EPOCH_73_V36, 0.1, false), "0.1\" boundary skipped");
+        assert!(human_strafe_drop_open(EPOCH_73_V36, 0.11, false), "above 0.1\" open");
+
+        let plain = Weapon { name: "Rifle".into(), range: 24.0, attacks: 1, count: 1, ap: 0, rules: vec![] };
+        let strafe35 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Strafing".into()] };
+        let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
+        let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
+        let mk = |alive: bool, in_reserve: bool, attached: bool, x_in: f64, z_in: f64| StrafeEnemy {
+            alive, in_reserve, attached, centre_xz: [x_in * IN2M, z_in * IN2M],
+            discs: vec![[x_in * IN2M, z_in * IN2M, 0.02]],
+        };
+        let enemies = vec![
+            mk(false, false, false, 8.0, 0.0), // dead
+            mk(true, true, false, 8.0, 0.0),   // in reserve
+            mk(true, false, true, 8.0, 0.0),   // attached hero
+            mk(true, false, false, 2.0, 0.0),  // farther from unit centre at 10"
+            mk(true, false, false, 7.0, 0.0),  // nearest crossed eligible (3" away)
+            mk(true, false, false, 5.0, 5.0),  // not crossed
+        ];
+        // Once per round gate & empty trails & non-strafing weapons
+        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), None);
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+
+        // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
+        assert_eq!(
+            strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            Some(StrafePick { target_index: 4, rule_name: "Crossing Strike" })
+        );
+        // 3.5 Strafing wording when only Strafing carried
+        assert_eq!(
+            strafing_pick(-1, 2, &[strafe35], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            Some(StrafePick { target_index: 4, rule_name: "Strafing" })
+        );
+        // Tie breaking: first crossed enemy wins when exactly equidistant (symmetric +/-z around [5", 0])
+        let tie_leg = [([5.0 * IN2M, -2.0 * IN2M], [5.0 * IN2M, 2.0 * IN2M])];
+        let tied = vec![mk(true, false, false, 5.0, -1.0), mk(true, false, false, 5.0, 1.0)];
+        assert_eq!(
+            strafing_pick(-1, 2, &[cross36], EPOCH_73_V36, [5.0 * IN2M, 0.0], &tie_leg, &tied),
+            Some(StrafePick { target_index: 0, rule_name: "Crossing Strike" })
+        );
     }
 }

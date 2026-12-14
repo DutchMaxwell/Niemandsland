@@ -330,6 +330,9 @@ pub struct PlainLedger {
     vs_mark_round: i64,
     #[serde(default)]
     growth: i64,
+    /// The part of `growth` earned by ignoring wounds. Absent in older recordings.
+    #[serde(default)]
+    growth_regenerative_strength: i64,
     /// Wave 4 follow-up — `unit_properties["vengeance_markers"]` (main.gd:
     /// 5898), the Vengeance marker pool ON the unit (the destroyer's bank).
     /// Absent from every corpus recorded before this key, and `0` there — an
@@ -1172,6 +1175,7 @@ pub(crate) fn state_of(
         retreating_strike_round: vec![-1; n],
         mind_control_moved_round: vec![-1; n],
         growth_markers: vec![0; n],
+        growth_regenerative_strength: vec![0; n],
         vengeance_markers: vec![0; n],
         spot_markers: vec![0; n],
         tag_markers: vec![0; n],
@@ -1338,7 +1342,13 @@ pub fn fold_ledger(
         st.act_moved_round[ui] = r;
     }
     st.teleport_used[ui] = ledger.teleport.as_ref().map(|t| t.used).unwrap_or(false);
-    st.growth_markers[ui] = ledger.growth;
+    let wounds = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES) {
+        ledger.growth_regenerative_strength.min(ledger.growth).max(0)
+    } else {
+        0
+    };
+    st.growth_markers[ui] = ledger.growth - wounds;
+    st.growth_regenerative_strength[ui] = wounds;
     st.vengeance_markers[ui] = ledger.vengeance_markers;
     st.spot_markers[ui] = ledger.spot_markers;
     st.tag_markers[ui] = ledger.tag_markers;
@@ -1817,6 +1827,22 @@ mod tests {
             .expect("state");
         assert_eq!(new.growth_round[0], new.round, "from 136 the sweep ran after the arrival");
         assert_eq!(new.growth_markers[0], 2, "the recorded count still folds");
+    }
+
+    #[test]
+    fn growth_input_separates_the_bearers_ignored_wounds_from_unit_kills() {
+        let mut st = state_of(LEDGER_PLAIN);
+        let mixed: super::PlainLedger = serde_json::from_str(
+            r#"{"growth":3,"growth_regenerative_strength":1}"#,
+        ).unwrap();
+        super::fold_ledger(&mut st, 1, &mixed, 144, 1, false, -1);
+        assert_eq!((st.growth_markers[1], st.growth_regenerative_strength[1]), (3, 0));
+        let epoch = crate::acts::PENDING_EPOCH_GROWTH_BALANCES;
+        super::fold_ledger(&mut st, 1, &mixed, epoch, 1, false, -1);
+        assert_eq!(st.growth_markers[1], 2);
+        assert_eq!(st.growth_regenerative_strength[1], 1);
+        assert_eq!(st.growth_regenerative_strength[0], 0);
+        assert_eq!(st.growth_markers[0], 2, "the other bearer keeps its own count");
     }
 
     /// Wave 3 step 2 — `fold_ledger` on its own (the Godot seam calls it

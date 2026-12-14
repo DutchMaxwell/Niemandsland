@@ -47,8 +47,8 @@ static func chapters() -> Array:
 			"goal": "Casters, tokens and spell range.", "scenario": "res://assets/tutorial/scenarios/s_spell_casting.nml"},
 		{"id": "S-09", "title": "Mission objectives",
 			"goal": "Hold objectives and win the mission.", "scenario": "res://assets/tutorial/scenarios/s09_objectives.nml"},
-		{"id": "S-10", "title": "Ins Niemandsland — face NACHTMAHR",
-			"goal": "A short real game against the solo AI.", "scenario": "res://assets/tutorial/scenarios/s10_finale.nml"},
+		{"id": "S-10", "title": "Assisted first game",
+			"goal": "Play with smaller forces against the easiest solo opponent.", "scenario": "res://assets/tutorial/scenarios/s10_finale.nml"},
 	]
 
 

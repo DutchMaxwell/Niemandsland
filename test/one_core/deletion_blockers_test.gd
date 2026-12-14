@@ -120,18 +120,20 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
 ## one-core-deploy/roll-off: no table code draws roll-off dice. The guided and the online/hotseat roll-off hand a seed
 ## to `DeploymentRollOff.from_seed` (door `NmlCore.roll_off_seeded`, the core seeds the stream and names the winner);
-## the arena's `SoloController.roll_off` asks `DeploymentRollOff.core_roll` on its game stream; neither has an
-## absent-core branch, and the roll-off file holds no generator of its own (P-1: the online host mints a seed, no
-## `randomize()`) and the arena keeps no scripted-roller copy. The objective layout's roll-off is drawn inside the
-## core's `objectives::generate` (door `NmlCore.objectives_generate`).
+## the arena's `SoloController.roll_off` hands `_rng` directly to `NmlCore.roll_off_stream` so the binding owns stream
+## advancement (no `DeploymentRollOff.core_roll` wrapper remains); neither has an absent-core branch, the roll-off file
+## holds no generator of its own (P-1: the online host mints a seed, no `randomize()`) and the arena keeps no
+## scripted-roller copy. The objective layout's roll-off is drawn inside the core's `objectives::generate` (door
+## `NmlCore.objectives_generate`).
 ## RED: put a `randi_range(1, 6)` or a generator back, compare the dice again instead of reading the core's winner, drop
-## the door call, give `from_seed`/`core_roll` a fallback, or give `roll_off` a `roller` that compares dice itself.
+## the door call, bring back `core_roll` or table-side `.state =`, give `from_seed`/`roll_off` a fallback, or give
+## `roll_off` a `roller` that compares dice itself.
 func test_no_table_code_draws_roll_off_dice() -> void:
 	var roll_off_file := _source("res://scripts/deployment_roll_off.gd")
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func from_seed(", ".call(\"roll_off_seeded\""],
 			["res://scripts/deployment_roll_off.gd", "func _host_roll(", "from_seed("],
 			["res://scripts/main.gd", "func _solo_deploy_roll_off(", "DeploymentRollOff.from_seed("],
-			["res://scripts/solo/solo_controller.gd", "func roll_off(", "core_roll("]]:
+			["res://scripts/solo/solo_controller.gd", "func roll_off(", ".call(\"roll_off_stream\", _rng)"]]:
 		var body := _span(_source(site[0]), site[1])
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
@@ -144,11 +146,11 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
 	assert_bool(roll_off_file.contains("RandomNumberGenerator.new()") or roll_off_file.contains("randomize()")) \
 		.override_failure_message("deployment_roll_off.gd holds a generator of its own").is_false()
-	var helper := _span(roll_off_file, "static func core_roll(")
-	assert_bool(helper.contains("randi_range(")).override_failure_message("core_roll draws its own dice").is_false()
-	assert_bool(helper.contains("class_exists(") or helper.contains("== null")) \
-		.override_failure_message("core_roll keeps an absent-core branch").is_false()
-	assert_bool(helper.contains(".call(\"roll_off\", rng.state)")).override_failure_message("core_roll does not ask the core").is_true()
+	assert_bool(roll_off_file.contains("func core_roll(")) \
+		.override_failure_message("deployment_roll_off.gd must not keep core_roll; the core binding owns stream advancement").is_false()
+	var sc_roll := _span(_source("res://scripts/solo/solo_controller.gd"), "func roll_off(")
+	assert_bool(sc_roll.contains(".state =") or sc_roll.contains("class_exists(") or sc_roll.contains("== null")) \
+		.override_failure_message("SoloController.roll_off must not advance rng.state or keep an absent-core branch").is_false()
 
 
 ## one-core-deploy 2.1: the AI's deployment draws and spots come from the rules core. `deploy_begin` asks
@@ -329,13 +331,19 @@ func test_the_table_beat_runners_are_gone() -> void:
 
 
 ## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
-## player's drop). RED: the AI's planner paths, the AI held line or the table's shot profile build back in its body.
+## player's drop), and eligibility + nearest-crossed-target selection ask the core (`CoreActivation.strafing_pick` /
+## `CoreActivation.human_strafe_drop_open`). RED: table crossing scan, sort or min-move check back in their bodies.
 func test_the_table_strafe_has_no_ai_arm() -> void:
 	var body := _span(_source(MAIN), "func _solo_apply_strafing(")
 	assert_str(body).override_failure_message("_solo_apply_strafing not found: the scan is blind").is_not_empty()
-	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot"]:
-		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI arm is back: %s" % f).is_false()
+	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot",
+			"trails_cross_unit_bases(", "sort_custom(", "AiShooting.strafing_profiles("]:
+		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI/rule arm is back: %s" % f).is_false()
+	assert_bool(body.contains("CoreActivation.strafing_pick(")).override_failure_message("the table strafe lost its core door").is_true()
 	assert_bool(body.contains("_solo_human_free_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
+	var drop := _span(_source(MAIN), "func _solo_human_strafing(")
+	assert_bool(drop.contains("CoreActivation.human_strafe_drop_open(")).override_failure_message("_solo_human_strafing lost its core drop gate").is_true()
+	assert_bool(drop.contains("<= 0.1")).override_failure_message("_solo_human_strafing keeps its own min-move threshold").is_false()
 
 
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
@@ -774,8 +782,10 @@ func test_the_table_melee_gap_is_gone() -> void:
 	var ca_src := _source(ACTIVATION)
 	assert_bool(_span(ca_src, "static func melee_gap(").contains("rules_core().melee_gap(")) \
 		.override_failure_message("melee_gap must ask the core").is_true()
-	assert_bool(_span(sc_src, "func charge_from_in(").contains("CoreActivation.melee_gap(")) \
-		.override_failure_message("the 3.6 charge-from distance must be the core's gap").is_true()
+	assert_bool(_span(sc_src, "func charge_from_in(").contains("CoreActivation.charge_from_in(")) \
+		.override_failure_message("charge_from_in must forward through CoreActivation.charge_from_in").is_true()
+	assert_bool(_span(ca_src, "static func charge_from_in(").contains("rules_core().charge_from_in(")) \
+		.override_failure_message("CoreActivation.charge_from_in must ask the core").is_true()
 
 
 ## Code Red d3 (planner family): a unit's weapon profiles are the core's (`NmlCore.weapon_profiles`); AiShooting's own
@@ -1415,6 +1425,7 @@ func test_no_table_code_filters_or_judges_the_mission_reserves() -> void:
 	for pair: Array in [[slots, "\"mission_reserve_sides\"", "who == role"],
 			[lost, "mission_reserve_round(", "on_table += 1"], [lost, "mission_reserve_round(", "get_game_units_for_player"],
 			[rolls, "mission_reserve_round(", "get_game_units_for_player"], [rolls, "mission_reserve_round(", "round_number < "],
+			[rolls, "_solo_tray_show(", "_solo_tray_roll("],
 			[judge, "\"mission_reserve_judge\"", "point_in_deploy_zone("], [judge, "\"mission_reserve_judge\"", "gate_violation("],
 			[stamp, "\"mission_arrivals\"", "get_game_units_for_player"], [stamp, "\"mission_arrivals\"", "round_number < from_round"]]:
 		var body: String = pair[0]
@@ -1603,6 +1614,16 @@ func test_the_table_sighted_count_is_gone() -> void:
 		"_solo_sighted_count does not ask the core").is_true()
 
 
+func test_melee_hover_reads_centre_sight_without_deciding_it() -> void:
+	var src := _source(MAIN)
+	var query := _span(src, "func _solo_has_los(")
+	var hover := _span(src, "func _solo_update_los_line(")
+	assert_bool(query.contains(".unit_terrain_los(")).override_failure_message("centre sight bypasses the core").is_true()
+	assert_bool(query.contains("return false") or query.contains("return true")).is_false()
+	assert_bool(hover.contains("_solo_has_los(")).is_true()
+	assert_bool(hover.contains("is_aircraft(") or hover.contains(".terrain_los(")).is_false()
+
+
 ## D7 drop: once the judge asked the core, the table's member list for it had no caller left. RED: bring it back.
 func test_the_reinforcement_chain_is_gone() -> void:
 	assert_bool(_source(CONTROLLER).contains("func reinforcement_chain(")) \
@@ -1707,7 +1728,7 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 		assert_bool(body.contains("AiEv.core.%s(" % pair[1])).override_failure_message("%s must ask the core" % pair[0]).is_true()
 		for gone in ["match role", "for rd in", "for base in", "clampi(", "while inter <"]:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
-	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
+	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS", "const CAST_BASE_TARGET", "const AURA_RANGE_IN"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
 
 

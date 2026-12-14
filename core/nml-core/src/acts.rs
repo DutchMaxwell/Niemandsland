@@ -1169,6 +1169,9 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 /// - MIRROR: `act_recorder.gd` stamps 141 in the same change.
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
+/// Keep the model's ignored wounds separate from the unit's Growth markers.
+pub const PENDING_EPOCH_GROWTH_BALANCES: u32 = 145;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

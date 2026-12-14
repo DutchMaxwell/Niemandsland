@@ -1119,6 +1119,7 @@ mod tests {
         rep!(delayed_action_round);
         rep!(coordinate_via_round);
         rep!(growth_markers);
+        rep!(growth_regenerative_strength);
         rep!(growth_round);
         rep!(growth_strike_round);
         rep!(mind_control_moved_round);

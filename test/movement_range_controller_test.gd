@@ -37,6 +37,33 @@ func test_move_bands_slow() -> void:
 	assert_int(b["rush"]).is_equal(8)       # 12 - 4
 
 
+func test_printed_bands_keep_signed_deltas_and_one_widening_name_without_a_book() -> void:
+	var controller := _controller()
+	for row in [
+		[[], 6, 12, []],
+		[["Slow", "Slow(2)"], 4, 8, []],
+		[["Fast", "Fast(2)", "Slow"], 6, 12, ["Fast"]],
+		[["Slow", "Fast(2)", "Swift", "Fast"], 8, 16, ["Fast"]],
+		[["Swift(2)", "Slow"], 6, 12, []],
+		[["Fastest", "Slower"], 6, 12, []],
+	]:
+		var applied := []
+		var bands := controller.move_bands_for_props({"special_rules": row[0]}, applied)
+		assert_dict(bands).is_equal({"advance": row[1], "rush": row[2], "charge": row[2]})
+		assert_array(applied).is_equal(row[3])
+
+
+func test_printed_movement_uses_the_core_even_without_a_board() -> void:
+	var core := CoreActivation.rules_core()
+	if not core.has_method("printed_move_delta") or not core.has_method("base_move_bands"):
+		fail("printed movement queries missing from the core")
+		return
+	assert_vector(core.base_move_bands()).is_equal(Vector2i(6, 12))
+	assert_vector(core.printed_move_delta("gf", "Slow", false)).is_equal(Vector2i(-2, -4))
+	assert_vector(core.printed_move_delta("gf", "Slow", true)).is_equal(Vector2i.ZERO)
+	assert_that(core.printed_move_delta("gf", "Fast Aura", false)).is_null()
+
+
 func test_move_bands_unrelated_rule_is_normal() -> void:
 	var b := _controller().move_bands_for_props({"special_rules": ["Fearless", "Caster(2)"]})
 	assert_int(b["advance"]).is_equal(6)
@@ -57,6 +84,33 @@ func test_move_bands_spell_stamp_buff_and_debuff() -> void:
 	var floored := _controller().move_bands_for_props({"spell_move_mod": {"advance": -9, "rush": -20}})
 	assert_int(floored["advance"]).is_equal(0)
 	assert_int(floored["rush"]).is_equal(0)
+
+
+func test_move_bands_spell_stamp_missing_zero_opposite_and_charge_floor() -> void:
+	# A missing and an explicit-zero stamp leave the printed 6"/12" bands and Charge = Rush.
+	var missing := _controller().move_bands_for_props({})
+	assert_int(missing["advance"]).is_equal(6)
+	assert_int(missing["rush"]).is_equal(12)
+	assert_int(missing["charge"]).is_equal(12)
+	var zero := _controller().move_bands_for_props({"spell_move_mod": {"advance": 0, "rush": 0}})
+	assert_int(zero["advance"]).is_equal(6)
+	assert_int(zero["rush"]).is_equal(12)
+	assert_int(zero["charge"]).is_equal(12)
+	# Opposite signs land on their own band; the Rush offset also feeds Charge.
+	var opposite := _controller().move_bands_for_props({"spell_move_mod": {"advance": 2, "rush": -4}})
+	assert_int(opposite["advance"]).is_equal(8)
+	assert_int(opposite["rush"]).is_equal(8)
+	assert_int(opposite["charge"]).is_equal(8)
+	var rush_buff := _controller().move_bands_for_props({"spell_move_mod": {"rush": 4}})
+	assert_int(rush_buff["rush"]).is_equal(16)
+	assert_int(rush_buff["charge"]).is_equal(16)
+	# A negative raw Rush (12 - 20 = -8) with a positive charge-only extra (Rapid Charge, +4) floors the Charge
+	# band independently: Charge 0, never the extra alone (a clamp before the charge would wrongly give 4).
+	var charge_floor := _controller().move_bands_for_props({
+		"game_system": "gf", "faction_folder": "alien_hives",
+		"special_rules": ["Rapid Charge"], "spell_move_mod": {"rush": -20}})
+	assert_int(charge_floor["rush"]).is_equal(0)
+	assert_int(charge_floor["charge"]).is_equal(0)
 
 
 func test_move_bands_granted_rule_string_counts() -> void:

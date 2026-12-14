@@ -206,6 +206,9 @@ existing deployment parity suites green with zero script errors.
   within 9" of all other models"; AoF: Skirmish p.7 6"). No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/place_models.rs`, `test/one_core/core_place_models_door_test.gd` (sweep against
   the frozen table drop, planted fault), identity games. Epoch: none.
+- [x] 13.2 refactor(deploy): the AI reads the fixed grid clearance from `NmlCore.deploy_footprint_radius`
+  (`deployment::deploy_footprint_radius`) using the living model count and largest base, including joined heroes.
+  The checked placement offsets stay separate. Proof in `test/solo_zone_layout_test.gd` and the deployment tests.
 
 ## 14. Census bookings, 12.12. (doors and relabels without behaviour change)
 
@@ -241,3 +244,15 @@ existing deployment parity suites green with zero script errors.
   when placing a Scout) is decided by the core door `NmlCore.deploy_place` (`deployment::deploy_turn_enemy_bases` /
   `deploy_turn_for_enemies`) from unfiltered enemy bases + `enemy_scouts`; `SoloController.deploy_spot` and
   `bases_of_slot` drop their `non_scout_only` / `non_vanguard_only` rule filters and stay pure adapters.
+- [x] 15.6 refactor(deploy): `NmlCore.roll_off_stream` owns advancing the caller's `RandomNumberGenerator` inside the
+  GDExtension binding (`get_state()` -> `deployment::roll_off_traced` -> `set_state()`), retiring the
+  `DeploymentRollOff.core_roll` GDScript wrapper and emptying `groups.deploy_sequence` (`-7` counted lines, 0 adapter
+  growth). `SoloController.roll_off` hands `_rng` directly to `roll_off_stream`; no dice or stream-state logic remains
+  in table code.
+- [x] 15.7 refactor(deploy): `NmlCore.arrival_turn` selects the next offer from fresh held units and the previous
+  offer, preserving the single opportunity per side in hotseat and online and the existing solo alternation.
+- [x] 15.8 refactor(deploy): move mission reserve dice draws into the rules core (`deployment::mission_arrival_draw`,
+  exposed as stream-bound `NmlCore.mission_arrivals_draw` via `NmlCore.bind_dice_stream`), share `_solo_tray_show` to
+  display core-drawn faces in the real dice tray without re-rolling, route `main._solo_mission_reserve_rolls` and `SoloController.mission_arrival_rolls` through the core door
+  preserving draw order, round guard, tray display and battle/dice logs, and reclassify `_solo_mission_reserve_rolls`
+  from `groups.deploy_arrival` into `sweeps.deployment.adapters` (emptying `groups.deploy_arrival`).
