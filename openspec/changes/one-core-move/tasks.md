@@ -233,3 +233,6 @@ file).
 - [x] 5.9 chore(census): classify `bands_for_model`, `bands_for_unit_board` and `_activation_bands` as movement adapters.
   Cover the first valid model, ordered positions and radii, ring sample, missing sampler, warnings and one trace
   flush per query in `test/one_core/core_movement_sample_epoch_door_test.gd`.
+- [x] 5.10 chore(census): RELABEL the raw movement query, its ordered log names, the model preview and the
+  human preview forwarding as movement adapters. Guard the raw pass, ring, drag, logging and recording
+  paths in `core_human_preview_bands_test.gd` and the retired table loop in `deletion_blockers_test.gd`.

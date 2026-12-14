@@ -49,12 +49,7 @@
     "wounds": [],
     "morale": [],
     "objectives": [],
-    "movement": [
-      "scripts/movement_range_controller.gd:move_bands_for_props",
-      "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
-      "scripts/movement_range_controller.gd:ui_bands_for_model",
-      "scripts/movement_range_controller.gd:_with_human_move_rules"
-    ]
+    "movement": []
   },
   "ai_layer": {
     "scripts/solo/mission_catalog.gd:vip_start": "The AI defender's default VIP spot (also the human's when he skips the pick): its own edge's centre line, 3 inches in, one legal spot inside the book's 6-inch edge band; a choice, not a rule outcome",
@@ -550,7 +545,11 @@
         "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing.",
         "scripts/movement_range_controller.gd:bands_for_model": "Resolves model properties, warns by node name if missing and forwards the selected model to _activation_bands.",
         "scripts/movement_range_controller.gd:bands_for_unit_board": "Takes properties from the first valid node and packs all supplied positions and radii in order when terrain sampling is available. Forwards to move_bands_for_props and flushes once.",
-        "scripts/movement_range_controller.gd:_activation_bands": "Packs only the selected model position with a valid terrain sampler. Forwards to move_bands_for_props and flushes once."
+        "scripts/movement_range_controller.gd:_activation_bands": "Packs only the selected model position with a valid terrain sampler. Forwards to move_bands_for_props and flushes once.",
+        "scripts/movement_range_controller.gd:move_bands_for_props": "Pairs core-normalized names and printed movement with registry rows, stamps, spells and terrain. Reports rejection and copies the bands, ordered names and trace from NmlCore.registry_move_bands.",
+        "scripts/movement_range_controller.gd:move_band_rule_names_for_props": "Returns the ordered names from the same raw movement query for the human and solo logs.",
+        "scripts/movement_range_controller.gd:ui_bands_for_model": "Passes the selected model bands and unit to the human preview for the drag cap.",
+        "scripts/movement_range_controller.gd:_with_human_move_rules": "Forwards raw bands, the Musician bonus and maximum Bounding reach to NmlCore.human_preview_bands for the rings and drag cap."
       }
     },
     "weapon_profiles": {
@@ -1479,30 +1478,12 @@
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
     ],
-    "scripts/movement_range_controller.gd:_with_human_move_rules": [
-      "scripts/movement_range_controller.gd:_build_indicator",
-      "scripts/movement_range_controller.gd:ui_bands_for_model"
-    ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",
       "scripts/object_manager.gd:_human_bands"
     ],
     "scripts/movement_range_controller.gd:bands_for_unit_board": [
       "scripts/solo/solo_controller.gd:move_bands_for_unit"
-    ],
-    "scripts/movement_range_controller.gd:move_band_rule_names_for_props": [
-      "scripts/main.gd:_on_battle_log_dropped",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
-    "scripts/movement_range_controller.gd:move_bands_for_props": [
-      "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/movement_range_controller.gd:bands_for_unit_board",
-      "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
-      "scripts/solo/solo_controller.gd:move_bands_for_unit",
-      "tools/prose_gate.gd:_reading"
-    ],
-    "scripts/movement_range_controller.gd:ui_bands_for_model": [
-      "scripts/object_manager.gd:_human_bands"
     ]
   },
   "owners": {

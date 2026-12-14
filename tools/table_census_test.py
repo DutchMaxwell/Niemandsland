@@ -683,6 +683,15 @@ def test_movement_board_queries_are_covered_by_the_movement_sweep():
     assert queries.issubset(sweep["adapters"])
 
 
+def test_raw_and_human_band_queries_stay_in_the_movement_sweep():
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    names = ("move_bands_for_props", "move_band_rule_names_for_props", "ui_bands_for_model", "_with_human_move_rules")
+    queries = {f"scripts/movement_range_controller.gd:{name}" for name in names}
+    queries.update(f"scripts/solo/solo_controller.gd:{name}" for name in ("move_bands_for_unit", "sim_move_bands"))
+    assert not queries.intersection(manifest["groups"]["movement"])
+    assert queries.issubset(manifest["sweeps"]["movement"]["adapters"])
+
+
 def test_regroup_keeps_the_query_and_the_ai_preference_separate():
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     query = "scripts/solo/solo_controller.gd:_regroup_pick"
