@@ -86,3 +86,9 @@ func test_an_import_with_the_ai_box_ticked_seats_the_ai() -> void:
 	army.name = "Synthetic"
 	await _main._on_opr_army_imported(army, 2, true)
 	assert_bool(_main.solo_ai_slots.has(2)).is_true()
+
+
+func test_unticking_the_last_ai_seat_clears_the_designation() -> void:
+	_main.solo_ai_slots = {2: true}
+	_main._on_solo_ai_toggled(false, 2)
+	assert_bool(_main.solo_ai_slots.is_empty()).is_true()
