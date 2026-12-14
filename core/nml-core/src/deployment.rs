@@ -2906,6 +2906,33 @@ pub fn redeploy_unit_facts(reg: &mut crate::rules::Registries, p: &crate::state:
     RedeployUnitFacts { scout, ignores_terrain: kind.ignores_terrain, skirmish: kind.skirmish, hero_index, max_units }
 }
 
+/// The rectangle a side's Re-Deployment scans keep to (`SoloController.redeployment_pass`, solo_controller.gd:8671-8674):
+/// the recorded zone of the FIRST row of the side, in list order, that stands on the table and is not a Scout; the
+/// supplied `fallback` (the full table) when no such row recorded one. A Scout's rectangle is its own extended band and
+/// never the side's zone of record; a row without a rectangle recorded none.
+pub fn redeploy_side_zone(specs: &[UnitSpec], side: &SideDeploy, row_zones: &[Option<Rect>], fallback: Rect) -> Rect {
+    for (i, s) in specs.iter().enumerate() {
+        if s.scout { continue; }
+        if !side.placements.iter().any(|p| p.key == s.key) { continue; }
+        if let Some(Some(zone)) = row_zones.get(i) { return *zone; }
+    }
+    fallback
+}
+
+/// [`redeployment_pass_from`] with each row's OPTIONAL recorded rectangle: the side's zone of record is
+/// [`redeploy_side_zone`] of that side (first recorded non-Scout row on the table), `fallback1`/`fallback2` the supplied
+/// full-table rectangle of each side. The table hands the rectangles over; which one a side scans in is the core's.
+#[allow(clippy::too_many_arguments)]
+pub fn redeployment_pass_from_row_zones(
+    specs1: &[UnitSpec], specs2: &[UnitSpec], side1: &mut SideDeploy, side2: &mut SideDeploy,
+    row_zones1: &[Option<Rect>], row_zones2: &[Option<Rect>], fallback1: Rect, fallback2: Rect,
+    objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32,
+) -> RedeployPass {
+    let zone1 = redeploy_side_zone(specs1, side1, row_zones1, fallback1);
+    let zone2 = redeploy_side_zone(specs2, side2, row_zones2, fallback2);
+    redeployment_pass_from(specs1, specs2, side1, side2, &zone1, &zone2, objectives, board, first_side, rules_epoch)
+}
+
 /// [`redeployment_pass`] with the side that activates next (`first_side` 0 = side 1, 1 = side 2). From
 /// `EPOCH_122_REDEPLOY_BOOK` the book's law: each side holding the rule may re-place up to [`redeploy_cap`] of its
 /// [`redeploy_eligible`] units, the sides alternate one unit at a time starting with `first_side`, and a side that finds
