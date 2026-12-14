@@ -189,3 +189,7 @@ file).
   (preserving legacy always-on penalty through epoch 72, no-placement vs same-activation vs stale-activation checks
   from epoch 73, empty-board no-trace behavior, and exact single `band_trace` line; `move_bands_for_props` stays
   counted while remaining band rules are ported).
+
+## Census bookings, 2026-12-13
+
+- [x] 5.7 refactor(movement): the spell movement offsets and the final nonnegative band assembly of `move_bands_for_props` come from `NmlCore.fold_move_bands`.
