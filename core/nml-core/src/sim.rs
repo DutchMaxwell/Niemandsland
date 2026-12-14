@@ -12602,11 +12602,246 @@ fn say_melee(tray: &mut Tray, side: i64, text: String) {
 /// the sides counted with their joined heroes, then on the dice path the move's Dangerous terrain test
 /// (`_run_ai_dangerous(unit, dang)`: one die per affected model; `no_dangerous` is the RED switch of the MOVE's
 /// test, which the gate turns off when the tray already spent that leg, so this later test ignores it).
+/// Result of the epoch-146 post-melee 1" charger separation solver (`PENDING_EPOCH_POST_MELEE_SEPARATION`).
+struct PostMeleeSep {
+    movers: Vec<crate::mv::step::Mover>,
+    end: Vec<geom::V3>,
+    dist_in: f64,
+    separated_1in: bool,
+}
+
+fn post_melee_chain(st: &State, host: usize, hero_attach: bool) -> Vec<usize> {
+    std::iter::once(host)
+        .chain(st.attached[host].iter().copied().filter(|&h| hero_attach && st.alive[h] > 0))
+        .collect()
+}
+
+fn min_unit_enemy_gap_in(st: &State, chain: &[usize], enemy_unit: usize) -> f64 {
+    let mut best = f64::INFINITY;
+    for &u in chain {
+        for (m, &p) in st.positions[u].iter().enumerate() {
+            let ru = st.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+            for (j, &q) in st.positions[enemy_unit].iter().enumerate() {
+                let rv = st.radii[enemy_unit].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+                let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(enemy_unit)) / IN2M;
+                best = best.min(g);
+            }
+        }
+    }
+    best
+}
+
+fn min_all_enemy_gap_in(st: &State, chain: &[usize]) -> f64 {
+    let side = st.player[chain[0]];
+    (0..st.units())
+        .filter(|&v| st.alive[v] > 0 && !st.dormant[v] && st.player[v] != side && !st.positions[v].is_empty())
+        .map(|v| min_unit_enemy_gap_in(st, chain, v))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Canonical backward unit direction (XZ) away from the fought enemy: average outward contact normal
+/// from contacting enemy bases toward the charger, falling back to nearest-pair outward normals and
+/// then centroid-to-centroid so asymmetric casualties never tilt the pullback along the enemy line.
+fn pullback_away_dir(st: &State, chain: &[usize], fought: &[usize]) -> [f64; 2] {
+    let (mut sx, mut sz) = (0.0f64, 0.0f64);
+    for &u in chain {
+        for (m, &p) in st.positions[u].iter().enumerate() {
+            let ru = st.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+            for &v in fought {
+                for (j, &q) in st.positions[v].iter().enumerate() {
+                    let rv = st.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+                    let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(v)) / IN2M;
+                    if g <= BASE_CONTACT_EPSILON_IN + 0.05 {
+                        let (dx, dz) = (p[0] - q[0], p[2] - q[2]);
+                        let len = dx.hypot(dz);
+                        if len > 1e-6 { sx += dx / len; sz += dz / len; }
+                    }
+                }
+            }
+        }
+    }
+    if sx.hypot(sz) <= 1e-4 {
+        for &u in chain {
+            for (m, &p) in st.positions[u].iter().enumerate() {
+                let ru = st.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+                let mut near: Option<(f64, [f64; 3])> = None;
+                for &v in fought {
+                    for (j, &q) in st.positions[v].iter().enumerate() {
+                        let rv = st.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+                        let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(v)) / IN2M;
+                        if near.is_none_or(|n| g < n.0) { near = Some((g, q)); }
+                    }
+                }
+                if let Some((_, q)) = near {
+                    let (dx, dz) = (p[0] - q[0], p[2] - q[2]);
+                    let len = dx.hypot(dz);
+                    if len > 1e-6 { sx += dx / len; sz += dz / len; }
+                }
+            }
+        }
+    }
+    if sx.hypot(sz) <= 1e-4 {
+        let all_pos = |us: &[usize]| -> Vec<[f64; 3]> { us.iter().flat_map(|&u| st.positions[u].iter().copied()).collect() };
+        let (c, d) = (geom::centre(&all_pos(chain)), geom::centre(&all_pos(fought)));
+        (sx, sz) = ((c[0] - d[0]) as f64, (c[2] - d[2]) as f64);
+    }
+    let len = sx.hypot(sz);
+    if len > 1e-6 { [sx / len, sz / len] } else { [0.0, 1.0] }
+}
+
+fn pseg_m(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (abx, abz) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = abx * abx + abz * abz;
+    let t = if l2 <= 0.0 { 0.0 } else { (((p[0] - a[0]) * abx + (p[1] - a[1]) * abz) / l2).clamp(0.0, 1.0) };
+    (p[0] - (a[0] + abx * t)).hypot(p[1] - (a[1] + abz * t))
+}
+
+/// GF/AoF 3.6.1 p.1 post-melee 1" charger separation (`PENDING_EPOCH_POST_MELEE_SEPARATION`):
+/// moves the charging chain straight back the minimum legal distance that reaches >= 1" base-edge
+/// separation from every living enemy model (extending past 1" when wrapped flanks require it).
+/// When terrain, table edges, or other units prevent reaching >= 1", picks the legal backward position
+/// maximizing enemy base-edge gap (never moving toward the enemy or into a clear enemy's 1" zone);
+/// returns `None` when no legal backward move improves separation (unit stays put).
+fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, seams: Seams) -> Option<PostMeleeSep> {
+    if !t.is_valid() { return None; }
+    let chain = post_melee_chain(next, si, seams.hero_attach);
+    let fought = post_melee_chain(next, ti, seams.hero_attach);
+    let movers: Vec<crate::mv::step::Mover> = chain.iter()
+        .flat_map(|&u| (0..next.positions[u].len()).map(move |m| crate::mv::step::Mover { unit: u, model: m }))
+        .collect();
+    if movers.is_empty() { return None; }
+    let before_gap = min_all_enemy_gap_in(next, &chain);
+    if before_gap >= 1.0 && crate::mv::legal::rest_illegal(next, t, &chain, seams.rules_epoch).is_empty() {
+        let end = movers.iter().map(|m| geom::to_f32(next.positions[m.unit][m.model])).collect();
+        return Some(PostMeleeSep { movers, end, dist_in: 0.0, separated_1in: true });
+    }
+    let flying = next.profile(si).special_rules.iter().any(|r| r == "Flying");
+    let traversal = next.profile(si).special_rules.iter().any(|r| r == "Traversal");
+    let walls: Vec<[[f32; 2]; 2]> = if flying {
+        Vec::new()
+    } else {
+        t.walls_world_m().iter().copied().chain(t.solid_walls_world_m().iter().copied()).collect()
+    };
+    let others: Vec<([f64; 2], f64)> = if flying || traversal {
+        Vec::new()
+    } else {
+        (0..next.units())
+            .filter(|&u| !chain.contains(&u) && next.alive[u] > 0 && !next.dormant[u] && !next.aircraft[u])
+            .flat_map(|u| (0..next.positions[u].len()).map(move |k| {
+                let p = next.positions[u][k];
+                let r = next.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+                ([p[0], p[2]], r)
+            }))
+            .collect()
+    };
+    let side = next.player[si];
+    let before_clear: Vec<bool> = (0..next.units())
+        .map(|v| next.alive[v] > 0 && !next.dormant[v] && next.player[v] != side && min_unit_enemy_gap_in(next, &chain, v) >= 1.0 - 0.01)
+        .collect();
+    let away = pullback_away_dir(next, &chain, &fought);
+
+    // Returns (wall_blocked, Option<(end, gap, full_sep)>). `wall_blocked` stops scanning further along that ray.
+    let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<(Vec<geom::V3>, f64, bool)>) {
+        let (dx_m, dz_m) = (dir[0] * d_in * IN2M, dir[1] * d_in * IN2M);
+        let mut cand = next.clone();
+        let mut end = Vec::with_capacity(movers.len());
+        for m in &movers {
+            let a = next.positions[m.unit][m.model];
+            let (bx, bz) = ((a[0] + dx_m) as f32 as f64, (a[2] + dz_m) as f32 as f64);
+            let r_m = next.radii[m.unit].get(m.model).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+            if d_in > 1e-4 {
+                let (a2, b2) = ([a[0] as f32, a[2] as f32], [bx as f32, bz as f32]);
+                if walls.iter().any(|w| crate::mv::geom2::seg_seg_distance(a2, b2, w[0], w[1]) < r_m + 0.001) {
+                    return (true, None);
+                }
+                let (af, bf) = ([a[0], a[2]], [bx, bz]);
+                if others.iter().any(|&(oc, or)| {
+                    (af[0] - oc[0]).hypot(af[1] - oc[1]) - r_m - or > -0.0005
+                        && pseg_m(oc, af, bf) - r_m - or < -0.0005
+                }) {
+                    return (true, None);
+                }
+            }
+            let by = crate::sight::surface_y_m(t, [bx, bz], seams.rules_epoch) as f32;
+            let v3 = [bx as f32, by, bz as f32];
+            cand.positions[m.unit][m.model] = geom::to_f64(v3);
+            end.push(v3);
+        }
+        let ill = crate::mv::legal::rest_illegal(&cand, t, &chain, seams.rules_epoch);
+        if ill.iter().any(|i| i.kind == "out_of_bounds" || (!flying && i.kind == "impassable")) {
+            return (true, None);
+        }
+        if ill.iter().any(|i| i.kind != "enemy_within_1in")
+            || (0..cand.units()).any(|v| before_clear[v] && min_unit_enemy_gap_in(&cand, &chain, v) < 1.0 - 0.01)
+        {
+            return (false, None);
+        }
+        let gap = min_all_enemy_gap_in(&cand, &chain);
+        let full = ill.is_empty() && gap >= 1.0;
+        (false, Some((end, gap, full)))
+    };
+
+    // Fast path: straight back along the outward contact normal at 1.0" (handles the common non-wrapped melee).
+    if let (_, Some((end, _, true))) = eval(away, 1.0) {
+        if before_gap <= 0.02 {
+            return Some(PostMeleeSep { movers, end, dist_in: 1.0, separated_1in: true });
+        }
+    }
+
+    const ANGLES_DEG: [f64; 15] = [0.0, 10.0, -10.0, 20.0, -20.0, 30.0, -30.0, 40.0, -40.0, 50.0, -50.0, 60.0, -60.0, 70.0, -70.0];
+    const STEP_IN: f64 = 0.05;
+    const MAX_STEPS: usize = 120; // up to 6.0" to clear wide wrapped flanks
+    let mut best_full: Option<(f64, f64, Vec<geom::V3>)> = None;
+    let mut best_part: Option<(f64, f64, f64, Vec<geom::V3>)> = None;
+
+    for deg in ANGLES_DEG {
+        let (sin, cos) = deg.to_radians().sin_cos();
+        let dir = [away[0] * cos - away[1] * sin, away[0] * sin + away[1] * cos];
+        for step in 1..=MAX_STEPS {
+            let d = step as f64 * STEP_IN;
+            if best_full.as_ref().is_some_and(|(bd, _, _)| d > *bd + STEP_IN) { break; }
+            let (blocked, res) = eval(dir, d);
+            if blocked { break; }
+            let Some((end, gap, full)) = res else { continue };
+            if full {
+                let (mut lo, mut hi, mut best_end) = ((d - STEP_IN).max(0.0), d, end);
+                for _ in 0..8 {
+                    let mid = (lo + hi) * 0.5;
+                    if let (_, Some((me, _, true))) = eval(dir, mid) {
+                        hi = mid;
+                        best_end = me;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                let take = match &best_full {
+                    None => true,
+                    Some((bd, ba, _)) => hi + 0.02 < *bd || ((hi - *bd).abs() <= 0.02 && deg.abs() < *ba),
+                };
+                if take { best_full = Some((hi, deg.abs(), best_end)); }
+                break;
+            } else if best_full.is_none() && gap > before_gap + 0.005 {
+                let take = match &best_part {
+                    None => true,
+                    Some((bg, bd, ba, _)) => gap > *bg + 0.002
+                        || ((gap - *bg).abs() <= 0.002 && (d + 0.02 < *bd || ((d - *bd).abs() <= 0.02 && deg.abs() < *ba))),
+                };
+                if take { best_part = Some((gap, d, deg.abs(), end)); }
+            }
+        }
+    }
+    if let Some((dist_in, _, end)) = best_full {
+        Some(PostMeleeSep { movers, end, dist_in, separated_1in: true })
+    } else {
+        best_part.map(|(_, dist_in, _, end)| PostMeleeSep { movers, end, dist_in, separated_1in: false })
+    }
+}
+
 /// Validates and applies a player's `post_melee:<unit>` free answer (`<idx>:<x>,<y>,<z>;...` in living chain order:
 /// host then living joined heroes) against the allowance from the post-melee spots, `rest_illegal` and explicit >= 1"
 /// enemy separation. Returns `Ok((cand, moved_any))` or `Err(reason)`.
-fn apply_post_melee(next: &State, t: &Terrain, winner: usize, wname: &str, (band_in, sep): (f64, bool), answer: &str, seams: Seams) -> Result<(State, bool), String> {
-    let chain: Vec<usize> = std::iter::once(winner).chain(next.attached[winner].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)).collect();
+fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wname: &str, (band_in, sep): (f64, bool), answer: &str, seams: Seams) -> Result<(State, bool), String> {
+    let chain = post_melee_chain(next, winner, seams.hero_attach);
     let flat: Vec<(usize, usize)> = chain.iter().flat_map(|&u| (0..next.positions[u].len()).map(move |m| (u, m))).collect();
     let mut cand = next.clone();
     for entry in answer.split(';').filter(|e| !e.is_empty()) {
@@ -12618,26 +12853,50 @@ fn apply_post_melee(next: &State, t: &Terrain, winner: usize, wname: &str, (band
         let &(u, m) = flat.get(idx).ok_or_else(|| format!("model {} is no living model of {wname}", idx + 1))?;
         cand.positions[u][m] = [v[0], v[1], v[2]];
     }
+    let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_POST_MELEE_SEPARATION);
+    let sep_plan = sep_146.then(|| solve_post_melee_separation(next, t, winner, ti, seams)).flatten();
+    let (allow_in, sep_possible) = match &sep_plan {
+        Some(p) if p.separated_1in => (band_in.max(p.dist_in), true),
+        Some(p) => (band_in.max(p.dist_in), false),
+        None if sep_146 => (band_in, false),
+        None => (band_in, true),
+    };
     let label = if sep { "pull-back" } else { "consolidation" };
     let mut moved_any = false;
     for &(u, m) in &flat {
         let (a, b) = (next.positions[u][m], cand.positions[u][m]);
         let d_in = (b[0] - a[0]).hypot(b[2] - a[2]) / IN2M;
-        if d_in > band_in + 0.01 { return Err(format!("{wname}: a model moved {d_in:.1}\" - the {label} allowance is {band_in:.1}\".")); }
+        if d_in > allow_in + 0.01 { return Err(format!("{wname}: a model moved {d_in:.1}\" - the {label} allowance is {allow_in:.1}\".")); }
         moved_any |= d_in * IN2M > 0.0005;
     }
     if sep || moved_any {
-        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain, seams.rules_epoch).into_iter().next() { return Err(format!("{wname}: illegal post-melee position ({})", ill.kind)); }
-        let close = flat.iter().any(|&(u, m)| {
-            let (p, ru) = (cand.positions[u][m], cand.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
-            (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]).any(|v| {
-                cand.positions[v].iter().enumerate().any(|(j, &q)| {
-                    let rv = cand.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                    geom::pair_gap_m(geom::to_f32(p), ru, cand.base_shape(u), geom::to_f32(q), rv, cand.base_shape(v)) / IN2M < 1.0 - 0.01
+        let ill = crate::mv::legal::rest_illegal(&cand, t, &chain, seams.rules_epoch);
+        if sep_146 && !sep_possible {
+            let side = next.player[winner];
+            let violated_clear = (0..cand.units()).any(|v| {
+                next.alive[v] > 0 && !next.dormant[v] && next.player[v] != side
+                    && min_unit_enemy_gap_in(next, &chain, v) >= 1.0 - 0.01
+                    && min_unit_enemy_gap_in(&cand, &chain, v) < 1.0 - 0.01
+            });
+            if let Some(bad) = ill.into_iter().find(|i| i.kind != "enemy_within_1in") {
+                return Err(format!("{wname}: illegal post-melee position ({})", bad.kind));
+            }
+            if violated_clear {
+                return Err(format!("{wname}: must stay at least 1\" away from other enemy units"));
+            }
+        } else {
+            if let Some(bad) = ill.into_iter().next() { return Err(format!("{wname}: illegal post-melee position ({})", bad.kind)); }
+            let close = flat.iter().any(|&(u, m)| {
+                let (p, ru) = (cand.positions[u][m], cand.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
+                (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]).any(|v| {
+                    cand.positions[v].iter().enumerate().any(|(j, &q)| {
+                        let rv = cand.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+                        geom::pair_gap_m(geom::to_f32(p), ru, cand.base_shape(u), geom::to_f32(q), rv, cand.base_shape(v)) / IN2M < 1.0 - 0.01
+                    })
                 })
-            })
-        });
-        if close { return Err(format!("{wname}: must end at least 1\" away from enemy units")); }
+            });
+            if close { return Err(format!("{wname}: must end at least 1\" away from enemy units")); }
+        }
     }
     Ok((cand, moved_any))
 }
@@ -12674,6 +12933,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     let holds = format!("Consolidation: {wname} holds its ground (enemy destroyed, no room to move — {CITE})");
     let wkey = next.roster.keys[winner].clone();
     let pm_id = format!("post_melee:{wkey}");
+    let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_POST_MELEE_SEPARATION);
     let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
@@ -12685,10 +12945,17 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             let moved_to = next.positions[u].clone();
             tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
         }
-        tray.reach_free_hinted(&pm_id, &wkey, vec![if sep { "1" } else { "3" }.into(), if sep { "pullback" } else { "consolidate" }.into()])
+        let hint_band = if sep {
+            let need = sep_146.then(|| solve_post_melee_separation(next, t, winner, ti, seams)).flatten()
+                .map_or(1.0, |p| p.dist_in.max(1.0));
+            if need <= 1.01 { "1".into() } else { format!("{need:.2}") }
+        } else {
+            "3".into()
+        };
+        tray.reach_free_hinted(&pm_id, &wkey, vec![hint_band, if sep { "pullback" } else { "consolidate" }.into()])
     }) {
         let (band_in, what) = if sep { (1.0, "moves back 1\" (the charger separates)") } else { (CONSOLIDATE_WIN_IN, "consolidates up to 3\" (enemy destroyed)") };
-        let (cand, moved) = match apply_post_melee(next, t, winner, &wname, (band_in, sep), &ans, seams) {
+        let (cand, moved) = match apply_post_melee(next, t, (winner, ti), &wname, (band_in, sep), &ans, seams) {
             Ok(v) => v,
             Err(why) => { if let Some((tray, _)) = dice.as_mut() { tray.refuse_free(&pm_id, why); } return; }
         };
@@ -12699,7 +12966,8 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         for u in std::iter::once(winner).chain(next.attached[winner].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
             next.positions[u] = cand.positions[u].clone();
         }
-        say(&mut dice, if !moved { format!("Consolidation: {wname} holds its ground (enemy destroyed — {CITE})") }
+        say(&mut dice, if !moved && sep { format!("Consolidation: {wname} stays put (no legal spot to move back 1\" — {CITE})") }
+            else if !moved { format!("Consolidation: {wname} holds its ground (enemy destroyed — {CITE})") }
             else if sep { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
             else { format!("{wname} consolidates up to 3\" (enemy destroyed — {CITE})") });
         if moved {
@@ -12710,25 +12978,63 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         if let (true, Some(d)) = (n > 0, dice) { roll_consolidate_dangerous(statics, next, winner, wname, n, seams, d); }
         return;
     }
-    let (goal, band_in, what) = if sep {
-        let (c, d) = (geom::centre(&next.positions[si]), geom::centre(&next.positions[ti]));
-        (geom::sub(geom::mul(c, 2.0), d), 1.0, "moves back 1\" (the charger separates)")
+    let (land, what, separated_1in) = if sep_146 {
+        let sep_res = solve_post_melee_separation(next, t, winner, ti, seams);
+        let separated = sep_res.as_ref().is_some_and(|r| r.separated_1in);
+        let land = sep_res.map(|r| {
+            let trails: Vec<Vec<[f32; 2]>> = r.movers.iter().zip(&r.end).map(|(m, e)| {
+                vec![t.to_inch(geom::to_f32(next.positions[m.unit][m.model])), t.to_inch(*e)]
+            }).collect();
+            let flying = next.profile(winner).special_rules.iter().any(|sr| sr == "Flying");
+            let dangerous: Vec<bool> = r.movers.iter().zip(&trails).map(|(m, leg)| {
+                !flying && crate::mv::step::leg_crosses(
+                    leg,
+                    next.radii[m.unit].get(m.model).copied().unwrap_or(DEFAULT_BASE_RADIUS_M),
+                    t,
+                    crate::terrain::is_dangerous,
+                )
+            }).collect();
+            crate::mv::step::Landing {
+                sidestep_spent: false,
+                shorten_covered: true,
+                movers: r.movers,
+                end: r.end,
+                budget_in: r.dist_in,
+                arc_in: r.dist_in,
+                climb_in: 0.0,
+                dangerous,
+                trails,
+                call: None,
+                charge_cut: false,
+                notes: Default::default(),
+            }
+        });
+        let what = if separated { "moves back 1\" (the charger separates)" } else { "moves back partially (blocked from full 1\" separation)" };
+        (land, what, separated)
     } else {
-        // meleefix: the table's planner goal when the transcript carries its inputs (from EPOCH_96_PARITY_BATCH), else the old greedy.
-        let key = next.roster.keys[winner].clone();
-        let plan = dice.as_ref().and_then(|(tray, _)| tray.consolidation_of(&key)).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)).cloned();
-        let goal = match &plan { Some(p) => planned_consolidation_goal(next, winner, p), None => consolidation_goal(next, winner) };
-        let Some(goal) = goal else { return say(&mut dice, holds) };
-        (goal, CONSOLIDATE_WIN_IN, "consolidates up to 3\" (enemy destroyed)")
+        let (goal, band_in, what) = if sep {
+            let (c, d) = (geom::centre(&next.positions[si]), geom::centre(&next.positions[ti]));
+            (geom::sub(geom::mul(c, 2.0), d), 1.0, "moves back 1\" (the charger separates)")
+        } else {
+            // meleefix: the table's planner goal when the transcript carries its inputs (from EPOCH_96_PARITY_BATCH), else the old greedy.
+            let key = next.roster.keys[winner].clone();
+            let plan = dice.as_ref().and_then(|(tray, _)| tray.consolidation_of(&key)).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)).cloned();
+            let goal = match &plan { Some(p) => planned_consolidation_goal(next, winner, p), None => consolidation_goal(next, winner) };
+            let Some(goal) = goal else { return say(&mut dice, holds) };
+            (goal, CONSOLIDATE_WIN_IN, "consolidates up to 3\" (enemy destroyed)")
+        };
+        let land = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(
+            next, t, winner, goal, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD);
+        (land, what, true)
     };
-    let land = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(
-        next, t, winner, goal, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD);
     let dist_in = land.as_ref().map_or(0.0, |l| l.movers.iter().zip(&l.end).map(|(m, e)| geom::length(geom::sub(*e, geom::to_f32(next.positions[m.unit][m.model]))) as f64 / IN2M).fold(0.0_f64, f64::max));
     let moved = dist_in * IN2M > 0.0005;
     if sep {
         // The table says what the models really did (`_solo_consolidate_melee`): the step back, or that no legal spot let them take it.
         say(&mut dice, if moved && auto_pm { format!("Consolidation: {wname} pulls back {dist_in:.1}\" (Auto charge — charger separates, {CITE})") }
-            else if moved { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
+            else if moved && separated_1in && dist_in > 1.05 { format!("Consolidation: {wname} moves back {dist_in:.1}\" to separate by 1\" ({CITE})") }
+            else if moved && separated_1in { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
+            else if moved { format!("Consolidation: {wname} moves back {dist_in:.1}\" (blocked from full 1\" separation — {CITE})") }
             else { format!("Consolidation: {wname} stays put (no legal spot to move back 1\" — {CITE})") });
     } else {
         say(&mut dice, if moved && auto_pm { format!("Consolidation: {wname} consolidates {dist_in:.1}\" (Auto charge — enemy destroyed, {CITE})") }
@@ -12747,12 +13053,14 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         for (i, m) in land.movers.iter().enumerate() {
             next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
         }
-        // Wave 4 (port-entrenched) — consolidation counts as moving. Lead ruling R2 (3.6.1): only a move in the unit's
-        // OWN activation counts for the not-moved rules, so a winner that is not the active unit keeps its own stamp.
-        let own = next.act_moved_round.clone();
-        stamp_moved(next, winner, seams.hero_attach, seams.rules_epoch);
-        if winner != si && !next.attached[si].contains(&winner) {
-            next.act_moved_round = own;
+        if moved {
+            // Wave 4 (port-entrenched) — consolidation counts as moving. Lead ruling R2 (3.6.1): only a move in the unit's
+            // OWN activation counts for the not-moved rules, so a winner that is not the active unit keeps its own stamp.
+            let own = next.act_moved_round.clone();
+            stamp_moved(next, winner, seams.hero_attach, seams.rules_epoch);
+            if winner != si && !next.attached[si].contains(&winner) {
+                next.act_moved_round = own;
+            }
         }
         if let (true, Some(d)) = (n > 0, dice) { roll_consolidate_dangerous(statics, next, winner, name, n, seams, d); }
     }
