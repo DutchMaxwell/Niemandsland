@@ -419,7 +419,7 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	var text_b := _log_from(n_b)
 	assert_bool(done_b.is_empty()).is_false()
 	assert_bool(cancelled).override_failure_message("R9b: post_melee drag did not open").is_true()
-	assert_bool(text_b.contains("no answer to the post-melee move")).override_failure_message("R9b: missing fallback line:\n" + text_b).is_true()
+	assert_str(text_b).contains("automatic post-melee move").not_contains("no answer to the post-melee move")
 	assert_float((att_b.models[0] as ModelInstance).node.global_position.z).override_failure_message("R9b: core goal must move winner toward FarFoeB").is_greater(0.5 * IN2M)
 	RosterSweep.free_units(_main, [att_b, foe_b, spare_b])
 
@@ -451,7 +451,83 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	assert_bool(done_c.is_empty()).override_failure_message("R9c: pull-back charge did not finish").is_false()
 	assert_float(pull_band).override_failure_message("R9c: loser pull-back must open 1\" drag band").is_equal_approx(1.0, 0.01)
 	assert_float(absf((att_c.models[0] as ModelInstance).node.global_position.x - want_x)).is_less(0.005)
+	await _runner.simulate_frames(2)   # Let pending battle-log scrolls finish before disposing of the panel.
 	RosterSweep.free_units(_main, [att_c, foe_c])
+
+
+func test_end_during_pullback_keeps_the_charge_and_both_fatigue_flags() -> void:
+	SoloHarness.instant(_main, false)
+	var att := _unit(1, "First", 1, 0.0, 1, 12)
+	var foe := _unit(2, "Wall", 1, 6.0, 1, 12)
+	var spare := _unit(1, "Second", 1, 12.0, 1, 12)
+	foe.is_activated = true
+	_start_charge(att)
+	assert_bool(bool(_place_charge(att, foe).get("ok", false))).is_true()
+	_main.seed_tray_rng(5)
+	var n: int = _main.battle_log.entries().size()
+	var done: Array = []
+	(func() -> void:
+		await SoloHarness.human_charge(_main, att, foe)
+		done.append(true)).call()
+	var attempted := false
+	# Non-batch dice and pace holds run in real time, independent of headless frame rate.
+	var deadline := Time.get_ticks_msec() + 30000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		if not attempted and CoreActivation.replacing(att):
+			attempted = true
+			await _main.radial_menu_controller.card_end_activation(att)
+			assert_bool(att.is_activated).is_false()
+			assert_bool(CoreActivation.session_open(att.unit_id)).is_true()
+			if not att.is_activated:
+				await _main.radial_menu_controller.card_start_activation(spare)
+				assert_bool(CoreActivation.session_open(spare.unit_id)).is_false()
+				await preload("res://test/support/arrival_facade.gd").next_round(_main)
+				assert_int(_main.opr_army_manager.current_round).is_equal(1)
+			CoreActivation.finish_replace_pick(false)
+		await get_tree().process_frame
+	assert_bool(attempted).override_failure_message("Missing pullback prompt:\n" + _log_from(n)).is_true()
+	assert_array(done).is_equal([true])
+	assert_bool(CoreActivation.finish_replace_pick(true)).is_false()
+	assert_int(_human_charges()).is_equal(1)
+	assert_bool(att.is_activated).is_true()
+	assert_bool(CoreActivation.session_open(att.unit_id)).is_false()
+	assert_bool(att.is_fatigued).is_true()
+	assert_bool(foe.is_fatigued).is_true()
+	for fighter: GameUnit in [att, foe]:
+		assert_bool((fighter.models[0] as ModelInstance).node.has_node("FatiguedMarker")).is_true()
+	var text := _log_from(n)
+	assert_str(text).not_contains("unknown handle")
+	assert_int(text.count("Melee result: ")).is_equal(1)
+	if _human_charges() == 1:
+		# A fresh attacker engages the same defender from the opposite side.
+		SoloHarness.instant(_main, true)
+		_start_charge(spare)
+		var second := spare.models[0] as ModelInstance
+		var wall := foe.models[0] as ModelInstance
+		var contact := SoloController.model_base_radius_m(wall) + SoloController.model_base_radius_m(second)
+		second.node.global_position.x = wall.node.global_position.x + contact
+		assert_bool(bool(CoreActivation.place(_main, spare, 3, {}).get("ok", false))).is_true()
+		n = _main.battle_log.entries().size()
+		await SoloHarness.human_charge(_main, spare, foe)
+		assert_str(_between(_log_from(n), "Second strikes with Blade", "Wall strikes with Blade")).contains("(6+)\n")
+	await _runner.simulate_frames(2)
+	RosterSweep.free_units(_main, [att, foe, spare])
+
+
+func test_loading_during_a_pullback_discards_the_old_positions() -> void:
+	var att := _unit(1, "Charger", 1, 0.0)
+	var replies: Array = []
+	(func() -> void:
+		replies.append(await CoreActivation.pick_post_melee(_main, att, ["1", "pullback"]))).call()
+	assert_bool(CoreActivation.replacing(att)).is_true()
+	CoreActivation.reset_all(_main)
+	var model := att.models[0] as ModelInstance
+	model.node.global_position.x = 2.0 * IN2M
+	await _runner.simulate_frames(2)
+	assert_array(replies).is_equal([""])
+	assert_bool(CoreActivation.finish_replace_pick(true)).is_false()
+	assert_float(model.node.global_position.x).is_equal_approx(2.0 * IN2M, 0.0001)
+	RosterSweep.free_units(_main, [att])
 
 
 ## R10 lifecycle: refused charge keeps Cancel open; first die closes Cancel; REANIM t[1] paid entry merges cleanly (one paid).

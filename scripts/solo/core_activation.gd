@@ -912,8 +912,14 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not replace_pick.is_empty(): await main.get_tree().process_frame
+	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
+		await main.get_tree().process_frame
+	if not is_same(replace_pick.get("out"), out):
+		return ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
+	if not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
+		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
+			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
 	var spots := PackedStringArray()
 	for k in alive.size():
@@ -1150,6 +1156,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
 			var option: String = await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
 				_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
+			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
+				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
 			if id.begins_with("wound_alloc:"):
 				unsaved.erase(str(r["owner"]))
@@ -3994,6 +4002,17 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 
 static var human_charges := 0
 static var _skip_post_melee := ""
+static var _charging: GameUnit
+
+
+## End must wait through the last owner choice and the landing, including both fatigue flags.
+static func charge_pending(main) -> bool:
+	if _charging == null and not replace_pick.has("band"):
+		return false
+	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
+	main._show_toast(prompt if replace_pick.has("band") else "Finish the melee first.")
+	return true
+
 
 ## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
 ## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
@@ -4018,6 +4037,7 @@ static func _merge_paid(t: Array, patch: Dictionary) -> void:
 
 static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := false) -> bool:
 	if not applies(main): return false
+	if charge_pending(main): return true
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
@@ -4057,9 +4077,14 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
 	var show := {"cur": "Charge", "att": attacker, "def": tu}
+	_charging = attacker
 	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"), false,
 		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
 		func(line: Dictionary) -> void: await _melee_line(main, show, line))
+	if str(r["step"]) == "cancelled":
+		if temp_h != 0: core.release(temp_h)
+		return true
+	_charging = null
 	_skip_post_melee = ""
 	main._solo_stage_end()
 	if temp_h != 0: core.release(temp_h)
@@ -4122,6 +4147,8 @@ static var _ending: Dictionary = {}
 ## (the reason is logged and toasted, the player sees why), or answered otherwise (a defect, reported), or this End is
 ## already running (a second press while the dice roll).
 static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
+	if charge_pending(main):
+		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
 		return fall_lock(main, gu)
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or last_target != null or table_struck(gu):
@@ -4922,6 +4949,8 @@ static func reset_all(main) -> void:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
 	_announced.clear()
 	_ending.clear()   # step 69
+	_charging = null
+	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
 	replace_pick.clear()
 	last_target = null
