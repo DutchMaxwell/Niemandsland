@@ -217,16 +217,27 @@ func test_hover_shows_and_clears_the_preview(timeout := 60000) -> void:
 	assert_int(ghosts.ghost_count() + ghosts.line_count()).is_equal(0)
 
 
+func _move_hint() -> String:
+	var hint := _main.get_node_or_null("UI/AutoMoveHint") as Label
+	if hint == null or not hint.is_visible_in_tree():
+		return ""
+	assert_int(hint.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	return hint.text
+
+
 func test_esc_clears_the_hover_preview(timeout := 60000) -> void:
 	var shooter := _shooter(1, "Riflemen", 0.0, 3)
 	var foe := _shooter(2, "Foe", 8.0)
 	await _begin_auto(shooter, AiDecision.Action.CHARGE)
+	assert_str(_move_hint()).contains("lit enemy")
+	assert_str(_move_hint()).contains("Esc or right-click cancels")
 	_main._solo_show_auto_preview(foe)
 	assert_int(_main.landing_preview.ghost_count()).is_equal(3)
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
 	esc.pressed = true
 	await _main._solo_targeting_input(esc)
+	assert_str(_move_hint()).is_empty()
 	assert_bool(_main._solo_target_mode.is_empty()).is_true()
 	assert_int(_main.landing_preview.ghost_count()).is_equal(0)
 
@@ -347,6 +358,8 @@ func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
 	var start: Vector3 = _main.solo_controller.unit_centre(runners)
 	var pt: Vector2 = _main.get_viewport().get_camera_3d().unproject_position(start + Vector3(30.0 * INCH, 0, 0))
 	await _begin_auto(runners, AiDecision.Action.RUSH)
+	assert_str(_move_hint()).contains("point to preview")
+	assert_str(_move_hint()).contains("click to rush")
 	assert_array(_main._solo_target_mode.get("cast_rings", ["no mode"])).override_failure_message("Rush lit an enemy").is_empty()
 	_clock(0)
 	await _hover(pt)   # 30" away, beyond the 12" Rush reach
@@ -363,6 +376,7 @@ func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
 	assert_float(centre.x - start.x).override_failure_message("ghosts not toward the hovered point").is_greater(11.0 * INCH)
 	await _click(pt)
 	await E2EBoot.settle(get_tree())
+	assert_str(_move_hint()).is_empty()
 	assert_bool(runners.is_activated).override_failure_message("the click on the table did not execute").is_true()
 	_assert_on_the_ghosts(landing)
 
@@ -603,6 +617,8 @@ func test_quick_shot_unit_may_shoot_after_a_point_rush(timeout := 60000) -> void
 func test_esc_after_a_point_rush_holds_the_quick_shot(timeout := 60000) -> void:
 	var runner := _quick_shooter("Skirmishers")
 	await _rush_past(runner)
+	assert_str(_move_hint()).contains("lit enemy to shoot")
+	assert_str(_move_hint()).not_contains("Enter")
 	assert_bool(_main._solo_target_mode.has("auto_shot")).override_failure_message("no Quick Shot pick").is_true()
 	var rings: Array = (_main._solo_target_mode.get("cast_rings", []) as Array).duplicate()
 	var esc := InputEventKey.new()
@@ -648,7 +664,7 @@ func _hover_then_click_point(unit: GameUnit, verb: int, offset: Vector3) -> Dict
 	var at: Vector3 = _main.solo_controller.unit_centre(unit) + offset
 	var pt: Vector2 = _main.get_viewport().get_camera_3d().unproject_position(at)
 	await _begin_auto(unit, verb)
-	var entry := {"point_mode": _main._solo_target_mode.has("auto_point"),
+	var entry := {"hint": _move_hint(), "point_mode": _main._solo_target_mode.has("auto_point"),
 		"lit_at_entry": (_main._solo_target_mode.get("cast_rings", []) as Array).size()}
 	_clock(0)
 	await _hover(pt)
@@ -684,6 +700,8 @@ func test_advance_previews_goes_to_a_free_point_then_shoots(timeout := 60000) ->
 	far.is_activated = true
 	var start: Vector3 = _main.solo_controller.unit_centre(shooter)
 	var shot := await _hover_then_click_point(shooter, AiDecision.Action.ADVANCE, Vector3(10.0 * INCH, 0, 0))
+	assert_str(shot["hint"]).contains("point to preview")
+	assert_str(shot["hint"]).contains("click to advance")
 	assert_bool(shot["point_mode"]).override_failure_message("Advance opened no point mode (log: %s)" % _log_text().strip_edges()) \
 		.is_true()
 	assert_int(shot["lit_at_entry"]).override_failure_message("Advance lit enemies before the move").is_equal(0)
@@ -750,6 +768,8 @@ func test_enter_after_a_point_advance_shoots_the_suggestion(timeout := 60000) ->
 func test_esc_after_a_point_advance_holds_fire(timeout := 60000) -> void:
 	var shooter := _shooter(1, "Riflemen", 0.0, 3)
 	await _advance_past(shooter)
+	assert_str(_move_hint()).contains("Enter")
+	assert_str(_move_hint()).contains("Esc or right-click skips the shot")
 	assert_bool(_main._solo_target_mode.has("auto_shot")).override_failure_message("no shot pick after the point Advance") \
 		.is_true()
 	var rings: Array = (_main._solo_target_mode.get("cast_rings", []) as Array).duplicate()
@@ -758,6 +778,7 @@ func test_esc_after_a_point_advance_holds_fire(timeout := 60000) -> void:
 	esc.pressed = true
 	await _main._solo_targeting_input(esc)
 	await E2EBoot.settle(get_tree())
+	assert_str(_move_hint()).is_empty()
 	var text := _log_text()
 	assert_str(text).contains("Advance & Shoot: Riflemen holds its fire")
 	assert_int(_logged_sighted("Riflemen")).override_failure_message("the hold-fire rolled a volley").is_equal(-1)

@@ -8928,8 +8928,12 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	_solo_target_mode["auto_dimmed"] = dimmed
 	_solo_target_mode["auto_dim_rings"] = dimmed.keys().map(func(du: GameUnit) -> Node:   # a dim grey ring each
 		return _solo_spawn_pulse_ring(solo_controller.unit_centre(du), Color(0.6, 0.6, 0.6, 0.35)))
+	var prompt := "Hover a lit enemy to preview, then click to charge"
 	if to_point:
 		_solo_target_mode["auto_point"] = true
+		prompt = "Hover a point to preview, then click to " + ("rush" if verb == AiDecision.Action.RUSH else "advance")
+	_solo_target_mode["auto_hint"] = _make_status_banner("AutoMoveHint",
+		prompt + "  ·  Esc or right-click cancels", STATUS_LANE_BANNER)
 	if band > 0 and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
 		range_ring_controller.show_spell_preview(_solo_unit_nodes(unit), band)
 	if to_point and battle_log != null:
@@ -9258,6 +9262,10 @@ func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked
 
 
 func _solo_end_targeting() -> void:
+	var hint := _solo_target_mode.get("auto_hint") as Label
+	if is_instance_valid(hint):
+		hint.hide()
+		hint.queue_free()
 	_solo_clear_announce(_solo_target_mode.get("cast_rings", []))   # NML-206 candidate markers off
 	_solo_clear_announce(_solo_target_mode.get("auto_dim_rings", []))   # Automodus 1.8c: the dimmed enemies' rings
 	_solo_clear_announce((_solo_target_mode.get("cast_pick_rings", {}) as Dictionary).values())
@@ -9511,6 +9519,9 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 	_solo_target_mode = {"unit": unit, "auto_shot": verb, "auto_valid": lit, "auto_label": label,
 		"auto_suggested": suggested, "cast_rings": lit.map(func(e: GameUnit) -> Node:   # freed by _solo_end_targeting
 			return _solo_lit_ring(e, suggested))}
+	var shortcut := "  ·  Enter accepts the suggestion" if suggested != null else ""
+	_solo_target_mode["auto_hint"] = _make_status_banner("AutoMoveHint",
+		"Click a lit enemy to shoot" + shortcut + "  ·  Esc or right-click skips the shot", STATUS_LANE_BANNER)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"%s: %s — click a lit enemy to shoot, right-click or Esc for no shot" % [unit.get_name(), label])
