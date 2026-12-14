@@ -106,10 +106,11 @@ func test_skip_offer_only_for_sim_experienced() -> void:
 
 func test_skip_offer_lessons_gate_the_resume_point() -> void:
 	# Applying the offer (as the director does on SKIP THE BASICS) makes the resume
-	# lookup land on W2 — the first lesson that is neither completed nor skipped.
+	# lookup land on T-04 — the first lesson that is neither completed nor skipped.
 	var progress := _new_progress()
 	for id in Progress.skip_offer_lessons(true):
-		progress.mark_lesson_completed(id)
+		progress.mark_lesson_skipped(id)
+	assert_int(progress.completed_count(TRACK_IDS)).is_zero()
 	assert_str(progress.first_incomplete(TRACK_IDS)).is_equal("T-04")
 
 

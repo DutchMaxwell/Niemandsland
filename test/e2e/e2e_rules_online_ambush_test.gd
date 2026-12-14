@@ -126,12 +126,78 @@ func test_the_host_asks_only_a_side_with_a_reserve_and_skips_the_empty_one() -> 
 	_end_session()
 
 
+func _guest_done() -> void:
+	_main._on_network_command("ambush_turn_done", {"slot": 2}, GUEST_PEER)
+
+
+func _held(pid: int, title: String) -> GameUnit:
+	var unit := _unit(pid, title)
+	unit.unit_properties["ambush_reserve"] = true
+	unit.unit_properties["special_rules"] = ["Ambush"]
+	_off_table(unit)
+	return unit
+
+
+func _wait_for_host_prompt() -> void:
+	var deadline := Time.get_ticks_msec() + 2000
+	while not Reserve.prompt_open(_main) and Time.get_ticks_msec() < deadline:
+		await _runner.simulate_frames(2)
+	assert_bool(Reserve.prompt_open(_main)).is_true()
+
+
+func test_online_reoffers_only_after_each_owners_placement() -> void:
+	_fake_session()
+	_agreed_automatic_room()
+	_net.remote_unit_visibility_updated.connect(Callable(_main, "_on_remote_unit_visibility_updated"))
+	var host := [_held(1, "HostFirst"), _held(1, "HostSecond")]
+	var guest := [_held(2, "GuestFirst"), _held(2, "GuestSecond")]
+	Reserve.online_ambush_arrivals(_main, 2, 1)
+	for i in range(2):
+		await _wait_for_host_prompt()
+		if not Reserve.prompt_open(_main):
+			_end_session()
+			return
+		assert_int(_ambush_requests_for(2)).is_equal(i)
+		assert_str(Reserve.prompt_text(_main)).contains(host[i].get_name()).not_contains("Guest")
+		E2EBoot.place_unit_at(host[i], Vector3(-0.3, 0, i * 0.1))
+		Reserve.unit_placed(_main)
+		await _runner.simulate_frames(4)
+		assert_bool(Reserve.prompt_open(_main)).is_false()
+		assert_int(_ambush_requests_for(2)).is_equal(i + 1)
+		E2EBoot.place_unit_at(guest[i], Vector3(0.3, 0, i * 0.1))
+		_net.sync_unit_property(guest[i].unit_id, "ambush_arrived_round", 2)
+		_net.sync_unit_visible(guest[i].unit_id, true, false)
+		_guest_done()
+	await get_tree().create_timer(0.25).timeout
+	for u in host + guest:
+		assert_bool(SoloController.unit_in_reserve(u)).is_false()
+	assert_bool(Reserve.prompt_open(_main)).is_false()
+	assert_int(_ambush_requests_for(2)).is_equal(2)
+	assert_int(_logged_containing("no answer")).is_equal(0)
+	_end_session()
+
+
+func test_guest_answer_alone_or_a_missing_peer_cannot_repeat_an_offer() -> void:
+	_fake_session()
+	_agreed_automatic_room()
+	var held := _held(2, "Guest")
+	Reserve.online_ambush_arrivals(_main, 2, 2)
+	_guest_done()
+	await get_tree().create_timer(0.25).timeout
+	assert_int(_ambush_requests_for(2)).is_equal(1)
+	_net.peer_to_slot.erase(GUEST_PEER)
+	await Reserve.online_ambush_arrivals(_main, 2, 2)
+	assert_int(_ambush_requests_for(2)).is_equal(1)
+	assert_bool(SoloController.unit_in_reserve(held)).is_true()
+	_end_session()
+
+
 ## The owner's answer clears the host's wait.
 func test_a_done_message_marks_the_side_answered() -> void:
 	_fake_session()
 	_agreed_automatic_room()
 	_main.set("_ambush_turn_waiters", {2: false})
-	_main._on_network_command("ambush_turn_done", {"slot": 2}, GUEST_PEER)
+	_guest_done()
 	var waiters = _main.get("_ambush_turn_waiters")
 	assert_bool(waiters != null and bool((waiters as Dictionary).get(2, false))) \
 		.override_failure_message("3.4b — ambush_turn_done from the owner must clear the host's wait") \

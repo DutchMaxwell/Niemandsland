@@ -604,7 +604,7 @@ static func scaled_attacks_report(member: GameUnit, profile: Dictionary, sighted
 		int(profile.get("count", 1)), sighted, max_models, str(profile.get("name", "")), has_loadout, names, atks)
 	if str(ans.get("silence", "")) == "no_living_bearers" and member != null:
 		honesty_alarm("dead-weapon volley", "%s tried to fire '%s' with zero living bearers" % [member.get_name(), str(profile.get("name", ""))])
-	return {"attacks": int(ans.get("attacks", 0)), "silent": _volley_silence(str(ans.get("silence", "")))}
+	return {"attacks": int(ans["attacks"]), "bearers": int(ans["bearers"]), "silent": _volley_silence(str(ans["silence"]))}
 
 
 static func _volley_silence(code: String) -> String:
@@ -5566,9 +5566,13 @@ static func sim_move_bands(unit: GameUnit) -> Dictionary:
 
 
 static func musician_move_bonus_in(unit: GameUnit) -> float:
-	if unit == null or not RulesRegistry.unit_rule_active(unit, "Musician"):
-		return 0.0
-	return float(RulesRegistry.unit_param(unit, "Musician", "move_bonus_in", CoreActivation.rules_core().combat_musician_move_bonus_in()))
+	var system := RulesRegistry.system_of_unit(unit)
+	# Live rosters can carry Array[String]. The binding accepts an untyped array including dictionary entries.
+	var rules: Array = []
+	if unit != null:
+		rules.assign(unit.get_special_rules())
+	return float(CoreActivation.rules_core().musician_bearer_bonus_in(rules,
+		RulesRegistry.map_for(system).is_empty(), RulesRegistry.lookup(system, RulesRegistry.faction_of_unit(unit), "Musician")))
 
 
 ## The Bounding family's carried rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...), [] without one.

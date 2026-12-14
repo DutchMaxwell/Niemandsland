@@ -1704,6 +1704,14 @@ impl NmlCore {
             rules_epoch.max(0) as u32)
     }
 
+    /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
+    #[func]
+    fn movement_rule_names(&self, rules: PackedStringArray) -> PackedStringArray {
+        rules.as_slice().iter()
+            .map(|rule| GString::from(nml_core::rules::movement_rule_base_name(&rule.to_string())))
+            .collect()
+    }
+
     /// The rating X of the host's unit-level "Name(X)" rule (`rules::unit_rating`), 0 when absent. `view` is
     /// `AiEv.rules_view` (its `special_rules`; a `{"name": ...}` entry carries no rating, as on the table).
     #[func]
@@ -3302,6 +3310,11 @@ impl NmlCore {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
     }
 
+    #[func]
+    fn profile_waives_sight(&self, indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
+        nml_core::sim::profile_waives_sight(indirect, waiver, own_grant, target_grant)
+    }
+
     /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
     #[func]
     #[allow(clippy::too_many_arguments)]
@@ -3316,6 +3329,7 @@ impl NmlCore {
         let mut d = VarDictionary::new();
         d.set("attacks", rep.attacks);
         d.set("silence", rep.silence.code());
+        d.set("bearers", rep.bearers);
         d
     }
 
@@ -3411,6 +3425,17 @@ impl NmlCore {
     #[func]
     fn combat_musician_move_bonus_in(&self) -> f64 {
         nml_core::sim::MUSICIAN_MOVE_IN
+    }
+
+    /// The bearer's live rule names and the Musician row selected by the current book and epoch.
+    #[func]
+    fn musician_bearer_bonus_in(&self, rules: VarArray, book_empty: bool, row: VarDictionary) -> f64 {
+        let entry = nml_core::rules::Entry {
+            primitive: row.get("primitive").and_then(|v| v.try_to::<GString>().ok()).map(|s| s.to_string()),
+            params: mvcall::flat(&row.get("params").unwrap_or_default()),
+            ..Default::default()
+        };
+        nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
     }
 
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).

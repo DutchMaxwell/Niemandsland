@@ -93,6 +93,8 @@ const GROUP_ROTATION_BROADCAST_INTERVAL: float = 0.1  # 10 Hz
 # Hamburger menu
 @onready var hamburger_button: Button = %HamburgerButton
 @onready var left_panel_scroll: ScrollContainer = $UI/HUD/LeftPanelScroll
+var _menu_fade: Tween
+var _menu_target_open := false
 
 # Dice Roller Plugin UI
 @onready var dice_roller_control: DiceTray = %DiceRollerControl
@@ -3326,9 +3328,10 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 	var saved_human: int = solo_controller.human_slot
 	var saved_ai: int = solo_controller.ai_slot
 	var last := 0
+	var passed := {}
 	while true:
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
-		var step := _arrival_ask(round_number, opener, last, held, {}, 0, null, "hotseat")
+		var step := _arrival_ask(round_number, opener, last, held, passed, 0, null, "hotseat")
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
@@ -3341,7 +3344,8 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
-		await _solo_ambush_human_turn(round_number, pool)
+		var placed := await _solo_ambush_human_turn(round_number, pool)
+		passed[slot] = not placed.any(func(u: Variant) -> bool: return pool.has(u))
 	solo_controller.human_slot = saved_human
 	solo_controller.ai_slot = saved_ai
 
@@ -3380,32 +3384,40 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
 		await _solo_mission_reserve_rolls(round_number)
 	var last := 0
+	var passed := {}
 	while solo_controller != null and opr_army_manager != null:
 		# Read the room again after a local placement, a guest reply or a timeout.
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
-		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, {}, 0, null, "online")
+		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, passed, 0, null, "online")
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
 		last = slot
 		var peer: int = _solo_peer_for_slot(slot)
+		passed[slot] = true
 		if peer == 0:
 			continue
+		var offered := _arrival_ready_units(step, held[slot])
 		if slot == _local_slot():
 			await _online_ambush_owner_turn({"round": round_number, "slot": slot})
-			continue
-		_ambush_turn_waiters[slot] = false
-		network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
-		var waited := 0.0
-		while not bool(_ambush_turn_waiters.get(slot, false)) and waited < _ambush_turn_timeout_s:
-			await get_tree().create_timer(0.1).timeout
-			waited += 0.1
-		var answered := bool(_ambush_turn_waiters.get(slot, false))
-		_ambush_turn_waiters.erase(slot)
-		if not answered:
-			_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [slot, round_number], true)
+		else:
+			_ambush_turn_waiters[slot] = false
+			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
+			if battle_log != null:
+				battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
+			var waited := 0.0
+			while not bool(_ambush_turn_waiters.get(slot, false)) and waited < _ambush_turn_timeout_s:
+				await get_tree().create_timer(0.1).timeout
+				waited += 0.1
+			var answered := bool(_ambush_turn_waiters.get(slot, false))
+			_ambush_turn_waiters.erase(slot)
+			if not answered:
+				_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [slot, round_number], true)
+				continue
+		# A reply alone says nothing about a placement. Both the arrival stamp and reserve flag travel to the host.
+		passed[slot] = not offered.any(func(u: GameUnit) -> bool:
+			return is_instance_valid(u) and not SoloController.unit_in_reserve(u) \
+				and int(u.unit_properties.get("ambush_arrived_round", 0)) == round_number)
 
 
 ## 3.4b: this machine OWNs `slot` — run its own Ambush prompt, then tell the host it is done.
@@ -5242,16 +5254,17 @@ func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Diction
 		granted_indirect: bool, moved: bool = false) -> Dictionary:
 	var pairs: Array = []
 	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
-	var waive_los: bool = (bool(profile.get("indirect", false)) and CoreActivation.indirect_waives(member, not moved, true)) \
-		or granted_indirect or CoreActivation.indirect_granted(null, target)   # GH #325
+	var indirect := bool(profile.get("indirect", false))
+	# Skip gathering the chain's live profiles when the core cannot use the native waiver.
+	var waiver := CoreActivation.indirect_waives(member, not moved, true) if indirect else false
+	var waive_los := bool(CoreActivation.rules_core().profile_waives_sight(
+		indirect, waiver, granted_indirect, CoreActivation.indirect_granted(null, target)))
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
 	if sighted == 0 and _solo_own_gap_refused(member, target, reach_in, waive_los):
 		_solo_log_own_gap_refusal(member, target, str(profile.get("name", "?")))
-	var copies: int = maxi(int(profile.get("count", 1)), 1)
+	var report := SoloController.scaled_attacks_report(member, profile, sighted, int(shot["max"]))
 	return {"pairs": pairs, "sighted": sighted, "alive": member.get_alive_count(),
-		"report": SoloController.scaled_attacks_report(member, profile, sighted, int(shot["max"])),
-		"bearers": SoloController.alive_bearers_of(member, str(profile.get("name", "")),
-			maxi(int(profile.get("attacks", 0)) / copies, 0)) if copies < int(shot["max"]) else -1}
+		"report": report, "bearers": report["bearers"]}
 
 
 ## NML-1073 M5 D6a-B6: one AI shot's table facts for the env-gated shot dump (AiShotRecorder); one-core P3 step 42c:
@@ -11101,6 +11114,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"mode": mode, "round": round_number, "opener": opener,
+		"rules_epoch": AiActRecorder.rules_epoch,
 		"last_activator": last_activator if last_activator > 0 else null, "solo_epoch": solo_epoch,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
@@ -12550,33 +12564,35 @@ func _other_peer_id() -> int:
 	return 2
 
 
-## Toggle the left panel menu visibility with slide animation
+## While closing the panel is still visible, but the button already offers to open it again.
 func _on_hamburger_pressed() -> void:
-	var is_opening = not left_panel_scroll.visible
+	_menu_target_open = not _menu_target_open
+	if _menu_fade != null and _menu_fade.is_valid():
+		_menu_fade.kill()   # cancel the old completion callback and keep the current opacity
+	_menu_fade = create_tween()
 
 	# The panel fades via modulate, so it is on-screen and hit-testable while still fully transparent.
 	# It owns every pixel it PAINTS: the ScrollContainer draws the panel background across its whole
 	# rect (opaque, plus a drop shadow), so the empty tail below the last button is menu, not table,
 	# and must eat clicks too — measured, after a first attempt made that tail click-through and put a
 	# 200x246 px hole in the middle of the visible menu at 1080p.
-	if is_opening:
-		# Fading IN: an INVISIBLE surface over the table is a click-eater. IGNORE until it is solid.
-		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Show panel and animate in
-		left_panel_scroll.visible = true
-		left_panel_scroll.modulate.a = 0.0
-		var tween = create_tween()
-		tween.tween_property(left_panel_scroll, "modulate:a", 1.0, 0.2)
-		tween.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
+	if _menu_target_open:
+		if not left_panel_scroll.visible:
+			# A fresh opening starts transparent. A reversal keeps owning the visible panel.
+			left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			left_panel_scroll.modulate.a = 0.0
+			left_panel_scroll.visible = true
+		var seconds := 0.2 * (1.0 - left_panel_scroll.modulate.a)
+		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 1.0, seconds)
+		_menu_fade.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
 		hamburger_button.text = "×"   # U+00D7: Inter (the UI font) has no U+2715 — it drew a hex box
 	else:
 		# Fading OUT: the menu is still VISIBLE and still solid for most of the fade, so it must keep
 		# owning its clicks the whole way down. Dropping the filter up front re-created this very bug
 		# for 0.15 s — a click on the closing menu went through to the table.
-		var tween = create_tween()
-		tween.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15)
-		tween.tween_callback(func():
-			left_panel_scroll.visible = false)
+		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15 * left_panel_scroll.modulate.a)
+		_menu_fade.tween_callback(func(): left_panel_scroll.visible = false)
 		hamburger_button.text = "☰"
 
 
@@ -16244,6 +16260,7 @@ func _start_lesson(_object_count: int) -> void:
 	card.leave_pressed.connect(_leave_lesson)
 	card.stay_pressed.connect(func() -> void: card.hide())
 	runner.step_changed.connect(card.show_step)
+	runner.chapter_skipped.connect(card.show_skipped)
 	runner.chapter_completed.connect(func(id: String) -> void:
 		var verdict := String(facts.snapshot().get("verdict", "")) if id == "S-10" else ""
 		card.show_complete(title, verdict))
