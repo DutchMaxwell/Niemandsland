@@ -924,7 +924,7 @@ func test_the_table_bounding_worst_reach_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
 		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
-	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_bounding(")).contains(
+	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_human_move_rules(")).contains(
 		"CoreActivation.bounding_worst_reach_in(")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(

@@ -434,6 +434,22 @@ impl NmlCore {
         nml_core::activation::rush_blocks_shooting(kind)
     }
 
+    /// Human preview in inches. A missing band starts at zero. Keep the original dictionary
+    /// on a no-op and share nested values when widening a shallow copy.
+    #[func]
+    fn human_preview_bands(&self, raw: VarDictionary, musician: f64, bounding: f64) -> VarDictionary {
+        let read = |key: &str| raw.get(key).as_ref().map_or(0, plain::int);
+        let bands = [read("advance"), read("rush"), read("charge")];
+        let Some([advance, rush, charge]) = nml_core::activation::human_preview_bands(bands, musician, bounding) else {
+            return raw;
+        };
+        let mut out = raw.duplicate_shallow();
+        out.set("advance", advance);
+        out.set("rush", rush);
+        out.set("charge", charge);
+        out
+    }
+
     /// Boardless so the recording path can use it while constructing a snapshot.
     #[func]
     fn simulation_bands(&self, raw: VarDictionary, bonus: f64) -> VarDictionary {

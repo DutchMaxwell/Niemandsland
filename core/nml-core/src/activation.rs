@@ -274,10 +274,25 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
 }
 
+/// Apply one positive increment in inches to all three bands in their original numeric type.
+fn add_band_bonus<T>(raw: [T; 3], bonus: T) -> Option<[T; 3]>
+where
+    T: Copy + From<u8> + PartialOrd + std::ops::Add<Output = T>,
+{
+    (bonus > T::from(0)).then(|| raw.map(|band| band + bonus))
+}
+
+/// Human rings and drag limits start from raw whole inches. Truncate each addition separately.
+/// Musician comes first, then the best Bounding reach without rolling a die.
+pub fn human_preview_bands(raw: [i64; 3], musician: f64, bounding: f64) -> Option<[i64; 3]> {
+    let first = add_band_bonus(raw, musician as i64);
+    add_band_bonus(first.unwrap_or(raw), bounding as i64).or(first)
+}
+
 /// Simulation and recording add the bearer's Musician bonus once to the raw bands.
 /// None leaves the original dictionary intact, including absent keys and integer values.
 pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]> {
-    (bonus > 0.0).then(|| [raw.advance + bonus, raw.rush + bonus, raw.charge.unwrap_or(raw.rush) + bonus])
+    add_band_bonus([raw.advance, raw.rush, raw.charge.unwrap_or(raw.rush)], bonus)
 }
 
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
@@ -5776,6 +5791,15 @@ mod ruin_floor_geometry_tests {
 #[cfg(test)]
 mod move_band_fold_tests {
     use super::fold_move_bands;
+
+    #[test]
+    fn preview_truncates_each_bonus_before_adding_only_positive_inches() {
+        let raw = [4, 8, 8];
+        assert_eq!(super::human_preview_bands(raw, 0.75, -1.0), None);
+        assert_eq!(super::human_preview_bands(raw, 1.75, 3.75), Some([8, 12, 12]));
+        assert_eq!(super::human_preview_bands(raw, 1.0, -3.0), Some([5, 9, 9]));
+        assert_eq!(super::human_preview_bands(raw, -1.0, 3.0), Some([7, 11, 11]));
+    }
 
     #[test]
     fn recorded_bands_apply_only_a_positive_bonus_to_the_original_values() {
