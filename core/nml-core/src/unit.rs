@@ -6700,8 +6700,11 @@ fn growth_of_epoch(
         if e.primitive.as_deref() != Some("Growth Markers") {
             continue;
         }
+        // A model can carry Regenerative Strength solely through a live item grant.
+        let granted_strength = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES)
+            && n == "Regenerative Strength" && has_special_rule(&p.item_grants, &n);
         if rule_on(rules_epoch, EPOCH_73_V36)
-            && !most_models_family_on(p, &n, rules_epoch) {
+            && !granted_strength && !most_models_family_on(p, &n, rules_epoch) {
             continue;
         }
         let g = GrowthRule {
@@ -7625,6 +7628,38 @@ impl MovementEntry {
     pub fn charge_extra(&self) -> i64 {
         self.charge - self.rush
     }
+}
+
+/// Exact registry primitives eligible for the permanent movement band pass
+/// (`scripts/movement_range_controller.gd:move_bands_for_props`).
+pub const PERMANENT_MOVE_BAND_PRIMITIVES: [&str; 7] = [
+    "Fast",
+    "Slow",
+    "Quick",
+    "Rapid Advance",
+    "Rapid Rush",
+    "Royal Legion",
+    "Teleport",
+];
+
+/// Permanent movement band eligibility and Aura-alias deduplication key:
+/// strips trailing `" Aura"` so `"X Aura"` and bare `"X"` share one key, skips keys already in `applied_keys`,
+/// requires `entry.primitive` in `PERMANENT_MOVE_BAND_PRIMITIVES`, and excludes once-per-game feats
+/// (`uses_per_game > 0`, e.g. Speed Feat). Returns `Some(dedup_key)` when eligible, `None` otherwise;
+/// callers record the key only at the original consumption point after placement/terrain/delta.
+pub fn permanent_move_band_key(base_name: &str, entry: &crate::rules::Entry, applied_keys: &[String]) -> Option<String> {
+    let key = base_name.strip_suffix(" Aura").unwrap_or(base_name);
+    if applied_keys.iter().any(|k| k == key) {
+        return None;
+    }
+    let prim = entry.primitive.as_deref()?;
+    if !PERMANENT_MOVE_BAND_PRIMITIVES.contains(&prim) {
+        return None;
+    }
+    if entry.param_i("uses_per_game", 0) > 0 {
+        return None;
+    }
+    Some(key.to_string())
 }
 
 /// A missing Charge inherits the printed Rush even on a charge-only entry. The caller

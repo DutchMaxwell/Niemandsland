@@ -1,12 +1,29 @@
 extends GdUnitTestSuite
 ## Compare the complete round-over pools with the scalar core query on the same board.
-## The two known differences below must stay visible before any caller switch.
+## The two known differences below must stay visible after switching matching sets.
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 var _army: OPRArmyManager
 var _sc: SoloController
 var _epoch: int
 var _markers: Array
 var _models: Node
+
+
+class BatchProbe extends RefCounted:
+	var seen: Array = []
+	var reply := {}
+	var real := CoreActivation.rules_core()
+	var invert_live := false
+
+	func activation_set(ids: PackedStringArray, rows: PackedInt64Array, epoch: int) -> Dictionary:
+		seen.append(Array(ids))
+		if reply.is_empty() and real.has_method("activation_set"):
+			reply = real.activation_set(ids, rows, epoch)
+		return reply
+
+	func live_unit_eligible(activated: bool, alive: int, host_alive: int, held: bool, ride_held: Variant, ai: bool) -> bool:
+		var actual: bool = real.live_unit_eligible(activated, alive, host_alive, held, ride_held, ai)
+		return not actual if invert_live else actual
 
 
 func before_test() -> void:
@@ -104,3 +121,96 @@ func test_cargo_stays_live_in_the_snapshot_even_when_its_ride_is_held() -> void:
 		for pid in [1, 2]:
 			var ids := _keys(pid, ["held", "held_cargo"])
 			assert_array([board.units[ids[0]].alive, board.units[ids[1]].alive]).is_equal([0, 1])
+
+
+func _pool(pid: int, probe: BatchProbe) -> Array:
+	AiEv.core = probe
+	var pool := _sc.eligible_units_for(pid)
+	AiEv.core = probe.real
+	return pool
+
+
+func test_each_matching_owner_uses_one_ordered_answer_including_an_empty_one() -> void:
+	for pid in [1, 2]:
+		var first := _unit(pid, "z")
+		_unit(pid, "middle")
+		var last := _unit(pid, "a")
+		var probe := BatchProbe.new()
+		probe.reply = {"ok": true, "ids": PackedStringArray([last.unit_id, first.unit_id]), "reasons": {}}
+		assert_array(_pool(pid, probe)).is_equal([last, first])
+		assert_array(probe.seen).is_equal([_keys(pid, ["z", "middle", "a"])])
+		probe.reply.ids = PackedStringArray()
+		assert_array(_pool(pid, probe)).is_empty()
+
+
+func test_matching_sets_follow_the_captured_predicate_on_both_sides_of_139() -> void:
+	for pid in [1, 2]:
+		var host := _unit(pid, "z")
+		var hero := _unit(pid, "hero", ["Hero"])
+		hero.unit_properties["attached_to"] = host
+		host.unit_properties["attached_heroes"] = [hero]
+		_unit(pid, "spent").is_activated = true
+		_unit(pid, "a").is_shaken = true
+	var both := [["z", "a"], ["z", "a"]]
+	for epoch in [138, 139]:
+		_compare(epoch, both, both)
+		for pid in [1, 2]:
+			var probe := BatchProbe.new()
+			_pool(pid, probe)
+			assert_array(Array(probe.reply.get("ids", []))).is_equal(_keys(pid, both[pid - 1]))
+
+
+func test_batch_reports_every_reason_and_keeps_the_legacy_lone_hero_on_the_table_path() -> void:
+	var host := _unit(2, "host")
+	var hero := _unit(2, "hero", ["Hero"])
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	var spent := _unit(2, "spent")
+	spent.is_activated = true
+	var carrier := _unit(2, "carrier")
+	carrier.is_shaken = true
+	AiActRecorder.rules_epoch = 139
+	var probe := BatchProbe.new()
+	assert_array(_pool(2, probe)).is_equal([host, carrier])
+	assert_dict(probe.reply.get("reasons", {})).is_equal({host.unit_id: "eligible", hero.unit_id: "attached",
+		spent.unit_id: "activated", carrier.unit_id: "eligible"})
+	host.models[0].is_alive = false
+	probe = BatchProbe.new()
+	assert_array(_pool(2, probe)).is_equal([hero, carrier])
+	assert_str(probe.reply.get("reasons", {}).get(host.unit_id, "")).is_equal("destroyed")
+	AiActRecorder.rules_epoch = 138
+	probe = BatchProbe.new()
+	assert_array(_pool(2, probe)).is_equal([hero, carrier])
+	assert_str(probe.reply.get("reason", "")).is_equal("legacy_host")
+
+
+func test_a_refused_pool_and_individual_checks_both_use_the_live_core_answer() -> void:
+	var ride := _unit(2, "ride", ["Transport(6)"])
+	var cargo := _unit(2, "cargo")
+	assert_bool(_army.set_unit_embarked(cargo, ride, true)).is_true()
+	var probe := BatchProbe.new()
+	probe.invert_live = true
+	assert_array(_pool(2, probe)).is_empty()
+	ride.unit_properties["ambush_reserve"] = true
+	AiEv.core = probe
+	var allowed := _sc.is_eligible(cargo)
+	AiEv.core = probe.real
+	assert_bool(allowed).is_true()
+	assert_bool(_sc.is_eligible(cargo)).is_false()
+	assert_bool(_sc.is_eligible(null)).is_false()
+
+
+func test_one_unrepresented_passenger_or_reserve_keeps_the_entire_owner_on_the_scalar_path() -> void:
+	for pid in [1, 2]:
+		var first := _unit(pid, "first")
+		var ride := _unit(pid, "ride", ["Transport(6)"])
+		var probe := BatchProbe.new()
+		probe.reply = {"ok": true, "ids": PackedStringArray(), "reasons": {}}
+		ride.unit_properties["ambush_reserve"] = true
+		assert_array(_pool(pid, probe)).is_equal([first])
+		var cargo := _unit(pid, "cargo")
+		assert_bool(_army.set_unit_embarked(cargo, ride, true)).is_true()
+		assert_array(_pool(pid, probe)).is_equal([first])
+		ride.unit_properties["ambush_reserve"] = false
+		assert_array(_pool(pid, probe)).is_equal([first, ride] if pid == 1 else [first, ride, cargo])
+		assert_array(probe.seen).is_empty()

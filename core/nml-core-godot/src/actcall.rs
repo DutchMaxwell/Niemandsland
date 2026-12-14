@@ -221,11 +221,11 @@ pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
     out
 }
 
-pub(crate) fn delta_array(before: &State, after: &State) -> VarArray {
-    pack_delta(delta_of(before, after))
+pub(crate) fn delta_array(before: &State, after: &State, statics: &[UnitStatic], rules_epoch: u32) -> VarArray {
+    pack_delta(delta_of(before, after), after, statics, rules_epoch)
 }
 
-fn pack_delta(rows: Vec<UnitDelta>) -> VarArray {
+fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules_epoch: u32) -> VarArray {
     let mut out = VarArray::new();
     for u in rows {
         let mut removed = VarArray::new();
@@ -270,6 +270,14 @@ fn pack_delta(rows: Vec<UnitDelta>) -> VarArray {
             d.set(key, &list);
         }
         d.set("growth_markers", u.growth_markers);
+        let balances = nml_core::activation::growth_by_rule(statics, after, &u.key, rules_epoch);
+        if !balances.is_empty() {
+            let mut named = VarDictionary::new();
+            for (name, count) in balances {
+                named.set(name, count);
+            }
+            d.set("growth_by_rule", &named);
+        }
         d.set("piercing_tag_used", u.piercing_tag_used);
         d.set("piercing_tag_persistent", u.piercing_tag_persistent);
         d.set("surprise_attack_used", u.surprise_attack_used);
@@ -341,6 +349,8 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
     let b = activation_bands(statics, state, si, ti, bounding_in, feat, vr_in, seams, terrain);
     let mut d = VarDictionary::new();
     d.set("ok", true);
+    d.set("gather_advance", b.gather[0]);
+    d.set("gather_rush", b.gather[1]);
     for (k, v) in [("advance", b.advance), ("rush", b.rush), ("reach", b.reach), ("rapid_mark_in", b.rapid_mark), ("charge", b.charge), ("charge_band", b.charge_band)] {
         d.set(k, v);
     }
@@ -605,7 +615,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("healed", &healed.iter().map(|h| vdict! { "unit" => h.key.as_str(), "slot" => h.slot as i64, "wounds_left" => h.wounds_left }.to_variant()).collect::<VarArray>());
                 out.set("delta", &VarArray::new());
             } else {
-                out.set("delta", &pack_delta(step_delta(state, &s, unit, t)));
+                out.set("delta", &pack_delta(step_delta(state, &s, unit, t), &s, statics, seams.rules_epoch));
             }
             out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))));
             next = Some(s);

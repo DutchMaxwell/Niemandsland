@@ -529,46 +529,16 @@ func _knob_seed_parts(unit: GameUnit) -> Array:
 
 # === Activation eligibility ===
 
-## Eligible = alive, not yet activated, and NOT an attached hero: a joined hero deploys, activates and
-## moves WITH its host unit (GF Advanced Rules v3.5.1 "Hero": "may deploy as part of one multi-model
-## unit" — one unit, one activation; GameUnit.activate() already cascades to attached heroes). Letting
-## the hero count as its own activation made the AI's D6 pick move him SOLO out of his unit
-## (maintainer field-test bug) and made the round-over check wait for a phantom second activation.
+## Live single-unit checks and the fallback for a refused pool. A null ride flag means no transport.
 func is_eligible(unit) -> bool:
 	var u := unit as GameUnit
-	if u == null or u.is_activated or u.is_destroyed():
+	if u == null:
 		return false
-	# A unit still HELD in Ambush reserve is off the table and cannot be activated until it arrives
-	# (GF/AoF Advanced Rules v3.5.1 p.13: "May be set aside before deployment. At the start of any round
-	# after the first, may be deployed…"). Field-test finding 5: reserve units were eligible in round 1
-	# (the AI activated a not-yet-arrived unit); arrival then read as if it had already spent its turn.
-	if unit_in_reserve(u):
-		return false
-	# Embarked cargo is parked off-table inside its transport (S1.5, community #160). The
-	# HUMAN's cargo can never be auto-activated (it exits via the radial; phantom eligibility
-	# would stall the round-over check forever) — but #230 makes the AI's OWN cargo eligible:
-	# its activation IS the mandatory first-activation disembark (official Solo rules p.58).
-	if army_manager != null:
-		var tr := army_manager.transport_of(u)
-		if tr != null:
-			if int(u.unit_properties.get("player_id", 0)) != ai_slot:
-				return false
-			# TC-081 side-fix: cargo inside a RESERVE transport is off the table WITH it
-			# (S1.5: "it rides its transport's reserve and arrives inside it") — activating
-			# it would disembark at tray coordinates.
-			if unit_in_reserve(tr):
-				return false
-	# A joined hero has no activation of its own — it acts inside its host. The ONE exception is the
-	# host being wiped: "fights on alone" (GF v3.5.1 p.14) means the hero IS the unit now, and refusing
-	# it an activation strands a living unit for the rest of the game. NML-1087 (maintainer game
-	# 27.08.): two AI units never activated again after the volley that killed their last host model,
-	# and one of them stayed Shaken to the end — recovery needs the activation it never got.
-	# Exactly one of host/hero is eligible at any time (a live host refuses the hero; a dead host is
-	# is_destroyed above), so this can never hand the side a second activation.
-	if u.has_method("is_attached") and u.is_attached():
-		var host := u.get_attached_to() as GameUnit
-		return host != null and host.get_alive_count() <= 0
-	return true
+	var host := u.get_attached_to() as GameUnit
+	var ride := army_manager.transport_of(u) if army_manager != null else null
+	return CoreActivation.rules_core().live_unit_eligible(u.is_activated, u.get_alive_count(),
+		host.get_alive_count() if host != null else -1, unit_in_reserve(u),
+		unit_in_reserve(ride) if ride != null else null, int(u.unit_properties.get("player_id", 0)) == ai_slot)
 
 
 ## Whether a unit is still HELD in Ambush reserve (off-table, not yet arrived — GF/AoF v3.5.1 p.13). The
@@ -783,7 +753,11 @@ func eligible_units_for(slot: int) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
-	for u in army_manager.get_game_units_for_player(slot):
+	var units := army_manager.get_game_units_for_player(slot)
+	var batch := CoreActivation.activation_pool(army_manager, units)
+	if batch.ok:
+		return Array(batch.ids).map(army_manager.get_game_unit_by_id)
+	for u in units:
 		if is_eligible(u):
 			out.append(u)
 	return out
@@ -1988,7 +1962,6 @@ func _act(unit: GameUnit) -> Dictionary:
 		var ptarget := pl.get("target", null) as GameUnit
 		if ptarget != null and ptarget != target_unit:
 			target_unit = ptarget
-			report["target"] = target_unit
 			tcentre = unit_centre(target_unit)
 			enemy_dist = MoveIntent.distance_inches(centre, tcentre)
 		if pl.has("goal"):
@@ -2043,7 +2016,6 @@ func _act(unit: GameUnit) -> Dictionary:
 			var new_target := sol.get("target", target_unit) as GameUnit
 			if new_target != null and new_target != target_unit:
 				target_unit = new_target
-				report["target"] = target_unit
 				tcentre = unit_centre(target_unit)
 				enemy_dist = MoveIntent.distance_inches(centre, tcentre)
 			solver_goal = sol["goal"]
@@ -2074,6 +2046,8 @@ func _act(unit: GameUnit) -> Dictionary:
 	report["toward"] = int(dec["toward"])
 	var to_obj: bool = int(dec["toward"]) == AiDecision.Toward.OBJECTIVE and has_obj
 	report["to_objective"] = to_obj   # main narrates "→ objective" instead of the enemy name (finding 1 label)
+	report["target_acts_soon"] = report["target_acts_soon"] and report["target"] == target_unit and not target_unit.is_activated and not to_obj
+	report["target"] = target_unit   # commit the final choice after checking the original pick above
 	if to_obj:
 		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
 	var placed := _ai_pick_goal(unit, target_unit, archetype, ctx, action, do_shoot, shoot_range, to_obj, solver_used,
@@ -2878,26 +2852,20 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 	return report
 
 
-## The Regroup's action, the AI's pick (ai_layer; the core answers the legal gather per band, it never picks the action): an
-## Advance (it may shoot after), unless the core says the Advance gather is refused or leaves the unit torn, then a Rush
-## when the core lands that one. Both on one capture of the board; the bands are the unit's Advance / Rush moves (with a
-## Musician's bonus). Returns {answer, kind, band_in}.
+## Prefer Advance, then a longer Rush if the first gather is refused or still torn.
 func _regroup_pick(unit: GameUnit, goal: Vector3) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
-	var musician_in := musician_move_bonus_in(unit)
-	var advance_in := float(bands.get("advance", 6)) + musician_in
-	var rush_in := float(bands.get("rush", 12)) + musician_in
-	var h := CoreActivation.move_board(self)
-	if h == 0:
-		return {"answer": {"ok": false, "reason": "the core could not read the board"}, "kind": CoreActivation.CAP_ADVANCE,
-			"band_in": advance_in}
-	var pick := {"answer": CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, advance_in),
-		"kind": CoreActivation.CAP_ADVANCE, "band_in": advance_in}
-	var adv: Dictionary = pick["answer"]
-	if (not bool(adv.get("ok", false)) or bool(adv.get("torn", false))) and rush_in > advance_in:
-		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, rush_in)
-		if bool(rush.get("ok", false)):
-			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": rush_in}
+	var h := CoreActivation.move_board(self, unit)
+	var bands := CoreActivation.activation_bands(self, h, unit, null, 0.0, {})
+	if not bands.ok:
+		if h != 0:
+			_core_node_ready().release(h)
+		return {"answer": bands, "kind": CoreActivation.CAP_ADVANCE, "band_in": 0.0}
+	var adv := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, bands.gather_advance)
+	var pick := {"answer": adv, "kind": CoreActivation.CAP_ADVANCE, "band_in": bands.gather_advance}
+	if (not adv.ok or adv.get("torn", false)) and bands.gather_rush > bands.gather_advance:
+		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, bands.gather_rush)
+		if rush.ok:
+			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": bands.gather_rush}
 	_core_node_ready().release(h)
 	return pick
 
@@ -4621,6 +4589,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 	var fallback: Dictionary = {}      # first officially-valid spell (kept when better filters find nothing)
 	var fallback_targets: Array = []
 	var fallback_ev := 0.0
+	var unchanged: Array[String] = []
 	for idx in order:
 		var entry: Dictionary = spells[idx]
 		var threshold := int(entry.get("threshold", 0))
@@ -4636,10 +4605,10 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 			valid = false
 			why = "not enough tokens"
 		else:
-			targets = _spell_targets(unit, member, entry)
+			targets = _spell_targets(unit, member, entry, skip_zero_ev or ev_best_pick, unchanged)
 			if targets.is_empty():
 				valid = false
-				why = "no valid target"
+				why = "already active" if unchanged.has(entry["name"]) else "no valid target"
 			else:
 				ev = _targets_ev(targets)
 		candidates_rec.append({"name": str(entry.get("name", "?")), "ev": ev,
@@ -4666,11 +4635,12 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 		chosen_targets = fallback_targets
 		chosen_ev = fallback_ev
 	if chosen.is_empty():
+		var reason := ", ".join(unchanged) + " already active" if not unchanged.is_empty() else ""
 		record_decision({"kind": "cast_skip", "unit": member.get_name(),
-			"rule": "Solo v3.5.0 'Caster': D3+X pick, cycle-to-valid — no valid spell, don't cast",
-			"candidates": candidates_rec, "chosen": "hold tokens", "why": "no castable spell",
+			"rule": "Hold tokens for unchanged effects" if not reason.is_empty() else "Solo v3.5.0 'Caster': D3+X pick, cycle-to-valid — no valid spell, don't cast",
+			"candidates": candidates_rec, "chosen": "hold tokens", "why": reason if not reason.is_empty() else "no castable spell",
 			"data": {"d3": d3, "caster_x": caster_x, "tokens": tokens}})
-		hold_out.append("no castable spell (out of range, unaffordable, or not yet modeled)")
+		hold_out.append(reason if not reason.is_empty() else "no castable spell (out of range, unaffordable, or not yet modeled)")
 		return {}
 	# — Token economy (officially open — the EV heuristics fill it): boost from OTHER friendly casters
 	#   within 18" LoS (+1 each), gated by the difficulty's spend_boosts (default sharp AI spends). —
@@ -4837,11 +4807,35 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 	return out
 
 
-func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary) -> Array:
+## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
+static func _already_active(cand: GameUnit, fields: Dictionary) -> bool:
+	for record: Dictionary in cand.unit_properties.get("spell_records", []):
+		if bool(record.get("used", false)):
+			continue
+		var active := record.duplicate()
+		active.erase("granted_to")
+		active.erase("used")
+		if active == fields:
+			return true
+	return false
+
+
+func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded: bool, unchanged: Array[String]) -> Array:
 	var target_spec: Dictionary = entry.get("target", {})
 	var count := maxi(int(target_spec.get("count", 1)), 1)
 	var cands: Array = []
+	var effect: Dictionary = entry.get("effect", {})
+	var fields := {}
+	if graded and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_95_PARITY_BATCH \
+			and effect.get("kind") in ["buff", "debuff"] and not effect.get("no_live_grant", false):
+		fields = SpellsRegistry.effect_fields(entry["name"], effect)
+		if not fields.is_empty():
+			fields["duration"] = "once" if spell_lasts_once(army_manager, member, entry["name"], effect) else "round"
 	for cu in spell_candidates(unit, entry, ai_slot, human_slot):
+		if not fields.is_empty() and _already_active(cu, fields):
+			if not unchanged.has(entry["name"]):
+				unchanged.append(entry["name"])
+			continue
 		cands.append({"unit": cu, "ev": _spell_ev_for(unit, member, entry, cu)})
 	if cands.is_empty():
 		return []
@@ -5528,19 +5522,13 @@ func _unit_weapons(unit: GameUnit) -> Array:
 ## Robot Legions Slow unit advanced the full 6"). Static so it is unit-testable without a scene.
 static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) -> Dictionary:
 	if unit == null:
-		return {"advance": 6, "rush": 12, "charge": 12}
+		return MovementRangeController.move_bands_for_props({})
 	if mrc != null:
-		# E3 (EPOCH_76_MOVE_FIXES): a terrain-gated band rule (Grounded Speed) asks the MAJORITY of the unit — every
-		# alive model's activation-start spot and base, the board the core reads (sim.rs grounded_speed_bonus_in over
-		# state.positions/radii). Below 76 the first alive model decides alone (the frozen replay reading).
-		var majority := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_76_MOVE_FIXES
 		var nodes: Array = []
 		var radii: Array = []
 		for m in unit.get_alive_models():
 			var node := (m as ModelInstance).node
 			if node != null and is_instance_valid(node):
-				if not majority:
-					return mrc.bands_for_model(node)
 				nodes.append(node)
 				radii.append(model_base_radius_m(m as ModelInstance))
 		if not nodes.is_empty():
@@ -5555,8 +5543,8 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 ## applies the Musician +1" inside _act() on top of move_bands_for_unit — the
 ## seven sim sites read the raw bands and were 1" short for carriers. One
 ## wrapper, one future seam for further band-affecting rules.
-static func sim_move_bands(unit: GameUnit) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, null).duplicate()
+static func sim_move_bands(unit: GameUnit, movement: MovementRangeController = null) -> Dictionary:
+	var bands: Dictionary = move_bands_for_unit(unit, movement).duplicate()
 	var bonus := musician_move_bonus_in(unit)
 	if bonus > 0.0:
 		bands["advance"] = float(bands.get("advance", 6)) + bonus
@@ -6734,6 +6722,16 @@ static func cast_pick_step(picked: Array, want: int, valid: Array, target) -> Di
 	v2.erase(target)
 	return {"picked": p2, "valid": v2, "done": p2.size() >= maxi(want, 1) or v2.is_empty(),
 		"unpicked": false}
+
+
+static func spell_lasts_once(army: OPRArmyManager, caster: GameUnit, spell_name: String, effect: Dictionary) -> bool:
+	if army != null and army.has_method("get_spells_for_unit"):
+		for sp in army.get_spells_for_unit(caster):
+			if str((sp as Dictionary).get("name", "")) == spell_name:
+				var t := str((sp as Dictionary).get("effect", ""))
+				if not t.is_empty():
+					return spell_text_lasts_once(t)
+	return bool(effect.get("once", str(effect.get("duration", "")) == "once"))
 
 
 ## Maintainer rules check (31.07.): a spell marker's duration comes from the spell's OWN text.

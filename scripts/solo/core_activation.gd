@@ -40,6 +40,24 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
+## makes the whole set unsuitable for the core's on-table activation query.
+static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+	var ids := PackedStringArray()
+	var rows := PackedInt64Array()
+	for u in units:
+		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
+			return {"ok": false, "reason": "unit_id"}
+		var host := u.get_attached_to() as GameUnit
+		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) or army.transport_of(u) != null:
+			return {"ok": false, "reason": "reserve_or_cargo"}
+		ids.append(u.unit_id)
+		rows.append(int(u.is_activated))
+		rows.append(u.get_alive_count())
+		rows.append(host.get_alive_count() if host != null else -1)
+	return rules_core().activation_set(ids, rows, AiActRecorder.rules_epoch)
+
+
 ## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
 ## its living models' positions and base radii and the models it was built with, over the controller's board read
 ## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
@@ -315,6 +333,7 @@ static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictio
 ## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
 ## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
 ## Pass null before selecting a target. Only a selected target can supply a mark or shrouding.
+## On move_board(sc, unit), gather_advance and gather_rush include that unit's board verdict before activation choices.
 static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
 		vr_charge_in := 0.0) -> Dictionary:
 	if h == 0:
@@ -328,7 +347,7 @@ static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target:
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
 ## `stamp` may edit the plain form before the core reads it. 0 without a core or when the header is refused.
-static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) -> int:
+static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, gather: GameUnit = null) -> int:
 	var core: Object = sc._core_node_ready()
 	if core == null or sc.army_manager == null:
 		return 0
@@ -355,7 +374,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 			if sig != sc._core_terrain_sig and bool(core.set_terrain(syn)):
 				sc._core_terrain_sig = sig
 		SoloController.core_join_units(core, state)
-	var plain := BattleSim.state_to_plain(state)
+	var plain := BattleSim.state_to_plain(state, true, gather, sc.movement_range)
 	if stamp.is_valid():
 		stamp.call(plain)
 	AiActRecorder._stamp_gate_reads(state, plain)
@@ -3090,11 +3109,15 @@ static func _land_once_latches(main, gu: GameUnit, d: Dictionary) -> void:
 			main._sync_unit_property(gu, PRECISION_FLAGS[str(name)], true)
 
 
-## C-13: the unit's Growth Markers count after the activation (the delta's `growth_markers`). `State` keeps ONE counter per unit, the
-## table one property per rule (`growth_<rule>`, what `_ledger_of` sums): the table's writers (`_solo_growth_on_kill`, the ignore-wound
-## bank) did not run on a path the core resolved, so the core's count lands on the unit's rule. A unit with no such rule or with two
-## cannot be attributed: reported, nothing written. A count the table already holds is no news.
+## Apply the absolute balance of each named rule once. An aggregate alone still needs a unique owner.
 static func _land_growth(main, gu: GameUnit, d: Dictionary) -> void:
+	var balances: Dictionary = d.get("growth_by_rule", {})
+	if not balances.is_empty():
+		for rule in balances:
+			var key := "growth_%s" % str(rule).to_snake_case()
+			if int(gu.unit_properties.get(key, 0)) != int(balances[rule]):
+				main._sync_unit_property(gu, key, int(balances[rule]))
+		return
 	var keys: Array = RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers").map(
 		func(e: Variant) -> String: return "growth_%s" % str((e as Dictionary)["name"]).to_snake_case())
 	var held := 0
@@ -4358,10 +4381,10 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
 ## The caller releases it.
-static func move_board(sc: SoloController) -> int:
+static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
 	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
 		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
-			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget}, -1, gather)
 
 
 ## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).
