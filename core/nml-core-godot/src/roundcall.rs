@@ -279,7 +279,7 @@ pub fn effect_step_of(step: EffectStep, state: &State) -> VarDictionary {
 
 /// `step_surprise`'s answer (`nml_core::effect::step_surprise`): the shape of `dangerous_step_of`, plus `latched` and the
 /// activation's `delta` rows (the door lands them with `CoreActivation.land_delta`) on done.
-pub fn surprise_step_of(state: &State, step: SurpriseStep) -> (VarDictionary, Option<State>) {
+pub fn surprise_step_of(state: &State, statics: &[nml_core::unit::UnitStatic], rules_epoch: u32, step: SurpriseStep) -> (VarDictionary, Option<State>) {
     let mut d = VarDictionary::new();
     match step {
         SurpriseStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings } => {
@@ -293,7 +293,9 @@ pub fn surprise_step_of(state: &State, step: SurpriseStep) -> (VarDictionary, Op
         }
         SurpriseStep::Done { state: next, landings, lines, latched } => {
             d.set("step", "done"); d.set("landings", &actcall::landings_of(state, &landings)); d.set("lines", &actcall::lines_of(&lines));
-            d.set("latched", &options_of(&latched)); d.set("delta", &actcall::delta_array(state, &next)); (d, Some(*next))
+            d.set("latched", &options_of(&latched));
+            d.set("delta", &actcall::delta_array(state, &next, statics, rules_epoch));
+            (d, Some(*next))
         }
         SurpriseStep::Refused(reason) => (morale_refused(&reason), None),
     }

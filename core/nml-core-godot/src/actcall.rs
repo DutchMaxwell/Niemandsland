@@ -221,7 +221,7 @@ pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
     out
 }
 
-pub(crate) fn delta_array(before: &State, after: &State) -> VarArray {
+pub(crate) fn delta_array(before: &State, after: &State, statics: &[UnitStatic], rules_epoch: u32) -> VarArray {
     let mut out = VarArray::new();
     for u in delta_of(before, after) {
         let mut removed = VarArray::new();
@@ -266,6 +266,14 @@ pub(crate) fn delta_array(before: &State, after: &State) -> VarArray {
             d.set(key, &list);
         }
         d.set("growth_markers", u.growth_markers);
+        let balances = nml_core::activation::growth_by_rule(statics, after, &u.key, rules_epoch);
+        if !balances.is_empty() {
+            let mut named = VarDictionary::new();
+            for (name, count) in balances {
+                named.set(name, count);
+            }
+            d.set("growth_by_rule", &named);
+        }
         d.set("piercing_tag_used", u.piercing_tag_used);
         d.set("piercing_tag_persistent", u.piercing_tag_persistent);
         d.set("surprise_attack_used", u.surprise_attack_used);
@@ -601,7 +609,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("healed", &healed.iter().map(|h| vdict! { "unit" => h.key.as_str(), "slot" => h.slot as i64, "wounds_left" => h.wounds_left }.to_variant()).collect::<VarArray>());
                 out.set("delta", &VarArray::new());
             } else {
-                out.set("delta", &delta_array(state, &s));
+                out.set("delta", &delta_array(state, &s, statics, seams.rules_epoch));
             }
             out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))));
             next = Some(s);

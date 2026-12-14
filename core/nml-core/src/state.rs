@@ -876,6 +876,10 @@ impl State {
     pub fn key(&self, i: usize) -> &str {
         &self.roster.keys[i]
     }
+    /// Combined count for the activation summary and the existing observation column.
+    pub fn growth_total(&self, i: usize) -> i64 {
+        self.growth_markers[i] + self.growth_regenerative_strength[i]
+    }
     pub fn profile(&self, i: usize) -> &Profile {
         &self.profiles.list[self.roster.profile[i]]
     }
