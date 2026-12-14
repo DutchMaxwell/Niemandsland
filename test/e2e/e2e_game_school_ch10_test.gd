@@ -132,3 +132,19 @@ func test_skipping_the_only_step_does_not_award_a_result(timeout := 60000) -> vo
 	assert_bool(progress.is_skipped("S-10")).is_true()
 	assert_str(card.get_node("Content/StepText").text).contains("Chapter skipped")
 	assert_bool(card.get_node("Content/ChapterListButton").is_visible_in_tree()).is_true()
+
+
+func test_finale_starts_in_play_with_zones_hidden_but_still_toggleable(timeout := 60000) -> void:
+	var overlay = _main.terrain_overlay
+	var toggle: CheckBox = _main.deployment_zone_check
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_false()
+	assert_int(overlay.deployment_zone_meshes.size()).is_greater(0)
+	assert_bool(overlay.deployment_zones_visible).is_false()
+	assert_bool(toggle.button_pressed).is_false()
+	for showing in [true, false]:
+		toggle.button_pressed = showing
+		await Boot.settle(get_tree())
+		assert_bool(overlay.deployment_zones_visible).is_equal(showing)
+		for mesh in overlay.deployment_zone_meshes:
+			assert_bool(mesh.visible).is_equal(showing)
+	assert_int(_lesson.current_index()).is_equal(0)
