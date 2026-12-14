@@ -63,6 +63,9 @@ static func cloud_params(mood: String) -> Dictionary:
 func _update_clouds(mood: String) -> void:
 	var graphics := get_node_or_null("/root/GraphicsSettings")
 	var on: bool = graphics != null and graphics.cloud_light_enabled(int(graphics.current_preset), mood)
+	# Keep the Sunset fill light even across the lesson board. Restore the mask on mood changes.
+	var lesson_sunset: bool = mood == "Sunset" and _main != null and _main.get("_scenario_mode") == true
+	_clouds.light_projector = null if lesson_sunset else _cloud_mask
 	_clouds.visible = on
 	set_process(on)
 	if on:
