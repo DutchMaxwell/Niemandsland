@@ -1988,7 +1988,6 @@ func _act(unit: GameUnit) -> Dictionary:
 		var ptarget := pl.get("target", null) as GameUnit
 		if ptarget != null and ptarget != target_unit:
 			target_unit = ptarget
-			report["target"] = target_unit
 			tcentre = unit_centre(target_unit)
 			enemy_dist = MoveIntent.distance_inches(centre, tcentre)
 		if pl.has("goal"):
@@ -2043,7 +2042,6 @@ func _act(unit: GameUnit) -> Dictionary:
 			var new_target := sol.get("target", target_unit) as GameUnit
 			if new_target != null and new_target != target_unit:
 				target_unit = new_target
-				report["target"] = target_unit
 				tcentre = unit_centre(target_unit)
 				enemy_dist = MoveIntent.distance_inches(centre, tcentre)
 			solver_goal = sol["goal"]
@@ -2074,6 +2072,8 @@ func _act(unit: GameUnit) -> Dictionary:
 	report["toward"] = int(dec["toward"])
 	var to_obj: bool = int(dec["toward"]) == AiDecision.Toward.OBJECTIVE and has_obj
 	report["to_objective"] = to_obj   # main narrates "→ objective" instead of the enemy name (finding 1 label)
+	report["target_acts_soon"] = report["target_acts_soon"] and report["target"] == target_unit and not target_unit.is_activated and not to_obj
+	report["target"] = target_unit   # commit the final choice after checking the original pick above
 	if to_obj:
 		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
 	var placed := _ai_pick_goal(unit, target_unit, archetype, ctx, action, do_shoot, shoot_range, to_obj, solver_used,
