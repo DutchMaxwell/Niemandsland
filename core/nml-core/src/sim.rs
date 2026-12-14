@@ -2246,6 +2246,8 @@ pub struct StrafeEnemy {
 pub struct StrafePick {
     pub target_index: usize,
     pub rule_name: &'static str,
+    /// Round consumed by this strike. A refused pick leaves the prior stamp untouched.
+    pub strafe_round: i64,
 }
 
 /// Pure 2D XZ segment-vs-disc crossing test (world metres), matching `SoloController.trails_cross_unit_bases`.
@@ -2280,7 +2282,7 @@ pub fn strafing_pick(
     let target_index = (0..enemies.len())
         .filter(|&ti| enemies[ti].alive && !enemies[ti].in_reserve && !enemies[ti].attached && legs_cross_discs(legs, &enemies[ti].discs))
         .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))?;
-    Some(StrafePick { target_index, rule_name })
+    Some(StrafePick { target_index, rule_name, strafe_round: current_round })
 }
 
 /// Whether any leg in `legs` crosses an alive model's base disc of `ti`.
@@ -16335,19 +16337,19 @@ mod cast_fold_tests {
         // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
         assert_eq!(
             strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Crossing Strike" })
+            Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2 })
         );
         // 3.5 Strafing wording when only Strafing carried
         assert_eq!(
             strafing_pick(-1, 2, &[strafe35], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Strafing" })
+            Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2 })
         );
         // Tie breaking: first crossed enemy wins when exactly equidistant (symmetric +/-z around [5", 0])
         let tie_leg = [([5.0 * IN2M, -2.0 * IN2M], [5.0 * IN2M, 2.0 * IN2M])];
         let tied = vec![mk(true, false, false, 5.0, -1.0), mk(true, false, false, 5.0, 1.0)];
         assert_eq!(
             strafing_pick(-1, 2, &[cross36], EPOCH_73_V36, [5.0 * IN2M, 0.0], &tie_leg, &tied),
-            Some(StrafePick { target_index: 0, rule_name: "Crossing Strike" })
+            Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2 })
         );
     }
 }

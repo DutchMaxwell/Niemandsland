@@ -4743,7 +4743,7 @@ static func human_strafe_drop_open(inches: float, is_ai: bool) -> bool:
 	return bool(_roll_core.call("human_strafe_drop_open", AiActRecorder.rules_epoch, inches, is_ai))
 
 
-## Packs living carrier weapons and enemy base discs for `NmlCore.strafing_pick`; returns `{"target", "rule_name"}` or `{}`.
+## Maps the core's target index back to the unit and passes through the rule name and round stamp.
 static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 	if unit == null or main == null or main.solo_controller == null or trails.is_empty():
 		return {}
@@ -4755,13 +4755,11 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 			weapons.append_array((mem.source_data as OPRApiClient.OPRUnit).weapons)
 	var units: Array = []
 	var enemies: Array = []
-	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.ai_slot):
-		var eu := e as GameUnit
+	for eu: GameUnit in main.opr_army_manager.get_game_units_for_player(main.solo_controller.ai_slot):
 		if eu == null:
 			continue
 		var discs := PackedFloat64Array()
-		for m in eu.models:
-			var mi := m as ModelInstance
+		for mi: ModelInstance in eu.models:
 			if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
 				discs.append_array(PackedFloat64Array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)]))
 		units.append(eu)
@@ -4774,7 +4772,9 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 		main.opr_army_manager.current_round, weapons, AiActRecorder.rules_epoch,
 		main.solo_controller.unit_centre(unit), trails, enemies)
 	var idx := int(ans.get("target_index", -1)) if bool(ans.get("ok", false)) else -1
-	return {} if idx < 0 or idx >= units.size() else {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing"))}
+	if idx < 0 or idx >= units.size() or not ans.get("strafe_round") is int:
+		return {}
+	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"]}
 
 
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,
