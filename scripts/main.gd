@@ -16287,6 +16287,10 @@ func _start_lesson(_object_count: int) -> void:
 		# D4: a lesson always plays the gentlest ladder grade, in memory only — the player's saved
 		# grade (SoloGrade.save) is deliberately never written from a lesson.
 		_solo_interactive_grade = "daemmerung"
+		# The assisted game opens after deployment. Keep the zones available from the menu.
+		if _scenario_chapter == "S-10" and not opr_army_manager.is_deployment_phase():
+			_on_deployment_zones_visibility_toggled(false)
+			deployment_zone_check.set_pressed_no_signal(false)
 	# D3 lesson puppet: only a "hold"/"live" chapter may own a controller — a "none" lesson must never
 	# summon one, because the controller's existence alone arms the alternation pump (see
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
