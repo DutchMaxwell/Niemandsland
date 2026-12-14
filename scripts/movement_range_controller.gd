@@ -231,8 +231,7 @@ func ui_bands_for_model(model_node: Node3D) -> Dictionary:
 
 
 static func _with_human_move_rules(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	return CoreActivation.rules_core().human_preview_bands(bands, SoloController.musician_move_bonus_in(unit),
-		CoreActivation.bounding_worst_reach_in(unit))
+	return CoreActivation.rules_core().human_preview_bands(bands, SoloController.musician_move_bonus_in(unit), CoreActivation.bounding_worst_reach_in(unit))
 
 
 ## Outer radius (metres) of a band = base edge radius + the band distance.
