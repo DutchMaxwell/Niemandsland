@@ -173,6 +173,22 @@ class SwitchableTerrain extends MovementRangeController:
 	func _terrain_sampler() -> Callable:
 		return super._terrain_sampler() if enabled else Callable()
 
+	func replay_trace(board: Dictionary) -> void:
+		board["band_trace"] = "Repeated movement verdict"
+		_flush_band_trace({"activation_board": board})
+
+
+func test_only_one_verdict_is_logged_per_query_even_if_replayed() -> void:
+	var mrc := SwitchableTerrain.new()
+	_main.add_child(mrc)
+	var board := {}
+	mrc.replay_trace(board)
+	mrc.replay_trace(board)
+	assert_bool(board.has("band_trace")).is_false()
+	assert_int(_log_text().count("Repeated movement verdict")).is_equal(1)
+	mrc.replay_trace({})
+	assert_int(_log_text().count("Repeated movement verdict")).is_equal(2)
+
 
 func test_a_missing_sampler_cannot_reuse_a_previous_grounded_bonus() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_76_MOVE_FIXES
