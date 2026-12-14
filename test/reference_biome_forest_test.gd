@@ -31,7 +31,10 @@ func test_movable_forest_keeps_saved_members_and_colliders() -> void:
 		main.terrain_overlay = overlay
 		overlay._trees_library = Library.new()
 		var source := MeshInstance3D.new()
-		source.mesh = BoxMesh.new()
+		var mesh := BoxMesh.new()
+		if biome == "volcanic_ash":
+			mesh.size = Vector3(0.13, 1.0, 0.12)  # Proportions of the first volcanic model.
+		source.mesh = mesh
 		var source_material := StandardMaterial3D.new()
 		var image := Image.create(2, 2, false, Image.FORMAT_RGBA8)
 		image.fill(Color.DARK_GREEN)
@@ -83,8 +86,21 @@ func test_movable_forest_keeps_saved_members_and_colliders() -> void:
 				assert_bool(child.has_meta(TerrainGroupBase.MEMBER_META)).is_false()
 		if biome == "volcanic_ash":
 			assert_int(replacements.size()).is_equal(saved.size())
-			for replacement in replacements:
+			var members := original_children.filter(func(n: Node) -> bool: return n.has_meta(TerrainGroupBase.MEMBER_META))
+			for i in replacements.size():
+				var replacement := replacements[i]
 				assert_bool(replacement.is_in_group("reference_volcanic_monolith")).is_true()
+				var bounds := Overlay._model_space_aabb(replacement)
+				var original := Overlay._model_space_aabb(members[i])
+				assert_float(bounds.position.y).is_equal_approx(original.position.y, 0.0001)
+				assert_float(bounds.size.y).is_equal_approx(original.size.y, 0.0001)
+				assert_float(minf(bounds.size.x, bounds.size.z)).is_greater(0.020)
+				assert_float(maxf(bounds.size.x, bounds.size.z)).is_less(0.050)
+				assert_int(replacement.get_child_count()).is_greater(1)
+			# The hills beyond the table use the same source, at its own proportions.
+			var ridge: Node3D = auto_free(forest._instance(0, 0, 1.0, 0.0))
+			assert_vector(Overlay._model_space_aabb(ridge).size).is_equal_approx(mesh.size, Vector3.ONE * 0.0001)
+			assert_int(ridge.get_child_count()).is_equal(1)
 		else:
 			assert_int(replacements.size()).is_greater(saved.size())
 		group.position += Vector3(0.2, 0.0, 0.1)

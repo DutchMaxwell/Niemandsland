@@ -3,7 +3,9 @@ extends Node3D
 ## Native terrain mixes with reconstructed pine/acacia; volcanic terrain stays mineral.
 
 const Materials = preload("res://scripts/visual/reference_materials.gd")
+const Understory = preload("res://scripts/visual/reference_understory.gd")
 const PROP_SHADER = preload("res://shaders/visual/reference_woody_prop.gdshader")
+var _basalt: ArrayMesh
 var _biome := ""
 var _hero: PackedScene
 var _templates: Dictionary = {}
@@ -113,7 +115,7 @@ func apply(main: Node,presentation: Node3D) -> void:
 			# Reuse cacti at their existing anchors; replace only the woody desert variant.
 			var bounds: AABB = overlay._model_space_aabb(original)
 			var height := clampf(bounds.size.y,0.08,0.20)
-			var tree := _instance(source_index,dressed,height,Materials.ground_height(p))
+			var tree := _instance(source_index,dressed,height,Materials.ground_height(p),true)
 			if tree == null:
 				break
 			_hide_meshes(original)
@@ -131,13 +133,17 @@ func apply(main: Node,presentation: Node3D) -> void:
 	print("REFERENCE_BIOME_FOREST ",_biome," trees=",dressed," grouped=",groups," young=",young)
 
 
-func _instance(source_index: int,variant: int,height: float,base_y: float) -> Node3D:
+## Only placed forests get rock clusters. TableWorld also uses these models for distant ridges.
+func _instance(source_index: int,variant: int,height: float,base_y: float,on_table := false) -> Node3D:
 	var winter := _biome == "frozen_tundra"
 	var prefix := _native_prefix()
 	var use_hero := source_index == 2 and _hero != null
 	# Without the new pine, use an existing open spruce instead of the snow-pillow tree.
 	var native_index := mini(source_index,1) if winter else source_index
+	var outcrop := on_table and _biome == "volcanic_ash"
 	var key := ("hero" if use_hero else prefix+str(native_index)) + ":" + str(variant%4)
+	if outcrop:
+		key += ":outcrop"
 	if not _templates.has(key):
 		var native_name := prefix+TreesLibrary.TREE_VARIANTS[native_index]
 		var source: PackedScene = _hero if use_hero else native_sources.get(native_name,null)
@@ -151,7 +157,8 @@ func _instance(source_index: int,variant: int,height: float,base_y: float) -> No
 			root.free()
 			return null
 		# Cacti stay rigid. Wood sways above the fixed trunk and carries sparse snow.
-		_shade(root,variant,(winter or use_hero or _biome == "alien_jungle") and _biome != "volcanic_ash",0.90 if winter and use_hero else 0.0)
+		var wind := (winter or use_hero or _biome == "alien_jungle") and _biome != "volcanic_ash"
+		_shade(root,variant,wind,0.90 if winter and use_hero else 0.0,outcrop)
 		_own(root,root)
 		var packed := PackedScene.new()
 		packed.pack(root)
@@ -169,9 +176,41 @@ func _instance(source_index: int,variant: int,height: float,base_y: float) -> No
 	wrapper.add_child(model)
 	var scale_value := height / bounds.size.y
 	wrapper.scale = Vector3.ONE * scale_value
+	if outcrop and minf(bounds.size.x,bounds.size.z) > 0.001:
+		# Widen the spire without changing its height or moving its anchor.
+		var width := minf(height*0.36,0.030)   # 30 mm cap for the taller movable forests
+		wrapper.scale = Vector3(width/bounds.size.x,scale_value,width*0.86/bounds.size.z)
+		_add_foot_rocks(wrapper,variant,width)
 	wrapper.rotation.y = float(variant) * 2.39996
 	wrapper.position.y = base_y
 	return wrapper
+
+
+## Use the same faceted stones as the volcanic ground. One small cluster travels with each forest member.
+func _add_foot_rocks(wrapper: Node3D,variant: int,width: float) -> void:
+	if _basalt == null:
+		var builder := Understory.new()
+		_basalt = builder._stone_mesh()
+		builder.free()
+	var stones := MultiMesh.new()
+	stones.transform_format = MultiMesh.TRANSFORM_3D
+	stones.use_colors = true
+	stones.mesh = _basalt
+	stones.instance_count = 6
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1483 + variant
+	for i in stones.instance_count:
+		var angle := TAU*float(i)/stones.instance_count + rng.randf_range(-0.2,0.2)
+		var radius := width*rng.randf_range(0.26,0.41)
+		var rise := width*(rng.randf_range(0.55,0.82) if i<2 else rng.randf_range(0.14,0.39))
+		var pos := Vector3(cos(angle)*width*0.46,rise*0.64,sin(angle)*width*0.46)
+		var shape := Basis(Vector3.UP,angle).scaled(Vector3(radius,rise,radius))
+		stones.set_instance_transform(i,Transform3D(shape,pos))
+		stones.set_instance_color(i,Color(0.21,0.21,0.24).lerp(Color(0.48,0.44,0.40),rng.randf()).srgb_to_linear())
+	var foot := MultiMeshInstance3D.new()
+	foot.multimesh = stones
+	foot.scale = Vector3.ONE/wrapper.scale   # the stone transforms are already in metres
+	wrapper.add_child(foot)
 
 
 func _young_growth() -> int:
@@ -222,7 +261,7 @@ func _dress_groups() -> int:
 			if not member is Node3D or not member.has_meta(TerrainGroupBase.MEMBER_META):
 				continue
 			var bounds: AABB = _main.terrain_overlay._model_space_aabb(member)
-			var tree := _instance(count%3,200+count,bounds.size.y,bounds.position.y)
+			var tree := _instance(count%3,200+count,bounds.size.y,bounds.position.y,true)
 			if tree == null:
 				continue
 			_hide_meshes(member)
@@ -285,7 +324,7 @@ func _apply_ground_contact() -> void:
 		material.set_shader_parameter("woody_board_size",board_size)
 
 
-func _shade(node: Node,variant: int,wind: bool,snow: float) -> void:
+func _shade(node: Node,variant: int,wind: bool,snow: float,outcrop: bool) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		var box: AABB = node.mesh.get_aabb()
 		for surface in node.mesh.get_surface_count():
@@ -295,13 +334,16 @@ func _shade(node: Node,variant: int,wind: bool,snow: float) -> void:
 			var material := ShaderMaterial.new()
 			material.shader = PROP_SHADER
 			material.set_shader_parameter("albedo_tex",original.albedo_texture)
-			material.set_shader_parameter("albedo_tint",original.albedo_color)
+			# Taper the top and lift the shaded faces under the charred stone treatment.
+			var tint := original.albedo_color * Color(1.65,1.65,1.65) if outcrop else original.albedo_color
+			material.set_shader_parameter("albedo_tint",tint)
 			if original.normal_enabled and original.normal_texture != null:
 				material.set_shader_parameter("normal_tex",original.normal_texture)
 				material.set_shader_parameter("has_normal",true)
 			material.set_shader_parameter("tree_bottom",box.position.y)
 			material.set_shader_parameter("tree_height",box.size.y)
-			material.set_shader_parameter("crown_width",0.85+float(variant%4)*0.10)
+			var crown := 0.57+float(variant%4)*0.085 if outcrop else 0.85+float(variant%4)*0.10
+			material.set_shader_parameter("crown_width",crown)
 			material.set_shader_parameter("crown_lean",Vector2(sin(float(variant)*2.3),cos(float(variant)*1.7))*0.025)
 			material.set_shader_parameter("wind_amount",0.006 if wind else 0.0)
 			if _biome == "alien_jungle":
@@ -315,7 +357,7 @@ func _shade(node: Node,variant: int,wind: bool,snow: float) -> void:
 		# Vertex sway/variation may reach outside the source mesh's original bounds.
 		node.custom_aabb = box.grow(box.size.length()*0.12)
 	for child in node.get_children():
-		_shade(child,variant,wind,snow)
+		_shade(child,variant,wind,snow,outcrop)
 
 
 func _hide_meshes(node: Node) -> void:

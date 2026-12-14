@@ -389,6 +389,24 @@ func test_tree_pass_swaps_the_trees_and_keeps_line_of_sight_geometry(timeout := 
 	assert_bool(group.global_transform.is_equal_approx(group_transform)).override_failure_message("the tree swap moved the forest group").is_true()
 
 
+func test_volcanic_rocks_follow_the_grid_and_movable_forests_without_changing_sight(timeout := 180000) -> void:
+	var group := await _paint_forest("volcanic_")
+	var presenter := await _dress("volcanic_ash")
+	var terrain := AiActRecorder.terrain_line_of(_main.terrain_overlay)
+	var colliders := _colliders()
+	var source := _source_tree()
+	TreePass.inject_sources("volcanic_ash", {"natives": {
+		"volcanic_tree_a": source, "volcanic_tree_b": source, "volcanic_tree_c": source}})
+	await _runner.simulate_frames(2)
+	var added: Array = presenter._tree_pass._added
+	assert_int(added.size()).is_equal(_tree_roots(group).size())
+	for tree: Node3D in added:
+		assert_bool(tree.is_in_group("reference_volcanic_monolith")).is_true()
+		assert_int(tree.find_children("*", "MultiMeshInstance3D", true, false).size()).is_equal(1)
+	assert_int(_colliders()).is_equal(colliders)
+	assert_dict(AiActRecorder.terrain_line_of(_main.terrain_overlay)).is_equal(terrain)
+
+
 func test_tree_teardown_puts_the_old_trees_back(timeout := 120000) -> void:
 	var group := await _paint_forest("desert_")
 	_inject_tree_sources()
