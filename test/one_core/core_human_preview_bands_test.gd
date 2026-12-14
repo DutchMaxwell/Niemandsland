@@ -1,14 +1,24 @@
 extends GdUnitTestSuite
 
 
-class RawController extends MovementRangeController:
-	func _activation_bands(_model: Node3D, _props: Dictionary) -> Dictionary:
-		return {"advance": 6, "rush": 12, "charge": 12}
-
-
 class PreviewProbe extends RefCounted:
 	var calls: Array = []
 	var draws := 0
+	var real := CoreActivation.rules_core()
+
+	func movement_rule_names(rules: PackedStringArray) -> PackedStringArray:
+		return real.movement_rule_names(rules)
+
+	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
+		return real.printed_movement(system, names)
+
+	func registry_move_bands(names, _printed, _entries, _stamp, _serial, _epoch, _sa, _sr, _terrain, _prior) -> Dictionary:
+		calls.append(Array(names))
+		return {"bands": PackedInt64Array([8, 17, 13]), "applied": PackedStringArray(["Zulu", "Alpha"]), "band_trace": ""}
+
+	func simulation_bands(raw: Dictionary, musician: float) -> Dictionary:
+		calls.append([raw.advance, raw.rush, raw.charge, musician])
+		return {"advance": 11, "rush": 15, "charge": 19}
 
 	func musician_bearer_bonus_in(_rules: Array, _empty: bool, _row: Dictionary) -> float:
 		calls.append("Musician")
@@ -39,7 +49,7 @@ func _model() -> Node3D:
 
 func test_ring_and_drag_each_use_the_core_answer_once_from_raw_bands_without_a_draw() -> void:
 	var model := _model()
-	var rings: RawController = auto_free(RawController.new())
+	var rings: MovementRangeController = auto_free(MovementRangeController.new())
 	var drag: ObjectManager = auto_free(ObjectManager.new())
 	add_child(rings)
 	add_child(drag)
@@ -56,17 +66,36 @@ func test_ring_and_drag_each_use_the_core_answer_once_from_raw_bands_without_a_d
 	CoreActivation._roll_core = probe
 	rings.toggle([model])
 	var cap := drag._compute_strict_cap_meters()
+	# Reserve placement must bypass the preview entirely.
+	var unit: GameUnit = model.get_meta("game_unit")
+	unit.unit_properties["ambush_reserve"] = true
+	var reserve_cap := drag._compute_strict_cap_meters()
+	unit.unit_properties.erase("ambush_reserve")
 	CoreActivation._roll_core = saved_roll
 	AiEv.core = saved
 	GraphicsSettings.enforce_movement_limit = strict
-	var once := ["Musician", "Bounding", [6, 12, 12, 1.75, 3.0]]
+	var once := [["Musician", "Wolfborn"], "Musician", "Bounding", [8, 17, 13, 1.75, 3.0]]
 	assert_array(probe.calls).is_equal(once + once)
 	assert_int(probe.draws).is_equal(0)
+	assert_float(reserve_cap).is_equal(0.0)
 	assert_float(cap).is_equal_approx(23.0 * 0.0254, 0.00001)
 	assert_str((rings.get_node("MovementRange/AdvanceLabel") as Label3D).text).is_equal('Advance 17"')
 	assert_str((rings.get_node("MovementRange/RushChargeLabel") as Label3D).text).is_equal('Rush/Charge 23"')
 	assert_bool(rings.has_node("MovementRange/ChargeLabel")).is_false()
 	rings.clear(model)
+
+
+func test_log_and_recording_query_raw_bands_once_each_without_human_preview() -> void:
+	var unit: GameUnit = _model().get_meta("game_unit")
+	var probe := PreviewProbe.new()
+	AiEv.core = probe
+	var names := MovementRangeController.move_band_rule_names_for_props(unit.unit_properties)
+	var recorded := SoloController.sim_move_bands(unit)
+	AiEv.core = probe.real
+	var raw := ["Musician", "Wolfborn"]
+	assert_array(probe.calls).is_equal([raw, raw, "Musician", [8, 17, 13, 1.75]])
+	assert_array(names).is_equal(["Zulu", "Alpha"])
+	assert_dict(recorded).is_equal({"advance": 11, "rush": 15, "charge": 19})
 
 
 func test_preview_uses_maximum_alias_reach_and_leaves_recorded_bands_and_roll_alone() -> void:
