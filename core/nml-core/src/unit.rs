@@ -2731,6 +2731,15 @@ pub(crate) fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) ->
     map.has_primitive(&p.faction_folder, rule)
 }
 
+/// The live Musician bearer gets the printed inches once. Skirmish picks are separate.
+/// A missing book retains the named rule fallback. A loaded book must enable the rule.
+pub fn musician_move_bonus_in(rules: &[String], book_empty: bool, entry: &crate::rules::Entry) -> f64 {
+    if !has_special_rule(rules, "Musician") || (!book_empty && !entry.has_primitive()) {
+        return 0.0;
+    }
+    entry.param_f("move_bonus_in", crate::sim::MUSICIAN_MOVE_IN)
+}
+
 /// `RulesRegistry.unit_param` rules_registry.gd:83-93 — one numeric param off
 /// the (system, faction) entry for `rule`, `fallback` when either the map or
 /// the entry is missing. No rule-carried gate: the caller owns that, exactly as
@@ -8018,6 +8027,32 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         acc.charge = Some(acc.rush + charge_delta);
     }
     if hit { Some(acc) } else { None }
+}
+
+/// MOR-19b (`EPOCH_73_V36`): Ethereal placement gate for one movement-band entry (`move_bands_for_props`).
+/// Non-Ethereal rules and epochs below `EPOCH_73_V36` apply unconditionally (`apply = true`, `trace = ""`).
+/// From `EPOCH_73_V36`, Ethereal applies only when `teleport_activation == activation_serial`, returning the exact
+/// single `band_trace` verdict line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EtherealBandVerdict {
+    pub apply: bool,
+    pub placed: bool,
+    pub trace: String,
+}
+
+pub fn ethereal_band_gate(
+    rule_name: &str, teleport_activation: i64, activation_serial: i64, advance_mod: i64, rush_mod: i64, rules_epoch: u32,
+) -> EtherealBandVerdict {
+    if rule_name != "Ethereal" || !rule_on(rules_epoch, EPOCH_73_V36) {
+        return EtherealBandVerdict { apply: true, placed: false, trace: String::new() };
+    }
+    let placed = teleport_activation == activation_serial;
+    let trace = if placed {
+        format!("{rule_name}: placed — -{}\"/-{}\" for this activation", advance_mod.abs(), rush_mod.abs())
+    } else {
+        format!("{rule_name}: not placed — no movement penalty this activation")
+    };
+    EtherealBandVerdict { apply: placed, placed, trace }
 }
 
 /// G4R4 C-GRANTED-RANGE (`EPOCH_73_V36`): the Royal Legion-primitive rules (with their `range_bonus_in`) that a spell of

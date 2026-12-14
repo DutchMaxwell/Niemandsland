@@ -176,6 +176,9 @@ file).
 - [x] 5.2a refactor(movement): ask for activation bands before a target is selected. An empty target ID at
   the binding skips target modifiers and preserves chosen movement bonuses. Keep rejecting unknown nonempty
   targets and stale handles. See `test/one_core/core_activation_bands_door_test.gd`.
+- [x] 5.2k refactor(movement): ask the core for the Musician bearer's movement bonus from the live
+  rule names and selected book entry. Preserve the missing-book fallback and explicit zero. See
+  `test/one_core/core_musician_movement_test.gd`.
 - [x] 5.4 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
   from the core without capturing a board. Keep the remaining movement pass counted.
 - [x] 5.5 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
@@ -184,6 +187,15 @@ file).
   actual vs fallback radii, proximity inches, invalid/absent/empty board untraced false, and exact `band_trace` once
   with zero board capture), and reclassify `_grounded_in_terrain` from `groups.movement` into
   `sweeps.movement.adapters`.
+- [x] 5.6 refactor(movement): port the MOR-19b Ethereal placement gate and `band_trace` verdict into
+  `unit::ethereal_band_gate`, expose `NmlCore.ethereal_band_gate`, and route `move_bands_for_props` through it
+  (preserving legacy always-on penalty through epoch 72, no-placement vs same-activation vs stale-activation checks
+  from epoch 73, empty-board no-trace behavior, and exact single `band_trace` line; `move_bands_for_props` stays
+  counted while remaining band rules are ported).
+
+## Census bookings, 2026-12-13
+
+- [x] 5.7 refactor(movement): the spell movement offsets and the final nonnegative band assembly of `move_bands_for_props` come from `NmlCore.fold_move_bands`.
 - [x] 5.8 refactor(movement): add `terrain::movement_sample_majority` + `terrain::grounded_in_terrain_at_epoch`
   (reusing `terrain::majority_in_terrain_within`), expose `NmlCore.movement_sample_majority(rules_epoch)`, route
   `SoloController.move_bands_for_unit` through it and `MovementRangeController.move_bands_for_props({})` for null

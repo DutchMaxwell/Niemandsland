@@ -156,24 +156,16 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		var rp: Dictionary = entry.get("params", {})
 		if int(rp.get("uses_per_game", 0)) > 0:
 			continue   # once-per-game feats (Speed Feat) never ride the permanent bands
-		# Rules 3.6 (MOR-19b): Ethereal's place-within-6" is optional, so the -6"/-6" band
-		# penalty rides only in the activation that took the placement. The Teleport beat stamps
-		# `teleport_activation` with the live activation serial; this PURE read prices the
-		# penalty only while the stamp still equals that serial. Every read in the activation
-		# (range preview, candidate scoring, the move) gets the same answer, and the next
-		# activation's serial drops it. Nothing here mutates the unit. Below the epoch the
-		# penalty stays permanently folded (today's 3.5 behaviour).
-		if base2 == "Ethereal" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			var placed := int(props.get("teleport_activation", -1)) == AiActRecorder.activation_serial
-			var trace_board: Dictionary = props.get("activation_board", {})
-			if not trace_board.is_empty():
-				var verdict := "not placed — no movement penalty this activation"
-				if placed:
-					verdict = "placed — -%d\"/-%d\" for this activation" % [
-						abs(int(rp.get("advance_mod", 0))), abs(int(rp.get("rush_mod", 0)))]
-				trace_board["band_trace"] = "%s: %s" % [base2, verdict]
-			if not placed:
-				continue
+		# Rules 3.6 (MOR-19b): Ethereal placement gate and band_trace verdict from `NmlCore.ethereal_band_gate`
+		# (`unit::ethereal_band_gate`): legacy always-on below EPOCH_73_V36; from 73 only when placed this activation.
+		var eth: Dictionary = CoreActivation.rules_core().ethereal_band_gate(base2,
+			int(props.get("teleport_activation", -1)), AiActRecorder.activation_serial,
+			int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0)), AiActRecorder.rules_epoch)
+		var trace_board: Dictionary = props.get("activation_board", {})
+		if not trace_board.is_empty() and not str(eth.get("trace", "")).is_empty():
+			trace_board["band_trace"] = str(eth["trace"])
+		if not bool(eth.get("apply", true)):
+			continue
 		# Grounded Speed (sweep F 2026-09-14): a terrain-gated entry (`terrain_within_in` > 0) adds
 		# its mods ONLY while the unit is within that proximity of terrain AT ACTIVATION — the same
 		# verdict the core answers (sim.rs grounded_speed_bonus_in) over the table's twin query
@@ -195,13 +187,12 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		if bool(delta.widened):
 			_note_band_rule(applied, base2)
 		counted[key2] = {"advance": true, "rush": true}
-	# NML-006: active spell tokens with movement modifiers ('+2" advance / +4" rush', once) are stamped
-	# into props as "spell_move_mod" by the solo layer — read here so the AI's bands AND the human's
-	# move rings shrink/grow through this ONE band source (stays pure: props in, bands out).
+	# NML-006: active spell tokens ('+2" advance / +4" rush') are stamped into props as "spell_move_mod";
+	# the final assembly (offsets, then the Charge floor after the charge-only extra) is the core's fold.
 	var spell_mod: Dictionary = props.get("spell_move_mod", {})
-	advance += int(spell_mod.get("advance", 0))
-	rush += int(spell_mod.get("rush", 0))
-	return {"advance": maxi(0, advance), "rush": maxi(0, rush), "charge": maxi(0, rush + charge_extra)}
+	var bands: Array = Array(CoreActivation.rules_core().fold_move_bands(advance, rush, charge_extra,
+		int(spell_mod.get("advance", 0)), int(spell_mod.get("rush", 0))))
+	return {"advance": int(bands[0]), "rush": int(bands[1]), "charge": int(bands[2])}
 
 
 ## A rule's base name without its rating parenthetical: "Swift(3)" -> "Swift", "Fast" -> "Fast".

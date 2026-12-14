@@ -114,6 +114,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         retreating_strike_round: vec![-1; 2],
         mind_control_moved_round: vec![-1; 2],
         growth_markers: vec![0; 2],
+        growth_regenerative_strength: vec![0; 2],
         vengeance_markers: vec![0; 2],
         growth_round: vec![-1; 2],
         growth_strike_round: vec![-1; 2],
