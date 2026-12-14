@@ -222,38 +222,28 @@ static func _note_band_rule(applied: Array, rule_name: String) -> void:
 		applied.append(rule_name)
 
 
-## The terrain verdict for a registry entry gated on `terrain_within_in` (the Grounded Speed
-## family): the MAJORITY of the unit's models — the board's activation positions, each base
-## radius widened by the entry's own proximity — within ANY terrain at activation, over the
-## table's own query TerrainRules.base_in_terrain_id (the twin the core mirrors, terrain.rs:597;
-## the untyped class "any cell but NONE" is applied directly as TerrainRules.is_any through the
-## id-rail — no Callable is constructed in this static pass: both a lambda and a static-method
-## Callable here crashed Godot 4.6 with signal 11 at the gdUnit scanner teardown). A valid
-## verdict is TRACED into the board dict ("band_trace": "<rule>: within 1\" of terrain ->
-## +2\"/+4\"" / "…in the open -> no bonus") for the caller's rules-must-log; no board context
-## reads false and stays untraced.
+## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::majority_in_terrain_within`)
+## for the Grounded Speed majority-within-proximity verdict; traces the verdict into `activation_board["band_trace"]`
+## once when a valid board/sampler is present, returning false untraced otherwise.
 static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: String) -> bool:
 	var board: Dictionary = props.get("activation_board", {})
 	var sample_v: Variant = board.get("terrain_at")
 	var sample: Callable = sample_v if sample_v is Callable else Callable()
-	if not sample.is_valid():
-		return false
 	var positions: Array = board.get("positions", [])
-	if positions.is_empty():
+	if not sample.is_valid() or positions.is_empty():
 		return false
-	var prox_m := float(rp.get("terrain_within_in", 0.0)) * INCHES_TO_METERS
-	var near := 0
 	var radii: Array = board.get("radii", [])
+	var fallback_r := base_radius_for_props(props)
+	var rows := PackedFloat64Array()
 	for i in range(positions.size()):
-		var radius := float(radii[i]) if i < radii.size() else base_radius_for_props(props)
-		if TerrainRules.base_in_terrain_id(positions[i], radius + prox_m, sample, TerrainRules.TerrainClass.ANY):
-			near += 1
-	if near * 2 > positions.size():
-		board["band_trace"] = "%s: within %d\" of terrain -> +%d\"/+%d\"" % [rule_name,
-			int(rp.get("terrain_within_in", 0.0)), int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0))]
-		return true
-	board["band_trace"] = "%s: in the open -> no bonus" % rule_name
-	return false
+		var p: Vector3 = positions[i]
+		rows.append_array([p.x, p.y, p.z, float(radii[i]) if i < radii.size() else fallback_r])
+	var near_ok: bool = bool(CoreActivation.rules_core().grounded_in_terrain(
+		rows, float(rp.get("terrain_within_in", 0.0)), sample))
+	board["band_trace"] = ("%s: within %d\" of terrain -> +%d\"/+%d\"" % [rule_name,
+		int(rp.get("terrain_within_in", 0.0)), int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0))]) \
+		if near_ok else ("%s: in the open -> no bonus" % rule_name)
+	return near_ok
 
 
 ## The Advance/Rush bands (inches) for a model NODE — resolves its effective props (base upgrade +
