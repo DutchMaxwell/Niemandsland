@@ -6732,17 +6732,6 @@ func _solo_vengeance_on_destroyed(dead: GameUnit, destroyer: GameUnit) -> void:
 			rule_name, dead.get_name(), markers, ("" if markers == 1 else "s"), destroyer.get_name()], true)
 
 
-## Battle-log line naming an applied to-hit modifier and the resulting threshold (transparency: the tray
-## shows the modified target, this line explains WHY). Silent when the net modifier is zero.
-func _solo_log_hit_mod(info: Dictionary, target: GameUnit, to_hit: int) -> void:
-	if battle_log == null or not BattleLog.hit_mod_worth_logging(
-			int(info.get("mod", 0)), str(info.get("note", ""))):
-		return
-	battle_log.log_event(BattleLog.Category.COMBAT, "To-hit vs %s: %s → hits on %d+" % [
-		target.get_name(), str(info.get("note", "")), to_hit], true)
-	_solo_rule_float(target, str(info.get("note", "")))
-
-
 ## Transparency stage 2: float one rule text over a unit's table position (cascades in
 ## FloatingRuleText). Safe no-op headless-batch or when the unit has no live node.
 func _solo_rule_float(unit: GameUnit, text: String, color: Color = Color(1.0, 0.92, 0.5)) -> void:
