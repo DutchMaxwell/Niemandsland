@@ -2683,7 +2683,8 @@ func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 ## ActIntent shape _act builds, source "player", so execute_intent runs one gate for both feeders — no
 ## second truth for the move/shoot rules. quick_shot is computed the same way _act does (not listed in
 ## the plan's step 5 field list, but PR 3's Quick-Shot-after-Rush test needs it wired here to fire).
-func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> Dictionary:
+## Opening the picker and hovering build the same intent. Only the confirmed action logs the movement verdict.
+func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null, log_verdict := false) -> Dictionary:
 	if unit.is_shaken:
 		return {"refused": "Shaken — spends its activation idle (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))}
 	if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and verb != AiDecision.Action.HOLD:
@@ -2692,7 +2693,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 		return {"refused": "Cumbersome: may only Hold or Advance (rules 3.6)"}
 	if is_aircraft(unit) or _is_regiment(unit) or army_manager.transport_of(unit) != null:
 		return {"refused": "moves by hand in this version"}
-	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
+	var bands: Dictionary = move_bands_for_unit(unit, movement_range, log_verdict)
 	var musician_in := musician_move_bonus_in(unit)
 	var advance := float(bands.get("advance", 6)) + musician_in
 	var rush := float(bands.get("rush", 12)) + musician_in
@@ -2745,7 +2746,7 @@ func suggest_target(unit: GameUnit, verb: int) -> GameUnit:
 	match verb:
 		AiDecision.Action.CHARGE:
 			return _nearest_enemy_where(unit, func(gu: GameUnit) -> bool:
-				var bands: Dictionary = move_bands_for_unit(unit, movement_range)
+				var bands: Dictionary = move_bands_for_unit(unit, movement_range, false)
 				var charge := float(bands.get("charge", bands.get("rush", 12))) + musician_move_bonus_in(unit)
 				return charge_illegal_why(unit, gu, charge) == "")
 		AiDecision.Action.RUSH:
@@ -5525,7 +5526,7 @@ func _unit_weapons(unit: GameUnit) -> Array:
 ## one, fall back to the STATIC pure band computation on the unit's own props. NEVER a hardcoded 6"/12":
 ## the old fallback silently dropped Slow when no controller was injected (field-test finding 1 — a
 ## Robot Legions Slow unit advanced the full 6"). Static so it is unit-testable without a scene.
-static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) -> Dictionary:
+static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController, log_verdict := true) -> Dictionary:
 	if unit == null:
 		return MovementRangeController.move_bands_for_props({})
 	if mrc != null:
@@ -5537,7 +5538,7 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 				nodes.append(node)
 				radii.append(model_base_radius_m(m as ModelInstance))
 		if not nodes.is_empty():
-			return mrc.bands_for_unit_board(nodes, radii)
+			return mrc.bands_for_unit_board(nodes, radii, log_verdict)
 	return MovementRangeController.move_bands_for_props(unit.unit_properties)
 
 
