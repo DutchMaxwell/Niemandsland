@@ -6649,21 +6649,6 @@ func _broadcast_restored_position(model: ModelInstance) -> void:
 	network_manager.broadcast_move(node.get_meta("network_id"), node.global_position)
 
 
-## H-7: a living bearer of an unspent Storm Attack entry (primitive; Storm of Change / Lust / Plague / War) in `unit`'s chain.
-func _solo_has_storm(unit: GameUnit) -> bool:
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		chain = chain + unit.get_attached_heroes()
-	for b in chain:
-		var bu := b as GameUnit
-		if bu == null or bu.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(bu, "Storm Attack"):
-			if not bool(bu.unit_properties.get("storm_used_%s" % str((e as Dictionary)["name"]).to_snake_case(), false)):
-				return true
-	return false
-
-
 ## H-8: a living bearer of a Mind Control entry (primitive; Mind Control, Fatigue Debuff) in `unit`'s chain.
 func _solo_has_mind_control(unit: GameUnit) -> bool:
 	var chain: Array = [unit]
