@@ -662,13 +662,14 @@ impl NmlCore {
     /// Refuse the whole set if an old record and the table disagree about a lone hero.
     #[func]
     fn activation_set(&self, ids: PackedStringArray, rows: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
-        if rows.len() != 3 * ids.len() { return actcall::not_ok("activation rows"); }
+        let (facts, rest) = rows.as_slice().as_chunks::<3>();
+        if !rest.is_empty() || facts.len() != ids.len() { return actcall::not_ok("activation rows"); }
         let epoch = u32::try_from(rules_epoch).unwrap_or(0);
         let mut eligible = PackedStringArray::new();
         let mut reasons = VarDictionary::new();
-        for (id, row) in ids.as_slice().iter().zip(rows.as_slice().chunks_exact(3)) {
-            let host = (row[2] >= 0).then_some(row[2]);
-            let blocker = nml_core::state::activation_blocker(row[0] != 0, row[1], host, epoch);
+        for (id, &[activated, alive, host_alive]) in ids.as_slice().iter().zip(facts) {
+            let host = (host_alive >= 0).then_some(host_alive);
+            let blocker = nml_core::state::activation_blocker(activated != 0, alive, host, epoch);
             if blocker == Some("legacy_host") { return actcall::not_ok("legacy_host"); }
             if blocker.is_none() { eligible.push(id); }
             reasons.set(id, blocker.unwrap_or("eligible"));
