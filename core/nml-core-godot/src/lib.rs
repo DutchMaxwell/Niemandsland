@@ -2254,6 +2254,22 @@ impl NmlCore {
         d
     }
 
+    /// MOR-19b (`unit::ethereal_band_gate`): Ethereal placement gate and exact `band_trace` line at `rules_epoch`.
+    #[func]
+    fn ethereal_band_gate(
+        &self, rule_name: GString, teleport_activation: i64, activation_serial: i64,
+        advance_mod: i64, rush_mod: i64, rules_epoch: i64,
+    ) -> VarDictionary {
+        let v = nml_core::unit::ethereal_band_gate(
+            &rule_name.to_string(), teleport_activation, activation_serial, advance_mod, rush_mod,
+            u32::try_from(rules_epoch).unwrap_or(0));
+        let mut d = VarDictionary::new();
+        d.set("apply", v.apply);
+        d.set("placed", v.placed);
+        d.set("trace", &GString::from(v.trace.as_str()));
+        d
+    }
+
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",

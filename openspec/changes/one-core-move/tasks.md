@@ -184,3 +184,8 @@ file).
   actual vs fallback radii, proximity inches, invalid/absent/empty board untraced false, and exact `band_trace` once
   with zero board capture), and reclassify `_grounded_in_terrain` from `groups.movement` into
   `sweeps.movement.adapters`.
+- [x] 5.6 refactor(movement): port the MOR-19b Ethereal placement gate and `band_trace` verdict into
+  `unit::ethereal_band_gate`, expose `NmlCore.ethereal_band_gate`, and route `move_bands_for_props` through it
+  (preserving legacy always-on penalty through epoch 72, no-placement vs same-activation vs stale-activation checks
+  from epoch 73, empty-board no-trace behavior, and exact single `band_trace` line; `move_bands_for_props` stays
+  counted while remaining band rules are ported).

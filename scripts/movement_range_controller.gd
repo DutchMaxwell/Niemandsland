@@ -156,24 +156,16 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 		var rp: Dictionary = entry.get("params", {})
 		if int(rp.get("uses_per_game", 0)) > 0:
 			continue   # once-per-game feats (Speed Feat) never ride the permanent bands
-		# Rules 3.6 (MOR-19b): Ethereal's place-within-6" is optional, so the -6"/-6" band
-		# penalty rides only in the activation that took the placement. The Teleport beat stamps
-		# `teleport_activation` with the live activation serial; this PURE read prices the
-		# penalty only while the stamp still equals that serial. Every read in the activation
-		# (range preview, candidate scoring, the move) gets the same answer, and the next
-		# activation's serial drops it. Nothing here mutates the unit. Below the epoch the
-		# penalty stays permanently folded (today's 3.5 behaviour).
-		if base2 == "Ethereal" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			var placed := int(props.get("teleport_activation", -1)) == AiActRecorder.activation_serial
-			var trace_board: Dictionary = props.get("activation_board", {})
-			if not trace_board.is_empty():
-				var verdict := "not placed — no movement penalty this activation"
-				if placed:
-					verdict = "placed — -%d\"/-%d\" for this activation" % [
-						abs(int(rp.get("advance_mod", 0))), abs(int(rp.get("rush_mod", 0)))]
-				trace_board["band_trace"] = "%s: %s" % [base2, verdict]
-			if not placed:
-				continue
+		# Rules 3.6 (MOR-19b): Ethereal placement gate and band_trace verdict from `NmlCore.ethereal_band_gate`
+		# (`unit::ethereal_band_gate`): legacy always-on below EPOCH_73_V36; from 73 only when placed this activation.
+		var eth: Dictionary = CoreActivation.rules_core().ethereal_band_gate(base2,
+			int(props.get("teleport_activation", -1)), AiActRecorder.activation_serial,
+			int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0)), AiActRecorder.rules_epoch)
+		var trace_board: Dictionary = props.get("activation_board", {})
+		if not trace_board.is_empty() and not str(eth.get("trace", "")).is_empty():
+			trace_board["band_trace"] = str(eth["trace"])
+		if not bool(eth.get("apply", true)):
+			continue
 		# Grounded Speed (sweep F 2026-09-14): a terrain-gated entry (`terrain_within_in` > 0) adds
 		# its mods ONLY while the unit is within that proximity of terrain AT ACTIVATION — the same
 		# verdict the core answers (sim.rs grounded_speed_bonus_in) over the table's twin query
