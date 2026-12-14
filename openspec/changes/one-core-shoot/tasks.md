@@ -73,3 +73,6 @@
   next slots after partial picks, hero-last refusal (GF/AoF v3.6.0 p. 14) and single-wound kill-pip status (plus Tough
   continuation lead/blocked per p. 15 / epoch 137), keeping submit-time Tough refusal behaviour-neutral and moving
   `_solo_prompt_wound_allocation` from `groups.wounds` (now empty) into `sweeps.wounds.adapters`.
+- [x] S6.6 refactor(targeting): use the core's per-profile sight waiver and live bearer count in
+  `_solo_shot_eligibility`. Keep the ordered cues, sight pairs, scaled attacks and silence wording.
+  See `test/one_core/core_dup_weapon_bearers_door_test.gd`.
