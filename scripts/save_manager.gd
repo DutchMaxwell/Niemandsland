@@ -369,6 +369,8 @@ func note_activation_end() -> void:
 
 ## Save the current game state to file (serialize + write + save_completed signal).
 func save_game(path: String) -> Error:
+	if army_manager != null and army_manager.has_method("settle_spawn_drop"):
+		army_manager.settle_spawn_drop()
 	var state := serialize_game_state()
 	# FILE saves only: the multiplayer full-state push reuses serialize_game_state and carries the
 	# designation its own way (main._sync_state_to_peer). Optional key, no SAVE_VERSION bump (same

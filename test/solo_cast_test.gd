@@ -450,3 +450,87 @@ func test_the_plan_names_the_conduit_it_cast_through() -> void:
 	assert_int(shaken.size()).is_equal(1)
 	if shaken.size() == 1:
 		assert_bool(shaken[0]["unit"] == relay).is_true()
+
+
+## Real GF Eternal Dynasty list. With one token and no enemy in reach, Spirit Power is
+## the only affordable spell. The helper is inside boost range but outside spell range.
+func _spirit_cast(grade: String, records: Array, extra: GameUnit = null, text := "") -> Dictionary:
+	var caster := _unit(2, [Vector3.ZERO], "Mage", ["Caster(1)"], "gf", "eternal_dynasty")
+	var helper := _unit(2, [Vector3(16 * IN2M, 0, 0)], "Helper", ["Caster(1)"])
+	caster.initialize_caster_points()
+	helper.initialize_caster_points()
+	caster.unit_properties["spell_records"] = records
+	var units := [caster, helper]
+	if extra != null:
+		units.append(extra)
+	var solo := _controller(units)
+	if not text.is_empty():
+		solo.army_manager.merge_player_spells({2: [{"name": "Spirit Power", "effect": text}]})
+	if not grade.is_empty():
+		solo.set_difficulty(2, SoloDifficulty.for_grade(grade))
+	var report := solo.execute_intent({"unit": caster, "action": AiDecision.Action.HOLD}, {"rule_notes": []})
+	return {"casts": report.get("casts", []), "caster": caster.casts_current, "helper": helper.casts_current,
+		"notes": report["rule_notes"]}
+
+
+func _spirit_record() -> Dictionary:
+	return {"spell": "Spirit Power", "hit_mod": 0, "def_mod": 0, "casting_mod": 0, "morale_mod": 0,
+		"range_in": 0, "advance_in": 0, "rush_in": 0, "grants_rule": "Flying", "scope": "",
+		"beneficiary": "", "duration": "once", "granted_to": ["Mage"]}
+
+
+func test_graded_casts_hold_both_tokens_when_the_fallback_changes_nothing() -> void:
+	for grade in ["nachtmahr", "planner_v0"]:
+		var active := _spirit_record()
+		var result := _spirit_cast(grade, [active])
+		assert_array(result.casts).is_empty()
+		assert_int(result.caster).is_equal(1)
+		assert_int(result.helper).is_equal(1)
+		assert_str(str(result.notes)).contains("already active")
+		assert_dict(active).is_equal(_spirit_record())
+
+
+func test_the_official_cycle_still_casts_and_boosts_spirit_power() -> void:
+	var result := _spirit_cast("", [_spirit_record()])
+	assert_str(result.casts[0].name).is_equal("Spirit Power")
+	assert_int(result.caster).is_zero()
+	assert_int(result.helper).is_zero()
+
+
+func test_a_fresh_ally_or_a_damage_spell_remains_available() -> void:
+	var ally := _unit(2, [Vector3(4 * IN2M, 0, 0)], "Warriors")
+	var buff := _spirit_cast("planner_v0", [_spirit_record()], ally)
+	assert_array(buff.casts[0].targets).is_equal([ally])
+	var enemy := _unit(1, [Vector3(4 * IN2M, 0, 0)], "Foe")
+	var attack := _spirit_cast("nachtmahr", [_spirit_record()], enemy)
+	assert_str(attack.casts[0].name).is_equal("Dragon Breath")
+	assert_array(attack.casts[0].targets).is_equal([enemy])
+
+
+func test_spent_and_changed_effects_can_be_cast_again() -> void:
+	for records in [[], [_spirit_record().merged({"used": true})],
+			[_spirit_record().merged({"duration": "round"}, true)],
+			[_spirit_record().merged({"grants_rule": "Fast"}, true)]]:
+		var result := _spirit_cast("planner_v0", records)
+		assert_str(result.casts[0].name).is_equal("Spirit Power")
+		assert_int(result.caster).is_zero()
+		assert_int(result.helper).is_zero()
+
+
+func test_a_different_live_duration_is_a_real_change() -> void:
+	var result := _spirit_cast("planner_v0", [_spirit_record()], null, "Gain Flying until the end of the round.")
+	assert_str(result.casts[0].name).is_equal("Spirit Power")
+
+
+func test_a_two_target_spell_keeps_both_fresh_targets() -> void:
+	var caster := _unit(2, [Vector3.ZERO], "Mage", ["Caster(2)"], "gf", "blessed_sisters")
+	caster.initialize_caster_points()
+	var active := _spirit_record().merged({"spell": "Holy Rage", "grants_rule": "Piercing Marksman"}, true)
+	caster.unit_properties["spell_records"] = [active]
+	var a := _unit(2, [Vector3(3 * IN2M, 0, 0)], "A")
+	var b := _unit(2, [Vector3(6 * IN2M, 0, 0)], "B")
+	var solo := _controller([caster, a, b])
+	solo.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	var report := solo.execute_intent({"unit": caster, "action": AiDecision.Action.HOLD}, {"rule_notes": []})
+	assert_str(report.casts[0].name).is_equal("Holy Rage")
+	assert_array(report.casts[0].targets).contains_exactly_in_any_order([a, b])
