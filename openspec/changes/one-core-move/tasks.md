@@ -187,6 +187,9 @@ file).
 - [x] 5.2l refactor(movement): fold the positive Musician bonus once in the core for simulation,
   recording and replay. A missing Charge starts from the original Rush. See
   `test/parity_musician_bands_test.gd`.
+- [x] 5.2m refactor(movement): share the core band addition with the human rings and drag cap.
+  Start from raw integer bands, then apply Musician and maximum Bounding without a roll or board capture.
+  See `test/one_core/core_human_preview_bands_test.gd`.
 - [x] 5.2q refactor(movement): route permanent movement band eligibility and Aura-alias deduplication
   (`unit::permanent_move_band_key` -> `NmlCore.permanent_move_band_key`) into the core for
   `MovementRangeController.move_bands_for_props`, covering accepted primitives, Aura suffix, duplicates,

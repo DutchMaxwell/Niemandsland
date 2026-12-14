@@ -57,8 +57,6 @@
       "scripts/movement_range_controller.gd:bands_for_unit_board",
       "scripts/movement_range_controller.gd:ui_bands_for_model",
       "scripts/movement_range_controller.gd:_with_human_move_rules",
-      "scripts/movement_range_controller.gd:_with_bounding",
-      "scripts/movement_range_controller.gd:_with_musician",
       "scripts/movement_range_controller.gd:_activation_bands"
     ]
   },
@@ -1485,15 +1483,9 @@
     "scripts/movement_range_controller.gd:_note_band_rule": [
       "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
-    "scripts/movement_range_controller.gd:_with_bounding": [
-      "scripts/movement_range_controller.gd:_with_human_move_rules"
-    ],
     "scripts/movement_range_controller.gd:_with_human_move_rules": [
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:ui_bands_for_model"
-    ],
-    "scripts/movement_range_controller.gd:_with_musician": [
-      "scripts/movement_range_controller.gd:_with_human_move_rules"
     ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",

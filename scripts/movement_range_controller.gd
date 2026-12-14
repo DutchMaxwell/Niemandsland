@@ -231,29 +231,7 @@ func ui_bands_for_model(model_node: Node3D) -> Dictionary:
 
 
 static func _with_human_move_rules(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	return _with_bounding(_with_musician(bands, unit), unit)
-
-
-## The Bounding family's best roll on every band: the player rolls the D3 by hand, so the ring and the
-## strict cap show the largest reach (the AI's own reach gates price the same worst case).
-static func _with_bounding(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	var reach := int(CoreActivation.bounding_worst_reach_in(unit))
-	if reach <= 0:
-		return bands
-	var out := bands.duplicate()
-	for k in ["advance", "rush", "charge"]:
-		out[k] = int(bands.get(k, 0)) + reach
-	return out
-
-
-static func _with_musician(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	var bonus := int(SoloController.musician_move_bonus_in(unit))
-	if bonus <= 0:
-		return bands
-	var out := bands.duplicate()
-	for k in ["advance", "rush", "charge"]:
-		out[k] = int(bands.get(k, 0)) + bonus
-	return out
+	return CoreActivation.rules_core().human_preview_bands(bands, SoloController.musician_move_bonus_in(unit), CoreActivation.bounding_worst_reach_in(unit))
 
 
 ## Outer radius (metres) of a band = base edge radius + the band distance.
