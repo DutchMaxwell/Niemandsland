@@ -401,6 +401,9 @@ func test_a_living_joined_caster_hero_of_a_wiped_host_still_casts(timeout := 300
 		.override_failure_message("the hero's cast was dropped: %d cast dice, %d held lines, %d held counts: %s" % [
 			dice.size(), held.size(), counted, str(lines)]).is_true()
 	assert_int(dice.size()).override_failure_message("the core did not throw the hero's cast die: %s" % str(lines)).is_equal(1)
+	var declarations := lines.filter(func(line: String) -> bool: return line.contains(" casts Psychic Blast at "))
+	assert_array(declarations).is_equal(["COMBAT|Shaman (with Boyz) casts Psychic Blast at Foe — needs 4+ (1 token)"])
+	assert_int(lines.filter(func(line: String) -> bool: return line.contains("Psychic Blast: cast roll ")).size()).is_equal(1)
 	assert_int(CoreActivation.cast_sub_taken - taken_before).override_failure_message("the casts-alone call did not take it").is_equal(1)
 	assert_int(held.size() + counted).override_failure_message("a resolved cast is not held as well: %s" % str(lines)).is_equal(0)
 	assert_int(tokens).override_failure_message("the attempt is paid once, at plan time").is_equal(2)
@@ -584,7 +587,7 @@ func test_the_body_and_aof_rows_through_the_casts_alone_call_equal_the_tables_re
 	var want := Harness.load_fixture(Harness.fixture_path(Harness.CAST_MORE_FAMILY))
 	var names: Array = Harness.CAST_BODY_ROWS + Harness.CAST_AOF_ROWS
 	var sub := want.duplicate(true)
-	sub["cases"] = (want["cases"] as Array).filter(func(c: Variant) -> bool: return names.has(str((c as Dictionary)["scenario"])))
+	sub["cases"] = (sub["cases"] as Array).filter(func(c: Variant) -> bool: return names.has(str((c as Dictionary)["scenario"])))
 	var got := {"schema": want["schema"], "family": want["family"], "provenance": Harness.provenance(), "cases": []}
 	# The archived cast die used the attack label. Keep its face, threshold and separate verdict.
 	for sample in sub["cases"]:
@@ -602,6 +605,11 @@ func test_the_body_and_aof_rows_through_the_casts_alone_call_equal_the_tables_re
 			(got["cases"] as Array).append(rec)
 	assert_int((sub["cases"] as Array).size()).override_failure_message("the fixture lacks the K1.5 rows").is_equal(names.size() * 4)
 	assert_array(untaken).override_failure_message("the core did not take: %s" % str(untaken)).is_empty()
+	# The archived rows repeat a short declaration before the one with cost and threshold.
+	for sample in sub["cases"]:
+		var lines: Array = sample["lines"]
+		if str(lines[0]).contains(" casts ") and str(lines[1]).begins_with(str(lines[0]) + " — needs "):
+			lines.pop_front()
 	var problems := Harness.compare(sub, got)
 	assert_array(problems).override_failure_message("\n".join(problems.slice(0, 6))).is_empty()
 
@@ -754,6 +762,7 @@ func test_the_indirect_note_keeps_the_tables_place_behind_the_casts() -> void:
 	for s in SEEDS:
 		var door := await _run_note(s)
 		var texts := door.map(func(l: Variant) -> String: return str(l).get_slice("|", 1))
-		if texts.count(INDIRECT_NOTE) != 1 or texts.find(INDIRECT_NOTE) < 4:
+		var results := texts.filter(func(t: String) -> bool: return t.begins_with("Infuse Bloodthirst: cast roll "))
+		if results.size() != 1 or texts.count(INDIRECT_NOTE) != 1 or texts.find(INDIRECT_NOTE) <= texts.find(results[0]):
 			bad.append("seed %d: the note is not written once after the casts: %s" % [s, str(texts)])
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()

@@ -3,7 +3,7 @@
 
 tools/table_census.json maps groups to "file:function" ids (a whole file when the id has
 no ':'). Per id: lines (function = its column-0 `func` up to the next top-level
-declaration; whole file = its line count) and callers: `name(` call sites (plus
+declaration, excluding the next function's leading `##` block; whole file = its line count) and callers: `name(` call sites (plus
 Callable/call("name") references) in scripts/ + tools/ (prod) and test/ (test). The
 report ends with `TABLE LINES LEFT: N`. The report is NOT committed: a committed copy changed its TOTAL rows and
 counter in every census PR, so every merge left the other open PRs in conflict on a generated file. --check compares
@@ -95,6 +95,8 @@ BARE_RNG = re.compile(r"\brng\b")
 NOT_AN_RNG = re.compile(r"\bvar\s+rng\b[^=]*=(?!.*(?:rng|RandomNumberGenerator))")
 ANY_FUNC = re.compile(r"^(\s*)(?:static\s+)?func\s+(\w+)")
 CALL = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*\(")
+SOLO_PARAM = re.compile(r"^(?:static\s+)?func\s+\w+\s*\(\s*(\w+)\s*:\s*SoloController\s*[,)]")
+CORE_MOVE = re.compile(r"^\s*return\s+(\w+)\s*\.\s*_core_node_ready\s*\(\s*\)\s*\.\s*(unit_move)\s*\(")
 PRELOAD = re.compile(r"^\s*(?:const|var)\s+(\w+)\s*(?::\s*\w+\s*)?:?=\s*preload\(\s*[\"']res://([^\"']+)[\"']")
 INNER = re.compile(r"^\s*class\s+(\w+)")
 AUTOLOAD = re.compile(r"^(\w+)\s*=\s*\"\*?res://([^\"]+)\"")
@@ -139,12 +141,16 @@ class Source:
         return all(n != name for _, n in self.funcs) and any(n == name for _, n in self.decls)
 
     def span(self, name):
-        """Lines of a function or top-level declaration: from its first line to the next column-0 declaration, so the
-        spans of one file never overlap and the comment block above a declaration belongs to the one before it."""
+        """Count up to the next top-level declaration. Between functions, leave out only the
+        contiguous column-zero doc block attached to the next function. Keep separator lines."""
         start = self.start(name)
         if start is None:
             return None
-        return next((i for i in range(start + 1, len(self.lines)) if TOP.match(self.lines[i])), len(self.lines)) - start
+        end = next((i for i in range(start + 1, len(self.lines)) if TOP.match(self.lines[i])), len(self.lines))
+        if end < len(self.lines) and FUNC.match(self.lines[start]) and FUNC.match(self.lines[end]):
+            while self.lines[end - 1].startswith("##"):
+                end -= 1
+        return end - start
 
     def code_span(self, name):
         """span without the blank and column-0 comment lines before the next declaration (they belong to that one)."""
@@ -474,7 +480,13 @@ class CallGraph:
             mine, out = self.by_file.get(node[0], {}), []
             mine_props, named = self.props_of.get(node[0], {}), self.names(node[0])
             is_prop = node in self.props.get(node[1], ())
-            for code in self.code(node)[0 if is_prop else 1:]:
+            body = self.code(node)
+            solo = SOLO_PARAM.match(body[0])
+            for code in body[0 if is_prop else 1:]:
+                # The typed controller returns NmlCore here. Hide only that method token from both
+                # the call and bare Callable scans. Still follow the getter and every argument.
+                if solo and (query := CORE_MOVE.match(code)) and query[1] == solo[1]:
+                    code = code[:query.start(2)] + code[query.end(2):]
                 for name in ATTR.findall(code) if self.props else ():
                     hits = self.props.get(name, [])   # a property read or written on any receiver: its get/set body
                     out += hits if len({n[0] for n in hits}) == 1 else [n for n in hits if n[0] in named]

@@ -1407,6 +1407,7 @@ pub struct UnitDelta {
     pub casts: i64,
     /// P4.0-4e: the per-unit once-per-round stamps AFTER (inventory class (a)), keyed by the `State`
     /// field name; `land_delta` maps the two names the table spells differently.
+    /// A placed cast omits unchanged movement stamps on the activating unit and its joined heroes.
     pub stamps: Vec<(&'static str, i64)>,
     /// P4.0-4f: the per-unit marker pools AFTER (inventory class (a)), keyed by the table's own
     /// property name (every name is 1:1; absent on the table reads 0).
@@ -1596,6 +1597,20 @@ pub fn growth_by_rule<'a>(
 /// holds the positions of `before` that no longer appear in `after`, by exact
 /// f64 equality: removal shifts slots but never edits a survivor.
 pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
+    unit_deltas(before, after, None)
+}
+
+/// A placed cast measures from the drop, then restores the start for the later intent (see `step_recorded`).
+/// Its unchanged movement stamps still describe that start. Only report actual changes until the move resolves.
+pub fn step_delta(before: &State, after: &State, unit: &str, t: &[Input]) -> Vec<UnitDelta> {
+    let pending = match t {
+        [Input::Begin, Input::Placed { .. }, Input::Casts, ..] => before.roster.index.get(unit).map(|&i| before.attached_to[i].unwrap_or(i)),
+        _ => None,
+    };
+    unit_deltas(before, after, pending)
+}
+
+fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<UnitDelta> {
     let mut out = Vec::new();
     for (u, key) in before.roster.keys.iter().enumerate() {
         let (b, a) = (&before.positions[u], &after.positions[u]);
@@ -1636,6 +1651,14 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || cast_gained_of(after, u).next().is_some()
             || !beat_buffs_left.is_empty()
         {
+            let mut stamps = stamps_of(after, u);
+            if pending.is_some_and(|host| u == host || before.attached[host].contains(&u)) {
+                stamps.retain(|&(key, value)| match key {
+                    "moved_round" => value != before.moved_round[u],
+                    "act_moved_round" => value != before.act_moved_round[u],
+                    _ => true,
+                });
+            }
             out.push(UnitDelta {
                 key: key.clone(),
                 removed,
@@ -1646,7 +1669,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 positions: if moved { a.clone() } else { Vec::new() },
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
-                stamps: stamps_of(after, u),
+                stamps,
                 pools: pools_of(after, u),
                 versatile_pick_mode: after.versatile_pick_mode[u],
                 feats_used: gained(&before.feats_used[u], &after.feats_used[u]),
@@ -2581,39 +2604,59 @@ mod tests {
         }
     }
 
-    /// CC-5c: the cast die and the lines up to it, byte for byte the table's (golden_cast_effects `buff_self` / `casting_once`).
-    /// The die is kind "cast", count 1, the caster's; the activating unit's name is on the announce line, the caster's on the
-    /// needs line (a joined hero casts: the activating "Mystic" announces, "Hero" needs). A failed die is taken: its result line, the tokens paid, the
-    /// casting once-record spent; a success is refused. RED: boost / interference left out of the target, the base not moved by
-    /// the net first, the once-record kept, the die's kind or owner changed.
+    /// One declaration before the die. A joined hero owns the roll and names its host.
     #[test]
     fn a_cast_asks_its_die_and_says_the_tables_lines_up_to_it() {
         let (mut st, statics) = die_line();
         let spell = |c: CastInput| [Begin, intent(HOLD, None), Input::Cast(CastInput { base: 4, threshold: c.threshold.max(1), ..c })];
-        // a plain cast: asked first, the lines said before the starved draw are the announce and the needs line
+        // The declaration includes cost and target before the first roll.
         let ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &spell(bolt(0)), true) else { panic!("asks the die") };
         let said = lines.iter().map(|l| (l.rule, l.side, l.text.as_str())).collect::<Vec<_>>();
         assert_eq!((index, faces, kind, count, target, owner.as_str(), owner_key.as_str()), (0, 1, "cast", 1, 4, "Mystic", "a"));
-        assert_eq!(said, [("cast", 0, "Mystic casts Bolt at Foe"), ("cast", 0, "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)")]);
+        assert_eq!(said, [("cast", 0, "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)")]);
         // a failed die is taken: the result line, the tokens paid, nothing else changes
         let (done, asked) = answer_dice(&statics, &st, spell(bolt(0)).to_vec(), &[1]);
         let ActStep::Done { state, lines, .. } = done else { panic!("a failed cast is taken: {done:?}") };
+        assert_eq!(lines.iter().filter(|l| l.text.contains(": cast roll ")).count(), 1);
         assert_eq!(lines.last().map(|l| l.text.as_str()), Some("Bolt: cast roll 1 vs 4+ \u{2014} FAILED"));
         assert_eq!((state.casts.clone(), asked), (vec![3, 2, 0, 0], 1));
         // CC-8b: an effect-less buff resolves to Done; a damage spell without hits is taken too
         assert!(matches!(answer_dice(&statics, &st, spell(ward(0)).to_vec(), &[6]).0, ActStep::Done { .. }));
         assert!(matches!(answer_dice(&statics, &st, spell(bolt(0)).to_vec(), &[6]).0, ActStep::Done { .. }), "hits 0: nothing to save");
-        // a joined hero casts: the activating unit's name announces, the hero's names the cast; boost and interference move the target 4 -> 3
+        // A joined hero casts with its host named once; boost and interference move the target 4 -> 3
         let hero = CastInput { caster: "ah".into(), boost: 2, boost_sources: vec![("ah".into(), 2)], interference: 1, interference_sources: vec![("bh".into(), 1)], threshold: 2, ..bolt(0) };
         st.casts = vec![4, 4, 0, 1];
         let ActStep::NeedRoll { target, owner, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &spell(hero), true) else { panic!("asks the die") };
         assert_eq!((target, owner.as_str()), (3, "Hero"));
-        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Mystic casts Bolt at Foe", "Hero casts Bolt at Foe \u{2014} needs 3+ (2 tokens, +2 boost, -1 interference)"]);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Hero (with Mystic) casts Bolt at Foe \u{2014} needs 3+ (2 tokens, +2 boost, -1 interference)"]);
     }
 
-    /// CC-5c: the lines before the cast die and the die's own shape equal CC-2's goldens (`golden_cast_effects.json`: `buff_self`,
-    /// `boost_interference`, `casting_once`, recorded from the table with the core off), line for line: the core's lines are the
-    /// golden's but for the tray's own "AI (...)" line and the result line (said after the die).
+    #[test]
+    fn one_declaration_names_every_standing_target_in_order() {
+        let (st, mut statics) = die_line();
+        statics[0].spells[0].target_count = 2;
+        statics[3].name = "Guard".into();
+        let cast = CastInput { targets: vec!["b".into(), "bh".into()], base: 4, threshold: 1, ..bolt(0) };
+        let (done, asked) = answer_dice(&statics, &st, vec![Begin, intent(HOLD, None), Input::Cast(cast)], &[1]);
+        let ActStep::Done { lines, .. } = done else { panic!("{done:?}") };
+        assert_eq!(asked, 1);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), [
+            "Mystic casts Bolt at Foe, Guard — needs 4+ (1 token)", "Bolt: cast roll 1 vs 4+ — FAILED",
+        ]);
+    }
+
+    /// The archived casts also printed a short announcement directly before the same
+    /// declaration with its cost. Keep every other line, including the complete declaration.
+    fn cast_golden_lines(mut lines: Vec<String>) -> Vec<String> {
+        if let Some(i) = lines.windows(2).position(|pair| {
+            pair[0].contains(" casts ") && pair[1].starts_with(&format!("{} — needs ", pair[0]))
+        }) {
+            lines.remove(i);
+        }
+        lines
+    }
+
+    /// The declaration, modifiers and die still match the recorded casts before the roll.
     #[test]
     fn the_lines_before_the_die_equal_the_cc2_goldens() {
         use crate::mods::LiveMod;
@@ -2634,7 +2677,7 @@ mod tests {
             let ActStep::NeedRoll { count, target, owner, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) else { panic!("{scenario}: asks the die") };
             let ours: Vec<String> = lines.iter().map(|l| format!("COMBAT|{}", l.text)).collect();
             let want: Vec<String> = case["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).take_while(|l| !l.starts_with("COMBAT|AI (")).collect();
-            assert_eq!(ours, want, "{scenario}");
+            assert_eq!(ours, cast_golden_lines(want), "{scenario}");
             assert!(case["extra"]["rolls"][0].as_str().unwrap().starts_with(roll), "{scenario}: {:?}", case["extra"]["rolls"]);
             assert_eq!(format!("cast|attack|{count}x{target}+|AI ({owner})|"), roll, "{scenario}");
             seen += 1;
@@ -2708,7 +2751,6 @@ mod tests {
             // main.gd:5639 prints "(%s)" around str(Vector3), which carries its own parens
             "Spell Conduit: Mystic casts as if standing at Relay ((0.508, 0.0, 0.3048))",
             "+1 to casting rolls (Spell Conduit +1) \u{2014} Mystic casts on 3+ (base 4+)",
-            "Mystic casts Bolt at Foe",
             "Mystic casts Bolt at Foe \u{2014} needs 3+ (1 token)",
         ]);
         assert!(matches!(answer_dice(&statics, &st, t.clone(), &[1]).0, ActStep::Done { .. }), "a failed conduit cast is taken");
@@ -2950,7 +2992,7 @@ mod tests {
             assert_eq!(asked, want_rolls, "{name} {seed}: the rolls");
             let ours: Vec<String> = lines.iter().map(|l| format!("COMBAT|{}", l.text)).collect();
             let want: Vec<String> = case["lines"].as_array().unwrap().iter().map(text).filter(|l| !l.starts_with("COMBAT|AI (")).collect();
-            assert_eq!(ours, want, "{name} {seed}: the lines");
+            assert_eq!(ours, cast_golden_lines(want), "{name} {seed}: the lines");
             let foe = &case["final"][1];
             let mut dead: Vec<i64> = landings.iter().filter(|l| l.unit == 2).flat_map(|l| l.models.iter().filter(|m| m.dead).map(|m| m.slot as i64)).collect();
             dead.sort();
@@ -2975,7 +3017,7 @@ mod tests {
         let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![4, 3, 1, 4, 1, 6], vec![6]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("taken, got {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|6x4+|Foe", "spell_morale|1x4+|Foe"]);
-        let said: Vec<&str> = lines.iter().map(|l| l.text.as_str()).skip(3).collect();
+        let said: Vec<&str> = lines.iter().map(|l| l.text.as_str()).skip(2).collect();
         assert_eq!(said, ["Cover does not apply to spell damage (its +1 is against shooting) \u{2014} Foe saves on 4+", "Foe saves on 4+", "Foe takes 3 wounds (3/6)", "Foe loses 3 models (3/6)", "Foe passes morale"]);
         assert_eq!((state.alive[2], state.shaken[2]), (3, false));
     }
@@ -3044,7 +3086,7 @@ mod tests {
         let (done, asked) = replay(&statics, &st, cast, &[vec![6], vec![1, 1], vec![6, 1], vec![5]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("taken, got {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x4+|Foe", "spell_defense|2x4+|Guard", "spell_morale|1x4+|Guard"]);
-        assert_eq!(lines.iter().map(|l| l.text.as_str()).skip(3).collect::<Vec<_>>(), ["Foe saves on 4+", "Foe takes 2 wounds (4/6)", "Foe loses 2 models (4/6)", "Guard saves on 4+", "Guard takes 1 wound (1/2)", "Guard loses a model (1/2)", "Guard passes morale"]);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).skip(2).collect::<Vec<_>>(), ["Foe saves on 4+", "Foe takes 2 wounds (4/6)", "Foe loses 2 models (4/6)", "Guard saves on 4+", "Guard takes 1 wound (1/2)", "Guard loses a model (1/2)", "Guard passes morale"]);
         assert_eq!((state.alive[2], state.alive[3], state.shaken[3]), (4, 1, false));
     }
 
@@ -3163,7 +3205,7 @@ mod tests {
             let (done, asked) = replay(&statics, &st, cast, &groups);
             let ActStep::Done { state, lines: got_lines, .. } = done else { panic!("seed {}: {done:?}", case["seed"]) };
             assert_eq!(asked, want_rolls, "seed {}: rolls", case["seed"]);
-            let ours: Vec<String> = got_lines.iter().skip(3).map(|l| format!("COMBAT|{}", l.text)).collect();
+            let ours: Vec<String> = got_lines.iter().skip(2).map(|l| format!("COMBAT|{}", l.text)).collect();
             let save_at = lines.iter().position(|l| *l == "COMBAT|Def saves on 4+").unwrap();
             let want: Vec<String> = lines[save_at..].iter().filter(|l| !l.starts_with("COMBAT|AI (")).map(|l| (*l).to_string()).collect();
             assert_eq!(ours, want, "seed {}: lines", case["seed"]);
@@ -3491,7 +3533,7 @@ mod tests {
             let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], save_faces.clone()]);
             let ActStep::Done { state, lines: got_lines, .. } = done else { panic!("seed {}: {done:?}", case["seed"]) };
             assert_eq!(asked, ["cast|1x2+|Mystic".into(), format!("spell_defense|{}x4+|Def", save_faces.len())]);
-            let ours: Vec<String> = got_lines.iter().skip(3).map(|l| format!("COMBAT|{}", l.text)).collect();
+            let ours: Vec<String> = got_lines.iter().skip(2).map(|l| format!("COMBAT|{}", l.text)).collect();
             let save_at = lines.iter().position(|l| *l == "COMBAT|Def saves on 4+").unwrap();
             let want: Vec<String> = lines[save_at..].iter().filter(|l| !l.starts_with("COMBAT|AI (")).map(|l| (*l).to_string()).collect();
             assert_eq!(ours, want, "seed {}: lines", case["seed"]);
@@ -3727,7 +3769,7 @@ mod tests {
             assert_eq!(asked, want_rolls, "{name} {seed}: rolls");
             let ours: Vec<String> = lines.iter().map(|l| format!("COMBAT|{}", l.text)).collect();
             let want: Vec<String> = case["lines"].as_array().unwrap().iter().map(text).filter(|l| !is_table_line(l)).collect();
-            assert_eq!(ours, want, "{name} {seed}: lines");
+            assert_eq!(ours, cast_golden_lines(want), "{name} {seed}: lines");
             let mods_arr = case["extra"]["mods"].as_array().unwrap();
             let want_a: Vec<String> = mods_arr[0][1].as_array().unwrap().iter().map(text).collect();
             let want_b: Vec<String> = mods_arr[1][1].as_array().unwrap().iter().map(text).collect();
@@ -4241,7 +4283,7 @@ mod tests {
 
     /// CC-9c: an `open` cast is refused while no interference probe/answer is present; with a probe it opens
     /// `NeedChoice { id: "interference:<seq>:<caster>:<slot>", options: "0".."pool", owner: first_pool_unit, lines, landings }`
-    /// carrying the cast's announce and needs lines; answering 1 spends in list order, logs the table's interference line
+    /// carrying the cast declaration; answering 1 spends in list order, logs the table's interference line
     /// and raises the target by +1; answering 2 spills to the second payer in list order; answering 0 leaves target and
     /// tokens unchanged (O3); bad / out-of-range options are refused at the Choice's index.
     #[test]
@@ -4275,7 +4317,7 @@ mod tests {
                 assert!(landings.is_empty());
                 assert_eq!(
                     lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
-                    ["Mystic casts Bolt at Foe", "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)"]
+                    ["Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)"]
                 );
             }
             other => panic!("expected interference NeedChoice, got {other:?}"),
@@ -5424,10 +5466,25 @@ mod tests {
         let (still, still_lines, _) = drive_done(&statics, &st, head(None), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
         assert!(still_lines.iter().any(|l| l.text.contains("Pierce +1 AP (over half range)")), "from the start: {still_lines:?}");
         assert_eq!(still.positions[0], start);
-        let (moved, lines, _) = drive_done(&statics, &st, head(Some(to)), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
+        let placed_cast = head(Some(to));
+        let (moved, lines, _) = drive_done(&statics, &st, placed_cast.clone(), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
         assert!(!lines.iter().any(|l| l.text.contains("Pierce +1 AP")), "from the placement (5\"): {lines:?}");
         assert_eq!(moved.positions[0], start, "the board keeps the caster on its start for the later intent");
         assert!(moved.casts[0] < st.casts[0], "the cast's tokens are spent on the answer's board");
+        let rows = step_delta(&st, &moved, "a", &placed_cast);
+        let caster = rows.iter().find(|row| row.key == "a").unwrap();
+        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round")));
+        assert_eq!(caster.stamps.len(), stamps_of(&st, 0).len() - 2);
+        let stationary = step_delta(&st, &still, "a", &head(None));
+        assert_eq!(stationary.iter().find(|row| row.key == "a").unwrap().stamps, stamps_of(&still, 0));
+        let mut changed = moved.clone();
+        changed.act_moved_round[0] += 1;
+        changed.shaken[2] = !st.shaken[2];
+        let rows = step_delta(&st, &changed, "a", &placed_cast);
+        let caster = rows.iter().find(|row| row.key == "a").unwrap();
+        assert!(caster.stamps.contains(&("act_moved_round", changed.act_moved_round[0])));
+        assert!(!caster.stamps.iter().any(|(key, _)| *key == "moved_round"));
+        assert_eq!(rows.iter().find(|row| row.key == st.roster.keys[2]).unwrap().stamps, stamps_of(&changed, 2));
         let ActStep::Refused { index, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &head(Some(vec![[0.0; 3]; 9])), true) else {
             panic!("a placement of the wrong size is refused")
         };

@@ -17,6 +17,31 @@ var _main: Node
 var _root_before: Array
 
 
+class StampProbe:
+	extends RefCounted
+
+	var answer := {"ok": true, "target_index": 0, "rule_name": "Crossing Strike"}
+
+	func strafing_pick(_last, _round, _weapons, _epoch, _centre, _trails, _enemies) -> Dictionary:
+		return answer
+
+
+func test_manual_strike_lands_the_returned_stamp_instead_of_sampling_the_round_again() -> void:
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Flyer", "models": 1, "x_in": 0.0}), STRAFE_GUN)
+	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Target", "models": 1, "x_in": 3.0}), RIFLE)
+	var saved := CoreActivation._roll_core
+	var probe := StampProbe.new()
+	CoreActivation._roll_core = probe
+	var trails := [[Vector3.ZERO, Vector3(6.0 * INCH, 0.0, 0.0)]]
+	await StrafeFacade.apply_strafing(_main, att, trails)
+	assert_bool(att.unit_properties.has("strafe_round")).is_false()
+	probe.answer["strafe_round"] = 7
+	await StrafeFacade.apply_strafing(_main, att, trails)
+	CoreActivation._roll_core = saved
+	assert_int(int(att.unit_properties.get("strafe_round", -1))).is_equal(7)
+	_cleanup_units([att, foe])
+
+
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -92,10 +117,13 @@ func test_direct_doors_enforce_epoch_min_move_round_stamp_and_nearest_crossed() 
 			"discs": PackedFloat64Array([7.0 * INCH, 0.0, 0.02])},
 	]
 	var uc := Vector3(10.0 * INCH, 0.0, 0.0)
-	assert_bool(bool(core.call("strafing_pick", 2, 2, [w_cross], AiActRecorder.EPOCH_73_V36, uc, trails, enemies)["ok"])).is_false()
+	var spent: Dictionary = core.call("strafing_pick", 2, 2, [w_cross], AiActRecorder.EPOCH_73_V36, uc, trails, enemies)
+	assert_bool(bool(spent["ok"])).is_false()
+	assert_bool(spent.has("strafe_round")).is_false()
 	assert_bool(bool(core.call("strafing_pick", -1, 2, [w_plain], AiActRecorder.EPOCH_73_V36, uc, trails, enemies)["ok"])).is_false()
 	var p36: Dictionary = core.call("strafing_pick", -1, 2, [w_plain, w_cross], AiActRecorder.EPOCH_73_V36, uc, trails, enemies)
 	assert_bool(bool(p36["ok"])).is_true()
+	assert_int(int(p36.get("strafe_round", -1))).is_equal(2)
 	assert_int(int(p36["target_index"])).is_equal(4)
 	assert_str(str(p36["rule_name"])).is_equal("Crossing Strike")
 	var p35: Dictionary = core.call("strafing_pick", -1, 2, [w_strafe], AiActRecorder.EPOCH_73_V36, uc, trails, enemies)
@@ -155,14 +183,24 @@ func test_crossed_target_nearest_pick_once_per_round_and_table_struck_single_str
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
 	var moves := _drag_through(att, 10.0)
+	att.unit_properties["strafe_round"] = 0
+	await StrafeFacade.apply_strafing(_main, att, [[Vector3.ZERO, Vector3(0.0, 0.0, INCH)]])
+	assert_int(int(att.unit_properties["strafe_round"])).is_equal(0)
 	await StrafeFacade.human_strafing(_main, moves)
+	assert_int(int(att.unit_properties["strafe_round"])).is_equal(1)
 	# Repeating the drop in the same round must NOT strike a second time.
 	await StrafeFacade.human_strafing(_main, moves)
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("free roll: roll it")).size()).is_equal(1)
+	_main.opr_army_manager.current_round = 2
+	await StrafeFacade.human_strafing(_main, moves)
+	assert_int(int(att.unit_properties["strafe_round"])).is_equal(2)
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("free roll: roll it")).size()).is_equal(2)
+	_main.opr_army_manager.current_round = 1
 	_main.battle_log.entry_added.disconnect(tap)
 	var near_hits := lines.filter(func(l: String) -> bool: return l.contains("passes over NearFoe")).size()
 	var far_hits := lines.filter(func(l: String) -> bool: return l.contains("passes over FarFoe")).size()
 	var res_hits := lines.filter(func(l: String) -> bool: return l.contains("passes over ResFoe")).size()
-	assert_int(near_hits).override_failure_message("nearest crossed enemy struck once: %s" % str(lines)).is_equal(1)
+	assert_int(near_hits).override_failure_message("nearest crossed enemy struck once per round: %s" % str(lines)).is_equal(2)
 	assert_int(far_hits).is_equal(0)
 	assert_int(res_hits).is_equal(0)
 	_cleanup_units([att, far_foe, near_foe, res_foe, spare])
