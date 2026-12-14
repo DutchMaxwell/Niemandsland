@@ -201,3 +201,9 @@ file).
 ## Census bookings, 2026-12-13
 
 - [x] 5.7 refactor(movement): the spell movement offsets and the final nonnegative band assembly of `move_bands_for_props` come from `NmlCore.fold_move_bands`.
+- [x] 5.8 refactor(movement): wire `NmlCore.grounded_in_terrain` to `terrain::grounded_in_terrain_at_epoch` (reusing
+  `terrain::majority_in_terrain_within` and `terrain::movement_sample_majority`) with explicit `fallback_radius_m` and
+  `rules_epoch` from `MovementRangeController._grounded_in_terrain`, simplify `SoloController.move_bands_for_unit` to
+  pack all valid living model nodes/radii into `bands_for_unit_board` (and `move_bands_for_props({})` for null units,
+  with zero GDScript epoch branch), and reclassify `move_bands_for_unit` from `groups.movement` into
+  `sweeps.movement.adapters`.

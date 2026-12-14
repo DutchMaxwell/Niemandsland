@@ -206,9 +206,9 @@ static func _note_band_rule(applied: Array, rule_name: String) -> void:
 		applied.append(rule_name)
 
 
-## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::majority_in_terrain_within`)
-## for the Grounded Speed majority-within-proximity verdict; traces the verdict into `activation_board["band_trace"]`
-## once when a valid board/sampler is present, returning false untraced otherwise.
+## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::grounded_in_terrain_at_epoch`)
+## for the Grounded Speed terrain verdict at `AiActRecorder.rules_epoch`; traces the verdict into
+## `activation_board["band_trace"]` once when a valid board/sampler is present, returning false untraced otherwise.
 static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: String) -> bool:
 	var board: Dictionary = props.get("activation_board", {})
 	var sample_v: Variant = board.get("terrain_at")
@@ -223,7 +223,7 @@ static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: S
 		var p: Vector3 = positions[i]
 		rows.append_array([p.x, p.y, p.z, float(radii[i]) if i < radii.size() else fallback_r])
 	var near_ok: bool = bool(CoreActivation.rules_core().grounded_in_terrain(
-		rows, float(rp.get("terrain_within_in", 0.0)), sample))
+		rows, fallback_r, float(rp.get("terrain_within_in", 0.0)), AiActRecorder.rules_epoch, sample))
 	board["band_trace"] = ("%s: within %d\" of terrain -> +%d\"/+%d\"" % [rule_name,
 		int(rp.get("terrain_within_in", 0.0)), int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0))]) \
 		if near_ok else ("%s: in the open -> no bonus" % rule_name)
@@ -240,10 +240,9 @@ func bands_for_model(model_node: Node3D) -> Dictionary:
 	return _activation_bands(model_node, props)
 
 
-## E3 (EPOCH_76_MOVE_FIXES): the AI's bands for a whole unit — `nodes` are its alive models (activation start: the AI
-## reads its bands before it moves), `radii` their bases. The terrain-gated verdict (Grounded Speed) then asks the
-## majority of the unit, as the core does; the props come from the first node. The human's rings keep the one-node
-## board of bands_for_model.
+## E3 (EPOCH_76_MOVE_FIXES): the unit's bands from all valid living models (`nodes`, `radii`); the core door
+## `NmlCore.grounded_in_terrain` picks first-model (<76) vs strict-majority (>=76) by `AiActRecorder.rules_epoch`,
+## while props come from the first node. The human's rings keep the one-node board of `bands_for_model`.
 func bands_for_unit_board(nodes: Array, radii: Array) -> Dictionary:
 	var props := _props_of(nodes[0])
 	if props.is_empty():
