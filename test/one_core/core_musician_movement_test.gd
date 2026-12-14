@@ -13,6 +13,13 @@ func _bonus(unit: GameUnit) -> float:
 	return SoloController.musician_move_bonus_in(unit)
 
 
+func test_live_roster_string_arrays_reach_the_bearer_query() -> void:
+	var rules: Array[String] = ["Hero", "Musician"]
+	assert_float(_bonus(_unit("aof", rules))).is_equal(1.0)
+	rules.erase("Musician")
+	assert_float(_bonus(_unit("aof", rules))).is_equal(0.0)
+
+
 func test_the_same_name_needs_a_live_primitive_in_that_system() -> void:
 	var factions: Dictionary = RulesRegistry.map_for("gf").factions
 	factions[FACTION] = {"Musician": {"primitive": null, "params": {"move_bonus_in": 9}}}

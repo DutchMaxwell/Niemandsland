@@ -5567,7 +5567,11 @@ static func sim_move_bands(unit: GameUnit) -> Dictionary:
 
 static func musician_move_bonus_in(unit: GameUnit) -> float:
 	var system := RulesRegistry.system_of_unit(unit)
-	return float(CoreActivation.rules_core().musician_bearer_bonus_in(unit.get_special_rules() if unit != null else [],
+	# Live rosters can carry Array[String]. The binding accepts an untyped array including dictionary entries.
+	var rules: Array = []
+	if unit != null:
+		rules.assign(unit.get_special_rules())
+	return float(CoreActivation.rules_core().musician_bearer_bonus_in(rules,
 		RulesRegistry.map_for(system).is_empty(), RulesRegistry.lookup(system, RulesRegistry.faction_of_unit(unit), "Musician")))
 
 
