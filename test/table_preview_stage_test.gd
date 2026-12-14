@@ -94,3 +94,20 @@ func test_the_stage_parses_its_tree_models_off_the_main_thread() -> void:
 	stage.call("_skeleton", Vector2(6, 4), "alien_jungle")
 	assert_bool(bool(stage.get("terrain_overlay").get("defer_tree_model_parse"))).override_failure_message(
 		"the preview parses tree models on the main thread").is_true()
+
+
+func test_board_preview_does_not_repeat_the_startup_check() -> void:
+	var source := FileAccess.get_file_as_string(SCRIPT)
+	var body := source.get_slice("static func board_layout(", 1).get_slice("\nfunc ", 0)
+	assert_str(body).contains('instantiate("NmlCore")')
+	assert_bool(body.contains('class_exists("NmlCore")')).is_false()
+
+
+func test_an_incomplete_record_or_broken_layout_has_no_preview() -> void:
+	var stage := _stage_script()
+	for record in [{"seed": 7}, {"theme": "deepworks"}]:
+		assert_dict(stage.call("board_layout", record)).is_empty()
+	var broken := {"seed": 7, "theme": "deepworks", "from_layout": true, "layout": "broken"}
+	var layout: Dictionary = stage.call("board_layout", broken)
+	assert_bool(layout.has("cells")).is_false()
+	assert_array(layout["problems"]).contains(["not a layout"])

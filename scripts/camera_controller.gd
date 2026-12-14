@@ -360,6 +360,14 @@ func set_zoom(zoom: float) -> void:
 	_mark_dirty()
 
 
+## Set the orbit centre and distance in metres before a caller records the opening view.
+func frame_view(centre: Vector3, distance_m: float) -> void:
+	focus_on(centre)
+	set_zoom(distance_m)
+	_apply_camera_transform()
+	_transform_dirty = false
+
+
 ## Get current zoom level
 ## @return: Current zoom distance in meters
 func get_zoom() -> float:
