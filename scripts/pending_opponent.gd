@@ -17,8 +17,7 @@ static func store(choice: Dictionary) -> void:
 
 
 ## Clears the setting and remembers who / label. For "solo" with a named list it starts `main`'s list loader
-## without waiting for it (the table shows first, the list arrives with its toast). True when the load started;
-## without the core nothing is loaded and the core's own line is logged.
+## without waiting for it (the table shows first, the list arrives with its toast). True when the load started.
 static func apply(main: Node) -> bool:
 	var choice: Variant = ProjectSettings.get_setting(KEY, null)
 	ProjectSettings.set_setting(KEY, null)
@@ -27,7 +26,7 @@ static func apply(main: Node) -> bool:
 	label = str(c.get("label", ""))
 	file = str(c.get("file", ""))
 	slot = int(c.get("slot", 2))
-	if who != "solo" or file.is_empty() or main._engine_refused_without_core():
+	if who != "solo" or file.is_empty():
 		return false
 	main._load_ai_opponent_list(file, slot)
 	return true
