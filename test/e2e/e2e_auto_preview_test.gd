@@ -354,6 +354,101 @@ func _shown_point_landing() -> Array:
 	return mode.get("auto_previews", {}).get(mode.get("auto_hovered"), {}).get("landing", [])
 
 
+## Measure the displayed mesh in inches from the base edge, independently of the band query.
+func _ring_in(unit: GameUnit) -> float:
+	var model := unit.models[0] as ModelInstance
+	var ring := model.node.get_node(RangeRingController.SPELL_PREVIEW_NODE_NAME)
+	var band := ring.find_children("*", "MeshInstance3D", true, false).front() as MeshInstance3D
+	return (band.mesh.get_aabb().size.x * 0.5 - SoloController.model_base_radius_m(model)) / INCH
+
+
+func _check_point_reach(verb: int, rule: String, expected_in: float) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Scout", 0.0)
+	unit.unit_properties.merge({"game_system": "gf", "base_size_round": 32, "special_rules": [rule]})
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	await _begin_auto(unit, verb)
+	var ring := _ring_in(unit)
+	assert_float(ring).is_equal_approx(expected_in, 0.01)
+	var before := _board()
+	var log_before := _log_text()
+	var decisions: int = _main.solo_controller.decision_log.size()
+	var ms := 1000
+	_clock(ms)
+	for x in [21, 22, 21]:   # two uncached points beyond reach, then a cached one
+		await _hover(cam.unproject_position(Vector3(x * INCH, 0, 0)))
+		ms += 200
+		_clock(ms)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+		assert_array(_board()).is_equal(before)
+		assert_str(_log_text()).is_equal(log_before)
+		assert_int(_main.solo_controller.decision_log.size()).is_equal(decisions)
+	var landing := _shown_point_landing()
+	assert_float(landing[0].pos.x / INCH).is_equal_approx(ring, 0.01)
+	await _runner.simulate_frames(1)
+	await _click(cam.unproject_position(Vector3(21.0 * INCH, 0, 0)))
+	await E2EBoot.settle(get_tree())
+	_assert_on_the_ghosts(landing)
+	assert_bool(_main.range_ring_controller.has_spell_preview()).is_false()
+
+
+func test_slow_advance_reaches_its_ring_after_quiet_hovers(timeout := 60000) -> void:
+	await _check_point_reach(AiDecision.Action.ADVANCE, "Slow", 4.0)
+
+
+func test_fast_rush_reaches_its_ring_after_quiet_hovers(timeout := 60000) -> void:
+	await _check_point_reach(AiDecision.Action.RUSH, "Fast", 16.0)
+
+
+func test_charge_ring_is_neutral_but_the_target_can_reduce_reach(timeout := 60000) -> void:
+	var unit := _shooter(1, "Scout", 0.0)
+	var plain := _pickable(2, "Plain", 12.6)
+	var hidden := _pickable(2, "Hidden", -12.6)
+	for u in [unit, plain, hidden]:
+		u.unit_properties.merge({"game_system": "aof", "faction_folder": "dark_elves", "base_size_round": 32})
+	hidden.unit_properties["special_rules"] = ["Melee Shrouding"]
+	await _runner.simulate_frames(1)
+	await _begin_auto(unit, AiDecision.Action.CHARGE)
+	var ring := _ring_in(unit)
+	assert_float(ring).is_equal_approx(12.0, 0.01)
+	var before := _board()
+	var log_before := _log_text()
+	for foe in [plain, hidden]:
+		assert_float(CoreActivation.melee_gap_in(unit, foe)).is_less(ring)
+		var pt := _pick_point(foe)
+		assert_bool(pt.is_finite()).is_true()
+		await _hover(pt)
+		if foe == plain:
+			assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+			assert_str(_log_text()).is_equal(log_before)
+		else:
+			assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+			await _click(pt)
+			assert_str(_log_text()).contains("Hidden is not a valid target for Charge")
+	assert_array(_board()).is_equal(before)
+	assert_that(SoloHarness.targeting_unit(_main)).is_equal(unit)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+
+
+func test_refused_point_cannot_confirm_the_previous_landing(timeout := 60000) -> void:
+	var unit := _shooter(1, "Scout", 0.0)
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	await _begin_auto(unit, AiDecision.Action.RUSH)
+	var before := _board()
+	await _click(cam.unproject_position(Vector3(8.0 * INCH, 0, 0)))
+	assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	unit.is_shaken = true
+	var other := cam.unproject_position(Vector3(-8.0 * INCH, 0, 0))
+	for i in 2:
+		await _runner.simulate_frames(1)
+		await _click(other)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+		assert_that(SoloHarness.targeting_unit(_main)).is_equal(unit)
+	assert_array(_board()).is_equal(before)
+	assert_bool(unit.is_activated).is_false()
+	await _click(other, MOUSE_BUTTON_RIGHT)
+
+
 func test_fast_rush_click_replaces_pending_hover_before_confirming(timeout := 60000) -> void:
 	_bystanders()
 	var unit := _shooter(1, "Runners", 0.0, 3)

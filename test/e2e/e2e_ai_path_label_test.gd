@@ -128,6 +128,10 @@ func test_ai_corridor_labels_land_on_their_route_midpoint(timeout := 120000) -> 
 	for l in labels:
 		var lbl := l as Label3D
 		assert_bool(lbl.is_inside_tree()).is_true()
+		# The glide has advanced the fade. A fully opaque outline leaves black glyphs over the next pick.
+		assert_float(lbl.modulate.a).is_greater(0.0)
+		assert_float(lbl.modulate.a).is_less(1.0)
+		assert_float(lbl.outline_modulate.a).is_equal_approx(lbl.modulate.a, 0.0001)
 		# X/Z are the route midpoint; Y carries a small per-label lift, so it is not compared.
 		assert_float(lbl.global_position.x) \
 			.override_failure_message("Label3D '%s' global x = %f, route midpoint x = %f — it was positioned before add_child(), so Godot resolved an identity transform and it landed off the corridor" % [lbl.text, lbl.global_position.x, route_mid.x]) \
