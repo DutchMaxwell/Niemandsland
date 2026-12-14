@@ -230,3 +230,6 @@ file).
   pack all valid living model nodes/radii into `bands_for_unit_board` (and `move_bands_for_props({})` for null units,
   with zero GDScript epoch branch), and reclassify `move_bands_for_unit` from `groups.movement` into
   `sweeps.movement.adapters`.
+- [x] 5.9 chore(census): classify `bands_for_model`, `bands_for_unit_board` and `_activation_bands` as movement adapters.
+  Cover the first valid model, ordered positions and radii, ring sample, missing sampler, warnings and one trace
+  flush per query in `test/one_core/core_movement_sample_epoch_door_test.gd`.
