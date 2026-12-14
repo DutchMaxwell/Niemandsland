@@ -1208,10 +1208,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var prev_actor := _beat_actor
 			if not ai and prev_actor == null and not _beats_paid(transcript):
 				_beat_actor = unit   # #4316: no table runs a player's beats, the core resolves them with the action: it writes them first
-			var delta := _preserve_placed_cast_move_stamps(
-				unit, transcript, keep_handle, _tokens_the_core_changed(core, h, r.get("delta", []))
-			)
-			await land_delta(main, delta, start_models, landed,
+			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
 				new_breaks(core, h, r.get("illegal", [])))
 			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
@@ -3476,49 +3473,6 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 		if row.has("casts") and was != null and int(was) == int(row["casts"]):
 			row = row.duplicate()
 			row.erase("casts")
-		out.append(row)
-	return out
-
-
-## On a mid-activation human cast after a move (`[begin, placed, casts, ..]`, `keep_handle`), the core measures the cast
-## from the placement and puts the caster chain back on its pre-move start so the later intent still accounts for the whole
-## path (`activation.rs`). Because that cast-only step did not resolve movement, its delta still carries the pre-move
-## `moved_round` and `act_moved_round` stamps for the activating chain alongside the token spend. Drop only those two
-## pre-move stamps for the activating chain on this placed cast-only landing so the live table keeps its drop stamps until
-## End/Fire/Charge checks them; every other stamp, every other unit, stationary casts and the final End check stay intact.
-static func _preserve_placed_cast_move_stamps(
-	unit: GameUnit, transcript: Array, keep_handle: bool, delta: Array
-) -> Array:
-	if not keep_handle or unit == null:
-		return delta
-	var has_placed := false
-	var has_casts := false
-	for e in transcript:
-		var kind := str((e as Dictionary).get("t", ""))
-		if kind == "placed":
-			has_placed = true
-		elif kind == "casts":
-			has_casts = true
-	if not has_placed or not has_casts:
-		return delta
-	var chain := {unit.unit_id: true}
-	if unit.has_method("get_attached_heroes"):
-		for hero in unit.get_attached_heroes():
-			if hero is GameUnit:
-				chain[(hero as GameUnit).unit_id] = true
-	var attached_host: Variant = unit.unit_properties.get("attached_to")
-	if attached_host is GameUnit:
-		chain[(attached_host as GameUnit).unit_id] = true
-	var out: Array = []
-	for d in delta:
-		var row: Dictionary = d
-		if chain.has(str(row.get("unit", ""))) and row.has("stamps"):
-			var stamps: Dictionary = (row["stamps"] as Dictionary).duplicate()
-			if stamps.has("moved_round") or stamps.has("act_moved_round"):
-				stamps.erase("moved_round")
-				stamps.erase("act_moved_round")
-				row = row.duplicate()
-				row["stamps"] = stamps
 		out.append(row)
 	return out
 
