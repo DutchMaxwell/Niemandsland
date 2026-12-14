@@ -884,6 +884,38 @@ def chain_repo(root, *names):
     return root
 
 
+def test_only_the_core_move_query_bypasses_the_table_writer(tmp_path):
+    root = chain_repo(tmp_path, "ask_move")
+    script = root / "scripts/solo/chain.gd"
+    fixture = """class_name Chain
+
+static func ask_move(sc: SoloController, other):
+    return sc._core_node_ready().unit_move(1)
+
+static func unit_move(value):
+    return land_move()
+
+static func land_move():
+    return randi_range(1, 6)
+"""
+    script.write_text(fixture)
+    res = run(root, "--write")
+    assert res.returncode == 0, res.stdout
+    for call in ("unit_move(1)", "Chain.unit_move(1)", "other.unit_move(1)",
+                 "other._core_node_ready().unit_move(1)", "sc._core_node_ready().unit_move(unit_move(1))"):
+        script.write_text(fixture.replace("sc._core_node_ready().unit_move(1)", call))
+        res = run(root, "--check")
+        assert res.returncode == 1 and (
+            "chain.gd:unit_move -> scripts/solo/chain.gd:land_move -> randi_range" in res.stdout), call
+    script.write_text(fixture.replace("sc: SoloController", "sc"))
+    assert "chain.gd:unit_move -> scripts/solo/chain.gd:land_move -> randi_range" in run(root, "--check").stdout
+    (root / "scripts/solo/helper.gd").write_text(
+        "class_name SoloController\nfunc _core_node_ready():\n    return randi_range(1, 6)\n")
+    script.write_text(fixture)
+    res = run(root, "--check")
+    assert res.returncode == 1 and "helper.gd:_core_node_ready -> randi_range" in res.stdout
+
+
 def test_check_is_red_when_a_helper_of_an_ai_layer_id_rolls(tmp_path):
     res = run(chain_repo(tmp_path, "pick_near"), "--check")
     assert res.returncode == 1 and ("ai_layer scripts/solo/chain.gd:pick_near reaches a dice or random token by calls: "

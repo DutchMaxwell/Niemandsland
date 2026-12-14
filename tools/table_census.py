@@ -95,6 +95,8 @@ BARE_RNG = re.compile(r"\brng\b")
 NOT_AN_RNG = re.compile(r"\bvar\s+rng\b[^=]*=(?!.*(?:rng|RandomNumberGenerator))")
 ANY_FUNC = re.compile(r"^(\s*)(?:static\s+)?func\s+(\w+)")
 CALL = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*\(")
+SOLO_PARAM = re.compile(r"^(?:static\s+)?func\s+\w+\s*\(\s*(\w+)\s*:\s*SoloController\s*[,)]")
+CORE_MOVE = re.compile(r"^\s*return\s+(\w+)\s*\.\s*_core_node_ready\s*\(\s*\)\s*\.\s*(unit_move)\s*\(")
 PRELOAD = re.compile(r"^\s*(?:const|var)\s+(\w+)\s*(?::\s*\w+\s*)?:?=\s*preload\(\s*[\"']res://([^\"']+)[\"']")
 INNER = re.compile(r"^\s*class\s+(\w+)")
 AUTOLOAD = re.compile(r"^(\w+)\s*=\s*\"\*?res://([^\"]+)\"")
@@ -474,7 +476,13 @@ class CallGraph:
             mine, out = self.by_file.get(node[0], {}), []
             mine_props, named = self.props_of.get(node[0], {}), self.names(node[0])
             is_prop = node in self.props.get(node[1], ())
-            for code in self.code(node)[0 if is_prop else 1:]:
+            body = self.code(node)
+            solo = SOLO_PARAM.match(body[0])
+            for code in body[0 if is_prop else 1:]:
+                # The typed controller returns NmlCore here. Hide only that method token from both
+                # the call and bare Callable scans. Still follow the getter and every argument.
+                if solo and (query := CORE_MOVE.match(code)) and query[1] == solo[1]:
+                    code = code[:query.start(2)] + code[query.end(2):]
                 for name in ATTR.findall(code) if self.props else ():
                     hits = self.props.get(name, [])   # a property read or written on any receiver: its get/set body
                     out += hits if len({n[0] for n in hits}) == 1 else [n for n in hits if n[0] in named]
