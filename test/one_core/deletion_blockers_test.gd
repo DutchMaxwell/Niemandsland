@@ -251,6 +251,13 @@ func test_nothing_drives_the_tables_ai_melee() -> void:
 			"parity_table_melee.gd drives the melee resolver")
 
 
+func test_opponent_selection_does_not_repeat_the_startup_check() -> void:
+	for path in ["res://scripts/pending_opponent.gd", "res://scripts/table_opponent_layer.gd"]:
+		var src := _source(path)
+		for needle in ["_engine_refused_without_core", "engine_offered"]:
+			assert_bool(src.contains(needle)).override_failure_message("%s still uses %s" % [path, needle]).is_false()
+
+
 ## one-core-reanimation 3.1/3.2: the table's Reanimation at the activation start is gone (the census group `activation_start`
 ## is 0): no table roll, allocation or spot picker in main.gd, no SoloController helper, and the start-paid leftovers
 ## (`CoreSlice._start_paid`, `CoreActivation._note_start_twice`) went with it; `begin_activation` asks the core's start.
