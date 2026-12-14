@@ -184,8 +184,16 @@ file).
 - [x] 5.2k refactor(movement): ask the core for the Musician bearer's movement bonus from the live
   rule names and selected book entry. Preserve the missing-book fallback and explicit zero. See
   `test/one_core/core_musician_movement_test.gd`.
+- [x] 5.2q refactor(movement): route permanent movement band eligibility and Aura-alias deduplication
+  (`unit::permanent_move_band_key` -> `NmlCore.permanent_move_band_key`) into the core for
+  `MovementRangeController.move_bands_for_props`, covering accepted primitives, Aura suffix, duplicates,
+  `uses_per_game` exclusion (Speed Feat), and original-point key consumption while keeping `move_bands_for_props`
+  counted. See `test/one_core/core_permanent_move_band_door_test.gd`.
 - [x] 5.4 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
   from the core without capturing a board. Keep the remaining movement pass counted.
+- [x] 5.4a refactor(movement): complete the printed pass with Quick, Rapid Advance and Rapid Rush.
+  Return consumed and widening names in order. Keep the registry pass counted.
+  See `test/movement_range_controller_test.gd`.
 - [x] 5.5 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
   `sim::grounded_speed_bonus_in`), expose `NmlCore.grounded_in_terrain(rows, within_in, type_at)`, route
   `MovementRangeController._grounded_in_terrain` through it (preserving first-model input, strict-majority ties,
@@ -201,3 +209,9 @@ file).
 ## Census bookings, 2026-12-13
 
 - [x] 5.7 refactor(movement): the spell movement offsets and the final nonnegative band assembly of `move_bands_for_props` come from `NmlCore.fold_move_bands`.
+- [x] 5.8 refactor(movement): wire `NmlCore.grounded_in_terrain` to `terrain::grounded_in_terrain_at_epoch` (reusing
+  `terrain::majority_in_terrain_within` and `terrain::movement_sample_majority`) with explicit `fallback_radius_m` and
+  `rules_epoch` from `MovementRangeController._grounded_in_terrain`, simplify `SoloController.move_bands_for_unit` to
+  pack all valid living model nodes/radii into `bands_for_unit_board` (and `move_bands_for_props({})` for null units,
+  with zero GDScript epoch branch), and reclassify `move_bands_for_unit` from `groups.movement` into
+  `sweeps.movement.adapters`.

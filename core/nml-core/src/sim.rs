@@ -6016,9 +6016,7 @@ pub fn ctx_live_vs(
 /// Block B7 — `_solo_growth_attack_bonus` main.gd:17069, folded per
 /// `_growth_facet_bonus` (:17060): this unit's own marker COUNT times its
 /// carried "Growth Markers" rule's `*_per_marker`/`*_per_two` rates, AP and
-/// hit summed separately. `state.growth_markers` is a single counter (see
-/// `unit::growth_of`), so a unit carrying two such rules would double-count —
-/// out of the training pool's scope.
+/// hit summed separately. From epoch 145 ignored wounds have their own balance.
 fn growth_bonus_of(statics: &[UnitStatic], state: &State, i: usize) -> (i64, i64) {
     let markers = state.growth_markers[i];
     if markers <= 0 {
@@ -6222,8 +6220,8 @@ fn growth_log_defender(us: &UnitStatic, def: &Ctx, markers: i64, shot: &mut Shoo
 
 /// rules-wave3-growthmark (epoch 6) — Regenerative Strength's own trigger
 /// (`on_ignore_wound`): +1 marker for every wound this unit IGNORED
-/// (Regeneration's ignored count, `caused - landed`), capped at the rule's
-/// own `max_markers`. Called with the DEFENDER's index at the volley and the
+/// (Regeneration's ignored count, `caused - landed`). Only earlier recordings
+/// use the shared cap. Called with the defender's index at the volley and the
 /// melee-strike tail, after the wounds (and the ignore) landed; a dead bearer
 /// banks nothing. The gain is logged once per phase — the LOGGING RULE is
 /// "every rule you make applicable emits ONE log line when it fires".
@@ -6232,21 +6230,29 @@ fn growth_on_ignore_wound(
     next: &mut State,
     si: usize,
     ignored: i64,
+    rules_epoch: u32,
     shot: &mut ShootResult,
 ) {
     if ignored <= 0 || next.alive[si] <= 0 {
         return;
     }
     let us = &statics[next.roster.profile[si]];
-    let Some(cap) = us.growth.iter().find(|g| g.on_ignore_wound).map(|g| g.max_markers) else {
+    let Some(rule) = us.growth.iter().find(|g| g.on_ignore_wound) else {
         return;
     };
-    let before = next.growth_markers[si];
-    let gain = ignored.min((cap - before).max(0));
+    let (balance, gain) = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES)
+        && rule.name == "Regenerative Strength"
+    {
+        (&mut next.growth_regenerative_strength[si], ignored)
+    } else {
+        let unit = &mut next.growth_markers[si];
+        let gain = ignored.min((rule.max_markers - *unit).max(0));
+        (unit, gain)
+    };
     if gain <= 0 {
         return;
     }
-    next.growth_markers[si] = before + gain;
+    *balance += gain;
     shot.log.push(format!(
         "Regenerative Strength: {} banks {} marker(s) for ignoring wounds",
         us.name, gain
@@ -7928,15 +7934,21 @@ fn melee_parts(statics: &[UnitStatic], state: &State, i: usize, ti: usize, seams
         // name pays in token dice instead (rolled in `dice::resolve_melee_leg`),
         // so its attack share is subtracted and every other Growth Markers
         // rule keeps its own payout.
-        if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) && state.growth_markers[mi] > 0 {
-            let markers = state.growth_markers[mi];
+        let markers = state.growth_markers[mi];
+        let split = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES);
+        let wounds = if split { state.growth_regenerative_strength[mi] } else { markers };
+        if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) && (markers > 0 || wounds > 0) {
+            // The resolved Growth entries include item grants as well as printed rules.
+            if split {
+                ctx.growth_wounds_not_attacks = um.growth.iter().any(|g| g.name == "Regenerative Strength");
+            }
             let mut atk = um.growth.iter().map(|g| g.attacks_per_marker).sum::<i64>() * markers;
             if ctx.growth_wounds_not_attacks {
                 atk -= um.growth.iter()
                     .filter(|g| g.name == "Regenerative Strength")
                     .map(|g| g.attacks_per_marker)
                     .sum::<i64>() * markers;
-                ctx.growth_wound_dice = markers;
+                ctx.growth_wound_dice = wounds;
             }
             if atk != 0 {
                 if let Some(a) = sc.attacks.first_mut() {
@@ -8519,7 +8531,7 @@ fn strike_phase_closest(
     // rules-wave3-growthmark (epoch 6) — the ignore-wound marker AFTER the
     // landing: a bearer that ignored some of these wounds banks for them.
     if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
-        growth_on_ignore_wound(statics, next, ti, ignored, shot);
+        growth_on_ignore_wound(statics, next, ti, ignored, seams.rules_epoch, shot);
     }
     // Block B13 — the lash-back: ONLY wounds that LANDED post-Regeneration
     // count (the table's `landed_on_defender`, :6147-6149), only a striker
@@ -14512,7 +14524,7 @@ fn resolve_with(
                             // rules-wave3-growthmark (epoch 6) — the
                             // ignore-wound marker AFTER the landing.
                             if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
-                                growth_on_ignore_wound(statics, &mut next, g.ti, ignored, shot);
+                                growth_on_ignore_wound(statics, &mut next, g.ti, ignored, seams.rules_epoch, shot);
                             }
                             // Coverage wave — growth markers (Precision
                             // Frenzy): main.gd:3228/9934 credit the shooter's

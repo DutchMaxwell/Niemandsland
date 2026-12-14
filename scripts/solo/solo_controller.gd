@@ -529,46 +529,16 @@ func _knob_seed_parts(unit: GameUnit) -> Array:
 
 # === Activation eligibility ===
 
-## Eligible = alive, not yet activated, and NOT an attached hero: a joined hero deploys, activates and
-## moves WITH its host unit (GF Advanced Rules v3.5.1 "Hero": "may deploy as part of one multi-model
-## unit" — one unit, one activation; GameUnit.activate() already cascades to attached heroes). Letting
-## the hero count as its own activation made the AI's D6 pick move him SOLO out of his unit
-## (maintainer field-test bug) and made the round-over check wait for a phantom second activation.
+## Live single-unit checks and the fallback for a refused pool. A null ride flag means no transport.
 func is_eligible(unit) -> bool:
 	var u := unit as GameUnit
-	if u == null or u.is_activated or u.is_destroyed():
+	if u == null:
 		return false
-	# A unit still HELD in Ambush reserve is off the table and cannot be activated until it arrives
-	# (GF/AoF Advanced Rules v3.5.1 p.13: "May be set aside before deployment. At the start of any round
-	# after the first, may be deployed…"). Field-test finding 5: reserve units were eligible in round 1
-	# (the AI activated a not-yet-arrived unit); arrival then read as if it had already spent its turn.
-	if unit_in_reserve(u):
-		return false
-	# Embarked cargo is parked off-table inside its transport (S1.5, community #160). The
-	# HUMAN's cargo can never be auto-activated (it exits via the radial; phantom eligibility
-	# would stall the round-over check forever) — but #230 makes the AI's OWN cargo eligible:
-	# its activation IS the mandatory first-activation disembark (official Solo rules p.58).
-	if army_manager != null:
-		var tr := army_manager.transport_of(u)
-		if tr != null:
-			if int(u.unit_properties.get("player_id", 0)) != ai_slot:
-				return false
-			# TC-081 side-fix: cargo inside a RESERVE transport is off the table WITH it
-			# (S1.5: "it rides its transport's reserve and arrives inside it") — activating
-			# it would disembark at tray coordinates.
-			if unit_in_reserve(tr):
-				return false
-	# A joined hero has no activation of its own — it acts inside its host. The ONE exception is the
-	# host being wiped: "fights on alone" (GF v3.5.1 p.14) means the hero IS the unit now, and refusing
-	# it an activation strands a living unit for the rest of the game. NML-1087 (maintainer game
-	# 27.08.): two AI units never activated again after the volley that killed their last host model,
-	# and one of them stayed Shaken to the end — recovery needs the activation it never got.
-	# Exactly one of host/hero is eligible at any time (a live host refuses the hero; a dead host is
-	# is_destroyed above), so this can never hand the side a second activation.
-	if u.has_method("is_attached") and u.is_attached():
-		var host := u.get_attached_to() as GameUnit
-		return host != null and host.get_alive_count() <= 0
-	return true
+	var host := u.get_attached_to() as GameUnit
+	var ride := army_manager.transport_of(u) if army_manager != null else null
+	return CoreActivation.rules_core().live_unit_eligible(u.is_activated, u.get_alive_count(),
+		host.get_alive_count() if host != null else -1, unit_in_reserve(u),
+		unit_in_reserve(ride) if ride != null else null, int(u.unit_properties.get("player_id", 0)) == ai_slot)
 
 
 ## Whether a unit is still HELD in Ambush reserve (off-table, not yet arrived — GF/AoF v3.5.1 p.13). The
@@ -783,7 +753,11 @@ func eligible_units_for(slot: int) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
-	for u in army_manager.get_game_units_for_player(slot):
+	var units := army_manager.get_game_units_for_player(slot)
+	var batch := CoreActivation.activation_pool(army_manager, units)
+	if batch.ok:
+		return Array(batch.ids).map(army_manager.get_game_unit_by_id)
+	for u in units:
 		if is_eligible(u):
 			out.append(u)
 	return out
@@ -1988,7 +1962,6 @@ func _act(unit: GameUnit) -> Dictionary:
 		var ptarget := pl.get("target", null) as GameUnit
 		if ptarget != null and ptarget != target_unit:
 			target_unit = ptarget
-			report["target"] = target_unit
 			tcentre = unit_centre(target_unit)
 			enemy_dist = MoveIntent.distance_inches(centre, tcentre)
 		if pl.has("goal"):
@@ -2043,7 +2016,6 @@ func _act(unit: GameUnit) -> Dictionary:
 			var new_target := sol.get("target", target_unit) as GameUnit
 			if new_target != null and new_target != target_unit:
 				target_unit = new_target
-				report["target"] = target_unit
 				tcentre = unit_centre(target_unit)
 				enemy_dist = MoveIntent.distance_inches(centre, tcentre)
 			solver_goal = sol["goal"]
@@ -2074,6 +2046,8 @@ func _act(unit: GameUnit) -> Dictionary:
 	report["toward"] = int(dec["toward"])
 	var to_obj: bool = int(dec["toward"]) == AiDecision.Toward.OBJECTIVE and has_obj
 	report["to_objective"] = to_obj   # main narrates "→ objective" instead of the enemy name (finding 1 label)
+	report["target_acts_soon"] = report["target_acts_soon"] and report["target"] == target_unit and not target_unit.is_activated and not to_obj
+	report["target"] = target_unit   # commit the final choice after checking the original pick above
 	if to_obj:
 		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
 	var placed := _ai_pick_goal(unit, target_unit, archetype, ctx, action, do_shoot, shoot_range, to_obj, solver_used,
@@ -2878,26 +2852,20 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 	return report
 
 
-## The Regroup's action, the AI's pick (ai_layer; the core answers the legal gather per band, it never picks the action): an
-## Advance (it may shoot after), unless the core says the Advance gather is refused or leaves the unit torn, then a Rush
-## when the core lands that one. Both on one capture of the board; the bands are the unit's Advance / Rush moves (with a
-## Musician's bonus). Returns {answer, kind, band_in}.
+## Prefer Advance, then a longer Rush if the first gather is refused or still torn.
 func _regroup_pick(unit: GameUnit, goal: Vector3) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, movement_range)
-	var musician_in := musician_move_bonus_in(unit)
-	var advance_in := float(bands.get("advance", 6)) + musician_in
-	var rush_in := float(bands.get("rush", 12)) + musician_in
-	var h := CoreActivation.move_board(self)
-	if h == 0:
-		return {"answer": {"ok": false, "reason": "the core could not read the board"}, "kind": CoreActivation.CAP_ADVANCE,
-			"band_in": advance_in}
-	var pick := {"answer": CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, advance_in),
-		"kind": CoreActivation.CAP_ADVANCE, "band_in": advance_in}
-	var adv: Dictionary = pick["answer"]
-	if (not bool(adv.get("ok", false)) or bool(adv.get("torn", false))) and rush_in > advance_in:
-		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, rush_in)
-		if bool(rush.get("ok", false)):
-			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": rush_in}
+	var h := CoreActivation.move_board(self, unit)
+	var bands := CoreActivation.activation_bands(self, h, unit, null, 0.0, {})
+	if not bands.ok:
+		if h != 0:
+			_core_node_ready().release(h)
+		return {"answer": bands, "kind": CoreActivation.CAP_ADVANCE, "band_in": 0.0}
+	var adv := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_ADVANCE, goal, null, bands.gather_advance)
+	var pick := {"answer": adv, "kind": CoreActivation.CAP_ADVANCE, "band_in": bands.gather_advance}
+	if (not adv.ok or adv.get("torn", false)) and bands.gather_rush > bands.gather_advance:
+		var rush := CoreActivation.ask_move(self, h, unit, CoreActivation.CAP_RUSH, goal, null, bands.gather_rush)
+		if rush.ok:
+			pick = {"answer": rush, "kind": CoreActivation.CAP_RUSH, "band_in": bands.gather_rush}
 	_core_node_ready().release(h)
 	return pick
 
@@ -5528,19 +5496,13 @@ func _unit_weapons(unit: GameUnit) -> Array:
 ## Robot Legions Slow unit advanced the full 6"). Static so it is unit-testable without a scene.
 static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) -> Dictionary:
 	if unit == null:
-		return {"advance": 6, "rush": 12, "charge": 12}
+		return MovementRangeController.move_bands_for_props({})
 	if mrc != null:
-		# E3 (EPOCH_76_MOVE_FIXES): a terrain-gated band rule (Grounded Speed) asks the MAJORITY of the unit — every
-		# alive model's activation-start spot and base, the board the core reads (sim.rs grounded_speed_bonus_in over
-		# state.positions/radii). Below 76 the first alive model decides alone (the frozen replay reading).
-		var majority := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_76_MOVE_FIXES
 		var nodes: Array = []
 		var radii: Array = []
 		for m in unit.get_alive_models():
 			var node := (m as ModelInstance).node
 			if node != null and is_instance_valid(node):
-				if not majority:
-					return mrc.bands_for_model(node)
 				nodes.append(node)
 				radii.append(model_base_radius_m(m as ModelInstance))
 		if not nodes.is_empty():
@@ -5555,8 +5517,8 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 ## applies the Musician +1" inside _act() on top of move_bands_for_unit — the
 ## seven sim sites read the raw bands and were 1" short for carriers. One
 ## wrapper, one future seam for further band-affecting rules.
-static func sim_move_bands(unit: GameUnit) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, null).duplicate()
+static func sim_move_bands(unit: GameUnit, movement: MovementRangeController = null) -> Dictionary:
+	var bands: Dictionary = move_bands_for_unit(unit, movement).duplicate()
 	var bonus := musician_move_bonus_in(unit)
 	if bonus > 0.0:
 		bands["advance"] = float(bands.get("advance", 6)) + bonus
@@ -8641,9 +8603,9 @@ var _redeploy_done: bool:
 ## that activates next."). An AI side holding the rule (a carrier, or a hero joined to one) re-places up to two of its
 ## units on the table; the core says which, in which order (`first_side` 1|2 = the side that activates next) and where.
 ## A human side moves nothing here (main logs what the player may do). Host only online. Returns [{unit, gain_in}].
-## This packs each row's geometry and the unit's profile only: the row's rule facts (Scout, Strider/Flying, the skirmish
-## chain, the Re-Deployment carrier and its cap) are the core door `redeploy_unit_facts`' answer; `regiment` is the
-## movement-tray layout, not a rule. It lands the pass `deploy_redeploy` answers.
+## Packs each row's geometry, its recorded zone (when stored) and the unit's profile only: `regiment` is the movement-tray
+## layout, not a rule; the row's rule facts (Scout, Strider/Flying, skirmish, carrier and cap) come from the core door
+## `redeploy_unit_facts`, and the core picks each side's zone (first recorded non-Scout row, else the full table).
 func redeployment_pass(first_side: int = 1) -> Array:
 	var out: Array = []
 	if _redeploy_done or army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
@@ -8652,7 +8614,6 @@ func redeployment_pass(first_side: int = 1) -> Array:
 	var half := _table_half_extents()
 	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
 	var zones := [[-half.x, -half.y, half.x * 2.0, half.y * 2.0], [-half.x, -half.y, half.x * 2.0, half.y * 2.0]]
-	var zoned := [false, false]
 	var by_key := {}
 	var rows: Array = []
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -8667,16 +8628,16 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		var base_rows: Array = _deploy_base_rows(ms)
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		if _deploy_zone_of.has(unit) and not zoned[pid - 1] and not bool(facts["scout"]):
-			var z: Rect2 = _deploy_zone_of[unit]   # the side's zone of record (a Scout's is its band)
-			zones[pid - 1] = [z.position.x, z.position.y, z.size.x, z.size.y]
-			zoned[pid - 1] = true
-		rows.append({"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
+		var row := {"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
 			"facing_rad": (ms[0] as ModelInstance).node.rotation.y,
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
-			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2})
+			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2}
+		if _deploy_zone_of.has(unit):
+			var z: Rect2 = _deploy_zone_of[unit]   # the unit's recorded zone; a Scout's is its band
+			row["zone"] = [z.position.x, z.position.y, z.size.x, z.size.y]
+		rows.append(row)
 		by_key[unit.get_name()] = unit
 	var marks: Array = []
 	for o in _deploy_objectives:

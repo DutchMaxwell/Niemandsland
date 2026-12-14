@@ -256,3 +256,6 @@ existing deployment parity suites green with zero script errors.
   display core-drawn faces in the real dice tray without re-rolling, route `main._solo_mission_reserve_rolls` and `SoloController.mission_arrival_rolls` through the core door
   preserving draw order, round guard, tray display and battle/dice logs, and reclassify `_solo_mission_reserve_rolls`
   from `groups.deploy_arrival` into `sweeps.deployment.adapters` (emptying `groups.deploy_arrival`).
+- [x] 15.9 refactor(deploy): which recorded zone a side's Re-Deployment scans in is the core's pick
+  (`deployment::redeploy_side_zone`: the first recorded non-Scout row of the side, else the supplied full table), and
+  `SoloController.redeployment_pass` hands one optional rectangle per row over.

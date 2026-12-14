@@ -35,7 +35,10 @@ def test_skip_without_a_path_reason_is_red():
 
 
 def test_failure_or_cancel_is_red():
+    # The matrix exposes one result for all groups. Coverage is independently required.
     assert verdict(_env(test="failure")) == 1
+    assert verdict(_env(test="cancelled")) == 1
+    assert verdict(_env(shards_coverage="failure")) == 1
     assert verdict(_env(core_linux="cancelled")) == 1
 
 
