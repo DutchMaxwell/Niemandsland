@@ -57,9 +57,6 @@
     "morale": [],
     "objectives": [],
     "movement": [
-      "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS",
-      "scripts/movement_range_controller.gd:QUICK_BONUS",
-      "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
       "scripts/movement_range_controller.gd:move_bands_for_props",
       "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
       "scripts/movement_range_controller.gd:_note_band_rule",
@@ -1489,15 +1486,6 @@
     ],
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
-    ],
-    "scripts/movement_range_controller.gd:QUICK_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
     "scripts/movement_range_controller.gd:_activation_bands": [
       "scripts/movement_range_controller.gd:_build_indicator",
