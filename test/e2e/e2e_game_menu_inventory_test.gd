@@ -308,6 +308,52 @@ func test_scrolled_menu_keeps_close_clicks_out_of_next_round(timeout := 120000) 
 	assert_bool(panel.visible).is_false()
 
 
+## Advance only the animation started by this press. Sampling it synchronously avoids
+## guessing how many frames fit inside a fade on a slow machine.
+func _press_menu_at_once(elapsed_seconds: float = 0.0) -> void:
+	var menu: Button = _main.hamburger_button
+	var vp := menu.get_viewport()
+	var at := menu.get_global_rect().get_center()
+	E2EBoot.motion_canvas(vp, at)
+	var previous := get_tree().get_processed_tweens()
+	E2EBoot.click_canvas(vp, at, true)
+	E2EBoot.click_canvas(vp, at, false)
+	for tween in get_tree().get_processed_tweens():
+		if elapsed_seconds > 0.0 and not previous.has(tween):
+			tween.custom_step(elapsed_seconds)
+
+
+func test_press_during_close_reopens_from_the_current_opacity(timeout := 120000) -> void:
+	await _open_menu()
+	var panel := _scroll()
+	_press_menu_at_once(0.06)
+	var partial := panel.modulate.a
+	assert_bool(partial > 0.0 and partial < 1.0).is_true()
+	assert_bool(_main.hamburger_button.text == "☰").is_true()
+	_press_menu_at_once()
+	assert_bool(_main.hamburger_button.text == "×").is_true()
+	assert_float(panel.modulate.a).is_equal(partial)
+	assert_int(panel.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	await get_tree().create_timer(0.35).timeout
+	assert_bool(panel.visible).is_true()
+	assert_float(panel.modulate.a).is_equal(1.0)
+
+
+func test_press_during_open_closes_without_losing_click_ownership(timeout := 120000) -> void:
+	var panel := _scroll()
+	_press_menu_at_once(0.08)
+	var partial := panel.modulate.a
+	assert_bool(partial > 0.0 and partial < 1.0).is_true()
+	assert_bool(_main.hamburger_button.text == "×").is_true()
+	_press_menu_at_once()
+	assert_bool(_main.hamburger_button.text == "☰").is_true()
+	assert_float(panel.modulate.a).is_equal(partial)
+	assert_int(panel.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	await get_tree().create_timer(0.35).timeout
+	assert_bool(panel.visible).is_false()
+	assert_float(panel.modulate.a).is_equal(0.0)
+
+
 func test_every_control_of_rows_2_to_4_is_in_the_open_menu(timeout := 120000) -> void:
 	var missing: Array = await _missing_controls()
 	assert_array(missing).override_failure_message("today's menu controls missing: %s" % str(missing)).is_empty()

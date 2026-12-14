@@ -4,6 +4,7 @@ extends Node
 
 signal step_changed(index: int, total: int, step: Dictionary)
 signal chapter_completed(chapter_id: String)
+signal chapter_skipped
 
 ## Poll every frame (0.0). A lesson gate can be TRANSIENT: activating the last unit of a side makes the
 ## solo alternation end the round in the same pump, clearing `activated` before a coarse poll would see
@@ -18,6 +19,7 @@ var _index := 0
 var _base: Dictionary = {}
 var _elapsed := 0.0
 var _active := false
+var _skipped := false
 
 
 func setup(chapter_id: String, facts: Variant, progress: SpielschuleProgress) -> void:
@@ -29,6 +31,7 @@ func setup(chapter_id: String, facts: Variant, progress: SpielschuleProgress) ->
 	set_process(false)
 
 func begin() -> void:
+	_skipped = false
 	_index = 0
 	_elapsed = 0.0
 	if _steps.is_empty():
@@ -52,6 +55,11 @@ func _process(delta: float) -> void:
 
 func skip_step() -> void:
 	if _active:
+		# Save the first skip immediately so leaving mid-chapter preserves the attempt.
+		if not _skipped:
+			_skipped = true
+			_progress.mark_skipped(_chapter_id)
+			_progress.save_to_disk()
 		_advance()
 
 
@@ -64,6 +72,9 @@ func _advance() -> void:
 		return
 	_active = false
 	set_process(false)
+	if _skipped:
+		chapter_skipped.emit()
+		return
 	_progress.mark_completed(_chapter_id)
 	_progress.save_to_disk()
 	chapter_completed.emit(_chapter_id)

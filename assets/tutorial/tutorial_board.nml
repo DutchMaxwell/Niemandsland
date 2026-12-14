@@ -1,6 +1,6 @@
 {
 	"army_names": {
-		"1": "Battle Brothers",
+		"1": "Battle Brothers Caster",
 		"2": "Robot Legions"
 	},
 	"game_state": {
@@ -47,9 +47,9 @@
 			"model_positions": [
 				{
 					"position": [
-						-0.698499917984009,
+						-0.666,
 						0.0,
-						0.400000005960464
+						0.375
 					],
 					"rotation": [
 						0.0,
@@ -60,9 +60,9 @@
 				},
 				{
 					"position": [
-						-0.665499925613403,
+						-0.638,
 						0.0,
-						0.400000005960464
+						0.375
 					],
 					"rotation": [
 						0.0,
@@ -73,9 +73,9 @@
 				},
 				{
 					"position": [
-						-0.632499933242798,
+						-0.61,
 						0.0,
-						0.400000005960464
+						0.375
 					],
 					"rotation": [
 						0.0,
@@ -86,9 +86,9 @@
 				},
 				{
 					"position": [
-						-0.599499940872192,
+						-0.582,
 						0.0,
-						0.400000005960464
+						0.375
 					],
 					"rotation": [
 						0.0,
@@ -99,9 +99,9 @@
 				},
 				{
 					"position": [
-						-0.566499948501587,
+						-0.554,
 						0.0,
-						0.400000005960464
+						0.375
 					],
 					"rotation": [
 						0.0,
@@ -112,9 +112,9 @@
 				},
 				{
 					"position": [
-						-0.533499956130981,
+						-0.666,
 						0.0,
-						0.400000005960464
+						0.415
 					],
 					"rotation": [
 						0.0,
@@ -125,9 +125,9 @@
 				},
 				{
 					"position": [
-						-0.500499963760376,
+						-0.638,
 						0.0,
-						0.400000005960464
+						0.415
 					],
 					"rotation": [
 						0.0,
@@ -138,9 +138,9 @@
 				},
 				{
 					"position": [
-						-0.467499971389771,
+						-0.61,
 						0.0,
-						0.400000005960464
+						0.415
 					],
 					"rotation": [
 						0.0,
@@ -151,9 +151,9 @@
 				},
 				{
 					"position": [
-						-0.434499859809875,
+						-0.582,
 						0.0,
-						0.400000005960464
+						0.415
 					],
 					"rotation": [
 						0.0,
@@ -164,9 +164,9 @@
 				},
 				{
 					"position": [
-						-0.40149986743927,
+						-0.554,
 						0.0,
-						0.400000005960464
+						0.415
 					],
 					"rotation": [
 						0.0,
@@ -207,18 +207,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -255,18 +255,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -303,18 +303,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -351,18 +351,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -399,18 +399,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -447,18 +447,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -495,18 +495,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -543,18 +543,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -591,18 +591,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -639,18 +639,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
+								"name": "Heavy Rifle",
+								"range": 18,
+								"specialRules": [
+									"AP(1)"
+								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
 								"name": "Strike",
 								"range": 0,
 								"specialRules": []
-							},
-							{
-								"attacks": 2,
-								"count": 1,
-								"name": "Plasma Rifle",
-								"range": 24,
-								"specialRules": [
-									"AP(2)"
-								]
 							}
 						]
 					},
@@ -671,7 +671,7 @@
 				"weapons": [
 					{
 						"attacks": 1,
-						"count": 9,
+						"count": 10,
 						"from_item": "",
 						"name": "Heavy Rifle",
 						"range_value": 18,
@@ -686,16 +686,6 @@
 						"name": "Strike",
 						"range_value": 0,
 						"special_rules": []
-					},
-					{
-						"attacks": 2,
-						"count": 1,
-						"from_item": "",
-						"name": "Plasma Rifle",
-						"range_value": 24,
-						"special_rules": [
-							"AP(2)"
-						]
 					}
 				]
 			},
@@ -711,7 +701,7 @@
 				"base_size_round": 25,
 				"base_size_square": 25,
 				"base_width_mm": 25,
-				"cost": 270,
+				"cost": 260,
 				"custom_name": "",
 				"defense": 3,
 				"display_suffix": " (1)",
@@ -744,9 +734,9 @@
 			"model_positions": [
 				{
 					"position": [
-						-0.148499846458435,
+						-0.118,
 						0.0,
-						0.399999976158142
+						0.442
 					],
 					"rotation": [
 						0.0,
@@ -757,9 +747,9 @@
 				},
 				{
 					"position": [
-						-0.11549985408783,
+						-0.078,
 						0.0,
-						0.399999976158142
+						0.442
 					],
 					"rotation": [
 						0.0,
@@ -770,9 +760,9 @@
 				},
 				{
 					"position": [
-						-0.0824998617172241,
+						-0.038,
 						0.0,
-						0.399999976158142
+						0.442
 					],
 					"rotation": [
 						0.0,
@@ -783,9 +773,9 @@
 				},
 				{
 					"position": [
-						-0.0494998693466187,
+						0.002,
 						0.0,
-						0.399999976158142
+						0.442
 					],
 					"rotation": [
 						0.0,
@@ -796,9 +786,9 @@
 				},
 				{
 					"position": [
-						-0.0164998769760132,
+						0.042,
 						0.0,
-						0.399999976158142
+						0.442
 					],
 					"rotation": [
 						0.0,
@@ -809,9 +799,9 @@
 				},
 				{
 					"position": [
-						0.0165001153945923,
+						-0.118,
 						0.0,
-						0.399999976158142
+						0.482
 					],
 					"rotation": [
 						0.0,
@@ -822,9 +812,9 @@
 				},
 				{
 					"position": [
-						0.0495001077651978,
+						-0.078,
 						0.0,
-						0.399999976158142
+						0.482
 					],
 					"rotation": [
 						0.0,
@@ -835,9 +825,9 @@
 				},
 				{
 					"position": [
-						0.0825001001358032,
+						-0.038,
 						0.0,
-						0.399999976158142
+						0.482
 					],
 					"rotation": [
 						0.0,
@@ -848,9 +838,9 @@
 				},
 				{
 					"position": [
-						0.115500211715698,
+						0.002,
 						0.0,
-						0.399999976158142
+						0.482
 					],
 					"rotation": [
 						0.0,
@@ -861,9 +851,9 @@
 				},
 				{
 					"position": [
-						0.148500204086304,
+						0.042,
 						0.0,
-						0.399999976158142
+						0.482
 					],
 					"rotation": [
 						0.0,
@@ -904,18 +894,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -952,18 +942,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1000,18 +990,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1048,18 +1038,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1096,18 +1086,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1144,18 +1134,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1192,18 +1182,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1240,18 +1230,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1288,18 +1278,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
-								"name": "Strike",
-								"range": 0,
-								"specialRules": []
-							},
-							{
-								"attacks": 1,
-								"count": 9,
 								"name": "Heavy Rifle",
 								"range": 18,
 								"specialRules": [
 									"AP(1)"
 								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
+								"name": "Strike",
+								"range": 0,
+								"specialRules": []
 							}
 						]
 					},
@@ -1336,18 +1326,18 @@
 							{
 								"attacks": 1,
 								"count": 10,
+								"name": "Heavy Rifle",
+								"range": 18,
+								"specialRules": [
+									"AP(1)"
+								]
+							},
+							{
+								"attacks": 1,
+								"count": 10,
 								"name": "Strike",
 								"range": 0,
 								"specialRules": []
-							},
-							{
-								"attacks": 2,
-								"count": 1,
-								"name": "Plasma Rifle",
-								"range": 24,
-								"specialRules": [
-									"AP(2)"
-								]
 							}
 						]
 					},
@@ -1368,7 +1358,7 @@
 				"weapons": [
 					{
 						"attacks": 1,
-						"count": 9,
+						"count": 10,
 						"from_item": "",
 						"name": "Heavy Rifle",
 						"range_value": 18,
@@ -1383,16 +1373,6 @@
 						"name": "Strike",
 						"range_value": 0,
 						"special_rules": []
-					},
-					{
-						"attacks": 2,
-						"count": 1,
-						"from_item": "",
-						"name": "Plasma Rifle",
-						"range_value": 24,
-						"special_rules": [
-							"AP(2)"
-						]
 					}
 				]
 			},
@@ -1408,7 +1388,7 @@
 				"base_size_round": 25,
 				"base_size_square": 25,
 				"base_width_mm": 25,
-				"cost": 270,
+				"cost": 260,
 				"custom_name": "",
 				"defense": 3,
 				"display_suffix": " (2)",
@@ -1441,9 +1421,9 @@
 			"model_positions": [
 				{
 					"position": [
-						0.502000093460083,
+						0.627,
 						0.0,
-						0.399999976158142
+						0.49
 					],
 					"rotation": [
 						0.0,
@@ -1454,9 +1434,9 @@
 				},
 				{
 					"position": [
-						0.550000071525574,
+						0.675,
 						0.0,
-						0.399999976158142
+						0.49
 					],
 					"rotation": [
 						0.0,
@@ -1467,9 +1447,9 @@
 				},
 				{
 					"position": [
-						0.598000049591064,
+						0.723,
 						0.0,
-						0.399999976158142
+						0.49
 					],
 					"rotation": [
 						0.0,
@@ -1514,7 +1494,7 @@
 								"name": "Burst Cyclic Rifle",
 								"range": 18,
 								"specialRules": [
-									"Anti-Cover",
+									"Ignores Cover",
 									"Surge"
 								]
 							},
@@ -1564,7 +1544,7 @@
 								"name": "Burst Cyclic Rifle",
 								"range": 18,
 								"specialRules": [
-									"Anti-Cover",
+									"Ignores Cover",
 									"Surge"
 								]
 							},
@@ -1614,7 +1594,7 @@
 								"name": "Burst Cyclic Rifle",
 								"range": 18,
 								"specialRules": [
-									"Anti-Cover",
+									"Ignores Cover",
 									"Surge"
 								]
 							},
@@ -1650,7 +1630,7 @@
 						"name": "Burst Cyclic Rifle",
 						"range_value": 18,
 						"special_rules": [
-							"Anti-Cover",
+							"Ignores Cover",
 							"Surge"
 						]
 					},
@@ -1702,17 +1682,17 @@
 		},
 		{
 			"activation_round": 0,
-			"casts_current": 0,
-			"casts_per_round": 0,
+			"casts_current": 2,
+			"casts_per_round": 2,
 			"is_activated": false,
 			"is_fatigued": false,
 			"is_shaken": false,
 			"model_positions": [
 				{
 					"position": [
-						-0.550000011920929,
+						-0.61,
 						0.0,
-						0.529999971389771
+						0.519
 					],
 					"rotation": [
 						0.0,
@@ -1748,7 +1728,9 @@
 							"Hero",
 							"Tough(3)",
 							"Battleborn",
-							"Fearless"
+							"Fearless",
+							"Archivist",
+							"Caster(2)"
 						],
 						"tough": 3,
 						"weapons": [
@@ -1758,8 +1740,8 @@
 								"name": "Flamer Pistol",
 								"range": 6,
 								"specialRules": [
+									"Ignores Cover",
 									"Reliable",
-									"Anti-Cover",
 									"Assault"
 								]
 							},
@@ -1786,7 +1768,9 @@
 					"Hero",
 					"Tough(3)",
 					"Battleborn",
-					"Fearless"
+					"Fearless",
+					"Archivist",
+					"Caster(2)"
 				],
 				"weapons": [
 					{
@@ -1796,8 +1780,8 @@
 						"name": "Flamer Pistol",
 						"range_value": 6,
 						"special_rules": [
+							"Ignores Cover",
 							"Reliable",
-							"Anti-Cover",
 							"Assault"
 						]
 					},
@@ -1830,7 +1814,9 @@
 				"faction_folder": "battle_brothers",
 				"game_system": "gf",
 				"item_grants": {
-
+					"Archivist": [
+						"Caster(2)"
+					]
 				},
 				"mount_name": "",
 				"name": "Master Brother",
@@ -1844,7 +1830,9 @@
 					"Hero",
 					"Tough(3)",
 					"Battleborn",
-					"Fearless"
+					"Fearless",
+					"Archivist",
+					"Caster(2)"
 				]
 			}
 		},
@@ -1858,9 +1846,9 @@
 			"model_positions": [
 				{
 					"position": [
-						-0.840000152587891,
+						-0.74,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -1871,9 +1859,9 @@
 				},
 				{
 					"position": [
-						-0.800000190734863,
+						-0.7,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -1884,9 +1872,9 @@
 				},
 				{
 					"position": [
-						-0.760000109672546,
+						-0.66,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -1897,9 +1885,9 @@
 				},
 				{
 					"position": [
-						-0.720000147819519,
+						-0.62,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -1910,9 +1898,9 @@
 				},
 				{
 					"position": [
-						-0.680000185966492,
+						-0.58,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -1923,9 +1911,9 @@
 				},
 				{
 					"position": [
-						-0.640000104904175,
+						-0.74,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -1936,9 +1924,9 @@
 				},
 				{
 					"position": [
-						-0.600000143051147,
+						-0.7,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -1949,9 +1937,9 @@
 				},
 				{
 					"position": [
-						-0.56000018119812,
+						-0.66,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -1962,9 +1950,9 @@
 				},
 				{
 					"position": [
-						-0.520000100135803,
+						-0.62,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -1975,9 +1963,9 @@
 				},
 				{
 					"position": [
-						-0.480000138282776,
+						-0.58,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -2517,7 +2505,7 @@
 				"base_size_round": 32,
 				"base_size_square": 30,
 				"base_width_mm": 32,
-				"cost": 170,
+				"cost": 160,
 				"custom_name": "",
 				"defense": 4,
 				"display_suffix": " (1)",
@@ -2551,9 +2539,9 @@
 			"model_positions": [
 				{
 					"position": [
-						0.220000028610229,
+						-0.54,
 						0.0,
-						-0.400000005960464
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -2601,8 +2589,8 @@
 								"name": "Wrist-Spark",
 								"range": 6,
 								"specialRules": [
+									"Ignores Cover",
 									"Reliable",
-									"Anti-Cover",
 									"Assault"
 								]
 							},
@@ -2641,8 +2629,8 @@
 						"name": "Wrist-Spark",
 						"range_value": 6,
 						"special_rules": [
+							"Ignores Cover",
 							"Reliable",
-							"Anti-Cover",
 							"Assault"
 						]
 					},
@@ -2711,9 +2699,9 @@
 			"model_positions": [
 				{
 					"position": [
-						-0.400000214576721,
+						-0.3,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -2724,9 +2712,9 @@
 				},
 				{
 					"position": [
-						-0.360000252723694,
+						-0.26,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -2737,9 +2725,9 @@
 				},
 				{
 					"position": [
-						-0.320000171661377,
+						-0.22,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -2750,9 +2738,9 @@
 				},
 				{
 					"position": [
-						-0.28000020980835,
+						-0.18,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -2763,9 +2751,9 @@
 				},
 				{
 					"position": [
-						-0.240000247955322,
+						-0.14,
 						0.0,
-						-0.529999971389771
+						-0.55
 					],
 					"rotation": [
 						0.0,
@@ -2776,9 +2764,9 @@
 				},
 				{
 					"position": [
-						-0.200000166893005,
+						-0.3,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -2789,9 +2777,9 @@
 				},
 				{
 					"position": [
-						-0.160000205039978,
+						-0.26,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -2802,9 +2790,9 @@
 				},
 				{
 					"position": [
-						-0.120000243186951,
+						-0.22,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -2815,9 +2803,9 @@
 				},
 				{
 					"position": [
-						-0.0800001621246338,
+						-0.18,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -2828,9 +2816,9 @@
 				},
 				{
 					"position": [
-						-0.0400002002716064,
+						-0.14,
 						0.0,
-						-0.529999971389771
+						-0.51
 					],
 					"rotation": [
 						0.0,
@@ -3365,7 +3353,7 @@
 				"base_size_round": 32,
 				"base_size_square": 30,
 				"base_width_mm": 32,
-				"cost": 170,
+				"cost": 160,
 				"custom_name": "",
 				"defense": 4,
 				"display_suffix": " (2)",
@@ -3398,9 +3386,9 @@
 			"model_positions": [
 				{
 					"position": [
-						0.620000064373016,
+						0.324,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -3411,9 +3399,9 @@
 				},
 				{
 					"position": [
-						0.660000026226044,
+						0.364,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -3424,9 +3412,9 @@
 				},
 				{
 					"position": [
-						0.700000107288361,
+						0.404,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -3721,7 +3709,7 @@
 								"range": 36,
 								"specialRules": [
 									"AP(1)",
-									"Anti-Cover",
+									"Ignores Cover",
 									"Shatter"
 								]
 							}
@@ -3759,7 +3747,7 @@
 						"range_value": 36,
 						"special_rules": [
 							"AP(1)",
-							"Anti-Cover",
+							"Ignores Cover",
 							"Shatter"
 						]
 					}
@@ -3811,9 +3799,9 @@
 			"model_positions": [
 				{
 					"position": [
-						-0.740000009536743,
+						-0.5,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -3824,9 +3812,9 @@
 				},
 				{
 					"position": [
-						-0.700000047683716,
+						-0.46,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -3837,9 +3825,9 @@
 				},
 				{
 					"position": [
-						-0.659999966621399,
+						-0.42,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -3850,9 +3838,9 @@
 				},
 				{
 					"position": [
-						-0.620000004768372,
+						-0.38,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -3863,9 +3851,9 @@
 				},
 				{
 					"position": [
-						-0.580000042915344,
+						-0.34,
 						0.0,
-						-0.400000005960464
+						-0.4
 					],
 					"rotation": [
 						0.0,
@@ -4188,9 +4176,9 @@
 			"name": "OPR_Battle_Brothers_(1)",
 			"network_id": 1000001,
 			"position": [
-				-0.698499917984009,
+				-0.666,
 				0.0,
-				0.400000005960464
+				0.375
 			],
 			"rotation": [
 				0.0,
@@ -4207,9 +4195,9 @@
 			"name": "@StaticBody3D@1257",
 			"network_id": 1000002,
 			"position": [
-				-0.665499925613403,
+				-0.638,
 				0.0,
-				0.400000005960464
+				0.375
 			],
 			"rotation": [
 				0.0,
@@ -4226,9 +4214,9 @@
 			"name": "@StaticBody3D@1259",
 			"network_id": 1000003,
 			"position": [
-				-0.632499933242798,
+				-0.61,
 				0.0,
-				0.400000005960464
+				0.375
 			],
 			"rotation": [
 				0.0,
@@ -4245,9 +4233,9 @@
 			"name": "@StaticBody3D@1261",
 			"network_id": 1000004,
 			"position": [
-				-0.599499940872192,
+				-0.582,
 				0.0,
-				0.400000005960464
+				0.375
 			],
 			"rotation": [
 				0.0,
@@ -4264,9 +4252,9 @@
 			"name": "@StaticBody3D@1263",
 			"network_id": 1000005,
 			"position": [
-				-0.566499948501587,
+				-0.554,
 				0.0,
-				0.400000005960464
+				0.375
 			],
 			"rotation": [
 				0.0,
@@ -4283,9 +4271,9 @@
 			"name": "@StaticBody3D@1265",
 			"network_id": 1000006,
 			"position": [
-				-0.533499956130981,
+				-0.666,
 				0.0,
-				0.400000005960464
+				0.415
 			],
 			"rotation": [
 				0.0,
@@ -4302,9 +4290,9 @@
 			"name": "@StaticBody3D@1267",
 			"network_id": 1000007,
 			"position": [
-				-0.500499963760376,
+				-0.638,
 				0.0,
-				0.400000005960464
+				0.415
 			],
 			"rotation": [
 				0.0,
@@ -4321,9 +4309,9 @@
 			"name": "@StaticBody3D@1269",
 			"network_id": 1000008,
 			"position": [
-				-0.467499971389771,
+				-0.61,
 				0.0,
-				0.400000005960464
+				0.415
 			],
 			"rotation": [
 				0.0,
@@ -4340,9 +4328,9 @@
 			"name": "@StaticBody3D@1271",
 			"network_id": 1000009,
 			"position": [
-				-0.434499859809875,
+				-0.582,
 				0.0,
-				0.400000005960464
+				0.415
 			],
 			"rotation": [
 				0.0,
@@ -4359,9 +4347,9 @@
 			"name": "@StaticBody3D@1273",
 			"network_id": 1000010,
 			"position": [
-				-0.40149986743927,
+				-0.554,
 				0.0,
-				0.400000005960464
+				0.415
 			],
 			"rotation": [
 				0.0,
@@ -4378,9 +4366,9 @@
 			"name": "OPR_Battle_Brothers_(2)",
 			"network_id": 1000011,
 			"position": [
-				-0.148499846458435,
+				-0.118,
 				0.0,
-				0.399999976158142
+				0.442
 			],
 			"rotation": [
 				0.0,
@@ -4397,9 +4385,9 @@
 			"name": "@StaticBody3D@1276",
 			"network_id": 1000012,
 			"position": [
-				-0.11549985408783,
+				-0.078,
 				0.0,
-				0.399999976158142
+				0.442
 			],
 			"rotation": [
 				0.0,
@@ -4416,9 +4404,9 @@
 			"name": "@StaticBody3D@1278",
 			"network_id": 1000013,
 			"position": [
-				-0.0824998617172241,
+				-0.038,
 				0.0,
-				0.399999976158142
+				0.442
 			],
 			"rotation": [
 				0.0,
@@ -4435,9 +4423,9 @@
 			"name": "@StaticBody3D@1280",
 			"network_id": 1000014,
 			"position": [
-				-0.0494998693466187,
+				0.002,
 				0.0,
-				0.399999976158142
+				0.442
 			],
 			"rotation": [
 				0.0,
@@ -4454,9 +4442,9 @@
 			"name": "@StaticBody3D@1282",
 			"network_id": 1000015,
 			"position": [
-				-0.0164998769760132,
+				0.042,
 				0.0,
-				0.399999976158142
+				0.442
 			],
 			"rotation": [
 				0.0,
@@ -4473,9 +4461,9 @@
 			"name": "@StaticBody3D@1284",
 			"network_id": 1000016,
 			"position": [
-				0.0165001153945923,
+				-0.118,
 				0.0,
-				0.399999976158142
+				0.482
 			],
 			"rotation": [
 				0.0,
@@ -4492,9 +4480,9 @@
 			"name": "@StaticBody3D@1286",
 			"network_id": 1000017,
 			"position": [
-				0.0495001077651978,
+				-0.078,
 				0.0,
-				0.399999976158142
+				0.482
 			],
 			"rotation": [
 				0.0,
@@ -4511,9 +4499,9 @@
 			"name": "@StaticBody3D@1288",
 			"network_id": 1000018,
 			"position": [
-				0.0825001001358032,
+				-0.038,
 				0.0,
-				0.399999976158142
+				0.482
 			],
 			"rotation": [
 				0.0,
@@ -4530,9 +4518,9 @@
 			"name": "@StaticBody3D@1290",
 			"network_id": 1000019,
 			"position": [
-				0.115500211715698,
+				0.002,
 				0.0,
-				0.399999976158142
+				0.482
 			],
 			"rotation": [
 				0.0,
@@ -4549,9 +4537,9 @@
 			"name": "@StaticBody3D@1292",
 			"network_id": 1000020,
 			"position": [
-				0.148500204086304,
+				0.042,
 				0.0,
-				0.399999976158142
+				0.482
 			],
 			"rotation": [
 				0.0,
@@ -4568,9 +4556,9 @@
 			"name": "OPR_Destroyers",
 			"network_id": 1000021,
 			"position": [
-				0.502000093460083,
+				0.627,
 				0.0,
-				0.399999976158142
+				0.49
 			],
 			"rotation": [
 				0.0,
@@ -4587,9 +4575,9 @@
 			"name": "@StaticBody3D@1295",
 			"network_id": 1000022,
 			"position": [
-				0.550000071525574,
+				0.675,
 				0.0,
-				0.399999976158142
+				0.49
 			],
 			"rotation": [
 				0.0,
@@ -4606,9 +4594,9 @@
 			"name": "@StaticBody3D@1297",
 			"network_id": 1000023,
 			"position": [
-				0.598000049591064,
+				0.723,
 				0.0,
-				0.399999976158142
+				0.49
 			],
 			"rotation": [
 				0.0,
@@ -4625,9 +4613,9 @@
 			"name": "OPR_Master_Brother",
 			"network_id": 1000024,
 			"position": [
-				-0.550000011920929,
+				-0.61,
 				0.0,
-				0.529999971389771
+				0.519
 			],
 			"rotation": [
 				0.0,
@@ -4644,9 +4632,9 @@
 			"name": "OPR_Warriors_(1)",
 			"network_id": 2000025,
 			"position": [
-				-0.840000152587891,
+				-0.74,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4663,9 +4651,9 @@
 			"name": "@StaticBody3D@1510",
 			"network_id": 2000026,
 			"position": [
-				-0.800000190734863,
+				-0.7,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4682,9 +4670,9 @@
 			"name": "@StaticBody3D@1512",
 			"network_id": 2000027,
 			"position": [
-				-0.760000109672546,
+				-0.66,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4701,9 +4689,9 @@
 			"name": "@StaticBody3D@1514",
 			"network_id": 2000028,
 			"position": [
-				-0.720000147819519,
+				-0.62,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4720,9 +4708,9 @@
 			"name": "@StaticBody3D@1516",
 			"network_id": 2000029,
 			"position": [
-				-0.680000185966492,
+				-0.58,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4739,9 +4727,9 @@
 			"name": "@StaticBody3D@1518",
 			"network_id": 2000030,
 			"position": [
-				-0.640000104904175,
+				-0.74,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4758,9 +4746,9 @@
 			"name": "@StaticBody3D@1520",
 			"network_id": 2000031,
 			"position": [
-				-0.600000143051147,
+				-0.7,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4777,9 +4765,9 @@
 			"name": "@StaticBody3D@1522",
 			"network_id": 2000032,
 			"position": [
-				-0.56000018119812,
+				-0.66,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4796,9 +4784,9 @@
 			"name": "@StaticBody3D@1524",
 			"network_id": 2000033,
 			"position": [
-				-0.520000100135803,
+				-0.62,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4815,9 +4803,9 @@
 			"name": "@StaticBody3D@1526",
 			"network_id": 2000034,
 			"position": [
-				-0.480000138282776,
+				-0.58,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4834,9 +4822,9 @@
 			"name": "OPR_Robot_Lord",
 			"network_id": 2000035,
 			"position": [
-				0.220000028610229,
+				-0.54,
 				0.0,
-				-0.400000005960464
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4853,9 +4841,9 @@
 			"name": "OPR_Warriors_(2)",
 			"network_id": 2000036,
 			"position": [
-				-0.400000214576721,
+				-0.3,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4872,9 +4860,9 @@
 			"name": "@StaticBody3D@1530",
 			"network_id": 2000037,
 			"position": [
-				-0.360000252723694,
+				-0.26,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4891,9 +4879,9 @@
 			"name": "@StaticBody3D@1532",
 			"network_id": 2000038,
 			"position": [
-				-0.320000171661377,
+				-0.22,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4910,9 +4898,9 @@
 			"name": "@StaticBody3D@1534",
 			"network_id": 2000039,
 			"position": [
-				-0.28000020980835,
+				-0.18,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4929,9 +4917,9 @@
 			"name": "@StaticBody3D@1536",
 			"network_id": 2000040,
 			"position": [
-				-0.240000247955322,
+				-0.14,
 				0.0,
-				-0.529999971389771
+				-0.55
 			],
 			"rotation": [
 				0.0,
@@ -4948,9 +4936,9 @@
 			"name": "@StaticBody3D@1538",
 			"network_id": 2000041,
 			"position": [
-				-0.200000166893005,
+				-0.3,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4967,9 +4955,9 @@
 			"name": "@StaticBody3D@1540",
 			"network_id": 2000042,
 			"position": [
-				-0.160000205039978,
+				-0.26,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -4986,9 +4974,9 @@
 			"name": "@StaticBody3D@1542",
 			"network_id": 2000043,
 			"position": [
-				-0.120000243186951,
+				-0.22,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -5005,9 +4993,9 @@
 			"name": "@StaticBody3D@1544",
 			"network_id": 2000044,
 			"position": [
-				-0.0800001621246338,
+				-0.18,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -5024,9 +5012,9 @@
 			"name": "@StaticBody3D@1546",
 			"network_id": 2000045,
 			"position": [
-				-0.0400002002716064,
+				-0.14,
 				0.0,
-				-0.529999971389771
+				-0.51
 			],
 			"rotation": [
 				0.0,
@@ -5043,9 +5031,9 @@
 			"name": "OPR_Snipers",
 			"network_id": 2000046,
 			"position": [
-				0.620000064373016,
+				0.324,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5062,9 +5050,9 @@
 			"name": "@StaticBody3D@1549",
 			"network_id": 2000047,
 			"position": [
-				0.660000026226044,
+				0.364,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5081,9 +5069,9 @@
 			"name": "@StaticBody3D@1551",
 			"network_id": 2000048,
 			"position": [
-				0.700000107288361,
+				0.404,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5119,9 +5107,9 @@
 			"name": "OPR_Guardians",
 			"network_id": 2000050,
 			"position": [
-				-0.740000009536743,
+				-0.5,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5138,9 +5126,9 @@
 			"name": "@StaticBody3D@1555",
 			"network_id": 2000051,
 			"position": [
-				-0.700000047683716,
+				-0.46,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5157,9 +5145,9 @@
 			"name": "@StaticBody3D@1557",
 			"network_id": 2000052,
 			"position": [
-				-0.659999966621399,
+				-0.42,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5176,9 +5164,9 @@
 			"name": "@StaticBody3D@1559",
 			"network_id": 2000053,
 			"position": [
-				-0.620000004768372,
+				-0.38,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5195,9 +5183,9 @@
 			"name": "@StaticBody3D@1561",
 			"network_id": 2000054,
 			"position": [
-				-0.580000042915344,
+				-0.34,
 				0.0,
-				-0.400000005960464
+				-0.4
 			],
 			"rotation": [
 				0.0,
@@ -5268,7 +5256,7 @@
 	"saved_at": "2026-10-30T12:21:16",
 	"solo_ai_slots": [],
 	"table": {
-		"biome": "temperate_grassland",
+		"biome": "volcanic_ash",
 		"custom_zones": {
 			"player1": [],
 			"player2": []

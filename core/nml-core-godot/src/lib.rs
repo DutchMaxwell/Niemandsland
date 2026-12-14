@@ -1723,6 +1723,14 @@ impl NmlCore {
             rules_epoch.max(0) as u32)
     }
 
+    /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
+    #[func]
+    fn movement_rule_names(&self, rules: PackedStringArray) -> PackedStringArray {
+        rules.as_slice().iter()
+            .map(|rule| GString::from(nml_core::rules::movement_rule_base_name(&rule.to_string())))
+            .collect()
+    }
+
     /// The rating X of the host's unit-level "Name(X)" rule (`rules::unit_rating`), 0 when absent. `view` is
     /// `AiEv.rules_view` (its `special_rules`; a `{"name": ...}` entry carries no rating, as on the table).
     #[func]
@@ -3321,6 +3329,11 @@ impl NmlCore {
         nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
     }
 
+    #[func]
+    fn profile_waives_sight(&self, indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
+        nml_core::sim::profile_waives_sight(indirect, waiver, own_grant, target_grant)
+    }
+
     /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
     #[func]
     #[allow(clippy::too_many_arguments)]
@@ -3335,6 +3348,7 @@ impl NmlCore {
         let mut d = VarDictionary::new();
         d.set("attacks", rep.attacks);
         d.set("silence", rep.silence.code());
+        d.set("bearers", rep.bearers);
         d
     }
 

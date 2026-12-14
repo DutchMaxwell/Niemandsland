@@ -17,6 +17,7 @@ const DEFAULT_PATH := "user://spielschule.cfg"
 const CFG_VERSION := 1
 const SECTION_META := "meta"
 const SECTION_CHAPTERS := "chapters"
+const SECTION_SKIPPED := "skipped"
 
 # ===== Private state =====
 var _path: String = DEFAULT_PATH
@@ -69,6 +70,17 @@ func mark_completed(chapter_id: String) -> void:
 	if chapter_id.is_empty():
 		return
 	_config.set_value(SECTION_CHAPTERS, chapter_id, true)
+	if _config.has_section_key(SECTION_SKIPPED, chapter_id):
+		_config.erase_section_key(SECTION_SKIPPED, chapter_id)
+
+
+func mark_skipped(chapter_id: String) -> void:
+	if not chapter_id.is_empty() and not is_completed(chapter_id):
+		_config.set_value(SECTION_SKIPPED, chapter_id, true)
+
+
+func is_skipped(chapter_id: String) -> bool:
+	return bool(_config.get_value(SECTION_SKIPPED, chapter_id, false))
 
 
 func is_completed(chapter_id: String) -> bool:
