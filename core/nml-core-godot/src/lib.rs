@@ -446,6 +446,7 @@ impl NmlCore {
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
     /// true, "advance", "rush", "reach", "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or [], "lines": the band verdicts to log}`
     /// or `{"ok": false, "reason"}`. One board serves the whole band block: the caller frees `h`.
+    /// An empty target requests the untargeted bands. Unknown nonempty target IDs are refused.
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: f64, feat_advance_in: f64, feat_rush_in: f64,
@@ -457,6 +458,21 @@ impl NmlCore {
         let slot = self.slab[i].as_ref().unwrap();
         actcall::activation_bands_of(&slot.statics, &slot.cap.state, &unit.to_string(), &target.to_string(), bounding_in,
             [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
+    }
+
+    /// Raw movement before a board exists. The components are Advance and Rush in inches.
+    #[func]
+    fn base_move_bands(&self) -> Vector2i {
+        let b = nml_core::state::Bands::default();
+        Vector2i::new(b.advance as i32, b.rush as i32)
+    }
+
+    #[func]
+    fn printed_move_delta(&mut self, system: GString, name: GString, swift: bool) -> Variant {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.rules_for(&system.to_string()).printed_move_delta(&name.to_string(), swift)
+            .map_or_else(Variant::nil, |[a, r]| Vector2i::new(a, r).to_variant())
     }
 
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
@@ -2089,6 +2105,22 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// One raw movement entry. The table stores Charge as an offset from Rush.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn movement_entry(&self, advance: i64, rush: i64, charge: i64, has_charge: bool, charge_only: bool,
+        in_terrain: bool, advance_done: bool, rush_done: bool) -> VarDictionary {
+        let entry = nml_core::unit::movement_entry(advance, rush, has_charge.then_some(charge), charge_only,
+            in_terrain, advance_done, rush_done);
+        let mut out = VarDictionary::new();
+        out.set("advance", entry.advance);
+        out.set("rush", entry.rush);
+        out.set("charge", entry.charge);
+        out.set("charge_extra", entry.charge_extra());
+        out.set("widened", entry.widened);
+        out
+    }
+
     /// How many D3 a Bounding-family placement rolls (`nml_core::unit::bounding_dice_count`): the rule entry's
     /// `dice_count`, else the head of an "NdM" `place_die` ("2d3" -> 2), else one. `params_json` is the registry entry's
     /// `params` as JSON (malformed = no params = one die).
@@ -2298,6 +2330,36 @@ impl NmlCore {
         let picks = q["max_picks"].as_i64().filter(|&k| k >= 0).map(|k| k as usize);
         let max_chain = q["max_chain_in"].as_f64().unwrap_or(9.0);
         chain_order_over(&bases, order, &forced, max_chain, picks).into_iter().map(|s| s as i64).collect()
+    }
+
+    /// Legal next wound-allocation slots after partial clicks (`sim::wound_alloc_options`) on captured board handle `h`,
+    /// reusing `hero_blocked_by_host` and `wounded_tough_lead`. `rules_epoch < 0` uses the header epoch; fails closed.
+    #[func]
+    fn wound_alloc_options(&mut self, h: i64, unit: GString, picks: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
+        let Some(slot_idx) = self.index(h) else { return VarDictionary::new(); };
+        let epoch = if rules_epoch < 0 { Ok(self.seams_for_step().rules_epoch) } else {
+            u32::try_from(rules_epoch).map_err(|_| format!("invalid wound_alloc_options rules_epoch: {rules_epoch}"))
+        };
+        let unit_key = unit.to_string();
+        let picks_res: Result<Vec<usize>, String> = picks.as_slice().iter()
+            .map(|&p| usize::try_from(p).map_err(|_| format!("negative wound_alloc_options pick: {p}"))).collect();
+        let state = self.slab[slot_idx].as_ref().map(|s| s.cap.state.clone());
+        self.deploy_call("wound_alloc_options", || {
+            let (ep, picks_u, st) = (epoch?, picks_res?, state.ok_or_else(|| format!("handle {h} is not live"))?);
+            let &ti = st.roster.index.get(&unit_key).ok_or_else(|| format!("unknown unit \"{unit_key}\" in handle {h}"))?;
+            let out = nml_core::sim::wound_alloc_options(&st, ti, &picks_u, ep);
+            let idx = |v: &[usize]| -> PackedInt64Array { v.iter().map(|&x| x as i64).collect() };
+            let mut d = VarDictionary::new();
+            d.set("ok", true);
+            d.set("legal", &idx(&out.legal));
+            d.set("hero_blocked", &idx(&out.hero_blocked));
+            d.set("kills", &idx(&out.kills));
+            d.set("remaining", &out.remaining.iter().copied().collect::<PackedInt64Array>());
+            d.set("total_remaining", out.total_remaining);
+            d.set("tough_lead", out.tough_lead.map_or(-1i64, |i| i as i64));
+            d.set("tough_blocked", &idx(&out.tough_blocked));
+            Ok(d)
+        })
     }
 
     /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],

@@ -20,7 +20,8 @@ const PULSE_PERIOD := 1.4                        # seconds per pulse cycle
 const CARD_GAP := 18.0                           # gap between spotlight and instruction card
 const CARD_MARGIN := 18.0                        # min distance of the card from screen edges
 const CARD_MAX_WIDTH := 360.0
-const BANNER_TOP_Y := 64.0                       # banner-mode card y (below the battle-log tab)
+const EXIT_TOP_Y := 64.0                         # below the top bar, clear of Next Round
+const BANNER_TOP_Y := EXIT_TOP_Y + HouseStyle.H_ACTION + HouseStyle.GAP_ROW
 const OVERLAY_LAYER := 128                       # above the HUD CanvasLayer
 const BUTTON_W := 150.0
 
@@ -126,24 +127,24 @@ func _build() -> void:
 	vbox.add_child(_label)
 	add_child(_card)
 
-	# Escape hatches, top-right, stacked: SKIP LESSON above END TUTORIAL.
-	_skip_lesson_btn = _build_button("SKIP LESSON", CARD_MARGIN)
+	# Keep both exits together above the instruction, clear of the table controls.
+	_skip_lesson_btn = _build_button("SKIP LESSON", -BUTTON_W - HouseStyle.GAP_ROW * 0.5)
 	_skip_lesson_btn.pressed.connect(func() -> void: skip_lesson_pressed.emit())
 	add_child(_skip_lesson_btn)
-	_end_btn = _build_button("END TUTORIAL", CARD_MARGIN + HouseStyle.H_ACTION + HouseStyle.GAP_ROW)
+	_end_btn = _build_button("END TUTORIAL", HouseStyle.GAP_ROW * 0.5)
 	_end_btn.pressed.connect(func() -> void: end_pressed.emit())
 	add_child(_end_btn)
 
 
-func _build_button(text: String, top: float) -> Button:
+func _build_button(text: String, left: float) -> Button:
 	var btn := HouseStyle.button(text, HouseStyle.BUTTON, HouseStyle.H_ACTION)
 	btn.theme = HouseStyle.theme()
 	btn.mouse_filter = Control.MOUSE_FILTER_STOP
-	btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	btn.offset_left = -(BUTTON_W + CARD_MARGIN)
-	btn.offset_right = -CARD_MARGIN
-	btn.offset_top = top
-	btn.offset_bottom = top + HouseStyle.H_ACTION
+	btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	btn.offset_left = left
+	btn.offset_right = left + BUTTON_W
+	btn.offset_top = EXIT_TOP_Y
+	btn.offset_bottom = EXIT_TOP_Y + HouseStyle.H_ACTION
 	return btn
 
 
@@ -164,6 +165,7 @@ func _reposition_card() -> void:
 		y = maxf(above_y, CARD_MARGIN)
 	var cx := _target_rect.get_center().x
 	var x := clampf(cx - card_size.x * 0.5, CARD_MARGIN, maxf(CARD_MARGIN, vp.x - card_size.x - CARD_MARGIN))
+	y = clampf(y, BANNER_TOP_Y, maxf(BANNER_TOP_Y, vp.y - card_size.y - CARD_MARGIN))
 	_card.position = Vector2(x, y)
 
 

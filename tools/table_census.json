@@ -44,9 +44,7 @@
     ],
     "move_research": [],
     "move_files": [],
-    "sight": [
-      "scripts/main.gd:_solo_has_los"
-    ],
+    "sight": [],
     "coherency": [
       "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
@@ -58,16 +56,10 @@
       "scripts/solo/solo_controller.gd:effective_attacks"
     ],
     "cover": [],
-    "wounds": [
-      "scripts/main.gd:_solo_prompt_wound_allocation"
-    ],
+    "wounds": [],
     "morale": [],
     "objectives": [],
     "movement": [
-      "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES",
-      "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES",
-      "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS",
-      "scripts/movement_range_controller.gd:FAST_RUSH_BONUS",
       "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS",
       "scripts/movement_range_controller.gd:QUICK_BONUS",
       "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
@@ -504,7 +496,8 @@
         "wounds"
       ],
       "adapters": {
-        "scripts/main.gd:_solo_unit_wounds_now": "Sums current wounds on living models of the supplied unit and its joined heroes for NmlCore.step_activation inputs and the melee report, decides nothing"
+        "scripts/main.gd:_solo_unit_wounds_now": "Sums current wounds on living models of the supplied unit and its joined heroes for NmlCore.step_activation inputs and the melee report, decides nothing",
+        "scripts/main.gd:_solo_prompt_wound_allocation": "UI prompt loop that captures the board once and asks NmlCore.wound_alloc_options on the handle after each click for open-prompt budget, legal slots, hero-last refusal and kill-pip status; decides nothing"
       }
     },
     "morale": {
@@ -520,6 +513,7 @@
         "sight"
       ],
       "adapters": {
+        "scripts/main.gd:_solo_has_los": "Packs both centres, radii, heights, living counts and the target Aircraft flag for NmlSight.unit_terrain_los on the current or empty board. Returns the core answer unchanged.",
         "scripts/main.gd:_solo_unit_los_height_m": "Forwards to SoloController.unit_sight_height_m, which packs living model rows (host plus joined heroes) and returns the core door NmlSight.unit_shape(rows)[1] height; decides nothing.",
         "scripts/solo/solo_controller.gd:_has_los": "Pure callable dispatcher: calls unit_los_checker(unit, target) when wired, else los_checker(unit_centre, target_centre) when wired, else returns true when no checker is wired; decides nothing."
       }
@@ -1493,18 +1487,6 @@
     ],
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
-    ],
-    "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:FAST_RUSH_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
     "scripts/movement_range_controller.gd:QUICK_BONUS": [
       "scripts/movement_range_controller.gd:move_bands_for_props"

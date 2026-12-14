@@ -37,6 +37,33 @@ func test_move_bands_slow() -> void:
 	assert_int(b["rush"]).is_equal(8)       # 12 - 4
 
 
+func test_printed_bands_keep_signed_deltas_and_one_widening_name_without_a_book() -> void:
+	var controller := _controller()
+	for row in [
+		[[], 6, 12, []],
+		[["Slow", "Slow(2)"], 4, 8, []],
+		[["Fast", "Fast(2)", "Slow"], 6, 12, ["Fast"]],
+		[["Slow", "Fast(2)", "Swift", "Fast"], 8, 16, ["Fast"]],
+		[["Swift(2)", "Slow"], 6, 12, []],
+		[["Fastest", "Slower"], 6, 12, []],
+	]:
+		var applied := []
+		var bands := controller.move_bands_for_props({"special_rules": row[0]}, applied)
+		assert_dict(bands).is_equal({"advance": row[1], "rush": row[2], "charge": row[2]})
+		assert_array(applied).is_equal(row[3])
+
+
+func test_printed_movement_uses_the_core_even_without_a_board() -> void:
+	var core := CoreActivation.rules_core()
+	if not core.has_method("printed_move_delta") or not core.has_method("base_move_bands"):
+		fail("printed movement queries missing from the core")
+		return
+	assert_vector(core.base_move_bands()).is_equal(Vector2i(6, 12))
+	assert_vector(core.printed_move_delta("gf", "Slow", false)).is_equal(Vector2i(-2, -4))
+	assert_vector(core.printed_move_delta("gf", "Slow", true)).is_equal(Vector2i.ZERO)
+	assert_that(core.printed_move_delta("gf", "Fast Aura", false)).is_null()
+
+
 func test_move_bands_unrelated_rule_is_normal() -> void:
 	var b := _controller().move_bands_for_props({"special_rules": ["Fearless", "Caster(2)"]})
 	assert_int(b["advance"]).is_equal(6)
