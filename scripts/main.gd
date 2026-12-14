@@ -16259,6 +16259,7 @@ func _start_lesson(_object_count: int) -> void:
 	card.leave_pressed.connect(_leave_lesson)
 	card.stay_pressed.connect(func() -> void: card.hide())
 	runner.step_changed.connect(card.show_step)
+	runner.chapter_skipped.connect(card.show_skipped)
 	runner.chapter_completed.connect(func(id: String) -> void:
 		var verdict := String(facts.snapshot().get("verdict", "")) if id == "S-10" else ""
 		card.show_complete(title, verdict))
