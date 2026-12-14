@@ -6256,22 +6256,6 @@ func _solo_unit_los_height_m(unit: GameUnit) -> float:
 	return SoloController.unit_sight_height_m(unit)
 
 
-## AIG-G2 R3 (rules-must-log, EPOCH_73_V36): a Crossing Strike weapon never strikes in melee, so the strike
-## of its carrier names the book rule once per such weapon (the host's and each attached hero's).
-func _solo_log_crossing_strike_melee(striker: GameUnit) -> void:
-	if battle_log == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return
-	for m in [striker] + striker.get_attached_heroes():
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0 or not member.source_data is OPRApiClient.OPRUnit:
-			continue
-		for p in AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons):
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s attacks only when %s moves through an enemy unit — it does not strike in melee" % [
-				AiShooting.strafing_rule_name([p]), str((p as Dictionary).get("name", "?")), member.get_name()], true)
-
-
-# === Solo combat facets (goal 003 P3 — shared pure-module math: cover / hits / wounds / regen / tough) ===
-
 ## The Blast battle-log line — ALWAYS emitted (community #169): a capped ×1 blast used to
 ## stay silent, which read as "full blast, cap missing". When the cap clamps the
 ## multiplier below X, the line names the model count that did it. Static + pure for the
