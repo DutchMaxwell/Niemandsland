@@ -106,6 +106,28 @@ fn the_window_opens_in_the_round_the_snapshot_carries() {
 }
 
 #[test]
+fn two_human_tables_reoffer_successful_placements_only_from_143() {
+    use crate::acts::{EPOCH_142_SOLO_ARRIVAL_BLOCKERS, EPOCH_143_AMBUSH_ALTERNATION};
+    for mode in ["hotseat", "online"] {
+        for opener in [1_u8, 2] {
+            let slots = |epoch: u32, other_passed: bool| {
+                let mut t: ArrivalTurn = serde_json::from_value(serde_json::json!({
+                    "round": 2, "opener": opener, "mode": mode, "rules_epoch": epoch,
+                    "held": [[{"key": "a"}, {"key": "b"}], [{"key": "c"}, {"key": "d"}]]
+                })).unwrap();
+                t.passed[usize::from(2 - opener)] = other_passed;
+                drive(t).into_iter().map(|(slot, _)| slot).collect::<Vec<_>>()
+            };
+            let other = 3 - opener;
+            assert_eq!(slots(EPOCH_142_SOLO_ARRIVAL_BLOCKERS, false), [opener, other]);
+            assert_eq!(slots(EPOCH_143_AMBUSH_ALTERNATION, false), [opener, other, opener, other]);
+            assert_eq!(slots(EPOCH_142_SOLO_ARRIVAL_BLOCKERS, true), [opener]);
+            assert_eq!(slots(EPOCH_143_AMBUSH_ALTERNATION, true), [opener, opener]);
+        }
+    }
+}
+
+#[test]
 fn two_human_tables_consume_an_offer_even_when_the_held_list_does_not_change() {
     for mode in ["hotseat", "online"] {
         for opener in [1, 2] {
