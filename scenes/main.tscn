@@ -153,6 +153,7 @@ Controls:
 - R (hold): Rotate to face cursor
 - Shift+R: Rotate Group (Ctrl=rev)
 - 1-9: Arrange rows (on unit)
+- +/-: Row spacing (after 1-9)
 - B: Regiment Frontage (cycle)
 - Shift+A: Arrow (on unit)
 - Ctrl+C/V/D: Copy/Paste/Dup

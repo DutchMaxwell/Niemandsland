@@ -34,6 +34,7 @@ const GROUP_ROTATION_SPEED: float = 90.0  # degrees per second
 ## (F6/F7) are intentionally NOT in this set, so settings stay reachable mid-load.
 const _OBJECT_EDIT_KEYS: Array[int] = [
 	KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
+	KEY_PLUS, KEY_EQUAL, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT,
 	KEY_A, KEY_B, KEY_C, KEY_V, KEY_D, KEY_L, KEY_F, KEY_R, KEY_Z, KEY_Y,
 	KEY_DELETE, KEY_BACKSPACE,
 ]
@@ -11790,6 +11791,20 @@ func _free_if_valid(n: Node) -> void:
 		n.queue_free()
 
 
+## True while a modal +/- stepper dialog (wounds/casts) is visible, so German KEY_PLUS never
+## falls through to row-spacing shortcuts behind the dialog.
+func _is_step_dialog_open() -> bool:
+	if radial_menu_controller == null:
+		return false
+	var wd = radial_menu_controller.get("wounds_dialog")
+	if wd != null and is_instance_valid(wd) and wd.visible:
+		return true
+	var cd = radial_menu_controller.get("casts_dialog")
+	if cd != null and is_instance_valid(cd) and cd.visible:
+		return true
+	return false
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	# F12: capture a bug report (current view screenshot + scrubbed log) to the Desktop,
 	# regardless of focus, so an in-game visual glitch ships WITH the report.
@@ -11816,7 +11831,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	# While a text field (e.g. the chat input) is focused, no game shortcut may
 	# fire — especially Delete/Backspace (deletes objects) and the number keys.
-	if get_viewport().gui_get_focus_owner() is LineEdit:
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit or focus_owner is TextEdit:
 		return
 	# Enter focuses the chat input during a live session (Esc inside it returns).
 	if event is InputEventKey and event.pressed and not event.echo \
@@ -11850,6 +11866,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			var rows = event.keycode - KEY_0
 			object_manager.arrange_selected_in_rows(rows)
 			get_viewport().set_input_as_handled()
+		# Row-spacing shortcuts (+/- after 1-9): step base-edge gap by 1/4" between 0" and 1"
+		elif event.keycode in [KEY_PLUS, KEY_EQUAL, KEY_KP_ADD] \
+				and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+			if not _is_step_dialog_open() and object_manager.adjust_row_spacing(1):
+				get_viewport().set_input_as_handled()
+		elif event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT] \
+				and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+			if not _is_step_dialog_open() and object_manager.adjust_row_spacing(-1):
+				get_viewport().set_input_as_handled()
 		# Arrow formation (Shift+A), centred on the unit's current centre
 		elif event.keycode == KEY_A and event.shift_pressed and not event.ctrl_pressed:
 			object_manager.arrange_selected_arrow()
