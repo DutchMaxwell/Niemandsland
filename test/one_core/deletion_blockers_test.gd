@@ -248,6 +248,15 @@ func test_the_target_side_of_the_non_opr_clause_is_gone() -> void:
 		assert_bool(body.contains(asks)).override_failure_message("%s lost %s" % [header, asks]).is_true()
 
 
+func test_solo_panel_and_start_question_do_not_repeat_the_startup_check() -> void:
+	var src := _source(MAIN)
+	for header in ["func _refresh_solo_panel(", "func _rules_start_question_due("]:
+		var body := _span(src, header)
+		assert_str(body).is_not_empty()
+		for needle in ["engine_offered", "ENGINE_OFF_LINE"]:
+			assert_bool(body.contains(needle)).override_failure_message("%s still uses %s" % [header, needle]).is_false()
+
+
 ## one-core-melee M1 retired the row "parity_table_melee.gd drives the melee resolver": the table's AI melee (`_run_ai_melee`) is gone,
 ## nothing drives it, and the melee parity reads its frozen record (test/parity/golden/melee/, melee_frozen_parity_test.gd).
 ## RED on main: `main._run_ai_melee(` is still in parity_table_melee.gd and `func _run_ai_melee(` in main.gd.
@@ -259,6 +268,13 @@ func test_nothing_drives_the_tables_ai_melee() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"parity_table_melee.gd drives the melee resolver")
+
+
+func test_opponent_selection_does_not_repeat_the_startup_check() -> void:
+	for path in ["res://scripts/pending_opponent.gd", "res://scripts/table_opponent_layer.gd"]:
+		var src := _source(path)
+		for needle in ["_engine_refused_without_core", "engine_offered"]:
+			assert_bool(src.contains(needle)).override_failure_message("%s still uses %s" % [path, needle]).is_false()
 
 
 ## one-core-reanimation 3.1/3.2: the table's Reanimation at the activation start is gone (the census group `activation_start`
@@ -322,6 +338,7 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 ## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_has_storm")).override_failure_message("_solo_has_storm is back in main.gd").is_false()
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
@@ -363,6 +380,7 @@ func test_the_table_strafe_has_no_ai_arm() -> void:
 ## RED: any of the deleted functions back in main.gd, or the table fallback back in the attack door.
 func test_the_table_melee_is_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_log_crossing_strike_melee")).override_failure_message("_solo_log_crossing_strike_melee is back in main.gd").is_false()
 	for name in ["_run_human_melee", "_solo_melee_strike_phase", "_solo_charge_impact", "_solo_parry_strike",
 			"_solo_consolidate_melee", "_solo_log_melee_result", "_solo_retreating_strike"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
@@ -378,6 +396,7 @@ func test_the_table_melee_is_gone() -> void:
 ## RED: either function, or a call to one, back in main.gd.
 func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
 	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	assert_bool(_source(MAIN).contains("_solo_log_hit_mod")).override_failure_message("_solo_log_hit_mod is back in main.gd").is_false()
 	for name in ["_solo_hits", "_solo_apply_vs_marks"]:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()

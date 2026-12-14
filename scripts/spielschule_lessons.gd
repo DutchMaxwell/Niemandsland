@@ -84,7 +84,7 @@ const _S05_STEPS := [
 		"rule": "p.5", "all": [{"check": "counter_grew", "args": {"key": "shoot:alpha"}}]},
 	{"id": "read_log", "text": "Read the log: hits roll against Quality, the enemy blocks with Defense.",
 		"rule": "p.8", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
-	{"id": "blocked", "text": "Activate Alpha Squad again and try to shoot the Guardians squad behind the building: it stands in range, but the building blocks the line of sight — no line of sight, no shot.",
+	{"id": "blocked", "text": "Activate Alpha Squad again and try to shoot the Guardians behind the containers. The Guardians are in range, but the containers block line of sight.",
 		"rule": "p.5", "all": [{"check": "counter_grew", "args": {"key": "log:nolos"}}]},
 ]
 

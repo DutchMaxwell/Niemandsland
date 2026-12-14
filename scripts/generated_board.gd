@@ -11,13 +11,11 @@ const REROLLS := 20
 
 
 ## The record of board `id` from `seed_value`: the first seed from it on whose board has no `problems` (at most
-## REROLLS steps on), or {} for an unknown id, without the core, or when every try is rejected. `core` is for tests.
+## REROLLS steps on), or {} for an unknown id or when every try is rejected. `core` is for tests.
 static func resolve(id: String, seed_value: int, core: Object = null) -> Dictionary:
 	if not THEMES.has(id):
 		return {}
 	if core == null:
-		if not ClassDB.class_exists("NmlCore"):
-			return {}
 		core = ClassDB.instantiate("NmlCore") as Object
 	var theme: String = THEMES[id][1]
 	for step in REROLLS + 1:
@@ -61,14 +59,12 @@ static func parse(text: String, version: int = -1) -> Dictionary:
 
 ## GEN-18: the core's plain board of `record` (`boardgen_tiers`: tiers, cells, solid cells), for its picture; {} without one.
 static func tiers(record: Dictionary) -> Dictionary:
-	if not record.has("seed") or not ClassDB.class_exists("NmlCore"):
+	if not record.has("seed"):
 		return {}
 	return (ClassDB.instantiate("NmlCore") as Object).call("boardgen_tiers", int(record["seed"]), str(record["theme"]))
 
 
 static func _core_version() -> int:
-	if not ClassDB.class_exists("NmlCore"):
-		return -1
 	var t: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_tiers", 0, "deepworks")
 	return int(t.get("version", -1))
 
@@ -79,8 +75,6 @@ static func verify(record: Dictionary, core: Object = null) -> String:
 	if not record.has("digest"):
 		return ""
 	if core == null:
-		if not ClassDB.class_exists("NmlCore"):
-			return "This build has no rules core to check the board %s." % code(record)
 		core = ClassDB.instantiate("NmlCore") as Object
 	var t: Dictionary = core.call("boardgen_tiers", int(record["seed"]), str(record["theme"]))
 	var mine := record.duplicate()

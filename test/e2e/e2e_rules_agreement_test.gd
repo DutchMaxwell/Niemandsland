@@ -103,6 +103,12 @@ func test_a_guest_can_propose_and_the_chip_shows_it_is_waiting() -> void:
 		assert_bool(_main._rules_chip.text.to_lower().contains("other player")).is_true()
 
 
+func test_a_peers_automatic_proposal_asks_the_player() -> void:
+	_main._on_rules_proposal(2)
+	assert_int(_cmds("decline_rules_automation")).is_equal(0)
+	assert_object(_main._rules_agreement_card).is_not_null()
+
+
 func test_accepting_a_proposal_applies_logs_and_confirms_back() -> void:
 	_main.opr_army_manager.rules_automation = MANUAL
 	_main._on_rules_agreement_response(true, 2)
