@@ -1138,8 +1138,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if on_line.is_valid():
 				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
-			main._log_rule_event(int(line["category"]), str(line["text"]).replace("{cite}",
-				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))), ai, str(line["detail"]))
+			var log_text := str(line["text"]).replace("{cite}",
+				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
+			if not cx.is_empty() and str(line.get("rule", "")) == "cast":
+				log_text = _append_cast_spell_text(main, cx, log_text)
+			main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
 		_charge_landing = prev_cl or is_charge
@@ -1401,8 +1404,50 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 	await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
 
 
+## Exact army-book effect text for `spell_name` cast by `caster` (from `OPRArmyManager.get_spells_for_unit`).
+## Returns "" when missing so callers fall back to the spell name only (no hand-written short forms).
+static func spell_book_text(main, caster: GameUnit, spell_name: String) -> String:
+	if main == null or caster == null or spell_name.is_empty():
+		return ""
+	var am = main.get("opr_army_manager")
+	if am == null or not am.has_method("get_spells_for_unit"):
+		return ""
+	var want := spell_name.strip_edges().to_lower()
+	for sp in am.get_spells_for_unit(caster):
+		if not (sp is Dictionary):
+			continue
+		var d := sp as Dictionary
+		if str(d.get("name", "")).strip_edges().to_lower() == want:
+			var t := str(d.get("effect", "")).strip_edges()
+			if not t.is_empty():
+				return t
+	return ""
+
+
+static func _cast_spell_book_text(main, c: Dictionary) -> String:
+	var spell_name := str(c.get("name", ""))
+	var desc := spell_book_text(main, c.get("caster") as GameUnit, spell_name)
+	if desc.is_empty() and c.get("caster_unit") is GameUnit:
+		desc = spell_book_text(main, c.get("caster_unit") as GameUnit, spell_name)
+	return desc
+
+
+## Appends the spell's exact army-book text to the cast's "— needs <target>+ (...)" battle-log line
+## before any interference token is spent or declined. Unchanged when no army-book text exists.
+static func _append_cast_spell_text(main, cx: Dictionary, text: String) -> String:
+	if not text.contains(" — needs "):
+		return text
+	var c := _cast_of(cx)
+	if c.is_empty():
+		return text
+	var desc := _cast_spell_book_text(main, c)
+	if desc.is_empty():
+		return text
+	return "%s — %s" % [text, desc]
+
+
 ## CC-14b: what the foe's dialog shows about the cast on the stage: caster, spell, targets, the base target after the casting net
-## (conduit mod included) and the boost. {} when no cast is on the stage.
+## (conduit mod included), boost, and the spell's army-book effect text when present. {} when no cast is on the stage.
 static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	var c := _cast_of(cx)
 	if c.is_empty():
@@ -1410,8 +1455,12 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	var caster: GameUnit = c["caster"]
 	var base := int(c.get("base_target", 4))   # the planner always sets it; 4 is the book's base cast target
 	var net := int(SoloController.caster_casting_net(caster, int(main.solo_controller.caster_conduit(caster).get("mod", 0)))["net"])
-	return {"caster": caster.get_name(), "spell": str(c.get("name", "?")), "targets": main._solo_cast_target_label(_cast_targets(c)),
+	var ctx := {"caster": caster.get_name(), "spell": str(c.get("name", "?")), "targets": main._solo_cast_target_label(_cast_targets(c)),
 		"base": clampi(base - net, 2, 6) if net != 0 else base, "boost": int(c.get("boost", 0))}
+	var desc := _cast_spell_book_text(main, c)
+	if not desc.is_empty():
+		ctx["effect_text"] = desc
+	return ctx
 
 
 ## CC-14a: a foe's interference answer `n` for choice `id`: the tokens leave the pool's units the way the core takes them and the table
