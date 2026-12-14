@@ -434,6 +434,16 @@ impl NmlCore {
         nml_core::activation::rush_blocks_shooting(kind)
     }
 
+    /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
+    /// `scripts/movement_range_controller.gd:220-226`, `nml_core::activation::fold_move_bands`): the active spell movement
+    /// offsets join the printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is
+    /// added BEFORE the independent floor, and every band floors at 0. `[advance, rush, charge]` in inches; a missing
+    /// offset is 0.
+    #[func]
+    fn fold_move_bands(&self, advance: i64, rush: i64, charge_extra: i64, spell_advance: i64, spell_rush: i64) -> PackedInt64Array {
+        PackedInt64Array::from(&nml_core::activation::fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)[..])
+    }
+
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
     /// with the activation's own choices handed in - the inches its Bounding roll gave, the Speed Feat it spends (advance,
     /// rush; 0.0 = none) and the Versatile Reach charge inches its pick took - at the table's `rules_epoch`. Answers `{"ok":
@@ -2254,6 +2264,22 @@ impl NmlCore {
         d.set("reason", &GString::from(reason));
         d.set("gap_in", gap);
         d.set("height_in", height);
+        d
+    }
+
+    /// MOR-19b (`unit::ethereal_band_gate`): Ethereal placement gate and exact `band_trace` line at `rules_epoch`.
+    #[func]
+    fn ethereal_band_gate(
+        &self, rule_name: GString, teleport_activation: i64, activation_serial: i64,
+        advance_mod: i64, rush_mod: i64, rules_epoch: i64,
+    ) -> VarDictionary {
+        let v = nml_core::unit::ethereal_band_gate(
+            &rule_name.to_string(), teleport_activation, activation_serial, advance_mod, rush_mod,
+            u32::try_from(rules_epoch).unwrap_or(0));
+        let mut d = VarDictionary::new();
+        d.set("apply", v.apply);
+        d.set("placed", v.placed);
+        d.set("trace", &GString::from(v.trace.as_str()));
         d
     }
 

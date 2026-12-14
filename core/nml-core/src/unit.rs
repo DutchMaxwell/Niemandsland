@@ -8020,6 +8020,32 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     if hit { Some(acc) } else { None }
 }
 
+/// MOR-19b (`EPOCH_73_V36`): Ethereal placement gate for one movement-band entry (`move_bands_for_props`).
+/// Non-Ethereal rules and epochs below `EPOCH_73_V36` apply unconditionally (`apply = true`, `trace = ""`).
+/// From `EPOCH_73_V36`, Ethereal applies only when `teleport_activation == activation_serial`, returning the exact
+/// single `band_trace` verdict line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EtherealBandVerdict {
+    pub apply: bool,
+    pub placed: bool,
+    pub trace: String,
+}
+
+pub fn ethereal_band_gate(
+    rule_name: &str, teleport_activation: i64, activation_serial: i64, advance_mod: i64, rush_mod: i64, rules_epoch: u32,
+) -> EtherealBandVerdict {
+    if rule_name != "Ethereal" || !rule_on(rules_epoch, EPOCH_73_V36) {
+        return EtherealBandVerdict { apply: true, placed: false, trace: String::new() };
+    }
+    let placed = teleport_activation == activation_serial;
+    let trace = if placed {
+        format!("{rule_name}: placed — -{}\"/-{}\" for this activation", advance_mod.abs(), rush_mod.abs())
+    } else {
+        format!("{rule_name}: not placed — no movement penalty this activation")
+    };
+    EtherealBandVerdict { apply: placed, placed, trace }
+}
+
 /// G4R4 C-GRANTED-RANGE (`EPOCH_73_V36`): the Royal Legion-primitive rules (with their `range_bonus_in`) that a spell of
 /// the unit's faction hands out as a `grants_rule` ("Lust Boon" -> "Enhanced Lustbound" +8"). The table reads such a grant
 /// per member when it measures reach; the volley reads these names off the live ledger. Empty below 73.
