@@ -39,29 +39,38 @@ static func format_preview_boost(base_target: int, interference: int, boost: int
 
 
 ## Modal ask: returns the number of tokens the player commits (0 = no interference).
+## `spell_effect` carries the spell's exact army-book text when available; empty falls back to the name only.
 func ask(caster_name: String, spell_name: String, target_label: String,
-		base_target: int, boost: int, pool: int, mode: String = "interfere") -> int:
+		base_target: int, boost: int, pool: int, mode: String = "interfere",
+		spell_effect: String = "") -> int:
 	_mode = mode
 	_pool = maxi(0, pool)
 	_base_target = base_target
 	_boost = boost
 	_count = 0
 	var info := ""
+	var desc := spell_effect.strip_edges()
 	# Rules 3.6 (EPOCH_73_V36, lead ruling D-SPELL-LOS, MOR-13): casters within 18" boost or resist whether
 	# they see the caster or not; rules 3.5 asked for a line of sight and keeps its words.
 	var reach := "of casters within 18\" (no sight needed)" \
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else "in 18\" line of sight"
 	if _mode == "interfere":
-		info = "%s is casting %s at %s.\nSpell tokens %s: %d — each spent token gives -1 to the cast roll." % [
-			caster_name, spell_name, target_label, reach, _pool]
+		var head := "%s is casting %s at %s." % [caster_name, spell_name, target_label]
+		if not desc.is_empty():
+			head += "\n%s" % desc
+		info = "%s\nSpell tokens %s: %d — each spent token gives -1 to the cast roll." % [
+			head, reach, _pool]
 	elif _mode == "spot":
 		# Spotter UX (maintainer 31.07.): removing the target's spot markers is the ATTACKER's
 		# choice, caster-points style — each removed marker is +1 to hit this volley.
 		info = "%s attacks %s.\nSpot markers on the target: %d — each removed marker gives +1 to hit this volley." % [
 			caster_name, target_label, _pool]
 	else:
-		info = "%s casts %s at %s.\nFriendly spell tokens %s: %d — each spent token gives +1 to the cast roll." % [
-			caster_name, spell_name, target_label, reach, _pool]
+		var head := "%s casts %s at %s." % [caster_name, spell_name, target_label]
+		if not desc.is_empty():
+			head += "\n%s" % desc
+		info = "%s\nFriendly spell tokens %s: %d — each spent token gives +1 to the cast roll." % [
+			head, reach, _pool]
 	# On the house card (PromptCard, maintainer D98 = a): the stepper, then the live preview line.
 	var card := PromptCard.new("Enemy spell!" if _mode == "interfere" \
 		else ("Spotted target!" if _mode == "spot" else "Boost your cast?"), info, "OK",
