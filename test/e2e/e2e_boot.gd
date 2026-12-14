@@ -190,6 +190,13 @@ static func make_unit(host: Node, pid: int, unit_name: String, positions: Array)
 	return u
 
 
+## Deliver a core marker count to a registered unit through the same landing as a resolved Spot.
+static func land_spot_count(main: Node, unit: GameUnit, count: int) -> void:
+	var row := {"unit": unit.unit_id, "unknown": false, "alive": unit.get_alive_count(), "shaken": unit.is_shaken,
+		"moved": false, "removed": [], "fatigued": false, "casts": 0, "stamps": {}, "pools": {"spot_markers": count}}
+	CoreActivation.land_delta(main, [row], [], {})
+
+
 ## Move every model of `u` to `pos` (models are spread on a small line so they stay distinguishable).
 static func place_unit_at(u: GameUnit, pos: Vector3) -> void:
 	var i := 0
