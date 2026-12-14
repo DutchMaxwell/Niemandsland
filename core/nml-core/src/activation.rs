@@ -1406,8 +1406,7 @@ pub struct UnitDelta {
     pub limited_used: Vec<String>,
     pub storm_used: Vec<String>,
     pub precision_used: Vec<String>,
-    /// C-13: the unit's Growth Markers counter AFTER (inventory class (a), `State::growth_markers`). One counter per unit
-    /// whatever rules it carries; `land_delta` writes it through the unit's Growth Markers rule.
+    /// Total Growth markers after the activation. See `growth_by_rule` for the individual balances.
     pub growth_markers: i64,
     /// C-12: the Piercing-Tag bearer's once-per-game placement latch AFTER (inventory row of the same name):
     /// the core's placement closed its own copy; `land_delta` closes the table's flag, so the next capture
@@ -1553,6 +1552,29 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
     ]
 }
 
+/// Name both balances for a bearer of Regenerative Strength, even when one is zero.
+/// Two other Growth rules would still share the unit counter. Leave that ambiguity visible.
+pub fn growth_by_rule<'a>(
+    statics: &'a [UnitStatic], state: &State, key: &str, rules_epoch: u32,
+) -> Vec<(&'a str, i64)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES) {
+        return Vec::new();
+    }
+    let Some(&i) = state.roster.index.get(key) else { return Vec::new() };
+    let rules = &statics[state.roster.profile[i]].growth;
+    if rules.len() > 2 || !rules.iter().any(|g| g.name == "Regenerative Strength") {
+        return Vec::new();
+    }
+    rules.iter().map(|g| {
+        let count = if g.name == "Regenerative Strength" {
+            state.growth_regenerative_strength[i]
+        } else {
+            state.growth_markers[i]
+        };
+        (g.name.as_str(), count)
+    }).collect()
+}
+
 /// Every unit whose alive, shaken, positions or moved_round changed. `removed`
 /// holds the positions of `before` that no longer appear in `after`, by exact
 /// f64 equality: removal shifts slots but never edits a survivor.
@@ -1587,6 +1609,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || before.storm_used[u] != after.storm_used[u]
             || before.precision_used[u] != after.precision_used[u]
             || before.growth_markers[u] != after.growth_markers[u]
+            || before.growth_regenerative_strength[u] != after.growth_regenerative_strength[u]
             || before.piercing_tag_used[u] != after.piercing_tag_used[u]
             || before.piercing_tag_persistent[u] != after.piercing_tag_persistent[u]
             || before.surprise_attack_used[u] != after.surprise_attack_used[u]
@@ -1613,7 +1636,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 limited_used: gained(&before.limited_used[u], &after.limited_used[u]),
                 storm_used: gained(&before.storm_used[u], &after.storm_used[u]),
                 precision_used: gained(&before.precision_used[u], &after.precision_used[u]),
-                growth_markers: after.growth_markers[u],
+                growth_markers: after.growth_total(u),
                 piercing_tag_used: after.piercing_tag_used[u],
                 piercing_tag_persistent: after.piercing_tag_persistent[u],
                 surprise_attack_used: after.surprise_attack_used[u],
@@ -4648,6 +4671,18 @@ mod tests {
         assert_eq!(state.limited_used[0], vec!["rifle".to_string()], "the core spent it");
         let d = delta_of(&st, &state);
         assert_eq!(d.iter().find(|x| x.key == "a").map(|x| x.limited_used.clone()), Some(vec!["rifle".to_string()]), "{d:?}");
+    }
+
+    #[test]
+    fn separate_growth_wound_only_changes_return_the_total() {
+        let (st, _) = volley_line();
+        let mut after = st.clone();
+        after.growth_regenerative_strength[2] = 5;
+        let d = delta_of(&st, &after);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].growth_markers, 5);
+        after.growth_markers[2] = 2;
+        assert_eq!(delta_of(&st, &after)[0].growth_markers, 7);
     }
 
     /// C-13: a unit whose only change is its Growth marker count gets a row carrying the count AFTER; a core volley that fully

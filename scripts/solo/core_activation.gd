@@ -3112,11 +3112,15 @@ static func _land_once_latches(main, gu: GameUnit, d: Dictionary) -> void:
 			main._sync_unit_property(gu, PRECISION_FLAGS[str(name)], true)
 
 
-## C-13: the unit's Growth Markers count after the activation (the delta's `growth_markers`). `State` keeps ONE counter per unit, the
-## table one property per rule (`growth_<rule>`, what `_ledger_of` sums): the table's writers (`_solo_growth_on_kill`, the ignore-wound
-## bank) did not run on a path the core resolved, so the core's count lands on the unit's rule. A unit with no such rule or with two
-## cannot be attributed: reported, nothing written. A count the table already holds is no news.
+## Apply the absolute balance of each named rule once. An aggregate alone still needs a unique owner.
 static func _land_growth(main, gu: GameUnit, d: Dictionary) -> void:
+	var balances: Dictionary = d.get("growth_by_rule", {})
+	if not balances.is_empty():
+		for rule in balances:
+			var key := "growth_%s" % str(rule).to_snake_case()
+			if int(gu.unit_properties.get(key, 0)) != int(balances[rule]):
+				main._sync_unit_property(gu, key, int(balances[rule]))
+		return
 	var keys: Array = RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers").map(
 		func(e: Variant) -> String: return "growth_%s" % str((e as Dictionary)["name"]).to_snake_case())
 	var held := 0
