@@ -328,14 +328,13 @@ func consume(event: Event) -> Dictionary:
 	return result
 
 
-## Complete the current lesson without playing its remaining steps (Skip lesson).
-## Same return shape as consume().
+## Move on without awarding a completion.
 func skip_current_lesson() -> Dictionary:
 	var result := {"advanced": false, "lesson_completed": "", "finished": finished}
 	if finished:
 		return result
 	result.advanced = true
-	result.lesson_completed = String(current_lesson().get("id", ""))
+	result.lesson_skipped = String(current_lesson().get("id", ""))
 	lesson_index += 1
 	step_index = 0
 	if lesson_index >= lessons.size():

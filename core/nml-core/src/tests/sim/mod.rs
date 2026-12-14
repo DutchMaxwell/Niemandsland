@@ -101,6 +101,7 @@
             retreating_strike_round: vec![-1; 4],
             mind_control_moved_round: vec![-1; 4],
             growth_markers: vec![0; 4],
+            growth_regenerative_strength: vec![0; 4],
             vengeance_markers: vec![0; 4],
             growth_round: vec![-1; 4],
             growth_strike_round: vec![-1; 4],

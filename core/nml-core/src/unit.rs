@@ -2731,6 +2731,15 @@ pub(crate) fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) ->
     map.has_primitive(&p.faction_folder, rule)
 }
 
+/// The live Musician bearer gets the printed inches once. Skirmish picks are separate.
+/// A missing book retains the named rule fallback. A loaded book must enable the rule.
+pub fn musician_move_bonus_in(rules: &[String], book_empty: bool, entry: &crate::rules::Entry) -> f64 {
+    if !has_special_rule(rules, "Musician") || (!book_empty && !entry.has_primitive()) {
+        return 0.0;
+    }
+    entry.param_f("move_bonus_in", crate::sim::MUSICIAN_MOVE_IN)
+}
+
 /// `RulesRegistry.unit_param` rules_registry.gd:83-93 — one numeric param off
 /// the (system, faction) entry for `rule`, `fallback` when either the map or
 /// the entry is missing. No rule-carried gate: the caller owns that, exactly as

@@ -1,13 +1,35 @@
 //! Mission reserves (Attack & Defend D8a, Last Stand D11a): the arrival die, the reserves a side loses with
 //! nothing on the table, and the one recycled copy of a destroyed unit. The table asks these through the door.
 
-use crate::deployment::{mission_arrivals, mission_recycle_due, mission_reserves_lost};
+use crate::deployment::{mission_arrival_draw, mission_arrivals, mission_recycle_due, mission_reserves_lost};
+use crate::rng::GodotRng;
 
 #[test]
 fn a_held_unit_arrives_on_the_target_or_more_and_never_before_the_first_round() {
     assert_eq!(mission_arrivals(&[3, 4, 6], 2, 2, 4), vec![false, true, true], "4+ from round 2");
     assert_eq!(mission_arrivals(&[6, 6], 1, 2, 4), vec![false, false], "round 1 is before from_round");
     assert!(mission_arrivals(&[], 3, 2, 4).is_empty(), "nothing held, nothing rolls");
+}
+
+#[test]
+fn mission_arrival_draw_preserves_draw_order_and_round_guard() {
+    let mut rng = GodotRng::new(17);
+    let state_before = rng.state;
+    let (early_faces, early_arrives) = mission_arrival_draw(&mut rng, 3, 1, 2, 4);
+    assert!(early_faces.is_empty() && early_arrives.is_empty(), "round before from_round draws nothing");
+    assert_eq!(rng.state, state_before, "round guard must not advance the stream");
+
+    let (empty_faces, empty_arrives) = mission_arrival_draw(&mut rng, 0, 2, 2, 4);
+    assert!(empty_faces.is_empty() && empty_arrives.is_empty(), "zero held draws nothing");
+    assert_eq!(rng.state, state_before, "zero count must not advance the stream");
+
+    let mut expected_rng = GodotRng::new(17);
+    let expected_faces: Vec<i64> = (0..5).map(|_| expected_rng.randi_range(1, 6)).collect();
+    let expected_arrives = mission_arrivals(&expected_faces, 2, 2, 4);
+    let (faces, arrives) = mission_arrival_draw(&mut rng, 5, 2, 2, 4);
+    assert_eq!(faces, expected_faces, "draw order matches GodotRng d6 stream");
+    assert_eq!(arrives, expected_arrives, "verdicts match mission_arrivals");
+    assert_eq!(rng.state, expected_rng.state, "stream advances by exact held count");
 }
 
 #[test]

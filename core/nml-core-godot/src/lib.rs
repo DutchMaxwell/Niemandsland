@@ -189,6 +189,9 @@ pub struct NmlCore {
     /// AI's many shooting-reach reads share one board without holding a live handle (`live_handles` never counts it)
     /// and it dies with this object.
     reach_board: Option<(nml_core::state::State, Rc<Vec<UnitStatic>>)>,
+    /// Bound table dice stream (`bind_dice_stream`): live `RandomNumberGenerator` handle whose state Rust reads and
+    /// advances inside stream-backed dice doors without table adapters touching an RNG.
+    dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
 #[godot_api]
@@ -429,6 +432,16 @@ impl NmlCore {
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {
         nml_core::activation::rush_blocks_shooting(kind)
+    }
+
+    /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
+    /// `scripts/movement_range_controller.gd:220-226`, `nml_core::activation::fold_move_bands`): the active spell movement
+    /// offsets join the printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is
+    /// added BEFORE the independent floor, and every band floors at 0. `[advance, rush, charge]` in inches; a missing
+    /// offset is 0.
+    #[func]
+    fn fold_move_bands(&self, advance: i64, rush: i64, charge_extra: i64, spell_advance: i64, spell_rush: i64) -> PackedInt64Array {
+        PackedInt64Array::from(&nml_core::activation::fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)[..])
     }
 
     /// The AI activation's working bands on handle `h` (`nml_core::activation::activation_bands`): `unit` against `target`
@@ -1689,6 +1702,14 @@ impl NmlCore {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Family,
             rules_epoch.max(0) as u32)
+    }
+
+    /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
+    #[func]
+    fn movement_rule_names(&self, rules: PackedStringArray) -> PackedStringArray {
+        rules.as_slice().iter()
+            .map(|rule| GString::from(nml_core::rules::movement_rule_base_name(&rule.to_string())))
+            .collect()
     }
 
     /// The rating X of the host's unit-level "Name(X)" rule (`rules::unit_rating`), 0 when absent. `view` is
@@ -2964,6 +2985,51 @@ impl NmlCore {
         out
     }
 
+    /// Bind a live `RandomNumberGenerator` handle to this `NmlCore` instance for stream-backed dice doors
+    /// (`mission_arrivals_draw`). Returns `false` and sets `last_error()` when `rng` is null.
+    #[func]
+    fn bind_dice_stream(&mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>) -> bool {
+        self.last_error.clear();
+        self.dice_stream = rng;
+        if self.dice_stream.is_none() {
+            self.last_error = "bind_dice_stream: null RandomNumberGenerator".to_string();
+            return false;
+        }
+        true
+    }
+
+    /// D8a mission reserves (`deployment::mission_arrival_draw`) on the stream bound via `bind_dice_stream`: draws
+    /// `count` d6s in held order (none before `from_round`), writes the advanced state back to the stream, and returns
+    /// `{"faces": PackedInt64Array, "arrives": Array[bool]}`. Fails closed (`{}` + `last_error()`) when unbound or
+    /// `count < 0`.
+    #[func]
+    fn mission_arrivals_draw(&mut self, count: i64, round_no: i64, from_round: i64, arrive_on: i64) -> VarDictionary {
+        self.last_error.clear();
+        let Some(mut stream) = self.dice_stream.clone() else {
+            self.last_error = "mission_arrivals_draw: null RandomNumberGenerator".to_string();
+            return VarDictionary::new();
+        };
+        if count < 0 {
+            self.last_error = format!("mission_arrivals_draw: negative count {count}");
+            return VarDictionary::new();
+        }
+        let mut core_rng = nml_core::rng::GodotRng {
+            state: stream.get_state(),
+            inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1,
+        };
+        let (faces, arrives) =
+            nml_core::deployment::mission_arrival_draw(&mut core_rng, count as usize, round_no, from_round, arrive_on);
+        stream.set_state(core_rng.state);
+        let mut arr = VarArray::new();
+        for b in arrives {
+            arr.push(&b.to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("faces", &PackedInt64Array::from(faces.as_slice()));
+        d.set("arrives", &arr);
+        d
+    }
+
     /// D8a: the slots a mission's reserve rule (`reserves_json` = the catalog entry) covers, attacker first
     /// (`deployment::mission_reserve_sides`). Returns `{"sides"}`; `{}` + `last_error()` on a malformed entry.
     #[func]
@@ -3355,6 +3421,17 @@ impl NmlCore {
         nml_core::sim::MUSICIAN_MOVE_IN
     }
 
+    /// The bearer's live rule names and the Musician row selected by the current book and epoch.
+    #[func]
+    fn musician_bearer_bonus_in(&self, rules: VarArray, book_empty: bool, row: VarDictionary) -> f64 {
+        let entry = nml_core::rules::Entry {
+            primitive: row.get("primitive").and_then(|v| v.try_to::<GString>().ok()).map(|s| s.to_string()),
+            params: mvcall::flat(&row.get("params").unwrap_or_default()),
+            ..Default::default()
+        };
+        nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
+    }
+
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
     #[func]
     fn combat_battleborn_recover_target(&self) -> i64 {
@@ -3476,6 +3553,45 @@ impl NmlCore {
     #[func]
     fn weapon_rating(&self, weapon: Variant, rule: GString) -> i64 {
         nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
+    }
+
+    /// Whether a human drag qualifies for move-through Strafing (`sim::human_strafe_drop_open`: `EPOCH_73_V36`, non-AI, > 0.1").
+    #[func]
+    fn human_strafe_drop_open(&self, rules_epoch: i64, inches: f64, is_ai: bool) -> bool {
+        nml_core::sim::human_strafe_drop_open(u32::try_from(rules_epoch).unwrap_or(0), inches, is_ai)
+    }
+
+    /// Strafing / Crossing Strike eligibility and nearest-crossed-target pick (`sim::strafing_pick`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn strafing_pick(
+        &self, strafe_round: i64, current_round: i64, weapons: Variant, rules_epoch: i64,
+        unit_centre: Vector3, trails: VarArray, enemies: VarArray,
+    ) -> VarDictionary {
+        let plain_weapons: Vec<nml_core::state::Weapon> = plain::any_array(&weapons).iter_shared().map(|w| weapon_of(&w).0).collect();
+        let mut legs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for t in trails.iter_shared() {
+            let pts: Vec<Vector3> = plain::any_array(&t).iter_shared().filter_map(|p| p.try_to::<Vector3>().ok()).collect();
+            legs.extend(pts.windows(2).map(|p| ([p[0].x as f64, p[0].z as f64], [p[1].x as f64, p[1].z as f64])));
+        }
+        let enemy_rows: Vec<nml_core::sim::StrafeEnemy> = enemies.iter_shared().map(|e| {
+            let d = e.try_to::<VarDictionary>().unwrap_or_default();
+            let c = d.get("centre").and_then(|v| v.try_to::<Vector3>().ok()).unwrap_or(Vector3::ZERO);
+            let flat = d.get("discs").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default();
+            nml_core::sim::StrafeEnemy {
+                alive: d.get("alive").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                in_reserve: d.get("in_reserve").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                attached: d.get("attached").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                centre_xz: [c.x as f64, c.z as f64],
+                discs: flat.as_slice().as_chunks::<3>().0.to_vec(),
+            }
+        }).collect();
+        let mut out = VarDictionary::new();
+        if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
+                u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
+            out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+        } else { out.set("ok", false); }
+        out
     }
 
     #[func]

@@ -184,7 +184,7 @@ const _SSPELL_STEPS := [
 
 
 const _S10_STEPS := [
-	{"id": "finish", "text": "Play the mission to the end: NACHTMAHR plays for real at its easiest grade, Dämmerung, over 4 rounds with three markers to hold. Win, lose or draw, the lesson ends when the game does.",
+	{"id": "finish", "text": "Compete for three markers over four rounds. This assisted first game uses smaller forces. Your side has more points. The solo opponent is on its easiest setting. Any result completes the lesson.",
 		"rule": "p.6", "all": [{"check": "flag", "args": {"key": "game_finished"}}]},
 ]
 

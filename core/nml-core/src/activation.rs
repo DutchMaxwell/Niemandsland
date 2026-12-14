@@ -274,6 +274,17 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
 }
 
+/// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
+/// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
+/// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
+/// independent floor, and every band floors at 0. Pure arithmetic over the numbers the table already folded — it decides
+/// no rule and reads no state, so a missing offset is simply 0. `[advance, rush, charge]` in inches.
+pub fn fold_move_bands(advance: i64, rush: i64, charge_extra: i64, spell_advance: i64, spell_rush: i64) -> [i64; 3] {
+    let advance = advance + spell_advance;
+    let rush = rush + spell_rush;
+    [advance.max(0), rush.max(0), (rush + charge_extra).max(0)]
+}
+
 /// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
 /// `reach` is the charge band without the target's Rapid Charge Mark (the adopted-charge re-gate band from
 /// `EPOCH_73_V36`), `charge` with it, `charge_band` that charge with the target's Melee Shrouding folded; `shroud` is
@@ -2746,6 +2757,7 @@ mod tests {
         st.retreating_strike_round = vec![-1; n];
         st.mind_control_moved_round = vec![-1; n];
         st.growth_markers = vec![0; n];
+        st.growth_regenerative_strength = vec![0; n];
         st.vengeance_markers = vec![0; n];
         st.growth_round = vec![-1; n];
         st.growth_strike_round = vec![-1; n];
@@ -5711,5 +5723,28 @@ mod ruin_floor_geometry_tests {
             .map(|(d, j)| ((d * 1000.0).round() / 1000.0, j.len()));
         assert_eq!(down([-0.075438, 0.0635]), Some((6.0, 0)), "two plain drops, 3 in each");
         assert_eq!(down([-0.075438, -0.1270]), Some((0.0, 1)), "one 6 in jump");
+    }
+}
+
+#[cfg(test)]
+mod move_band_fold_tests {
+    use super::fold_move_bands;
+
+    /// `move_bands_for_props`'s final assembly (`NmlCore.fold_move_bands`): the spell offsets join the printed bands,
+    /// a missing/zero offset changes nothing, opposite signs land on their own band, the Rush offset also feeds Charge,
+    /// and the charge-only extra is added BEFORE the independent floor (a negative raw Rush with a positive extra
+    /// still floors the Charge band at 0, not at the extra).
+    #[test]
+    fn the_fold_joins_spell_offsets_and_floors_charge_after_the_extra() {
+        // missing and zero offsets: the printed 6"/12" bands, Charge equal to Rush.
+        assert_eq!(fold_move_bands(6, 12, 0, 0, 0), [6, 12, 12]);
+        // opposite signs: each offset lands on its own band, Charge follows the Rush offset.
+        assert_eq!(fold_move_bands(6, 12, 0, 2, -4), [8, 8, 8]);
+        // the Rush offset feeds Charge (+4 on both), never Advance.
+        assert_eq!(fold_move_bands(6, 12, 0, 0, 4), [6, 16, 16]);
+        // negative raw Rush with a positive charge-only extra: the Charge floor is independent of the Rush floor.
+        assert_eq!(fold_move_bands(6, -8, 4, 0, 0), [6, 0, 0]);
+        // and the extra still widens a nonnegative raw Rush before the floor.
+        assert_eq!(fold_move_bands(6, 12, 4, 0, 0), [6, 12, 16]);
     }
 }

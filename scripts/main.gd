@@ -93,6 +93,8 @@ const GROUP_ROTATION_BROADCAST_INTERVAL: float = 0.1  # 10 Hz
 # Hamburger menu
 @onready var hamburger_button: Button = %HamburgerButton
 @onready var left_panel_scroll: ScrollContainer = $UI/HUD/LeftPanelScroll
+var _menu_fade: Tween
+var _menu_target_open := false
 
 # Dice Roller Plugin UI
 @onready var dice_roller_control: DiceTray = %DiceRollerControl
@@ -420,6 +422,9 @@ var _solo_dice_seq: int = 0   # M0-1 (NML-1073): running index stamped on each "
 ## dice a seeded game rolls. randomize()d once at startup; arena_match.gd reseeds it deterministically
 ## via seed_tray_rng() after deployment (see that call site for why the global seed() call stays too).
 var _tray_rng := RandomNumberGenerator.new()
+## Rules-core dice door bound to `_tray_rng` in `_ready()` so core-rolled dice advance the live tray stream
+## inside Rust without table adapters touching any RNG.
+var _core_dice: Object = null
 ## Harness seam (arena per-activation captures, NML_CAPTURE_ACTS): awaited AFTER an activation has
 ## fully RESOLVED. A screenshot hung on ai_unit_activated instead lands mid-choreography — that signal
 ## fires while the controller has already applied the final positions, and _solo_present_move_start()
@@ -528,6 +533,8 @@ func _ready() -> void:
 	# NML-1076 (M0-0c): normal play randomizes the tray's own RNG once at startup; the arena
 	# overrides this via seed_tray_rng() after deployment for a reproducible dice stream.
 	_tray_rng.randomize()
+	_core_dice = ClassDB.instantiate("NmlCore")
+	_core_dice.call("bind_dice_stream", _tray_rng)
 
 	# Debanding dithers the final frame, smoothing the dark space gradient so it shows
 	# no banding "segments".
@@ -3321,9 +3328,10 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 	var saved_human: int = solo_controller.human_slot
 	var saved_ai: int = solo_controller.ai_slot
 	var last := 0
+	var passed := {}
 	while true:
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
-		var step := _arrival_ask(round_number, opener, last, held, {}, 0, null, "hotseat")
+		var step := _arrival_ask(round_number, opener, last, held, passed, 0, null, "hotseat")
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
@@ -3336,7 +3344,8 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
-		await _solo_ambush_human_turn(round_number, pool)
+		var placed := await _solo_ambush_human_turn(round_number, pool)
+		passed[slot] = not placed.any(func(u: Variant) -> bool: return pool.has(u))
 	solo_controller.human_slot = saved_human
 	solo_controller.ai_slot = saved_ai
 
@@ -3375,32 +3384,40 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
 		await _solo_mission_reserve_rolls(round_number)
 	var last := 0
+	var passed := {}
 	while solo_controller != null and opr_army_manager != null:
 		# Read the room again after a local placement, a guest reply or a timeout.
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
-		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, {}, 0, null, "online")
+		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, passed, 0, null, "online")
 		var slot := int(step.get("slot", 0))
 		if slot == 0:
 			break
 		last = slot
 		var peer: int = _solo_peer_for_slot(slot)
+		passed[slot] = true
 		if peer == 0:
 			continue
+		var offered := _arrival_ready_units(step, held[slot])
 		if slot == _local_slot():
 			await _online_ambush_owner_turn({"round": round_number, "slot": slot})
-			continue
-		_ambush_turn_waiters[slot] = false
-		network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
-		var waited := 0.0
-		while not bool(_ambush_turn_waiters.get(slot, false)) and waited < _ambush_turn_timeout_s:
-			await get_tree().create_timer(0.1).timeout
-			waited += 0.1
-		var answered := bool(_ambush_turn_waiters.get(slot, false))
-		_ambush_turn_waiters.erase(slot)
-		if not answered:
-			_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [slot, round_number], true)
+		else:
+			_ambush_turn_waiters[slot] = false
+			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
+			if battle_log != null:
+				battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
+			var waited := 0.0
+			while not bool(_ambush_turn_waiters.get(slot, false)) and waited < _ambush_turn_timeout_s:
+				await get_tree().create_timer(0.1).timeout
+				waited += 0.1
+			var answered := bool(_ambush_turn_waiters.get(slot, false))
+			_ambush_turn_waiters.erase(slot)
+			if not answered:
+				_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [slot, round_number], true)
+				continue
+		# A reply alone says nothing about a placement. Both the arrival stamp and reserve flag travel to the host.
+		passed[slot] = not offered.any(func(u: GameUnit) -> bool:
+			return is_instance_valid(u) and not SoloController.unit_in_reserve(u) \
+				and int(u.unit_properties.get("ambush_arrived_round", 0)) == round_number)
 
 
 ## 3.4b: this machine OWNs `slot` — run its own Ambush prompt, then tell the host it is done.
@@ -4448,9 +4465,9 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
 
 
-## D8a adapter: the round's reserve rolls — ONE tray roll per side the core door mission_reserve_round names units to
-## roll for (a die each, recorded by the dice recorder), then, once the core opens the arrivals, the arrival zone and
-## gates are handed to the controller for the arrivals that follow.
+## D8a adapter: the round's reserve rolls — the rules core draws and judges each covered side's dice on the bound
+## stream (mission_arrivals_draw), the tray shows the core's faces, each arrival stamp and log line lands, and the
+## arrival zone and gates are handed to the controller for the arrivals that follow.
 func _solo_mission_reserve_rolls(round_number: int) -> void:
 	_solo_recycle_reserves_lost(round_number)
 	var cfg := _solo_reserve_cfg()
@@ -4465,11 +4482,12 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 		var held: Array = side["rolls"]
 		if held.is_empty():
 			continue
-		var faces: Array = await _solo_tray_roll(held.size(), on, _solo_player_label(slot), "attack",
+		var rolled: Array = solo_controller.mission_arrival_rolls(held, round_number, int(ask["from_round"]), on, _core_dice)
+		if rolled.is_empty():
+			continue
+		var faces: Array = rolled.map(func(e: Dictionary) -> int: return int(e["roll"]))
+		await _solo_tray_show(faces, on, _solo_player_label(slot), "attack",
 			"%s: reserve arrival (%d+)" % [_solo_player_label(slot), on])
-		var queue: Array = faces.duplicate()
-		var rolled: Array = solo_controller.mission_arrival_rolls(held, round_number, int(ask["from_round"]), on,
-			func() -> int: return int(queue.pop_front()))
 		for e in rolled:
 			_log_rule_event(BattleLog.Category.GENERAL, "Reserve roll: %s rolls %d (needs %d+) — %s" % [
 				(e["unit"] as GameUnit).get_name(), int(e["roll"]), on,
@@ -4900,64 +4918,36 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 				node.visible = vis
 
 
-## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): if the unit (incl. joined heroes) carries a
-## Strafing weapon and `trails` (this activation's executed paths) passed over an enemy unit's bases, the nearest crossed enemy
-## is named and the strike becomes a free dice roll the player resolves by hand. Once per activation (round-stamped). A core
-## unit with an open activation never gets here: the core strikes with its Fire / End (`_solo_human_strafing`).
+## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): asks the core door
+## `CoreActivation.strafing_pick` (`NmlCore.strafing_pick`) for once-per-round eligibility, carrier Strafing
+## weapons, crossed enemy and rule wording, then stamps the round and hands the strike to the player as a free
+## roll. A core unit with an open activation never gets here unless `table_struck` (`_solo_human_strafing`).
 func _solo_apply_strafing(unit: GameUnit, trails: Array) -> void:
-	if unit == null or solo_controller == null or trails.is_empty():
+	var pick: Dictionary = CoreActivation.strafing_pick(self, unit, trails)
+	if pick.is_empty():
 		return
-	if int(unit.unit_properties.get("strafe_round", -1)) == opr_army_manager.current_round:
-		return   # once per activation: the player's bearer already fired this round
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var profiles: Array = []
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			profiles.append_array(AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons))
-	if profiles.is_empty():
-		return
-	var crossed: Array = []
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
-		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-			continue
-		if eu.has_method("is_attached") and eu.is_attached():
-			continue
-		if SoloController.trails_cross_unit_bases(trails, eu.models):
-			crossed.append(eu)
-	if crossed.is_empty():
-		return
-	crossed.sort_custom(func(a, b) -> bool:
-		return MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(a)) \
-			< MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(b)))
-	var target := crossed[0] as GameUnit
+	var target := pick["target"] as GameUnit
 	unit.unit_properties["strafe_round"] = opr_army_manager.current_round
-	# The rules core did not take this strike, so the player's own mandatory attack must never vanish: it becomes a free dice
-	# roll the player resolves by hand.
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-			AiShooting.strafing_rule_name(profiles), unit.get_name(), target.get_name()], true)
+			str(pick["rule_name"]), unit.get_name(), target.get_name()], true)
 	CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
 	_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
 
 
-## AIG-G2 R3 (EPOCH_73_V36): the same move-through trigger after the PLAYER's own drop in a solo game — each
-## unit's executed paths (a joined hero counts with its host) go through `_solo_apply_strafing` above.
+## AIG-G2 R3 (EPOCH_73_V36) adapter: groups each human unit's eligible drop trails (asking the core door
+## `CoreActivation.human_strafe_drop_open`) and dispatches non-core / table-struck units to `_solo_apply_strafing`,
+## preserving single-strike core resolution on Fire / End.
 func _solo_human_strafing(moves: Array) -> void:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or solo_controller == null or solo_ai_slots.is_empty():
+	if solo_controller == null or solo_ai_slots.is_empty():
 		return
 	var legs := {}   # unit -> its models' executed paths, as Vector3 legs
 	for mv in moves:
 		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
 		if unit != null and unit.is_attached() and unit.get_attached_to() is GameUnit:
 			unit = unit.get_attached_to()
-		if unit == null or _solo_is_ai_unit(unit) or float((mv as Dictionary).get("inches", 0.0)) <= 0.1:
+		if unit == null or not CoreActivation.human_strafe_drop_open(float((mv as Dictionary).get("inches", 0.0)), _solo_is_ai_unit(unit)):
 			continue
 		var leg: Array = []
 		for p in (mv as Dictionary).get("path", PackedVector2Array()):
@@ -7188,80 +7178,85 @@ func seed_tray_rng(seed_value: int) -> void:
 	_tray_rng.seed = seed_value
 
 
-## One attributed roll in the real dice tray: set count + success target, roll, await, read the faces,
-## then restore the player's previous tray settings.
-func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
-		purpose: String = "") -> Array:
+## Begin one attributed tray display/roll: lock the tray, expire move take-backs, set count/target/purpose/owner,
+## and return the previous tray settings for `_solo_tray_finish`.
+func _solo_tray_begin(count: int, success_target: int, owner: String, roll_kind: String, purpose: String) -> Array:
 	CoreActivation.note_die(self)   # one-core P3 step 35: a batch roll may not emit roll_started; idempotent
 	_solo_tray_busy = true   # NML-954: the ONE tray is exclusive — see _on_transport_spill_dangerous
 	_next_roll_kind = roll_kind   # Bug 16: the dice-log line words saves as "defends … blocks"
-	# Community #170: the tray names WHAT is being rolled. High-value sites pass a specific
-	# purpose; the fallback synthesizes an honest generic one so no roll shows a bare tray.
 	if purpose.is_empty():
 		purpose = roll_purpose_fallback(owner, success_target)
 	_next_roll_purpose = purpose
 	_set_roll_purpose(purpose)
-	# #162: any scripted tray roll (solo flow) commits the table — take-backs expire.
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
-	var prev_count := _dice_count
-	var prev_target := _success_target
-	var prev_modifier := _success_modifier
+	var prev := [_dice_count, _success_target, _success_modifier]
 	_dice_count = count
 	_update_dice_set(count)
 	_success_target = success_target
 	_success_modifier = 0
-	# Reflect the roll's REAL threshold in the tray UI (maintainer finding: the target buttons kept
-	# highlighting the player's old manual pick while an AP-modified save rolled — reading as "AP ignored").
 	_update_success_controls_display()
 	_next_roll_owner = owner
+	return prev
+
+
+## Finish one attributed tray display/roll: read the shown faces, record the dice tap/shadow, restore tray settings.
+func _solo_tray_finish(count: int, success_target: int, owner: String, roll_kind: String, prev: Array,
+		fallback_faces: Array = []) -> Array:
+	var faces: Array = _faces_in_order(dice_roller_control.per_dice_result()) if dice_roller_control != null else fallback_faces
+	if solo_controller != null and _solo_dice_trace_enabled:
+		_solo_dice_seq += 1
+		solo_controller.record_decision({"kind": "dice", "seq": _solo_dice_seq, "roll_kind": roll_kind,
+			"owner": owner, "target": success_target, "count": count, "faces": faces})
+		var dice_rec := {"act": solo_controller.move_act_seq(), "seq": _solo_dice_seq,
+			"round": solo_controller._current_round(), "player": solo_controller.ai_slot,
+			"roll_kind": roll_kind, "owner": owner, "target": success_target, "count": count,
+			"faces": faces}
+		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+			dice_rec["leg"] = "dangerous" if roll_kind == "dangerous" else _solo_leg
+		AiDiceRecorder.record(dice_rec)
+	CoreShadow.note_roll(roll_kind, count, success_target, faces, owner, "dangerous" if roll_kind == "dangerous" else _solo_leg)   # C-3
+	_dice_count = int(prev[0])
+	_update_dice_set(_dice_count)
+	_success_target = int(prev[1])
+	_success_modifier = int(prev[2])
+	_update_success_controls_display()
+	_solo_tray_busy = false
+	return faces
+
+
+## Display faces already drawn by the rules core in the real dice tray (sets count, target highlight, purpose,
+## owner, logs & broadcasts via _on_roller_finished, records the dice trace & shadow, paces in interactive play,
+## then restores tray settings). Never draws or decides any die.
+func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind: String = "attack",
+		purpose: String = "") -> Array:
+	var count := faces.size()
+	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
+	var ints: Array[int] = []
+	for f in faces:
+		ints.append(int(f))
+	if dice_roller_control != null:
+		dice_roller_control.show_faces(ints)
+	if not _solo_batch:
+		await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	return _solo_tray_finish(count, success_target, owner, roll_kind, prev, ints)
+
+
+## One attributed roll in the real dice tray: set count + success target, roll, await, read the faces,
+## then restore the player's previous tray settings.
+func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
+		purpose: String = "") -> Array:
+	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
 	if _solo_batch:
-		# Headless sweeps: skip the physics settle entirely. Draw fair faces from the tray's OWN
-		# RNG (NML-1076/M0-0c: seeded via seed_tray_rng(), set post-deploy by the arena — no longer
-		# the global stream cosmetic terrain/prop placement also draws from), then push them through
-		# show_faces() — which fills per_dice_result() and emits roll_finnished synchronously.
-		# ~20× faster at 2000pts, identical uniform 1-6 distribution, deterministic per dice_seed.
-		# NML-1100 (D76/W3-6 a): `count` taken literally — a zero-die roll draws NOTHING off the
-		# rules-path RNG (the old `maxi(1, …)` was a UI guard leaked into the stream); show_faces([])
-		# already renders an empty tray, its own display-only floor, untouched here.
 		var _inst: Array[int] = []
 		for _di in count:
 			_inst.append(_tray_rng.randi_range(1, 6))
 		dice_roller_control.show_faces(_inst)
 	else:
 		dice_roller_control.roll()
-		# RESOLVE: roll_finnished only fires once every die has been physically calm for the tray's
-		# SETTLE_HOLD (or the timeout snaps teeterers flat first) — then hold a readable beat on top so the
-		# player sees the faces land before the flow moves on (goal 003 pacing).
 		await dice_roller_control.roll_finnished
 		await _solo_pace_hold(SoloController.Pace.RESOLVE)
-	var faces: Array = _faces_in_order(dice_roller_control.per_dice_result())
-	# M0-1 (NML-1073): tap the tray — one "dice" decision record per roll, both paths above converge
-	# here with `faces` known. Write-only; nothing downstream reads this back, so the roll itself is
-	# unchanged (byte-identical battlelog/moves) whether the tap is on or off.
-	if solo_controller != null and _solo_dice_trace_enabled:
-		_solo_dice_seq += 1
-		solo_controller.record_decision({"kind": "dice", "seq": _solo_dice_seq, "roll_kind": roll_kind,
-			"owner": owner, "target": success_target, "count": count, "faces": faces})
-		# NML-1073 M5 D1-B1: sibling file, default OFF (env NML_DICE_DUMP) — stamps the ACTIVATION
-		# ordinal the "dice" decision record above never carries (a live decisions.json must stay
-		# byte-identical whether this seam is on or off, so it is not added there).
-		var dice_rec := {"act": solo_controller.move_act_seq(), "seq": _solo_dice_seq,
-			"round": solo_controller._current_round(), "player": solo_controller.ai_slot,
-			"roll_kind": roll_kind, "owner": owner, "target": success_target, "count": count,
-			"faces": faces}
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			# AI-G4 H1a: the replay gates cut the cast and spell legs (the core rolls no cast die), keep the rest.
-			dice_rec["leg"] = "dangerous" if roll_kind == "dangerous" else _solo_leg
-		AiDiceRecorder.record(dice_rec)
-	CoreShadow.note_roll(roll_kind, count, success_target, faces, owner, "dangerous" if roll_kind == "dangerous" else _solo_leg)   # C-3
-	_dice_count = prev_count
-	_update_dice_set(prev_count)
-	_success_target = prev_target
-	_success_modifier = prev_modifier
-	_update_success_controls_display()
-	_solo_tray_busy = false
-	return faces
+	return _solo_tray_finish(count, success_target, owner, roll_kind, prev)
 
 
 ## Shows/hides the tray's roll-purpose label (community #170). The text stays up while the
@@ -11118,6 +11113,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"mode": mode, "round": round_number, "opener": opener,
+		"rules_epoch": AiActRecorder.rules_epoch,
 		"last_activator": last_activator if last_activator > 0 else null, "solo_epoch": solo_epoch,
 		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
 	if step.is_empty():
@@ -12567,33 +12563,35 @@ func _other_peer_id() -> int:
 	return 2
 
 
-## Toggle the left panel menu visibility with slide animation
+## While closing the panel is still visible, but the button already offers to open it again.
 func _on_hamburger_pressed() -> void:
-	var is_opening = not left_panel_scroll.visible
+	_menu_target_open = not _menu_target_open
+	if _menu_fade != null and _menu_fade.is_valid():
+		_menu_fade.kill()   # cancel the old completion callback and keep the current opacity
+	_menu_fade = create_tween()
 
 	# The panel fades via modulate, so it is on-screen and hit-testable while still fully transparent.
 	# It owns every pixel it PAINTS: the ScrollContainer draws the panel background across its whole
 	# rect (opaque, plus a drop shadow), so the empty tail below the last button is menu, not table,
 	# and must eat clicks too — measured, after a first attempt made that tail click-through and put a
 	# 200x246 px hole in the middle of the visible menu at 1080p.
-	if is_opening:
-		# Fading IN: an INVISIBLE surface over the table is a click-eater. IGNORE until it is solid.
-		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Show panel and animate in
-		left_panel_scroll.visible = true
-		left_panel_scroll.modulate.a = 0.0
-		var tween = create_tween()
-		tween.tween_property(left_panel_scroll, "modulate:a", 1.0, 0.2)
-		tween.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
+	if _menu_target_open:
+		if not left_panel_scroll.visible:
+			# A fresh opening starts transparent. A reversal keeps owning the visible panel.
+			left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			left_panel_scroll.modulate.a = 0.0
+			left_panel_scroll.visible = true
+		var seconds := 0.2 * (1.0 - left_panel_scroll.modulate.a)
+		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 1.0, seconds)
+		_menu_fade.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
 		hamburger_button.text = "×"   # U+00D7: Inter (the UI font) has no U+2715 — it drew a hex box
 	else:
 		# Fading OUT: the menu is still VISIBLE and still solid for most of the fade, so it must keep
 		# owning its clicks the whole way down. Dropping the filter up front re-created this very bug
 		# for 0.15 s — a click on the closing menu went through to the table.
-		var tween = create_tween()
-		tween.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15)
-		tween.tween_callback(func():
-			left_panel_scroll.visible = false)
+		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15 * left_panel_scroll.modulate.a)
+		_menu_fade.tween_callback(func(): left_panel_scroll.visible = false)
 		hamburger_button.text = "☰"
 
 
