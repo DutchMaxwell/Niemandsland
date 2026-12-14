@@ -167,10 +167,19 @@ func test_the_board_shader_gets_a_height_texel_per_cell_and_knows_every_surface_
 		assert_int(BoardgenGreybox.KINDS.find(b["kind"])).override_failure_message("the board shader has no kind '%s'" % b["kind"]).is_greater_equal(0)
 
 
+func test_the_debug_board_does_not_repeat_the_startup_check() -> void:
+	var source := FileAccess.get_file_as_string("res://scripts/boardgen_greybox.gd")
+	var body := source.get_slice("static func attach_from_env(", 1).get_slice("\nstatic func ", 0)
+	assert_str(body).contains('instantiate("NmlCore")')
+	assert_bool(body.contains('class_exists("NmlCore")')).is_false()
+
+
 func test_the_dev_flag_is_off_unless_the_env_var_is_set() -> void:
 	var table: Node3D = auto_free(Node3D.new())
 	add_child(table)
 	OS.set_environment(BoardgenGreybox.ENV_SEED, "")
+	assert_object(BoardgenGreybox.attach_from_env(table)).is_null()
+	OS.set_environment(BoardgenGreybox.ENV_SEED, "bad-seed")
 	assert_object(BoardgenGreybox.attach_from_env(table)).is_null()
 	OS.set_environment(BoardgenGreybox.ENV_SEED, "7")
 	var node := BoardgenGreybox.attach_from_env(table)

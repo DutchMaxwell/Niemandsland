@@ -14242,7 +14242,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 ## Host, second player seated: is the one-time "play with rules automation?" question due? Never on a local
 ## table, with an AI seat ticked (automation is locked on there), once Automatic is on, or twice in a room.
 func _rules_start_question_due() -> bool:
-	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() and CoreActivation.engine_offered() \
+	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() \
 		and network_manager != null and network_manager.is_multiplayer_active() and opr_army_manager != null \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
 
@@ -16278,9 +16278,14 @@ func _start_lesson(_object_count: int) -> void:
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
 		"range_rings": range_ring_controller})
 	if _scenario_mode:
+		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
 		# D4: a lesson always plays the gentlest ladder grade, in memory only — the player's saved
 		# grade (SoloGrade.save) is deliberately never written from a lesson.
 		_solo_interactive_grade = "daemmerung"
+		# The assisted game opens after deployment. Keep the zones available from the menu.
+		if _scenario_chapter == "S-10" and not opr_army_manager.is_deployment_phase():
+			_on_deployment_zones_visibility_toggled(false)
+			deployment_zone_check.set_pressed_no_signal(false)
 	# D3 lesson puppet: only a "hold"/"live" chapter may own a controller — a "none" lesson must never
 	# summon one, because the controller's existence alone arms the alternation pump (see
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
@@ -16643,17 +16648,7 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	var offered := CoreActivation.engine_offered()
-	if not offered:   # M-3: no core, no NACHTMAHR seat - say why instead of the tick (a seat a save or peer brought stays tickable off)
-		var why := Label.new()
-		why.text = CoreLoadNotice.ENGINE_OFF_LINE
-		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		why.theme_type_variation = HouseStyle.CAPTION
-		why.custom_minimum_size.x = 220.0   # a wrapping Label measures width 0 in a container without a floor
-		solo_panel_box.add_child(why)
 	for pid in pids:
-		if not offered and not solo_ai_slots.has(int(pid)):
-			continue
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]
