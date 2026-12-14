@@ -7,9 +7,11 @@ extends MenuPage
 signal tutorial_requested(lesson_id: String)
 signal scenario_requested(chapter: Dictionary)
 
+enum LessonState { OPEN, SKIPPED, DONE }
+
 const CARD_H := 150
 var _cards: Dictionary = {}
-var _lessons: Dictionary = {}   # per track: lessons, done, playable, next, its name and how a card launches
+var _lessons: Dictionary = {}   # per track: lessons, states, playable, next, its name and how a card launches
 var _grid: VBoxContainer
 var _reset: Button
 var _tutorial: TutorialProgress
@@ -36,23 +38,22 @@ func _build(key: String) -> void:
 	var tutorial := _tutorial
 	var trial := _trial
 	var track := TutorialFlow.build_tool_track()
-	var done: Array = track.map(func(l: Dictionary) -> bool: return tutorial.is_lesson_completed(str(l.id)))
 	_track("ClassicTrack", ["CLASSIC TUTORIAL", "Learn the controls", "Camera, miniatures and tools, on a prepared table."],
-		track, done, track.map(func(_l: Dictionary) -> bool: return true),
+		track, tutorial.is_lesson_completed, tutorial.is_lesson_skipped, track.map(func(_l: Dictionary) -> bool: return true),
 		func(_lesson: Dictionary) -> void: tutorial_requested.emit(""),
 		func(lesson: Dictionary) -> void: tutorial_requested.emit(str(lesson.id)))
 	var chapters := Spielschule.chapters()
-	done = chapters.map(func(c: Dictionary) -> bool: return trial.is_completed(str(c.id)))
 	_track("TrialTrack", ["TRIAL BY FIRE · IN DEVELOPMENT", "Short practice scenarios",
-		"Eleven short lessons — play them in any order, replay any time."], chapters, done,
-		chapters.map(Spielschule.is_available), func(chapter: Dictionary) -> void: scenario_requested.emit(chapter),
+		"Eleven short lessons — play them in any order, replay any time."], chapters,
+		trial.is_completed, trial.is_skipped, chapters.map(Spielschule.is_available),
+		func(chapter: Dictionary) -> void: scenario_requested.emit(chapter),
 		func(chapter: Dictionary) -> void: scenario_requested.emit(chapter))
 	select(key)
 
 
-## One track card; the next lesson is the first that is not done and can be played (`playable`).
-func _track(key: String, words: Array, lessons: Array, done: Array, playable: Array, request: Callable,
-		launch: Callable) -> void:
+## Resume at the first untouched lesson. When only skips remain, offer the first one for replay.
+func _track(key: String, words: Array, lessons: Array, completed: Callable, skipped: Callable,
+		playable: Array, request: Callable, launch: Callable) -> void:
 	var card := PanelContainer.new()
 	card.name = key
 	card.draw.connect(_draw_corners.bind(card))
@@ -67,17 +68,28 @@ func _track(key: String, words: Array, lessons: Array, done: Array, playable: Ar
 			HouseStyle.INK, HouseStyle.MUTED][i])
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD
 		box.add_child(label)
-	var count := done.count(true)
+	var states: Array[LessonState] = []
+	var next := -1
+	var replay := -1
+	for i in lessons.size():
+		var id := str(lessons[i].id)
+		if completed.call(id):
+			states.append(LessonState.DONE)
+		elif skipped.call(id):
+			states.append(LessonState.SKIPPED)
+			if replay < 0 and playable[i]:
+				replay = i
+		else:
+			states.append(LessonState.OPEN)
+			if next < 0 and playable[i]:
+				next = i
+	var count := states.count(LessonState.DONE)
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
 	bar.custom_minimum_size.y = 4
 	bar.value = 100.0 * count / lessons.size()
 	box.add_child(bar)
-	var next := -1
-	for i in lessons.size():
-		if next < 0 and not done[i] and playable[i]:
-			next = i
-	_lessons[key] = [lessons, done, playable, next, words[0].get_slice(" · ", 0), launch]
+	_lessons[key] = [lessons, states, playable, next, words[0].get_slice(" · ", 0), launch]
 	var line := HBoxContainer.new()
 	var tally := _text("%d / %d LESSONS" % [count, lessons.size()], HouseStyle.MENU_FONT_EYEBROW, HouseStyle.mono())
 	tally.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -93,7 +105,10 @@ func _track(key: String, words: Array, lessons: Array, done: Array, playable: Ar
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT   # a quiet track's action ends in its chevron (sheet 07)
 	button.add_theme_constant_override(&"icon_max_width", 20)
-	if next < 0:
+	if next < 0 and replay >= 0:
+		button.text = "Replay lesson %d" % (replay + 1)
+		button.pressed.connect(launch.bind(lessons[replay]))
+	elif next < 0:
 		button.text = "All lessons done - pick one to replay"
 		button.disabled = true
 	else:
@@ -194,7 +209,7 @@ func _fill_grid(key: String) -> void:
 		var finale := key == "TrialTrack" and i == (data[0] as Array).size() - 1
 		var number := HBoxContainer.new()
 		number.add_child(_text("%02d · FINALE" % (i + 1) if finale else "%02d" % (i + 1), 14, HouseStyle.mono()))
-		if data[1][i]:   # a drawn tick, not a glyph: the mono font's coverage of U+2713 is not proven
+		if data[1][i] == LessonState.DONE:   # a drawn tick, not a glyph: the mono font's coverage of U+2713 is not proven
 			var tick := TextureRect.new()
 			tick.name = "Tick"
 			tick.texture = HouseStyle.svg_icon(MenuView.ICON_SVG % TICK)
@@ -210,7 +225,11 @@ func _fill_grid(key: String) -> void:
 		goal.autowrap_mode = TextServer.AUTOWRAP_WORD
 		goal.size_flags_vertical = SIZE_EXPAND_FILL
 		words.add_child(goal)
-		var state := "Next lesson" if i == data[3] else ("Done · replay" if data[1][i] else "")
+		var state := "Next lesson" if i == data[3] else ""
+		if data[1][i] == LessonState.DONE:
+			state = "Done · replay"
+		elif data[1][i] == LessonState.SKIPPED:
+			state = "Skipped · replay"
 		state = "Coming soon" if card.disabled else state
 		var state_label := _text(state, HouseStyle.MENU_FONT_CAPTION, HouseStyle.font(400))
 		state_label.add_theme_color_override(&"font_color", HouseStyle.GOLD if i == data[3] else HouseStyle.MUTED)

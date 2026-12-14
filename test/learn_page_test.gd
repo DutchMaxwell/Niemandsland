@@ -12,7 +12,7 @@ func after_test() -> void:
 	DirAccess.remove_absolute(TRIAL_CFG)
 
 
-func _page(trial_done: int, tutorial_done: int) -> Control:
+func _page(trial_done: int, tutorial_done: int, skips := 0) -> Control:
 	assert_bool(ResourceLoader.exists(SCRIPT)).override_failure_message("no learn page").is_true()
 	if not ResourceLoader.exists(SCRIPT):
 		return null
@@ -23,6 +23,9 @@ func _page(trial_done: int, tutorial_done: int) -> Control:
 	var trial := SpielschuleProgress.new(TRIAL_CFG)
 	for i in trial_done:
 		trial.mark_completed(Spielschule.ids()[i])
+	for i in skips:
+		tutorial.mark_lesson_skipped(track[tutorial_done + i])
+		trial.mark_skipped(Spielschule.ids()[trial_done + i])
 	var host: Control = auto_free(Control.new())
 	host.size = Vector2(1920, 1080)
 	add_child(host)
@@ -63,6 +66,50 @@ func test_two_trial_lessons_done_continue_trial_by_fire_with_lesson_3() -> void:
 	page.connect("scenario_requested", func(chapter: Dictionary) -> void: requested.append(chapter.id))
 	(trial.button as Button).pressed.emit()
 	assert_array(requested).is_equal(["S-03"])
+
+
+func test_skips_keep_both_counts_and_leave_the_next_untouched_lesson_playable() -> void:
+	var page := await _page(1, 1, 1)
+	var requested := []
+	page.connect("scenario_requested", func(chapter: Dictionary) -> void: requested.append(chapter.id))
+	page.connect("tutorial_requested", func(id: String) -> void: requested.append(id))
+	for key in ["TrialTrack", "ClassicTrack"]:
+		page.call("select", key)
+		var track := _card(page, key)
+		assert_array(track.texts).contains(["1 / 11 LESSONS"])
+		assert_str(track.button.text).is_equal("Continue with lesson 3")
+		var cards := _lesson_cards(page)
+		assert_array(_texts(cards[0])).contains(["Done · replay"])
+		assert_array(_texts(cards[1])).contains(["Skipped · replay"])
+		assert_object(cards[1].find_child("Tick", true, false)).is_null()
+		assert_bool(cards[1].disabled).is_false()
+		assert_array(_texts(cards[2])).contains(["Next lesson"])
+		cards[1].pressed.emit()
+		track.button.pressed.emit()
+	assert_array(requested).is_equal(["S-02", "S-03", TutorialFlow.ids(TutorialFlow.build_tool_track())[1], ""])
+	(page.find_child("ResetTutorial", true, false) as Button).pressed.emit()
+	assert_array(_card(page, "ClassicTrack").texts).contains(["0 / 11 LESSONS"])
+	assert_array(_texts(_lesson_cards(page)[0])).contains(["Next lesson"])
+	page.call("select", "TrialTrack")
+	assert_array(_texts(_lesson_cards(page)[1])).contains(["Skipped · replay"])
+	assert_array(_card(page, "TrialTrack").texts).contains(["1 / 11 LESSONS"])
+
+
+func test_only_skips_left_offers_replay_without_declaring_the_track_done() -> void:
+	var page := await _page(9, 9, 2)
+	var requested := []
+	page.connect("scenario_requested", func(chapter: Dictionary) -> void: requested.append(chapter.id))
+	page.connect("tutorial_requested", func(id: String) -> void: requested.append(id))
+	for key in ["TrialTrack", "ClassicTrack"]:
+		page.call("select", key)
+		var track := _card(page, key)
+		assert_array(track.texts).contains(["9 / 11 LESSONS"])
+		assert_str(track.button.text).is_equal("Replay lesson 10")
+		assert_bool(track.button.disabled).is_false()
+		assert_bool(_texts(page).has("Next lesson")).is_false()
+		assert_array(_texts(_lesson_cards(page)[10])).contains(["Skipped · replay"])
+		track.button.pressed.emit()
+	assert_array(requested).is_equal(["S-09", TutorialFlow.ids(TutorialFlow.build_tool_track())[9]])
 
 
 func test_all_done_says_so_and_is_disabled() -> void:
