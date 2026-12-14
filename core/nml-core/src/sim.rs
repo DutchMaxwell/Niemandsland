@@ -12722,30 +12722,11 @@ fn grounded_speed_bonus_in(
     let Cover::Board(t) = cover else {
         return 0.0;
     };
-    let models = state.positions[si].len();
-    if models == 0 {
+    if !t.is_valid() || state.positions[si].is_empty() {
         return 0.0;
     }
-    let near = state
-        .positions
-        .get(si)
-        .map(|ps| {
-            ps.iter()
-                .enumerate()
-                .filter(|(m, p)| {
-                    let r = state.radii[si].get(*m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)
-                        + gs.terrain_within_in * IN2M;
-                    crate::terrain::base_in_terrain(
-                        crate::geom::to_f32(**p),
-                        r,
-                        t,
-                        crate::terrain::is_any,
-                    )
-                })
-                .count()
-        })
-        .unwrap_or(0);
-    if near * 2 <= models {
+    let pts: Vec<crate::geom::V3> = state.positions[si].iter().map(|&p| crate::geom::to_f32(p)).collect();
+    if !crate::terrain::majority_in_terrain_within(&pts, &state.radii[si], DEFAULT_BASE_RADIUS_M, gs.terrain_within_in, |p| t.type_at(p)) {
         return 0.0;
     }
     (match kind {

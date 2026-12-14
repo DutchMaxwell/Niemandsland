@@ -60,10 +60,6 @@
     "morale": [],
     "objectives": [],
     "movement": [
-      "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES",
-      "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES",
-      "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS",
-      "scripts/movement_range_controller.gd:FAST_RUSH_BONUS",
       "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS",
       "scripts/movement_range_controller.gd:QUICK_BONUS",
       "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
@@ -71,7 +67,6 @@
       "scripts/movement_range_controller.gd:_rule_base_name",
       "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
       "scripts/movement_range_controller.gd:_note_band_rule",
-      "scripts/movement_range_controller.gd:_grounded_in_terrain",
       "scripts/movement_range_controller.gd:bands_for_model",
       "scripts/movement_range_controller.gd:bands_for_unit_board",
       "scripts/movement_range_controller.gd:ui_bands_for_model",
@@ -560,7 +555,8 @@
         "scripts/movement_range_controller.gd:_terrain_sampler": "Locates and caches TerrainOverlay.get_terrain_at_world_position from the scene tree; decides nothing.",
         "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule.",
         "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
-        "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing."
+        "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
+        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions and radii for NmlCore.grounded_in_terrain (terrain::majority_in_terrain_within) and writes the band_trace wording once; decides nothing."
       }
     },
     "weapon_profiles": {
@@ -1492,18 +1488,6 @@
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
-    "scripts/movement_range_controller.gd:FAST_ADVANCE_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:FAST_RUSH_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_ADVANCE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:OPR_RUSH_CHARGE_INCHES": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
     "scripts/movement_range_controller.gd:QUICK_BONUS": [
       "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
@@ -1516,9 +1500,6 @@
     "scripts/movement_range_controller.gd:_activation_bands": [
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
-    ],
-    "scripts/movement_range_controller.gd:_grounded_in_terrain": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
     ],
     "scripts/movement_range_controller.gd:_note_band_rule": [
       "scripts/movement_range_controller.gd:move_bands_for_props"

@@ -151,6 +151,9 @@ file).
 
 ## 5. Movement census
 
+- [x] 5.2h refactor(movement): ask the core for the signed movement changes and widening decision
+  for one raw registry entry. Preserve explicit Charge overrides, duplicate consumption and log order.
+  See `test/one_core/core_movement_entry_test.gd`.
 - [x] 5.1 The Speed Feat spend door checks the activation window. The table applies its answer and logs the
   refusal. The movement sweep lists the spend adapter and its ring display helpers. Move band calculation
   and replay of the once-per-game bonus are unchanged.
@@ -176,3 +179,11 @@ file).
 - [x] 5.2k refactor(movement): ask the core for the Musician bearer's movement bonus from the live
   rule names and selected book entry. Preserve the missing-book fallback and explicit zero. See
   `test/one_core/core_musician_movement_test.gd`.
+- [x] 5.4 refactor(move): read the raw starting bands and the printed Fast and Slow deltas, including Swift's veto,
+  from the core without capturing a board. Keep the remaining movement pass counted.
+- [x] 5.5 refactor(movement): factor `terrain::base_in_terrain_at` + `terrain::majority_in_terrain_within` (reused by
+  `sim::grounded_speed_bonus_in`), expose `NmlCore.grounded_in_terrain(rows, within_in, type_at)`, route
+  `MovementRangeController._grounded_in_terrain` through it (preserving first-model input, strict-majority ties,
+  actual vs fallback radii, proximity inches, invalid/absent/empty board untraced false, and exact `band_trace` once
+  with zero board capture), and reclassify `_grounded_in_terrain` from `groups.movement` into
+  `sweeps.movement.adapters`.
