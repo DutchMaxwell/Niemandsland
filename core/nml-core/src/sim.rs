@@ -13032,8 +13032,8 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     if sep {
         // The table says what the models really did (`_solo_consolidate_melee`): the step back, or that no legal spot let them take it.
         say(&mut dice, if moved && auto_pm { format!("Consolidation: {wname} pulls back {dist_in:.1}\" (Auto charge — charger separates, {CITE})") }
-            else if moved && separated_1in && dist_in > 1.05 { format!("Consolidation: {wname} moves back {dist_in:.1}\" to separate by 1\" ({CITE})") }
-            else if moved && separated_1in { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
+            else if moved && sep_146 && separated_1in && dist_in > 1.05 { format!("Consolidation: {wname} moves back {dist_in:.1}\" to separate by 1\" ({CITE})") }
+            else if moved && (!sep_146 || separated_1in) { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
             else if moved { format!("Consolidation: {wname} moves back {dist_in:.1}\" (blocked from full 1\" separation — {CITE})") }
             else { format!("Consolidation: {wname} stays put (no legal spot to move back 1\" — {CITE})") });
     } else {
