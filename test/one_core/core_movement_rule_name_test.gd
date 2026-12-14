@@ -11,25 +11,13 @@ class NameProbe extends RefCounted:
 		seen.append(Array(rules))
 		return PackedStringArray(["Swift", "Slow", "Quick", "Unrelated"])
 
-	func base_move_bands() -> Vector2i:
-		return real.base_move_bands()
+	func registry_move_bands(names, printed, entries, _stamp, _serial, _epoch, _sa, _sr, _terrain, prior) -> Dictionary:
+		folds.append([Array(printed.applied), Array(names), entries.size(), entries.back(), prior.duplicate()])
+		return {"bands": PackedInt64Array([9, 15, 13]), "applied": PackedStringArray(["From fold"]), "band_trace": "Verdict"}
 
 	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
 		passes.append(Array(names))
 		return real.printed_movement(system, names)
-
-	func fold_move_bands_with_rules(a, r, c, sa, sr, printed, registry, widened, prior) -> Dictionary:
-		folds.append([Array(printed), Array(registry), Array(widened), prior.duplicate()])
-		return {"bands": real.fold_move_bands(a, r, c, sa, sr), "applied": PackedStringArray(["From fold"])}
-
-	func printed_move_delta(system: String, rule: String, swift: bool) -> Variant:
-		return real.printed_move_delta(system, rule, swift)
-
-	func permanent_move_band_key(base_name: String, entry: Dictionary, applied_keys: PackedStringArray) -> Variant:
-		return real.permanent_move_band_key(base_name, entry, applied_keys)
-
-	func fold_move_bands(advance: int, rush: int, charge_extra: int, spell_advance: int, spell_rush: int) -> PackedInt64Array:
-		return real.fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)
 
 
 func test_the_name_list_preserves_empty_slots_case_and_repeated_rules() -> void:
@@ -47,13 +35,16 @@ func test_the_core_names_feed_swift_printed_and_registry_passes_once() -> void:
 	AiEv.core = probe
 	var raw := ["One (2)", "Slow", "Three", "Rapid Charge Aura"]
 	var applied := []
+	var board := {}
 	var bands := MovementRangeController.move_bands_for_props({
-		"game_system": "gf", "faction_folder": "daemons_of_war", "special_rules": raw}, applied)
+		"game_system": "gf", "faction_folder": "daemons_of_war", "special_rules": raw, "activation_board": board}, applied)
 	AiEv.core = probe.real
 	assert_array(probe.seen).is_equal([raw])
-	assert_array(probe.passes).is_equal([["Swift", "Slow", "Quick", "Unrelated"]])
-	assert_dict(bands).is_equal({"advance": 8, "rush": 14, "charge": 14})
-	assert_array(probe.folds).is_equal([[["Quick"], [], [], []]])
+	var normalized := ["Swift", "Slow", "Quick", "Unrelated"]
+	assert_array(probe.passes).is_equal([normalized])
+	assert_dict(bands).is_equal({"advance": 9, "rush": 15, "charge": 13})
+	assert_array(probe.folds).is_equal([[["Quick"], normalized, 4, {}, []]])
+	assert_dict(board).is_empty()
 	assert_array(applied).is_equal(["From fold"])
 
 
