@@ -10676,12 +10676,12 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     let mut interference = c.interference.max(0);
     let mut target = (base - c.boost.max(0) + interference).clamp(2, 6);
-    let standing: Vec<&str> = c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str())).filter(|&&t| state.alive[t] > 0).map(|&t| name(t)).collect();
+    let standing: Vec<&str> = standing_idx.iter().map(|&i| name(i)).collect();
     let mut tokens = format!("{} token{}", c.threshold, if c.threshold == 1 { "" } else { "s" });
     tokens += &(if c.boost > 0 { format!(", +{} boost", c.boost) } else { String::new() });
     tokens += &(if c.interference > 0 { format!(", -{} interference", c.interference) } else { String::new() });
-    cast_say(tray, side, format!("{} casts {} at {}", name(si), c.spell, standing[0]));
-    cast_say(tray, side, format!("{caster} casts {} at {} — needs {target}+ ({tokens})", c.spell, standing.join(", ")));
+    let host = if ci == si { String::new() } else { format!(" (with {})", name(si)) };
+    cast_say(tray, side, format!("{caster}{host} casts {} at {} — needs {target}+ ({tokens})", c.spell, standing.join(", ")));
     // CC-9c: open human interference per foe slot in `c.pools`, spending in list order and logging the table's lines (`main.gd:6490-6542`).
     if c.open {
         let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
