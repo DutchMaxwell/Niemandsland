@@ -61,6 +61,36 @@ def test_report_counts_lines_and_callers_and_ignores_comments_and_labels(tmp_pat
     assert out[-1] == "TABLE LINES LEFT: 20"
 
 
+def test_deleting_a_helper_does_not_charge_the_next_doc_block_to_its_predecessor(tmp_path):
+    root = repo(tmp_path)
+    src = root / "scripts/a.gd"
+    (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": ["scripts/a.gd:bands"]}}))
+    bands = "static func bands():\n\treturn 6\n\n\n"
+    helper = "static func note():\n\tpass\n\n\n"
+    terrain = "## Sample terrain.\n##\n## Keep the result.\nstatic func grounded():\n\tpass\n"
+    src.write_text(bands + helper + terrain)
+    committed(root)
+    before = run(root).stdout
+    assert "grp scripts/a.gd:bands 4 0 0\n" in before
+
+    src.write_text(bands + terrain)
+    assert run(root).stdout == before
+    assert run(root, "--check").returncode == 0
+
+    src.write_text(bands.replace("return 6", "var n := 6\n\treturn n") + terrain)
+    assert run(root, "--check").returncode == 1
+
+
+def test_only_contiguous_doc_lines_immediately_before_a_function_are_excluded(tmp_path):
+    root = repo(tmp_path)
+    src = root / "scripts/a.gd"
+    prefix = "func first():\n\tpass\n\t## Body\n## Separated\n\n# Ordinary\n"
+    src.write_text(prefix + "## Next\nfunc second():\n\tpass\n## At EOF\n")
+    source = _census_source(src)
+    assert source.span("first") == len(prefix.splitlines())
+    assert source.span("second") == 3
+
+
 def test_check_is_green_on_the_committed_state(tmp_path):
     root = repo(tmp_path)
     committed(root)
