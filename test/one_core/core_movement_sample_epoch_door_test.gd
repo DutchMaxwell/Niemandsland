@@ -13,6 +13,33 @@ var _root_before: Array
 var _saved_epoch: int
 
 
+class BoardTap extends MovementRangeController:
+	var sampled := true
+	var source: Node3D
+	var boards: Array[Dictionary] = []
+
+	func _props_of(model: Node3D) -> Dictionary:
+		source = model
+		return super._props_of(model)
+
+	func _terrain_sampler() -> Callable:
+		return super._terrain_sampler() if sampled else Callable()
+
+	func _flush_band_trace(props: Dictionary) -> void:
+		super._flush_band_trace(props)
+		boards.append(props.get("activation_board", {}))
+
+
+class BandWarnings extends Logger:
+	var messages: Array[String] = []
+
+	func _log_error(_fn: String, _file: String, _line: int, code: String, reason: String, _editor: bool,
+			kind: int, _stack: Array) -> void:
+		var text := reason if not reason.is_empty() else code
+		if kind == Logger.ERROR_TYPE_WARNING and text.begins_with("bands_for_"):
+			messages.append(text)
+
+
 func before_test() -> void:
 	_saved_epoch = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
@@ -67,6 +94,68 @@ func _log_text() -> String:
 	for e in _main.battle_log.entries():
 		text += str((e as Dictionary)["text"]) + "\n"
 	return text
+
+
+func test_unit_and_ring_queries_pack_their_own_samples_and_flush_once() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_76_MOVE_FIXES
+	_paint_ruins_east_of(0.30)
+	var mrc := BoardTap.new()
+	_main.add_child(mrc)
+	var east := Vector3(0.45, 0.0, 0.0)
+	var west := Vector3(-0.45, 0.0, 0.0)
+	var last := Vector3(0.46, 0.0, 0.1)
+	var unit := _make_grounded_unit(2, "Scout", [west, east, west, east, last])
+	unit.models[0].is_alive = false
+	unit.models[1].node.free()
+	unit.models[3].properties["tough"] = 6
+	var first := unit.models[2].node
+	var radii := [SoloController.model_base_radius_m(unit.models[2]), SoloController.model_base_radius_m(unit.models[3]),
+		SoloController.model_base_radius_m(unit.models[4])]
+	assert_float(radii[1]).is_greater(radii[0])
+	var near := "Scout — Grounded Speed: within 1\" of terrain -> +2\"/+4\""
+	var far := "Scout — Grounded Speed: in the open -> no bonus"
+	assert_int(SoloController.move_bands_for_unit(unit, mrc).advance).is_equal(8)
+	assert_object(mrc.source).is_same(first)
+	assert_array(mrc.boards).has_size(1)
+	assert_array(mrc.boards[0].positions).contains_exactly([west, east, last])
+	assert_array(mrc.boards[0].radii).contains_exactly(radii)
+	assert_int(_log_text().count(near)).is_equal(1)
+	assert_int(mrc.bands_for_model(first).advance).is_equal(6)
+	assert_array(mrc.boards).has_size(2)
+	assert_int(_log_text().count(far)).is_equal(1)
+	mrc.toggle([first])
+	assert_bool(mrc.is_active(first)).is_true()
+	mrc.clear(first)
+	assert_array(mrc.boards).has_size(3)
+	for model_board in mrc.boards.slice(1):
+		assert_array(model_board.positions).contains_exactly([west])
+		assert_bool(model_board.has("radii")).is_false()
+	for board in mrc.boards:
+		assert_bool(board.terrain_at.is_valid()).is_true()
+		assert_bool(board.has("traced")).is_true()
+		assert_bool(board.has("band_trace")).is_false()
+	assert_int(_log_text().count(far)).is_equal(2)
+	mrc.sampled = false
+	assert_int(mrc.bands_for_model(first).advance).is_equal(6)
+	assert_int(SoloController.move_bands_for_unit(unit, mrc).advance).is_equal(6)
+	assert_array(mrc.boards.slice(3)).contains_exactly([{}, {}])
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_equal(3)
+
+
+func test_unresolved_model_warns_by_name_and_forwards_the_bare_bands() -> void:
+	var mrc: MovementRangeController = _main.solo_controller.movement_range
+	var orphan := Node3D.new()
+	orphan.name = "LooseBase"
+	_main.add_child(orphan)
+	var logger := BandWarnings.new()
+	OS.add_logger(logger)
+	var single := mrc.bands_for_model(orphan)
+	var group := mrc.bands_for_unit_board([orphan], [0.016])
+	OS.remove_logger(logger)
+	var warning := ": no GameUnit resolved for 'LooseBase' — bare 6\"/12\" OPR bands in effect"
+	assert_array(logger.messages).contains_exactly(["bands_for_model" + warning, "bands_for_unit_board" + warning])
+	for result in [single, group]:
+		assert_dict(result).is_equal({"advance": 6, "rush": 12, "charge": 12})
 
 
 func test_null_no_controller_empty_invalid_and_raw_before_musician_feat_bounding(timeout := 60000) -> void:
