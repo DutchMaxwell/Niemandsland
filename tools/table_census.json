@@ -70,7 +70,6 @@
       "scripts/movement_range_controller.gd:_with_bounding",
       "scripts/movement_range_controller.gd:_with_musician",
       "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:move_bands_for_unit",
       "scripts/solo/solo_controller.gd:sim_move_bands"
     ]
@@ -554,6 +553,7 @@
         "scripts/movement_range_controller.gd:_flush_band_trace": "Writes the band-trace verdict to the battle log and clears the trace key; decides nothing.",
         "scripts/movement_range_controller.gd:_terrain_sampler": "Locates and caches TerrainOverlay.get_terrain_at_world_position from the scene tree; decides nothing.",
         "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule.",
+        "scripts/solo/solo_controller.gd:charge_illegal_why": "Formats the first clause returned by NmlCore.charge_gate using the core gap and band, or forwards the lookup error. It decides nothing.",
         "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
         "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
@@ -1441,11 +1441,6 @@
       "scripts/solo/solo_controller.gd:spell_candidates",
       "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
       "scripts/solo/solo_controller.gd:_ai_pick_flank"
-    ],
-    "scripts/solo/solo_controller.gd:charge_illegal_why": [
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:player_intent",
-      "scripts/solo/solo_controller.gd:suggest_target"
     ],
     "scripts/solo/solo_controller.gd:eligible_ai_units": [
       "scripts/main.gd:_solo_after_activation",
