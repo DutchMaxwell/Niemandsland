@@ -32,6 +32,45 @@ var _snapshot: Dictionary = {}
 var _captured: bool = false
 
 
+## Match the keys the save loader will spawn. A stamped variant replaces the unit's
+## default model. Unplaced units and non-miniature objects need no download.
+static func model_specs(state: Dictionary) -> Array:
+	var units := {}
+	for unit: Dictionary in state.get("game_units", []):
+		units[unit.get("unit_id", "")] = unit.get("unit_properties", {})
+	var specs := {}
+	for obj: Dictionary in state.get("objects", []):
+		var props: Dictionary = units.get(obj.get("game_unit_id", ""), {})
+		var faction := str(props.get("faction_folder", ""))
+		var model := str(obj.get("glb_name", ""))
+		if model.is_empty():
+			model = str(props.get("name", ""))
+		if not faction.is_empty() and not model.is_empty():
+			specs[ModelLibrary.make_key(faction, model)] = {"faction": faction, "unit_name": model}
+	return specs.values()
+
+
+## Hold model keys stable until the board has finished spawning or this attempt fails.
+static func prepare_models(library: ModelLibrary, specs: Array, loading: LoadingOverlay) -> bool:
+	loading.set_title("Preparing the table")
+	loading.set_label("LOADING MINIATURES")
+	loading.set_indeterminate()
+	library.defer_refresh_until = loading.tree_exiting
+	loading.tree_exiting.connect(func() -> void: library.defer_refresh_until = Signal(), CONNECT_ONE_SHOT)
+	await library.ensure_models(specs)
+	for spec: Dictionary in specs:
+		if not library.ctex_cached_paths(spec.faction, spec.unit_name).is_empty():
+			continue
+		# A partially downloaded texture set can still use the original model.
+		if library.get_cached_path(spec.faction, spec.unit_name).is_empty():
+			var path := await library.ensure_model(spec.faction, spec.unit_name)
+			if path.is_empty():
+				return false
+	loading.set_label("PLACING MINIATURES")
+	loading.set_indeterminate()
+	return true
+
+
 func setup(save_manager: Node, autosave: Node = null, move_trails: Node = null,
 		army_manager: Node = null) -> void:
 	_save_manager = save_manager
