@@ -8878,7 +8878,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		return
 	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
-	var bands: Dictionary = SoloController.move_bands_for_unit(unit, solo_controller.movement_range)
+	var bands: Dictionary = SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false)
 	var band: float
 	var verb_label: String
 	match verb:
@@ -8968,7 +8968,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if added > 0 and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Auto: +%d model%s reanimated — not in the preview" % [
 			added, "" if added == 1 else "s"], true)
-	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point)
+	var intent: Dictionary = solo_controller.player_intent(unit, verb, target, point, true)
 	if intent.has("refused"):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
