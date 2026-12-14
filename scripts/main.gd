@@ -288,8 +288,7 @@ var movement_range_controller: Node = null  # MovementRangeController (Advance/R
 var landing_preview: LandingPreview = null  # Automodus landing ghosts + shooting lines (display-only)
 var solo_controller: SoloController = null   # Solo/AI — drives the designated AI army (F11 = whole side)
 var solo_ai_slots: Dictionary = {}           # player_id -> true: armies the Solo AI controls (goal 001)
-var _solo_interactive_grade: String = SoloGrade.base_preset(SoloGrade.load_saved())  # the saved ladder grade's
-                                                  # preset (grill 25.09.2026); default Albtraum = "nachtmahr".
+var _solo_interactive_grade: String = SoloGrade.base_preset(SoloGrade.load_saved())  # strongest shipped solo preset ("nachtmahr")
                                                   # WITHOUT a grade active_difficulty()==null
                                                   # → the naive baseline AI (no position solver, no knobs).
 var _solo_grade_logged := ""   # the grade line this game already logged ("" = none yet)
@@ -16694,14 +16693,14 @@ func _solo_erlkoenig_missing() -> bool:
 	return SoloGrade.erlkoenig_missing(dev_brain or solo_controller == null or solo_controller.shipped_brain_ready())   # no controller yet: not yet known to be missing
 
 
-## The grade dropdown: name + one-line description per grade, NACHTMAHR greyed "coming" (grill Q5/Q6).
+## The solo opponent dropdown: offers only NACHTMAHR at the strongest shipped preset (no grade names).
 func _solo_grade_option() -> OptionButton:
 	var opt := OptionButton.new()
 	var missing := _solo_erlkoenig_missing()
-	# Closed, the button shows ONLY the grade name; its line goes to the tooltip (maintainer 26.09.2026).
+	# Closed, the button shows only the opponent name; the engine summary lives in the list and tooltip.
 	var show_closed := func(g: String) -> void:
 		opt.text = SoloGrade.display_name(g)
-		opt.tooltip_text = "%s — %s\nNACHTMAHR's difficulty grade. Your choice is kept for the next game." % [
+		opt.tooltip_text = "%s — %s" % [
 			SoloGrade.display_name(g), SoloGrade.description(g, missing)]
 	opt.focus_mode = Control.FOCUS_NONE
 	opt.fit_to_longest_item = false   # the long descriptions live in the list, not in the panel width

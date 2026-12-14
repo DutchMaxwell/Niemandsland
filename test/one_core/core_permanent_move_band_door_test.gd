@@ -17,6 +17,9 @@ class EligibilityProbe extends RefCounted:
 	func movement_rule_names(rules: PackedStringArray) -> PackedStringArray:
 		return real.movement_rule_names(rules)
 
+	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
+		return real.printed_movement(system, names)
+
 	func printed_move_delta(system: String, rule: String, swift: bool) -> Variant:
 		return real.printed_move_delta(system, rule, swift)
 
