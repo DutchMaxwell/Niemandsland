@@ -150,6 +150,20 @@ func _run(seed: int, answer: int, net := false) -> Dictionary:
 	return out
 
 
+func test_casting_dice_name_the_attempt_and_spell_attacks_still_hit() -> void:
+	var lines := []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	for owner in ["You", "AI (Mystic)"]:
+		for face in [2, 6]:
+			for kind in ["cast", "spell_attack"]:
+				lines.clear()
+				await SoloHarness.show_spell_die(_main, kind, owner, face, 5)
+				var result := "casting attempt" if kind == "cast" else ("1 hit" if face == 6 else "0 hits")
+				assert_array(lines).is_equal(["COMBAT|%s: %d → %s (5+)" % [owner, face, result]])
+	_main.battle_log.entry_added.disconnect(tap)
+
+
 ## The foe spends 0, 1 or 2 tokens on the dialog: the dialog opens once, the tokens that were spent are the answer (from the foe's
 ## only holder), and the core rolls the cast die.
 func test_a_foes_interference_through_the_door_spends_the_answer(timeout := 600000) -> void:
@@ -158,6 +172,8 @@ func test_a_foes_interference_through_the_door_spends_the_answer(timeout := 6000
 	for answer in [0, 1, 2]:
 		for s in SEEDS:
 			var door := await _run(s, answer)
+			if not (door["lines"] as Array).any(func(line: String) -> bool: return line.contains(" → casting attempt (")):
+				bad.append("answer %d seed %d: %s" % [answer, s, door["lines"]])
 			spent_seen[answer] = 2 - int((door["tokens"] as Array)[1])
 			if (door["cards"] as Array).size() != 1:
 				bad.append("answer %d seed %d: the dialog opened %d times" % [answer, s, (door["cards"] as Array).size()])

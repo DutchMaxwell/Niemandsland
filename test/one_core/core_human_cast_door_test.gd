@@ -257,6 +257,7 @@ func test_the_players_cast_is_resolved_by_the_core(timeout := 120000) -> void:
 		. is_true()
 	)
 	assert_str(log).contains("Psychic Blast: cast roll")
+	assert_str(log).contains(" → casting attempt (4+)")
 
 
 ## Round 3 (R3-2): a lifecycle unit that only lacks its Start is NOT a hold: the door answers with the one sentence every
@@ -489,6 +490,7 @@ func test_hotseat_the_foe_answers_the_cores_interference(timeout := 120000) -> v
 		. is_equal(1)
 	)
 	assert_str(_log_since(since)).contains("Interference: Warden ×1 spends 1 token")
+	assert_str(_log_since(since)).contains(" → casting attempt (5+)")
 
 
 ## Online (no AI seat, the foe on a peer): the foe's slot is asked over the owner path; a foe whose seat dropped is no interference

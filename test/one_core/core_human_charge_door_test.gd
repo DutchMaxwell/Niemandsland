@@ -1269,3 +1269,44 @@ func test_m4a_the_charged_units_retreating_strike_marks_its_wounds_on_the_table(
 	# The core is the first writer of the strike's round stamp on a charge it resolved: no split is counted (the counter
 	# and the "differs" push_error are one statement pair in `_land_stamps`).
 	assert_int(CoreActivation.stamp_splits).override_failure_message("the strike's stamp is not a core/table split").is_equal(0)
+
+
+func test_defenders_are_in_place_when_the_first_dice_roll() -> void:
+	await _check_pile_in(false)
+
+
+func test_counter_strikes_from_the_piled_in_positions() -> void:
+	await _check_pile_in(true)
+
+
+func _check_pile_in(counter: bool) -> void:
+	var att := _unit(1, "Att", 1, 0.0, 5, 12)
+	var foe := _unit(2, "Def", 4, 6.0, 1, 1, {"rules": ["Counter"] if counter else []})
+	var rear: ModelInstance = foe.models[2]
+	var start := rear.node.global_position
+	var at_roll: Array[Vector3] = []
+	var first := {}
+	var watch := func() -> void:
+		if first.is_empty():
+			for m: ModelInstance in foe.get_alive_models():
+				first[m] = m.node.global_position
+		if rear.is_alive:
+			at_roll.append(rear.node.global_position)
+	_main.dice_roller_control.roll_started.connect(watch)
+	var text := await _fight(att, foe)
+	_main.dice_roller_control.roll_started.disconnect(watch)
+	assert_int(text.count("pile in up to")).override_failure_message(text).is_equal(1)
+	assert_int(text.count("Counter: Def strikes first")).override_failure_message(text).is_equal(int(counter))
+	assert_array(at_roll).is_not_empty()
+	if at_roll.is_empty():
+		return
+	var moved := start.distance_to(at_roll[0]) / IN2M
+	assert_float(moved).override_failure_message(text).is_greater(0.1)
+	assert_float(moved).is_less_equal(3.001)
+	for pos in at_roll:
+		assert_float(pos.distance_to(at_roll[0])).is_less(0.000001)
+	assert_str(text).contains("Att strikes with Blade at Def — %d hits" % (3 if counter else 4))
+	assert_str(text).contains("Def strikes with Blade at Att — %d hits" % (3 if counter else 2))
+	assert_int(foe.get_alive_models().size()).override_failure_message(text).is_equal(2)
+	for survivor: ModelInstance in foe.get_alive_models():
+		assert_float(survivor.node.global_position.distance_to(first[survivor])).is_less(0.000001)

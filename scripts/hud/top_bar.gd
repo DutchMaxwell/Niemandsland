@@ -17,6 +17,8 @@ extends Control
 enum Turn { NONE, YOURS, OPPONENT }   # NONE = hotseat / multiplayer: nobody tracks turns there
 
 const MARGIN := 10   # from the screen edge, like the menu button
+const HANDOFF_PULSE_S := 0.45
+const HANDOFF_PULSE_TINT := Color(1.35, 1.25, 0.95, 1.0)
 
 ## The ONLINE chip was pressed (the invite card opens again during deployment).
 signal link_pressed
@@ -30,6 +32,10 @@ var _controls: Button = null
 var _next: Button = null
 var _overlay: ControlsOverlay = null
 var _shown := ""   # the state last drawn; redraw only on a change
+var _deploy_handoff := ""   # one-line deployment handoff shown in _state while DEPLOYMENT lasts
+var _last_handoff_seq := 0
+var _handoff_pulse_count := 0
+var _pulse_tween: Tween = null
 
 
 ## Builds the bar on the HUD, restyles the menu button, takes over the battle log's placement and
@@ -102,26 +108,105 @@ func _process(_delta: float) -> void:
 	refresh()
 
 
+## Formats one top-bar handoff line naming the unit(s) NACHTMAHR placed before the player's turn.
+static func format_deploy_handoff(placed: Array) -> String:
+	var names: Array[String] = []
+	for item in placed:
+		var s := str(item)
+		if not s.is_empty():
+			names.append(s)
+	if names.is_empty():
+		return ""
+	if names.size() == 1:
+		return "NACHTMAHR placed %s - your turn" % names[0]
+	if names.size() == 2:
+		return "NACHTMAHR placed %s, %s - your turn" % [names[0], names[1]]
+	return "NACHTMAHR placed %s (+%d more) - your turn" % [names[-1], names.size() - 1]
+
+
+func deploy_handoff_text() -> String:
+	return _deploy_handoff
+
+
+func handoff_pulse_count() -> int:
+	return _handoff_pulse_count
+
+
+func _stop_pulse() -> void:
+	if _pulse_tween != null and is_instance_valid(_pulse_tween):
+		_pulse_tween.kill()
+	_pulse_tween = null
+	if _state != null:
+		_state.modulate = Color.WHITE
+
+
+func _pulse_state() -> void:
+	if _state == null:
+		return
+	_stop_pulse()
+	_handoff_pulse_count += 1
+	_state.modulate = HANDOFF_PULSE_TINT
+	_pulse_tween = create_tween()
+	_pulse_tween.tween_property(_state, ^"modulate", Color.WHITE, HANDOFF_PULSE_S) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _sync_deploy_handoff(deploying: bool) -> void:
+	if not deploying:
+		if not _deploy_handoff.is_empty() or _last_handoff_seq != 0 or _pulse_tween != null:
+			_deploy_handoff = ""
+			_last_handoff_seq = 0
+			_stop_pulse()
+		return
+	var fsm: Variant = _main.get(&"_solo_deploy_fsm")
+	var seq: int = int((fsm as Dictionary).get("handoff_seq", 0)) if fsm is Dictionary else 0
+	if seq == _last_handoff_seq:
+		return
+	_last_handoff_seq = seq
+	var units: Array = (fsm as Dictionary).get("handoff_units", []) if fsm is Dictionary else []
+	_deploy_handoff = format_deploy_handoff(units)
+	if _deploy_handoff.is_empty():
+		_stop_pulse()
+	else:
+		_pulse_state()
+
+
 ## Reads the round, the phase, whose turn it is and the menu's Next Round button into the bar.
 func refresh() -> void:
 	var m := _main.get(&"opr_army_manager") as OPRArmyManager
 	var rnd: int = m.current_round if m != null else 1
 	var deploying: bool = m == null or m.game_phase == OPRArmyManager.GamePhase.DEPLOYMENT
+	_sync_deploy_handoff(deploying)
 	var source := _main.get(&"next_round_btn") as Button
 	var link := int(_main.call(&"connection_state"))
-	var key := "%d|%s|%d|%s|%s|%d" % [rnd, deploying, _turn(), source.text, source.disabled, link]
+	var key := "%d|%s|%d|%s|%s|%d|%s" % [rnd, deploying, _turn(), source.text, source.disabled, link, _deploy_handoff]
 	if key == _shown:
 		return
 	_shown = key
-	show_state(rnd, deploying, _turn())
+	show_state(rnd, deploying, _turn(), _deploy_handoff)
 	show_link(link)
 	_next.text = source.text
 	_next.disabled = source.disabled
 
 
 ## Draws a state into the chips (display only — also used to measure the widest state).
-func show_state(rnd: int, deploying: bool, turn: int) -> void:
+func show_state(rnd: int, deploying: bool, turn: int, handoff: String = "") -> void:
 	HouseStyle.set_chip(_round, "ROUND %d" % rnd, HouseStyle.CHIP_ROUND)
+	var label := _state.get_node("Row/Text") as Label
+	if deploying and not handoff.is_empty():
+		HouseStyle.set_chip(_state, handoff, HouseStyle.CHIP_TURN)
+		_state.tooltip_text = handoff
+		var max_w := maxf(220.0, get_viewport_rect().size.x * 0.5 - 260.0) if is_inside_tree() else 460.0
+		var font := label.get_theme_font(&"font")
+		var text_w := font.get_string_size(handoff, HORIZONTAL_ALIGNMENT_LEFT, -1, HouseStyle.FONT_EYEBROW).x if font != null else 0.0
+		label.custom_minimum_size.x = max_w if text_w > max_w else 0.0
+		label.clip_text = text_w > max_w
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if text_w > max_w else TextServer.OVERRUN_NO_TRIMMING
+		return
+	label.custom_minimum_size.x = 0.0
+	label.clip_text = false
+	label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_state.tooltip_text = ""
 	if deploying or turn == Turn.NONE:
 		HouseStyle.set_chip(_state, "DEPLOYMENT" if deploying else "PLAYING", HouseStyle.CHIP)
 	elif turn == Turn.YOURS:

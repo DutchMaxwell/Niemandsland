@@ -198,6 +198,9 @@ var _drag_probe_top_y: float = SURFACE_PROBE_TOP_Y
 ## (Casual, deployment, or a non-model drag). Resolved at drag start and re-resolved live if the
 ## action selector is switched mid-drag; the painted ARC hard-stops here.
 var _strict_cap_meters: float = 0.0
+## Negative outside a session. Zero remaining on an open move must never mean unlimited.
+var _walked_before_drag := -1.0
+var _session_cap := false
 ## MOVE_GAPS D2 (maintainer, 12.11.): set once a dragged model's path touched Difficult terrain;
 ## the strict cap then stays at DIFFICULT_CAP_IN for the rest of this drag.
 var _drag_hit_difficult: bool = false
@@ -842,7 +845,46 @@ func _selected_model_nodes() -> Array:
 func set_movement_cap(mode: int) -> void:
 	_movement_cap = mode
 	if _is_dragging:
-		_strict_cap_meters = _compute_strict_cap_meters()
+		_resolve_drag_caps()
+
+
+## A formation translates together, so its least remaining distance governs. Only the models
+## picked up pay for their own earlier trails. Difficult terrain still applies to the whole unit.
+func _pickup_budget() -> void:
+	_walked_before_drag = -1.0
+	_drag_hit_difficult = false
+	var main := get_node_or_null("/root/Main")
+	var anchor := _cap_anchor_model_node()
+	if main == null or anchor == null or _is_reserve_placement(anchor):
+		return
+	var unit := _drag_unit_of(anchor)
+	var paths := CoreActivation.pickup_paths(main, unit)
+	if paths.is_empty():
+		return
+	for node in paths:
+		if node == anchor or _drag_start_positions.has(node):
+			var path: PackedVector2Array = paths[node]
+			var climb := float(_climb_report(path, node)["climb_in"]) / METERS_TO_INCHES
+			_walked_before_drag = maxf(_walked_before_drag, MoveLedger.length_meters(path) + climb)
+	_drag_hit_difficult = CoreActivation.drag_difficult(main, unit, {}) == 1
+
+
+func _difficult_left() -> float:
+	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
+
+
+func _resolve_drag_caps() -> void:
+	_movement_cap_meters = _compute_movement_cap_meters()
+	_strict_cap_meters = _compute_strict_cap_meters()
+	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
+	_session_cap = _walked_before_drag >= 0.0 and full > 0.0
+	if not _session_cap:
+		return
+	_movement_cap_meters = maxf(0.0, full - _walked_before_drag)
+	if _drag_hit_difficult:
+		_movement_cap_meters = minf(_movement_cap_meters, _difficult_left())
+	if _strict_cap_meters > 0.0:
+		_strict_cap_meters = _movement_cap_meters
 
 
 ## The active cap distance in metres for the current selection (0 = no cap). Reads the selected
@@ -1433,13 +1475,8 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	if move_trails != null:
 		move_trails.begin_live(_live_trail_specs())
 
-	# Resolve the movement cap (Advance/Rush inches → metres) once for this drag.
-	_movement_cap_meters = _compute_movement_cap_meters()
-
-	# Resolve the STRICT "dry brush" arc cap once: the anchor model's MAX legal band
-	# (Rush/Charge). 0 unless Strict is enforced AND play has begun AND this is a model drag.
-	_drag_hit_difficult = false
-	_strict_cap_meters = _compute_strict_cap_meters()
+	_pickup_budget()
+	_resolve_drag_caps()
 
 	# Remember where on the table the cursor grabbed, so the unit keeps that grab offset
 	# while dragging instead of snapping its first model onto the cursor.
@@ -2697,7 +2734,9 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 		# Movement cap (opt-in, legacy straight-line delta clamp) — only when the STRICT arc cap
 		# below is NOT governing, so the two never fight. Composes after the axis-lock (direction).
-		if _strict_cap_meters <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
+		if _session_cap and _movement_cap_meters == 0.0:
+			delta_xz = Vector3.ZERO
+		elif _strict_cap_meters <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
 			delta_xz = delta_xz.normalized() * _movement_cap_meters
 
 		# Path painting + STRICT "dry brush" cap: the anchor model's NET traversed ARC is the
@@ -2739,13 +2778,21 @@ func _update_drag(screen_pos: Vector2) -> void:
 				# rest of the drag. Only this frame's new leg is tested: every older leg was tested
 				# when it was painted, and retrace only erases. Ticket 12: an open core activation
 				# asks the core instead (the whole unit, every drop of this move, the debuff).
-				var difficult_m := DIFFICULT_CAP_IN / METERS_TO_INCHES
+				var difficult_m := _difficult_left()
 				if not _drag_hit_difficult and _strict_cap_meters > difficult_m:
 					_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
 				if _drag_hit_difficult and _strict_cap_meters > difficult_m:
 					_strict_cap_meters = difficult_m
+					_movement_cap_meters = difficult_m
 					committed = MoveLedger.truncate_to_length(MoveLedger.with_final(committed, head), difficult_m)
 					head = committed[committed.size() - 1]
+			elif _session_cap and _movement_cap_meters > _difficult_left() \
+					and _drag_touches_difficult(committed, committed[-1], head):
+				_drag_hit_difficult = true
+				_movement_cap_meters = _difficult_left()
+				var origin := Vector2(_drag_anchor_position.x, _drag_anchor_position.z)
+				head = origin + (head - origin).limit_length(_movement_cap_meters)
+				committed = MoveLedger.retrace(_drag_path_points, head, _retrace_tolerance_m())
 			# Commit the (capped) head forward once it has advanced a sample step.
 			if committed.is_empty():
 				committed = PackedVector2Array([head])
@@ -2816,10 +2863,10 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 		distance_changed.emit(consumed_inches, _drag_anchor_position, current_anchor_pos)
 
-		# STRICT feedback: report consumed vs the cap + the "dry" flag so the HUD shows
+		# Report consumed vs the cap + the "dry" flag so the HUD shows
 		# "X.X/Y.Y″" and a colour once the budget is spent.
-		if _strict_cap_meters > 0.0:
-			var cap_in := _strict_cap_meters * METERS_TO_INCHES
+		if _strict_cap_meters > 0.0 or _session_cap:
+			var cap_in := (_movement_cap_meters if _session_cap else _strict_cap_meters) * METERS_TO_INCHES
 			var reason := climb_reason
 			if _drag_hit_difficult:
 				reason += ("; " if not reason.is_empty() else "") + DIFFICULT_CAP_REASON
