@@ -373,8 +373,24 @@ func test_main_keyboard_shortcuts_and_modal_guards(timeout := 120000) -> void:
 		assert_float(_adjacent_gap_in(nodes[0], nodes[1])).is_equal_approx(before_modal, 0.001)
 		wd.visible = false
 
-	# ControlsOverlay lists +/- in the Unit group.
-	assert_str(ControlsOverlay.group_of("+/-")).is_equal("Unit")
+	# ControlsOverlay lists + / - in the Unit group and renders both '+' and '-' key caps.
+	assert_str(ControlsOverlay.group_of("+ / -")).is_equal("Unit")
+	var overlay := ControlsOverlay.new()
+	overlay.build(_main.get_node("UI/HUD"), _main.get_node("UI/HUD/InfoLabel") as Label)
+	overlay.open()
+	var cap_texts: Array[String] = []
+	for r: Node in overlay.root.find_children("*", "HBoxContainer", true, false):
+		if r.has_meta(&"keys") and String(r.get_meta(&"keys")) == "+ / -":
+			for lbl in r.find_children("*", "Label", true, false):
+				cap_texts.append((lbl as Label).text)
+	overlay.root.queue_free()
+	(
+		assert_bool("+" in cap_texts and "-" in cap_texts)
+		. override_failure_message(
+			"expected + and - key caps in ControlsOverlay, got %s" % str(cap_texts)
+		)
+		. is_true()
+	)
 
 
 func test_play_time_movement_gate_cost_and_no_gain_clamp_retained(timeout := 120000) -> void:

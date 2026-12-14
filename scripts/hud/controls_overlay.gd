@@ -10,7 +10,7 @@ extends RefCounted
 const GROUPS := [
 	["Camera", ["WASD", "Q/E", "Scroll"]],
 	["Selection", ["Left Click", "Alt + Click", "Double Click", "Right Click"]],
-	["Unit", ["R (hold)", "Shift+R", "1-9", "+/-", "B", "Shift+A", "Ctrl+C/V/D", "L", "Del", "Ctrl+Z / Ctrl+Y"]],
+	["Unit", ["R (hold)", "Shift+R", "1-9", "+ / -", "B", "Shift+A", "Ctrl+C/V/D", "L", "Del", "Ctrl+Z / Ctrl+Y"]],
 	["Measure & view", ["Shift + Click", "P", "K / Shift+K", "G / Shift+G", "F / Shift+F", "M / Shift+M", "T / Shift+T"]],
 	["Game", ["F7", "F8"]],
 ]
@@ -143,9 +143,13 @@ func _row(keys: String, text: String) -> HBoxContainer:
 	for i: int in alternatives.size():
 		if i > 0:
 			caps.add_child(HouseStyle.label("/", HouseStyle.CAPTION))
-		for k: String in alternatives[i].split("+"):
-			if k.strip_edges() != "":
-				caps.add_child(HouseStyle.key_cap(k.strip_edges()))
+		var alt := alternatives[i].strip_edges()
+		if alt == "+":
+			caps.add_child(HouseStyle.key_cap("+"))
+		else:
+			for k: String in alt.split("+"):
+				if k.strip_edges() != "":
+					caps.add_child(HouseStyle.key_cap(k.strip_edges()))
 	r.add_child(caps)
 	var what := HouseStyle.label(text, HouseStyle.BODY)
 	what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
