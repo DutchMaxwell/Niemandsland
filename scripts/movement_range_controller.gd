@@ -301,15 +301,15 @@ func _flush_band_trace(props: Dictionary) -> void:
 	var board: Dictionary = props.get("activation_board", {})
 	var trace := str(board.get("band_trace", ""))
 	board.erase("band_trace")
-	if trace.is_empty():
+	if trace.is_empty() or board.has("traced"):
 		return
-	var unit := str(props.get("name", ""))
-	var msg := trace if unit.is_empty() else "%s — %s" % [unit, trace]
+	board["traced"] = true
 	var n: Node = self
 	while n != null and not n.has_method("_log_rule_event"):
 		n = n.get_parent()
 	if n != null:
-		n._log_rule_event(BattleLog.Category.MOVEMENT, msg, false)
+		var unit := str(props.get("name", ""))
+		n._log_rule_event(BattleLog.Category.MOVEMENT, trace if unit.is_empty() else "%s — %s" % [unit, trace], false)
 
 
 ## The live overlay's type-at-point query, found once by node name (main owns the node; an
@@ -395,9 +395,12 @@ func _props_of(model_node: Node3D) -> Dictionary:
 	# Anchor the bands to the model's ACTUAL base: a per-model Tough upgrade enlarges it (the mesh
 	# stays natural-sized, but the base — and so the measuring edge — grows).
 	var effective := OPRArmyManager.effective_base_props(game_unit.unit_properties, model_tough_of(model_node))
+	# An unchanged base returns the unit's own dictionary. Keep the sampler and trace local to this query.
+	if is_same(effective, game_unit.unit_properties):
+		effective = effective.duplicate()
 	# Fold in aura-granted movement rules from the rest of the combined unit, so a hero's "Swift
 	# Aura" (which grants Swift to the whole unit) affects every model's reach — not just the
-	# hero's (#79 aura). effective_base_props already duplicated the dict, so this is non-mutating.
+	# hero's (#79 aura).
 	effective["rule_descriptions"] = _combined_unit_rule_descriptions(
 		game_unit, effective.get("rule_descriptions", {}))
 	return effective
