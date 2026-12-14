@@ -604,7 +604,7 @@ static func scaled_attacks_report(member: GameUnit, profile: Dictionary, sighted
 		int(profile.get("count", 1)), sighted, max_models, str(profile.get("name", "")), has_loadout, names, atks)
 	if str(ans.get("silence", "")) == "no_living_bearers" and member != null:
 		honesty_alarm("dead-weapon volley", "%s tried to fire '%s' with zero living bearers" % [member.get_name(), str(profile.get("name", ""))])
-	return {"attacks": int(ans.get("attacks", 0)), "silent": _volley_silence(str(ans.get("silence", "")))}
+	return {"attacks": int(ans["attacks"]), "bearers": int(ans["bearers"]), "silent": _volley_silence(str(ans["silence"]))}
 
 
 static func _volley_silence(code: String) -> String:
