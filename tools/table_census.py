@@ -3,7 +3,7 @@
 
 tools/table_census.json maps groups to "file:function" ids (a whole file when the id has
 no ':'). Per id: lines (function = its column-0 `func` up to the next top-level
-declaration; whole file = its line count) and callers: `name(` call sites (plus
+declaration, excluding the next function's leading `##` block; whole file = its line count) and callers: `name(` call sites (plus
 Callable/call("name") references) in scripts/ + tools/ (prod) and test/ (test). The
 report ends with `TABLE LINES LEFT: N`. The report is NOT committed: a committed copy changed its TOTAL rows and
 counter in every census PR, so every merge left the other open PRs in conflict on a generated file. --check compares
@@ -139,12 +139,16 @@ class Source:
         return all(n != name for _, n in self.funcs) and any(n == name for _, n in self.decls)
 
     def span(self, name):
-        """Lines of a function or top-level declaration: from its first line to the next column-0 declaration, so the
-        spans of one file never overlap and the comment block above a declaration belongs to the one before it."""
+        """Count up to the next top-level declaration. Between functions, leave out only the
+        contiguous column-zero doc block attached to the next function. Keep separator lines."""
         start = self.start(name)
         if start is None:
             return None
-        return next((i for i in range(start + 1, len(self.lines)) if TOP.match(self.lines[i])), len(self.lines)) - start
+        end = next((i for i in range(start + 1, len(self.lines)) if TOP.match(self.lines[i])), len(self.lines))
+        if end < len(self.lines) and FUNC.match(self.lines[start]) and FUNC.match(self.lines[end]):
+            while self.lines[end - 1].startswith("##"):
+                end -= 1
+        return end - start
 
     def code_span(self, name):
         """span without the blank and column-0 comment lines before the next declaration (they belong to that one)."""

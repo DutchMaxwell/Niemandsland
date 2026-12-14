@@ -5544,13 +5544,7 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController) ->
 ## seven sim sites read the raw bands and were 1" short for carriers. One
 ## wrapper, one future seam for further band-affecting rules.
 static func sim_move_bands(unit: GameUnit, movement: MovementRangeController = null) -> Dictionary:
-	var bands: Dictionary = move_bands_for_unit(unit, movement).duplicate()
-	var bonus := musician_move_bonus_in(unit)
-	if bonus > 0.0:
-		bands["advance"] = float(bands.get("advance", 6)) + bonus
-		bands["charge"] = float(bands.get("charge", bands.get("rush", 12))) + bonus
-		bands["rush"] = float(bands.get("rush", 12)) + bonus
-	return bands
+	return CoreActivation.rules_core().simulation_bands(move_bands_for_unit(unit, movement), musician_move_bonus_in(unit))
 
 
 static func musician_move_bonus_in(unit: GameUnit) -> float:
@@ -5929,55 +5923,73 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 		network_manager.broadcast_move_batch(batch)
 
 
-## Automodus decision 14 (maintainer play test 29.10.2026): after an AI unit is deployed and after every
-## move, each model turns (yaw only, +Z forward like ObjectManager.facing_rotation_to) to the nearest enemy
-## model on the table plane; in a melee to the nearest model of the `engaged` unit. No enemy on the table:
-## the facing stays. Presentation only, so nothing is logged (OPR has no facing rules): only ROUND bases
-## turn — an oval's footprint turns with its yaw (SeparationChecker.shape_for_model) and a regiment tray's
-## facing is an AoF:R rule, so both keep theirs. Player units and previews are never turned.
+## Automodus decision 14 + #4642: during deployment (`across_zone = true`), each round-base AI model turns
+## straight across the table toward the opposing deployment zone and keeps that facing through battle start
+## until it moves; after any move, charge, pile-in, or Ambush arrival (`across_zone = false`), each model turns
+## (yaw only, +Z forward like ObjectManager.facing_rotation_to) to the nearest enemy model on the table plane,
+## or in a melee to the nearest model of `engaged`. Presentation only, so nothing is logged (OPR has no facing
+## rules): only ROUND bases turn — an oval's footprint turns with its yaw (SeparationChecker.shape_for_model)
+## and a regiment tray's facing is an AoF:R rule, so both keep theirs. Player units and previews are never turned.
 var face_enemy := true   # false = the old path (the outcome-identity test runs both)
 ## Callable(slot) -> bool, main wires solo_ai_slots.has: a hotseat/online Automatic table builds this
 ## controller for geometry with ai_slot on a HUMAN side. Invalid (tests, tools) = ai_slot is a seat.
 var is_ai_seat := Callable()
 
 
-func face_nearest_enemy(unit: GameUnit, engaged: GameUnit = null) -> void:
+func face_nearest_enemy(unit: GameUnit, engaged: GameUnit = null, across_zone: bool = false) -> void:
 	if not face_enemy or _preview_depth > 0 or unit == null or army_manager == null or _is_regiment(unit) \
 			or unit_in_reserve(unit) or int(unit.unit_properties.get("player_id", 0)) != ai_slot \
 			or (is_ai_seat.is_valid() and not bool(is_ai_seat.call(ai_slot))):
 		return
-	var pool: Array = army_manager.get_all_game_units() if engaged == null else [engaged] + \
-		(engaged.get_attached_heroes() if engaged.has_method("get_attached_heroes") else [])
-	var half := _table_half_extents()
+	var across_yaw := NAN
 	var foes: Array = []
-	for g in pool:
-		var gu := g as GameUnit
-		if gu == null or unit_in_reserve(gu) or int(gu.unit_properties.get("player_id", 0)) == ai_slot:
-			continue
-		for p in alive_positions(gu):   # the army trays (reserves, the undeployed, cargo) stand off the table
-			if absf((p as Vector3).x) <= half.x and absf((p as Vector3).z) <= half.y:
-				foes.append(p)
-	if foes.is_empty():
-		return
+	if across_zone:
+		var c := Vector2.ZERO
+		if _deploy_zone_of.get(unit) is Rect2:
+			c = (_deploy_zone_of[unit] as Rect2).get_center()
+		if is_zero_approx(c.x) and is_zero_approx(c.y) and _deploy_alt.get("zone") is Rect2:
+			c = (_deploy_alt["zone"] as Rect2).get_center()
+		if is_zero_approx(c.x) and is_zero_approx(c.y):
+			var uc := unit_centre(unit)
+			c = Vector2(uc.x, uc.z)
+		if is_zero_approx(c.x) and is_zero_approx(c.y):
+			return
+		across_yaw = (PI if c.y > 0.0 else 0.0) if absf(c.y) >= absf(c.x) else (-PI * 0.5 if c.x > 0.0 else PI * 0.5)
+	else:
+		var pool: Array = army_manager.get_all_game_units() if engaged == null else [engaged] + \
+			(engaged.get_attached_heroes() if engaged.has_method("get_attached_heroes") else [])
+		var half := _table_half_extents()
+		for g in pool:
+			var gu := g as GameUnit
+			if gu == null or unit_in_reserve(gu) or int(gu.unit_properties.get("player_id", 0)) == ai_slot:
+				continue
+			for p in alive_positions(gu):   # the army trays (reserves, the undeployed, cargo) stand off the table
+				if absf((p as Vector3).x) <= half.x and absf((p as Vector3).z) <= half.y:
+					foes.append(p)
+		if foes.is_empty():
+			return
 	var batch: Array = []
 	for m in _moving_models(unit):   # incl. attached heroes, each judged by its own base
 		var mu: Variant = (m as ModelInstance).unit
 		if bool(((mu as GameUnit) if mu is GameUnit else unit).unit_properties.get("base_is_oval", false)):
 			continue
 		var node := (m as ModelInstance).node
-		var f: Vector3 = foes[nearest_index(node.global_position, foes)]
-		node.rotation.y = atan2(f.x - node.global_position.x, f.z - node.global_position.z)
+		if across_zone:
+			node.rotation.y = across_yaw
+		else:
+			var f: Vector3 = foes[nearest_index(node.global_position, foes)]
+			node.rotation.y = atan2(f.x - node.global_position.x, f.z - node.global_position.z)
 		if node.has_meta("network_id"):
 			batch.append_array([node.get_meta("network_id"), node.rotation.y])
 	if network_manager != null and not batch.is_empty() and network_manager.has_method("broadcast_rotation_batch"):
 		network_manager.broadcast_rotation_batch(batch)
 
 
-## Every AI unit faces the enemy: the deployment settled, or the battle begins (all doors start_game()).
+## Every AI unit faces straight across toward the opposing deployment zone: settlement and battle start.
 func face_army_at_enemy() -> void:
 	if army_manager != null:
 		for u in army_manager.get_game_units_for_player(ai_slot):
-			face_nearest_enemy(u as GameUnit)
+			face_nearest_enemy(u as GameUnit, null, true)
 
 
 func _on_army_phase_changed(phase: int) -> void:
@@ -8434,7 +8446,7 @@ func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array
 		if node != null and is_instance_valid(node):
 			node.global_position = Vector3(models[i].x, node.global_position.y, models[i].y)
 	_broadcast_positions(unit)
-	face_nearest_enemy(unit)
+	face_nearest_enemy(unit, null, true)
 
 
 var deploy_settle_held := 0   # units the finish held this game (none since the core settles every form), left as placed
@@ -9590,7 +9602,7 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 		if node != null and is_instance_valid(node):
 			node.global_position = Vector3(at[i].x, node.global_position.y, at[i].y)
 	_broadcast_positions(unit)
-	face_nearest_enemy(unit)   # deployment, Re-Deployment, Ambush arrival
+	face_nearest_enemy(unit, null, leg != "arrival")   # deployment / Re-Deployment face across; Ambush faces enemy
 
 
 ## Broadcast the unit's CURRENT model positions (incl. attached heroes) as one move batch (MP mirror).
