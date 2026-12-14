@@ -369,6 +369,7 @@ func test_the_table_melee_is_gone() -> void:
 ## RED: either function, or a call to one, back in main.gd.
 func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
 	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	assert_bool(_source(MAIN).contains("_solo_log_hit_mod")).override_failure_message("_solo_log_hit_mod is back in main.gd").is_false()
 	for name in ["_solo_hits", "_solo_apply_vs_marks"]:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
