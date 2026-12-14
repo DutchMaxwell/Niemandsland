@@ -28,6 +28,15 @@ func test_every_chapter_has_a_title_and_a_one_line_goal() -> void:
 		assert_str(String(c.get("goal", ""))).is_not_empty()
 
 
+func test_every_bundled_scenario_uses_volcanic_ash() -> void:
+	for chapter in Spielschule.chapters():
+		var path := String(chapter.scenario)
+		var scenario = JSON.parse_string(FileAccess.get_file_as_string(path))
+		assert_that(scenario).is_not_null()
+		var biome := String(scenario.table.biome)
+		assert_str(biome).override_failure_message("%s uses %s" % [path, biome]).is_equal("volcanic_ash")
+
+
 func test_chapter_one_is_available_because_its_scenario_ships() -> void:
 	# Chapter 1 bundles a scenario, so it is playable.
 	var s01 := Spielschule.chapter("S-01")

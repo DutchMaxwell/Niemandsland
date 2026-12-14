@@ -114,3 +114,21 @@ func test_idle_s10_stays_unfinished(timeout := 60000) -> void:
 	assert_array(SpielschuleLessons.steps_for("S-10")).is_not_empty()
 	assert_bool(progress.is_completed("S-10")).is_false()
 	await Boot.settle(get_tree())
+
+
+func test_skipping_the_only_step_does_not_award_a_result(timeout := 60000) -> void:
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var skip := card.get_node("Content/SkipButton") as Button
+	await Boot.settle(get_tree(), 5)
+	assert_bool(skip.is_visible_in_tree()).is_true()
+	var center := skip.get_global_rect().get_center()
+	Boot.motion_canvas(_main.get_viewport(), center)
+	Boot.click_canvas(_main.get_viewport(), center, true)
+	Boot.click_canvas(_main.get_viewport(), center, false)
+	await Boot.settle(get_tree())
+	var progress := SpielschuleProgress.new(TEST_CFG)
+	progress.load_from_disk()
+	assert_bool(progress.is_completed("S-10")).is_false()
+	assert_bool(progress.is_skipped("S-10")).is_true()
+	assert_str(card.get_node("Content/StepText").text).contains("Chapter skipped")
+	assert_bool(card.get_node("Content/ChapterListButton").is_visible_in_tree()).is_true()

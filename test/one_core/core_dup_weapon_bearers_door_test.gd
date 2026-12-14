@@ -126,3 +126,29 @@ func test_epoch_88_replays_the_by_name_count(timeout := 120000) -> void:
 	var dice := await _volley(88, 8)
 	assert_int(CoreActivation.ai_runs).is_equal(1)
 	assert_array(dice).override_failure_message("EPOCH_88 keeps the by-name count, got %s" % [dice]).is_equal([8, 8])
+
+func test_shot_rows_keep_live_copies_separate_from_sight_and_stay_in_cue_order() -> void:
+	var unit := E2EBoot.make_unit(_main, 2, "Volley", [
+		Vector3(-0.1, 0, 0), Vector3(-1, 0, 0), Vector3(-1, 0, 0.04), Vector3(-1, 0, 0.08)])
+	var target := E2EBoot.make_unit(_main, 1, "Target", [Vector3.ZERO])
+	for u in [unit, target]:
+		u.unit_properties.merge({"game_system": "gf", "special_rules": []}, true)
+		_main.opr_army_manager.game_units[(u as GameUnit).unit_id] = u
+	var rows := []
+	for stats in [[2, 1], [3, 1], [2, 2]]:
+		var profile := {"name": "Twin", "attacks": stats[0], "count": stats[1]}
+		rows.append({"member": unit, "reach": 12, "max": 4, "profile": profile})
+	for i in 3:
+		(unit.models[i] as ModelInstance).properties["weapons"] = [{"name": "Twin", "attacks": [2, 1, 1][i]}]
+	var rolling := CoreActivation._record_shots(_main, unit, target, rows, false)
+	assert_array(rolling).is_equal([rows[0], rows[2]])
+	for i in 3:
+		var d: Dictionary = SoloHarness.shot_eligibility(_main, rows[i], target)
+		assert_array([d.sighted, d.pairs.size(), d.bearers, d.report.attacks, d.report.silent]).is_equal(
+			[[1, 1, 1, 2, ""], [1, 1, 0, 0, "no living bearers"], [1, 1, 2, 1, ""]][i])
+		assert_int(int(d.report.get("bearers", -2))).is_equal(int(d.bearers))
+	for model in unit.models:
+		(model as ModelInstance).properties.erase("weapons")
+	rows[0].profile = {"name": "Twin", "attacks": 8, "count": 2}
+	var missing: Dictionary = SoloHarness.shot_eligibility(_main, rows[0], target)
+	assert_array([missing.bearers, missing.report.attacks, missing.report.silent]).is_equal([-1, 2, ""])

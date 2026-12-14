@@ -49,7 +49,6 @@
       "scripts/solo/solo_controller.gd:is_eligible"
     ],
     "targeting": [
-      "scripts/main.gd:_solo_shot_eligibility",
       "scripts/solo/solo_controller.gd:effective_attacks"
     ],
     "cover": [],
@@ -70,7 +69,6 @@
       "scripts/movement_range_controller.gd:_with_bounding",
       "scripts/movement_range_controller.gd:_with_musician",
       "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/solo/solo_controller.gd:charge_illegal_why",
       "scripts/solo/solo_controller.gd:move_bands_for_unit",
       "scripts/solo/solo_controller.gd:sim_move_bands"
     ]
@@ -532,6 +530,7 @@
         "targeting"
       ],
       "adapters": {
+        "scripts/main.gd:_solo_shot_eligibility": "Packs the live profile and grant facts for the core sight waiver, forwards sight pairs and the core bearer report in cue order, and logs own-gap refusals.",
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
         "scripts/solo/solo_controller.gd:scaled_attacks_report": "packs raw living-model weapon entries for NmlCore.combat_scaled_attacks_report, emits the dead-weapon alarm on the core's no_living_bearers code, and words the silence code; decides nothing",
         "scripts/solo/solo_controller.gd:_volley_silence": "words the core's VolleySilence code for the battle log; decides nothing",
@@ -554,6 +553,7 @@
         "scripts/movement_range_controller.gd:_flush_band_trace": "Writes the band-trace verdict to the battle log and clears the trace key; decides nothing.",
         "scripts/movement_range_controller.gd:_terrain_sampler": "Locates and caches TerrainOverlay.get_terrain_at_world_position from the scene tree; decides nothing.",
         "scripts/solo/core_activation.gd:bounding_worst_reach_in": "Calls the core door NmlCore.bounding_place and converts {dice, plus} to the upper-bound D3 reach for human ring and drag-cap previews; decides no rule.",
+        "scripts/solo/solo_controller.gd:charge_illegal_why": "Formats the first clause returned by NmlCore.charge_gate using the core gap and band, or forwards the lookup error. It decides nothing.",
         "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
         "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
@@ -1382,10 +1382,6 @@
     "scripts/main.gd:_solo_round_start": [
       "scripts/main.gd:_solo_end_round"
     ],
-    "scripts/main.gd:_solo_shot_eligibility": [
-      "scripts/solo/core_activation.gd:_present",
-      "scripts/solo/core_activation.gd:_record_shots"
-    ],
     "scripts/main.gd:_solo_shred_facet_applies": [
       "scripts/main.gd:_solo_stamp_unit_shred"
     ],
@@ -1441,11 +1437,6 @@
       "scripts/solo/solo_controller.gd:spell_candidates",
       "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
       "scripts/solo/solo_controller.gd:_ai_pick_flank"
-    ],
-    "scripts/solo/solo_controller.gd:charge_illegal_why": [
-      "scripts/solo/solo_controller.gd:_act",
-      "scripts/solo/solo_controller.gd:player_intent",
-      "scripts/solo/solo_controller.gd:suggest_target"
     ],
     "scripts/solo/solo_controller.gd:eligible_ai_units": [
       "scripts/main.gd:_solo_after_activation",
