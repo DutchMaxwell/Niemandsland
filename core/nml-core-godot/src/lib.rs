@@ -3677,6 +3677,7 @@ impl NmlCore {
         if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
                 u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
             out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+            out.set("strafe_round", pick.strafe_round);
         } else { out.set("ok", false); }
         out
     }
