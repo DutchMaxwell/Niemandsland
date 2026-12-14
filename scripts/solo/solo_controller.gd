@@ -4621,6 +4621,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 	var fallback: Dictionary = {}      # first officially-valid spell (kept when better filters find nothing)
 	var fallback_targets: Array = []
 	var fallback_ev := 0.0
+	var unchanged: Array[String] = []
 	for idx in order:
 		var entry: Dictionary = spells[idx]
 		var threshold := int(entry.get("threshold", 0))
@@ -4636,10 +4637,10 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 			valid = false
 			why = "not enough tokens"
 		else:
-			targets = _spell_targets(unit, member, entry)
+			targets = _spell_targets(unit, member, entry, skip_zero_ev or ev_best_pick, unchanged)
 			if targets.is_empty():
 				valid = false
-				why = "no valid target"
+				why = "already active" if unchanged.has(entry["name"]) else "no valid target"
 			else:
 				ev = _targets_ev(targets)
 		candidates_rec.append({"name": str(entry.get("name", "?")), "ev": ev,
@@ -4666,11 +4667,12 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 		chosen_targets = fallback_targets
 		chosen_ev = fallback_ev
 	if chosen.is_empty():
+		var reason := ", ".join(unchanged) + " already active" if not unchanged.is_empty() else ""
 		record_decision({"kind": "cast_skip", "unit": member.get_name(),
-			"rule": "Solo v3.5.0 'Caster': D3+X pick, cycle-to-valid — no valid spell, don't cast",
-			"candidates": candidates_rec, "chosen": "hold tokens", "why": "no castable spell",
+			"rule": "Hold tokens for unchanged effects" if not reason.is_empty() else "Solo v3.5.0 'Caster': D3+X pick, cycle-to-valid — no valid spell, don't cast",
+			"candidates": candidates_rec, "chosen": "hold tokens", "why": reason if not reason.is_empty() else "no castable spell",
 			"data": {"d3": d3, "caster_x": caster_x, "tokens": tokens}})
-		hold_out.append("no castable spell (out of range, unaffordable, or not yet modeled)")
+		hold_out.append(reason if not reason.is_empty() else "no castable spell (out of range, unaffordable, or not yet modeled)")
 		return {}
 	# — Token economy (officially open — the EV heuristics fill it): boost from OTHER friendly casters
 	#   within 18" LoS (+1 each), gated by the difficulty's spend_boosts (default sharp AI spends). —
@@ -4837,11 +4839,35 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 	return out
 
 
-func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary) -> Array:
+## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
+static func _already_active(cand: GameUnit, fields: Dictionary) -> bool:
+	for record: Dictionary in cand.unit_properties.get("spell_records", []):
+		if bool(record.get("used", false)):
+			continue
+		var active := record.duplicate()
+		active.erase("granted_to")
+		active.erase("used")
+		if active == fields:
+			return true
+	return false
+
+
+func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded: bool, unchanged: Array[String]) -> Array:
 	var target_spec: Dictionary = entry.get("target", {})
 	var count := maxi(int(target_spec.get("count", 1)), 1)
 	var cands: Array = []
+	var effect: Dictionary = entry.get("effect", {})
+	var fields := {}
+	if graded and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_95_PARITY_BATCH \
+			and effect.get("kind") in ["buff", "debuff"] and not effect.get("no_live_grant", false):
+		fields = SpellsRegistry.effect_fields(entry["name"], effect)
+		if not fields.is_empty():
+			fields["duration"] = "once" if spell_lasts_once(army_manager, member, entry["name"], effect) else "round"
 	for cu in spell_candidates(unit, entry, ai_slot, human_slot):
+		if not fields.is_empty() and _already_active(cu, fields):
+			if not unchanged.has(entry["name"]):
+				unchanged.append(entry["name"])
+			continue
 		cands.append({"unit": cu, "ev": _spell_ev_for(unit, member, entry, cu)})
 	if cands.is_empty():
 		return []
@@ -6734,6 +6760,16 @@ static func cast_pick_step(picked: Array, want: int, valid: Array, target) -> Di
 	v2.erase(target)
 	return {"picked": p2, "valid": v2, "done": p2.size() >= maxi(want, 1) or v2.is_empty(),
 		"unpicked": false}
+
+
+static func spell_lasts_once(army: OPRArmyManager, caster: GameUnit, spell_name: String, effect: Dictionary) -> bool:
+	if army != null and army.has_method("get_spells_for_unit"):
+		for sp in army.get_spells_for_unit(caster):
+			if str((sp as Dictionary).get("name", "")) == spell_name:
+				var t := str((sp as Dictionary).get("effect", ""))
+				if not t.is_empty():
+					return spell_text_lasts_once(t)
+	return bool(effect.get("once", str(effect.get("duration", "")) == "once"))
 
 
 ## Maintainer rules check (31.07.): a spell marker's duration comes from the spell's OWN text.
