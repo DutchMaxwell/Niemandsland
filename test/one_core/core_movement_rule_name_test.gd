@@ -15,6 +15,9 @@ class NameProbe extends RefCounted:
 	func printed_move_delta(system: String, rule: String, swift: bool) -> Variant:
 		return real.printed_move_delta(system, rule, swift)
 
+	func fold_move_bands(advance: int, rush: int, charge_extra: int, spell_advance: int, spell_rush: int) -> PackedInt64Array:
+		return real.fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)
+
 
 func test_the_name_list_preserves_empty_slots_case_and_repeated_rules() -> void:
 	var core := CoreActivation.rules_core()
