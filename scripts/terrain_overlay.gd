@@ -3324,7 +3324,8 @@ func _create_textured_container(obj: Dictionary) -> StaticBody3D:
 	var colourway: String = _container_theme + colourways[rng.randi() % colourways.size()]
 	var side_mat := _container_panel_material(colourway + "_side")
 	var end_mat := _container_panel_material(colourway + "_end")
-	var top_mat := _container_panel_material(colourway + "_top")
+	# The volcanic roof panels show bright green crystals. Close the lid with the matching weathered steel.
+	var top_mat := side_mat if _container_theme == "volcanic_" else _container_panel_material(colourway + "_top")
 	if side_mat == null or end_mat == null or top_mat == null:
 		return _create_procedural_container()  # mid-download safety net
 

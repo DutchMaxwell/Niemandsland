@@ -10,9 +10,15 @@ const IN2M := 0.0254
 
 class RecordingContainers extends ContainersLibrary:
 	var asked := 0
+	var cached := false
 
 	func all_panels_cached(_theme_prefix: String = "") -> bool:
-		return false
+		return cached
+
+	func get_texture(panel: String) -> Texture2D:
+		var texture := GradientTexture1D.new()
+		texture.resource_name = panel
+		return texture
 
 	func ensure_all_panels(_theme_prefix: String = "") -> bool:
 		asked += 1
@@ -89,6 +95,29 @@ func test_a_grimdark_table_still_asks_for_the_container_panels() -> void:
 		_fake.get_parent().remove_child(_fake)
 		_fake.free()
 		_fake = null
+
+
+func test_only_volcanic_containers_get_a_closed_steel_roof() -> void:
+	_table("gf")
+	var overlay := _overlay()
+	(overlay._containers_library as RecordingContainers).cached = true
+	overlay.update_placed_objects(_blockers(), Vector2(6, 4), 0.0)
+	var edges: Array = overlay.get_blocker_edges_world()
+	assert_int(edges.size()).is_equal(4)
+	for biome in ["volcanic_ash", "frozen_tundra", "volcanic_ash", "temperate_grassland"]:
+		overlay.set_biome(biome)
+		var side := ""
+		var roof := ""
+		for face: MeshInstance3D in _meshes(overlay._object_instances[0]):
+			var material := face.material_override as StandardMaterial3D
+			if is_equal_approx(face.rotation.x, -PI / 2.0):
+				roof = material.albedo_texture.resource_name
+			elif face.rotation.is_zero_approx():
+				side = material.albedo_texture.resource_name
+		assert_str(side).ends_with("_side")
+		var suffix := "_side" if biome == "volcanic_ash" else "_top"
+		assert_str(roof).is_equal(side.trim_suffix("_side") + suffix)
+		assert_array(overlay.get_blocker_edges_world()).is_equal(edges)
 
 
 func test_without_a_main_the_look_is_the_grimdark_one() -> void:
