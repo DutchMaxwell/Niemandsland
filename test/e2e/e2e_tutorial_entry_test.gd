@@ -80,10 +80,7 @@ func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 6000
 		.contains("Tutorial started")
 	assert_str(log_text).contains("tool track")
 
-	# Stop here, and do it BEFORE any further frame simulation. _on_table_revealed (itself
-	# deferred) would call_deferred("_start_tutorial"), which awaits the board load in a
-	# 120s poll loop — the routing facts are already asserted above, so the director must
-	# never actually run in this suite.
+	# Disable the director before the deferred board load starts.
 	_main._tutorial_mode = false
 
 	await _finish_board_load()
@@ -190,3 +187,32 @@ func test_loading_an_own_save_mid_tutorial_gives_it_autosave_back(timeout := 600
 	SoloHarness.tutorial_mode(_main, false)
 	_piece.free()
 	await _finish_board_load()
+
+
+func test_unavailable_models_hold_the_board_until_retry(timeout := 60000) -> void:
+	ProjectSettings.set_setting("niemandsland/tutorial_mode", true)
+	_runner = scene_runner(Boot.MAIN_SCENE)
+	_main = _runner.scene()
+	var library: ModelLibrary = _main.opr_army_manager.model_library
+	library.apply_manifest_text('{"models":{}}')
+	await Boot.settle(get_tree())
+	var prompt: PromptCard
+	for child in _main.get_children():
+		if child is PromptCard and child.title == "Miniatures unavailable":
+			prompt = child
+	assert_object(prompt).is_not_null()
+	if prompt == null:
+		return
+	assert_bool(_main.opr_army_manager.game_units.is_empty()).is_true()
+	assert_object(_main.get_node_or_null("TutorialDirector")).is_null()
+	assert_str(prompt.cancel_button.text).is_equal("Main menu")
+	library.apply_manifest_text(FileAccess.get_file_as_string(ModelLibrary.BUNDLED_MANIFEST_PATH))
+	SoloHarness.tutorial_mode(_main, false)
+	prompt.ok_button.pressed.emit()
+	await _finish_board_load()
+	# The base itself can have an ArrayMesh. Check the fallback body's sphere directly.
+	for unit: GameUnit in _main.opr_army_manager.get_all_game_units():
+		for model in unit.models:
+			for child in model.node.get_children():
+				if child is MeshInstance3D:
+					assert_bool(child.mesh is SphereMesh).override_failure_message(unit.get_name()).is_false()

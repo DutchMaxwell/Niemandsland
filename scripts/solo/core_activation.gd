@@ -40,6 +40,24 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
+## makes the whole set unsuitable for the core's on-table activation query.
+static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+	var ids := PackedStringArray()
+	var rows := PackedInt64Array()
+	for u in units:
+		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
+			return {"ok": false, "reason": "unit_id"}
+		var host := u.get_attached_to() as GameUnit
+		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) or army.transport_of(u) != null:
+			return {"ok": false, "reason": "reserve_or_cargo"}
+		ids.append(u.unit_id)
+		rows.append(int(u.is_activated))
+		rows.append(u.get_alive_count())
+		rows.append(host.get_alive_count() if host != null else -1)
+	return rules_core().activation_set(ids, rows, AiActRecorder.rules_epoch)
+
+
 ## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
 ## its living models' positions and base radii and the models it was built with, over the controller's board read
 ## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
@@ -315,6 +333,7 @@ static func speed_feat_spend(sc: SoloController, gu: GameUnit, h := 0) -> Dictio
 ## inches its pick took go in; the core adds every band rule, the target's Rapid Charge Mark and Melee Shrouding. `{"ok": true,
 ## "advance", "rush", "reach" (charge band without the Mark), "rapid_mark_in", "charge", "charge_band", "shroud"}`, else ok false.
 ## Pass null before selecting a target. Only a selected target can supply a mark or shrouding.
+## On move_board(sc, unit), gather_advance and gather_rush include that unit's board verdict before activation choices.
 static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target: GameUnit, bounding_in: float, feat: Dictionary,
 		vr_charge_in := 0.0) -> Dictionary:
 	if h == 0:
@@ -328,7 +347,7 @@ static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target:
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
 ## `stamp` may edit the plain form before the core reads it. 0 without a core or when the header is refused.
-static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) -> int:
+static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, gather: GameUnit = null) -> int:
 	var core: Object = sc._core_node_ready()
 	if core == null or sc.army_manager == null:
 		return 0
@@ -355,7 +374,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 			if sig != sc._core_terrain_sig and bool(core.set_terrain(syn)):
 				sc._core_terrain_sig = sig
 		SoloController.core_join_units(core, state)
-	var plain := BattleSim.state_to_plain(state)
+	var plain := BattleSim.state_to_plain(state, true, gather, sc.movement_range)
 	if stamp.is_valid():
 		stamp.call(plain)
 	AiActRecorder._stamp_gate_reads(state, plain)
@@ -1189,7 +1208,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var prev_actor := _beat_actor
 			if not ai and prev_actor == null and not _beats_paid(transcript):
 				_beat_actor = unit   # #4316: no table runs a player's beats, the core resolves them with the action: it writes them first
-			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
+			var delta := _preserve_placed_cast_move_stamps(
+				unit, transcript, keep_handle, _tokens_the_core_changed(core, h, r.get("delta", []))
+			)
+			await land_delta(main, delta, start_models, landed,
 				new_breaks(core, h, r.get("illegal", [])))
 			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
@@ -3090,11 +3112,15 @@ static func _land_once_latches(main, gu: GameUnit, d: Dictionary) -> void:
 			main._sync_unit_property(gu, PRECISION_FLAGS[str(name)], true)
 
 
-## C-13: the unit's Growth Markers count after the activation (the delta's `growth_markers`). `State` keeps ONE counter per unit, the
-## table one property per rule (`growth_<rule>`, what `_ledger_of` sums): the table's writers (`_solo_growth_on_kill`, the ignore-wound
-## bank) did not run on a path the core resolved, so the core's count lands on the unit's rule. A unit with no such rule or with two
-## cannot be attributed: reported, nothing written. A count the table already holds is no news.
+## Apply the absolute balance of each named rule once. An aggregate alone still needs a unique owner.
 static func _land_growth(main, gu: GameUnit, d: Dictionary) -> void:
+	var balances: Dictionary = d.get("growth_by_rule", {})
+	if not balances.is_empty():
+		for rule in balances:
+			var key := "growth_%s" % str(rule).to_snake_case()
+			if int(gu.unit_properties.get(key, 0)) != int(balances[rule]):
+				main._sync_unit_property(gu, key, int(balances[rule]))
+		return
 	var keys: Array = RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers").map(
 		func(e: Variant) -> String: return "growth_%s" % str((e as Dictionary)["name"]).to_snake_case())
 	var held := 0
@@ -3454,6 +3480,49 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 	return out
 
 
+## On a mid-activation human cast after a move (`[begin, placed, casts, ..]`, `keep_handle`), the core measures the cast
+## from the placement and puts the caster chain back on its pre-move start so the later intent still accounts for the whole
+## path (`activation.rs`). Because that cast-only step did not resolve movement, its delta still carries the pre-move
+## `moved_round` and `act_moved_round` stamps for the activating chain alongside the token spend. Drop only those two
+## pre-move stamps for the activating chain on this placed cast-only landing so the live table keeps its drop stamps until
+## End/Fire/Charge checks them; every other stamp, every other unit, stationary casts and the final End check stay intact.
+static func _preserve_placed_cast_move_stamps(
+	unit: GameUnit, transcript: Array, keep_handle: bool, delta: Array
+) -> Array:
+	if not keep_handle or unit == null:
+		return delta
+	var has_placed := false
+	var has_casts := false
+	for e in transcript:
+		var kind := str((e as Dictionary).get("t", ""))
+		if kind == "placed":
+			has_placed = true
+		elif kind == "casts":
+			has_casts = true
+	if not has_placed or not has_casts:
+		return delta
+	var chain := {unit.unit_id: true}
+	if unit.has_method("get_attached_heroes"):
+		for hero in unit.get_attached_heroes():
+			if hero is GameUnit:
+				chain[(hero as GameUnit).unit_id] = true
+	var attached_host: Variant = unit.unit_properties.get("attached_to")
+	if attached_host is GameUnit:
+		chain[(attached_host as GameUnit).unit_id] = true
+	var out: Array = []
+	for d in delta:
+		var row: Dictionary = d
+		if chain.has(str(row.get("unit", ""))) and row.has("stamps"):
+			var stamps: Dictionary = (row["stamps"] as Dictionary).duplicate()
+			if stamps.has("moved_round") or stamps.has("act_moved_round"):
+				stamps.erase("moved_round")
+				stamps.erase("act_moved_round")
+				row = row.duplicate()
+				row["stamps"] = stamps
+		out.append(row)
+	return out
+
+
 ## P4.0-4d: the table-owned per-activation ledger the delta now carries (inventory class (a)): the fatigue flag and the
 ## unspent spell tokens. A plain activation changes neither and the table's own writer owns both, so a difference is a
 ## core/table split (reported); the core's value lands either way, as `shaken` does.
@@ -3713,7 +3782,7 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
 	if r.is_empty() or bool(r.get("ok", false)):
 		return false
-	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")))
+	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
 	main._show_toast(str(r.get("reason", "")))
 	return true
 
@@ -3767,6 +3836,19 @@ static func _post_melee_refused(main, gu: GameUnit, pm: Dictionary) -> bool:
 	return true
 
 
+## Only an ordinary open move spends its earlier drops. A replacement or consolidation has its own origin.
+static func pickup_paths(main, gu: GameUnit) -> Dictionary:
+	if gu == null or not session_open(gu.unit_id) or not on_move_path(main, gu) or replacing(gu) \
+			or _sessions[gu.unit_id].has("post_melee"):
+		return {}
+	var alive := gu.get_alive_models()
+	var trails := session_trails(main, gu, {}, true)
+	var paths := {}
+	for i in alive.size():
+		paths[alive[i].node] = trails[i]
+	return paths
+
+
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
@@ -3803,7 +3885,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 ## then the drag in flight (`now`: model id -> path, ObjectManager.drag_paths(); a refused drop is never recorded). A model
 ## that did not walk, or whose path does not run unbroken from where the core captured it to where it stands (the ledger
 ## and the board disagree: a take-back, a move the ledger never saw), gets [] and is checked by its chord, as before.
-static func session_trails(main, gu: GameUnit, now: Dictionary) -> Array:
+static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false) -> Array:
 	var s: Dictionary = _sessions[gu.unit_id]
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
 	var walked := {}   # model id -> its paths in drop order
@@ -3820,7 +3902,10 @@ static func session_trails(main, gu: GameUnit, now: Dictionary) -> Array:
 		if now.has(id):
 			paths.append(now[id])
 		var end: Vector2 = (now[id] as PackedVector2Array)[-1] if now.has(id) else Vector2(m.node.global_position.x, m.node.global_position.z)
-		out.append(_unbroken(paths, begun.get(m, Vector2.INF), end))   # a drag path ends where its model stands (ticket 12: or will)
+		var path := _unbroken(paths, begun.get(m, Vector2.INF), end)
+		if preview and path.is_empty() and begun.has(m):   # the same chord the core uses for a broken trail
+			path = PackedVector2Array([begun[m], end])
+		out.append(path)
 	return out
 
 
@@ -4358,10 +4443,10 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
 ## The caller releases it.
-static func move_board(sc: SoloController) -> int:
+static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
 	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
 		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
-			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget}, -1, gather)
 
 
 ## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).

@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## Compare the live writers with a real volley from the same pre-award board.
-## Only the comparison is under test. No attempt to allocate an ambiguous total.
+## Older recordings keep the aggregate. Newer results identify the rule that earned each marker.
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Growth := preload("res://test/support/growth_harness.gd")
 const Table := preload("res://test/parity/parity_table.gd")
@@ -13,9 +13,11 @@ var _main: Node
 var _core: Object
 var _markers: Array
 var _handles: Array = []
+var _epoch_before: int
 
 
 func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
 	Boot.arm_harness_mode()
 	_root_before = Boot.root_children(get_tree())
 	_markers = SoloController.mission_markers
@@ -31,6 +33,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
 	for h in _handles:
 		_core.release(h)
 	_handles.clear()
@@ -106,6 +109,7 @@ func test_kill_credits_both_joined_owners_up_to_their_own_cap() -> void:
 
 
 func test_two_growth_keys_cannot_receive_an_unattributed_kill() -> void:
+	AiActRecorder.rules_epoch = 144
 	var att := _attacker("Piercing Frenzy", "dark_elf_raiders")
 	att.unit_properties["item_grants"] = {"item": ["Regenerative Strength"]}
 	att.unit_properties["growth_regenerative_strength"] = 1
@@ -119,13 +123,33 @@ func test_two_growth_keys_cannot_receive_an_unattributed_kill() -> void:
 	assert_int(_total(att)).is_equal(1)
 	Growth.credit_kill(_main, att)
 	assert_int(_total(att)).is_equal(2)
-	# Known defect: the core counts a wound marker against the kill cap on the second wipe.
+	# Prior recordings counted a wound marker against the kill cap on the second wipe.
 	var before := _total(att)
 	var next := _volley(att, foe)
 	assert_int(next[foe.unit_id].alive).is_equal(0)
 	Growth.credit_kill(_main, att)
 	assert_int(_after(next, att, before)).is_equal(2)
 	assert_array([att.unit_properties.growth_piercing_frenzy, att.unit_properties.growth_regenerative_strength]).is_equal([2, 1])
+
+
+func test_two_kills_and_one_ignored_wound_round_trip_from_epoch_145() -> void:
+	AiActRecorder.rules_epoch = 145
+	var att := _attacker("Piercing Frenzy", "dark_elf_raiders")
+	att.unit_properties["item_grants"] = {"item": ["Regenerative Strength"]}
+	att.unit_properties["growth_regenerative_strength"] = 1
+	var foe := _target()
+	for kills in [1, 2, 2]:
+		var before := _total(att)
+		var rows := _volley(att, foe)
+		assert_int(rows[foe.unit_id].alive).is_equal(0)
+		assert_int(_after(rows, att, before)).is_equal(kills + 1)
+		if rows.has(att.unit_id):
+			var award: Dictionary = rows[att.unit_id]
+			assert_dict(award.get("growth_by_rule", {})).is_equal({"Piercing Frenzy": kills, "Regenerative Strength": 1})
+			CoreActivation._land_growth(_main, att, award)
+			CoreActivation._land_growth(_main, att, award)
+		assert_int(int(att.unit_properties.get("growth_piercing_frenzy", 0))).is_equal(kills)
+		assert_int(att.unit_properties.growth_regenerative_strength).is_equal(1)
 
 
 func test_an_arrival_swept_at_round_start_does_not_tick_again_in_the_volley() -> void:

@@ -45,9 +45,7 @@
     "coherency": [
       "scripts/solo/solo_controller.gd:_regroup_pick"
     ],
-    "round_flow": [
-      "scripts/solo/solo_controller.gd:is_eligible"
-    ],
+    "round_flow": [],
     "targeting": [
       "scripts/solo/solo_controller.gd:effective_attacks"
     ],
@@ -56,9 +54,6 @@
     "morale": [],
     "objectives": [],
     "movement": [
-      "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS",
-      "scripts/movement_range_controller.gd:QUICK_BONUS",
-      "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS",
       "scripts/movement_range_controller.gd:move_bands_for_props",
       "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
       "scripts/movement_range_controller.gd:_note_band_rule",
@@ -68,9 +63,7 @@
       "scripts/movement_range_controller.gd:_with_human_move_rules",
       "scripts/movement_range_controller.gd:_with_bounding",
       "scripts/movement_range_controller.gd:_with_musician",
-      "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/solo/solo_controller.gd:move_bands_for_unit",
-      "scripts/solo/solo_controller.gd:sim_move_bands"
+      "scripts/movement_range_controller.gd:_activation_bands"
     ]
   },
   "ai_layer": {
@@ -456,8 +449,10 @@
         "scripts/main.gd:_solo_final_round_active": "names the final round on the Next Round button from the core door final_round; UI text, decides nothing",
         "scripts/main.gd:_solo_mobile_marker_round_start": "asks the core door marker_walks which mission markers walk and vip_walk_z where to, then hands the point to the defender's click prompt or applies the core's point; decides nothing",
         "scripts/main.gd:_solo_round_start": "runs the round-start beats of the solo and the both-AI table in the order the core door round_start_beats names (SoloController.round_start_beats); each beat is its own function; decides nothing",
-        "scripts/solo/solo_controller.gd:eligible_ai_units": "lists the AI side's units through is_eligible (eligible_units_for); the eligibility rule is is_eligible's; decides nothing",
-        "scripts/solo/solo_controller.gd:eligible_units_for": "lists one side's units that is_eligible accepts; the eligibility rule is is_eligible's; decides nothing",
+        "scripts/solo/core_activation.gd:activation_pool": "packs one owner's on-table facts for activation_set, declining unrepresented sets as a whole; decides no eligibility",
+        "scripts/solo/solo_controller.gd:eligible_ai_units": "lists the AI side's units through eligible_units_for; decides nothing",
+        "scripts/solo/solo_controller.gd:eligible_units_for": "resolves ordered activation_set IDs or asks the scalar door for every unit of an unsupported set; decides nothing",
+        "scripts/solo/solo_controller.gd:is_eligible": "passes live unit, host, reserve and ride facts to live_unit_eligible for individual checks and refused pools; decides nothing",
         "scripts/solo/solo_controller.gd:pending_replies_at_round_start": "AI pump bookkeeping: one reply owed iff the core's first turn is the AI's; decides nothing",
         "scripts/solo/solo_controller.gd:reset_round_claims": "clears the AI's per-round claims ledger (overkill claims, marker runners, sidestep budget) at a round start; AI bookkeeping, decides no rule",
         "scripts/solo/solo_controller.gd:round_start_beats": "asks the core door round_start_beats for the round-start beat order; decides nothing",
@@ -556,8 +551,10 @@
         "scripts/solo/solo_controller.gd:charge_illegal_why": "Formats the first clause returned by NmlCore.charge_gate using the core gap and band, or forwards the lookup error. It decides nothing.",
         "scripts/solo/solo_controller.gd:charge_from_in": "Forwards living bases, centre_in and pre-drag start_xz to CoreActivation.charge_from_in; decides nothing.",
         "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
+        "scripts/solo/solo_controller.gd:sim_move_bands": "Forwards raw bands and the bearer bonus to NmlCore.simulation_bands while recording the board.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
-        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions and radii for NmlCore.grounded_in_terrain (terrain::majority_in_terrain_within) and writes the band_trace wording once; decides nothing."
+        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions, per-model radii, props fallback radius and rules_epoch for NmlCore.grounded_in_terrain (terrain::grounded_in_terrain_at_epoch) and writes the band_trace wording once; decides nothing.",
+        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing."
       }
     },
     "weapon_profiles": {
@@ -1101,6 +1098,7 @@
       "scripts/radial_menu_controller.gd:_begin_disembark_ghost",
       "scripts/radial_menu_controller.gd:_offer_spill_ghost",
       "scripts/solo/battle_sim.gd:capture",
+      "scripts/solo/core_activation.gd:activation_pool",
       "scripts/solo/core_activation.gd:crossed_plain",
       "scripts/solo/solo_controller.gd:_aircraft_heading",
       "scripts/solo/solo_controller.gd:_aura_casters",
@@ -1481,15 +1479,6 @@
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
-    "scripts/movement_range_controller.gd:QUICK_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:RAPID_ADVANCE_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:RAPID_RUSH_BONUS": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
     "scripts/movement_range_controller.gd:_activation_bands": [
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
@@ -1509,8 +1498,7 @@
     ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",
-      "scripts/object_manager.gd:_human_bands",
-      "scripts/solo/solo_controller.gd:move_bands_for_unit"
+      "scripts/object_manager.gd:_human_bands"
     ],
     "scripts/movement_range_controller.gd:bands_for_unit_board": [
       "scripts/solo/solo_controller.gd:move_bands_for_unit"
@@ -1528,23 +1516,6 @@
     ],
     "scripts/movement_range_controller.gd:ui_bands_for_model": [
       "scripts/object_manager.gd:_human_bands"
-    ],
-    "scripts/solo/solo_controller.gd:move_bands_for_unit": [
-      "scripts/main.gd:solo_begin_auto",
-      "scripts/solo/solo_controller.gd:_commander_close_order",
-      "scripts/solo/solo_controller.gd:_kite_would_abandon_objective",
-      "scripts/solo/solo_controller.gd:_plan_for_round",
-      "scripts/solo/solo_controller.gd:_regroup_pick",
-      "scripts/solo/solo_controller.gd:activation_payoff",
-      "scripts/solo/solo_controller.gd:delayed_action_reach_in",
-      "scripts/solo/solo_controller.gd:player_intent",
-      "scripts/solo/solo_controller.gd:sim_move_bands",
-      "scripts/solo/solo_controller.gd:suggest_target"
-    ],
-    "scripts/solo/solo_controller.gd:sim_move_bands": [
-      "scripts/solo/battle_sim.gd:_unit_profile",
-      "scripts/solo/battle_sim.gd:state_to_plain",
-      "tools/plain_state_replay.gd:_stand_in_unit"
     ]
   },
   "owners": {

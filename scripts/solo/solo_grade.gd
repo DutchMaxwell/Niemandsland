@@ -1,72 +1,73 @@
 class_name SoloGrade
 extends RefCounted
-## The NACHTMAHR difficulty ladder (grill 25.09.2026, NML-1018), five grades bottom-up: three tree
-## presets that never reach the planner (the only road to the net), Albtraum = Erlkönig 10/3 where core
-## and brain are up (else the tree ceiling), NACHTMAHR reserved. The player's choice is `solo_grade`.
+## Solo opponent selection: the solo menu offers only NACHTMAHR at the strongest shipped preset
+## (Erlkönig 10/3 where core and brain are up, else the core search's hand leaf), with no difficulty
+## grade names anywhere in the picker, start text or labels. Saved lower grades are raised to
+## NACHTMAHR on load; tutorial opponents keep their own in-memory Dämmerung preset.
 
-const GRADES := ["daemmerung", "zwielicht", "finsternis", "albtraum", "nachtmahr"]
-const DEFAULT := "albtraum"   # maintainer 25.09.: always start against the strongest shipped grade
-const NAMES := {"daemmerung": "Dämmerung", "zwielicht": "Zwielicht", "finsternis": "Finsternis",
-	"albtraum": "Albtraum", "nachtmahr": "NACHTMAHR"}
+const GRADES := ["nachtmahr"]
+const DEFAULT := "nachtmahr"
+const NAMES := {"nachtmahr": "NACHTMAHR"}
 const CONFIG_PATH := "user://solo.cfg"
 const CONFIG_SECTION := "solo"
 const CONFIG_KEY := "solo_grade"
 const CFG_OVERRIDE_SETTING := "niemandsland/solo_cfg_override"   # tests: their own file
-const DESCRIPTIONS := {"daemmerung": "still learning; makes visible mistakes",
-	"zwielicht": "plays solidly, misses some chances", "finsternis": "plays the rules hard and punishes mistakes",
-	"albtraum": "Erlkönig: thinks several moves ahead", "nachtmahr": "coming"}
+const DESCRIPTIONS := {"nachtmahr": "Erlkönig: thinks several moves ahead"}
 
 
 static func selectable(grade: String) -> bool:
-	return GRADES.has(grade) and grade != "nachtmahr"
+	return GRADES.has(grade)
 
 
-## A saved or passed grade, or the default when it is unknown or not selectable.
+## A saved or passed grade, or the default when it is unknown or retired (raises saved lower grades to NACHTMAHR).
 static func sanitize(grade: String) -> String:
 	var g := grade.strip_edges().to_lower()
 	return g if selectable(g) else DEFAULT
 
 
 static func display_name(grade: String) -> String:
-	return str(NAMES.get(grade, grade))
+	return str(NAMES.get(sanitize(grade), "NACHTMAHR"))
 
 
-## The picker's one line per grade; Albtraum says honestly when Erlkönig's brain did not load (one-core-move MV-7).
+## The picker's one line; stays truthful when Erlkönig's packed brain did not load (one-core-move MV-7).
 static func description(grade: String, erlkoenig_missing: bool) -> String:
-	return "Erlkönig did not load; plays the core search" if erlkoenig_missing and grade == "albtraum" else str(DESCRIPTIONS.get(grade, ""))
+	var g := sanitize(grade)
+	return "Erlkönig did not load; plays the core search" if erlkoenig_missing and g == "nachtmahr" else str(DESCRIPTIONS.get(g, ""))
 
 
-## Solo, or the host of a co-op room: the AI runs there, so only there is the grade picked.
+## Solo, or the host of a co-op room: the AI runs there, so only there is the opponent shown.
 static func picker_visible(multiplayer_active: bool, is_host: bool) -> bool:
 	return not multiplayer_active or is_host
 
 
-## True when Albtraum's packed Erlkönig brain did not load (plays the core search's hand leaf).
+## True when NACHTMAHR's packed Erlkönig brain did not load (plays the core search's hand leaf).
 static func erlkoenig_missing(brain_up: bool) -> bool:
 	return not brain_up
 
 
-## Albtraum starts from "nachtmahr", the pre-ladder pin main resolves to Erlkönig or the core search's hand leaf.
+## Every ordinary solo grade maps to "nachtmahr", which main resolves to Erlkönig or the core search's hand leaf.
 static func base_preset(grade: String) -> String:
-	var g := sanitize(grade)
-	return "nachtmahr" if g == "albtraum" else g
+	return sanitize(grade)
 
 
-## The preset a grade really plays, pure so "only Albtraum reaches the planner" is testable.
+## The preset a solo grade really plays, pure so the strongest shipped preset is testable.
 static func preset_for(grade: String, brain_up: bool = true) -> String:
 	var p := base_preset(grade)
 	return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == "nachtmahr" else p
 
 
-## The start line for a resolved opponent (GameRecordCollector.opponent_brain shape); "" = no graded seat.
+## The start line for a resolved opponent (GameRecordCollector.opponent_brain shape); "" = no solo opponent.
+## Ordinary solo never prints a grade suffix; tutorial lessons keep their in-memory Dämmerung line.
 static func start_line(brain: Dictionary, erlkoenig_missing: bool) -> String:
 	var id := str(brain.get("id", ""))
 	if str(brain.get("engine", "")) == "erlkoenig":
-		return "NACHTMAHR — Albtraum (core search — Erlkönig did not load)" if id == "hand" or erlkoenig_missing \
-			else "NACHTMAHR — Albtraum (Erlkönig)"
+		return "NACHTMAHR (core search — Erlkönig did not load)" if id == "hand" or erlkoenig_missing \
+			else "NACHTMAHR (Erlkönig)"
 	if id == "nachtmahr":
-		return "NACHTMAHR — Albtraum (decision tree%s)" % (" — Erlkönig did not load" if erlkoenig_missing else "")
-	return "NACHTMAHR — %s (decision tree)" % display_name(id) if selectable(id) else ""
+		return "NACHTMAHR (decision tree%s)" % (" — Erlkönig did not load" if erlkoenig_missing else "")
+	if id == "daemmerung":
+		return "NACHTMAHR — Dämmerung (decision tree)"
+	return ""
 
 
 ## The override first; under harness mode without one, "" — a test never touches the player's file.
@@ -84,7 +85,7 @@ static func load_saved() -> String:
 	return sanitize(str(config.get_value(CONFIG_SECTION, CONFIG_KEY, DEFAULT)))
 
 
-## Persists a selectable grade (remembered after a downshift); anything else is refused.
+## Persists a selectable opponent choice; retired or unknown grades are refused.
 static func save(grade: String) -> void:
 	if not selectable(grade) or _path().is_empty():
 		return

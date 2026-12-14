@@ -434,6 +434,25 @@ impl NmlCore {
         nml_core::activation::rush_blocks_shooting(kind)
     }
 
+    /// Boardless so the recording path can use it while constructing a snapshot.
+    #[func]
+    fn simulation_bands(&self, raw: VarDictionary, bonus: f64) -> VarDictionary {
+        let mut out = raw.duplicate_shallow();
+        let defaults = nml_core::state::Bands::default();
+        let read = |key: &str| raw.get(key).as_ref().map(plain::num);
+        let bands = nml_core::state::Bands {
+            advance: read("advance").unwrap_or(defaults.advance),
+            rush: read("rush").unwrap_or(defaults.rush),
+            charge: read("charge"),
+        };
+        if let Some([advance, rush, charge]) = nml_core::activation::simulation_bands(bands, bonus) {
+            out.set("advance", advance);
+            out.set("charge", charge);
+            out.set("rush", rush);
+        }
+        out
+    }
+
     /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
     /// `scripts/movement_range_controller.gd:220-226`, `nml_core::activation::fold_move_bands`): the active spell movement
     /// offsets join the printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is
@@ -468,6 +487,16 @@ impl NmlCore {
     fn base_move_bands(&self) -> Vector2i {
         let b = nml_core::state::Bands::default();
         Vector2i::new(b.advance as i32, b.rush as i32)
+    }
+
+    #[func]
+    fn printed_movement(&mut self, system: GString, names: PackedStringArray) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let names: Vec<_> = names.as_slice().iter().map(GString::to_string).collect();
+        let ([a, r, c], consumed, applied) = reg.rules_for(&system.to_string()).printed_movement(&names);
+        let packed = |rows: Vec<&str>| rows.into_iter().map(GString::from).collect::<PackedStringArray>();
+        vdict! { "delta" => Vector3i::new(a, r, c), "consumed" => &packed(consumed), "applied" => &packed(applied) }
     }
 
     #[func]
@@ -669,6 +698,32 @@ impl NmlCore {
         let st = &slot.cap.state;
         let Some(u) = st.roster.index.get(&unit.to_string()).copied() else { return false };
         st.can_activate_table(u, player, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// One owner's on-table units in army order. Rows are activated, alive, host alive (-1 if unattached).
+    /// Refuse the whole set if an old record and the table disagree about a lone hero.
+    #[func]
+    fn activation_set(&self, ids: PackedStringArray, rows: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<3>();
+        if !rest.is_empty() || facts.len() != ids.len() { return actcall::not_ok("activation rows"); }
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let mut eligible = PackedStringArray::new();
+        let mut reasons = VarDictionary::new();
+        for (id, &[activated, alive, host_alive]) in ids.as_slice().iter().zip(facts) {
+            let host = (host_alive >= 0).then_some(host_alive);
+            let blocker = nml_core::state::activation_blocker(activated != 0, alive, host, epoch);
+            if blocker == Some("legacy_host") { return actcall::not_ok("legacy_host"); }
+            if blocker.is_none() { eligible.push(id); }
+            reasons.set(id, blocker.unwrap_or("eligible"));
+        }
+        vdict! { "ok" => true, "ids" => &eligible, "reasons" => &reasons }
+    }
+
+    /// Live roster facts only. A null ride flag means the unit is not embarked.
+    #[func]
+    fn live_unit_eligible(&self, activated: bool, alive: i64, host_alive: i64, held: bool, ride_held: Variant, ai: bool) -> bool {
+        nml_core::state::live_unit_eligible(activated, alive, (host_alive >= 0).then_some(host_alive),
+            held, ride_held.try_to::<bool>().ok(), ai)
     }
 
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
@@ -1000,7 +1055,7 @@ impl NmlCore {
         let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
         let (out, next, meta, statics) = {
             let s = self.slab[i].as_ref().unwrap();
-            let (out, next) = roundcall::surprise_step_of(&s.cap.state,
+            let (out, next) = roundcall::surprise_step_of(&s.cap.state, &s.statics, seams.rules_epoch,
                 nml_core::effect::step_surprise(&s.statics, &s.cap.state, &unit.to_string(), terrain, &offers, &answers, seams, &faces));
             (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
         };
@@ -1817,16 +1872,21 @@ impl NmlCore {
         })
     }
 
-    /// Grounded Speed terrain check (`terrain::majority_in_terrain_within`): strict majority of `[x, y, z, r]` models
-    /// whose base widened by `within_in` inches touches any terrain (`terrain::is_any`) via `type_at(Vector3) -> int`.
+    /// Epoch-aware Grounded Speed terrain check (`terrain::grounded_in_terrain_at_epoch`): below `EPOCH_76_MOVE_FIXES`
+    /// samples only the first `[x, y, z, r]` model with `fallback_radius_m`; from 76 evaluates strict majority across
+    /// all models with their per-model radii widened by `within_in` inches via `type_at(Vector3) -> int`.
     #[func]
-    fn grounded_in_terrain(&self, rows: PackedFloat64Array, within_in: f64, type_at: Callable) -> bool {
+    fn grounded_in_terrain(
+        &self, rows: PackedFloat64Array, fallback_radius_m: f64, within_in: f64, rules_epoch: i64, type_at: Callable,
+    ) -> bool {
         if !type_at.is_valid() {
             return false;
         }
         let (at, radii): (Vec<[f32; 3]>, Vec<f64>) =
             rows.as_slice().as_chunks::<4>().0.iter().map(|m| ([m[0] as f32, m[1] as f32, m[2] as f32], m[3])).unzip();
-        nml_core::terrain::majority_in_terrain_within(&at, &radii, nml_core::sim::DEFAULT_BASE_RADIUS_M, within_in, |p| {
+        let fallback = if fallback_radius_m > 0.0 { fallback_radius_m } else { nml_core::sim::DEFAULT_BASE_RADIUS_M };
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::terrain::grounded_in_terrain_at_epoch(&at, &radii, fallback, within_in, epoch, |p| {
             let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
             i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
         })
@@ -2132,6 +2192,27 @@ impl NmlCore {
     }
 
     /// One raw movement entry. The table stores Charge as an offset from Rush.
+    /// Permanent movement band eligibility and Aura-alias deduplication key (`unit::permanent_move_band_key`):
+    /// returns the dedup key (`base_name` with trailing `" Aura"` stripped) when `entry` carries an accepted
+    /// permanent movement primitive and `uses_per_game <= 0` and the key is not already in `applied_keys`, or
+    /// `null` otherwise. Callers record consumed keys only at the original consumption point.
+    #[func]
+    fn permanent_move_band_key(
+        &self, base_name: GString, entry: VarDictionary, applied_keys: PackedStringArray,
+    ) -> Variant {
+        let parsed = nml_core::rules::Entry {
+            primitive: entry.get("primitive").and_then(|v| {
+                v.try_to::<GString>().ok().map(|s| s.to_string())
+                    .or_else(|| v.try_to::<StringName>().ok().map(|s| s.to_string()))
+            }),
+            params: mvcall::flat(&entry.get("params").unwrap_or_default()),
+            ..Default::default()
+        };
+        let applied: Vec<String> = applied_keys.as_slice().iter().map(|s| s.to_string()).collect();
+        nml_core::unit::permanent_move_band_key(&base_name.to_string(), &parsed, &applied)
+            .map_or_else(Variant::nil, |k| GString::from(k.as_str()).to_variant())
+    }
+
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn movement_entry(&self, advance: i64, rush: i64, charge: i64, has_charge: bool, charge_only: bool,

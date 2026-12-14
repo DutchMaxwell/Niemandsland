@@ -330,3 +330,27 @@ func test_a_manual_player_is_left_manual_across_a_lesson() -> void:
 	assert_int(army.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
 	await loader.end_lesson()
 	assert_int(army.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+
+
+func test_only_placed_models_are_requested_once_per_faction_and_variant() -> void:
+	var state := {
+		"game_units": [
+			{"unit_id": "a", "unit_properties": {"name": "Guard", "faction_folder": "red"}},
+			{"unit_id": "b", "unit_properties": {"name": "Guard", "faction_folder": "blue"}},
+			{"unit_id": "c", "unit_properties": {"name": "Reserve", "faction_folder": "red"}},
+		],
+		"objects": [
+			{"game_unit_id": "a", "glb_name": "Guard#mounted"},
+			{"game_unit_id": "a", "glb_name": "Guard#mounted"},
+			{"game_unit_id": "b", "glb_name": "Guard#mounted"},
+			{"game_unit_id": "b", "glb_name": ""},
+			{"game_unit_id": "b"},
+			{"type": "dice"},
+		],
+	}
+	assert_array(ScenarioLoader.model_specs(state)).is_equal([
+		{"faction": "red", "unit_name": "Guard#mounted"},
+		{"faction": "blue", "unit_name": "Guard#mounted"},
+		{"faction": "blue", "unit_name": "Guard"},
+	])
+	assert_array(ScenarioLoader.model_specs({})).is_empty()

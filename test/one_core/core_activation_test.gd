@@ -1594,7 +1594,7 @@ func test_the_core_rechecks_a_drop_at_the_declared_mode() -> void:
 	var over := "Rifles: a model moved 13.0\" - the Advance allowance is 6.0\"."
 	_shift(u, 13.0)
 	assert_bool(_main.attacked_unit_drag_refused(u, 13.0)).override_failure_message("13\" Advance accepted").is_true()
-	assert_int(_log_lines(over).size()).is_equal(1)
+	assert_int(_log_lines(over + " Drop refused.").size()).is_equal(1)
 	assert_int(_toasts(over).size()).is_equal(1)
 	back.call()
 	_shift(u, 5.0)
@@ -1638,7 +1638,7 @@ func test_a_refused_drop_snaps_back_and_tells_the_other_table() -> void:
 	var logs: Array = net.sent.filter(func(f: Dictionary) -> bool: return f["m"] == "sync_log_event")
 	assert_array(batches.map(func(f: Dictionary) -> Array: return f["a"][0])).is_equal([start])
 	assert_array(logs.map(func(f: Dictionary) -> String: return str(f["a"][1]))) \
-		.is_equal(["Rifles: a model moved 13.0\" - the Advance allowance is 6.0\"."])
+		.is_equal(["Rifles: a model moved 13.0\" - the Advance allowance is 6.0\". Drop refused."])
 	om._network_manager = om_net
 	_end_session()   # the recording transport is not in the tree: free it inside the case (no orphan)
 	om._drag_start_positions.clear()
@@ -1809,7 +1809,7 @@ func test_the_second_drop_is_checked_on_the_whole_walk_not_its_chord() -> void:
 	assert_int(_main.move_trails.ledger.entries_for_unit(u.unit_id).size()).is_equal(2)
 	await _drag_by(u, 0.0, 4.0)
 	var refusals: Array = _lines_of("Rifles: a model moved ").filter(func(e: Dictionary) -> bool:
-		return str(e["text"]).ends_with(" - the Advance allowance is 6.0\"."))   # 8" +- the cursor's pixels
+		return str(e["text"]).ends_with(" - the Advance allowance is 6.0\". Drop refused."))   # 8" +- the cursor's pixels
 	assert_int(refusals.size()).override_failure_message("the 8\" walk was not refused: %s" % [_lines_of("Rifles")]).is_equal(1)
 	assert_float(_xz(_node(u, 0).global_position).distance_to(first)).override_failure_message("not back at the first drop") \
 		.is_less(0.001)
@@ -2130,11 +2130,75 @@ func _drag_model(n: Node3D, dir: Vector2, inches: float) -> Array:
 		var p := from + dir * (0.5 * float(i) * 0.0254)
 		om._update_drag(_screen(p.x, p.y))
 	await _runner.simulate_frames(1)
-	var got := [float(om._strict_cap_meters) / 0.0254, _xz(n.global_position).distance_to(from) / 0.0254]
+	var cap: float = om._strict_cap_meters if GraphicsSettings.enforce_movement_limit else om._movement_cap_meters
+	var got := [cap / 0.0254, _xz(n.global_position).distance_to(from) / 0.0254]
 	om._stop_dragging()
 	await _runner.simulate_frames(3)
 	await get_tree().create_timer(0.3).timeout
 	return got
+
+
+func _check_second_pickup(strict: bool) -> void:
+	var was: bool = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = strict
+	var u := _human("Rifles")
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var n := _node(u, 0)
+	var first := await _drag_model(n, Vector2.RIGHT, 4.0)
+	var second := await _drag_model(n, Vector2.DOWN, 4.0)
+	var third := await _drag_model(n, Vector2.RIGHT, 1.0)
+	GraphicsSettings.enforce_movement_limit = was
+	assert_float(float(first[1])).is_equal_approx(4.0, 0.05)
+	assert_float(float(second[0])).is_equal_approx(2.0, 0.05)
+	assert_float(float(second[1])).is_equal_approx(2.0, 0.05)
+	assert_float(float(third[1])).is_equal_approx(0.0, 0.01)
+	assert_array(_lines_of("Rifles: a model moved ")).is_empty()
+
+
+func test_strict_second_pickup_spends_only_the_remaining_advance() -> void:
+	await _check_second_pickup(true)
+
+
+func test_soft_second_pickup_spends_only_the_remaining_advance() -> void:
+	await _check_second_pickup(false)
+
+
+func test_free_play_keeps_the_selected_radius_between_pickups() -> void:
+	var was: bool = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = false
+	var u := _human("Rifles")
+	_main.solo_ai_slots = {}
+	assert_bool(CoreActivation.applies(_main)).is_false()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	await _drag_model(_node(u), Vector2.RIGHT, 4.0)
+	var second := await _drag_model(_node(u), Vector2.UP, 4.0)
+	GraphicsSettings.enforce_movement_limit = was
+	assert_float(float(second[0])).is_equal_approx(6.0, 0.05)
+	assert_float(float(second[1])).is_equal_approx(4.0, 0.05)
+
+
+func test_a_bent_drop_within_the_soft_radius_warns_and_stands() -> void:
+	var was: bool = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = false
+	var u := _human("Rifles")
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	var n := _node(u)
+	n.add_to_group("miniature")
+	_pick([n])
+	var om: Node3D = _main.object_manager
+	om.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var from := _xz(n.global_position)
+	var to := from + Vector2(4, 4) * 0.0254
+	om._start_dragging(_screen(from.x, from.y))
+	om._update_drag(_screen(to.x, from.y))
+	om._update_drag(_screen(to.x, to.y))
+	await _runner.simulate_frames(1)
+	om._stop_dragging()
+	await _runner.simulate_frames(2)
+	GraphicsSettings.enforce_movement_limit = was
+	assert_float(_xz(n.global_position).distance_to(to)).is_less(0.001)
+	assert_int(_log_lines("Rifles: a model moved 8.0\" - the Advance allowance is 6.0\".").size()).is_equal(1)
 
 
 ## GF v3.5.1 p.11 (any model in or through Difficult terrain holds the whole unit's move to 6"): Rush declared, Enforce on.
@@ -2156,8 +2220,28 @@ func test_a_unit_mate_in_difficult_terrain_shrinks_the_drag_band_to_six_inches()
 	assert_float(float(second[1])).override_failure_message("open-ground drag: %s" % [second]).is_equal_approx(6.0, 0.05)
 	assert_float(_xz(_node(u, 1).global_position).x / 0.0254).override_failure_message("the 6\" drop was refused") \
 		.is_equal_approx(-6.0, 0.05)
+	var again := await _drag_model(_node(u, 0), Vector2.DOWN, 4.0)
+	assert_float(float(again[0])).is_equal_approx(2.0, 0.05)
+	assert_float(float(again[1])).is_equal_approx(2.0, 0.05)
 	_unpaint(saved)
 	GraphicsSettings.enforce_movement_limit = was
+
+
+func test_soft_rush_entering_difficult_after_a_pickup_uses_the_reduced_radius() -> void:
+	var was: bool = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = false
+	var saved := _paint_forest_strip()
+	var u := _human("Rifles")
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
+	var first := await _drag_model(_node(u), Vector2.UP, 1.0)   # away from the second model
+	var second := await _drag_model(_node(u), Vector2.RIGHT, 8.0)
+	_unpaint(saved)
+	GraphicsSettings.enforce_movement_limit = was
+	assert_float(float(first[1])).is_equal_approx(1.0, 0.05)
+	assert_float(float(second[0])).is_equal_approx(5.0, 0.05)
+	assert_float(float(second[1])).is_equal_approx(5.0, 0.05)
+	assert_array(_lines_of("Rifles: a model moved ")).is_empty()
 
 
 ## The same Rush in open ground (the forest strip far behind): the band stays 12" and a 10" drag lands.

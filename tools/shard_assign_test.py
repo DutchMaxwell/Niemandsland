@@ -13,7 +13,7 @@ import shard_weights_from_logs as swl  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-@pytest.mark.parametrize("shards", [10, 12])
+@pytest.mark.parametrize("shards", [10, 12, 18])
 def test_lpt_max_shard_is_within_15_percent_of_the_mean(shards):
     os.chdir(ROOT)
     suites = shard_assign.suites_on_disk()
@@ -31,18 +31,26 @@ def test_unknown_suites_get_the_median_weight_and_are_still_assigned_once():
     assert "new" in next(sh for sh in shards if "b" in sh)
 
 
-def test_check_fails_when_a_suite_falls_outside_every_shard(monkeypatch):
-    os.chdir(ROOT)
+@pytest.mark.parametrize("defect", ["missing", "duplicate", "substitution"])
+def test_check_rejects_bad_coverage_in_the_last_of_six_groups(monkeypatch, capsys, defect):
+    monkeypatch.chdir(ROOT)
     real = shard_assign.assign
+    damaged = {}
 
-    def lossy(suites, weights, shards):
+    def corrupt(suites, weights, shards):
         out, load = real(suites, weights, shards)
-        out[0] = out[0][1:]  # silently drop one suite
+        if defect != "duplicate":
+            damaged["missing"] = out[-1].pop()
+        if defect != "missing":
+            damaged["duplicate"] = out[0][0]
+            out[-1].append(out[0][0])
         return out, load
 
-    monkeypatch.setattr(shard_assign, "assign", lossy)
-    monkeypatch.setattr(sys, "argv", ["shard_assign.py", "--shards", "10", "--check"])
+    monkeypatch.setattr(shard_assign, "assign", corrupt)
+    monkeypatch.setattr(sys, "argv", ["shard_assign.py", "--shards", "18", "--check"])
     assert shard_assign.main() == 1
+    error = capsys.readouterr().out.split("::error::shard coverage broken - ")[1]
+    assert all(path in error for path in damaged.values())
 
 
 def _fixture_tree(tmp_path, monkeypatch, suites, weights):
@@ -105,9 +113,10 @@ def test_index_mode_stdout_stays_a_bare_suite_list_when_a_suite_has_no_weight_li
     assert capsys.readouterr().out.split() == ["test/a_test.gd", "test/new_test.gd"]
 
 
-def test_check_passes_on_the_real_tree():
+@pytest.mark.parametrize("count", [10, 18])
+def test_check_passes_on_the_real_tree(count):
     os.chdir(ROOT)
-    r = subprocess.run([sys.executable, "tools/shard_assign.py", "--shards", "10", "--check"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "tools/shard_assign.py", "--shards", str(count), "--check"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
 
 
