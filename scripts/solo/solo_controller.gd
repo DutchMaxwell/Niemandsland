@@ -5443,7 +5443,8 @@ func _model_radius_map(models: Array) -> Dictionary:
 ## but may never move THROUGH it — and every other unit keeps its full 1" zone (the amendment ruling:
 ## the Charge exception applies only toward the charge target). Radii come from the shared
 ## SeparationChecker shapes (circles: exact for round bases, circumscribed for oval/rect trays).
-func _spacing_zones_world(unit: GameUnit, own_radius_m: float, charge_target: GameUnit) -> Array:
+## Teleport requests raw discs, leaving exclusions and clearance to the core.
+func _spacing_zones_world(unit: GameUnit, own_radius_m: float, charge_target: GameUnit, raw_discs := false) -> Array:
 	var zones: Array = []
 	if army_manager == null:
 		return zones
@@ -5463,16 +5464,24 @@ func _spacing_zones_world(unit: GameUnit, own_radius_m: float, charge_target: Ga
 					target_members[h] = true
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or own.has(gu) or unit_in_reserve(gu):
-			continue   # a reserve unit is off-table — never a movement obstacle (field-test findings 3/4)
-		if is_aircraft(gu):
-			continue   # an Aircraft flies high — units may move under it; its base blocks no movement (GF v3.5.1)
-		var buffer_m: float = 0.0 if target_members.has(gu) else UNIT_SPACING_IN * INCHES_TO_METERS
+		if gu == null:
+			continue
+		var reserve := unit_in_reserve(gu)
+		if not raw_discs and (own.has(gu) or reserve):
+			continue
+		var aircraft := is_aircraft(gu)
+		if not raw_discs and aircraft:
+			continue
 		for model in gu.get_alive_models():
 			var shape := SeparationChecker.shape_for_model(model as ModelInstance)
 			if shape == null:
 				continue
-			zones.append({"c": shape.center, "r": shape.bounding_radius() + buffer_m + own_radius_m})
+			if raw_discs:
+				zones.append({"c": shape.center, "r": shape.bounding_radius(), "own": own.has(gu),
+					"reserve": reserve, "aircraft": aircraft, "target": target_members.has(gu)})
+			else:
+				var buffer_m: float = 0.0 if target_members.has(gu) else UNIT_SPACING_IN * INCHES_TO_METERS
+				zones.append({"c": shape.center, "r": shape.bounding_radius() + buffer_m + own_radius_m})
 	return zones
 
 
@@ -8810,21 +8819,10 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var from := Vector2(centre.x, centre.z)
 	var yy := centre.y
 	var own_r := _deploy_footprint_radius(unit)
-	var zones := _spacing_zones_world(unit, own_r, null)
+	var discs := _spacing_zones_world(unit, own_r, null, true)
 	var cover_at := func(pt: Vector2) -> bool:
 		return terrain_type_at.is_valid() \
 			and TerrainRules.gives_cover(int(terrain_type_at.call(Vector3(pt.x, yy, pt.y))))
-	# The existing placement-legality test, called as-is (no shared-signature change): table
-	# bounds, forbidden/wall terrain, and the live spacing zones (no overlap) — the SAME three
-	# checks _solve_position gates its candidate set with.
-	var legal_at := func(pt: Vector2) -> bool:
-		var w := Vector3(pt.x, yy, pt.y)
-		if _clamp_to_bounds(w).distance_to(w) > 0.0005 or _world_forbidden(w, own_r):
-			return false
-		for z in zones:
-			if ((z as Dictionary)["c"] as Vector2).distance_to(pt) < float((z as Dictionary)["r"]):
-				return false
-		return true
 	var obj := _nearest_uncontrolled_objective(centre, unit)
 	var enemy := _nearest_enemy_of(unit)
 	var thr := Vector2.INF
@@ -8846,9 +8844,18 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var stay: Dictionary = ev_at.call(from)
 	var best_score := float(stay["ev"]) + float(stay["loc"]) + TELEPORT_EV_MARGIN
 	var best := {}
-	for pt: Vector2 in teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
-			thr, thr != Vector2.INF, cover_at):
-		if not CoreActivation.rules_core().teleport_candidate_in_range(cap_in, from, pt) or not bool(legal_at.call(pt)):
+	var points := PackedVector2Array(teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
+			thr, thr != Vector2.INF, cover_at))
+	var clear: Array = CoreActivation.rules_core().teleport_clearance(points, own_r, _rest_walls(), discs)
+	for i in points.size():
+		var pt := points[i]
+		if not CoreActivation.rules_core().teleport_candidate_in_range(cap_in, from, pt):
+			continue
+		var w := Vector3(pt.x, yy, pt.y)
+		if _clamp_to_bounds(w).distance_to(w) > 0.0005 or TerrainRules.base_in_terrain(
+				w, own_r, terrain_type_at, TerrainRules.is_forbidden_rest):
+			continue
+		if i >= clear.size() or not clear[i]:
 			continue
 		var e: Dictionary = ev_at.call(pt)
 		if float(e["ev"]) + float(e["loc"]) > best_score:
