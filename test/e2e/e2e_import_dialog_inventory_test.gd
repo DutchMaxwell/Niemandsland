@@ -113,6 +113,41 @@ func _press_enter(code: Key, echo := false) -> void:
 		get_viewport().push_input(key)
 
 
+class LinkClient extends OPRApiClient:
+	var requests: Array[String] = []
+
+	func import_from_share_link(link: String) -> OPRArmy:
+		requests.append(link)
+		var army := OPRArmy.new()
+		army.name = link
+		army.units.append(OPRUnit.new())
+		return army
+
+
+func test_enter_loads_a_changed_link_before_importing_it() -> void:
+	var client := LinkClient.new()
+	_dlg.add_child(client)
+	_dlg.api_client = client
+	_dlg.show()
+	await get_tree().process_frame
+	_dlg.share_link_input.text = "ListA"
+	_button("Load army").pressed.emit()
+	assert_bool(_dlg.import_btn.disabled).is_false()
+	_dlg.share_link_input.text = "ListB"
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER)
+	assert_array(client.requests).is_equal(["ListA", "ListB"])
+	assert_array(_imported).is_empty()
+	assert_bool(_dlg.visible).is_true()
+	if not _dlg.visible:
+		return
+	_dlg.share_link_input.text = " ListB "  # The same request after trimming.
+	_press_enter(KEY_ENTER)
+	assert_int(_imported.size()).is_equal(1)
+	if _imported.size() == 1:
+		assert_str(_imported[0][0].name).is_equal("ListB")
+
+
 func test_enter_in_the_link_field_imports_the_loaded_army_once() -> void:
 	_dlg.show()
 	await get_tree().process_frame
