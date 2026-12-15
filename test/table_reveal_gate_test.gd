@@ -160,3 +160,27 @@ func test_a_load_applies_no_pending_layout() -> void:
 	var left: Variant = ProjectSettings.get_setting("niemandsland/pending_table_layout", null)
 	ProjectSettings.set_setting("niemandsland/pending_table_layout", null)
 	assert_dict(left).is_equal({"theme": "ruined_borderland"})
+
+
+func test_continue_counts_the_loaded_scene_before_the_four_table_steps() -> void:
+	var overlay: LoadingOverlay = auto_free(LoadingOverlay.new())
+	overlay.add_to_group("transition_overlay")
+	add_child(overlay)
+	overlay.set_stages(PackedStringArray(TableRevealGate.STAGES))
+	overlay.set_progress(TableRevealGate.loading_progress(0.75))
+	assert_float(overlay._target).is_equal_approx(0.15, 0.001)
+	overlay.set_progress(TableRevealGate.loading_progress(1.0))
+	assert_float(overlay._target).is_equal(0.2)
+	_start("load")
+	# The scene is loaded, but no table signals have arrived yet.
+	var targets := [overlay._target]
+	_main.opr_army_manager.model_library.caching_started.emit(1)
+	_main.table.battlemap_settled.emit(_main.table.biome, true)
+	targets.append(overlay._target)
+	assert_str(overlay._stage.text).is_equal("SETTING UP THE TABLE")
+	_main.save_manager.load_completed.emit(1)
+	targets.append(overlay._target)
+	_main.opr_army_manager.model_library.caching_finished.emit()
+	targets.append(overlay._target)
+	assert_array(targets).is_equal([0.2, 0.4, 0.8, 1.0])
+	assert_array(_reveals).is_equal([false])
