@@ -230,6 +230,8 @@ func _show_table_setup(host_settings: Dictionary = {}) -> void:
 	if is_instance_valid(_table_setup):
 		return
 	_table_setup = TableSizeDialog.new()
+	if view.page_open is OnlineHub:
+		_table_setup.return_page = "Play online"
 	_table_setup.online = not host_settings.is_empty()   # Create room: online stays Manual
 	_table_setup.layout_step = true   # step 04, "Lay out the table"
 	_table_setup.selected_system = GameSystem.default_pick()   # the last pick; the dialog applies it in _ready
@@ -299,7 +301,7 @@ func _on_table_setup_cancelled() -> void:
 	_table_setup.queue_free()
 	_table_setup = null
 	view.show()
-	var hub := view.page_open as OnlineHub   # "Back to main menu" of an online setup returns to the hub
+	var hub := view.page_open as OnlineHub
 	(hub.prepare_button if hub != null else start_battle_btn).grab_focus()
 
 
