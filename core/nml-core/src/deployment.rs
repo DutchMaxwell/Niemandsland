@@ -5061,6 +5061,27 @@ pub fn arrival_stamp(origin: &str, origin_round: i64, rules_epoch: u32) -> i64 {
     origin_round
 }
 
+pub struct RuleUnitCreation<'a> {
+    pub origin: &'a str,
+    pub round: i64,
+    pub arrived: i64,
+    pub activated: bool,
+}
+
+/// GF v3.6.1 Alien Hives, Spawn (living model) and Daemons of Change, Split (last casualty).
+/// The placement solver or hand ghost already checked the 6" circle. A missing profile has
+/// size zero. Only a complete, accepted formation can enter play and receive an arrival stamp.
+pub fn rule_unit_creation(
+    origin: &str, anchor_alive: bool, profile_size: i64, accepted: bool, placed: usize, round: i64, rules_epoch: u32,
+) -> Option<RuleUnitCreation<'_>> {
+    if !matches!((origin, anchor_alive), ("spawn", true) | ("split", false))
+        || !accepted || profile_size <= 0 || placed != profile_size as usize
+    {
+        return None;
+    }
+    Some(RuleUnitCreation { origin, round, arrived: arrival_stamp(origin, round, rules_epoch), activated: false })
+}
+
 /// One placed base for `deploy_break`: world metres, its scalar radius (the zone and edge tests) and its true shape
 /// (round, or an oval's semi-axes and yaw: the Scout gap is measured base edge to base edge).
 #[derive(Debug, Clone, Copy)]
