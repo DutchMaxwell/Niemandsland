@@ -1670,11 +1670,11 @@ func _solo_coordinate_gate(bearer: GameUnit) -> String:
 func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 	if not _solo_is_ai_unit(bearer) or _solo_coordinate_gate(bearer) != "":
 		return
-	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer)
-	if receiver == null:
+	var offered := solo_controller.coordinate_candidates(bearer)
+	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer, offered)
+	if receiver == null or solo_controller.coordinate_hand_off(offered, receiver, true).is_empty():
 		return
 	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
-	solo_controller.coordinate_hand_off(receiver)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
@@ -1706,26 +1706,26 @@ func _solo_try_coordinate_human(bearer: GameUnit) -> bool:
 
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
 func _solo_coordinate_click(target: GameUnit) -> void:
-	var bearer: GameUnit = _solo_target_mode.get("unit")
-	if not (_solo_target_mode.get("coord_valid", []) as Array).has(target):
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"%s cannot take the hand-off (already activated, in reserve, or over %.0f\")" % [
-					target.get_name(), SoloController.coordinate_range_of(bearer)])
-		return
-	_solo_end_targeting()
-	await _solo_coordinate_pick(bearer, target)
+	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
-## The hand-off itself (decision already taken). Split from the prompt so the mechanics are drivable
-## without a click. The receiver is STAMPED now, not when it activates: the player activates it by
-## their own click later, and the stamp is what stops it handing off again and what keeps the reply
-## bookkeeping honest.
+## A click must use the exact offer that drew the rings. A promptless hand-off requests
+## the offer directly. A refusal keeps the rings open and books no reply.
 func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
 	if bearer == null or receiver == null:
 		return
-	receiver.mark_activated_via_coordinate()
-	_solo_coordinate_hold_id = receiver.get_instance_id()
+	var clicking := _solo_target_mode.has("coordinate")
+	var offered: Array = _solo_target_mode.get("coord_valid", []) if clicking else solo_controller.coordinate_candidates(bearer)
+	var reservation := solo_controller.coordinate_hand_off(offered, receiver, false)
+	if reservation.is_empty():
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.GENERAL,
+				"%s cannot take the hand-off (already activated, in reserve, or over %.0f\")" % [
+					receiver.get_name(), SoloController.coordinate_range_of(bearer)])
+		return
+	if clicking:
+		_solo_end_targeting()
+	_solo_coordinate_hold_id = reservation.hold
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,

@@ -965,8 +965,7 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 ## activation-payoff evaluation the activation-order lookahead uses (maintainer brief). Ties break
 ## on the deterministic candidate order, so a seeded run reproduces. null when nobody is legal.
 ## Writes one decision record so the dev lane can explain the hand-off.
-func coordinate_candidate(bearer: GameUnit) -> GameUnit:
-	var cands := coordinate_candidates(bearer)
+func coordinate_candidate(bearer: GameUnit, cands: Array = coordinate_candidates(bearer)) -> GameUnit:
 	if cands.is_empty():
 		return null
 	var best: GameUnit = null
@@ -989,14 +988,20 @@ func coordinate_candidate(bearer: GameUnit) -> GameUnit:
 	return best
 
 
-## Force the NEXT AI activation onto `unit` (the Coordinate receiver) and stamp its hand-off
-## marker. The forced pick bypasses the seeded section draw on purpose — the rule names the unit,
-## the D6 does not — and consumes no RNG, so the rest of the seeded stream is untouched.
-func coordinate_hand_off(unit: GameUnit) -> void:
-	if unit == null:
-		return
-	unit.mark_activated_via_coordinate()
-	_peeked_unit = unit
+## Reserve the chosen receiver from the original offer. A forced AI pick bypasses the
+## section draw and consumes no RNG. A human holds the reply until the receiver acts.
+func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary:
+	var ids := PackedInt64Array()
+	for candidate: GameUnit in offered:
+		ids.append(candidate.get_instance_id())
+	var reservation: Dictionary = CoreActivation.rules_core().coordinate_reservation(ids, unit.get_instance_id(), ai)
+	if reservation.is_empty():
+		return {}
+	if reservation.via_coordinate:
+		unit.mark_activated_via_coordinate()
+	if reservation.forced != 0:
+		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
+	return reservation
 
 
 # === Wave 4 — Extended Buff Range (army-book upgrade, HDF / Human Empire, all five systems) =====
