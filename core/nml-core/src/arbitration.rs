@@ -1,5 +1,5 @@
 //! The PLAYOUT ARBITRATION — `AiPlanner.full_playout` (ai_planner.gd:1338-1417),
-//! `_playout_round_tail` (:1431-1449), `_playout_pick` (:1452-1458) and the
+//! `playout_round_tail`, `playout_pick` and the
 //! escalation loop inside `plan_with_rollout` (:231-265).
 //!
 //! What it is, in one line: when the 1-ply-plus-rollout blend cannot separate
@@ -11,13 +11,13 @@
 //! What makes this the hardest thing in the port to mirror: it is the ONLY
 //! stochastic path in the search. Every playout activation goes through
 //! `BattleSim.resolve_stochastic`, whose only difference from `resolve` is that
-//! `_apply_expected_wounds` spends the sub-wound remainder on a `randf()` coin
+//! `sim::apply_expected_wounds` spends the sub-wound remainder on a `randf()` coin
 //! flip instead of carrying it. So a single mis-ordered draw does not perturb a
 //! number — it changes which models die, which changes the next pick, which
 //! changes the rest of the game. `rng.rs` therefore had to be exact BEFORE any
 //! of this could be checked at all.
 //!
-//! THE SIGNATURE IS AN INPUT, NOT A PORT. `_playout_sig` (:1305-1307) is
+//! THE SIGNATURE IS AN INPUT, NOT A PORT. The recorded playout signature is
 //! `hash("%d:%d:%s" % [round, player, str(BattleSim.board_rows(state))])` — a
 //! Godot String hash over Godot's own float formatting of the whole board. That
 //! is engine text formatting, not rules, and guessing it would put a silent
@@ -98,7 +98,7 @@ pub struct Arbitration {
 
 fn other(turn: i64) -> i64 {
     // ai_planner.gd:1444/1466 — the literal `2 if turn == 1 else 1`, NOT
-    // `_other_player`: the tail alternates between the two SEAT IDS, and a seat
+    // the roster lookup for the other player: the tail alternates between the two SEAT IDS, and a seat
     // with no unit left on the board still gets its (empty) turn.
     if turn == 1 {
         2
@@ -107,11 +107,11 @@ fn other(turn: i64) -> i64 {
     }
 }
 
-/// `AiPlanner._playout_pick` ai_planner.gd:1452-1458 — the next cheap-policy
+/// `playout_pick` — the next cheap-policy
 /// move of `player`, or `None` when the side has no un-activated living unit.
 ///
 /// The GDScript scans for the FIRST eligible unit and then hands the whole side
-/// to `_policy_step`; the scan is a dry-side test, not a unit choice.
+/// to `Policy::policy_step`; the scan is a dry-side test, not a unit choice.
 fn playout_pick(
     roll: &Rollout,
     state: &State,
@@ -129,7 +129,7 @@ fn playout_pick(
     Ok(None)
 }
 
-/// `AiPlanner._playout_round_tail` ai_planner.gd:1431-1449 — cheap-policy
+/// `playout_round_tail` — cheap-policy
 /// alternation until the round runs dry. A dry side passes the tail to the
 /// other. Returns the state and `last`, the seat that moved LAST (0 = nobody).
 fn playout_round_tail(
@@ -196,7 +196,7 @@ fn resolve_stochastic(
 ///   * `rounds_total` is clamped by `round0 + PLAYOUT_MAX_ROUNDS - 1`, and
 ///     `rounds_played` is `maxi(rounds_total, round0)`, so a game already past
 ///     its last round still reports the round it stood in;
-///   * `_round_start_refresh` runs on EVERY unit of both sides, with no opener
+///   * `rollout::round_start_refresh` runs on EVERY unit of both sides, with no opener
 ///     recomputation and no `reset_round_mods` — an imagined round inherits the
 ///     last one's spell modifiers, exactly as `cross_round` does.
 pub fn full_playout(
