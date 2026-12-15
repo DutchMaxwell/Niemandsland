@@ -514,8 +514,9 @@ var _reconnect_failure_shown: bool = false
 ## Buffers an incoming remote army between its header and complete RPCs, so all units are
 ## built in ONE pass (download every model with a single ensure_models call — the download
 ## manager has one shared HTTPRequest, so per-unit concurrent downloads collide). Keyed by
-## player_id -> { army_name, units: Array, objects: Array }.
+## player_id -> { army_name, expected, units: Array, objects: Array }.
 var _incoming_armies: Dictionary = {}
+const ARMY_LOCK_REASON := "Armies are locked once deployment starts. Start a new game to change armies."
 ## player_id -> army name of a REMOTE army (its armies[] slot holds null here); the left panel's "AI plays P<n>" row reads it.
 var _remote_army_names: Dictionary = {}
 ## Inactivity window (seconds) a guest waits between remote army-import RPCs before it gives up.
@@ -15852,6 +15853,17 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 		_solo_show_toast("NACHTMAHR: %s ready (player %d)" % [army.name, slot])
 
 
+## Synced seats have a null army entry. A restored seat can have just a tray and live units.
+func _army_seat_taken(slot: int) -> bool:
+	return opr_army_manager.armies.has(slot) or opr_army_manager.army_trays.has(slot) \
+		or not opr_army_manager.get_game_units_for_player(slot).is_empty()
+
+
+func _army_replace_locked(slot: int) -> bool:
+	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+	return _army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase())
+
+
 ## Handle army imported from dialog
 func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> void:
 	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.may_create_units_for_slot(player_id):
@@ -15860,13 +15872,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		battle_log.log_event(BattleLog.Category.GENERAL, message)
 		return
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
-	if ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
-		var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
-		if deploying or not opr_army_manager.is_deployment_phase():
-			var reason := "Armies are locked once deployment starts. Start a new game to change armies."
-			_show_toast(reason)
-			_log_rule_event(BattleLog.Category.GENERAL, reason)
-			return
+	if _army_replace_locked(player_id):
+		_show_toast(ARMY_LOCK_REASON)
+		_log_rule_event(BattleLog.Category.GENERAL, ARMY_LOCK_REASON)
+		return
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
@@ -16046,14 +16055,12 @@ func _broadcast_army_import(army: OPRApiClient.OPRArmy, spawned_models: Array[No
 	_is_army_syncing = false
 
 
-## Receive an army header from a remote peer — make the tray, open the same loading overlay
+## Receive an army header from a remote peer — keep the old tray, open the same loading overlay
 ## as a self-import, and start buffering the incoming units (built all at once on complete).
 func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) -> void:
 	_is_army_syncing = true  # pause our presence broadcasts while we build the incoming army (Fix A)
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
-	var player_color: Color = OPRArmyManager.army_color(player_id, Color.GRAY)
-	opr_army_manager._create_army_tray(player_id, army_name, player_color)
-	_incoming_armies[player_id] = {"army_name": army_name, "units": [], "objects": []}
+	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": []}
 	# Same overlay as a self-import, so receiving an army looks identical to loading one.
 	if not is_instance_valid(_army_loading_overlay):
 		_army_loading_overlay = LoadingOverlay.new()
@@ -16072,12 +16079,31 @@ func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) 
 func _on_remote_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int) -> void:
 	var buf: Dictionary = _incoming_armies.get(player_id, {})
 	if buf.is_empty():
-		buf = {"army_name": "Army", "units": [], "objects": []}
-		_incoming_armies[player_id] = buf
+		return   # expired or refused header
 	buf["units"].append(unit_data)
 	buf["objects"].append(objects_data)
 	# Progress arrived — push the inactivity deadline out (a slow but live import must not abort).
 	_arm_import_await_timeout(player_id, _import_await_guard.bump(player_id))
+
+
+## A refused unit frame or a missing model must never turn a partial transfer into a replacement.
+func _army_stream_complete(buf: Dictionary) -> bool:
+	if buf.units.size() != buf.expected:
+		return false
+	var seen := {}
+	var ids := {}
+	for i in buf.units.size():
+		var unit: Dictionary = buf.units[i]
+		var objects: Array = buf.objects[i]
+		if seen.has(unit.unit_id) or objects.is_empty() or objects.size() != unit.get("models", []).size():
+			return false
+		seen[unit.unit_id] = true
+		for j in objects.size():
+			var obj: Dictionary = objects[j]
+			if obj.get("model_index", -1) != j or ids.has(obj.network_id):
+				return false
+			ids[obj.network_id] = true
+	return true
 
 
 ## All units received — build the whole army in ONE pass: rebuild the units, download every
@@ -16086,21 +16112,13 @@ func _on_remote_army_unit(unit_data: Dictionary, objects_data: Array, player_id:
 func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> void:
 	# The stream finished — cancel the inactivity timeout so it can't abort the build below.
 	_import_await_guard.clear(player_id)
-	# Merge rule descriptions FIRST (before building units) so tooltips like "Bloodborn" resolve.
-	if opr_army_manager and opr_army_manager.has_method("merge_rule_descriptions"):
-		opr_army_manager.merge_rule_descriptions(rule_descriptions)
 	var buf: Dictionary = _incoming_armies.get(player_id, {})
+	if buf.is_empty():
+		return
 	_incoming_armies.erase(player_id)
-	var units: Array = buf.get("units", [])
-	var object_groups: Array = buf.get("objects", [])
-	print("[ArmySync] Complete: building %d units (player_id=%d)" % [units.size(), player_id])
-	_note_remote_list_system(units, str(buf.get("army_name", "")))
-	# A remote army has no OPRArmy here, but its slot still counts: register it (null = "Army" row) and refresh
-	# the left panel, otherwise a side that imported nothing itself never gets the section / Rules automation switch.
-	if not opr_army_manager.armies.has(player_id):
-		opr_army_manager.armies[player_id] = null
-	_remote_army_names[player_id] = str(buf.get("army_name", ""))
-	_refresh_solo_panel()
+	var units: Array = buf.units
+	var object_groups: Array = buf.objects
+	var peer: int = network_manager._get_sender()
 
 	# Tell other peers we are loading so their object move/edit input is gated while we build
 	# the incoming army (mirrors begin_restore/end_restore; cleared after end_restore below).
@@ -16110,10 +16128,16 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> 
 	# (by generation: after a connection drop the re-sync holds the lock, and this build must not free it).
 	var restore_gen: int = await save_manager.begin_restore()
 
-	# 1. Rebuild all GameUnits at once (deserialize clears + repopulates _loaded_game_units).
-	save_manager._deserialize_game_units(units)
+	var reason := ""
+	if not _army_stream_complete(buf) or (units.is_empty() and _army_seat_taken(player_id)):
+		reason = "Incomplete army import. Ask the other player to import again."
+	elif _army_replace_locked(player_id):
+		reason = ARMY_LOCK_REASON
+	if not reason.is_empty():
+		_refuse_army_stream(restore_gen, peer, player_id, reason)
+		return
 
-	# 2. Download EVERY model in one batch (single shared HTTPRequest — no per-unit collision).
+	# 1. Download every model before touching the old army.
 	if opr_army_manager != null and opr_army_manager.model_library != null:
 		var specs: Array = []
 		var seen_keys: Dictionary = {}
@@ -16141,6 +16165,22 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> 
 		if not specs.is_empty():
 			await opr_army_manager.model_library.ensure_models(specs)
 
+	# 2. Recheck after the download. Remote units have no local OPRArmy.
+	if save_manager.restore_superseded(restore_gen):
+		return
+	if _army_replace_locked(player_id):
+		_refuse_army_stream(restore_gen, peer, player_id, ARMY_LOCK_REASON)
+		return
+	opr_army_manager.merge_rule_descriptions(rule_descriptions)
+	_note_remote_list_system(units, buf.army_name)
+	if _army_seat_taken(player_id):
+		opr_army_manager.retire_army(player_id)
+	opr_army_manager.armies[player_id] = null
+	opr_army_manager._create_army_tray(player_id, buf.army_name, OPRArmyManager.army_color(player_id, Color.GRAY))
+	_remote_army_names[player_id] = buf.army_name
+	_refresh_solo_panel()
+	save_manager._deserialize_game_units(units)
+
 	# 3. Spawn all model objects (GLBs now cached -> real models, not placeholders).
 	# Reconcile the BARE low counter, not the slot-prefixed id: OPR network_ids are
 	# slot*STRIDE + counter, so taking the raw max would poison _object_counter into a
@@ -16164,15 +16204,24 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> 
 	save_manager._restore_regiments_after_load()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 
-	save_manager.end_restore(restore_gen)
-	network_manager.broadcast_peer_busy(false)  # army built — release the other peers' gate
-
-	# 5. Close the loading overlay.
-	if is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay.complete_and_free()
-		_army_loading_overlay = null
-	_is_army_syncing = false  # army built — resume presence broadcasts (Fix A)
+	_finish_army_stream(restore_gen)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
+
+
+func _refuse_army_stream(restore_gen: int, peer: int, slot: int, reason: String) -> void:
+	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [peer, slot, reason])
+	_show_toast(reason)
+	_finish_army_stream(restore_gen)
+
+
+func _finish_army_stream(restore_gen: int) -> void:
+	save_manager.end_restore(restore_gen)
+	network_manager.broadcast_peer_busy(false)
+	if _incoming_armies.is_empty():
+		_is_army_syncing = false
+		if is_instance_valid(_army_loading_overlay):
+			_army_loading_overlay.complete_and_free()
+			_army_loading_overlay = null
 
 
 ## Arm (or re-arm) the guest's inactivity timeout for an in-flight remote army import. `gen` is
