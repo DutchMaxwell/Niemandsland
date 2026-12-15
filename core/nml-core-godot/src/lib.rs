@@ -1864,6 +1864,17 @@ impl NmlCore {
         nml_core::rules::command_pick_click(admitted, owner, clicked.try_to::<i64>().ok(), same)
     }
 
+    #[func]
+    fn command_recipients(&self, picks: PackedStringArray, owner: i64, key: GString, player: i64, alive: i64, same: bool) -> VarDictionary {
+        let ids = picks.as_slice().iter().map(GString::to_string).collect();
+        let mut out = VarDictionary::new();
+        match nml_core::rules::command_recipients(ids, owner, &key.to_string(), player, alive, same) {
+            Ok(next) => out.set("picks", &next.iter().map(|k| GString::from(k.as_str()).to_variant()).collect::<VarArray>()),
+            Err(why) => out.set("reason", why),
+        }
+        out
+    }
+
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty
     /// unless a unit of `system` with `rules` carries a command group; else the two nearest living friendly units of
     /// `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres), ties by key. `at` = the unit's model centre.
