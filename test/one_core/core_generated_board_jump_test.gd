@@ -32,7 +32,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -72,7 +71,6 @@ func test_a_jump_the_core_sees_is_rolled_once(do_skip := not ClassDB.class_exist
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})   # a weapon = an OPR profile: the core move path
 	var node: Node3D = (att.models[0] as ModelInstance).node
 	node.global_position = ledge[0]
-	CoreActivation._env = 1
 	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))

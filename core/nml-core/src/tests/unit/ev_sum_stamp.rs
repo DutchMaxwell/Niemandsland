@@ -58,7 +58,7 @@ use super::*;
     }
 
     /// D3: the dice sites that never stamped the flag (Storm / Retaliate / Impact / Surprise — the table sums
-    /// them once too: main.gd `_solo_defense_vs` + `AiCombatMath.save_target`) follow it through `ctx_of`.
+    /// them once too: the Defense fold + `combat::save_target`) follow it through `ctx_of`.
     /// Shielded Def 2+ vs an AP(1) storm save: 2 - 1 + 1 = 2+, the old floor saved on 3+.
     #[test]
     fn a_storm_save_follows_the_sum_from_68() {

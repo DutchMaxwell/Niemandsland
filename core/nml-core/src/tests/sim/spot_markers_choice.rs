@@ -1,6 +1,6 @@
 //! The human spot-marker offer (OD-2: a player's own pick is asked of the player through the core): Precision Spotter markers on the
 //! target MAY be removed by an attacker before rolling to hit (+1 to hit each). The table asks the human how many
-//! (`_solo_offer_spot_markers`, 0..N) and the AI takes them all. The step path asks `spot_markers:<shooter>:<target>`, options 0..N.
+//! (`sim::precision_markers_spend`, 0..N) and the AI takes them all. The step path asks `spot_markers:<shooter>:<target>`, options 0..N.
 
 use super::*;
 use crate::activation::{step_activation, ActStep, Input};

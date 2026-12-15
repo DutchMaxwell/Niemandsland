@@ -193,8 +193,8 @@ use super::super::*;
         assert!(!opens(short, true), "the Indirect gun still has to reach");
     }
 
-    /// The soak's Hive Bond +1 (Battle Tank -> Hive Swarms, table 4+ vs core 5+): the table's volley distance (`_solo_ai_volley_distance_in`
-    /// over `nearest_melee_gap_in`) skips model pairs more than the vertical reach apart and keeps the HORIZONTAL centre distance when no pair
+    /// The soak's Hive Bond +1 (Battle Tank -> Hive Swarms, table 4+ vs core 5+): the table's volley distance (`sim::volley_distance_in`
+    /// over `sim::distance_in`) skips model pairs more than the vertical reach apart and keeps the HORIZONTAL centre distance when no pair
     /// is in reach, so a unit on a platform is "beyond 9"" there; the core measured the plain base gap. RED at 85, GREEN from 86.
     #[test]
     fn the_volley_distance_honours_the_vertical_reach_from_epoch_86() {

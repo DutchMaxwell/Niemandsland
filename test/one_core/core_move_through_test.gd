@@ -47,7 +47,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
@@ -59,7 +58,6 @@ func after_test() -> void:
 	if FileAccess.file_exists(TMP):
 		DirAccess.remove_absolute(TMP)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

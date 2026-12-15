@@ -46,7 +46,6 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 	CoreActivation.dangerous_mismatches = 0
@@ -59,7 +58,6 @@ func after_test() -> void:
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	RosterSweep.disarm(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

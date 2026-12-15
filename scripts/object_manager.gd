@@ -108,6 +108,7 @@ var _hover_hint_obj: Node3D = null  # last emitted hover_changed target (dedupe)
 var _drag_anchor_position: Vector3 = Vector3.ZERO  # Primary drag anchor point
 var _drag_grab_world: Vector3 = Vector3.ZERO  # Cursor table position at grab (preserves grab offset)
 var _drag_line: MeshInstance3D = null  # Visual line during drag
+var lesson_drag_readout := false
 var _drag_label: Label3D = null  # Distance label during drag
 
 # Rotation gesture: a floating label showing the cumulative degrees rotated, anchored
@@ -2547,7 +2548,9 @@ func _update_drag_line(from_pos: Vector3, to_pos: Vector3, distance_inches: floa
 	_drag_label.global_position = Vector3(midpoint.x, 0.02, midpoint.z)
 	var floor_label := _floor_label_for(to_pos) if _drag_anchor_object != null else ""
 	_drag_label.text = travel_label(distance_inches, climb_in) + (("  " + floor_label) if not floor_label.is_empty() else "")
-	_drag_label.rotation = Vector3(-PI/2, angle, 0)
+	# In lessons the line follows the move but the flat text reads from the player's side.
+	var camera := get_viewport().get_camera_3d() if lesson_drag_readout else null
+	_drag_label.rotation = Vector3(-PI/2, camera.global_rotation.y if camera else angle, 0)
 
 	# Tint the drag line by the terrain it crosses (OPR Difficult/Dangerous Terrain,
 	# Asgard rulebook). The detection RULE stays; only the large on-table skull/

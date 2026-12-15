@@ -61,7 +61,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	CoreActivation.tripwire_hits = 0
 	_real_net = _main.network_manager
 	_net = FakeNet.new()
@@ -75,7 +74,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	_main.network_manager = _real_net
 	_main.object_manager._network_manager = _real_om_net
 	_main.radial_menu_controller.network_manager = _real_radial_net

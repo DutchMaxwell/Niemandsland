@@ -73,7 +73,7 @@ fn plain_ones_do_not_count_at_epoch_73() {
     assert!(hits.iter().all(|h| !h.2), "only the 1s against Scourge hits count");
 }
 
-/// Lines audit: the Scourge note is said on the tray the door writes (the table's `_solo_scourge_decides`, same words), after the volley's
+/// Lines audit: the Scourge note is said on the tray the door writes (`sim::say_scourge`, same words), after the volley's
 /// half-strength line and ahead of the test. RED on main: `ShootResult.log` only.
 #[test]
 fn the_door_tray_says_the_scourge_note() {

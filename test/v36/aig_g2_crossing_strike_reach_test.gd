@@ -29,12 +29,10 @@ func before_test() -> void:
 	SoloHarness.start(_main, [1, 2], 2)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests
-	CoreActivation._env = -1
 	GraphicsSettings.enforce_movement_limit = _enforce0
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)

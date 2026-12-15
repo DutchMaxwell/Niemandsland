@@ -8,7 +8,7 @@ use crate::acts::CURRENT_RULES_EPOCH;
     // `casts_per_round` up to `CASTER_POINTS_CAP`, a Caster Group RESETS to its
     // bearer count), the activation flags clear, and only a Battleborn or
     // Steadfast carrier loses Shaken for free. One helper serves BOTH the
-    // rollout's `_cross_round` and the playout's round loop.
+    // rollout's `cross_round` and the playout's round loop.
 
     /// `p1_0_a`: a plain caster (`caster_value` 2). `p1_0_b`: a Caster Group
     /// (`caster_value` 0) whose refill is its bearer count. Both resolved out

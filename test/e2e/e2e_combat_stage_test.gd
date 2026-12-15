@@ -24,7 +24,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -34,7 +33,6 @@ func after_test() -> void:
 ## The player's own volley through the core door: the activation is opened first (the Fire! button's path), then the
 ## door shoots; false from the door would mean the table is left to resolve it.
 func _door_fire(attacker: GameUnit, target: GameUnit) -> bool:
-	CoreActivation._env = 1
 	assert_bool(CoreActivation.open_session(_main, attacker)).override_failure_message("no activation session for the attacker").is_true()
 	var took: bool = await CoreActivation.human_shoot(_main, attacker, target)
 	assert_bool(took).override_failure_message("the core door did not take the volley (the table would resolve it)").is_true()
@@ -196,7 +194,6 @@ func test_human_charge_walks_the_melee_stage_phases(timeout := 240000) -> void:
 	var foe := _melee_unit(2, "Foe", Vector3(1.0 * INCH, 0, 0), 3, "", 0)
 	_main.combat_stage.force_for_tests = true
 	GraphicsSettings.combat_stage_hold_s = 0.0
-	CoreActivation._env = 1
 	CoreActivation.open_session(_main, charger)   # the Charge button opens the activation
 	await SoloHarness.human_charge(_main, charger, foe, true)
 	var titles := _phase_titles()
@@ -224,7 +221,6 @@ func test_an_ai_charge_walks_the_melee_stage_phases(timeout := 240000) -> void:
 	GraphicsSettings.combat_stage_hold_s = 0.0
 	SoloHarness.auto_saves(_main)   # the charged player's saves roll without the dialog
 	SoloHarness.fast(_main)
-	CoreActivation._env = 1
 	assert_bool(await SoloHarness.ai_charge(_main, charger, {"target": foe})).is_true()
 	var titles := _phase_titles()
 	assert_array(titles).override_failure_message("the AI's melee must walk the stage (got: %s)" % str(titles)) \
@@ -254,7 +250,6 @@ func test_impact_and_counter_get_their_own_cards_in_rulebook_order(timeout := 24
 	_main.combat_stage.force_for_tests = true
 	GraphicsSettings.combat_stage_hold_s = 0.0
 	_main.seed_tray_rng(7)
-	CoreActivation._env = 1
 	CoreActivation.open_session(_main, charger)
 	await SoloHarness.human_charge(_main, charger, foe, true)
 	var titles := _phase_titles()

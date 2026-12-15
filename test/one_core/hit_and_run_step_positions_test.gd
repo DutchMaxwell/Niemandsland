@@ -36,7 +36,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	# Lane shootfix: the live deny file refuses a Hit & Run family shooter (group `hit_and_run_landing`, the core's rigid step lands bases inside
 	# other units); this suite pins the landing write-back itself, so it reads the deny file without that group.
@@ -57,7 +56,6 @@ func after_test() -> void:
 	if FileAccess.file_exists(WITHOUT):
 		DirAccess.remove_absolute(WITHOUT)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -144,7 +142,6 @@ func _plain_pos(plain: Dictionary, gu: GameUnit) -> Array:
 ## The door reading: the volley through the core, then the table's own Hit & Run tail (`main.gd`, after the attack).
 func _door(s: int) -> Dictionary:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1
 	var units := _pair()
 	var att: GameUnit = units[0]
 	var before := _positions(att)
@@ -171,7 +168,6 @@ func _door(s: int) -> Dictionary:
 ## The core reading: the same activation driven directly, the positions read off the core's own state.
 func _core(s: int) -> Dictionary:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1
 	var units := _pair()
 	var att: GameUnit = units[0]
 	var foe: GameUnit = units[1]

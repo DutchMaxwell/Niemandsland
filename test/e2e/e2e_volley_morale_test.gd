@@ -78,7 +78,6 @@ func before_test() -> void:
 	# Batch dice: _solo_tray_roll draws faces from the RNG instead of awaiting the physics tray,
 	# which headless would never settle.
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1   # the core door ON, whatever the environment says
 	_rolls = 0
 	_flip_batch_on = 0
 	_pick_host = null
@@ -91,7 +90,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	if _pump != null and is_instance_valid(_pump):
 		_pump.stop()
 	_pump = null

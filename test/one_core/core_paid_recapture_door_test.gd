@@ -45,12 +45,10 @@ func before_test() -> void:
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
 	GraphicsSettings.combat_stage_hold_s = 0.0
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

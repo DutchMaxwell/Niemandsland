@@ -61,7 +61,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main, true)
 	SoloHarness.fast(_main, true)
 	SoloHarness.lesson_paused(_main, true)
-	CoreActivation._env = 1
 	CoreActivation.reset_all(_main)
 	var ca: Variant = CoreActivation
 	if ca.get("human_charges") != null:
@@ -75,7 +74,6 @@ func after_test() -> void:
 	CoreActivation._choice_on = {}
 	CoreActivation._charge_landing = false
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	if _main != null:
 		SoloHarness.set_owner_timeout(_main, 30.0)
 		_main.network_manager = _real_net

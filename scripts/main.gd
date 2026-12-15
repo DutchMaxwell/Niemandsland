@@ -386,6 +386,7 @@ var _solo_replied_ids: Dictionary:
 var _solo_ai_took_last_activation: bool:
 	get: return bool(_rule_state().get("ai_took_last_activation", true))
 	set(value): _rule_state()["ai_took_last_activation"] = value
+var _lesson_return_view: Callable
 var _solo_ai_busy: bool = false              # an AI activation chain is running (guards re-entry)
 var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROUNDS — no further auto-advance
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
@@ -1146,6 +1147,10 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
 func _solo_activate_one_ai() -> GameUnit:
 	var done: GameUnit = await _solo_activate_one_ai_body()
+	if _lesson_return_view.is_valid():
+		if _scenario_mode:
+			_lesson_return_view.call()
+		_lesson_return_view = Callable()
 	if _solo_core_ai_h != 0:   # one-core P3 step 42: the body's capture, released on every path of the body
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = 0
@@ -1205,7 +1210,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# the planned corridors while it is still there, (3) glide — the end state must never appear first.
 	_solo_present_move_start(solo_controller.last_move_paths)
 	# Camera follows the acting unit so each activation is watchable (goal 001, F1) — now framed on its START.
-	_solo_focus_on_unit(unit)
+	_solo_focus_on_unit(unit, _scenario_mode)
 	if radial_menu_controller != null:
 		radial_menu_controller._update_activated_markers(unit)
 	var report: Dictionary = solo_controller.last_report
@@ -2075,7 +2080,7 @@ func _show_solo_ai_banner() -> void:
 	if is_instance_valid(_solo_ai_banner):
 		return
 	_solo_ai_banner = _make_status_banner("SoloAiBanner",
-		"NACHTMAHR is taking its turn…", STATUS_LANE_BANNER)
+		"NACHTMAHR is taking its turn…", 40 if _scenario_mode else STATUS_LANE_BANNER)
 
 
 func _hide_solo_ai_banner() -> void:
@@ -7695,7 +7700,7 @@ func _solo_pace_attention() -> void:
 
 ## Point the camera at a unit's live model centroid (shared by every AI activation + the ambush arrivals,
 ## so each is watchable). No-op when there is no focusable camera or the unit has no live models.
-func _solo_focus_on_unit(unit: GameUnit) -> void:
+func _solo_focus_on_unit(unit: GameUnit, lesson_reply := false) -> void:
 	if camera_pivot == null or not camera_pivot.has_method("focus_on") or unit == null:
 		return
 	var positions: Array = []
@@ -7703,7 +7708,11 @@ func _solo_focus_on_unit(unit: GameUnit) -> void:
 		if m.is_alive and m.node != null and is_instance_valid(m.node):
 			positions.append((m.node as Node3D).global_position)
 	if not positions.is_empty():
-		camera_pivot.focus_on(MoveIntent.anchor_of(positions))
+		var centre := MoveIntent.anchor_of(positions)
+		if lesson_reply:
+			_lesson_return_view = camera_pivot.focus_for_reply(centre)
+		else:
+			camera_pivot.focus_on(centre)
 
 
 ## Attack attribution: pulse rings under the shooter (amber) and the target (red), an attack line
@@ -7846,6 +7855,11 @@ func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, expl
 		_status_plate(_solo_toast, STATUS_LANE_TOAST)
 		_solo_toast.gui_input.connect(_on_solo_toast_gui_input)
 		$UI.add_child(_solo_toast)
+	if _scenario_mode:
+		# The same label is reused after the player dismisses the lesson card.
+		var card := get_node_or_null("UI/LessonCard") as LessonCard
+		_solo_toast.position.y = card.get_rect().end.y + HouseStyle.GAP_ROW \
+			if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
 	_solo_toast.text = text
 	_solo_toast.visible = true
 	_solo_toast_gen += 1
@@ -9112,7 +9126,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 			"enabled": member.casts_current >= int(e.get("threshold", 1))})
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
-	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries)
+	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
+	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
 	if entry.is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
@@ -10914,7 +10929,7 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 
 
 ## Round-start Shaken recovery — wave-4 Battleborn (army-book rule, Battle Brothers) and the quick-win
-## Steadfast, whose official texts are byte-identical: "If a unit where all models have this rule is
+## Steadfast, whose official texts are byte-identical: "If a unit where most models have this rule is
 ## Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken." At round start
 ## every Shaken unit with such a rule rolls one die on its OWNER's tray and recovers at the
 ## (registry-tuned) target, NOT spending its activation. Step 2.6b: the human side rolls too, through
@@ -10932,10 +10947,11 @@ func _solo_battleborn_recovery() -> void:
 		# hero too would split the pair whenever only one side passes (soak S1: host 1 / hero 0).
 		if gu.is_attached():
 			continue
-		var rule := _solo_round_start_recovery_rule(gu)
-		if rule.is_empty():
+		var offer := _solo_round_start_recovery_rule(gu)
+		if offer.is_empty():
 			continue
-		var target: int = int(RulesRegistry.unit_param(gu, rule, "recover_target", CoreActivation.rules_core().combat_battleborn_recover_target()))
+		var rule: String = offer["rule"]
+		var target: int = offer["target"]
 		if _solo_is_ai_unit(gu):
 			var face: Array = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
 			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
@@ -10959,19 +10975,17 @@ func _solo_battleborn_recovery() -> void:
 					rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
 
 
-## The round-start Shaken-recovery rule a unit benefits from ("" when none). Battleborn keeps its wave-4
-## plain-rule check; Steadfast is gated the wave-5 way (fires only where the unit's book fields it).
-## Coverage wave: DATA aliases (Honor Code, …) resolve through the generic primitive layer.
-func _solo_round_start_recovery_rule(gu: GameUnit) -> String:
-	if _solo_rule_on_most_models(gu, "Battleborn"):
-		return "Battleborn"
-	if _solo_rule_on_most_models(gu, "Steadfast") and RulesRegistry.unit_rule_active(gu, "Steadfast"):
-		return "Steadfast"
-	for e in RulesRegistry.unit_rules_of_primitive(gu, "Battleborn"):
-		var n := str((e as Dictionary)["name"])
-		if n != "Battleborn" and n != "Steadfast" and _solo_rule_on_most_models(gu, n):
-			return n
-	return ""
+## Supply the live book rows and the same joined view as the other most-models checks.
+## The core returns the rule and target together, or an empty offer.
+func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
+	var view := AiEv.rules_view(gu, _solo_takedown_solo.is_empty() or gu != _solo_takedown_solo.get("unit"))
+	var system := RulesRegistry.system_of_unit(gu)
+	var faction := RulesRegistry.faction_of_unit(gu)
+	view["book_empty"] = RulesRegistry.map_for(system).is_empty()
+	view["battleborn"] = RulesRegistry.lookup(system, faction, "Battleborn")
+	view["steadfast"] = RulesRegistry.lookup(system, faction, "Steadfast")
+	view["aliases"] = RulesRegistry.unit_rules_of_primitive(gu, "Battleborn")
+	return CoreActivation.rules_core().round_start_recovery(view, AiActRecorder.rules_epoch)
 
 
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
@@ -13586,6 +13600,8 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 			for p in path:
 				batch.append(p.x)
 				batch.append(p.y)
+	if _scenario_mode:
+		move_trails.group_lesson_stamps(drop_id)
 	for unit_id in per_unit:
 		var e: Dictionary = per_unit[unit_id]
 		network_manager.broadcast_move_trails(int(e["owner"]), str(unit_id),
@@ -15180,8 +15196,11 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		combat_stage.set_lesson_layout(false)
 		unit_dock.set_lesson_margin(null)
+		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
+		movement_range_controller.lesson_labels = false
 		performance_label.show()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
 	# game, whether or not the tutorial goes on, so it gets its autosave back.
@@ -16263,7 +16282,9 @@ func _start_lesson(_object_count: int) -> void:
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
 		"range_rings": range_ring_controller})
 	if _scenario_mode:
+		movement_range_controller.lesson_labels = true
 		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
+		object_manager.lesson_drag_readout = true
 		# D4: a lesson always plays the gentlest ladder grade, in memory only — the player's saved
 		# grade (SoloGrade.save) is deliberately never written from a lesson.
 		_solo_interactive_grade = "daemmerung"
@@ -16276,6 +16297,7 @@ func _start_lesson(_object_count: int) -> void:
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
 	var lesson_ai_mode := SpielschuleLessons.ai_mode(_scenario_chapter)
 	if lesson_ai_mode != "none":
+		combat_stage.set_lesson_layout(true)
 		unit_dock.set_lesson_margin(left_panel_scroll, _scenario_chapter == "S-09")
 		_ensure_solo_controller()
 		if solo_controller != null:
@@ -16324,6 +16346,8 @@ func _on_lesson_action(fixture: String) -> void:
 	army.player_id = 1
 	opr_army_manager.armies[1] = army
 	await opr_army_manager.spawn_army(army)
+	if _scenario_chapter == "S-03":
+		Spielschule.frame_tray_labels(_scenario_chapter, opr_army_manager.army_trays)
 
 
 ## A lesson finished (played through or skipped) — quick, non-blocking confirmation.

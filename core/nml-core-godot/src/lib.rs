@@ -10,7 +10,7 @@
 //! - `clone(h)` / `resolve(h, action)` return NEW handles; the source is
 //!   untouched, the way `BattleSim.clone_state`/`resolve` leave their input.
 //! - `score(h, player, rich)` prices the state; `rich` computes the reply threat
-//!   in Rust first (`AiPlanner._policy_step` ai_planner.gd:508-510).
+//!   in Rust first (`Policy::policy_step`).
 //! - `release(h)` frees a slot; `plain_of(h)` hands the state back in the same
 //!   plain form for parity checks.
 //! - Handle 0 is never valid. A failed call returns 0 and leaves the reason in
@@ -194,7 +194,7 @@ pub struct NmlCore {
     dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
-fn movement_registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
+fn registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
     nml_core::rules::Entry {
         primitive: entry.get("primitive").and_then(|v| {
             v.try_to::<GString>().ok().map(|s| s.to_string())
@@ -332,7 +332,7 @@ impl NmlCore {
     /// carry — exactly the two the recorder writes into the node corpus:
     /// `cover_dest` (bool, the `terrain_at` answer at the destination,
     /// battle_sim.gd:596-598) and `cast_los` (a `"0101…"` row, the post-move
-    /// `_los_clear` answers the cast sub-phase needs, battle_sim.gd:930).
+    /// line-of-fire answers the cast sub-phase needs, see `State::los_clear`).
     /// Absent `cover_dest` leaves the mover's cover flag untouched.
     #[func]
     fn resolve(&mut self, h: i64, action: VarDictionary) -> i64 {
@@ -1343,7 +1343,7 @@ impl NmlCore {
     /// `AiPlanner.plan_with_rollout(state, player)` (ai_planner.gd:118-275) over
     /// the plain state `BattleSim.state_to_plain(state, false)` writes, with the
     /// per-activation class statics (`AiActRecorder.begin`, act_recorder.gd:62-63)
-    /// and `AiPlanner._playout_sig(state, player)` (:1345-1347) handed in rather
+    /// and the playout signature for (state, player) handed in rather
     /// than guessed.
     ///
     /// Answers either the pick — the SAME dictionary the GDScript returns, minus
@@ -1795,6 +1795,16 @@ impl NmlCore {
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
     }
 
+    /// The live morale seed and its source for the joined unit in an AiEv facts view.
+    #[func]
+    fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        let (bonus, name) = nml_core::unit::captured_morale(reg, &host, &heroes, rules_epoch.max(0) as u32);
+        vdict! { "bonus" => bonus, "name" => name.as_str() }
+    }
+
     /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,
     /// Family). `view` as in `ev_rule_on_all`.
     #[func]
@@ -1802,6 +1812,25 @@ impl NmlCore {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Family,
             rules_epoch.max(0) as u32)
+    }
+
+    /// Read the live book entries, including the table's faction aliases and edition.
+    #[func]
+    fn round_start_recovery(&self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let (host, heroes) = plain::rules_unit(&view);
+        let entry = |key: &str| {
+            registry_entry(&view.get(key).unwrap_or_default().try_to::<VarDictionary>().unwrap_or_default())
+        };
+        let aliases: Vec<_> = plain::any_array(&view.get("aliases").unwrap_or_default()).iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok())
+            .map(|row| (plain::text(&row.get("name").unwrap_or_default()), registry_entry(&row)))
+            .collect();
+        let empty = plain::flag(&view.get("book_empty").unwrap_or_default());
+        match nml_core::unit::table_round_recovery(&host, &heroes, rules_epoch.max(0) as u32, empty,
+            &entry("battleborn"), &entry("steadfast"), &aliases) {
+            Some((name, target)) => vdict! { "rule" => name.as_str(), "target" => target },
+            None => VarDictionary::new(),
+        }
     }
 
     /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
@@ -1915,6 +1944,36 @@ impl NmlCore {
             let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
             i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
         })
+    }
+
+    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node.
+    #[func]
+    fn standing_dangerous(
+        &self, rows: PackedFloat64Array, flags: VarDictionary, rules_epoch: i64, type_at: Callable,
+    ) -> VarDictionary {
+        use nml_core::dangerous::{standing_dangerous, StandingModel, StandingStatus};
+        let (models, tail) = rows.as_slice().as_chunks::<7>();
+        if !tail.is_empty() {
+            return VarDictionary::new();
+        }
+        let members = models.iter().map(|m| StandingModel {
+            base: (m[6] != 0.0).then_some(([m[0] as f32, m[1] as f32, m[2] as f32], m[3])),
+            tough: m[4] as i64,
+            wounds: m[5] as i64,
+        });
+        let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let status = StandingStatus {
+            aircraft: flag("aircraft"), flying: flag("flying"), reserve: flag("reserve"),
+            embarked: flag("embarked"), debuff: flag("debuff"),
+        };
+        let (models, dice) = standing_dangerous(members, status, u32::try_from(rules_epoch).unwrap_or(0), |p| {
+            if !type_at.is_valid() {
+                return nml_core::terrain::NONE;
+            }
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        });
+        vdict! { "models" => models, "dice" => dice }
     }
 
     /// Epoch-aware Grounded Speed terrain check (`terrain::grounded_in_terrain_at_epoch`): below `EPOCH_76_MOVE_FIXES`
@@ -2256,7 +2315,7 @@ impl NmlCore {
             delta: [delta.x, delta.y, delta.z], consumed: unpack(consumed), applied: unpack(applied),
         };
         let rows = names.as_slice().iter().zip(entries.iter_shared()).map(|(name, entry)| {
-            (name.to_string(), movement_registry_entry(&entry))
+            (name.to_string(), registry_entry(&entry))
         });
         let grounded = |within| {
             let sample = terrain.get("terrain_at")?.try_to::<Callable>().ok()?;
@@ -2281,7 +2340,7 @@ impl NmlCore {
     fn permanent_move_band_key(
         &self, base_name: GString, entry: VarDictionary, applied_keys: PackedStringArray,
     ) -> Variant {
-        let parsed = movement_registry_entry(&entry);
+        let parsed = registry_entry(&entry);
         let applied: Vec<String> = applied_keys.as_slice().iter().map(|s| s.to_string()).collect();
         nml_core::unit::permanent_move_band_key(&base_name.to_string(), &parsed, &applied)
             .map_or_else(Variant::nil, |k| GString::from(k.as_str()).to_variant())
@@ -3593,6 +3652,12 @@ impl NmlCore {
         nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
     }
 
+    /// Reanimation preflight on the live host and its attached heroes, before capture.
+    #[func]
+    fn reanimation_start_candidate(&self, lines: VarArray, book_empty: bool, mapped: bool) -> bool {
+        nml_core::activation::reanimation_start_candidate(&rule_strings(&lines), book_empty, mapped)
+    }
+
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
     #[func]
     fn combat_battleborn_recover_target(&self) -> i64 {
@@ -4019,7 +4084,7 @@ impl NmlCore {
     /// stamps them only when the preset carries `table_fidelity`, which the legacy `nachtmahr` grade does not, yet the
     /// table always measures base edge to base edge, fire per model in range, keeps special bearers last, counts a hero in
     /// the unit's size, prices charge paths and rolls Fearless when Shaken (`main._solo_sighted_count`,
-    /// `_solo_below_half_strength`, `_solo_morale_test`). `charge_needs_path` is a menu knob, not a seam: untouched.
+    /// `combat::at_or_below_half`, `round::step_morale`). `charge_needs_path` is a menu knob, not a seam: untouched.
     /// R5: verify every game system named by `profiles` has readable, non-empty rules and spells files.
     fn validate_rules_files(&mut self, profiles: &nml_core::state::Profiles) -> bool {
         let root = self.root();
@@ -4126,7 +4191,7 @@ impl NmlCore {
     }
 }
 
-/// `AiPlanner._policy_candidates` ai_planner.gd:517-545 — the planner's own
+/// `Policy::policy_candidates` — the planner's own
 /// action dictionary, read off a Variant.
 fn action_of(d: &VarDictionary) -> Action {
     let dest = d.get("dest").and_then(|v| {
@@ -4197,7 +4262,7 @@ fn act_statics_of(d: &VarDictionary) -> ActStatics {
 
 /// The pick as `AiPlanner.plan_with_rollout` returns it (ai_planner.gd:272-275),
 /// plus the two things a Dictionary can carry that the GDScript keeps in class
-/// statics: the winning rollout's LEAF (`_last_leaf_state`, :213) and the search
+/// statics: the winning rollout's LEAF (`Pick::last_leaf`) and the search
 /// TRACE (`AiPlanner.trace`, :97) in its own recorded shape.
 fn pick_out(p: &Pick, root: &plain::Captured, sig: i64) -> VarDictionary {
     let mut out = VarDictionary::new();

@@ -23,7 +23,6 @@ var _lesson: LessonRunner
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it)
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -43,7 +42,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -243,3 +241,24 @@ func test_the_containers_screen_only_the_guardians(timeout := 60000) -> void:
 	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_zero()
 	overlay.update_placed_objects([], overlay.table_size_feet, overlay.grid_rotation_degrees)
 	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_greater(0)
+
+
+func test_visible_volley_summary_leaves_the_lesson_readable(timeout := 60000) -> void:
+	var lesson := _main.get_node("UI/LessonCard") as LessonCard
+	lesson.show_step(3, 5, SpielschuleLessons.steps_for("S-05")[3])
+	Flow.select(_main, _find("alpha"))
+	var stage: CombatStage = _main.combat_stage
+	stage.force_for_tests = true
+	stage.hold_s = 0.0
+	stage.activation_begin("Alpha Squad fires at Warriors")
+	stage.collect("Alpha Squad fires Heavy Rifle at Warriors, then the Warriors roll for defence.")
+	stage.collect("Two hits, one wound.")
+	await stage.phase("Volley result")
+	await get_tree().create_timer(0.6).timeout
+	var result := stage.get_node("CombatStageCard") as Control
+	assert_bool(result.is_visible_in_tree()).is_true()
+	var rect := result.get_global_rect()
+	assert_bool(_main.get_viewport().get_visible_rect().encloses(rect)).is_true()
+	assert_bool(rect.intersects(lesson.get_global_rect())).override_failure_message(
+		"Visible combat result covers lesson text or controls").is_false()
+	assert_bool(rect.intersects(_main.unit_dock.presented_rect())).is_false()
