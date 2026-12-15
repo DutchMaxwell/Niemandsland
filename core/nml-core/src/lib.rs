@@ -1,9 +1,9 @@
 //! Niemandsland fast rules core — NML-1073, milestone 1.
 //!
-//! Nothing in this crate is loaded by the game. It is a standalone Rust port of
+//! At milestone 1 the game loaded none of this crate. It started as a standalone Rust port of
 //! the GDScript rollout node (`BattleSim` + `AiMissionEval`); the JSONL node
-//! corpus written by `AiPlanner._record_node` is the contract between the two.
-//! Every ported function names its GDScript origin as `file:line`.
+//! corpus written by the original planner and read by `io` is the contract between the two.
+//! At that milestone each ported function named its GDScript origin as `file:line`.
 
 pub mod acts;
 pub mod activation;

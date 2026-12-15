@@ -1,5 +1,5 @@
-//! The REFEREE's round end — the four `BattleSim` helpers `AiPlanner.
-//! _imagined_round_end` (ai_planner.gd:355-380) calls, so an imagined boundary
+//! The REFEREE's round end — the four simulation helpers that
+//! `rollout::imagined_round_end` calls, so an imagined boundary
 //! books the same round end the real game books:
 //! `playout_seize` (battle_sim.gd:268-292), `apply_destroy_step` (:405-423),
 //! `vp_round_add` (:329-334), `vp_end_bonus` (:337-348) and `vp_score_round`
@@ -260,8 +260,8 @@ pub fn vp_score_round(
 }
 
 /// Reads a recorded `vp` blob back as the two-slot ledger. Anything that is not
-/// a two-element array is `[0, 0]` — `_imagined_round_end`'s own guard
-/// (ai_planner.gd:369-372).
+/// a two-element array is `[0, 0]` — `vp_of` keeps the original guard
+/// for `rollout::imagined_round_end`.
 pub fn vp_of(v: Option<&Value>) -> [i64; 2] {
     match v.and_then(|v| v.as_array()) {
         Some(a) if a.len() == 2 => [gd_int(&a[0]), gd_int(&a[1])],

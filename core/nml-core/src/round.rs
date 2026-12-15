@@ -36,7 +36,7 @@ fn general(rule: &'static str, text: String) -> LogLine {
     LogLine { rule, category: Category::General, side: 0, text, detail: None }
 }
 
-/// `_solo_auto_seize`'s `locked_near` for objective `i`: each unit that arrived this round, is neither Shaken nor an
+/// `lock_reasons` builds `locked_near` for objective `i`: each unit that arrived this round, is neither Shaken nor an
 /// Aircraft and has a base edge within 3" of it says why it cannot seize or contest, joined by "; " ("" = none).
 fn lock_reasons(state: &State, i: usize, words: &RoundWords) -> String {
     let op = state.objectives[i].pos;
@@ -63,7 +63,7 @@ pub struct CarryOut { pub index: usize, pub unit_id: String }
 #[derive(Debug, Default)]
 pub struct RoundEndOut { pub lines: Vec<LogLine>, pub reveals: Vec<RevealOut>, pub carried: Vec<CarryOut>, pub owners: Vec<i64> }
 
-/// The table's round end (`_solo_auto_seize` + `_solo_book_mission_vp`): seize, secret reveals,
+/// The table's round end (`end_round_full` handles seizure and mission scoring): seize, secret reveals,
 /// relic pickups, seize/lock lines, destructible markers, and round/end VP.
 /// Secret `"trap"` reveals pass `tray = None` here so no trap hits are rolled inside the core;
 /// the caller rolls D6+1 trap hits for every `RevealOut` with `secret == "trap"`.
@@ -263,7 +263,7 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
     }
 }
 
-/// Inputs for a standalone morale test (`step_morale`), mirroring `_solo_morale_test`. `land` (doors only): the test lands its
+/// Inputs for a standalone morale test (`step_morale`), mirroring the table's morale test. `land` (doors only): the test lands its
 /// No Retreat self-wounds and its rout on the chain and says the outcome line (`Done::landings`); `human_owner` offers the owner
 /// the self-wounds' allocation (`wound_alloc:morale:<unit>:0`), `alloc` its answer ("" = ask, "auto", "slot:<n>,..").
 pub struct MoraleArgs {
