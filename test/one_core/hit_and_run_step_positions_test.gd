@@ -100,7 +100,7 @@ func _spent(epoch: int) -> void:
 		moved.append_array(_positions(gu))
 	, CONNECT_ONE_SHOT)
 	_main.seed_tray_rng(7)
-	var done: GameUnit = await _main._solo_activate_one_ai()
+	var done: GameUnit = await SoloHarness.activate_one_ai(_main)
 	assert_object(done).is_same(att)
 	var notes := []
 	for line in _main.battle_log.entries():
