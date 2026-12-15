@@ -39,8 +39,10 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(strike_lines(|_, _| {}, vec![vec![6, 6, 4, 1, 1, 1]]).iter().all(|l| !l.contains("on a 6")), "no Rending, no line");
     }
 
-    /// A Shielded defender names its Defense bonus before the strikes in melee too (the table's `_solo_log_defense_parts`); a Defensive
-    /// Growth defender names its own. RED: the melee strike says neither.
+    /// The melee log used to omit both bonuses. Before the strike, name the
+    /// rule that takes the save from 4+ to 3+ in each case. Shielded applies
+    /// to non-spell hits (GF Rebel Guerrillas v3.6.1), and two tokens earn
+    /// +1 from Defensive Growth (GF Human Inquisition v3.6.1).
     #[test]
     fn a_shielded_defender_names_its_defense_bonus_in_melee() {
         let lines = strike_lines(|s, _| s[1].ctx.shielded = true, vec![]);
