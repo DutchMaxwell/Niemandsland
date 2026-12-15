@@ -781,6 +781,13 @@ impl NmlCore {
         GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
 
+    /// Ordered [path index, moved round] pairs for the animation's model owners.
+    #[func]
+    fn animated_move_stamps(&self, round: i64, owners: PackedInt64Array) -> PackedInt64Array {
+        nml_core::sim::animated_move_stamps(round, owners.as_slice()).into_iter()
+            .flat_map(|(index, stamp)| [index as i64, stamp]).collect()
+    }
+
     /// One owner's on-table units in army order. Rows are activated, alive, host alive (-1 if unattached).
     /// Refuse the whole set if an old record and the table disagree about a lone hero.
     #[func]

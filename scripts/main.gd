@@ -7976,15 +7976,19 @@ func _solo_present_move_start(move_paths: Array) -> void:
 var solo_glide_faces_travel := true   # false = the old glide (sideways/backwards)
 const SOLO_GLIDE_TURN_M := 0.0254
 func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
-	# Entrenched-family bookkeeping: any executed move stamps the unit's moved_round (the
-	# stationary gate reads it; pile-in/consolidation count as moving per the rule's wording).
-	if opr_army_manager != null:
-		for mv0 in move_paths:
-			var mi0 := (mv0 as Dictionary).get("model") as ModelInstance
-			if mi0 != null and mi0.unit is GameUnit:
-				_sync_unit_property(mi0.unit as GameUnit, "moved_round", opr_army_manager.current_round)   # MP: the other table reads a target's stamp
 	if move_paths.is_empty():
 		return
+	# Stamp before the first frame, even for a snap. Instance IDs stay local to this query.
+	if opr_army_manager != null:
+		var owners := PackedInt64Array()
+		for entry in move_paths:
+			var mi := (entry as Dictionary).get("model") as ModelInstance
+			owners.append(mi.unit.get_instance_id() if mi != null and mi.unit is GameUnit else 0)
+		var stamps: PackedInt64Array = CoreActivation.rules_core().animated_move_stamps(
+				opr_army_manager.current_round, owners)
+		for i in range(0, stamps.size(), 2):
+			var moved := move_paths[stamps[i]]["model"] as ModelInstance
+			_sync_unit_property(moved.unit as GameUnit, "moved_round", stamps[i + 1])
 	var speed: float = SoloController.PACE_MOVE_SPEED_M_S / (SoloController.PACE_FAST_SCALE if _solo_fast else 1.0)
 	# (c) Draw every model's corridor (persistent — they stay lit through the beat + the glide) and snap
 	# each model back to its route START, so the attention beat shows the plotted paths with the models
