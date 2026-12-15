@@ -380,3 +380,15 @@ fn the_marker_that_walks_is_the_defenders_mobile_marker_with_an_edge() {
     assert!(!marker_walks(true, true, 1, 2, 1), "destroyed");
     assert!(!marker_walks(true, false, 1, 2, 0), "no roles");
 }
+
+#[test]
+fn vip_setup_uses_the_pick_or_keeps_the_defenders_default_edge() {
+    for (defender, edge) in [(1, -1), (2, 1)] {
+        let start = (0.0, 21.0 * edge as f64);
+        for (picked, expected) in [(None, edge), (Some((7.5, 20.25)), 1), (Some((-4.0, -19.0)), -1), (Some((1.0, 0.0)), -1)] {
+            let setup = nml_core::mission::vip_setup(defender, start, edge, picked);
+            assert_eq!(setup.pos, picked.unwrap_or(start));
+            assert_eq!((setup.deploy_edge, setup.owner, setup.radius_in), (expected, defender, 12.0));
+        }
+    }
+}

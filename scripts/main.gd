@@ -2883,7 +2883,7 @@ static func core_objectives_generate(core: Object, layout_seed: int, mission: Di
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
-## the start spot and `deploy_edge` from MissionCatalog.vip_start, the objective on the table, and the
+## the core resolves the click or the default from MissionCatalog.vip_start, the owner, and the
 ## runtime zone style "marker_disc_12" (12" around the marker) the defender's deployment phase names.
 func _solo_vip_setup() -> void:
 	var spec: Dictionary = (MissionCatalog.get_mission(_solo_mission_id).get("markers", {}) as Dictionary) \
@@ -2899,23 +2899,23 @@ func _solo_vip_setup() -> void:
 		map_layout_editor.begin_vip_pick()
 		_show_toast(MissionCatalog.vip_text("pick"))
 		return
-	var start := MissionCatalog.vip_start(defender, table.table_size.y * 12.0)
-	_solo_vip_apply(start["pos"], int(start["deploy_edge"]))
+	_solo_vip_apply(MissionCatalog.vip_start(defender, table.table_size.y * 12.0))
 
 
-## The VIP marker at `pos` (table inches) with `edge` (the z sign of the edge it starts on), owned by the
-## defender, plus the runtime zone "marker_disc_12" the defender's deployment phase names.
-func _solo_vip_apply(pos: Vector2, edge: int) -> void:
+## The editor and the AI choose a point in table inches. Install the core's marker and defender zone.
+func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
+	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked)
+	var pos: Vector2 = setup.pos
 	SoloController.mission_markers = SoloController.marker_metadata(spec)
 	for mk in SoloController.mission_markers:
-		(mk as Dictionary)["deploy_edge"] = edge
-	terrain_overlay.update_objectives([Vector3(pos.x, 0.0, pos.y) * SoloController.INCHES_TO_METERS], [defender])
+		(mk as Dictionary)["deploy_edge"] = setup.deploy_edge
+	terrain_overlay.update_objectives([Vector3(pos.x, 0.0, pos.y) * SoloController.INCHES_TO_METERS], [setup.owner])
 	_solo_sync_relic_map()
-	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, 12.0))
+	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, setup.radius_in))
 	_log_rule_event(BattleLog.Category.GENERAL, MissionCatalog.vip_text("set") % [
-		_solo_player_label(defender), table.table_size.y * 6.0 - absf(pos.y)], true)
+		_solo_player_label(setup.owner), table.table_size.y * 6.0 - absf(pos.y)], true)
 
 
 ## The human defender's click: the spot is taken, the Map Tool closes, and the close handler applies it.
@@ -2930,11 +2930,8 @@ func _solo_vip_spot_chosen(spot: Vector2) -> void:
 func _solo_vip_pick_finished() -> void:
 	var picked: Variant = _solo_vip_pick.get("spot")
 	_solo_vip_pick = {}
-	if picked is Vector2:
-		_solo_vip_apply(picked, 1 if (picked as Vector2).y > 0.0 else -1)
-		return
 	var start := MissionCatalog.vip_start(int(SoloController.mission_roles.get("defender", 0)), table.table_size.y * 12.0)
-	_solo_vip_apply(start["pos"], int(start["deploy_edge"]))
+	_solo_vip_apply(start, picked)
 
 
 ## The human defender's click: first the relic, then the trap (a different marker). The second click
