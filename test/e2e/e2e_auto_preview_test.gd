@@ -6,8 +6,6 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
-## With the rules core off (one case below) a player's shot is the free dice roll, the Auto shot too.
-const FREE_ROLL := "fires at Near: the rules core cannot resolve this shot (the rules core is off"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -949,10 +947,8 @@ func test_advance_previews_goes_to_a_free_point_then_shoots(timeout := 60000) ->
 	assert_int(_main._solo_pending_replies).override_failure_message("the AI's reply was never booked/resolved").is_equal(0)
 
 
-## Enter takes the pre-marked suggestion: the shot goes at it and the activation ends. The one case with the rules core
-## OFF: a player's shot is then the free dice roll, and it says so.
+## Enter fires at the pre-marked suggestion and ends the activation.
 func test_enter_after_a_point_advance_shoots_the_suggestion(timeout := 60000) -> void:
-	CoreActivation._env = 0
 	var shooter := _shooter(1, "Riflemen", 0.0, 3)
 	var foes: Array = await _advance_past(shooter)
 	assert_object(_main._solo_target_mode.get("auto_suggested")) \
@@ -962,7 +958,7 @@ func test_enter_after_a_point_advance_shoots_the_suggestion(timeout := 60000) ->
 	enter.pressed = true
 	await _main._solo_targeting_input(enter)
 	await E2EBoot.settle(get_tree())
-	assert_str(_log_text()).contains("Riflemen " + FREE_ROLL)
+	_assert_core_shot(_log_text(), "Riflemen", "Near")
 	assert_bool(shooter.is_activated).override_failure_message("Enter did not end the activation").is_true()
 	assert_bool(_main._solo_target_mode.is_empty()).is_true()
 	assert_int(_main._solo_pending_replies).is_equal(0)

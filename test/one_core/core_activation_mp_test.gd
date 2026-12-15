@@ -388,8 +388,8 @@ func test_a_rounding_split_is_silent_and_two_millimetres_are_not() -> void:
 	assert_array(_names()).override_failure_message("2 mm: %s" % [_names()]).contains_exactly(["activation_mismatch"])
 
 
-## Another round, the flag off: ignored. A unit this table does not know: a mismatch.
-func test_another_round_and_the_flag_off_are_ignored_and_an_unknown_unit_is_a_mismatch() -> void:
+## Ignore a check from another round and report an unknown unit in this round.
+func test_another_round_is_ignored_and_an_unknown_unit_is_a_mismatch() -> void:
 	_room()
 	var units := [_plain(2, "Guards", 18.0)]
 	var check := _check_of(units)
@@ -397,10 +397,7 @@ func test_another_round_and_the_flag_off_are_ignored_and_an_unknown_unit_is_a_mi
 	var later := check.duplicate(true)
 	later["round"] = 2
 	_receive(later)
-	CoreActivation._env = 0
-	_receive(check)
 	assert_array(_quiet_wire()).override_failure_message("%s" % [_names()]).is_empty()
-	CoreActivation._env = 1
 	var ghost := check.duplicate(true)
 	ghost["units"] = ["no_such_unit"]
 	ghost["digest"] = CoreActivation.digest([])
