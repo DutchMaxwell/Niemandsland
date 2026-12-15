@@ -1161,6 +1161,7 @@ func _on_wall_variant_selected(index: int) -> void:
 func _on_rotation_changed(value: float) -> void:
 	grid_rotation_degrees = value
 	rotation_label.text = "Grid Rotation: %.0f°" % value
+	_update_stats()
 	grid_container.queue_redraw()
 	_emit_layout_update()
 
@@ -1513,7 +1514,8 @@ func _update_stats() -> void:
 	if stats_label == null or recommendations_label == null:
 		return  # the editor runs without its UI built (headless tools): nothing to show the stats on
 	var grid_dims = _calculate_grid_dimensions()
-	var total_cells = grid_dims.x * grid_dims.y
+	# The square grid includes padding for rotation. Only the table contributes area.
+	var total_cells := _get_valid_cell_range().get_area()
 
 	var counts := {
 		TerrainType.NONE: 0,
@@ -1524,6 +1526,8 @@ func _update_stats() -> void:
 	}
 
 	for cell_pos in grid_cells:
+		if not _is_cell_within_table_bounds(cell_pos, grid_dims):
+			continue
 		var type = grid_cells[cell_pos]
 		counts[type] += 1
 
