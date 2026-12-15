@@ -80,7 +80,7 @@ pub const BATTLEBORN_RECOVER_TARGET: i64 = 4;
 /// `AiEv.REGENERATION_TARGET` ai_ev.gd:41 / `SELF_REPAIR_TARGET` :45.
 pub const REGENERATION_TARGET: i64 = 5;
 pub const SELF_REPAIR_TARGET: i64 = 6;
-/// Block B10 — the Resistance leg (`main._solo_regen_pick` main.gd:6591-6596):
+/// Block B10 — the Resistance leg (`unit::table_regen_target`):
 /// the Regeneration family's whole-unit rule ignores normal wounds on 6+,
 /// SPELL wounds on 2+.
 pub const RESISTANCE_TARGET: i64 = 6;
@@ -133,8 +133,8 @@ pub fn fold_hit(sum: bool, raw: i64, roll_mod: i64) -> (i64, i64) {
 
 /// `AiCombatMath.shooting_hit_modifier` :230-243 — exactly 9" is not "over".
 /// `shot_hit_bonus`/`shot_hit_bonus_over9` are NOT part of that GDScript
-/// function; they are `_solo_hit_mod_info`'s own addition on top of it
-/// (main.gd:5681-5701 — Good Shot / Bad Shot / Targeting Visor), folded in
+/// function; they are the table's own addition on top of it
+/// (`shooting_hit_modifier` — Good Shot / Bad Shot / Targeting Visor), folded in
 /// here so the EV and tray callers below share one gated sum instead of each
 /// re-deriving the over-9" test. `stealth_alias_penalty`/`stealth_alias_over_in`
 /// are that SAME function's Stealth DATA-ALIAS leg (main.gd:5588-5610,
@@ -722,8 +722,8 @@ fn parry_cancels(def: &Ctx, hits: f64) -> f64 {
 /// own derivation (`profile.range <= 0`, :330), never a caller's opinion;
 /// `charging` only ever reaches it from `melee_ev(.., true)`.
 ///
-/// `attacks` is the survivor-scaled count `BattleSim._profiles_of` writes over
-/// the merged profile (battle_sim.gd:738-739), passed in rather than stored so
+/// `attacks` is the survivor-scaled count `sim::profiles_of` supplies for
+/// the merged profile, passed in rather than stored so
 /// the immutable profile table can be shared across every rollout node.
 ///
 /// Not modelled: the Shot Modifier / Stealth-alias keys (see the shooting
@@ -734,8 +734,8 @@ fn parry_cancels(def: &Ctx, hits: f64) -> f64 {
 /// function only through `sim::ctx_live`, which the EV arms now call; every
 /// `ctx_of`-built ctx carries 0 and prices byte-identically.
 ///
-/// NML-1103: `cond_ap` (:412) IS modelled now — `BattleSim._profiles_of` stamps
-/// it (battle_sim.gd:927), so the twin stamps it too (`unit::stamp_conditional_ap`).
+/// NML-1103: `cond_ap` (:412) IS modelled now — `profile_ev` reads
+/// the same stamp as the table (`unit::stamp_conditional_ap`).
 pub fn profile_ev(
     p: &ShootProfile,
     attacks: i64,
@@ -915,7 +915,7 @@ pub fn profile_ev(
     // `surge_attack_low`) are deliberately NOT read here — `ai_ev.gd:352`'s
     // `profile_ev` never reads `surge_attack` either, so the EV imagination
     // stays exactly as blind to the extra-die form as the table's own planner.
-    // Furious: the weapon never carries the flag (`AiShooting._profile` sets no
+    // Furious: the weapon never carries the flag (`ShootProfile` has no
     // "furious" key), so only the unit-level context can fire it — ai_ev.gd:379.
     if melee && charging && att.furious && !fatigue_mutes {
         hits += attacks_f * SIX_P;
@@ -1016,7 +1016,7 @@ pub fn profile_ev(
         unsaved += hits * SIX_P;
     }
     // ai_ev.gd:434-435 reads the SAME EV-imagination `unstoppable` key
-    // `_profiles_of` stamps (the unit-level prefix scan) here too — EV/tray
+    // the profiles selected by `sim::profiles_of` carry (the unit-level prefix scan) here too — EV/tray
     // split, found by #489 caveat 4.
     if def.regeneration && !(p.bypass_regen || p.rending || p.unstoppable_ev) {
         let keep = 1.0 - success_chance(def.regen_target);
@@ -1033,7 +1033,7 @@ pub fn profile_ev(
 /// totals are additive, in profile order.
 ///
 /// `keep` indexes `profiles` (the unit's whole merged ranged set) with the
-/// entries `BattleSim._profiles_of` would have built for this distance, and
+/// entries `sim::profiles_of` would have built for this distance, and
 /// `attacks[k]` is the survivor-scaled attack count of `profiles[keep[k]]` —
 /// passed in so the immutable profile table is shared, never rebuilt per call.
 pub fn shoot_ev(
@@ -1080,9 +1080,9 @@ pub fn ravage_ev(att: &Ctx, def: &Ctx) -> f64 {
 /// AP) plus the Heavy Impact pool (saves at AP(1)); the defender's Counter
 /// models and Brace carrier strip the HEAVY dice first, defender-optimal.
 ///
-/// `counter_models` is always 0 in the sim: `BattleSim._ctx_of` calls
-/// `AiEv.ctx_for(unit, in_cover)` and leaves the third argument at its default
-/// (battle_sim.gd:702, ai_ev.gd:135). Modelled anyway so the function is the
+/// `counter_models` is always 0 in the original sim: its context builder
+/// calls `AiEv.ctx_for(unit, in_cover)` and leaves the third argument at its default
+/// (ai_ev.gd:135; `sim::ctx_of` retains 0 on those records). Modelled anyway so the function is the
 /// GDScript's, not a specialisation of it.
 ///
 /// Rules 3.6 (`EPOCH_73_V36`): Counter takes no Impact dice away — `ctx_for`
