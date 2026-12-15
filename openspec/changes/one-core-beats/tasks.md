@@ -167,6 +167,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 12.2 refactor(round): use one ordered activation set with per-unit reasons for a matching side.
   `SoloController.is_eligible` asks the live scalar core query for individual checks and refused sets
   (cargo, reserves and legacy lone heroes). No change to captured transport state or replay epochs.
+- [x] 12.3 refactor(round): check the human activation reply mark in the core (GF 3.6.1 p.1).
+  Preserve old boolean saves and numeric round stamps. A repeat signal still drains pending answers.
 
 ## 13. Idle recovery
 
