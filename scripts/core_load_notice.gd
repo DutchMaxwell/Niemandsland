@@ -12,9 +12,6 @@ const DEV_TEXT := "Running from source? Build the core (core/nml-core-godot, nee
 const QUIT := "Quit"
 ## The log line of a refused start (after the boot line), so a support log shows the screen came up.
 const REFUSED_LINE := "core: start refused - the Rules core missing screen is shown, no table opens"
-## M-3 (16.11.): the one line a door shows (toast + battle log) when it refuses to seat NACHTMAHR or switch Automatic on.
-## Since the start refuses without the core (above) no player reaches these doors without it.
-const ENGINE_OFF_LINE := "The rules core did not load, so NACHTMAHR and Automatic rules are not available - Manual play only. Reinstall the game from the releases page."
 
 
 ## The one boot line, printed on every start so a support log shows whether the core loaded.

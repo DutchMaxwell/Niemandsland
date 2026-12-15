@@ -294,6 +294,19 @@ func test_the_tables_reanimation_start_is_gone() -> void:
 		"begin_activation no longer asks the core's start").is_true()
 
 
+func test_only_startup_refuses_a_missing_rules_core() -> void:
+	var src := _source(MAIN)
+	for header in ["func _run_solo_ai_turn(", "func set_rules_automation(", "func _on_rules_proposal(",
+			"func _adopt_saved_ai_slots(", "func _on_opr_army_imported(", "func _on_solo_ai_toggled("]:
+		var body := _span(src, header)
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("_engine_refused_without_core")).override_failure_message("%s still checks for a missing core" % header).is_false()
+	assert_bool(src.contains("_engine_refused_without_core")).override_failure_message("the post-start refusal is back").is_false()
+	assert_bool(src.contains("ENGINE_OFF_LINE")).override_failure_message("the post-start warning is back").is_false()
+	assert_bool(_source("res://scripts/core_load_notice.gd").contains("ENGINE_OFF_LINE")).override_failure_message(
+		"the Manual-only notice is back").is_false()
+
+
 ## P4.D-41 retired the row "the core door shows the table's volley outcome sentence": `_present` asks the door's own
 ## `volley_outcome` (the table's sentence, moved verbatim); DN-2 removed the table wrapper.
 ## RED: put `main._solo_volley_outcome(` back into `_present`, or drop either `volley_outcome` call.

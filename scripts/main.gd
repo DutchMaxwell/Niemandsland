@@ -1095,7 +1095,7 @@ func _run_solo_ai_turn() -> void:
 	# advertise it. Ungated it was the worst of them: _solo_ensure_playing_phase() below deploys the AI's
 	# remainder and flips to PLAYING, and then the whole AI side runs at once against a human army that
 	# may still be standing on its tray.
-	if _engine_refused_without_core() or _deployment_gate_refuses_start():
+	if _deployment_gate_refuses_start():
 		return
 	_solo_ensure_playing_phase()
 	if opr_army_manager == null or movement_range_controller == null:
@@ -12270,8 +12270,6 @@ func _update_round_button() -> void:
 func set_rules_automation(level: int, who: String) -> bool:
 	if opr_army_manager == null or not RulesAutomation.change_allowed(level, not solo_ai_slots.is_empty(), _solo_resolution_pending()):
 		return false
-	if level == RulesAutomation.Level.AUTOMATIC and _engine_refused_without_core():
-		return false
 	if network_manager != null and network_manager.is_multiplayer_active():
 		if level == RulesAutomation.Level.AUTOMATIC:
 			return propose_rules_automation()   # plan 3.0: Automatic online needs the other player's confirm
@@ -12474,9 +12472,6 @@ func _on_rules_proposal(from_peer: int) -> void:
 		return
 	if _rules_agreement_card != null and is_instance_valid(_rules_agreement_card):
 		return
-	if _engine_refused_without_core():   # M-3: this peer cannot run Automatic - decline without asking the player
-		network_manager.send_command("decline_rules_automation", {})
-		return
 	_rules_agreement_mode = 2
 	_rules_proposal_timed_out = false
 	var card := PromptCard.new("Turn on automatic rules?",
@@ -12538,17 +12533,6 @@ func _apply_rules_automatic_agreed() -> void:
 func _log_rules_line(text: String) -> void:
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
-
-
-## M-3 (maintainer 16.11.): the rules core is mandatory for NACHTMAHR and Automatic play. A door that would seat the
-## AI or switch Automatic on asks this first: true = refused, with one battle-log line and a toast saying why.
-func _engine_refused_without_core() -> bool:
-	if CoreActivation.engine_offered():
-		return false
-	_log_rules_line(CoreLoadNotice.ENGINE_OFF_LINE)
-	if is_inside_tree():
-		_solo_show_toast(CoreLoadNotice.ENGINE_OFF_LINE, 8.0)
-	return true
 
 
 ## The one other peer's id (two-player rooms); 2 as a safe fallback.
@@ -15418,10 +15402,7 @@ func _rpc_sync_ai_slots(slots: Array) -> void:
 	_refresh_solo_panel.call_deferred()
 
 
-## M-3: a save's AI seat comes back only where the core is loaded (a co-op peer adopts the host's designation untouched).
 func _adopt_saved_ai_slots(slots: Array) -> void:
-	if not slots.is_empty() and _engine_refused_without_core():
-		slots = []
 	_rpc_sync_ai_slots(slots)
 
 
@@ -15743,8 +15724,6 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	if ai_controlled and network_manager != null and network_manager.slot_has_human_peer(player_id):
 		ai_controlled = false
 		_solo_show_toast("P%d is a connected human player — AI designation refused" % player_id)
-	if ai_controlled and _engine_refused_without_core():
-		ai_controlled = false   # M-3: the army still imports, as a human army
 	# Solo (goal 001): remember the designation; the Solo panel + F11 read it. Re-importing the slot
 	# without the checkbox clears a stale designation.
 	var was_designated: bool = solo_ai_slots.has(player_id)
@@ -16732,9 +16711,6 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
 	if pressed and network_manager != null and network_manager.slot_has_human_peer(player_id):
 		_solo_show_toast("P%d is a connected human player — NACHTMAHR can't take that slot" % player_id)
 		_refresh_solo_panel.call_deferred()   # snap the checkbox back to off
-		return
-	if pressed and _engine_refused_without_core():
-		_refresh_solo_panel.call_deferred()
 		return
 	if pressed:
 		solo_ai_slots[player_id] = true
