@@ -1055,7 +1055,8 @@ impl NmlCore {
                 else { return actcall::not_ok("carrier facts"); };
             let Some((heroes, fractions)) = usize::try_from(count).ok().and_then(|n| n.checked_mul(2))
                 .and_then(|n| tail.split_at_checked(n)) else { return actcall::not_ok("joined heroes"); };
-            let members = heroes.chunks_exact(2).map(|h| (h[0], h[1] > 0));
+            let (joined, _) = heroes.as_chunks::<2>();
+            let members = joined.iter().map(|&[alive, rules]| (alive, rules > 0));
             if !nml_core::sim::second_wind_members(epoch, members) { continue; }
             if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
                 eligible.push(i as i64);
