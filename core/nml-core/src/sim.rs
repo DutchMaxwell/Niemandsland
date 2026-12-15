@@ -5016,24 +5016,30 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
-/// GF Human Inquisition 3.6.1, Inquisitorial Agent. Preserve the existing
-/// live host count here. The book's initial roster and all-model tests
-/// need separate replay gates.
+pub fn tracks_second_wind_start(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_START)
+}
+
+/// GF v3.6.1 Human Inquisition, Inquisitorial Agent and Martial Prowess.
+/// Reserves count at setup but cannot take the extra activation on the tray.
 #[derive(Default)]
-pub struct SecondWindPool { carriers: i64, fraction: i64 }
+pub struct SecondWindPool { pub starting: i64, carriers: i64, fraction: i64 }
 
 impl SecondWindPool {
     pub fn offer(&mut self, alive: i64, reserve: bool, attached: bool, activated: bool, used: bool, fractions: &[i64]) -> bool {
-        if alive <= 0 || reserve || attached || fractions.is_empty() { return false; }
+        if alive <= 0 || attached || fractions.is_empty() { return false; }
+        self.starting += 1;
+        if reserve { return false; }
         self.carriers += 1;
         // The largest named denominator wins, even on an already spent carrier.
         for &d in fractions { self.fraction = self.fraction.max(d); }
         activated && !used
     }
 
-    pub fn open(&self, uses: i64) -> bool {
+    pub fn open(&self, uses: i64, starting: Option<i64>) -> bool {
+        let carriers = starting.unwrap_or(self.carriers);
         let d = if self.fraction > 0 { self.fraction } else { SECOND_WIND_CAP_FRACTION };
-        uses < self.carriers / d + i64::from(self.carriers % d != 0)
+        uses < carriers / d + i64::from(carriers % d != 0)
     }
 }
 
@@ -5052,7 +5058,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> 
         }
     }
     let uses = if state.second_wind_round == state.round { state.second_wind_uses } else { 0 };
-    if !pool.open(uses) {
+    if !pool.open(uses, state.second_wind_start.get(&player).copied()) {
         return None;
     }
     best.map(|(i, _)| i)

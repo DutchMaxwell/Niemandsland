@@ -2435,6 +2435,8 @@ func set_game_phase(phase: int) -> void:
 	phase = clampi(phase, GamePhase.DEPLOYMENT, GamePhase.PLAYING)
 	if game_phase == phase:
 		return
+	if phase == GamePhase.PLAYING and CoreActivation.rules_core().tracks_second_wind_start(AiActRecorder.rules_epoch):
+		SoloController.capture_second_wind_start(self)
 	game_phase = phase
 	game_phase_changed.emit(phase)
 

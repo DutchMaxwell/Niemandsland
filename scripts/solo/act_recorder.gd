@@ -1035,6 +1035,10 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 		if not sh.is_empty():
 			pu["shroud"] = sh
 		pu["ledger"] = _ledger_of(u)
+		var slot := str(int(u.unit_properties.get("player_id", 0)))
+		if state.get("second_wind_start", {}).has(slot):
+			pu.ledger["second_wind_start"] = int(state.second_wind_start[slot])
+			pu.ledger["second_wind_uses"] = state.second_wind_uses
 
 
 ## NML-1152 step 10: the per-unit LEDGERS the table keeps BETWEEN activations — absent from
