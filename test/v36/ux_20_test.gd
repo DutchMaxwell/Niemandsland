@@ -173,6 +173,11 @@ func test_standing_dangerous_matches_the_table_before_any_roll() -> void:
 class StandingProbe extends RefCounted:
 	var calls := 0
 
+	var real := AiEv.core
+
+	func printed_rule_active(printed: bool, missing: bool, registered: bool) -> bool:
+		return real.printed_rule_active(printed, missing, registered)
+
 	func standing_dangerous(_rows, _flags, _epoch, _type_at) -> Dictionary:
 		calls += 1
 		return {"models": 0, "dice": 0}
