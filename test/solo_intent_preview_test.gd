@@ -166,3 +166,46 @@ func test_a_preview_never_plans_casts_or_broadcasts() -> void:
 	assert_int(net.batches + net.activations + net.casts).is_equal(0)
 	solo.execute_intent(intent, ActIntent.blank_report(rig[1]))
 	assert_int(net.casts).is_equal(1)   # control: the real execution does reach the cast seam
+
+
+func test_landing_uses_the_move_verdict_and_danger_count_from_the_core() -> void:
+	var net: FakeNet = auto_free(FakeNet.new())
+	add_child(net)
+	var rig := _rig(net)
+	var sc: SoloController = rig[0]
+	var unit: GameUnit = rig[1]
+	var model: ModelInstance = unit.models[0]
+	var goal := Vector3(3.0 * IN2M, 0, 0)
+	var h := CoreActivation.move_board(sc)
+	var still := CoreActivation.ask_move(sc, h, unit, CoreActivation.CAP_ADVANCE, Vector3.ZERO, null, 6.0)
+	var walk := CoreActivation.ask_move(sc, h, unit, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
+	sc._core_node_ready().release(h)
+	assert_bool(still.ok and walk.ok).is_true()
+	assert_bool(still.get("moved", true)).is_false()
+	assert_int(int(still.get("dangerous", -1))).is_equal(0)
+	assert_bool(walk.get("moved", false)).is_true()
+	assert_int(int(walk.get("dangerous", -1))).is_equal(0)
+
+	# Contradict the raw route to catch a second displacement or exposure decision in the writer.
+	walk.moved = false
+	walk.dangerous = 0
+	walk.notes.dangerous_models = 1
+	walk.heights[0] = 0.02
+	var held := CoreActivation.land_move(sc, unit, walk, 6.0, goal)
+	assert_int(int(held.dangerous)).is_equal(0)
+	assert_vector(model.node.global_position).is_equal(Vector3.ZERO)
+	assert_array(sc.last_move_paths).is_empty()
+	assert_int(net.batches).is_equal(0)
+	assert_array(sc.decision_log).is_empty()
+
+	still.moved = true
+	still.dangerous = 1
+	still.notes.dangerous_dice = 3
+	still.heights[0] = 0.02
+	var landed := CoreActivation.land_move(sc, unit, still, 6.0, Vector3.ZERO)
+	assert_int(int(landed.dangerous)).is_equal(1)
+	assert_int(sc.last_dangerous_dice).is_equal(3)
+	assert_float(model.node.global_position.y).is_equal_approx(0.02, 0.00001)
+	assert_int(sc.last_move_paths.size()).is_equal(1)
+	assert_int(net.batches).is_equal(1)
+	assert_int(sc.decision_log.size()).is_equal(1)

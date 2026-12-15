@@ -196,6 +196,16 @@ pub struct ChargeReach {
 }
 
 impl Landing {
+    /// GF v3.6.1 p.1, Dangerous Terrain. A stationary landing owes no crossing test.
+    /// Use the final slots after the gate, snap and close-in. The table measures a 3D
+    /// Vector3 length in f32 before comparing it to the half-millimetre tolerance.
+    /// None leaves the table untouched. Some(0) lands a move on safe ground.
+    pub fn landed_dangerous(&self, state: &State) -> Option<usize> {
+        self.movers.iter().zip(&self.end).any(|(&m, &end)| {
+            f64::from(geom::length(geom::sub(end, pos_of(state, m)))) > OVERLAP_EPS_M
+        }).then_some(self.notes.dangerous_models)
+    }
+
     pub(crate) fn spend_sidestep(&self, state: &mut State) {
         if self.sidestep_spent { state.sidestep_budget.spend(state.round); }
     }
@@ -3087,6 +3097,22 @@ pub(crate) mod tests {
         MoveRules { rules_epoch }
             .plain_move(state, t, 0, here, 6.0, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("the board is real and the unit has models")
+    }
+
+    #[test]
+    fn only_a_displaced_landing_pays_the_move_dangerous_count() {
+        let st = two_unit_state(vec![[0.0; 3]], vec![[0.6, 0.0, 0.0]]);
+        let mut land = stay_put(EPOCH_73_V36, &st, &dangerous_board());
+        land.notes.dangerous_models = 1;
+        let edge = 0.0005_f32;
+        // A Vector3 component is f32. Its nearest half millimetre widens just above the f64 cutoff.
+        for (x, expected) in [(0.0, None), (edge.next_down(), None), (edge, Some(1)), (edge.next_up(), Some(1))] {
+            land.end[0] = [x, 0.0, 0.0];
+            assert_eq!(land.landed_dangerous(&st), expected, "{x:?}");
+        }
+        land.end[0] = [0.0, 0.001, 0.0];
+        land.notes.dangerous_models = 0;
+        assert_eq!(land.landed_dangerous(&st), Some(0));
     }
 
     #[test]
