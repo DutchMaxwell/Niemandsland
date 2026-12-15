@@ -127,3 +127,81 @@ func test_the_latch_burns_without_a_target_and_never_fires_again(timeout := 3000
 	var second := await _burst(bearer, 1)
 	assert_int((second["dice"] as Array).size() + int(second["burst"]) + int(second["runs"])).override_failure_message("%s" % [second]).is_equal(0)
 	assert_int(near.get_alive_count()).is_equal(3)
+
+
+class NoSpend:
+	func surprise_hold_delta(_alive: int, _carries: bool, _used: bool) -> Dictionary:
+		return {}
+
+
+func test_the_core_can_withhold_the_spend_even_without_a_tray() -> void:
+	var bearer := _unit(2, "Scout", 0.0, ["Surprise Attack(2)"])
+	var tray: Node = _main.dice_roller_control
+	var real := AiEv.core
+	_main.dice_roller_control = null
+	AiEv.core = NoSpend.new()
+	await CoreActivation.run_surprise(_main, bearer)
+	AiEv.core = real
+	_main.dice_roller_control = tray
+	assert_bool(bearer.unit_properties.has("surprise_attack_used")).is_false()
+
+
+class Board:
+	var handle := 0
+	var releases := []
+	func set_human_seats(_seats): pass
+	func set_game_header(_header): return true
+	func statics_builds(): return 1
+	func capture_plain(_plain): return handle
+	func reach_board_adopt(_h): return false
+	func step_surprise(_h, _key, _offers, _answers, _supplied): return {"step": "refused", "reason": "probe"}
+	func release(h): releases.append(h)
+
+
+class Wire extends Node:
+	var packets := []
+	func is_multiplayer_active(): return true
+	func slot_has_human_peer(_slot): return false
+	func broadcast_unit_property(unit, key, value): packets.append([unit.get_name(), key, value])
+
+
+func test_a_hold_spends_only_the_ready_hero_once(timeout := 300000) -> void:
+	var host := _unit(2, "Pack", 0.0, [])
+	var hero := _unit(2, "Scout", 0.0, ["Surprise Attack(2)"])
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	var tray: Node = _main.dice_roller_control
+	var network: Node = _main.network_manager
+	var sc: SoloController = _main.solo_controller
+	var real := sc._core_node
+	var header := sc._core_header_done
+	var board := Board.new()
+	var wire: Wire = auto_free(Wire.new())
+	sc._core_node = board
+	var dice := []
+	var roll := func(_total: int) -> void: dice.append(SoloHarness.tray_roll(_main))
+	tray.roll_finnished.connect(roll)
+	var cases := {"no_tray": "no dice tray", "no_board": "the rules core gave no board", "refused": "the rules core refused: probe"}
+	for reason in cases:
+		hero.unit_properties.erase("surprise_attack_used")
+		wire.packets.clear()
+		sc._core_header_done = false
+		board.handle = 77 if reason == "refused" else 0
+		_main.dice_roller_control = null if reason == "no_tray" else tray
+		var before := int(CoreActivation.legacy.get("held_surprise", {}).get(reason, 0))
+		var log_size: int = _main.battle_log.entries().size()
+		_main.network_manager = wire
+		await CoreActivation.run_surprise(_main, host)
+		_main.dice_roller_control = tray
+		await CoreActivation.run_surprise(_main, host)
+		_main.network_manager = network
+		assert_array(wire.packets).is_equal([["Scout", "surprise_attack_used", true]])
+		assert_bool(host.unit_properties.has("surprise_attack_used")).is_false()
+		assert_bool(bool(GameUnit.from_dict(hero.to_dict()).unit_properties.get("surprise_attack_used"))).is_true()
+		assert_int(CoreActivation.legacy.held_surprise[reason]).is_equal(before + 1)
+		assert_int(_main.battle_log.entries().size()).is_equal(log_size + 1)
+		assert_str(_main.battle_log.entries().back().text).is_equal("Pack: resolve Surprise Attack by hand (%s)" % cases[reason])
+		assert_array(dice).is_empty()
+	tray.roll_finnished.disconnect(roll)
+	sc._core_node = real
+	sc._core_header_done = header
+	assert_array(board.releases).is_equal([77])

@@ -39,6 +39,47 @@ func test_teleport_cap_advance_is_3_and_candidates_clamp_to_cap() -> void:
 	for i in range(1, cands.size()):
 		assert_float(from.distance_to(cands[i] as Vector2) / IN2M).is_less_equal(3.001)
 
+func test_live_teleport_caps_the_cover_pick_without_spending_the_latch() -> void:
+	var ctl: SoloController = auto_free(CONTROLLER.new())
+	add_child(ctl)
+	ctl.terrain_type_at = func(at: Vector3) -> int:
+		return TerrainRules.TerrainType.FOREST if at.x > 0.02 else TerrainRules.TerrainType.NONE
+	for row: Array in [
+		["Teleport", AiDecision.Action.ADVANCE, 3.0],
+		["Teleport", AiDecision.Action.CHARGE, 3.0],
+		["Teleport", AiDecision.Action.RUSH, 6.0],
+		["Ethereal", AiDecision.Action.ADVANCE, 6.0],
+		["Ethereal", AiDecision.Action.RUSH, 6.0],
+	]:
+		var rule: String = row[0]
+		var rush: bool = row[1] == AiDecision.Action.RUSH
+		var u := _bearer([rule])
+		if rule == "Ethereal":
+			u.unit_properties.merge({"game_system": "aof", "faction_folder": "ghostly_undead"}, true)
+		var mi := ModelInstance.new()
+		mi.unit = u
+		mi.is_alive = true
+		mi.node = Node3D.new()
+		add_child(mi.node)
+		var start := Vector3(-0.02, 0, 0.12)
+		mi.node.global_position = start
+		u.models.append(mi)
+		var origin := Vector2(start.x, start.z)
+		var offset := Vector2.RIGHT * float(row[2]) * IN2M
+		var decision := ctl.teleport_decision(u, rush)
+		assert_str(decision.rule).is_equal(rule)
+		assert_bool(decision.used).is_true()
+		assert_vector(decision.get("to", Vector2.INF)).is_equal_approx(origin + offset, Vector2.ONE * 0.000001)
+		assert_bool(u.unit_properties.has("teleport_used_this_activation")).is_false()
+		assert_vector(mi.node.global_position).is_equal(start)
+		var mask := []
+		for delta in [Vector2.ZERO, offset, offset + Vector2.RIGHT * 0.002 * IN2M]:
+			mask.append(CoreActivation.rules_core().teleport_candidate_in_range(
+					CONTROLLER.teleport_cap_in(rule, rush), origin, origin + delta))
+		assert_array(mask).is_equal([false, true, false])
+		mi.node.queue_free()
+
+
 func test_teleport_cap_rush_is_6() -> void:
 	assert_float(CONTROLLER.teleport_cap_in("Teleport", true)).is_equal(6.0)
 

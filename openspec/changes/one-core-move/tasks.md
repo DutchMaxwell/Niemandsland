@@ -110,6 +110,8 @@ file).
 - [x] 2.6 MV-9c (B2): the GDScript corridor probe is deleted: `_charge_path_probe_impl` and the two functions only it calls,
   `charge_snap_fits_unit_budget` and `charge_snap_failed_clauses`; their unit cases in
   `test/solo_charge_corridor_gate_test.gd` go with them. Flips row (e).
+- [x] 2.7 refactor(movement): ask the core which human drops set both round stamps. Preserve the
+  click tolerance, whole-batch placement handling, peer updates and crossing callbacks.
 
 ## 3. The decision
 
@@ -238,3 +240,5 @@ file).
   paths in `core_human_preview_bands_test.gd` and the retired table loop in `deletion_blockers_test.gd`.
 - [x] 5.11 Use the core capture rule for the live Strider and Flying charge exemption.
   Record it per activation and verify the difficult cap, charge reach and unchanged ledger.
+- [x] 5.12 refactor(move): classify individual Difficult samples with `terrain::is_difficult` when a drag
+  has no session verdict. Keep the existing session checks, free-play radius and bend warning.

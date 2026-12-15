@@ -428,3 +428,14 @@ func test_fresh_layout_clears_the_size_warning_after_an_edit() -> void:
 	assert_str(note.text).contains("6 × 4")
 	_layout.set_deployment(1)
 	assert_str(note.text).contains("6 × 4")
+
+
+func test_theme_rail_counts_the_ready_made_pieces_without_an_empty_grid_percentage() -> void:
+	var step := _step(Vector2(6, 4))
+	_way(step, "theme").pressed.emit()
+	var pieces := TableTheme.load_theme(SetupLayout.THEME_ID).pieces.size()
+	var labels := _rail_texts(step)
+	assert_bool(labels.any(func(l: Label) -> bool: return l.text == "%d PIECES" % pieces)).is_true()
+	assert_bool(labels.any(func(l: Label) -> bool: return l.text.contains("COVERAGE"))).is_false()
+	_way(step, "generated").pressed.emit()
+	assert_bool(_rail_texts(step).any(func(l: Label) -> bool: return l.text.contains(" PIECES · COVERAGE "))).is_true()

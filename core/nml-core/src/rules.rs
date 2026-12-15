@@ -1048,6 +1048,27 @@ pub(crate) fn intern(name: &str) -> &'static str {
 mod tests {
 
     #[test]
+    fn captured_shroud_skips_a_nonpositive_alias_before_the_first_melee_penalty() {
+        use crate::unit::{captured_melee_shroud, TableMember};
+        let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        reg.rules_for("gf");
+        let book = reg.rules.get_mut("gf").unwrap().factions.get_mut("dark_brothers").unwrap();
+        book.insert("Empty".into(), entry_of(&serde_json::json!({
+            "primitive": "Melee Shrouding", "params": {"move_penalty_in": 0, "floor_in": 9}
+        })));
+        let p = serde_json::from_value(serde_json::json!({
+            "unit_id": "u", "name": "U", "game_system": "gf", "faction_folder": "dark_brothers",
+            "special_rules": ["Empty", "Enhanced Darkborn", "Darkborn"]
+        })).unwrap();
+        let mut host = TableMember { p, alive: 2 };
+        assert_eq!(captured_melee_shroud(&mut reg, &host, &[], 109), Some([4.0, 6.0]));
+        host.p.special_rules.swap(1, 2);
+        assert_eq!(captured_melee_shroud(&mut reg, &host, &[], 109), Some([2.0, 6.0]));
+        host.p.special_rules.truncate(1);
+        assert_eq!(captured_melee_shroud(&mut reg, &host, &[], 109), None);
+    }
+
+    #[test]
     fn printed_movement_consumes_the_first_copy_even_if_swift_cancels_slow() {
         let map = RulesMap::default();
         for order in [["Swift", "Slow"], ["Slow", "Swift"]] {

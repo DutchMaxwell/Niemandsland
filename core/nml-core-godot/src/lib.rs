@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Whether the settled AI action spends a Speed Feat already offered for this unit.
+    #[func]
+    fn speed_feat_moves(&self, action: i64) -> bool {
+        nml_core::sim::speed_feat_moves(action)
+    }
+
     /// Marker and carried-objective requests for one joined hero.
     #[func]
     fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {
@@ -450,6 +456,21 @@ impl NmlCore {
     #[func]
     fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
         nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    }
+
+    /// Ask about Rush before picking a shooting target. An empty reason leaves the offer alone.
+    #[func]
+    fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
+        let t = match actcall::inputs_of(&transcript) {
+            Ok(t) => t,
+            Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
+        };
+        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
@@ -542,6 +563,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn teleport_cap_in(&self, rule: GString, rush: bool) -> f64 {
+        nml_core::unit::teleport_cap_in(&rule.to_string(), rush)
+    }
+
+    /// A live probe in world XZ metres, before spacing, terrain and scoring.
+    #[func]
+    fn teleport_candidate_in_range(&self, cap_in: f64, from: Vector2, point: Vector2) -> bool {
+        nml_core::sim::teleport_candidate_in_range(cap_in, [from.x, 0.0, from.y], [point.x, 0.0, point.y])
+    }
+
+    #[func]
     fn printed_movement(&mut self, system: GString, names: PackedStringArray) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
@@ -592,6 +624,12 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
         actcall::check_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &drop, enforce)
+    }
+
+    /// Classify one sample when the drag has no activation handle for `move_difficult`.
+    #[func]
+    fn terrain_is_difficult(&self, terrain_type: i64) -> bool {
+        i32::try_from(terrain_type).is_ok_and(nml_core::terrain::is_difficult)
     }
 
     /// Does the move check hold this drop of `unit` on handle `h` to the 6" Difficult cap? `drop` as `check_move` takes it
@@ -750,6 +788,25 @@ impl NmlCore {
         let st = &slot.cap.state;
         let Some(u) = st.roster.index.get(&unit.to_string()).copied() else { return false };
         st.can_activate_table(u, player, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// Indices into the friendly activation pool. A bearer index of -1 means it has already left the pool.
+    #[func]
+    fn coordinate_receivers(&self, alive: bool, bearer: i64, reach: f64, gaps: PackedFloat64Array) -> PackedInt64Array {
+        nml_core::round::coordinate_receivers(alive, usize::try_from(bearer).ok(), reach, gaps.as_slice())
+            .into_iter().map(|i| i as i64).collect()
+    }
+
+    #[func]
+    fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
+        GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
+    }
+
+    /// Ordered [path index, moved round] pairs for the animation's model owners.
+    #[func]
+    fn animated_move_stamps(&self, round: i64, owners: PackedInt64Array) -> PackedInt64Array {
+        nml_core::sim::animated_move_stamps(round, owners.as_slice()).into_iter()
+            .flat_map(|(index, stamp)| [index as i64, stamp]).collect()
     }
 
     /// One owner's on-table units in army order. Rows are activated, alive, host alive (-1 if unattached).
@@ -996,9 +1053,14 @@ impl NmlCore {
         nml_core::round::replied_this_round(saved, round)
     }
 
+    #[func]
+    fn tracks_second_wind_start(&self, epoch: i64) -> bool {
+        nml_core::sim::tracks_second_wind_start(u32::try_from(epoch).unwrap_or(0))
+    }
+
     /// One row per unit in army order. An empty tail means no matching rule.
     #[func]
-    fn second_wind_pool(&self, rows: VarArray, uses: i64) -> VarDictionary {
+    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64) -> VarDictionary {
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
         for (i, row) in rows.iter_shared().enumerate() {
@@ -1009,7 +1071,8 @@ impl NmlCore {
                 eligible.push(i as i64);
             }
         }
-        vdict! { "ok" => true, "eligible" => &eligible, "open" => pool.open(uses) }
+        vdict! { "ok" => true, "eligible" => &eligible, "starting" => pool.starting,
+            "open" => pool.open(uses, (starting >= 0).then_some(starting)) }
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
@@ -1141,6 +1204,16 @@ impl NmlCore {
         let mut seams = self.seams_for_step(); if let Some(e) = ep { seams.rules_epoch = e; }
         let s = self.slab[i].as_ref().unwrap();
         roundcall::wound_morale_step_of(&s.cap.state, nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
+    }
+
+    /// Same latch field as a completed burst, available even when capture fails.
+    #[func]
+    fn surprise_hold_delta(&self, alive: i64, carries: bool, spent: bool) -> VarDictionary {
+        if nml_core::effect::surprise_hold_spends(alive, carries, spent) {
+            vdict! { "surprise_attack_used" => true }
+        } else {
+            VarDictionary::new()
+        }
     }
 
     /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the
@@ -1852,6 +1925,16 @@ impl NmlCore {
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
     }
 
+    /// Ordered charge penalty and floor for the recorded target, or an empty array.
+    #[func]
+    fn captured_melee_shroud(&mut self, view: VarDictionary, rules_epoch: i64) -> VarArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        nml_core::unit::captured_melee_shroud(reg, &host, &heroes, rules_epoch.max(0) as u32)
+            .into_iter().flatten().map(|x| x.to_variant()).collect()
+    }
+
     /// The live morale seed and its source for the joined unit in an AiEv facts view.
     #[func]
     fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
@@ -1869,6 +1952,16 @@ impl NmlCore {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Family,
             rules_epoch.max(0) as u32)
+    }
+
+    #[func]
+    fn battleborn_host(&self, shaken: bool, attached: bool) -> bool {
+        nml_core::round::battleborn_host(shaken, attached)
+    }
+
+    #[func]
+    fn battleborn_recovered(&self, faces: PackedInt64Array, target: i64) -> bool {
+        nml_core::round::battleborn_recovered(faces.as_slice(), target)
     }
 
     /// Read the live book entries, including the table's faction aliases and edition.
@@ -1918,6 +2011,26 @@ impl NmlCore {
         nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
     }
 
+    #[func]
+    fn printed_rule_active(&self, printed: bool, missing: bool, registered: bool) -> bool {
+        nml_core::unit::printed_rule_active(printed, || (missing, registered))
+    }
+
+    #[func]
+    fn delayed_action_carrier(&self, alive: i64, rules: VarArray, alias: bool) -> bool {
+        nml_core::pass_turn::table_carrier(alive, &rule_names(&rules), alias)
+    }
+
+    #[func]
+    fn delayed_action_surplus(&self, opponent: i64, own: i64) -> bool {
+        nml_core::pass_turn::surplus(opponent, own)
+    }
+
+    #[func]
+    fn delayed_action_refusal(&self, carrier: bool, activated: bool, used: bool, opponent: i64, own: i64) -> GString {
+        GString::from(nml_core::pass_turn::refusal(carrier, activated, used, opponent, own).as_str())
+    }
+
     /// G4-T2 (`unit::chain_holder`): which member of the joined unit `view` (`AiEv.rules_view`) holds its models now -
     /// 0 the host, k the k-th entry of its `heroes`, -1 nobody. `rules_epoch` is the game's (`AiActRecorder.rules_epoch`).
     #[func]
@@ -1934,6 +2047,17 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    #[func]
+    fn has_statline(&self, quality: i64, defense: i64) -> bool {
+        nml_core::activation::has_statline(quality, defense)
+    }
+
+    #[func]
+    fn activation_unit_gone(&self, view: VarDictionary, rules_epoch: i64) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::activation::activation_unit_gone(host.alive, heroes.iter().map(|h| h.alive), rules_epoch.max(0) as u32)
     }
 
     /// The core's blocking decision for one sight line (`sight::blocker_units`, the walk `blockers_of_at` runs before
@@ -3408,6 +3532,16 @@ impl NmlCore {
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
     }
 
+    /// Keep the mechanical record and the token on the same duration.
+    #[func]
+    fn spell_duration(&self, text: GString, has_once: bool, once: bool, duration: GString) -> VarDictionary {
+        let value = nml_core::spell::spell_duration(&text.to_string(), has_once.then_some(once), &duration.to_string());
+        let mut out = VarDictionary::new();
+        out.set("duration", value);
+        out.set("once", value == "once");
+        out
+    }
+
     /// Defaults for callers without a per-caster registry value.
     #[func]
     fn spell_defaults(&self) -> VarDictionary {
@@ -3842,6 +3976,14 @@ impl NmlCore {
     #[func]
     fn weapon_rating(&self, weapon: Variant, rule: GString) -> i64 {
         nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
+    }
+
+    /// Indices of the original drop rows to stamp, before resolving crossings.
+    #[func]
+    fn human_drop_stamps(&self, inches: PackedFloat64Array, placement: bool) -> VarDictionary {
+        let rows = nml_core::sim::human_drop_stamps(inches.as_slice(), placement);
+        let indices = PackedInt64Array::from(rows.as_deref().unwrap_or_default());
+        vdict! { "placement" => rows.is_none(), "indices" => &indices }
     }
 
     /// Whether a human drag qualifies for move-through Strafing (`sim::human_strafe_drop_open`: `EPOCH_73_V36`, non-AI, > 0.1").

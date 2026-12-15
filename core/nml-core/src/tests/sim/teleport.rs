@@ -113,6 +113,21 @@ use super::*;
     }
 
     #[test]
+    fn teleport_probe_excludes_stay_and_the_first_step_beyond_the_distance_tolerance() {
+        let from = [0.2, 0.0, -0.1];
+        for (name, rush, inches) in [("Teleport", false, 3.0), ("Teleport", true, 6.0), ("Ethereal", false, 6.0)] {
+            let cap = crate::unit::teleport_cap_in(name, rush);
+            let allowed = |d: f64| crate::sim::teleport_candidate_in_range(
+                cap, from, [from[0], from[1], from[2] + (d * IN2M) as f32],
+            );
+            assert!(!allowed(0.0));
+            assert!(allowed(inches));
+            assert!(allowed(inches + 0.0005));
+            assert!(!allowed(inches + 0.002));
+        }
+    }
+
+    #[test]
     fn teleport_rush_log_uses_six_inch_cap_from_epoch_66() {
         let (st, statics) = tp_line(crate::acts::EPOCH_66_DISTANCE_TRUTH);
         let from = geom::centre(&st.positions[0]);

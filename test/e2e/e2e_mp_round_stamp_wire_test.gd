@@ -193,22 +193,56 @@ func test_a_humans_drop_stamp_rides_the_wire_and_holds_on_the_other_table(timeou
 		.override_failure_message("the move stamp never reached the wire (frames: %s)" % str(_frames())) \
 		.is_equal([1])
 	assert_str(_first_unit("moved_round")).is_equal(u.unit_id)
+	assert_array(_values("act_moved_round")).is_equal([1])
+	assert_str(_first_unit("act_moved_round")).is_equal(u.unit_id)
 
 	# The AI answers on the other table, and reads the target's Hold there.
 	var frames := _take_frames()
 	u.unit_properties.erase("moved_round")
+	u.unit_properties.erase("act_moved_round")
 	assert_bool(_main.solo_controller._held_now(u)).override_failure_message("control: a table that heard nothing reads it as held").is_true()
 	_replay(frames)
+	var loaded := GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+	for key in ["moved_round", "act_moved_round"]:
+		assert_int(u.unit_properties.get(key, -1)).is_equal(1)
+		assert_float(float(loaded.unit_properties.get(key, -1))).is_equal(1.0)
 	assert_bool(_main.solo_controller._held_now(u)) \
 		.override_failure_message("the other table's AI still reads a unit that moved this round as held (Entrenched / Artillery)") \
 		.is_false()
+
+
+func test_a_push_spot_consumes_the_whole_drop_before_either_stamp() -> void:
+	var u := _unit(1, "Riflemen", HUMAN_LINE)
+	var other := _unit(2, "Pushed", Vector3.ZERO)
+	var node := (other.models[0] as ModelInstance).node
+	var out := []
+	CoreActivation.push_pick = {"target": other, "out": out}
+	await SoloHarness.drop(_main, [{"node": (u.models[0] as ModelInstance).node, "inches": 3.0},
+		{"node": node, "inches": 1.0, "from_raw": Vector3.ZERO}])
+	CoreActivation.push_pick = {}
+	assert_int(out.size()).is_equal(1)
+	for key in ["moved_round", "act_moved_round"]:
+		assert_array(_values(key)).is_empty()
+		assert_bool(u.unit_properties.has(key) or other.unit_properties.has(key)).is_false()
+
+
+func _walk(paths: Array, snap := true, before_frame := Callable()) -> void:
+	var done := [false]
+	var run := func() -> void:
+		await _main._solo_animate_move(paths, snap)
+		done[0] = true
+	run.call()
+	if before_frame.is_valid():
+		before_frame.call()
+	while not done[0]:
+		await get_tree().process_frame
 
 
 func test_an_ai_moves_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
 	var ai := _unit(2, "Raiders", AI_LINE)
 	var mi := ai.models[0] as ModelInstance
 	var start: Vector3 = mi.node.global_position
-	await _main._solo_animate_move([{"model": mi, "path": [start, start + Vector3(0.01, 0.0, 0.0)], "radius_m": 0.0125}])
+	await _walk([{"model": mi, "path": [start, start + Vector3(0.01, 0.0, 0.0)], "radius_m": 0.0125}])
 	assert_array(_values("moved_round")) \
 		.override_failure_message("the AI's move stamp never reached the wire (frames: %s)" % str(_frames())) \
 		.is_equal([1])
@@ -219,6 +253,54 @@ func test_an_ai_moves_stamp_rides_the_wire_and_holds_on_the_other_table(timeout 
 	assert_bool(_main._solo_unit_held(ai)) \
 		.override_failure_message("the other table reads the AI unit that moved this round as held") \
 		.is_false()
+
+
+func _gun_exposure(gun: GameUnit) -> float:
+	var ctx := AiEv.ctx_for(gun, false, 0, SoloHarness.unit_held(_main, gun))
+	return AiEv.profile_ev({"range": 24, "attacks": 10}, {"quality": 4}, ctx, 13.0, false)
+
+
+func test_walk_stamps_before_the_first_frame_for_both_paces(timeout := 120000) -> void:
+	var gun := _unit(2, "Battery", AI_LINE, 2)
+	gun.unit_properties.merge({"game_system": "gf", "faction_folder": "machine_cults", "special_rules": ["Artillery"]})
+	var escort := _unit(2, "Escort", AI_LINE + Vector3(0, 0, 0.05))
+	var paths: Array = []
+	for mi: ModelInstance in [gun.models[0], escort.models[0], gun.models[1]]:
+		var start: Vector3 = mi.node.global_position
+		paths.append({"model": mi, "path": [start, start + Vector3(0.01, 0, 0)]})
+	_main.opr_army_manager.current_round = 3
+	var expected := [{"unit": gun.unit_id, "key": "moved_round", "value": 3},
+		{"unit": escort.unit_id, "key": "moved_round", "value": 3}]
+	for instant in [true, false]:
+		SoloHarness.instant(_main, instant)
+		gun.unit_properties.erase("moved_round")
+		escort.unit_properties.erase("moved_round")
+		# Ten shots at Q4 vs D4 beyond 12 inches. A stationary gun forces 5+ to hit.
+		assert_float(_gun_exposure(gun)).is_equal_approx(10.0 / 6.0, 0.0001)
+		await _walk(paths, instant, func() -> void:
+			assert_array(_frames()).is_equal(expected)
+			assert_float(_gun_exposure(gun)).is_equal_approx(2.5, 0.0001))
+		var sent := _take_frames()
+		assert_array(sent).is_equal(expected)
+		gun.unit_properties.erase("moved_round")
+		escort.unit_properties.erase("moved_round")
+		_replay(sent)
+		assert_float(_gun_exposure(gun)).is_equal_approx(2.5, 0.0001)
+		assert_int(escort.unit_properties.get("moved_round", -1)).is_equal(3)
+
+
+func test_shaken_flight_stamps_even_though_the_aircraft_is_idle(timeout := 120000) -> void:
+	var plane := _unit(2, "Gunship", Vector3(-0.45, 0, 0))
+	plane.unit_properties["special_rules"] = ["Aircraft"]
+	plane.is_shaken = true
+	_unit(1, "Grunts", Vector3(0.45, 0, 0))
+	var sc: SoloController = _main.solo_controller
+	sc.activate_next_ai_unit()
+	assert_bool(sc.last_report.get("idle_shaken", false)).is_true()
+	assert_bool(sc.last_report.get("can_shoot", true)).is_false()
+	await _walk(sc.last_move_paths)
+	assert_str(_first_unit("moved_round")).is_equal(plane.unit_id)
+	assert_array(_values("moved_round")).is_equal([1])
 
 
 ## The take-back puts the previous stamp (here: none) back, and the other table has to hear it, or its copy of the unit

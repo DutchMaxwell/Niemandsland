@@ -222,7 +222,7 @@ static func is_plain_target_human(gu: GameUnit) -> bool:
 ## Quality and defense both in 2..6 (the rules' range). A hand-written foreign save may carry none: get_quality() and
 ## get_defense() then answer 0, and there is nothing to hand the core.
 static func has_statline(gu: GameUnit) -> bool:
-	return gu.get_quality() in range(2, 7) and gu.get_defense() in range(2, 7)
+	return rules_core().has_statline(gu.get_quality(), gu.get_defense())
 
 
 ## P4.D-13c: a unit with no statline cannot be shot at a core table. True = the shot must not happen; ONE battle-log line
@@ -446,6 +446,7 @@ const MAX_STEPS := 64
 ## on purpose: naming the ObjectManager class here made every `-s` tool that reaches this file (arena_match,
 ## core_dormant_check) compile object_manager.gd and its scene-side chain before the autoloads exist, which died with
 ## "Identifier not found: GraphicsSettings". test/one_core/core_activation_object_manager_parity_test.gd pins the match.
+const CAP_OFF := 0
 const CAP_ADVANCE := 1
 const CAP_RUSH := 2
 const CAP_CHARGE := 3
@@ -1535,9 +1536,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
 	main._solo_announce_spell_effect(caster, name, effect, targets)
 	var placed := effect.duplicate()
-	var once: bool = main._solo_spell_lasts_once(caster, name, effect)
-	placed["once"] = once
-	placed["duration"] = "once" if once else "round"
+	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
 
 
@@ -2623,6 +2622,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 	var prev := str((shots[clampi(n - 1, 0, shots.size() - 1)]["profile"] as Dictionary).get("name", "weapon"))
 	if ev == "throw" and kind == "attack":
 		if n == 0:
+			# One snapshot per target, after any opening effects. Failed saves can multiply or be ignored.
+			st["wounds_before"] = main._solo_unit_wounds_now(target)
 			st["announce"] = main._solo_show_attack_announce(unit, target, "fires at", false)
 			main._solo_show_fan_for_unit(unit)
 			await main._solo_stage_phase("Declaration", SoloController.Pace.ANNOUNCE)
@@ -2651,7 +2652,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 			st["result"] = true
 			main._solo_clear_announce(st["announce"])
 			main._solo_clear_auto_fan()
-			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], st["landed"],
+			var dealt := maxi(0, int(st.get("wounds_before", 0)) - int(main._solo_unit_wounds_now(target)))
+			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], dealt,
 				int(st["before"]) - main._solo_combined_alive(target)))
 			await main._solo_stage_phase("Result")
 		if ev == "done" and int(st["landed"]) > 0:
@@ -2667,8 +2669,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 ## P4.D-41: the outcome sentence the AI volley toast shows, moved verbatim out of the table so the core door owns it.
 ## DN-2: the table's wrapper is gone; the AI volley resolver asks this sentence itself.
 static func volley_outcome(target: GameUnit, hits: int, wounds: int, lost: int) -> String:
-	return "%s: %d hit%s → %d wound%s land — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
-		wounds, ("" if wounds == 1 else "s"), target.get_name(), lost, ("" if lost == 1 else "s")]
+	return "%s: %d hit%s → %d %s — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
+		wounds, ("wound lands" if wounds == 1 else "wounds land"), target.get_name(), lost, ("" if lost == 1 else "s")]
 
 
 ## Step 38b / volley_shots DOOR: the weapons of a human volley as `_present_human` shows them, {member, profile}, in the
@@ -2719,6 +2721,20 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 		profile["attacks"] = int(shot["attacks"])
 		out.append({"member": member, "profile": profile, "attacks": int(shot["attacks"]), "why": str(shot["why"])})
 	return out
+
+
+## A hover asks only about the open activation. The actual shot still checks its target.
+static func rush_shot_refusal(main, unit: GameUnit) -> String:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	var s: Dictionary = _sessions.get(host.unit_id, {})
+	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
+		return ""
+	var core: Object = main.solo_controller._core_node_ready()
+	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), s["transcript"])
+	if not verdict.get("ok", false):
+		push_error("rush_shot_refusal: %s" % verdict.get("reason", "missing verdict"))
+		return ""
+	return str(verdict["reason"])
 
 
 ## Shoot-target DOOR: whether `unit` may shoot `target` is the core's answer - the volley_shots record of the unit's open
@@ -3629,6 +3645,20 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
+## boost choice through the roll and effect, until human_cast replaces its board handle.
+static func set_cast_pending(unit: GameUnit, pending: bool) -> void:
+	if _sessions.has(unit.unit_id):
+		_sessions[unit.unit_id]["casting"] = pending
+
+
+static func cast_pending(main, unit: GameUnit) -> bool:
+	if unit == null or not _sessions.get(unit.unit_id, {}).get("casting", false):
+		return false
+	main._show_toast("Finish the spell first.")
+	return true
+
+
 ## Plan step 27-pre P3: whether the core listed a jump for `unit_id`'s current placement - it sees that ledge and rolls the
 ## jump when the activation resolves (`place` records it from the drop check's "jump" lines).
 static func core_sees_jump(unit_id: String) -> bool:
@@ -3947,6 +3977,8 @@ static func note_cast(gu: GameUnit) -> void:
 ## its reason in `auto_refused` (the caller's free roll names it). P4.D-13c: a target with no statline is no valid
 ## target: one line, nothing shot, the session stays open (the caller returns).
 static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false) -> bool:
+	if cast_pending(main, attacker):
+		return true   # refused, not a free roll
 	auto_refused = ""
 	if refuses_statlineless(main, attacker, target):
 		return true   # nothing was shot: `last_target` is not the target, the caller returns and the activation stays open
@@ -4010,6 +4042,8 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 ## the caller returns). The caller does the table's side effects (the declared line, `shot_round`,
 ## `human_attack_resolved`, `_solo_complete_human_attack`) and closes the session.
 static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, target_b: GameUnit, b_names: Array) -> bool:
+	if cast_pending(main, attacker):
+		return true   # refused, not a free roll
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
 		return false
@@ -4099,6 +4133,8 @@ static func _merge_paid(t: Array, patch: Dictionary) -> void:
 		t.insert(1, {"t": "paid", "start": false, "dangerous": false, "beats": false}.merged(patch, true))
 
 static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := false) -> bool:
+	if cast_pending(main, attacker):
+		return true   # refused, not a free roll
 	if not applies(main): return false
 	if charge_pending(main): return true
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
@@ -4435,7 +4471,7 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 
 
 ## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
-## own action record names the move). Returns `r` plus "dangerous".
+## own action record names the move). Returns the answer unchanged.
 static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in: float, goal: Vector3, player := false,
 		record := true) -> Dictionary:
 	var alive := {}
@@ -4447,15 +4483,13 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 		var id := str(r["model_ids"][i]).rsplit(":", true, 1)
 		models.append((alive.get(id[0], []) as Array)[int(id[1])])
 		ends.append(r["units"][id[0]][int(id[1])])
-	var was: Array = sc._positions_of(models)
-	var n: Dictionary = r["notes"]
-	var moved := range(models.size()).any(func(i: int) -> bool: return (ends[i] - was[i]).length() > 0.0005)
-	r["dangerous"] = int(n["dangerous_models"]) if moved else 0
 	sc.last_flow_order = []
 	sc.last_move_paths = []
 	sc.last_core_snap_in = 0.0
-	if not moved:   # the table's early-out: no state write, no broadcast, no test
+	if not bool(r["moved"]):   # no placement, broadcast or crossing test
 		return r
+	var was: Array = sc._positions_of(models)
+	var n: Dictionary = r["notes"]
 	sc._apply_model_positions(models, ends, Array(r["heights"]))
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
@@ -5519,6 +5553,14 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 	return r
 
 
+## What a manual resolution would spend. This needs no live board or dice tray.
+static func surprise_hold_delta(bearer: GameUnit) -> Dictionary:
+	if bearer == null:
+		return {}
+	return rules_core().surprise_hold_delta(bearer.get_alive_count(), bearer.has_special_rule("Surprise Attack"),
+		bool(bearer.unit_properties.get("surprise_attack_used", false)))
+
+
 ## one-core-beats DOOR-1b: a Surprise Attack burst the table used to roll by hand (a human bearer the core did not resolve,
 ## an AI bearer the core did not take, a refused core call) through `NmlCore.step_surprise`: the core's own latch, target
 ## pick, burst die, saves, wounds and shooting-morale test. The burst dice are rolled by the bearer's side, saves /
@@ -5528,13 +5570,16 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 static func run_surprise(main, unit: GameUnit) -> Dictionary:
 	if unit == null or main.opr_army_manager == null or main.solo_controller == null:
 		return {}
-	var bearers: Array = ([unit] + unit.get_attached_heroes()).filter(func(b: Variant) -> bool:
-		return b is GameUnit and main.solo_controller.surprise_attack_bearer_ready(b))
-	if bearers.is_empty():
+	var pending := {}
+	for member in [unit] + unit.get_attached_heroes():
+		var delta := surprise_hold_delta(member as GameUnit)
+		if not delta.is_empty():
+			pending[member] = delta
+	if pending.is_empty():
 		return {}
 	var hold := func(reason: String, text: String) -> void:
-		for b in bearers:
-			main._sync_unit_property(b, "surprise_attack_used", true)
+		for bearer in pending:
+			_land_surprise(main, bearer, pending[bearer])
 		main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve Surprise Attack by hand (%s)" % [unit.get_name(), text], true)
 		note_legacy(main, "held_surprise", unit, [], reason)
 	if main.dice_roller_control == null:

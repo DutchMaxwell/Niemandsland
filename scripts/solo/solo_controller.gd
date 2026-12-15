@@ -591,8 +591,7 @@ static func unit_in_reserve(u: GameUnit) -> bool:
 ## unit is activated" trigger; the seat never gates it — the core fires the burst for both seats
 ## (sim.rs:5128-5132) and the table must read the same.
 func surprise_attack_bearer_ready(bu: GameUnit) -> bool:
-	return bu != null and bu.get_alive_count() > 0 and bu.has_special_rule("Surprise Attack") \
-		and not bool(bu.unit_properties.get("surprise_attack_used", false))
+	return not CoreActivation.surprise_hold_delta(bu).is_empty()
 
 
 func mark_activated(unit) -> void:
@@ -770,10 +769,10 @@ func eligible_units_for(slot: int) -> Array:
 ## right now. The flip state persists across games in a session — an absolute
 ## "swap == ai_neg_z" shortcut handed the player the exact zone he clicked away
 ## from whenever the previous game left the colours flipped. Pure math, one truth
-## for the AI edge and the drawn-colour flip (flipped == human on +Z).
-static func deploy_side_resolve(human_neg_z_now: bool, swap: bool) -> Dictionary:
+## for the AI edge and the drawn-colour flip (flipped means P1 is on +Z).
+static func deploy_side_resolve(human_neg_z_now: bool, swap: bool, human_slot: int = 1) -> Dictionary:
 	var human_neg_z_after := (not human_neg_z_now) if swap else human_neg_z_now
-	return {"ai_neg_z": not human_neg_z_after, "flipped": not human_neg_z_after}
+	return {"ai_neg_z": not human_neg_z_after, "flipped": (human_slot == 1) != human_neg_z_after}
 
 
 ## #338: HUMAN cargo that still owns an activation this round — alive, not activated,
@@ -4239,7 +4238,7 @@ func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 ## E2 (EPOCH_76_MOVE_FIXES): the once-per-game Speed Feat is spent only when the settled action moves the unit
 ## (ADVANCE, RUSH or CHARGE), as the core grants and stamps it (sim.rs speed_feat_band_in). A Hold keeps it.
 func _settle_speed_feat(unit: GameUnit, action: int, report: Dictionary, taken: Dictionary) -> void:
-	if action in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH, AiDecision.Action.CHARGE]:
+	if CoreActivation.rules_core().speed_feat_moves(action):
 		_spend_speed_feat(unit, report, taken)
 
 
@@ -4839,7 +4838,7 @@ func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded:
 			and effect.get("kind") in ["buff", "debuff"] and not effect.get("no_live_grant", false):
 		fields = SpellsRegistry.effect_fields(entry["name"], effect)
 		if not fields.is_empty():
-			fields["duration"] = "once" if spell_lasts_once(army_manager, member, entry["name"], effect) else "round"
+			fields["duration"] = spell_duration(army_manager, member, entry["name"], effect)["duration"]
 	for cu in spell_candidates(unit, entry, ai_slot, human_slot):
 		if not fields.is_empty() and _already_active(cu, fields):
 			if not unchanged.has(entry["name"]):
@@ -6701,24 +6700,23 @@ static func cast_pick_step(picked: Array, want: int, valid: Array, target) -> Di
 		"unpicked": false}
 
 
-static func spell_lasts_once(army: OPRArmyManager, caster: GameUnit, spell_name: String, effect: Dictionary) -> bool:
+static func spell_duration(army: OPRArmyManager, caster: GameUnit, spell_name: String, effect: Dictionary) -> Dictionary:
+	var text := ""
 	if army != null and army.has_method("get_spells_for_unit"):
 		for sp in army.get_spells_for_unit(caster):
 			if str((sp as Dictionary).get("name", "")) == spell_name:
-				var t := str((sp as Dictionary).get("effect", ""))
-				if not t.is_empty():
-					return spell_text_lasts_once(t)
-	return bool(effect.get("once", str(effect.get("duration", "")) == "once"))
+				text = str((sp as Dictionary).get("effect", ""))
+				if not text.is_empty():
+					break
+	return spell_text_duration(text, effect)
 
 
 ## Maintainer rules check (31.07.): a spell marker's duration comes from the spell's OWN text.
 ## "next time ..." wording persists until the effect applies; "until the end of ..." — and any
 ## unrecognized wording — expires with the round (the safe old behavior).
-static func spell_text_lasts_once(text: String) -> bool:
-	var t := text.to_lower()
-	if t.find("until the end of") >= 0:
-		return false
-	return t.find("next time") >= 0
+static func spell_text_duration(text: String, effect: Dictionary = {}) -> Dictionary:
+	return CoreActivation.rules_core().spell_duration(text, effect.has("once"),
+		bool(effect.get("once", false)), str(effect.get("duration", "")))
 
 
 ## Stage 3 (transparency, grilled 2026-07-30): the unit's newest decision as ONE plain
@@ -7034,7 +7032,6 @@ static func opening_growth_after_arrivals() -> bool:
 #      while it is un-activated. spend_second_wind() clears is_activated at the moment the second
 #      turn is granted, so an open-but-unspent second activation is invisible in the balance —
 #      which is what is_eligible() reports anyway.
-const RULE_DELAYED_ACTION := "Delayed Action"
 ## The registry primitive both users share. Delayed Action is the free version, Combat Hesitation
 ## (p.41, not shipped) the dice-gated one.
 const PRIMITIVE_PASS_TURN := "Pass Turn"
@@ -7049,7 +7046,7 @@ const DELAYED_ACTION_STAMP := "delayed_action_round"
 ## carriers can therefore not pass each other back and forth forever, and a pass always ends with
 ## the opponent actually activating. Equality refuses — that is the guard, not a rounding detail.
 static func delayed_action_surplus(opponent_left: int, own_left: int) -> bool:
-	return opponent_left > own_left
+	return bool(CoreActivation.rules_core().delayed_action_surplus(opponent_left, own_left))
 
 
 ## TERMINATION GUARD (b). "Once per round" per carrier unit (ruling 2): a carrier that already
@@ -7075,10 +7072,15 @@ static func delayed_action_member_of(gu: GameUnit) -> GameUnit:
 		members = members + gu.get_attached_heroes()
 	for m in members:
 		var mu := m as GameUnit
-		if mu == null or mu.get_alive_count() <= 0:
+		if mu == null:
 			continue
-		if unit_carries_rule(mu, RULE_DELAYED_ACTION) \
-				or not RulesRegistry.unit_rules_of_primitive(mu, PRIMITIVE_PASS_TURN).is_empty():
+		var rules: Array = []
+		rules.assign(mu.get_special_rules())
+		for grants in (mu.unit_properties.get("item_grants", {}) as Dictionary).values():
+			for grant in grants:
+				rules.append(str(grant))
+		var has_alias := not RulesRegistry.unit_rules_of_primitive(mu, PRIMITIVE_PASS_TURN).is_empty()
+		if CoreActivation.rules_core().delayed_action_carrier(mu.get_alive_count(), rules, has_alias):
 			return mu
 	return null
 
@@ -7114,16 +7116,8 @@ static func shot_feat_spent(unit: GameUnit, entry: Dictionary) -> bool:
 ## already-activated branch refuses. A pass REPLACES an activation, it cannot follow one.
 static func delayed_action_refusal(has_carrier: bool, already_activated: bool, already_passed: bool,
 		opponent_left: int, own_left: int) -> String:
-	if not has_carrier:
-		return "no model in the unit has Delayed Action"
-	if already_activated:
-		return "it has already activated this round — a pass replaces an activation, it cannot follow one"
-	if already_passed:
-		return "it already passed a turn this round — Delayed Action is once per round"
-	if not delayed_action_surplus(opponent_left, own_left):
-		return "your opponent has %d units left to activate, you have %d — the rule needs them to have MORE than you" % [
-			opponent_left, own_left]
-	return ""
+	return str(CoreActivation.rules_core().delayed_action_refusal(
+		has_carrier, already_activated, already_passed, opponent_left, own_left))
 
 
 ## Whether an enemy that has NOT activated yet can reach `gap_in` inches with `reach_in` (the larger
@@ -8777,7 +8771,7 @@ const TELEPORT_EV_MARGIN := 0.5   # the fixed "may" margin: take the reposition 
 #                                   best scored landing beats staying by at least this much
 
 static func teleport_cap_in(rule: String, rush: bool) -> float:
-	return 6.0 if rule != "Teleport" or rush else 3.0
+	return CoreActivation.rules_core().teleport_cap_in(rule, rush)
 
 ## The bearer's rule NAME (the #782 read): the base name first, then a Teleport-primitive DATA
 ## alias (Ethereal). "" = the unit carries no teleport family name and never repositions.
@@ -8818,7 +8812,8 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 		return {"rule": "", "used": false, "why": "no Teleport/Ethereal name on the unit"}
 	if bool(unit.unit_properties.get("teleport_used_this_activation", false)):
 		return {"rule": rule, "used": false, "why": "latch set — once per activation"}
-	var cap_m := teleport_cap_in(rule, rush) * INCHES_TO_METERS
+	var cap_in := teleport_cap_in(rule, rush)
+	var cap_m := cap_in * INCHES_TO_METERS
 	var centre := unit_centre(unit)
 	var from := Vector2(centre.x, centre.z)
 	var yy := centre.y
@@ -8861,7 +8856,7 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var best := {}
 	for pt: Vector2 in teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
 			thr, thr != Vector2.INF, cover_at):
-		if pt == from or not bool(legal_at.call(pt)):
+		if not CoreActivation.rules_core().teleport_candidate_in_range(cap_in, from, pt) or not bool(legal_at.call(pt)):
 			continue
 		var e: Dictionary = ev_at.call(pt)
 		if float(e["ev"]) + float(e["loc"]) > best_score:
@@ -9618,10 +9613,16 @@ func _second_wind_round_no() -> int:
 	return army_manager.current_round if army_manager != null else _current_round()
 
 
-func second_wind_candidate() -> GameUnit:
-	if army_manager == null:
-		return null
-	var units := army_manager.get_game_units_for_player(ai_slot)
+static func capture_second_wind_start(army: OPRArmyManager) -> void:
+	var starts := {}
+	for unit in army.get_all_game_units():
+		var slot := int(unit.unit_properties.get("player_id", 0))
+		if not starts.has(str(slot)):
+			starts[str(slot)] = _second_wind_pool(army.get_game_units_for_player(slot), 0, -1).starting
+	army.rule_state["second_wind_start"] = starts
+
+
+static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) -> Dictionary:
 	var rows: Array = []
 	for gu in units:
 		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
@@ -9629,8 +9630,16 @@ func second_wind_candidate() -> GameUnit:
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Second Wind"):
 			row.append(int(e.get("params", {}).get("army_cap_fraction", 0)))
 		rows.append(row)
+	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting)
+
+
+func second_wind_candidate() -> GameUnit:
+	if army_manager == null:
+		return null
+	var units := army_manager.get_game_units_for_player(ai_slot)
 	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
-	var pool: Dictionary = CoreActivation.rules_core().second_wind_pool(rows, uses)
+	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
+	var pool := _second_wind_pool(units, uses, starting)
 	# Rank even at the cap. Target selection records the decisions and may draw for ties.
 	var best: GameUnit = null
 	var best_v := -1.0

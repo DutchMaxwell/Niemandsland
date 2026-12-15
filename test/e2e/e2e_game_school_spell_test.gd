@@ -80,6 +80,13 @@ func test_s_spell_five_steps_complete(timeout := 120000) -> void:
 	assert_object(alpha).is_not_null()
 	assert_object(target).is_not_null()
 	assert_int(alpha.casts_current).is_greater(0)
+	# Leave the token beside the lone model legible all the way around its base.
+	var ring := _lesson.find_child("SquadPulse_alpha", true, false) as MeshInstance3D
+	assert_object(ring).is_not_null()
+	if ring != null:
+		var base := SoloController.model_base_radius_m(alpha.get_alive_models()[0])
+		var clearance := ring.get_aabb().size.x * 0.5 - base
+		assert_float(clearance).is_greater(2.0 * RadialMenuController.TOKEN_RADIUS + 0.002)
 
 	# The card/hover seam the player uses: select the Archivist so the dock builds its card, then
 	# hover the spell link — the very mouse_entered the pointer fires, so broken hover wiring is RED.

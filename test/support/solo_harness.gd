@@ -113,6 +113,11 @@ static func targeting_unit(main: Node) -> GameUnit:
 	return main._solo_target_mode.get("unit")
 
 
+## Send a pick or a cancellation through the same handler as a click on a unit.
+static func targeting_input(main: Node, event: InputEvent) -> void:
+	await main._solo_targeting_input(event)
+
+
 static func click_target(main: Node, target: GameUnit) -> bool:
 	var cam: Camera3D = main.get_viewport().get_camera_3d()
 	if cam == null:
@@ -188,6 +193,10 @@ static func turn_token(main: Node, slot: int) -> void:
 ## A player's Fire! at `target`, as the target pick runs it once the target is clicked.
 static func fire(main: Node, att: GameUnit, target: GameUnit) -> void:
 	await main._run_human_attack(att, target, false)
+
+
+static func dice_panel_rect(main: Node) -> Rect2:
+	return main._dice_panel.get_global_rect()
 
 
 ## Show a fixed die on the same tray and leg as a core spell roll.
