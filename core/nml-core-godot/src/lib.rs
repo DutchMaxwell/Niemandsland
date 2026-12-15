@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Whether the settled AI action spends a Speed Feat already offered for this unit.
+    #[func]
+    fn speed_feat_moves(&self, action: i64) -> bool {
+        nml_core::sim::speed_feat_moves(action)
+    }
+
     /// Marker and carried-objective requests for one joined hero.
     #[func]
     fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {

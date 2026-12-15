@@ -4238,7 +4238,7 @@ func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 ## E2 (EPOCH_76_MOVE_FIXES): the once-per-game Speed Feat is spent only when the settled action moves the unit
 ## (ADVANCE, RUSH or CHARGE), as the core grants and stamps it (sim.rs speed_feat_band_in). A Hold keeps it.
 func _settle_speed_feat(unit: GameUnit, action: int, report: Dictionary, taken: Dictionary) -> void:
-	if action in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH, AiDecision.Action.CHARGE]:
+	if CoreActivation.rules_core().speed_feat_moves(action):
 		_spend_speed_feat(unit, report, taken)
 
 

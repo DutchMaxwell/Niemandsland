@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## One core, door lines (lane dlines, PR 3): the Versatile Attack pick ("<rule>: <U> picks +1 to hit / AP(+1) for this activation"),
 ## the over-9" Defense line of the Guarded family ("<U> (Sturdy): shot from over 9" - +1 Defense (saves on N+)"), a Bane alias's re-roll
 ## line ("Smash: <U> re-rolls N unmodified Defense 6s (why)") and the morale trigger line a Tough single model gets once wounds leave it
-## at half ("<U> is at half its tough value (a/b) - morale test (<book>)") are written by the core door in the table's words. Same harness as the other door_lines suites: `SEEDS` seeded volleys on
+## at half ("<U> is at half its tough value or less (a/b) - morale test (<book>)") are written by the core door in the table's words. Same harness as the other door_lines suites: `SEEDS` seeded volleys on
 ## the door, the lines that name the rule pinned. RED on the old library, GREEN with that change.
 ## Real: the main scene, NmlCore, the importer's own unit builder. Constructed: the OPR units (no list file).
 ## The table arm left with the AI table resolver; door values are snapshot pins read on main df2284f38 (docs/adr/0005-snapshot-pins.md).
@@ -61,7 +61,7 @@ func test_the_versatile_pick_is_named_once_per_volley() -> void:
 ## One Tough(6) model shot by ten Gunners: wounds leave it at half or less on most seeds, and the morale test follows.
 func test_a_tough_single_model_at_half_says_so_before_the_morale_test() -> void:
 	await _door_says("morale half", DoorLines.entry("Gunners", 10, [], [], "battle_brothers", 10), DoorLines.entry("Giant", 1, ["Tough(6)"], [], "battle_brothers", 0),
-		"Giant is at half its tough value")
+		"Giant is at half its tough value or less")
 
 
 ## A target that projects +1 Defense from over 9" (Sturdy, the Guarded family) names the rule once per volley.

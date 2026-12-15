@@ -5425,7 +5425,7 @@ pub(crate) fn shooting_morale_line(
     if total == 1 {
         let start = us.wounds_max.first().copied().unwrap_or(0);
         return (alive > 0 && at_or_below_half(now, start))
-            .then(|| format!("{} is at half its tough value ({now}/{start}) — morale test ({CITE})", us.name));
+            .then(|| format!("{} is at half its tough value or less ({now}/{start}) — morale test ({CITE})", us.name));
     }
     (rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES) && alive > 0 && at_or_below_half(alive, total)
         && !should_test_shooting_morale(alive_before, alive, total))
@@ -12133,6 +12133,11 @@ pub fn unspent_speed_feat<'a>(statics: &'a [UnitStatic], state: &State, si: usiz
     (!spent).then_some(spec)
 }
 
+/// GF Orc Marauders v3.6.1, Speed Feat. Only the final action can spend a pending feat.
+pub fn speed_feat_moves(kind: i64) -> bool {
+    matches!(kind, ADVANCE | RUSH | CHARGE)
+}
+
 /// Speed Feat (FEAT PR 1) — the band bonus THIS move earns: `+advance_mod` on
 /// an ADVANCE, `+rush_mod` on a RUSH/CHARGE (the table's `advance += adv_b;
 /// rush += rush_b; charge_reach += rush_b`, solo_controller.gd:1718-1720).
@@ -12150,14 +12155,10 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
         return 0.0;
     }
     let rounds_left = (state.rounds_total - state.round + 1).max(1);
-    if rounds_left > 2 {
+    if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }
-    match kind {
-        ADVANCE => spec.advance_mod,
-        RUSH | CHARGE => spec.rush_mod,
-        _ => 0.0,
-    }
+    if kind == ADVANCE { spec.advance_mod } else { spec.rush_mod }
 }
 
 /// Great Musician — the LIVE per-activation band bonus off this unit's own

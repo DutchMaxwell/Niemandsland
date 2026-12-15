@@ -310,7 +310,15 @@ func test_no_card_text_is_trimmed_clipped_or_outside_its_card(timeout := 300000)
 	for pair: Array in units:
 		dock.present_unit(pair[1])
 		await _runner.simulate_frames(4)
-		bad.append_array(truncations(dock._presented, "%s presented" % pair[0]))
+		# Check all text against its full face, including the part reachable by scrolling.
+		var face := dock._presented_content
+		var scroll := face.get_parent() as ScrollContainer
+		assert_float(face.size.x).is_less_equal(dock._presented.size.x)
+		if face.size.y > dock._presented.size.y:
+			scroll.scroll_vertical = 10000
+			await _runner.simulate_frames(2)
+			assert_float(face.position.y + face.size.y).is_less_equal(scroll.size.y + 1.0)
+		bad.append_array(truncations(face, "%s presented" % pair[0]))
 		tallest["presented"] = maxf(tallest["presented"], dock._presented.size.y)
 	dock.rebuild()
 	dock._toggle_dock()
