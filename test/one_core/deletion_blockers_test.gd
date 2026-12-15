@@ -208,6 +208,13 @@ func test_no_table_code_picks_the_main_stage_units() -> void:
 			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
 
 
+func test_activation_end_leaves_the_room_check_to_announce() -> void:
+	var body := _span(_source(MAIN), "func core_activation_ended(")
+	assert_bool(body.contains("CoreActivation.announce(")).is_true()
+	assert_bool(body.contains("CoreActivation.applies")).override_failure_message(
+		"activation End repeats the room check already made by announce").is_false()
+
+
 ## Startup already requires the rules core. Table state, handles and board records can still be invalid.
 func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
 	var source := _source(MAIN)
@@ -216,6 +223,17 @@ func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
 		assert_str(body).override_failure_message("%s not found" % method).is_not_empty()
 		assert_bool(body.contains('class_exists("NmlCore")')).override_failure_message(
 			"%s checks for the core after startup" % method).is_false()
+
+
+func test_rules_picks_and_saves_do_not_repeat_the_startup_check() -> void:
+	var rules := _source("res://scripts/rules_automation.gd")
+	assert_bool(rules.contains("func playable(")).override_failure_message("playable is back").is_false()
+	for header in ["static func default_pick(", "static func remember_pick("]:
+		var body := _span(rules, header)
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("engine_offered")).override_failure_message("%s checks for the core again" % header).is_false()
+	assert_bool(_source("res://scripts/save_manager.gd").contains("RulesAutomation.playable")).override_failure_message(
+		"save load forces Manual without the core").is_false()
 
 
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
@@ -359,8 +377,9 @@ func test_the_table_beat_runners_are_gone() -> void:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
 	for name in ["_solo_human_strafing", "_solo_apply_strafing", "solo_begin_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	assert_bool(src.contains("_solo_place_spot_marker")).override_failure_message("_solo_place_spot_marker is back in main.gd").is_false()
 	var spot := _span(src, "func solo_begin_spot(") + _span(src, "func _solo_spot_click(")
-	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "_solo_place_spot_marker(", "[\"spotted_round\"] ="]:
+	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "[\"spotted_round\"] ="]:
 		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
 	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
 		.override_failure_message("the radial Spot does not ask the core").is_true()

@@ -69,6 +69,7 @@ use super::volley_landings::volley_line;
     /// have it (GF Rebel Guerrillas v3.6.1). Log the bonus once before the shot.
     /// Mention when only a majority carries Shielded. If Enhanced Sturdy supplies
     /// the bonus, use its own name (GF Dwarf Guilds v3.6.1, Enhanced Sturdy).
+    /// The missing-line regression checks the order against the firing announcement itself. The alias must name itself.
     #[test]
     fn a_shielded_target_names_its_defense_bonus_before_the_announce() {
         let faces = || vec![vec![6, 1, 1, 1], vec![1]];
