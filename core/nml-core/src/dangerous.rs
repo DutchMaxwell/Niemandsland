@@ -12,6 +12,49 @@ use crate::{
     state::State, step::{step_with, Step}, terrain::Terrain, unit::UnitStatic,
 };
 
+/// Live members of a joined unit. A model without a scene node still contributes
+/// remaining wounds to the unit but has no base that can trigger the test.
+pub struct StandingModel {
+    pub base: Option<(crate::geom::V3, f64)>,
+    pub tough: i64,
+    pub wounds: i64,
+}
+
+pub struct StandingStatus {
+    pub aircraft: bool,
+    pub flying: bool,
+    pub reserve: bool,
+    pub embarked: bool,
+    pub debuff: bool,
+}
+
+/// GF Core Rules v3.6.1 pp. 1–2, Dangerous Terrain, Flying and Aircraft.
+/// Count exposed bases and dice without rolling. The live sampler also works
+/// before a board capture, including a terrain grant with no painted cells.
+pub fn standing_dangerous(
+    members: impl Iterator<Item = StandingModel>,
+    status: StandingStatus,
+    epoch: u32,
+    type_at: impl Fn(crate::geom::V3) -> i32,
+) -> (i64, i64) {
+    if status.aircraft || status.flying || status.reserve || status.embarked {
+        return (0, 0);
+    }
+    let granted = status.debuff && rule_on(epoch, crate::acts::EPOCH_27_TERRAIN_DEBUFF);
+    let (mut exposed, mut tough, mut remaining) = (0, 0, 0);
+    for model in members {
+        remaining += model.wounds.max(1);
+        let Some((at, radius)) = model.base else { continue };
+        if granted || crate::terrain::base_in_terrain_at(at, radius, crate::terrain::is_dangerous, &type_at) {
+            exposed += 1;
+            tough += model.tough.max(1);
+        }
+    }
+    // As in sim::dangerous_dice, legacy replays test only the affected models.
+    let whole = exposed > 0 && rule_on(epoch, EPOCH_73_V36);
+    (exposed, if whole { remaining } else { tough })
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct DangerousArgs {
     pub dice: i64, pub unstable: bool, pub wreck: bool, pub cite: String,
