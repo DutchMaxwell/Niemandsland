@@ -3,7 +3,7 @@
 //!
 //! This is TRACE SCAFFOLDING, not planner code. `plan_sequential_flow`
 //! (movement_planner.gd:1015) builds a fresh option dictionary per model
-//! (:1091) and calls `_theta_star_b` with it; `MoveRecorder.trace_model`
+//! and calls `theta_star_b` with it; `MoveRecorder.trace_model`
 //! (move_recorder.gd:198) records that search's OUTPUT (`theta`) but none of its
 //! inputs. What is reproduced here is exactly the input half of :1044-1126 — the
 //! flow's ORDER is not guessed, it is read straight off the trace entries.
@@ -11,7 +11,7 @@
 //! WHAT TRACE v1 CANNOT DETERMINE. The per-model zone set carries one body disc
 //! per OTHER own model, centred on `result[j]` for an already-placed j
 //! (:1084-1086). For a non-charge move `result[j]` is the endpoint AFTER
-//! `_pull_into_placed` (:1141-1144) — and `trace_model` fires BEFORE that pull
+//! `flow::pull_into_placed` — and `trace_model` fires BEFORE that pull
 //! (:1139), so from the SECOND placement on the centre of that disc is unknown.
 //! Such searches are marked `determined = false` and the gate reports them
 //! separately instead of guessing. Three families stay fully determined:
@@ -90,7 +90,7 @@ pub struct ReplaySearch {
     pub reach_closest: bool,
     /// This entry came from the charge branch (:1096-1126).
     pub charge: bool,
-    /// The recorded `_theta_star_b` return value — the M4-2 answer, and the
+    /// The recorded `theta_star_b` return value — the M4-2 answer, and the
     /// INPUT the string pull was handed.
     pub expected: Vec<V2>,
     /// The recorded `string_pull` result (movement_planner.gd:1131 / :1117-1118,
@@ -98,7 +98,7 @@ pub struct ReplaySearch {
     /// was handed. Each stage is judged on its OWN recorded input, so an M4-2
     /// regression cannot masquerade as an M4-3 one.
     pub taut_expected: Vec<V2>,
-    /// The recorded `_walk_offset` result (movement_planner.gd:1132 / :1120).
+    /// The recorded `pull::walk_offset` result.
     pub walked_expected: Vec<V2>,
     /// `plan_sequential_flow`'s arc budget — movement_planner.gd:1039.
     pub allowance: f64,
@@ -112,7 +112,7 @@ pub struct ReplaySearch {
 }
 
 impl ReplaySearch {
-    /// The option dictionary `_theta_star_b` was called with. `avoid_fine` is
+    /// The option dictionary `theta_star_b` was called with. `avoid_fine` is
     /// empty on purpose: the flow's per-model `oi` (:1091) has no such key.
     pub fn opts<'a>(&'a self, call: &'a MoveCall) -> ThetaOpts<'a> {
         ThetaOpts {
@@ -154,7 +154,7 @@ impl ReplaySearch {
         taut
     }
 
-    /// `_walk_offset` of the RECORDED taut path. The flow always walks with a
+    /// `pull::walk_offset` of the RECORDED taut path. The flow always walks with a
     /// ZERO offset (movement_planner.gd:1119 / :1132).
     pub fn run_walk(&self, call: &MoveCall) -> Vec<V2> {
         self.run_walk_bent(call, WalkBend::default())
@@ -216,7 +216,7 @@ impl ReplaySearch {
 
 /// Maps a call's flow entries onto `trace.theta_searches`.
 ///
-/// The recorder writes ONE list per `_theta_star_b` call that actually ran a
+/// The recorder writes ONE list per `theta::theta_star_traced_bent` call that actually ran a
 /// search (movement_planner.gd:1411, guarded by `not _tn.is_empty()`), with no
 /// key back to the flow entry. Two facts make the mapping recoverable: an
 /// early-out records nothing, and `untangle_endpoints`' re-routes (:1235) all
@@ -246,7 +246,7 @@ pub fn searches(call_idx: usize, call: &MoveCall, header: &MoveHeader) -> Vec<Re
     let base = base_zones(call, header);
     // :1096 — the charge branch needs BOTH the flag and the body goal.
     let charge = call.allow_contact && call.opts.charge_goal.is_some();
-    // :1140 — an allow_contact move never runs `_pull_into_placed`, so every one
+    // An allow_contact move never runs `flow::pull_into_placed`, so every one
     // of its endpoints is the recorded `walked` endpoint.
     let never_pulled = call.allow_contact || !have_r;
 
@@ -318,7 +318,7 @@ pub fn searches(call_idx: usize, call: &MoveCall, header: &MoveHeader) -> Vec<Re
             continue;   // :1136 — back of the queue, position unchanged.
         }
         let end = *f.walked.last().unwrap_or(&call.model_pos[idx]);
-        // trace v2 hook: the post-`_pull_into_placed` endpoint, when recorded.
+        // trace v2 hook: the post-`flow::pull_into_placed` endpoint, when recorded.
         let (end, end_exact) = match f.pulled {
             Some(p) => (p, true),
             None => (end, never_pulled || placed.is_empty()),

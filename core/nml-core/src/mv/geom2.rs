@@ -45,8 +45,8 @@ pub fn mul(a: V2, s: f64) -> V2 {
 }
 
 /// `Vector2::operator/(real_t)` — the divisor narrows to f32 first, the same
-/// way `mul` does. `_centroid` (movement_planner.gd:426) and
-/// `_pull_into_placed`'s unit step (:1243) both divide a `Vector2` by a
+/// way `mul` does. `flow::centroid` and
+/// `flow::pull_into_placed`'s unit step both divide a `Vector2` by a
 /// GDScript `float`, so the division itself runs in f32.
 #[inline]
 pub fn div(a: V2, s: f64) -> V2 {
@@ -203,7 +203,7 @@ pub fn seg_seg_distance_apart(p1: V2, p2: V2, q1: V2, q2: V2) -> f64 {
         .min(point_seg_distance(q1, p1, p2).min(point_seg_distance(q2, p1, p2)))
 }
 
-/// `MovementPlanner._world_before` — movement_planner.gd:1326. The world-frame
+/// `world_before`. The world-frame
 /// canonical point order (smaller x, then y), with the same EPS band the cell
 /// order does not need. The components are read as Variant floats, so the
 /// comparison runs in f64 over f32-exact numbers.
