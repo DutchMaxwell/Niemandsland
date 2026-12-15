@@ -5425,7 +5425,7 @@ pub(crate) fn shooting_morale_line(
     if total == 1 {
         let start = us.wounds_max.first().copied().unwrap_or(0);
         return (alive > 0 && at_or_below_half(now, start))
-            .then(|| format!("{} is at half its tough value ({now}/{start}) — morale test ({CITE})", us.name));
+            .then(|| format!("{} is at half its tough value or less ({now}/{start}) — morale test ({CITE})", us.name));
     }
     (rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES) && alive > 0 && at_or_below_half(alive, total)
         && !should_test_shooting_morale(alive_before, alive, total))
