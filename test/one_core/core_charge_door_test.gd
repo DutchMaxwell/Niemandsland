@@ -461,6 +461,13 @@ func test_a_guarded_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 	_assert_legs(bad)
 
 
+## The same five Warding dice in the recorded table and the live core charge.
+func test_warding_dice_report_ignored_wounds_in_both_charge_logs() -> void:
+	var pair := await _dpar1_pair(0, [], "robot_legions", ["Knightborn"], "knight_brothers")
+	for half in ["table", "core"]:
+		assert_str("\n".join(pair[half]["lines"])).contains("6 4 3 2 1 → 1 wound ignored (6+)")
+
+
 ## 3.6.1 (#4056): Warding (Knightborn) holds its 6+ while the unit has not moved this round.
 func test_a_warding_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 	var bad := await _dpar1_leg("Knightborn unmoved", [], "robot_legions", ["Knightborn"], "knight_brothers", false, false,
