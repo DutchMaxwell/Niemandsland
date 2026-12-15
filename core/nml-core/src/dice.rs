@@ -1008,7 +1008,8 @@ fn sergeant_hits(p: &ShootProfile, attacks: i64, normal: i64, att: &Ctx) -> i64 
     hits.min(normal).max(0)
 }
 
-/// Name the bearer's AP bonus in both logs before saves (GF Daemons of Change v3.6.1, Sergeant).
+/// Name the active rule and its AP bonus in both logs immediately before the bearer's own save batch.
+/// Sergeant adds AP(+1) (GF Daemons of Change v3.6.1) and Great Sergeant adds AP(+2) (AoF Ogres v3.6.1).
 fn sergeant_line(p: &ShootProfile, owner: &str, hits: i64) -> String {
     format!("{}: {owner} strikes {hits} hit{} with AP(+{})", p.sergeant_rule, if hits == 1 { "" } else { "s" }, p.sergeant_ap)
 }
@@ -1066,8 +1067,9 @@ fn piercing_assault_grant_cond() -> CondAp {
     CondAp { ap_bonus: 1, condition: "on_charge".into(), ..Default::default() }
 }
 
-/// Report the bonus before announcing the volley, even on a miss (e.g. Guarded, GF Blessed Sisters v3.6.1).
-/// If the caller hasn't set `guarded_said`, the volley handles it here, including Strafing.
+/// Report the bonus once before announcing the volley, hit or miss (GF Blessed Sisters v3.6.1, Guarded).
+/// Strafing has no announcement, so the volley calls this when `guarded_said` is false.
+/// The "(most of its models carry it)" note needs per-model carriers. `guarded` alone cannot distinguish most from all.
 pub(crate) fn say_guarded(tray: &mut Tray, def: &Ctx, def_owner: &str, mod_dist_in: f64) {
     if def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded {
         let saves = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
@@ -2095,8 +2097,8 @@ pub(crate) fn resolve_volley_with_pick_label(
     // FLATTENED on purpose: one pass over the (member, profile) pairs, so the
     // body below stays the single-shooter one.
     //
-    // Rank the whole volley (GF Core Rules v3.6.1, p. 2, Takedown and Deadly).
-    // An attached hero's Deadly gun fires before the host's plain rifles.
+    // Rank across members (GF Core Rules v3.6.1, p. 2, Takedown and Deadly). That is
+    // why an attached hero's Deadly gun fires before the host's plain rifles.
     // `sort_custom` on a volley-sized array is Godot's final insertion sort and
     // therefore stable, so equal-priority shots keep the build order (the host's
     // weapons, then each hero's) — `sort_by_key` is stable and is the twin.
