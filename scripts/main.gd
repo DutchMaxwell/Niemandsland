@@ -15781,7 +15781,7 @@ func _on_import_opr_army() -> void:
 
 ## Load + parse an AI list (bundle → user-cache → CDN, in that order) and route it through the
 ## normal import path as an AI army.
-func _load_ai_opponent_list(file: String, slot: int) -> void:
+func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void:
 	# #196 final gate (a peer may have joined since the setup chose this seat).
 	if network_manager != null and network_manager.slot_has_human_peer(slot):
 		_solo_show_toast("P%d is a connected human player — NACHTMAHR stays out" % slot)
@@ -15791,11 +15791,13 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 		return   # Keep (maintainer 27.11.: replacing an army asks first)
 	var text: String = await _ai_lists.list_text(file)
 	if text.is_empty():
-		_solo_show_toast("AI list not found: %s (no bundle, no cache, no connection)" % file)
+		print("AI list not found: %s" % file)
+		_solo_show_toast("AI list not found: %s (no bundle, no cache, no connection)" % list_label)
 		return
 	var army = await opr_army_manager.api_client._parse_tts_api_response(text)
 	if army == null or army.units.is_empty():
-		_solo_show_toast("Cannot read saved AI list %s. Choose another army or points value in Opponent…" % file)
+		print("Cannot read AI list: %s" % file)
+		_solo_show_toast("Cannot read the saved list for %s. Choose another list in Opponent…" % list_label)
 		return
 	army.player_id = slot
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
