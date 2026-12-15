@@ -60,6 +60,18 @@ func test_stage_keeps_the_open_battle_log_readable_until_dragged() -> void:
 	assert_bool(log_panel.is_visible_in_tree() and card.is_visible_in_tree()).is_true()
 	assert_bool(card.get_global_rect().intersects(log_panel.get_global_rect())).is_false()
 	assert_bool(card.get_viewport_rect().encloses(card.get_global_rect())).is_true()
+	var original := log_panel.get_rect()
+	assert_float(card.position.y).is_equal(CombatStage.DEFAULT_TOP)
+	assert_float(card.get_rect().end.x).is_less(original.position.x)
+	log_panel.position.x = 0
+	stage._place_default()
+	assert_float(card.position.y).is_equal(CombatStage.DEFAULT_TOP)
+	assert_float(card.position.x).is_greater(log_panel.get_rect().end.x)
+	log_panel.size.x = card.get_viewport_rect().size.x
+	stage._place_default()
+	assert_float(card.position.y).is_greater(log_panel.get_rect().end.y)
+	log_panel.size = original.size
+	log_panel.position = original.position
 	log_panel.set_open(false)
 	await _runner.simulate_frames(3)
 	assert_float(card.position.y).is_equal(CombatStage.DEFAULT_TOP)

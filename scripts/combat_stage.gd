@@ -155,6 +155,9 @@ func _render() -> void:
 		_lines_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if _lesson_layout else TextServer.AUTOWRAP_OFF
 		_lines_label.custom_minimum_size.x = 600 if _lesson_layout else 0
 		call_deferred("_place_default")
+	elif not _lesson_layout and not _moved and is_instance_valid(_battle_log) and _battle_log.is_visible_in_tree():
+		# A wider phase may need the other side of the log.
+		call_deferred("_place_default")
 
 
 ## Default spot: top-centre BELOW the three status lanes (banner 92 / toast 116 / peer 140 in main.gd,
@@ -186,10 +189,18 @@ func _place_default() -> void:
 		_panel.position = Vector2(14, 72)
 		return
 	var vp := _panel.get_viewport_rect().size
-	var top := DEFAULT_TOP
+	var pos := Vector2((vp.x - _panel.size.x) * 0.5, DEFAULT_TOP)
 	if is_instance_valid(_battle_log) and _battle_log.is_visible_in_tree():
-		top = maxf(top, _battle_log.get_global_rect().end.y + HouseStyle.GAP_SECTION)
-	_panel.position = Vector2((vp.x - _panel.size.x) * 0.5, top)
+		var log_rect := _battle_log.get_global_rect()
+		var left := log_rect.position.x - HouseStyle.GAP_SECTION - _panel.size.x
+		var right := log_rect.end.x + HouseStyle.GAP_SECTION
+		if left >= 0:
+			pos.x = left
+		elif right + _panel.size.x <= vp.x:
+			pos.x = right
+		else:
+			pos.y = maxf(pos.y, log_rect.end.y + HouseStyle.GAP_SECTION)
+	_panel.position = pos
 
 
 func _ensure_panel() -> void:
