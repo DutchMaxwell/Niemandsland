@@ -3613,6 +3613,12 @@ pub(crate) fn teleport_beat(
     true
 }
 
+/// Distance gate for new landings only. Preserve the probe's f32 tolerance in inches.
+/// Recorded centroids still go straight to the replay arm of teleport_beat.
+pub fn teleport_candidate_in_range(cap_in: f64, from: V3, point: V3) -> bool {
+    point != from && geom::length(geom::sub(point, from)) as f64 / IN2M <= cap_in + 1e-3
+}
+
 /// The bounded probe set (design §3): objective clamp, away-from-threat,
 /// first cover bearing, self-carried EV heuristic; best landing past margin.
 pub(crate) fn teleport_probe(
@@ -3655,7 +3661,7 @@ pub(crate) fn teleport_probe(
     };
     let stay = ev_at(from);
     probes.iter().copied()
-        .filter(|&p| p != from && geom::length(geom::sub(p, from)) as f64 / IN2M <= cap_in + 1e-3)
+        .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
