@@ -5295,28 +5295,20 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 	return _door_move(unit, _clamp_to_bounds(goal), inches, false, null)
 
 
-## A non-moving activation still tests each model whose base is in Dangerous terrain.
+## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
+## A living model without a node adds wounds to the joined total but cannot trigger the test.
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
-	var models := 0
-	var dice := 0
-	if is_aircraft(unit) or unit_in_reserve(unit) \
-			or (army_manager != null and army_manager.transport_of(unit) != null):
-		return {"models": models, "dice": dice}
-	var debuffed: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_27_TERRAIN_DEBUFF \
-		and _chain_has_special_rule(unit, "Dangerous Terrain")
-	if unit.has_special_rule("Flying"):
-		return {"models": models, "dice": dice}
-	for raw in _moving_models(unit):
-		var model := raw as ModelInstance
-		if debuffed or (terrain_type_at.is_valid() and TerrainRules.base_in_terrain(
-				model.node.global_position, model_base_radius_m(model), terrain_type_at,
-				TerrainRules.is_dangerous)):
-			models += 1
-			dice += maxi(1, int(model.wounds_max))
-	# UX-20 (EPOCH_73_V36, rules 3.6): one model in it is enough - the whole joined unit takes ONE test.
-	if models > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		dice = OPRArmyManager.dangerous_dice_for(unit)
-	return {"models": models, "dice": dice}
+	var flags := {"aircraft": is_aircraft(unit), "reserve": unit_in_reserve(unit),
+		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
+		"flying": unit.has_special_rule("Flying"), "debuff": _chain_has_special_rule(unit, "Dangerous Terrain")}
+	var rows := PackedFloat64Array()
+	for model: ModelInstance in unit.get_alive_models_with_attached():
+		var placed := is_instance_valid(model.node)
+		var pos := model.node.global_position if placed else Vector3.ZERO
+		var radius := model_base_radius_m(model) if placed else 0.0
+		rows.append_array(PackedFloat64Array([pos.x, pos.y, pos.z, radius,
+			model.wounds_max, model.wounds_current, int(placed)]))
+	return CoreActivation.rules_core().standing_dangerous(rows, flags, AiActRecorder.rules_epoch, terrain_type_at)
 
 
 ## Move through the rules core (`CoreActivation.unit_move`). A refusal holds the unit with one battle-log line
