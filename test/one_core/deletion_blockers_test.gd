@@ -208,6 +208,16 @@ func test_no_table_code_picks_the_main_stage_units() -> void:
 			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
 
 
+## Startup already requires the rules core. Table state, handles and board records can still be invalid.
+func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
+	var source := _source(MAIN)
+	for method in ["_solo_core_round_end", "apply_generated_board", "restore_generated_board"]:
+		var body := _span(source, "func %s(" % method)
+		assert_str(body).override_failure_message("%s not found" % method).is_not_empty()
+		assert_bool(body.contains('class_exists("NmlCore")')).override_failure_message(
+			"%s checks for the core after startup" % method).is_false()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
@@ -341,6 +351,7 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 ## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_has_storm")).override_failure_message("_solo_has_storm is back in main.gd").is_false()
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",

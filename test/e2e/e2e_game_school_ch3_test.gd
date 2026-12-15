@@ -90,6 +90,7 @@ func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
 
 
 func test_idle_s03_stays_unfinished(timeout := 60000) -> void:
+	assert_bool(_main.terrain_overlay.deployment_zones_visible).is_true()
 	await get_tree().create_timer(3.0).timeout
 	var progress := SpielschuleProgress.new(TEST_CFG)
 	progress.load_from_disk()

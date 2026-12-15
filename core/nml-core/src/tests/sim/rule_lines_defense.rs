@@ -65,8 +65,10 @@ use super::volley_landings::volley_line;
         assert!(none.iter().all(|l| !l.contains("takes the hits at AP")), "AP(0) has nothing to cut: {none:?}");
     }
 
-    /// A Shielded target names its +1 Defense once, before the announce (the table's `_solo_log_defense_parts`); the alias names itself, a
-    /// target most (not all) of whose models carry the literal says so. RED: the line is missing.
+    /// Shielded grants +1 to Defense against non-spell hits when most models
+    /// have it (GF Rebel Guerrillas v3.6.1). Log the bonus once before the shot.
+    /// Mention when only a majority carries Shielded. If Enhanced Sturdy supplies
+    /// the bonus, use its own name (GF Dwarf Guilds v3.6.1, Enhanced Sturdy).
     #[test]
     fn a_shielded_target_names_its_defense_bonus_before_the_announce() {
         let faces = || vec![vec![6, 1, 1, 1], vec![1]];
