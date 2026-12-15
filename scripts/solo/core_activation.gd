@@ -1535,9 +1535,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
 	main._solo_announce_spell_effect(caster, name, effect, targets)
 	var placed := effect.duplicate()
-	var once: bool = main._solo_spell_lasts_once(caster, name, effect)
-	placed["once"] = once
-	placed["duration"] = "once" if once else "round"
+	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
 
 
