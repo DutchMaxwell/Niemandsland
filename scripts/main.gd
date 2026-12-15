@@ -820,6 +820,7 @@ func _ready() -> void:
 
 	# Bottom-edge unit-card dock (whole-army overview + quick selector + the presented focus card).
 	unit_dock = UnitDock.new()
+	unit_dock.save_manager = save_manager
 	$UI/HUD.add_child(unit_dock)
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
