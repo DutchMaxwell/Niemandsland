@@ -87,7 +87,7 @@ pub struct Obb {
     pub yaw: f64,
     #[serde(rename = "type")]
     pub kind: i32,
-    /// The walkable floor slabs of a multi-storey free ruin (`TerrainOverlay._sandbox_volumes`): absent from every
+    /// The walkable floor slabs of a multi-storey free ruin (`sight::zones_of_with_at`): absent from every
     /// header before step 22c, and from every piece without upper floors.
     #[serde(default)]
     pub slabs: Vec<Slab>,
@@ -387,8 +387,8 @@ impl Terrain {
 
     /// The state of affairs when the recorder found no `TerrainOverlay`
     /// (`AiActRecorder._terrain_line` returns null): the Callable is invalid, so
-    /// `_safe_advance`'s cover bonus never fires and `_crosses_difficult_plain`
-    /// answers "never crosses" (battle_sim.gd:1595-1596).
+    /// `menu::safe_advance`'s cover bonus never fires and `gate::crosses_difficult`
+    /// answers "never crosses".
     pub fn absent() -> Terrain {
         Terrain { absent: true, uid: fresh_uid(), ..Terrain::default() }
     }
@@ -718,8 +718,8 @@ impl Terrain {
         self.cells.iter().map(|(&c, &k)| (c, k))
     }
 
-    /// Half the grid width in cells — the offset `TerrainOverlay._zone_volumes`
-    /// (:1240) subtracts to key a cell in the grid's own centred frame.
+    /// Half the grid width in cells — the offset `sight::zones_of_at`
+    /// subtracts to key a cell in the grid's own centred frame.
     #[inline]
     pub fn half_grid_cells(&self) -> i64 {
         self.n / 2
@@ -739,7 +739,7 @@ impl Terrain {
     }
 
     /// How many freely placed sandbox pieces the header carried. NON-ZERO is a
-    /// SEAM for the sight port: `TerrainOverlay._sandbox_volumes` (:1255-1273)
+    /// SEAM for the sight port: `sight::zones_of_with_at`
     /// turns each into its own box volume, and `sight::zones_of` builds grid
     /// zones only. Empty on every board of the reference corpus.
     #[inline]
@@ -955,9 +955,9 @@ impl Terrain {
     /// unit inside a ruin sees out of it and can be seen.
     ///
     /// This is the seam `tools/core_selfplay.gd:675-679` stamps as
-    /// `state["los_blocked"]`, read by `BattleSim._los_clear` on every scored
+    /// `state["los_blocked"]`, read by `State::los_clear` on every scored
     /// candidate. An ABSENT board has no cells, so it answers "clear" for every
-    /// pair — the same fall-open an invalid Callable gives `_los_clear`.
+    /// pair — the same fall-open an invalid Callable gives `State::los_clear`.
     ///
     /// The pre-3.6 reading, for callers that cannot know an epoch (the sight unit tests); a game asks
     /// `los_blocked_at`.

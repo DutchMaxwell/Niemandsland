@@ -23,7 +23,6 @@ var _ai_rounds: Array = []              ## the round each of them happened in
 
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
-	CoreActivation._env = 0   # the flag OFF, whatever the environment says
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
@@ -37,7 +36,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
+	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -116,6 +115,7 @@ func _human_activates(u: GameUnit) -> void:
 
 ## A hotseat activation through the real radial toggle (the turn refusal, the turn token and the round end ride it).
 func _toggle(u: GameUnit) -> void:
+	await _main.core_activation_start(u)
 	await _main.radial_menu_controller._toggle_activation({"game_unit": u})
 	await _runner.simulate_frames(2)
 	await E2EBoot.settle(get_tree())
@@ -160,6 +160,7 @@ func test_the_round_waits_for_the_embarked_squad_and_closes_when_it_acts(timeout
 	await _human_activates(tc[0])
 	assert_int(_round()).override_failure_message("the round closed over a squad that was still aboard").is_equal(1)
 	assert_bool(tc[1].is_activated).is_false()
+	await _main.core_activation_start(tc[1])
 	_main.radial_menu_controller._stay_embarked(tc[1])
 	for _i in 100:
 		if _round() == 2:

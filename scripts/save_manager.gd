@@ -1155,7 +1155,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 		army_manager.rule_state = (rs as Dictionary).duplicate(true) if rs is Dictionary else {}
 		# Rules-automation level: optional key, no SAVE_VERSION bump (same reasoning as rule_state);
 		# a save without it loads as Manual.
-		army_manager.rules_automation = RulesAutomation.playable(RulesAutomation.from_game_state(state_data))   # M-3: no core, no Automatic
+		army_manager.rules_automation = RulesAutomation.from_game_state(state_data)
 		# Game system: a load REPLACES the table's system; no key (every older save) or a value that is no system = "never
 		# set", which resolves from the loaded lists (Main._table_system).
 		var gs := str(state_data.get("game_system", "")).strip_edges().to_lower()

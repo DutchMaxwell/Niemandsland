@@ -12,7 +12,6 @@ var _root_before: Array
 
 
 func before_test() -> void:
-	CoreActivation._env = 0   # the engine verbs are hidden from players (main.PLAYER_AUTO_VERBS_ENABLED = false): the Automodus rework must define their Activate door
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -24,7 +23,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
+	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -55,6 +54,7 @@ func test_charge_lights_only_chargeable_enemies(timeout := 60000) -> void:
 	var attacker := _unit(1, "Chargers", Vector3.ZERO)
 	var near := _unit(2, "Near", Vector3(8.0 * INCH, 0, 0))
 	_unit(2, "Far", Vector3(20.0 * INCH, 0, 0))
+	await _main.core_activation_start(attacker)
 	await _main.solo_begin_auto(attacker, AiDecision.Action.CHARGE)
 	assert_bool(_main._solo_target_mode.has("auto_valid")) \
 		.override_failure_message("auto_valid missing: no target was lit") \
@@ -71,6 +71,7 @@ func test_advance_lights_no_enemy_and_aims_at_a_point(timeout := 60000) -> void:
 	var attacker := _unit(1, "Movers", Vector3.ZERO)
 	_unit(2, "Near", Vector3(8.0 * INCH, 0, 0))
 	_unit(2, "Far", Vector3(20.0 * INCH, 0, 0))
+	await _main.core_activation_start(attacker)
 	await _main.solo_begin_auto(attacker, AiDecision.Action.ADVANCE)
 	assert_bool(_main._solo_target_mode.has("auto_point")).is_true()
 	assert_int((_main._solo_target_mode.get("cast_rings", ["no mode"]) as Array).size()).is_equal(0)
@@ -82,6 +83,7 @@ func test_shaken_unit_gets_no_mode_and_a_reason(timeout := 60000) -> void:
 	var attacker := _unit(1, "Shaky", Vector3.ZERO)
 	attacker.is_shaken = true
 	_unit(2, "Near", Vector3(8.0 * INCH, 0, 0))
+	await _main.core_activation_start(attacker)
 	await _main.solo_begin_auto(attacker, AiDecision.Action.RUSH)
 	assert_bool(_main._solo_target_mode.is_empty()).is_true()
 	assert_str(_log_text()).contains("no valid target for Rush (Shaken")
@@ -90,6 +92,7 @@ func test_shaken_unit_gets_no_mode_and_a_reason(timeout := 60000) -> void:
 func test_cancel_frees_the_rings(timeout := 60000) -> void:
 	var attacker := _unit(1, "Movers", Vector3.ZERO)
 	_unit(2, "Near", Vector3(8.0 * INCH, 0, 0))
+	await _main.core_activation_start(attacker)
 	await _main.solo_begin_auto(attacker, AiDecision.Action.CHARGE)
 	var rings: Array = (_main._solo_target_mode.get("cast_rings", []) as Array).duplicate()
 	assert_int(rings.size()).is_equal(1)

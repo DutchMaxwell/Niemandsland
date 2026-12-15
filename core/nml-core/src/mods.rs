@@ -71,6 +71,7 @@ pub struct LiveMod {
     /// identify each Defense modifier, e.g. Shroud Field (+1 to Defense rolls,
     /// GF Goblin Reclaimers v3.6.1). The Defense calculation reads the numeric
     /// fields. The parameter census excludes this label.
+    /// SEAM 4 step 2 uses this name only for attribution in the Defense path. No Defense calculation consumes it.
     pub name: Rc<str>,
 }
 

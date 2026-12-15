@@ -172,16 +172,14 @@ func test_no_check_leaves_a_table_without_a_session() -> void:
 		CoreActivation.reset_all(_main)
 
 
-## Flag off, and a Manual room (the engine does not resolve): the activation fact goes out as today, no check.
-func test_no_check_with_the_flag_off_or_in_a_manual_room() -> void:
-	for manual in [false, true]:
-		_room(true, RulesAutomation.Level.MANUAL if manual else RulesAutomation.Level.AUTOMATIC)
-		CoreActivation._env = 1 if manual else 0
-		var u := _plain(1, "Rifles%s" % manual, 0.0)
-		_plain(2, "Guards%s" % manual, 18.0)
-		await _start_and_end(u)
-		assert_bool("sync_unit_activation" in _names()).override_failure_message("manual %s: %s" % [manual, _names()]).is_true()
-		assert_array(_frames("activation_check")).override_failure_message("manual %s: %s" % [manual, _names()]).is_empty()
+## A Manual room sends the activation fact without an automatic digest check.
+func test_no_check_in_a_manual_room() -> void:
+	_room(true, RulesAutomation.Level.MANUAL)
+	var u := _plain(1, "Rifles", 0.0)
+	_plain(2, "Guards", 18.0)
+	await _start_and_end(u)
+	assert_bool("sync_unit_activation" in _names()).override_failure_message(str(_names())).is_true()
+	assert_array(_frames("activation_check")).override_failure_message(str(_names())).is_empty()
 
 
 ## A lifecycle unit with a state the deny slice refuses (a shooting spell hit modifier, H-30) is not a core unit: its End sends no check.
@@ -390,8 +388,8 @@ func test_a_rounding_split_is_silent_and_two_millimetres_are_not() -> void:
 	assert_array(_names()).override_failure_message("2 mm: %s" % [_names()]).contains_exactly(["activation_mismatch"])
 
 
-## Another round, the flag off: ignored. A unit this table does not know: a mismatch.
-func test_another_round_and_the_flag_off_are_ignored_and_an_unknown_unit_is_a_mismatch() -> void:
+## Ignore a check from another round and report an unknown unit in this round.
+func test_another_round_is_ignored_and_an_unknown_unit_is_a_mismatch() -> void:
 	_room()
 	var units := [_plain(2, "Guards", 18.0)]
 	var check := _check_of(units)
@@ -399,10 +397,7 @@ func test_another_round_and_the_flag_off_are_ignored_and_an_unknown_unit_is_a_mi
 	var later := check.duplicate(true)
 	later["round"] = 2
 	_receive(later)
-	CoreActivation._env = 0
-	_receive(check)
 	assert_array(_quiet_wire()).override_failure_message("%s" % [_names()]).is_empty()
-	CoreActivation._env = 1
 	var ghost := check.duplicate(true)
 	ghost["units"] = ["no_such_unit"]
 	ghost["digest"] = CoreActivation.digest([])
