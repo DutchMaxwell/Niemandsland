@@ -181,6 +181,23 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
     out
 }
 
+/// Saved reply state for one human unit. Older saves used flags instead of round numbers.
+pub enum ReplyMark {
+    Absent,
+    Legacy(bool),
+    Round(i64),
+}
+
+/// GF 3.6.1 p.1, alternating activations. Re-marking the same activation does not buy
+/// another answer. A remote round advance can leave the prior round's stamp in place.
+pub fn replied_this_round(mark: ReplyMark, round: i64) -> bool {
+    match mark {
+        ReplyMark::Absent => false,
+        ReplyMark::Legacy(replied) => replied,
+        ReplyMark::Round(saved) => saved == round,
+    }
+}
+
 /// GF Human Defense Force 3.6.1, Coordinate. The input is the friendly activation pool
 /// in army order, measured from the bearer by the table's melee gap query. Preserve that
 /// order for the human offer and for equal AI scores. A spent bearer is outside the pool.
@@ -457,6 +474,16 @@ mod tests {
         assert_eq!(round_opener(1, false, true), 2, "a wiped side yields the first turn");
         assert_eq!(round_opener(2, false, true), 1);
         assert_eq!(round_opener(1, false, false), 1, "nobody left: the side that finished first stays named");
+    }
+
+    #[test]
+    fn a_reply_mark_only_covers_its_round_unless_it_is_a_legacy_flag() {
+        use super::{replied_this_round, ReplyMark};
+        assert!(replied_this_round(ReplyMark::Round(2), 2));
+        assert!(!replied_this_round(ReplyMark::Round(1), 2));
+        assert!(replied_this_round(ReplyMark::Legacy(true), 2));
+        assert!(!replied_this_round(ReplyMark::Legacy(false), 2));
+        assert!(!replied_this_round(ReplyMark::Absent, 2));
     }
 
     #[test]
