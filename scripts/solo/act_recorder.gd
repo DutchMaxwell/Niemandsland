@@ -1026,7 +1026,10 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 			continue
 		var u: GameUnit = (state["units"][key] as Dictionary)["unit"]
 		pu["charge_probe_r"] = _move_base_radius_of(u)
-		pu["charge_no_difficult"] = CoreActivation.rules_core().charge_ignores_difficult(u.get_special_rules())
+		# Live rosters carry Array[String]. The binding also accepts dictionary entries in an untyped array.
+		var rules: Array = []
+		rules.assign(u.get_special_rules())
+		pu["charge_no_difficult"] = CoreActivation.rules_core().charge_ignores_difficult(rules)
 		pu["prof"] = BattleSim.unit_profile_dyn(u)
 		var sh := _melee_shroud_params(u)
 		if not sh.is_empty():

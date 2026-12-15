@@ -317,7 +317,9 @@ func test_the_recorded_charge_exemption_follows_the_current_host_rules() -> void
 	var st := _board_state(8.0)
 	var profiles := {"u0": st.units.u0.profile, "u1": st.units.u1.profile}
 	assert_bool(core.set_game_header({"profiles": profiles, "terrain": _terrain([], cells), "knobs": {"rules_epoch": epoch}})).is_true()
-	for row in [[["Strider"], true], [["Flying"], true], [[], false], [["Flying Squad", "Strider Aura"], false],
+	# Live rosters also supply typed arrays, unlike the JSON round trip.
+	var roster: Array[String] = ["Strider", "Battleborn", "Fearless", "Melee Shrouding"]
+	for row in [[roster, true], [["Strider"], true], [["Flying"], true], [[], false], [["Flying Squad", "Strider Aura"], false],
 			[[{"name": "Strider (spell)"}], true]]:
 		u.unit_properties["special_rules"] = row[0]
 		AiActRecorder._stamp_gate_reads(state, st)
