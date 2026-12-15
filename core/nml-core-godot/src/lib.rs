@@ -3489,6 +3489,31 @@ impl NmlCore {
 
     // ------------------------------------------------------------ spell records --
 
+    /// Common fields arrive normalized by SpellsRegistry. Preserve the table's insertion order.
+    #[func]
+    fn spell_record(&self, fields: VarDictionary, used: bool, no_live_grant: bool, rules_epoch: i64) -> VarDictionary {
+        let text = |k: &str| fields.get(k).map(|v| plain::text(&v)).unwrap_or_default();
+        let mut d = VarDictionary::new();
+        let Some(r) = nml_core::mods::spell_record(plain::table_mod(&fields), text("beneficiary"), text("duration"),
+            used, no_live_grant, rules_epoch.max(0) as u32) else { return d; };
+        let f = r.fields;
+        d.set("spell", f.spell.as_str());
+        d.set("hit_mod", f.hit_mod);
+        d.set("def_mod", f.def_mod);
+        d.set("casting_mod", f.casting_mod);
+        d.set("morale_mod", f.morale_mod);
+        d.set("range_in", f.range_in);
+        d.set("advance_in", f.advance_in);
+        d.set("rush_in", f.rush_in);
+        d.set("grants_rule", f.grants_rule.as_str());
+        d.set("scope", f.scope.as_str());
+        d.set("beneficiary", r.beneficiary.as_str());
+        d.set("duration", r.duration.as_str());
+        if let Some(value) = r.used { d.set("used", value); }
+        if r.no_live_grant { d.set("no_live_grant", true); }
+        d
+    }
+
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
     /// or a non-dictionary entry reads nothing.

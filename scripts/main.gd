@@ -5591,21 +5591,8 @@ func _solo_record_spell_mod(tu: GameUnit, spell_name: String, effect: Dictionary
 
 ## The record a spell effect leaves on its target ({} = nothing to record: no modifier and no grant).
 func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
-	var rec := SpellsRegistry.effect_fields(spell_name, effect)
-	if rec.is_empty():
-		return {}
-	if _solo_is_regen_grant(rec):
-		rec["used"] = bool(effect.get("used", false))
-	# #845 option (b): a vs-target Mark's record carries NO live overlay of its own — its
-	# grant is read target-aware by whoever attacks the marked unit. Only the Marks set this,
-	# so every existing spell record keeps its exact shape.
-	if bool(effect.get("no_live_grant", false)):
-		rec["no_live_grant"] = true
-	if rec["hit_mod"] == 0 and rec["def_mod"] == 0 and rec["casting_mod"] == 0 \
-			and rec["morale_mod"] == 0 and rec["range_in"] == 0 and rec["advance_in"] == 0 \
-			and rec["rush_in"] == 0 and rec["grants_rule"].is_empty():
-		return {}
-	return rec
+	return CoreActivation.rules_core().spell_record(SpellsRegistry.effect_fields(spell_name, effect),
+			bool(effect.get("used", false)), bool(effect.get("no_live_grant", false)), AiActRecorder.rules_epoch)
 
 
 ## EPOCH_95_PARITY_BATCH (GF 3.6, "Rules priority & stacking effects": the same spell does not stack; core twin `sim::tray_spell_effect`):
