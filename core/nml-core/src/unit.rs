@@ -551,11 +551,11 @@ pub struct Ctx {
     pub tag_hit_note: i64,
     // --- NML block B2b, the live-buff fold (`sim::ctx_live`). ZERO on every
     // `ctx_of`, which is what keeps the EV imagination buff-blind exactly like
-    // `BattleSim._ctx_of` (it never sets `AiEv.profile_ev`'s `spell_hit_mod`
-    // key, ai_ev.gd:331). Only the TRAY path folds them in. ---
-    /// `_solo_spell_hit_mod(member, melee)` main.gd:3789 — the BEARER's own net.
+    // the `ctx_for` template (the estimate gets no live `spell_hit_mod`
+    // key in `AiEv.profile_ev`). Only the TRAY path folds them in. ---
+    /// `sim::ctx_live` sums `AttackerOwn` for the BEARER's own net, scoped by `melee`.
     pub hit_mod: i64,
-    /// `_solo_spell_hit_mod_vs(target, melee)` main.gd:3800 — the net every unit
+    /// `sim::ctx_live` sums `VsTarget` for the target and `melee` — the net every unit
     /// attacking THIS one gets (`beneficiary: "attackers"`).
     pub vs_hit_mod: i64,
     /// SEAM 4 step 2 (epoch 7) — the ledger's attacker-side AP net: what THIS
@@ -574,8 +574,8 @@ pub struct Ctx {
     /// `ctx_of`.
     pub defense_mod: i64,
     /// A live `grants_rule: "Unstoppable"` on this unit's joined chain — the
-    /// dynamic half of `_solo_ignores_regen`'s last line (main.gd:6941,
-    /// `AiEv.has_exact_rule`). It reaches the Regeneration bypass and — from
+    /// dynamic half of the Regeneration bypass (`mods::granted`, exact rule name,
+    /// GF/AoF Core Rules v3.6.1 p.2, Unstoppable). It reaches the Regeneration bypass and — from
     /// `EPOCH_34_UNSTOPPABLE_MARK`, via `unstoppable_mark` below — the
     /// to-hit clamps, because the table's dice path bridges
     /// `profile["unstoppable"]` from the TARGET's attackers-side records too
@@ -689,8 +689,8 @@ pub struct Ctx {
     // --- Block B7, the Growth-Marker family. ZERO on every `ctx_of` (baked
     // into `ctx_for` below), like `hit_mod` — only `sim::ctx_live` reads the
     // live marker count and folds it in, so the EV imagination stays
-    // growth-blind exactly like `BattleSim._ctx_of` (`ai_ev.gd`/`ai_combat_
-    // math.gd`/`battle_sim.gd` never mention "growth"). Set for every
+    // growth-blind in `sim::ctx_of` (neither the estimate nor the snapshot
+    // context folds in growth). Set for every
     // `ctx_live` call regardless of attacker/defender role — only the
     // ATTACKER side is ever read downstream, the same shape as
     // `unstoppable_grant`. ---
@@ -698,9 +698,9 @@ pub struct Ctx {
     /// bearer's own marker-driven AP delta, added to `ShootProfile.ap` on both
     /// the shooting and the melee tray (Piercing Growth/Frenzy).
     pub growth_ap_mod: i64,
-    /// The same bonus's `"hit"` half, main.gd:17069/:5677-5680 — folded into
-    /// the SHOOTING to-hit target only (`_solo_hit_mod_info`'s melee branch
-    /// returns before that code runs, main.gd:5608-5648).
+    /// The same bonus's `"hit"` half, stamped in `sim::ctx_live` — folded into
+    /// the SHOOTING to-hit target only (the historical melee branch returned
+    /// before this bonus, and `dice::melee_hit_target` still omits it).
     pub growth_hit_mod: i64,
     /// rules-wave3-growthmark (epoch 6) — the DEFENDER-side sister facets.
     /// ZERO on every `ctx_of` like the attacker half above; only `sim::ctx_live`
@@ -720,7 +720,7 @@ pub struct Ctx {
     pub growth_ap_name: &'static str,
     pub growth_fortify_name: &'static str,
     /// Door lines: the growth ladder's Defense parts as the table's Pierce line lists them (`<rule> +<bonus>`, joined with ", ";
-    /// `_solo_pierce_defense`), stamped by `sim::ctx_live` beside `growth_def_mod` ("" = none). Interned.
+    /// `dice::say_pierce`), stamped by `sim::ctx_live` beside `growth_def_mod` ("" = none). Interned.
     pub growth_def_parts: &'static str,
     /// For the save log, `sim::ctx_live` interns one `<name>\t<signed X>` line per
     /// nonzero contribution to `defense_mod`, or an empty string if none apply.
@@ -788,8 +788,8 @@ pub struct Ctx {
     /// same merge dice.rs's volley fold gives Piercing Growth's marker delta
     /// (main.gd:3124-3131 adds `tag_ap` to each `prof["ap"]`).
     pub tag_ap_mod: i64,
-    /// Wave 4 follow-up — Reckless Piercing's round AP stamp (main.gd:16968
-    /// `_solo_reckless_ap`): +1 while THIS unit attacks when its chain
+    /// Wave 4 follow-up — Reckless Piercing's round AP stamp in
+    /// `Ctx::reckless_ap`: +1 while THIS unit attacks when its chain
     /// carries the buff stamp, +1 more when the TARGET's chain carries the
     /// backfire stamp. Set at the two attack seams (sim.rs), folded in both
     /// AP merges (dice.rs volley + melee), gated epoch 7.
@@ -802,7 +802,7 @@ pub struct Ctx {
     pub feat_hit_bonus: i64,
     pub feat_ap_bonus: i64,
     // --- Block C2 — the melee / charge leg of the Shot Modifier family,
-    // `_solo_hit_mod_info`'s melee branch (main.gd:5658-5668): an entry is
+    // the `ctx_for` melee stamps for `dice::melee_hit_target`: an entry is
     // kept when `all_attacks` OR `melee_only` OR (`when: "charge"` on a
     // charge), and a kept entry adds `hit_bonus` to the melee modifier.
     // Stamped in `ctx_for` from an explicit name allowlist — the three family
@@ -810,7 +810,7 @@ pub struct Ctx {
     // (`terrain_within_in`) and Precision Feat (`uses_per_game`) carry
     // `all_attacks` but need runtime state, so they stay unported. SEPARATE
     // from `hit_mod` on purpose: the table's shooting branch skips
-    // `melee_only`/`when: charge` entries (main.gd:5721-5722), and a
+    // `melee_only`/`when: charge` entries (`stamp_shot_modifier`), and a
     // melee-only bonus leaking into a shot is bug #489's exact shape. ---
     /// The `melee_only` names (Good Fighter, Precision Fighter Aura): every
     /// melee strike, charge or not.
@@ -834,8 +834,8 @@ pub struct Ctx {
     /// Grounded Precision's +N on every attack (its `all_attacks`), only
     /// while the attacker stands in terrain — the core's own cover read
     /// (`in_cover`) standing in for the table's majority-of-models gate
-    /// (`_solo_majority_in_cover`, main.gd:7065-7083; the snapshot's cover
-    /// is the unit-centre probe, battle_sim.gd:753).
+    /// (`terrain::majority_in_cover`). The snapshot's cover in `sim::ctx_of`
+    /// is the unit-centre probe.
     pub grounded_precision_hit: i64,
     /// Active shooting Shot Modifier entries in profile order (for the to-hit note).
     pub shot_mod_notes: [ShotModNote; 4],
@@ -957,7 +957,7 @@ impl Ctx {
     }
 
     /// Lines only (`regen_open_name`): from within the gate (`gap_in`, the shot or with `charge` the charge distance) the group the plain
-    /// gated name won is said under the form left in it, the table's `_solo_regen_pick` refusing the plain name. Target and dice unchanged.
+    /// gated name won is said under the form left in it. `open_named` refuses the plain name. Target and dice unchanged.
     pub fn open_named(&self, gap_in: f64, charge: bool) -> Ctx {
         let (over, over_charge, plain, open) = self.regen_open_name;
         let gate = if charge { over_charge } else { over };
@@ -1104,7 +1104,7 @@ pub struct CondAp {
     pub shooting_only: bool,
 }
 
-/// One merged, stamped weapon profile — `AiShooting._profile` ai_shooting.gd:90-152
+/// One merged, stamped weapon profile — `base_profile`
 /// plus the `stamp_sergeant` facets `profile_ev` actually reads.
 #[derive(Debug, Clone, Default)]
 pub struct ShootProfile {
@@ -1168,7 +1168,7 @@ pub struct ShootProfile {
     /// every earlier replay is byte-exact. `profile_ev` reads neither this
     /// nor `CondAp::bypass_regen` — the imagination stays blind.
     pub regen_bypass_rule: String,
-    /// Coverage ledger (21.11.): which UNIT-level rule the table's `_solo_ignores_regen` names when a ranged volley skips Regeneration, for the
+    /// Coverage ledger (21.11.): which UNIT-level rule `stamp_regen_unit_arm` names when a ranged volley skips Regeneration, for the
     /// TRAY's line only (`dice::say_regen_bypass`): the Lacerate-primitive unit rules with a `bypass_regen` (Anti-Regen, Unstoppable when
     /// Shooting), then "Rending in Melee" (answers without a line), then the Bane-primitive unit rules (Bane when Shooting). `None` = no unit
     /// arm applies; `Some("")` = one answers silently; `Some(name)` = the line `<name>: Regeneration ignored`. Data only (`stamp_regen_unit_arm`).
@@ -1362,18 +1362,18 @@ pub struct ShootProfile {
     /// NML-1103 — `AiEv.stamp_conditional_ap` ai_ev.gd:296-313, read by
     /// `combat::profile_ev`. Stamped AFTER the merge, like every other facet.
     pub cond_ap: Vec<CondAp>,
-    /// Good Shot (+1) / Bad Shot (-1) — `_solo_hit_mod_info` main.gd:5681-5701,
+    /// Good Shot (+1) / Bad Shot (-1) — `stamp_shot_modifier`,
     /// a flat shooting-only hit-roll bonus with no range gate.
     pub hit_bonus: i64,
     /// Targeting Visor (+1) — same site, gated behind `over_in`: applies only
     /// past `combat::LONG_RANGE_IN` (exactly 9" is not "over", same as every
     /// other over-9" gate in this port).
     pub hit_bonus_over9: i64,
-    /// EV-only sibling of `unstoppable` — `BattleSim._profiles_of`'s UNIT-level
-    /// prefix scan (battle_sim.gd:1003-1021, mirrored by `stamp_unit_strikers`
+    /// EV-only sibling of `unstoppable` — the UNIT-level `stamp_unit_strikers`
+    /// prefix scan (ranged and melee arrays during `UnitStatic` construction)
     /// below) ORs in ANY unit-level rule whose name starts with "Unstoppable",
     /// so an "Unstoppable Mark" carrier reads `unstoppable` in the table's EV
-    /// imagination (ai_ev.gd:347/355/434-435) but never on its dice. Stamped
+    /// imagination (`combat::profile_ev`) but never on its dice. Stamped
     /// AFTER the merge, like every other facet in this block.
     pub unstoppable_ev: bool,
     /// The extra-ATTACK form of the "unmodified 6 to hit" family — Bloodborn /
@@ -1505,7 +1505,7 @@ pub struct UnitStatic {
     /// Merged + stamped RANGED profiles, unfiltered (range > 0, any distance).
     pub shoot: Vec<ShootProfile>,
     /// Merged + stamped MELEE profiles (range 0) — `AiShooting.melee_profiles`
-    /// ai_shooting.gd:44-56, the set `_profiles_of(su, true)` builds.
+    /// and `sim::melee_profiles_of` both use the range-0 set.
     pub melee: Vec<ShootProfile>,
     /// NML-002 Strafing — `AiShooting.strafing_profiles` ai_shooting.gd:30-39:
     /// the unit's Strafing weapon profiles, UNMERGED, fired ONLY through the
@@ -1560,7 +1560,7 @@ pub struct UnitStatic {
     /// Spell Conduit (design #824 §4 PR 2) — a friendly cast ORIGIN, read
     /// BY NAME behind the frozen `EPOCH_7_TABLE_RULES`; the walk is sim.rs's
     /// cast sub-phase. Params off the rule entry — the keys PR 1's twin
-    /// reads (battle_sim.gd `_cast_origins`). A conduit is never a caster.
+    /// reads (`sim::cast_origins`). A conduit is never a caster.
     pub spell_conduit: bool,
     pub spell_conduit_reach_in: f64,
     pub spell_conduit_casting_mod: i64,
@@ -1619,7 +1619,7 @@ pub struct UnitStatic {
     /// below `rules_epoch` 7. See `reanimation_of`.
     pub reanimation: Option<ReanimationSpec>,
     /// The Crossing Attack read (epoch 7) — the table's post-move
-    /// pre-attack roll (`_solo_apply_crossing_attack`); `None` below
+    /// pre-attack roll (`sim::tray_crossing_attack`), `None` below
     /// `rules_epoch` 7. See `crossing_attack_of`.
     pub crossing_attack: Option<CrossingAttackSpec>,
     /// The Surprise Attack read (wave-5, epoch 7) — the first-activation
@@ -1917,7 +1917,7 @@ pub fn rules_rating(rules: &[String], rule_name: &str) -> i64 {
     0
 }
 
-/// `AiShooting._profile` ai_shooting.gd:90-152.
+/// Build the base weapon fields of `ShootProfile` before stamping the merged profile.
 fn base_profile(w: &Weapon, attacks: i64, range_in: i64) -> ShootProfile {
     let ap = weapon_rating(w, "AP");
     ShootProfile {
@@ -2274,8 +2274,8 @@ fn hit_and_run_boost_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> 
     (0.0, String::new())
 }
 
-/// `_solo_hit_mod_info`'s Stealth-primitive DATA-ALIAS loop (main.gd:5588-
-/// 5610): the best (`maxi`) `hit_penalty` among the DEFENDER's Stealth-
+/// The Stealth-primitive DATA-ALIAS loop in `stealth_alias_of` takes
+/// the best (`maxi`) `hit_penalty` among the DEFENDER's Stealth-
 /// primitive rules other than the literal "Stealth" name (`n == "Stealth"`
 /// skips there too), each still gated by `_solo_rule_on_all_models`. Scans
 /// `p.special_rules` only — item-granted rules already reach it through the
@@ -3408,8 +3408,8 @@ pub fn capture_reads_for_epoch(
     }
 }
 
-/// `AiEv._regen_target` ai_ev.gd:171-177, plus block B10's Resistance leg
-/// (`main._solo_regen_pick` main.gd:6591-6599): the Regeneration family's
+/// `regen_targets` folds the wound-ignore thresholds, including block B10's
+/// Resistance leg (also read by `table_regen_target`): the Regeneration family's
 /// whole-unit rule ignores normal wounds on 6+, SPELL wounds on 2+. The
 /// whole-unit gate is the Self-Repair shape; `unit_rule_active` says the
 /// registry fields the rule for this (system, faction). The candidate joins
@@ -3661,7 +3661,7 @@ fn regen_targets(
     }
     // MOR-17a: the distance gates are a 3.6 reading — below 73 the stamp stays 0.0.
     // From `EPOCH_84_IGNORE_GROUPS` the gate also rides a gated rule that is NOT the best ignore: it shuts that rule's own group (`Ctx::regen_gated`)
-    // and leaves the others rolling, the table's `_solo_regen_pick`. Below 84 (and for the gated rule alone) the old stamp stays.
+    // and leaves the others rolling (`dice::regen_batch`). Below 84 (and for the gated rule alone) the old stamp stays.
     let groups_on = rule_on(rules_epoch, crate::acts::EPOCH_84_IGNORE_GROUPS);
     let mut gates = (0.0, 0.0);
     if rule_on(rules_epoch, EPOCH_73_V36) && !no_gate {
@@ -3689,7 +3689,7 @@ fn regen_targets(
     (picked.0, picked.1, picked.2, picked.3, gates.0, gates.1, feat, named, grouped, pending_notes, open_name)
 }
 
-/// Table `_solo_ignore_group_key`: forms of ONE wound-ignore rule (an Enhanced / Boost / Aura / Buff form, an entry that upgrades
+/// `ignore_group_key`: forms of ONE wound-ignore rule (an Enhanced / Boost / Aura / Buff form, an entry that upgrades
 /// another) share a key and make one roll; differently named rules keep their own key. Regeneration, its Aura / Buff forms and Medical
 /// Training are one group.
 pub(crate) fn ignore_group_key(name: &str, upgrades: &str) -> String {
@@ -3712,7 +3712,7 @@ pub(crate) fn ignore_group_key(name: &str, upgrades: &str) -> String {
     key.to_string()
 }
 
-/// The name the table's most-models trace carries (`_solo_ignore_wounds`): the best group's rule when it is one of the "most models" names and
+/// The most-models trace (`regen_most_name`, GF/AoF Core Rules v3.6.1 p.2, Regeneration) names the best group's rule when it is a "most models" name and
 /// not every model carries it.
 fn regen_most_name(p: &Profile, groups: &RegenGroups, rules_epoch: u32) -> &'static str {
     let best = (0..4).filter(|&i| groups.0[i] > 0).min_by_key(|&i| (groups.0[i], i));
@@ -3738,7 +3738,7 @@ pub(crate) fn regeneration_group(name: &str, upgrades: &str) -> bool {
     ignore_group_key(name, upgrades) == "Regeneration"
 }
 
-/// The table's roll order of the ignore groups (`_solo_regen_pick`): Regeneration first, then the most generous target, then the name;
+/// The roll order of the ignore groups (`lay_out_groups`) is Regeneration first, then the most generous target, then the name,
 /// laid out as `Ctx::regen_groups` (slot 0 Regeneration, slots 1..3 the others, extras folded into the last).
 fn lay_out_groups(mut groups: Vec<(String, String, i64, bool)>) -> RegenGroups {
     let mut out = [0i64; 4];
@@ -3760,8 +3760,8 @@ fn lay_out_groups(mut groups: Vec<(String, String, i64, bool)>) -> RegenGroups {
 
 /// The SHOOTING leg's three die params (`ap_bonus`/`hit_bonus`/`low_roll_max`)
 /// off the carried rule's own registry entry — "Unpredictable" first, then the
-/// alias "Unpredictable Shooter" (`_ctx_of`'s flag order), defaults 1/1/3
-/// (`unpredictable_fighter_effect` ai_combat_math.gd:387-388).
+/// alias "Unpredictable Shooter" (the flag order in `unpredictable_shooting_params`),
+/// defaults 1/1/3 for `ap_bonus`, `hit_bonus` and `low_roll_max` respectively.
 fn unpredictable_shooting_params(reg: &mut Registries, p: &Profile) -> (i64, i64, i64) {
     for name in ["Unpredictable", "Unpredictable Shooter"] {
         if has_exact_rule(&p.special_rules, name) && unit_rule_active(reg, p, name) {
@@ -3778,13 +3778,13 @@ fn unpredictable_shooting_params(reg: &mut Registries, p: &Profile) -> (i64, i64
     (1, 1, 3)
 }
 
-/// Block B13 — `_solo_retaliate_hits_per_wound` main.gd:4521-4529, gated by
-/// `_solo_retaliate_hits`'s `unit_rule_active` (main.gd:4568): 0 when the unit
+/// Block B13 — `retaliate_hits_per_wound`, gated by
+/// `unit_rule_active`: 0 when the unit
 /// does not carry the rule for its (system, faction). The scale is the rating
 /// (`maxi(1, rating)` — a bare "Retaliate" lashes back ONE hit per wound); the
 /// registry's `hits_per_wound` knob overrides only when NUMERIC. The shipped
 /// entries carry the string "X" = "the rule's own rating", and a non-numeric
-/// string falls back to the rating (main.gd:4524-4526), so a missing map keeps
+/// string falls back to the rating, so a missing map keeps
 /// the shipped wave-7 hardcoding byte-identical.
 fn retaliate_hits_per_wound(reg: &mut Registries, p: &Profile) -> i64 {
     if !unit_rule_active(reg, p, "Retaliate") {
@@ -3801,7 +3801,7 @@ fn retaliate_hits_per_wound(reg: &mut Registries, p: &Profile) -> i64 {
 }
 
 /// Block C4 — the death-half of `Deathstrike` / `Self-Destruct`
-/// (`_solo_deathstrike_hits` main.gd:16709-16720): each rule pays
+/// (`death_hits_per_kill`): each rule pays
 /// `maxi(rating, 1)` hits PER MODEL KILLED this strike phase, so one unit
 /// stamps the SUM of both literals, each gated by `unit_rule_active` — a
 /// faction whose map fields neither stays silent (the shipped maps field
@@ -3820,10 +3820,10 @@ fn death_hits_per_kill(reg: &mut Registries, p: &Profile) -> i64 {
     hits
 }
 
-/// Block C4 — the survival half's stamp, `_solo_self_destruct_post_melee`
-/// main.gd:17346-17370: the rule's own `maxi(rating, 1)` off a registry-gated
+/// Block C4 — the survival half's stamp, `self_destruct_rating` for
+/// `sim::self_destruct_post_melee`: the rule's own `maxi(rating, 1)` off a registry-gated
 /// "Self-Destruct" entry — 0 when the unit carries none. The table's per-member
-/// loop names ONLY "Self-Destruct" (main.gd:17354): Deathstrike dies in melee
+/// loop names ONLY "Self-Destruct": Deathstrike dies in melee
 /// and pays there, it never detonates after surviving, so this is the single
 /// literal read and not `death_hits_per_kill`'s two-literal sum.
 fn self_destruct_rating(reg: &mut Registries, p: &Profile) -> i64 {
@@ -3848,7 +3848,7 @@ fn brace_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<(Stri
     Some((hit.name, x.max(1)))
 }
 
-/// `UnitStatic::parry_weapons` (`EPOCH_75_TABLE_FIXES`, main.gd `_solo_melee_parry_dice`): one entry
+/// `UnitStatic::parry_weapons` (`EPOCH_75_TABLE_FIXES`, `parry_weapons_of`): one entry
 /// per melee weapon with a `Parry(X)` rating, its `count` floored at 1; none when the unit rule rates.
 fn parry_weapons_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<(i64, i64)> {
     if !rule_on(rules_epoch, EPOCH_75_TABLE_FIXES)
@@ -3862,7 +3862,7 @@ fn parry_weapons_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<
 }
 
 /// `AiEv.ctx_for` ai_ev.gd:135-165. `models` stays at the live-unit reading;
-/// `BattleSim._ctx_of` overwrites it with the snapshot's `alive` on every call.
+/// `sim::ctx_of` overwrites it with the snapshot's `alive` on every call.
 fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // The record's own epoch answers every registry read below (the 3.6 folder
     // aliases stay off below `EPOCH_93_DANGER_RULES_RIDER`, byte-exact).
@@ -4438,7 +4438,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
 
 /// The stamping pass `AiEv.stamp_sergeant` ai_ev.gd:203-291 runs over ONE
 /// profile array. The melee and the ranged set each get their own call in
-/// `BattleSim._profiles_of` (battle_sim.gd:719-720), so it runs twice here too;
+/// `UnitStatic` construction, so `stamp` runs twice here too,
 /// the `facet_applies` gates read each profile's own range.
 fn stamp(
     reg: &mut Registries,
@@ -4645,7 +4645,7 @@ fn stamp(
             &format!("shred alias on {} — blocking rolls of unmodified 1 take +1 wound", p.name),
         );
     }
-    // The names the table's Shred lines carry (`_solo_shred_enhanced_name`, `_solo_shred_facet_name`, the `warbound_logged` announcement).
+    // The names the Shred lines carry (`shred_enhanced`, the facet name and the `warbound_logged` announcement).
     let shred_enhanced = if rule_on(rules_epoch, EPOCH_73_V36) {
         shred_hits.iter().find(|h| h.name.starts_with("Enhanced ") && !h.upgrades.is_empty() && has_exact_rule(&p.special_rules, &h.upgrades)).map(|h| h.name.clone())
     } else {
@@ -4732,24 +4732,24 @@ fn stamp(
     }
 }
 
-/// `BattleSim._profiles_of`'s UNIT-level striker scan (battle_sim.gd:1003-1021,
+/// The UNIT-level striker scan in `stamp_unit_strikers` (for the
 /// EV imagination only): Bane / Rending / Unstoppable carried by the UNIT are
 /// OR-ed onto every profile — prefix scan, no registry gate. Bane/Rending have
-/// a real weapon-OR-unit fallback on the table's own DICE path too (main.gd:
-/// 6396/6852/6880) and keep applying to both `shoot`/`melee` fields here.
-/// Unstoppable does NOT: the table's dice path (ai_shooting.gd:132) reads
+/// a real weapon-OR-unit fallback on the DICE path too (`stamp_unit_strikers`)
+/// and keep applying to both `shoot`/`melee` fields here.
+/// Unstoppable does NOT: the dice path (`base_profile`) reads
 /// only the weapon's own exact rule, so `u_unstop` lands on `unstoppable_ev`
 /// alone — an "Unstoppable Mark" carrier must stay non-Unstoppable on the
 /// tray. Found by #489, caveat 4; this is that ticket.
 ///
 /// CLASS FIX (`acts::rule_on`): at `rules_epoch >= CURRENT_RULES_EPOCH` the
-/// Bane half becomes the table's own scope ladder (`_solo_striker_has_bane`
-/// main.gd:6525-6560) — "Bane in Melee"/"Bane in Melee Buff" melee-only,
+/// Bane uses the scope ladder in `stamp_unit_strikers` (GF/AoF Core Rules
+/// v3.6.1 p.2 for Bane itself) — "Bane in Melee"/"Bane in Melee Buff" melee-only,
 /// "Bane when Shooting" shooting-only, a striker's own "… Aura" never fires,
 /// and the Bane-primitive DATA-ALIAS wave (Bestial, Mischievous, Scrapper —
-/// non-"Bane", non-"Aura", `reroll_save_sixes`) joins it, exactly main.gd:
-/// 6553-6560. Every record below that epoch keeps the flat prefix reading.
-/// A1: the weapon prints Lacerate and no Bane — main.gd `_solo_profile_lacerate_only`.
+/// non-"Bane", non-"Aura", `reroll_save_sixes`) joins it.
+/// Every record below that epoch keeps the flat prefix reading.
+/// A1: the weapon prints Lacerate and no Bane — `lacerate_only`.
 pub(crate) fn lacerate_only(rules: &[String]) -> bool {
     let mut lacerate = false;
     for r in rules {
@@ -4762,7 +4762,7 @@ pub(crate) fn lacerate_only(rules: &[String]) -> bool {
     lacerate
 }
 
-/// Coverage ledger (21.11.): the table's unit-level arms of `_solo_ignores_regen` (main.gd, after the weapon's own rules), read once per
+/// Coverage ledger (21.11.): `stamp_regen_unit_arm` checks unit-level bypasses after the weapon's own rules, once per
 /// ranged profile for the tray's line: the Lacerate-primitive unit rules that carry `bypass_regen` (not "Lacerate" itself), then the
 /// Rending-in-Melee rule (silent), then the Bane-primitive unit rules ("Bane in Melee" never shoots, an Aura label never fires). The first
 /// that applies answers. Ranged profiles only (the melee door's unit arms are not measured); from `EPOCH_73_V36`, the table's gate for the
@@ -5527,11 +5527,11 @@ fn unit_imprecise_carried(reg: &mut Registries, p: &Profile, rules_epoch: u32) -
 /// carry a runtime gate the table's own loop reads per shot
 /// (main.gd:5761-5779): Mobile Artillery's `requires_stationary` (the
 /// `moved_round == current_round` stamp, main.gd:5773-5775) and Grounded
-/// Precision's `terrain_within_in` (`_solo_majority_in_cover`,
-/// main.gd:5771). The core answers the first with the act-scope `moved`
+/// Precision's `terrain_within_in` (the majority gate in
+/// `terrain::majority_in_cover`). The core answers the first with the act-scope `moved`
 /// flag (Ctx::moved_this_round, stamped at sim.rs's volley site) and the
 /// second with its own cover read (Ctx::in_cover — the centre-probe
-/// stand-in for the table's majority-of-models gate, battle_sim.gd:753).
+/// stand-in for the table's majority-of-models gate in the snapshot).
 /// Returns `(mobile_artillery_hit, mobile_artillery_over_in,
 /// grounded_precision_hit)`, zeros = nothing carried. Gated on
 /// `rule_on(rules_epoch, EPOCH_6_TABLE_RULES)` (frozen at 6, never the
@@ -5558,7 +5558,7 @@ fn shot_modifier_runtime_of(reg: &mut Registries, p: &Profile, rules_epoch: u32)
     (mobile_hit, mobile_over, grounded_hit)
 }
 
-/// Active shooting `Shot Modifier` entries in profile order (`_solo_hit_mod_info` main.gd:8884-8905),
+/// Active shooting `Shot Modifier` entries in profile order (`shot_mod_notes_of`),
 /// for the door's to-hit note composer. Covers the 8 static names plus the runtime-gated and feat entries.
 fn shot_mod_notes_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> [ShotModNote; 4] {
     let mut out = [ShotModNote::default(); 4];
@@ -5583,15 +5583,15 @@ fn shot_mod_notes_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> [Sh
     out
 }
 
-/// One "Utility Buff" registry entry's params — `_solo_apply_utility_buffs`
-/// main.gd:16487-16545 reads exactly these keys. Baked per unit at build time
+/// One "Utility Buff" registry entry's params — `utility_buffs_of`
+/// reads these keys for `sim::tray_utility_buff`. Baked per unit at build time
 /// because the resolver walks `RulesRegistry.unit_rules_of_primitive(member,
 /// "Utility Buff")` per bearer, once per activation.
 #[derive(Debug, Clone, Default)]
 pub struct UtilityBuff {
     pub name: String,
     /// `vs_target` — an ENEMY-side Mark, consumed at the attack seam
-    /// (`_solo_apply_vs_marks` :16738), never at the pre-attack slot.
+    /// (`sim::tray_vs_marks`), never at the pre-attack slot.
     pub vs_target: bool,
     /// `reposition_in` — the block-B2a movement arm (Re-Position Artillery).
     pub reposition_in: f64,
@@ -5712,8 +5712,8 @@ fn storm_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<StormSpe
         .collect()
 }
 
-/// One carried "Crossing Attack(X)" — main.gd:1081, the table's automation
-/// (`_solo_apply_crossing_attack` main.gd:17086-17130): once per activation,
+/// One carried "Crossing Attack(X)" — the automatic roll in
+/// `sim::tray_crossing_attack` runs once per activation,
 /// when the executed move trails pass through enemy units, pick the NEAREST
 /// crossed one and roll X dice; each `wound_target`+ is one DIRECT wound (no
 /// save; Regeneration applies — the text has no ignore clause).
@@ -5864,8 +5864,8 @@ fn grounded_speed_of(
     None
 }
 
-/// One carried "Reanimation" — main.gd:953-957, the activation trigger
-/// (`_solo_try_reanimation` main.gd:4710): once per activation, BEFORE the
+/// One carried "Reanimation" — the activation trigger
+/// in `sim::tray_reanimation` runs once per activation, BEFORE the
 /// action, roll as many dice as the unit could restore wounds; each 5+
 /// restores one model/wound. The base rule reaches profiles only through the
 /// aura ("Reanimation Aura" -> AURA_CHANNEL_NAMES; the epoch-6 fold grants
@@ -5979,7 +5979,7 @@ fn feat_latch_stamps(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (i6
     )
 }
 /// One carried "Mind Control" entry with the fatigue payload — the table's
-/// pre-attack slot main.gd:1070 (`_solo_apply_mind_control` :16997-17037).
+/// pre-attack slot in `sim::tray_fatigue_debuff`.
 /// Only the "Fatigue Debuff" literal is stamped BY NAME (the #489
 /// trusted-whole rule: no `rules_of_primitive` loop over an untracked
 /// primitive — the family's OTHER carriers ride the separate
@@ -5995,9 +5995,9 @@ pub struct FatigueDebuffSpec {
 }
 
 impl FatigueDebuffSpec {
-    /// The pick rides the EXACT `utility_targets` scoring the table's
-    /// `_solo_utility_target(member, "enemy", range_in, needs_los)` makes
-    /// (main.gd:17011): best alive+Tough enemy, centre-to-centre range, sight
+    /// The pick uses the EXACT `sim::utility_targets` scoring for the
+    /// bearer's enemy choice with `range_in` and `needs_los`.
+    /// Pick the best alive+Tough enemy, centre-to-centre range, sight
     /// when the entry asks for it.
     pub fn as_pick(&self) -> UtilityBuff {
         UtilityBuff {
