@@ -7,6 +7,7 @@ signal army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: 
 const PREVIEW_NAME_PX := 26   # the army preview's name (sheet 04 .ptitle h3)
 const PREVIEW_GAP := 12
 const LAYER := 108
+const EMPTY_CLIPBOARD := "Clipboard is empty"
 const SHEET_W := 620
 const ARMY_FORGE_URL := "https://army-forge.onepagerules.com"
 const SHEET_W_MAX := 1320   # sheet 04: up to 1320 px wide, inputs left and the preview right
@@ -43,6 +44,7 @@ var api_client: OPRApiClient
 var army_manager: OPRArmyManager = null
 ## Where the recent lists are kept (tests hand in a temporary file).
 var recent_path := RecentArmyLists.DEFAULT
+var read_clipboard: Callable = DisplayServer.clipboard_get
 
 
 func _ready() -> void:
@@ -89,6 +91,8 @@ func _setup_ui() -> void:
 	link_section.add_child(_eyebrow("Army Forge share link or list ID"))
 	share_link_input = LineEdit.new()
 	share_link_input.text_changed.connect(_link_changed)
+	# A focused LineEdit consumes Enter before the sheet gets unhandled keys.
+	share_link_input.gui_input.connect(_import_key)
 	share_link_input.placeholder_text = "Paste a share link or list ID here..."
 	share_link_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	share_link_input.custom_minimum_size.y = HouseStyle.MENU_H_FIELD
@@ -330,13 +334,33 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if visible and event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		_on_cancel()
 		get_viewport().set_input_as_handled()
+	else:
+		_import_key(event)
+
+
+func _import_key(event: InputEvent) -> void:
+	if not visible or event is not InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode not in [KEY_ENTER, KEY_KP_ENTER] or event.get_modifiers_mask() != 0:
+		return
+	get_viewport().set_input_as_handled()
+	if fetch_btn.disabled:
+		return
+	if not import_btn.disabled and share_link_input.text.strip_edges() == _preview_link:
+		_on_import()
+	elif share_link_input.has_focus():
+		_on_fetch_from_link()
 
 
 func _on_paste_link() -> void:
-	var clipboard = DisplayServer.clipboard_get()
-	if not clipboard.is_empty():
-		share_link_input.text = clipboard
-		_link_changed(clipboard)   # assigning LineEdit.text does not emit text_changed
+	var clipboard: String = read_clipboard.call()
+	if clipboard.strip_edges().is_empty():
+		_set_status(EMPTY_CLIPBOARD, HouseStyle.TONE_WARN)
+		return
+	share_link_input.text = clipboard
+	_link_changed(clipboard)   # assigning LineEdit.text does not emit text_changed
+	if link_status_label.text == EMPTY_CLIPBOARD:
+		link_status_label.text = ""
 
 
 func _link_changed(text: String) -> void:
@@ -351,6 +375,7 @@ func _link_changed(text: String) -> void:
 
 
 func _on_fetch_from_link() -> void:
+	# Keep the requested text. The field can change while the preview is loading.
 	var link := share_link_input.text.strip_edges()
 	if link.is_empty():
 		_set_status("No link entered", HouseStyle.TONE_WARN)
@@ -384,7 +409,8 @@ func _on_fetch_from_link() -> void:
 		import_btn.disabled = true
 	else:
 		_set_status("Error", HouseStyle.TONE_DANGER)
-		state_panel.show_error("Load failed", "Check the link and your internet connection.", "RETRY")
+		var detail := api_client.unit_list_error
+		state_panel.show_error("Load failed", "Check the link and your internet connection." if detail.is_empty() else detail, "RETRY")
 		import_btn.disabled = true
 
 

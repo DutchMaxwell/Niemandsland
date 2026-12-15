@@ -279,6 +279,18 @@ static func _named(read: Dictionary, beacons: Array) -> Dictionary:
 		"radius_in": float(read["radius_in"]), "covered": bool(read["covered"])}
 
 
+func test_arrival_warning_includes_the_ring_after_converting_from_metres() -> void:
+	# The table passes the ring in metres divided by IN. Repel can arrive one float below twelve.
+	for pair in [[9.0, 0.0], [3.0, 9.0], [9.0, 12.0], [3.0, 0.0]]:
+		var own: float = pair[0] * IN / IN
+		var repel: float = pair[1] * IN / IN
+		var limit := maxf(pair[0], pair[1])
+		for delta in [-0.1, 0.0, 0.1]:
+			var warning: Dictionary = _core.call("arrival_warning", own, [[limit + delta, repel]], false)
+			assert_bool(warning.is_empty()).override_failure_message("limit=%s gap=%s" % [limit, limit + delta]) \
+				.is_equal(delta > 0.0)
+
+
 func test_the_breach_judge_answers_the_table_warning() -> void:
 	assert_bool(_core != null and _core.has_method("arrival_breach")).override_failure_message("NmlCore.arrival_breach is missing").is_true()
 	if _core == null or not _core.has_method("arrival_breach"):
@@ -294,7 +306,16 @@ func test_the_breach_judge_answers_the_table_warning() -> void:
 			var gap: float = INF if rng.randf() < 0.1 else snappedf(rng.randf_range(0.0, 15.0), 0.25 if i % 2 == 0 else 0.0)
 			# The table's repel_in is repel_m / INCHES_TO_METERS: 12.0 * IN / IN, one ulp under 12.
 			enemies.append([gap, ([12.0, 12.0 * IN / IN][rng.randi() % 2]) if rng.randf() < 0.3 else 0.0])
-		var want := _frozen_breach(own_in, enemies)
+		# Use the book value for the 12-inch fixtures. The old table omitted exact ties.
+		var book_enemies: Array = []
+		for enemy in enemies:
+			book_enemies.append([enemy[0], 12.0 if enemy[1] > 0 else 0.0])
+		var want := _frozen_breach(own_in, book_enemies)
+		if want.is_empty():
+			for enemy in book_enemies:
+				if enemy[0] == maxf(own_in, enemy[1]):
+					want = {"gap_in": enemy[0], "ring_in": enemy[0], "repel": enemy[1] > own_in}
+					break
 		var got: Dictionary = _core.call("arrival_breach", own_in, enemies)
 		if not want.is_empty():
 			warned += 1

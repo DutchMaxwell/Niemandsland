@@ -73,3 +73,16 @@ func test_unready_guest_sends_nothing_after_the_handshake() -> void:
 	add_child(nm)
 	nm._rpc_assign_slot(2)
 	assert_array(nm.sent).is_empty()
+
+
+func test_existing_guests_learn_the_next_army_sender_and_release_its_seat() -> void:
+	var nm: Node = auto_free(RecordingManager.new())
+	add_child(nm)
+	nm.peer_to_slot = {1: 1, 41: 3}
+	_announce(nm)
+	assert_array(nm.sent).contains([["sync_slot_table", [{1: 1, 41: 3, GUEST: 2}], 0]])
+	nm.sent.clear()
+	nm._on_peer_disconnected(GUEST)
+	assert_array(nm.sent).contains([["sync_slot_table", [{1: 1, 41: 3}], 0]])
+	nm.sync_slot_table({1: 1})
+	assert_bool(nm.peer_to_slot.has(41)).is_false()

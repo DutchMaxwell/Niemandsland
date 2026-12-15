@@ -74,6 +74,34 @@ fn an_ambush_beacon_projects_six_inches_own_or_granted() {
     assert_eq!(rings("gf", "dao_union", &["Ambush"], &[]).beacon_m, 0.0);
 }
 
+// GF and AoF Core Rules 3.6.1 p.2, Ambush. Both the arrival gap and Repel Ambushers require strictly more.
+fn check_arrival_boundary(own: f64, repel: f64, limit: f64) {
+    use crate::deployment::{arrival_warning, ArrivalBreach};
+    for gap in [limit - 0.1, limit] {
+        let expected = ArrivalBreach { gap_in: gap, ring_in: limit, repel: repel > own };
+        for covered in [false, true] {
+            let warning = arrival_warning(own, &[(gap, repel)], covered);
+            assert_eq!(warning.map(|w| (w.breach, w.waived)), Some((expected, covered)));
+        }
+    }
+    for gap in [limit.next_up(), limit + 0.1] {
+        assert_eq!(arrival_warning(own, &[(gap, repel)], false), None);
+    }
+}
+
+#[test]
+fn ambush_warns_at_the_exact_arrival_boundary() {
+    check_arrival_boundary(9.0, 0.0, 9.0);
+}
+
+#[test]
+fn repel_warns_at_the_exact_arrival_boundary() {
+    check_arrival_boundary(3.0, 9.0, 9.0);
+    check_arrival_boundary(9.0, 12.0, 12.0);
+    check_arrival_boundary(9.0, 12.0 * IN2M / IN2M, 12.0);
+    check_arrival_boundary(3.0 * IN2M / IN2M, 0.0, 3.0);
+}
+
 #[test]
 fn the_breach_names_the_ring_the_arrival_falls_shortest_of() {
     use crate::deployment::{arrival_breach, ArrivalBreach};
