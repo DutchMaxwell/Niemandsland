@@ -161,9 +161,9 @@ func _build_board(spec: Dictionary, is_current: Callable) -> bool:
 	return board != null
 
 
-## The core's layout of the generated board `record`, as the table lays it (main._lay_generated_board); {} without the core.
+## The core's layout of the generated board `record`, as the table lays it (main._lay_generated_board). A missing seed or theme gives {}.
 static func board_layout(record: Dictionary) -> Dictionary:
-	if not ClassDB.class_exists("NmlCore") or not record.has("seed") or not record.has("theme"):
+	if not record.has("seed") or not record.has("theme"):
 		return {}
 	var core := ClassDB.instantiate("NmlCore") as Object
 	if bool(record.get("from_layout", false)):

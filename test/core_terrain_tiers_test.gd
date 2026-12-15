@@ -103,3 +103,14 @@ func test_without_a_board_the_line_keeps_its_bytes() -> void:
 	line.merge(AiActRecorder.tiers_of_board({}))
 	AiActRecorder._add_board_cells(line)
 	assert_str(JSON.stringify(line).sha256_text()).is_equal(before)
+
+
+func test_recording_board_tiers_does_not_repeat_the_startup_check() -> void:
+	var source := FileAccess.get_file_as_string("res://scripts/solo/act_recorder.gd")
+	var body := source.get_slice("static func tiers_of_board(", 1).get_slice("\nstatic func ", 0)
+	assert_str(body).contains('call("boardgen_tiers_of"')
+	assert_bool(body.contains('class_exists("NmlCore")')).is_false()
+
+
+func test_an_invalid_carried_layout_adds_no_tiers() -> void:
+	assert_dict(AiActRecorder.tiers_of_board({"from_layout": true, "layout": "broken"})).is_empty()

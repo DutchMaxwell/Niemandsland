@@ -589,6 +589,26 @@ func test_a_failed_reconnect_stays_visible_until_the_player_acts(timeout := 1200
 	await E2EBoot.settle(get_tree())
 
 
+func test_loading_deployment_checks_silently_and_the_first_click_hides_both_zones(timeout := 120000) -> void:
+	var toggle: CheckBox = _main.deployment_zone_check
+	var changes: Array[bool] = []
+	toggle.toggled.connect(func(on: bool) -> void: changes.append(on))
+	assert_bool(toggle.button_pressed).is_false()
+	assert_int(await _main.save_manager.load_game(Spielschule.chapter("S-03").scenario)).is_equal(OK)
+	await E2EBoot.settle(get_tree())
+	var overlay = _main.terrain_overlay
+	assert_int(overlay.deployment_zone_meshes.size()).is_equal(2)
+	assert_bool(overlay.deployment_zones_visible).is_true()
+	assert_bool(toggle.button_pressed).is_true()
+	assert_array(changes).is_empty()
+	await _open_menu()
+	await _click(toggle)
+	assert_array(changes).is_equal([false])
+	assert_bool(overlay.deployment_zones_visible).is_false()
+	for mesh in overlay.deployment_zone_meshes:
+		assert_bool(mesh.visible).is_false()
+
+
 func test_deployment_zones_host_tools_and_start_game_do_what_they_do_today(timeout := 120000) -> void:
 	await _open_menu()
 	var overlay: Node = _main.terrain_overlay

@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## E2E walk of Game School chapter 5 (S-05, Shooting) over the real scenes/main.tscn:
 ## present alpha's card, shoot the in-range squad through the radial's Shoot id + a real targeting
-## click, read the log, try the squad behind the building and press Continue — the four steps complete
+## click, read the log, try the squad behind the containers and press Continue — the five steps complete
 ## the chapter, and an idle boot stays on step 0 and uncompleted.
 ##
 ## The refusals are driven through the SAME handler main._unhandled_input feeds, so a "blocked" target
@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Flow := preload("res://test/e2e/school_flow.gd")
+const Sight := preload("res://test/support/sight_facade.gd")
 const TEST_CFG := "user://test_game_school_ch5.cfg"
 const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
 	"niemandsland/scenario_chapter", "niemandsland/pending_load_path"]
@@ -184,7 +185,7 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	assert_bool(await _wait_index(4)).is_true()   # read_log done, blocked step active
 
 	# Step "blocked": Alpha is free again after the AI's automatic reply turns the round; arm Shoot and
-	# click the Guardians behind the building — the real gate refuses for want of line of sight.
+	# click the Guardians behind the containers — the real gate refuses for want of line of sight.
 	assert_bool(await _wait_free(alpha)) \
 		.override_failure_message("Alpha stays activated — the round never advanced, so the blocked attempt cannot be made") \
 		.is_true()
@@ -225,3 +226,20 @@ func test_idle_s05_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-05")).is_false()
 	await Boot.settle(get_tree())
+
+
+## The painted cells can hide missing or misplaced containers. Check the real boxes on their own too.
+func test_the_containers_screen_only_the_guardians(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	var target := _find("target")
+	var blocked := _find("blocked")
+	var overlay: Node3D = _main.terrain_overlay
+	assert_int(overlay.grid_cells.size()).is_equal(15)
+	assert_int(overlay.get_blocker_edges_world().size()).is_greater(0)
+	assert_int(Sight.sighted_count(_main, alpha, target, 18)).is_greater(0)
+	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_zero()
+	overlay.update_overlay({}, overlay.table_size_feet, overlay.grid_rotation_degrees)
+	assert_int(Sight.sighted_count(_main, alpha, target, 18)).is_greater(0)
+	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_zero()
+	overlay.update_placed_objects([], overlay.table_size_feet, overlay.grid_rotation_degrees)
+	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_greater(0)

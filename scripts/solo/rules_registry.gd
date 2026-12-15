@@ -184,12 +184,12 @@ static func is_skirmish(unit: GameUnit) -> bool:
 
 
 ## The coherency chain (inches) of the unit's rules book at the live rules epoch (NmlCore.book_chain_in), never a
-## twin here. A build without the core keeps the standard 9" chain.
+## twin here. Keep the 9" fallback if creating the handle fails.
 static var _chain_core: Object = null
 
 
 static func book_chain_in(unit: GameUnit) -> float:
-	if _chain_core == null and ClassDB.class_exists("NmlCore"):
+	if _chain_core == null:
 		_chain_core = ClassDB.instantiate("NmlCore")
 	if _chain_core == null:
 		return 9.0

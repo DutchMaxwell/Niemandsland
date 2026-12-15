@@ -33,6 +33,14 @@ func _cards(menu: Node) -> Array:
 	return menu.get_children().filter(func(n: Node) -> bool: return n is PromptCard)
 
 
+func test_the_offer_follows_the_class_table_unless_the_seam_stands_in() -> void:
+	assert_bool(CoreActivation.engine_offered()).is_equal(ClassDB.class_exists("NmlCore"))
+	CoreActivation.offer_override = 0
+	assert_bool(CoreActivation.engine_offered()).is_false()
+	CoreActivation.offer_override = 1
+	assert_bool(CoreActivation.engine_offered()).is_true()
+
+
 func test_without_the_core_the_menu_shows_the_error_screen_and_no_route() -> void:
 	var menu := await _mount(false)
 	assert_object(menu.view).override_failure_message("the menu built its routes without the core").is_null()

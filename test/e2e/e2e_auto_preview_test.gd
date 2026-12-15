@@ -678,6 +678,52 @@ func _clock(ms: int) -> void:
 	if _main.has_method("_solo_auto_point_dwell"):
 		_main._solo_auto_point_dwell()
 
+
+func _grounded_scout() -> GameUnit:
+	_bystanders()
+	var unit := _shooter(1, "Scout", 0.0)
+	unit.unit_properties.merge({"base_size_round": 32, "game_system": "aof",
+		"special_rules": ["Grounded Speed"], "faction_folder": "volcanic_dwarves"})
+	return unit
+
+
+func test_grounded_speed_waits_for_the_confirmed_advance(timeout := 60000) -> void:
+	var unit := _grounded_scout()
+	var cam := _main.get_viewport().get_camera_3d()
+	await _begin_auto(unit, AiDecision.Action.ADVANCE)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	_clock(1000)
+	var ms := 1000
+	for cell in [21, 22, 21]:
+		await _hover(cam.unproject_position(Vector3(cell * INCH, 0, 0)))
+		ms += 200
+		_clock(ms)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	assert_int((_main._solo_target_mode.auto_previews as Dictionary).size()).is_equal(2)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	await _runner.simulate_frames(1)
+	await _click(cam.unproject_position(Vector3(21.0 * INCH, 0, 0)))
+	await E2EBoot.settle(get_tree())
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_equal(1)
+
+
+func test_grounded_speed_waits_for_the_confirmed_charge(timeout := 60000) -> void:
+	var unit := _grounded_scout()
+	var foe := _pickable(2, "Foe", 9.0)
+	foe.is_activated = true
+	await _runner.simulate_frames(1)
+	await _begin_auto(unit, AiDecision.Action.CHARGE)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	var pt := _pick_point(foe)
+	await _hover(pt)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	await _runner.simulate_frames(1)
+	await _click(pt)
+	await E2EBoot.settle(get_tree())
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_equal(1)
+
+
 ## A sweep across 10 grid cells, 10 ms apart (inside the 120 ms dwell), plans at most one of them (each plan is
 ## a full planner run). Resting on the last cell plans it once, and only once. The clock is the test hook.
 func test_a_sweep_plans_nothing_a_rest_plans_once(timeout := 60000) -> void:
