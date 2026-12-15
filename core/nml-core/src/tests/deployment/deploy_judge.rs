@@ -121,3 +121,15 @@ fn play_starts_only_when_every_unit_is_deployed_or_set_aside() {
     ];
     assert!(deploy_start_refusal(&excused).is_empty(), "set aside, embarked, joined or dead never hold the start");
 }
+
+#[test]
+fn the_live_anchor_decides_tray_status_with_half_open_table_edges() {
+    let outside = |pts: &[[f32; 2]]| crate::deployment::formation_off_table(pts, [-2.0, -1.0], [5.0, 3.0]);
+    assert!(!outside(&[]));
+    assert!(!outside(&[[-2.0, -1.0]]));
+    assert!(!outside(&[[4.0, 1.0], [0.0, 1.0]]));
+    assert!(outside(&[[4.0, 1.0], [2.0, 1.0]]));
+    assert!(outside(&[[0.0, 2.0]]));
+    assert!(outside(&[[-2.01, 0.0]]));
+    assert!(outside(&[[0.0, -1.01]]));
+}

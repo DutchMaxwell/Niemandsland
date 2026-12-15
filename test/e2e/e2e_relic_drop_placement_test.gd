@@ -97,3 +97,37 @@ func test_timeout_keeps_the_deterministic_point() -> void:
 	_main._solo_relic_drop_timeout(_main._solo_relic_drop_gen)
 	assert_bool(_main.map_layout_editor.visible).is_false()
 	assert_float((_main.terrain_overlay.get_objectives()[0] as Vector3).x).is_equal_approx(default_pos.x, 0.0001)
+
+
+func _drops_logged() -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool:
+		return str(e.text).contains("Relic dropped by Carrier (shaken), placed by P1")).size()
+
+
+func test_mixed_drops_keep_order_and_log_once_without_an_enemy(batch: bool, test_parameters := [[true], [false]]) -> void:
+	var carrier := E2EBoot.make_unit(_main, 2, "Carrier", [Vector3.ZERO])
+	carrier.unit_id = "carrier"
+	_main.opr_army_manager.game_units[carrier.unit_id] = carrier
+	var radius := SoloController.model_base_radius_m(carrier.models[0])
+	var markers := [{"carry": true, "carried_by": "carrier", "drop_in": 6},
+		{"carry": true, "carried_by": "other"}, {"carry": true, "carried_by": "carrier"}]
+	SoloController.mission_markers = markers
+	_main.terrain_overlay.update_objectives([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+	SoloHarness.instant(_main, batch)
+	SoloHarness.drop_carried(_main, carrier)
+	SoloHarness.drop_carried(_main, carrier)
+	assert_str(markers[0].carried_by).is_empty()
+	assert_str(markers[1].carried_by).is_equal("other")
+	assert_str(markers[2].carried_by).is_empty()
+	var points: Array = _main.terrain_overlay.get_objectives()
+	assert_float(points[0].x).is_equal_approx(radius + 6.0 * 0.0254, 0.0001)
+	assert_float(points[2].x).is_equal_approx(radius + 0.0254, 0.0001)
+	if not batch:
+		for reach in [6.0, 1.0]:
+			assert_bool(_main.map_layout_editor.visible).is_true()
+			assert_float(_main.map_layout_editor.relic_drop_reach_in).is_equal(reach)
+			assert_int(_drops_logged()).is_equal(0 if reach == 6.0 else 1)
+			SoloHarness.skip_relic_drop(_main)
+			await _runner.simulate_frames(2)
+	assert_bool(_main.map_layout_editor.visible).is_false()
+	assert_int(_drops_logged()).is_equal(2)

@@ -468,3 +468,18 @@ fn reveal_trap_rolls_d6_plus_one_hits_on_the_tray_and_none_without_one() {
     assert_eq!(st.alive[0], if die + 1 - saved > 0 { 0 } else { 1 }, "unsaved hits kill the lone model");
     assert!(st.markers_meta[0].destroyed, "the trap is spent");
 }
+
+#[test]
+fn table_drops_keep_marker_order_and_give_only_the_opponent_a_prompt() {
+    use crate::mission::table_drops;
+    let markers = [(true, "a".into(), Some(6.0)), (false, "a".into(), None),
+                   (true, "b".into(), None), (true, "a".into(), None)];
+    let plan = table_drops(&markers, "a", 2, Some(1), false, false);
+    assert_eq!(plan.markers, [(0, 6.0), (3, 1.0)]);
+    assert_eq!(plan.placer, 1);
+    assert!(plan.prompt);
+    for (human, batch, both_ai) in [(None, false, false), (Some(2), false, false), (Some(1), true, false), (Some(1), false, true)] {
+        assert!(!table_drops(&markers, "a", 2, human, batch, both_ai).prompt);
+    }
+    assert_eq!(table_drops(&markers, "b", 1, None, false, false).placer, 2);
+}

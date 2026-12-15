@@ -167,3 +167,34 @@ func test_below_the_skirmish_catalogue_epoch_an_aura_does_not_pick() -> void:
 	assert_str(CommandPicks.toggle(_main, cmd, a, "Piercing Assault Aura")).is_equal("Piercing Assault Aura does not pick the units it reaches")
 	assert_dict(cmd.unit_properties.get("aura_picks", {})).is_empty()
 	AiActRecorder.rules_epoch = was
+
+
+func test_deployment_owner_and_aura_only_click() -> void:
+	var aura := "Piercing Charge Aura"
+	var bearer := _unit(1, "Leader", 0.0, [aura])
+	var friend := _unit(1, "Scout", 3.0, [])
+	var cmd := _unit(1, "Herd", 5.0, ["Banner", aura])
+	var ai := _unit(2, "Guest", 8.0, ["Musician"])
+	assert_str(CommandPicks.refusal(_main, ai)).is_equal("only Guest's owner picks its command")
+	var network = _main.network_manager
+	var peer = auto_free(preload("res://test/e2e/recording_net.gd").new())
+	peer.my_slot = 2
+	_main.network_manager = peer
+	assert_str(CommandPicks.refusal(_main, cmd)).is_equal("only Herd's owner picks its command")
+	assert_str(CommandPicks.refusal(_main, bearer, aura)).is_equal("only Leader's owner picks its command")
+	_main.network_manager = network
+	assert_str(CommandPicks.refusal(_main, bearer, aura)).is_empty()
+	CommandPicks.begin(_main, bearer, aura)
+	assert_object(CommandPicks.picking).is_same(bearer)
+	# The armed aura still passes through the default command guard on a table click.
+	assert_bool(CommandPicks.take_click(_main, friend)).is_false()
+	assert_object(CommandPicks.picking).is_null()
+	assert_array(CommandPicks.list_of(bearer, aura)).is_empty()
+	CommandPicks.begin(_main, cmd, aura)
+	assert_bool(CommandPicks.take_click(_main, friend)).is_true()
+	assert_object(CommandPicks.picking).is_same(cmd)
+	assert_array(CommandPicks.list_of(cmd, aura)).is_equal([friend.unit_id])
+	assert_bool(CommandPicks.take_click(_main, cmd)).is_false()
+	assert_object(CommandPicks.picking).is_null()
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	assert_str(CommandPicks.refusal(_main, ai)).is_equal("command picks are chosen at deployment and stay for the battle")

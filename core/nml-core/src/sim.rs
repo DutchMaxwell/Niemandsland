@@ -2831,7 +2831,16 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             }
             let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
-                say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
+                // Import already stamped the joined unit's shooting profiles. A zero-inch
+                // pick can miss the host even when its shots carry the printed grant.
+                let host = &statics[next.roster.profile[si]];
+                if bearer != si && b.name == "Rending when Shooting Aura" && b.range_in == 0.0
+                    && host.shoot.iter().any(|shot| shot.range > 0 && shot.rending)
+                {
+                    say(format!("{}: {member} grants Rending to {} when shooting", b.name, host.name));
+                } else {
+                    say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
+                }
             }
             for ti in picks {
                 let tn = statics[next.roster.profile[ti]].name.clone();
@@ -5087,13 +5096,22 @@ impl SecondWindPool {
     }
 }
 
-fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> Option<usize> {
+/// GF v3.6.1 Dark Elf Raiders, Martial Prowess: "if all models in this unit have this rule".
+/// The host's models share its profile. Check every living joined hero at setup and again at use.
+pub fn second_wind_members(epoch: u32, mut heroes: impl Iterator<Item = (i64, bool)>) -> bool {
+    !rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS)
+        || heroes.all(|(alive, carries)| alive <= 0 || carries)
+}
+
+fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epoch: u32) -> Option<usize> {
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
     for i in 0..state.units() {
         if state.player[i] != player {
             continue;
         }
+        let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
+        if !second_wind_members(epoch, heroes) { continue; }
         let fraction = statics[state.roster.profile[i]].second_wind_active.then_some(SECOND_WIND_CAP_FRACTION);
         if !pool.offer(state.alive[i], false, state.attached_to[i].is_some(), state.activated[i],
             state.second_wind_used[i], fraction.as_slice()) { continue; }
@@ -7663,6 +7681,37 @@ pub fn indirect_sight_waiver(members: &[UnitStatic], held: bool) -> bool {
 /// The profile uses its own Indirect waiver. A grant on either side covers every profile.
 pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
     (indirect && waiver) || own_grant || target_grant
+}
+
+/// The shooting fields of the table's settled action intent.
+pub struct FireIntent {
+    pub kind: i64,
+    pub shoot: bool,
+    pub quick: bool,
+    pub reach: f64,
+    pub player: bool,
+}
+
+/// Permission at the settled position, before the volley chooses weapons or rolls.
+/// A player gets the reason for a lost target but never an automatic replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostMoveFire { Direct, QuickShot, Retarget, Explain, Skip }
+
+pub fn post_move_fire(
+    intent: FireIntent,
+    gap: impl FnOnce() -> f64, sight: impl FnOnce() -> bool, waiver: impl FnOnce() -> bool,
+    granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
+) -> PostMoveFire {
+    use PostMoveFire::*;
+    let FireIntent { kind, shoot, quick, reach, player } = intent;
+    let quick_rush = quick && kind == RUSH;
+    if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
+        return if quick_rush { QuickShot } else { Direct };
+    }
+    if reach > 0.0 && !(cumbersome() && kind != HOLD) && (matches!(kind, HOLD | ADVANCE) || quick_rush) {
+        return if player { Explain } else { Retarget };
+    }
+    Skip
 }
 
 /// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
@@ -15566,7 +15615,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // "arena-driver-unreachable" caveats.
     let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach, seams.rules_epoch));
     if !round_open {
-        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si]) {
+        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si], seams.rules_epoch) {
             spend_second_wind(&mut next, bi);
         }
     }
@@ -15749,6 +15798,27 @@ mod d6a_tests {
         // RED for the whole rung: answering `alive` instead of `sighted` gives
         // the count this port drew before D6a, and it is a different number.
         assert_ne!(bearer_scaled_attacks(&rifle, 5, 5, 3, None), bearer_scaled_attacks(&rifle, 5, 5, 5, None));
+    }
+
+    #[test]
+    fn post_move_fire_is_permission_before_the_volley() {
+        use PostMoveFire::*;
+        let gate = |kind, shoot, quick, gap_in, sight, waiver, grant, cumbersome, player| {
+            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player };
+            post_move_fire(intent, || gap_in, || sight, || waiver, || grant, || cumbersome)
+        };
+        assert_eq!(gate(ADVANCE, true, false, 12.0, true, false, false, false, false), Direct);
+        assert_eq!(gate(HOLD, true, false, 11.0, false, true, false, true, false), Direct);
+        assert_eq!(gate(ADVANCE, true, false, 11.0, false, false, true, false, false), Direct);
+        assert_eq!(gate(ADVANCE, true, false, 11.0, false, false, false, false, false), Retarget);
+        assert_eq!(gate(HOLD, true, false, 12.1, true, false, false, false, true), Explain);
+        assert_eq!(gate(ADVANCE, false, false, 11.0, true, false, false, true, false), Skip);
+        assert_eq!(gate(RUSH, false, true, 11.0, true, false, false, false, true), QuickShot);
+        assert_eq!(gate(RUSH, false, false, 11.0, true, false, false, false, false), Skip);
+        assert_eq!(gate(CHARGE, false, false, 11.0, true, false, false, false, false), Skip);
+        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false };
+        assert_eq!(post_move_fire(unarmed, || panic!(), || panic!(),
+            || panic!(), || panic!(), || panic!()), Skip);
     }
 
     #[test]

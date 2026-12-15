@@ -62,6 +62,11 @@ func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_nam
 		return
 	var spawned := units[0] as GameUnit
 	assert_int(spawned.get_alive_count()).is_equal(3)
+	var points := PackedVector3Array()
+	for model in spawned.models:
+		points.append(model.node.global_position)
+	var answer := ArrivalFacade.creation("spawn", true, 3, true, points, _main.opr_army_manager.current_round)
+	assert_that(answer).is_equal(ArrivalFacade.created_unit(spawned))
 	assert_int(spawned.get_quality()).is_equal(5)
 	assert_bool(spawned.is_activated).is_false()
 	var bearer := carrier.models[0] as ModelInstance
@@ -123,6 +128,7 @@ func test_a_full_spawn_circle_places_nothing_and_says_so() -> void:
 	var text := ""
 	for entry in _main.battle_log.entries():
 		text += str(entry["text"]) + "\n"
+	assert_that(ArrivalFacade.creation("spawn", true, 3, true, PackedVector3Array(), 1)).is_equal({})
 	assert_str(text).contains("no legal placement")
 
 
@@ -135,3 +141,18 @@ func _wall_profile(n: int) -> OPRApiClient.OPRUnit:
 	p.game_system = "gf"
 	p.base_size_round = 25
 	return p
+
+
+func test_missing_profile_and_cancel_leave_no_new_unit() -> void:
+	var carrier := _carrier()
+	carrier.models[0].properties["special_rules"] = ["Spawn(Unknown [3])"]
+	await _main.begin_activation(carrier)
+	assert_array(_main.opr_army_manager.get_all_game_units()).has_size(1)
+	var messages := ""
+	for event in _main.battle_log.entries():
+		messages += str(event["text"])
+	assert_str(messages).contains("Unknown profile is unavailable")
+	var points := PackedVector3Array([Vector3.RIGHT, Vector3.ZERO, Vector3.LEFT])
+	assert_that(ArrivalFacade.creation("spawn", true, 0, true, points, 1)).is_equal({})
+	assert_that(ArrivalFacade.creation("spawn", true, 3, false, points, 1)).is_equal({})
+	assert_that(ArrivalFacade.creation("spawn", false, 3, true, points, 1)).is_equal({})

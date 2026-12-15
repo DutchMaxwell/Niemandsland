@@ -80,6 +80,7 @@ func _mods_on(u: GameUnit) -> Array:
 class CoordinateProbe:
 	var real := AiEv.core
 	var args: Array = []
+	var keep_offer := false
 
 	func activation_set(ids, rows, epoch) -> Dictionary:
 		return real.activation_set(ids, rows, epoch)
@@ -88,11 +89,42 @@ class CoordinateProbe:
 		return real.melee_gap(a, b, reach, epoch)
 
 	func coordinate_receivers(alive, bearer, reach, gaps) -> PackedInt64Array:
+		if keep_offer:
+			return real.coordinate_receivers(alive, bearer, reach, gaps)
 		args = [alive, bearer, reach, gaps.size()]
 		return PackedInt64Array([2, 1])
 
 	func coordinate_refusal(_alive, _via, _size) -> String:
 		return "chain"
+
+	func coordinate_reservation(_ids, _chosen, _ai) -> Dictionary:
+		return {}
+
+
+func _replies() -> int:
+	return _main._solo_pending_replies
+
+
+func _pick(bearer: GameUnit, receiver: GameUnit) -> void:
+	await _main._solo_coordinate_pick(bearer, receiver)
+
+
+func test_a_refused_coordinate_pick_neither_stamps_nor_books_a_reply() -> void:
+	var bearer := _reg(E2EBoot.make_unit(_main, 1, "Officer", [_at(0.0)]), ["Coordinate"])
+	var receiver := _reg(E2EBoot.make_unit(_main, 1, "Friend", [_at(5.0)]), [])
+	var far := _reg(E2EBoot.make_unit(_main, 1, "Far", [_at(25.0)]), [])
+	bearer.activate(1)
+	SoloHarness.hold_ai_reply(_main)
+	await _pick(bearer, far)
+	assert_bool(far.was_activated_via_coordinate()).is_false()
+	var probe := CoordinateProbe.new()
+	probe.keep_offer = true
+	AiEv.core = probe
+	await _pick(bearer, receiver)
+	AiEv.core = probe.real
+	assert_bool(receiver.was_activated_via_coordinate()).is_false()
+	assert_int(_replies()).is_zero()
+	SoloHarness.hold_ai_reply(_main, false)
 
 
 func test_coordinate_offer_uses_the_core_order_and_refusal_without_refiltering() -> void:
@@ -232,8 +264,8 @@ func test_human_coordinate_books_exactly_one_reply_for_two_activations() -> void
 
 	# The player takes the hand-off at the end of the bearer's activation.
 	bearer.activate(1)
-	await _main._solo_coordinate_pick(bearer, receiver)
-	assert_int(_main._solo_pending_replies) \
+	await _pick(bearer, receiver)
+	assert_int(_replies()) \
 		.override_failure_message("the bearer's own activation owes the AI exactly one reply") \
 		.is_equal(1)
 	assert_bool(receiver.was_activated_via_coordinate()).is_true()
@@ -241,7 +273,7 @@ func test_human_coordinate_books_exactly_one_reply_for_two_activations() -> void
 	# …and the coordinated unit's own activation adds NOTHING.
 	receiver.activate(1)
 	await _main._solo_finish_human_activation(receiver)
-	assert_int(_main._solo_pending_replies) \
+	assert_int(_replies()) \
 		.override_failure_message("a coordinated activation must not book a SECOND reply — the alternation would flip") \
 		.is_equal(1)
 
@@ -249,7 +281,7 @@ func test_human_coordinate_books_exactly_one_reply_for_two_activations() -> void
 	var plain := _reg(E2EBoot.make_unit(_main, 1, "Scouts", [_at(20.0)]), [])
 	plain.activate(1)
 	await _main._solo_finish_human_activation(plain)
-	assert_int(_main._solo_pending_replies).is_equal(2)
+	assert_int(_replies()).is_equal(2)
 
 	# The alternation state machine reads that ledger: with 1 reply owed the AI answers, with 0 it
 	# waits for the human. Two bookings for one hand-off would have produced a double answer.
@@ -265,7 +297,7 @@ func test_the_open_hand_off_holds_the_ai_reply_until_the_receiver_acts() -> void
 	var receiver := _reg(E2EBoot.make_unit(_main, 1, "Riflemen", [_at(8.0)]), [])
 	_main._solo_ai_busy = true
 	bearer.activate(1)
-	await _main._solo_coordinate_pick(bearer, receiver)
+	await _pick(bearer, receiver)
 	_main._solo_ai_busy = false
 
 	assert_bool(_main._solo_coordinate_hold_active()) \
