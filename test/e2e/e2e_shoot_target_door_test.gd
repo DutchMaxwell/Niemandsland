@@ -210,3 +210,28 @@ func test_a_piercing_spotter_bearer_may_shoot_its_pick(timeout := 120000) -> voi
 	assert_object(SoloHarness.targeting_unit(_main)).override_failure_message("the pick was refused:\n%s" % said).is_null()
 	assert_str(said).override_failure_message("the Spotter's 4+ never rolled with the shot:\n%s" % said) \
 		.contains("Piercing Spotter: Spotters ")
+
+
+func test_ai_volley_explains_each_spent_weapon_once() -> void:
+	SoloHarness.start(_main, [1, 2], 1)
+	var tank := _armed(2, "Tank", 0.0, [{"name": "Missile", "limited": true},
+		{"name": "Rocket", "limited": true}, {"name": "Rifle"}])
+	_armed(1, "Foe", 10.0, [{"name": "Rifle"}])
+	for weapon in ["Missile", "Rocket"]:
+		_main.solo_controller.mark_limited_used(tank, {"name": weapon})
+	await SoloHarness.ai_shoot_through_core(_main, {"unit": tank, "moved": false, "action": AiDecision.Action.HOLD})
+	var log := _log_text()
+	assert_str(log).contains("Tank fires at Foe")
+	for weapon in ["Missile", "Rocket"]:
+		assert_int(log.count("Limited: Tank's %s is used up — once per game" % weapon)).override_failure_message(log).is_equal(1)
+
+
+func test_ai_with_no_ready_gun_still_explains_the_spent_weapon() -> void:
+	SoloHarness.start(_main, [1, 2], 1)
+	var tank := _armed(2, "Tank", 0.0, [{"name": "Missile", "limited": true}])
+	_armed(1, "Foe", 10.0, [{"name": "Rifle"}])
+	_main.solo_controller.mark_limited_used(tank, {"name": "Missile"})
+	await SoloHarness.ai_shoot_through_core(_main, {"unit": tank, "moved": false, "action": AiDecision.Action.HOLD})
+	var log := _log_text()
+	assert_int(log.count("Limited: Tank's Missile is used up — once per game")).is_equal(1)
+	assert_str(log).not_contains("Tank fires at")

@@ -1068,7 +1068,7 @@ static func record_spot(main, gu: GameUnit, target: GameUnit) -> bool:
 ## debuff lands on the table as the cast resolves, and the cast leg's `pre` block is written when the casts are over. Empty = no casts.
 static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		on_throw: Callable = Callable(), keep_handle := false, beat: Callable = Callable(), cx := {},
-		on_line: Callable = Callable()) -> Dictionary:
+		on_line: Callable = Callable(), limited_notices := {}) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var enforce: bool = main.object_manager._strict_movement_enforced()
 	var printed := 0
@@ -1117,6 +1117,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
 			if not cx.is_empty() and str(line.get("rule", "")) == "cast":
 				log_text = _append_cast_spell_text(main, cx, log_text)
+			# The AI names spent weapons while choosing targets, even if it finds no shot.
+			# Only skip the same notice coming back on this volley's tray.
+			if line.get("rule") == "limited_spent" and limited_notices.has(log_text):
+				continue
 			main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
@@ -2004,7 +2008,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	if cx.is_empty():
 		open_volley.call()
 	_beat_actor = unit if report.has("core_beats") else null   # H-8: the beats guard handed this unit's beats to the core
-	var r: Dictionary = await drive(main, h, unit, t, true, Callable(), false, beat if shows or dice > 0 else Callable(), cx)
+	var r: Dictionary = await drive(main, h, unit, t, true, Callable(), false, beat if shows or dice > 0 else Callable(), cx,
+		Callable(), report.get("limited_notices", {}))
 	_beat_actor = null
 	if str(r["step"]) == "done":
 		if st["first"] and dice > 0:
