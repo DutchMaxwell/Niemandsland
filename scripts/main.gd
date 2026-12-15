@@ -13247,7 +13247,7 @@ func _setup_battle_log() -> void:
 		# NOTE: no remote_dice_rolled hook here — remote rolls reach _add_dice_log_entry (with the peer's
 		# display name) via _on_remote_dice_rolled, which feeds _log_battle_dice; a second hook double-logged.
 	if radial_menu_controller != null and radial_menu_controller.has_signal("unit_activated"):
-		radial_menu_controller.unit_activated.connect(func(gu) -> void: _log_battle_activation(gu, false))
+		radial_menu_controller.activation_committed.connect(func(gu) -> void: _log_battle_activation(gu, false))
 		# Solo P2 alternating activation: the human's radial activation triggers ONE AI answer (goal 003 P2).
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
 		radial_menu_controller.unit_activated.connect(func(gu) -> void: CoreActivation.close_session(self, gu.unit_id))   # one-core P3 step 36
