@@ -140,6 +140,47 @@ use super::*;
         )
     }
 
+    // Machine Cults and Saurian Starhosts 3.6.1: "This model and its unit get Rending on its weapons when shooting."
+    #[test]
+    fn joined_rending_shooting_aura_names_the_grant_that_the_host_fires() {
+        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+        let (st, mut statics) = super::buff_line();
+        let seams = Seams { hero_attach: true, tray_exact: true, rules_epoch: epoch, ..Seams::default() };
+        let mut reg = crate::rules::Registries::new(&repo_root());
+        // The hero has no gun. Only the host's rifle can take a model off the table.
+        for faction in ["machine_cults", "saurian_starhosts"] {
+            statics[1].utility_buffs = carrier("gf", faction, "Rending when Shooting Aura", epoch).utility_buffs;
+            assert_eq!(statics[1].utility_buffs[0].range_in, 0.0);
+            let mut view = st.profiles.list[0].clone();
+            view.game_system = "gf".into();
+            view.faction_folder = faction.into();
+            view.attached_hero_rules = vec![vec!["Rending when Shooting Aura".into()]];
+            let bases = crate::unit::table_aura_granted_bases(&mut reg, &view, epoch);
+            assert_eq!(bases, ["Rending when Shooting"]);
+            // Same rolls with and without the imported base. A real miss must stay visible.
+            for (base, target, alive) in [("", 4, 3), (bases[0].as_str(), 6, 2)] {
+                statics[0].shoot = carrier("gf", faction, base, epoch).shoot;
+                let mut tray = Tray::supplied(vec![vec![6, 1], vec![4]]);
+                let (after, shot) = resolve_stochastic_tray_on_board(
+                    &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+                    seams, &mut crate::rng::GodotRng::new(0), &mut tray,
+                ).unwrap();
+                let lines = tray.all_lines();
+                assert_eq!(after.alive[2], alive, "{faction}: {lines:?}");
+                assert_eq!(shot.rolls[1].target, target);
+                assert_eq!(lines.iter().any(|l| l.text.contains("Rending:") && l.text.contains("AP(+4)")), !base.is_empty());
+                let mut buffs = lines.iter().filter(|l| l.rule == "utility_buff");
+                let line = &buffs.next().unwrap().text;
+                if base.is_empty() {
+                    assert!(line.contains("no legal target within 0\""), "{line}");
+                } else {
+                    assert_eq!(line, "Rending when Shooting Aura: ah grants Rending to a when shooting");
+                }
+                assert!(buffs.next().is_none());
+            }
+        }
+    }
+
     // Robot Legions 3.6.1: "This model and its unit get Unstoppable on its weapons when shooting."
     #[test]
     fn joined_shooting_aura_reaches_its_host_without_a_range_pick() {
