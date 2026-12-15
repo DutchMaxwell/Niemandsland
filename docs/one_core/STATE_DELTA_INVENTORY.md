@@ -112,6 +112,7 @@ same commit as the struct change.
 | `reinforcement_used` | main.gd:16256 | no | no | **YES** |
 | `second_wind_round` | solo_controller.gd:13833 | no | no | **YES** (sent in since #2927, no OUT surface) |
 | `second_wind_uses` | solo_controller.gd:13833 | no | no | **YES** (sent in since #2927, no OUT surface) |
+| `second_wind_start` | solo_controller.gd:9643, battle_sim.gd:423, act_recorder.gd:1036 | no | no | no (fixed starting carrier count per army, ledger input from epoch 147) |
 | `limited_used` | solo_controller.gd:9772 | yes (`land_delta`, C-11 / #2915) | no | no (delta) |
 | `piercing_tag_used` | main.gd:24614 | yes (`land_delta`, C-12 / #2926) | no | no (delta) |
 | `piercing_tag_markers` | main.gd:24674 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |

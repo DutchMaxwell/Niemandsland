@@ -420,6 +420,9 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		# remaining rounds' VP can call a game "lost" that is already won.
 		"scoring": SoloController.mission_scoring,
 	}
+	if army.rule_state.has("second_wind_start"):
+		state["second_wind_start"] = army.rule_state["second_wind_start"]
+		state["second_wind_uses"] = int(army.rule_state.get("second_wind_round_uses", {}).get(str(round_no), 0))
 	if SoloController.mission_scoring == "round_vp":
 		state["vp"] = [int(SoloController.mission_vp[0]), int(SoloController.mission_vp[1])]
 		state["vp_flavour"] = SoloController.mission_vp_flavour

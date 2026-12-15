@@ -123,9 +123,9 @@ func test_limited_stays_spent_across_a_controller_rebuild() -> void:
 ## let an unrelated fixture slip (an empty roster makes second_wind_candidate() return null for the
 ## wrong reason, and the test would pass while the bug is still there — that is exactly what the
 ## first draft of this test did).
-func _second_wind_pair(mgr: OPRArmyManager) -> Array:
+func _second_wind_pair(mgr: OPRArmyManager, count := 2) -> Array:
 	var out: Array = []
-	for i in range(2):
+	for i in range(count):
 		var c := _unit(mgr, 2, "Carrier%d" % i)
 		c.unit_properties["special_rules"] = ["Martial Prowess"]
 		c.unit_properties["faction_folder"] = "dark_elf_raiders"
@@ -188,6 +188,37 @@ func test_the_second_wind_cap_reopens_on_the_next_round() -> void:
 	assert_object(sc2.second_wind_candidate()) \
 		.override_failure_message("the cap binds per ROUND — round 2 owes its own Second Wind, but the restored counter is still blocking it.") \
 		.is_not_null()
+
+
+## GF Dark Elf Raiders v3.6.1, Martial Prowess: count carriers at the beginning of the game.
+func test_martial_prowess_keeps_the_starting_allowance_through_reload() -> void:
+	var previous := AiActRecorder.rules_epoch
+	for reserve in [false, true]:
+		for epoch in [146, 147]:
+			AiActRecorder.rules_epoch = epoch
+			var mgr := _mgr()
+			var army := _second_wind_pair(mgr, 4)
+			var fourth := army[3] as GameUnit
+			fourth.unit_properties["ambush_reserve"] = reserve
+			mgr.start_game()
+			if not reserve:
+				fourth.models[0].is_alive = false
+			var sc := _controller(mgr)
+			sc.spend_second_wind(sc.second_wind_candidate())
+			assert_bool(sc.second_wind_candidate() != null).is_equal(epoch == 147)
+			var sm := _save_mgr()
+			sm.army_manager = mgr
+			var saved: Dictionary = JSON.parse_string(JSON.stringify(sm._serialize_game_state()))
+			mgr.rule_state.clear()
+			sm._deserialize_game_state(saved)
+			var restored := _controller(mgr)
+			var second := restored.second_wind_candidate()
+			assert_bool(second != null).override_failure_message("epoch %d reserve %s" % [epoch, reserve]).is_equal(epoch == 147)
+			if second != null:
+				assert_bool(second != fourth).is_true()
+				restored.spend_second_wind(second)
+				assert_object(restored.second_wind_candidate()).is_null()
+	AiActRecorder.rules_epoch = previous
 
 
 # === A5 — Re-Deployment across a controller rebuild =============================================

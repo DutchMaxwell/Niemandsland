@@ -1111,6 +1111,7 @@
       "scripts/solo/solo_controller.gd:_no_shot_reason",
       "scripts/solo/solo_controller.gd:_plan_for_round",
       "scripts/solo/solo_controller.gd:_repel_ambush_note",
+      "scripts/solo/solo_controller.gd:_second_wind_pool",
       "scripts/solo/solo_controller.gd:_solve_position",
       "scripts/solo/solo_controller.gd:_spacing_zones_world",
       "scripts/solo/solo_controller.gd:_sticky_move_target",
@@ -1129,7 +1130,6 @@
       "scripts/solo/solo_controller.gd:mission_reserve_round",
       "scripts/solo/solo_controller.gd:nearest_human_unit",
       "scripts/solo/solo_controller.gd:nearest_hurtable_enemy",
-      "scripts/solo/solo_controller.gd:second_wind_candidate",
       "scripts/solo/solo_controller.gd:set_aside_ambush",
       "scripts/solo/solo_controller.gd:spell_candidates",
       "tools/position_parity.gd:<file>"
@@ -1395,6 +1395,7 @@
       "scripts/main.gd:_solo_capture_for_morale",
       "scripts/main.gd:_solo_core_round_end",
       "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_final_round_active",
       "scripts/main.gd:_solo_run_both_ai_game",
       "scripts/main.gd:_solo_show_game_summary"
     ],

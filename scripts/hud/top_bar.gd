@@ -187,6 +187,7 @@ func refresh() -> void:
 	show_link(link)
 	_next.text = source.text
 	_next.disabled = source.disabled
+	_next.tooltip_text = source.tooltip_text
 
 
 ## Draws a state into the chips (display only — also used to measure the widest state).
