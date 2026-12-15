@@ -60,7 +60,7 @@ func after_test() -> void:
 ## One run on fresh units. `rifle`: the bearer also carries a Rifle and shoots after the Advance (Fire), else it ends its
 ## activation (End). `core_run`: flag on, the Start/drop/Fire/End doors; else the table's own path. Returns what the comparison
 ## reads plus how many strike sentences stood before the Fire/End and in all.
-func _run(s: int, rifle: bool, core_run: bool, foe_rules := [], foe_ledger := {}) -> Dictionary:
+func _run(s: int, rifle: bool, foe_rules := [], foe_ledger := {}) -> Dictionary:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Att", "models": 10, "x_in": 0.0}), STRAFE_GUN)
 	if rifle:
 		var w := OPRApiClient.OPRWeapon.new()
@@ -79,9 +79,7 @@ func _run(s: int, rifle: bool, core_run: bool, foe_rules := [], foe_ledger := {}
 	for m in att.models:
 		m.node.set_meta("network_id", 901 + att.models.find(m))
 		m.node.set_meta("model_instance", m)
-	CoreActivation._env = 1 if core_run else 0
-	if core_run:
-		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
@@ -93,13 +91,12 @@ func _run(s: int, rifle: bool, core_run: bool, foe_rules := [], foe_ledger := {}
 		(m as ModelInstance).node.global_position = to
 		moves.append({"node": (m as ModelInstance).node, "inches": 6.0, "path": PackedVector2Array([Vector2(from.x, from.z), Vector2(to.x, to.z)])})
 	att.unit_properties["moved_round"] = 1   # what the drop door stamps (`_on_units_dropped`)
-	if core_run:
-		assert_bool(_main.attacked_unit_drag_refused(att, 6.0)).override_failure_message("seed %d: the drop was refused" % s).is_false()
+	assert_bool(_main.attacked_unit_drag_refused(att, 6.0)).override_failure_message("seed %d: the drop was refused" % s).is_false()
 	await _main._solo_human_strafing(moves)   # the drop door's strike: the table's, unless the core holds the activation
 	var at_drop := lines.filter(func(l: String) -> bool: return l.contains("passes over Def")).size()
 	if rifle:
 		await _main._run_human_attack(att, foe, false)
-	elif core_run:
+	else:
 		assert_bool(await CoreActivation.end(_main, att)).override_failure_message("seed %d: the End stayed open" % s).is_false()
 	_main.battle_log.entry_added.disconnect(tap)
 	var survivors: Array = foe.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
@@ -129,7 +126,7 @@ func _sweep(name: String, rifle: bool, foe_rules := [], want_alive: Array = [], 
 	if not table_strikes and seeds > want_alive.size():
 		bad.append("%d seeds exceed the %d pinned values" % [seeds, want_alive.size()])
 	for s in seeds:
-		var core := await _run(s, rifle, true, foe_rules, foe_ledger)
+		var core := await _run(s, rifle, foe_rules, foe_ledger)
 		hurt += 20 - (core["survivors"] as Array).size()
 		if not core["core_unit"]:
 			bad.append("seed %d: the bearer is no core unit in the door run" % s)
