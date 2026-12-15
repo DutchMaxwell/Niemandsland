@@ -15,7 +15,7 @@ const SCENARIO := "res://test/parity/scenarios/shoot/plain.json"
 const PINNED := {
 	0: "Def: 7 hits → 5 wounds land — Def loses 5 models",   # plural counts, half strength, the morale test fails
 	57: "Def: 7 hits → 7 wounds land — Def loses 7 models",   # no save holds, the morale test passes
-	49: "Def: 1 hit → 1 wound land — Def loses 1 model",   # the singular forms: one hit, one wound, a model
+	49: "Def: 1 hit → 1 wound lands — Def loses 1 model",   # the singular forms: one hit, one wound, a model
 }
 
 var _runner: GdUnitSceneRunner
