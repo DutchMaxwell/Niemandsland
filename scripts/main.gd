@@ -9171,7 +9171,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 					or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36
 			var reason := "in %s\" + line of sight" if sight_required else "in %s\""
 			var msg := "%s: no legal target for %s " + reason
-			var refusal := msg % [unit.get_name(), str(entry.get("name", "?")), str(entry.get("range_in", 0))]
+			var inches := str(entry.get("range_in", 0)).trim_suffix(".0")
+			var refusal := msg % [unit.get_name(), str(entry.get("name", "?")), inches]
 			battle_log.log_event(BattleLog.Category.GENERAL, refusal)
 			if spell_lesson:
 				_solo_show_toast(refusal + ". Choose Cast again and try another spell.")

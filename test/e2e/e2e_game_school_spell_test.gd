@@ -173,7 +173,10 @@ func _check_spell_refusal(caster: GameUnit) -> void:
 	assert_object(notice).override_failure_message("No visible explanation after choosing an out-of-range spell").is_not_null()
 	if notice != null:
 		assert_bool(notice.is_visible_in_tree()).is_true()
-		assert_str(notice.text).contains("no legal target for Psychic Terror")
+		var reason := "no legal target for Psychic Terror in 6\""
+		assert_str(notice.text).contains(reason)
+		assert_bool(_main.battle_log.entries().any(func(line: Dictionary) -> bool:
+			return reason in String(line.get("text", "")))).is_true()
 		assert_str(notice.text).contains("Cast again")
 		var card := _main.get_node("UI/LessonCard") as Control
 		assert_bool(card.get_global_rect().intersects(notice.get_global_rect())).is_false()
