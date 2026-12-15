@@ -758,6 +758,21 @@ impl NmlCore {
         vdict! { "ok" => true, "ids" => &eligible, "reasons" => &reasons }
     }
 
+    /// Keep row indices alongside the IDs so an unmatched roster can recover the exact live objects.
+    #[func]
+    fn activation_supplement(&self, ids: PackedStringArray, rows: PackedInt64Array, human: bool, pool: i32) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        if !rest.is_empty() || facts.len() != ids.len() || pool < 0 { return actcall::not_ok("passenger rows"); }
+        let (pending, total) = nml_core::state::activation_supplement(human, pool as usize, facts);
+        let mut passengers = PackedStringArray::new();
+        let mut indices = PackedInt64Array::new();
+        for i in pending {
+            passengers.push(&ids.as_slice()[i]);
+            indices.push(i as i64);
+        }
+        vdict! { "ok" => true, "ids" => &passengers, "indices" => &indices, "total" => total as i64 }
+    }
+
     /// Live roster facts only. A null ride flag means the unit is not embarked.
     #[func]
     fn live_unit_eligible(&self, activated: bool, alive: i64, host_alive: i64, held: bool, ride_held: Variant, ai: bool) -> bool {
