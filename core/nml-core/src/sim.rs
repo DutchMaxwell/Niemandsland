@@ -3,11 +3,8 @@
 //! `BattleSim.reply_threat` (:1003-1024), the expected reply that prices the
 //! planner's RICH leaf (ai_planner.gd:508-510).
 //!
-//! The two A/B seams are read from the corpus header (`Seams`, ai_planner.gd:
-//! 483-489), never guessed: `spacing` switches the `_spacing_fraction` clamp
-//! (battle_sim.gd:521-563, :590-592) on, `cast` switches the cast sub-phase
-//! (:602-607) on. With `cast` off the LEGACY spell rider inside the shoot
-//! branch runs instead (:621-628), which is what the shipped rollouts still do.
+//! The recording header selects `spacing_fraction` for movement limits (GF Core Rules v3.6.1,
+//! p. 1, Movement). The separate `cast` switch enables a pre-attack casting phase.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -90,10 +87,7 @@ pub const UNIT_SPACING_IN: f64 = 1.0;
 /// `SeparationChecker.DEFAULT_BASE_RADIUS_M` separation_checker.gd:81 — the
 /// fallback when a snapshot carries no radius for a model.
 pub const DEFAULT_BASE_RADIUS_M: f64 = 0.016;
-/// The `_spacing_fraction` binary search runs exactly 8 halvings
-/// (battle_sim.gd:552) and the fallback sweep exactly 8 descending samples
-/// (:558-561). Both counts are rule data: they set the granularity of the
-/// clamp, so a different number is a different game.
+/// Use eight halvings or eight descending samples in `spacing_fraction` to reproduce recorded moves.
 pub const SPACING_BISECTIONS: usize = 8;
 pub const SPACING_SAMPLES: usize = 8;
 
@@ -117,10 +111,7 @@ pub enum Unsupported {
     ActionKind(i64),
     /// The action names a unit the state does not carry.
     UnknownUnit,
-    /// A MOVED unit that also shoots: `_los_clear` (battle_sim.gd:666-670)
-    /// re-probes with the POST-move centre, and the recorded `los_pairs` of the
-    /// pre-move state cannot answer that. Never occurs in the recorded corpus
-    /// (`_policy_candidates` ai_planner.gd:517-545 pairs a shoot only with HOLD).
+    /// A shot after moving needs fresh sight (GF Core Rules v3.6.1, p. 1, Shooting). Recorded sight predates the move.
     MovedShootLos,
     /// `plan_with_rollout` scored nothing at all — the GDScript answers
     /// `{"used": false}` (ai_planner.gd:141-142), which is not a pick.
@@ -135,7 +126,7 @@ pub enum Unsupported {
     /// M2-4 ports it; until then the search declines rather than guesses.
     PlayoutArbitration,
     /// `AiPlanner.playout_net` is non-empty — every imagined activation is
-    /// steered by a trained network (`_policy_step_net`, :627-645), which is not
+    /// steered by a trained policy. Invoking a network is outside the
     /// rules code and is declined rather than approximated.
     NetPlayout,
     /// `AiMissionEval.fit_mode` — `score.rs` ports the HAND half only.
@@ -172,7 +163,7 @@ pub enum Unsupported {
     TooManyCandidates(usize),
 }
 
-/// `BattleSim._los_clear` battle_sim.gd:666-670, read off the recorded answers.
+/// Check recorded sight for shooting (GF Core Rules v3.6.1, p. 1, Shooting).
 /// No matrix = no `los_blocked` seam on the state = clear for every pair.
 #[inline]
 fn los_clear(state: &State, i: usize, j: usize) -> bool {
@@ -215,7 +206,7 @@ fn wounds_left(state: &State, i: usize) -> i64 {
 ///
 /// Inventory C12 (`Seams::hero_counts_in_size`, default off): a joined hero counts in the unit's size
 /// (GF/AoF v3.5.1 p.14), so a host with an attached hero measures the COMBINED living models against the
-/// combined starting size, the same basis as `main._solo_below_half_strength`.
+/// combined starting size (GF Core Rules v3.6.1, p. 1, Morale Tests, and p. 2, Hero).
 fn below_half(state: &State, statics: &[UnitStatic], us: &UnitStatic, i: usize, seams: Seams) -> bool {
     if hero_size_on(state, i, seams) {
         return at_or_below_half(combined_alive(state, i, seams), combined_total(statics, state, i, us));
@@ -294,7 +285,7 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
 /// other unit reads its own flag, and below 73 every unit does.
 ///
 /// From `EPOCH_94_PARITY_BATCH` only the unit's OWN flag counts (lead rule call 20.11.): a dead host's flag is stale once the hero
-/// recovered alone, so the lone hero rolls its die; the table's `_solo_test_unit_shaken` reads the same.
+/// recovered alone, so the hero rolls normally (GF Core Rules v3.6.1, p. 1, Shaken).
 fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         return state.shaken[i];
@@ -333,8 +324,7 @@ fn morale_quality(statics: &[UnitStatic], state: &State, i: usize, seams: Seams)
     best.unwrap_or(own)
 }
 
-/// The joined Hero whose Quality a morale test uses (the table's `_solo_morale_quality`): the first living attached Hero that beats the
-/// unit's own Quality, or the first living one while the host is dead. `None` when the unit tests with its own.
+/// Identify the Hero supplying the best living Quality for morale. The host wins ties (GF Core Rules v3.6.1, p. 2, Hero).
 fn morale_hero(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> Option<(usize, i64)> {
     if !rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) || !seams.hero_attach {
         return None;
@@ -454,7 +444,7 @@ fn morale_dither(i: usize, round: i64) -> f64 {
     ((i as f64 + 1.0) * 0.618_033_988_749_894_9 + round as f64 * 0.754_877_666_246_692_7).fract()
 }
 
-/// `BattleSim._apply_expected_wounds` battle_sim.gd:1131-1155 — expected unsaved
+/// For shooting (GF Core Rules v3.6.1, p. 1, Shooting), expected unsaved
 /// wounds fill model by model in ARRAY order.
 ///
 /// TWO rounding rules, one per caller. `rng = None` is `stochastic_rng == null`,
@@ -479,7 +469,7 @@ fn apply_expected_wounds(state: &mut State, ti: usize, ev: f64, rng: Option<&mut
     land_wounds(state, ti, left);
 }
 
-/// The casualty half of `_apply_expected_wounds` battle_sim.gd:1140-1155 — whole
+/// In `apply_expected_wounds` (GF Core Rules v3.6.1, p. 1, Shooting), whole
 /// wounds fill model by model in ARRAY order. Shared with the D1 dice path, so a
 /// real-dice volley kills exactly the models the EV volley would have.
 /// B8 (stage-0 freeze 02.10.) — how often a casualty found a WOUND slot with no
@@ -651,7 +641,7 @@ pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], rules_epoc
     out
 }
 
-/// Group `gi`'s wound-allocation choice (`_solo_wound_choice_matters`, main.gd:16939), opened where the group's landing
+/// Offer group `gi`'s allocation choice (GF Core Rules v3.6.1, p. 2, Deadly and Tough) when its landing
 /// starts: `deadly` Deadly wounds and `w` pool wounds land on `ti` (host + living joined heroes), which has 2+ living
 /// models and a mixed loadout or a Tough model, and either a Deadly wound or a pool smaller than its wounds is there to
 /// place. `None` = automatic: no choice named by the transcript (every seeded tray), or nothing to choose.
@@ -773,8 +763,8 @@ fn land_picked_or_auto(state: &mut State, ti: usize, id: &str, (w, exact): (i64,
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`, ruling D1) — a joined hero is part of the unit: the pool wounds the host's models
-/// cannot soak go on to its living joined heroes in `State::attached` order, heroes LAST (the table's
-/// `_solo_land_wounds` over the chain). Below 73, or without the attachment seam, the surplus is dropped.
+/// cannot absorb pass to living Heroes in attachment order (GF Core Rules v3.6.1, p. 2, Tough).
+/// Below epoch 73 or without `hero_attach`, discard the excess.
 pub(crate) fn land_pool_wounds(state: &mut State, ti: usize, w: i64, exact: bool, seams: Seams, log: &mut Vec<String>) {
     let mut left = land_wounds_with(state, ti, w, exact, seams.rules_epoch);
     if left <= 0 || !seams.hero_attach || !rule_on(seams.rules_epoch, EPOCH_73_V36) {
@@ -839,7 +829,7 @@ fn takedown_pick_cover_after(state: &State, ti: usize, cover: Cover, unit_flag: 
     in_cover || screened
 }
 
-/// Tray-exact S8 — `_solo_model_in_cover` and `_solo_model_label` for the Takedown pick: the centre probe of ITS square
+/// For each Takedown pick (GF Core Rules v3.6.1, p. 2, Takedown), return cover at the model's centre
 /// and the model's label. The table picks per profile (main.gd:4171), after the earlier Takedown groups of the volley landed
 /// inline, so this replays `land_takedown_groups` on a scratch copy of the target's slots: a killed pick is gone, a wounded
 /// one ranks first for removal and so never last for the sniper. A recorded node carries no board, so it keeps the unit's flag.
@@ -897,7 +887,7 @@ fn takedown_pick_info_after(
     (in_cover, screened, takedown_model_label(&kits, names, fallback_w, idx), n0 - pos.len() as i64)
 }
 
-/// Tray-exact S7 — `_solo_land_takedown_wounds` (main.gd, Bug 25 / TC-023): each Takedown group
+/// Treat the pick as a unit of one (GF Core Rules v3.6.1, p. 2, Takedown). Each group
 /// lands on ONE model, the attacker's pick `attacker_pick_target` = the target's most valuable
 /// living model (`casualty_order(..).last()`; the table's AI never snipes a joined hero), and the
 /// overkill is lost (a unit of [1] has nowhere to spill). Without kits the pick is the core's own
@@ -1071,10 +1061,10 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
 
 /// `_solo_tray_roll(model_count, 6, ...)` main.gd:7030 — the tray's SUCCESS
 /// target for a dangerous-terrain test, which the recording stamps on the roll.
-/// It is not the wound threshold: `_run_ai_dangerous` :7033 counts the **1s**.
+/// Each 1 causes a wound (GF Core Rules v3.6.1, p. 1, Dangerous Terrain).
 pub const DANGEROUS_TARGET: i64 = 6;
 
-/// `_run_ai_dangerous` main.gd:7032-7035 — a face of **1** is a wound to the
+/// In Dangerous Terrain (GF Core Rules v3.6.1, p. 1), each 1 deals a wound to the
 /// unit. Named rather than inlined because the roll's recorded TARGET is 6 and
 /// the two numbers are easy to read as one.
 #[inline]
@@ -1082,7 +1072,7 @@ pub(crate) fn dangerous_wounds(faces: &[u8]) -> i64 {
     faces.iter().filter(|&&f| f == 1).count() as i64
 }
 
-/// `main._solo_apply_mend`'s D3, counted off ONE tray face (:5247 maps
+/// Mend (GF Battle Brothers v3.6.1) rolls D3 on one die (faces
 /// 1-2→1, 3-4→2, 5-6→3 — `(face + 1) / 2` in integer arithmetic).
 #[inline]
 pub(crate) fn mend_d3(face: u8) -> i64 {
@@ -1097,7 +1087,7 @@ pub const MEND_RANGE_IN: f64 = 3.0;
 pub const MEND_TARGET: i64 = 1;
 
 /// BLOCK B1 — the heal primitive on the tray path's pre-attack slot:
-/// `_solo_apply_mend` main.gd:5227-5259 and `_solo_mend_pick` :5329-5365.
+/// Mend (GF Battle Brothers v3.6.1) uses one tray die after selecting a patient.
 /// Official text: "Once per activation, before attacking, pick one friendly
 /// model within 3\" with Tough, and remove D3 wounds from it."
 ///
@@ -1197,7 +1187,7 @@ pub(crate) fn tray_mend(
     if healed > 0 {
         next.wounds[pu][pm] += healed;
         // H-5a (Plan H): the heal reaches the table as a landing on the patient's capture slot (`wounds_left` above the
-        // model's own count = a heal, `CoreActivation.land_step`), and the table's own line (`_solo_apply_mend`) is said.
+        // model's own count = a heal, `CoreActivation.land_step`). Log the amount restored (GF Battle Brothers v3.6.1, Mend).
         // Lines and landings only: the die and the state are untouched, a seeded tray keeps neither.
         let gone = tray.dead_slots(pu);
         let slot = (0..).filter(|s| !gone.contains(s)).nth(pm).unwrap_or(pm);
@@ -7088,7 +7078,7 @@ fn land_hazardous_self(
     tally
 }
 
-/// MEL-PAR-F5 (`EPOCH_73_V36`) — a dead model's melee weapon is gone. The table (`_solo_attack_groups`) rolls a
+/// From epoch 73 count living melee bearers (GF Core Rules v3.6.1, p. 1, Melee). Scale attacks for a
 /// weapon carried by fewer models than the unit holds as `per-copy x min(living bearers, strikers)`, also with
 /// partial contact (G4-C8a: it never learns WHICH models touch either, and `count` is a real count since the
 /// base-edge measure). None = keep the pro-rata number (gate off, a bonus attack, a weapon every model
@@ -7286,13 +7276,7 @@ fn takedown_shot_gate(
 
 /// NML-1132 — `profiles_of`/`melee_profiles_of` over the TABLE's own MEMBER list:
 /// the host, then every ALIVE attached hero, each with its own weapons and its own
-/// survivor scaling. The live table has always built a volley that way
-/// (`main._run_ai_shooting` :2910-2941, "a shot per ranged weapon of the unit +
-/// attached heroes") and a melee strike phase too (`_solo_attack_groups`
-/// main.gd:4284-4290) — but the IMAGINATION read the host's weapons alone on both
-/// sides of the port, so the two agreed with each other and disagreed with the table:
-/// a rifle squad carrying a fusion-pistol hero was valued, targeted and charged as if
-/// the pistol did not exist. Mirrors `BattleSim._profiles_of(su, melee, d, state)`.
+/// survivor scaling (GF Core Rules v3.6.1, p. 2, Hero). Older estimates missed a joined Hero's fusion pistol.
 ///
 /// SEAM-GATED on `hero_attach` AND the vintage pin, exactly like `engage_gap_in`
 /// and `BattleSim._fold_hero_profiles` (battle_sim.gd:1055-1057): a corpus recorded
@@ -7797,7 +7781,7 @@ fn scourge_phantom_ev(
     total * crate::dice::SCOURGE_PHANTOM_WOUNDS as f64
 }
 
-/// `BattleSim._expected_melee_morale` battle_sim.gd:1111-1125 — the loser
+/// Apply the expected melee result (GF Core Rules v3.6.1, p. 1, Melee Results). The loser
 /// tests only while alive; a fail at or below half is a
 /// ROUT, and the loser leaves the board: wounds, positions and radii cleared,
 /// `alive` 0. `wound_frac` is deliberately NOT cleared — the GDScript leaves it
@@ -7895,18 +7879,13 @@ fn striking_models_edge(state: &State, mi: usize, ti: usize, rules_epoch: u32) -
 }
 
 /// The MEMBERS of a melee strike phase in the table's build order
-/// (`_solo_attack_groups` main.gd:4284-4290): the unit, then each attached hero,
+/// are the host followed by living attached Heroes (GF Core Rules v3.6.1, p. 1, Melee, and p. 2, Hero),
 /// each with its OWN melee set, Quality and fatigue flag. Melee has no range
 /// gate, so `keep` is every profile — the two `Shooter` arrays stay
 /// index-parallel and the shooting resolver's shape is reused, not copied.
 ///
-/// `seams.melee_reach` (W2 S0) is `_solo_attack_groups`' own
-/// `melee_count = solo_controller.striking_models_for(member, enemy)`
-/// (main.gd:4314-4317): each member scales by ITS OWN models within 2" of `ti`
-/// instead of its whole `alive` count. Off (the default) is today's behaviour.
-///
-/// G4-C8a (`EPOCH_73_V36`): the count is `striking_models_edge` whatever the knob says, as the table's
-/// `striking_models_for` always runs in the live game; the knob keeps its centre measure below 73.
+/// From epoch 73, count models within 3" by base edge using `striking_models_edge`.
+/// Older records count centres within 2" with `melee_reach`, otherwise all living models.
 fn melee_parts(statics: &[UnitStatic], state: &State, i: usize, ti: usize, seams: Seams) -> Vec<(usize, Scratch, Ctx)> {
     let mut parts: Vec<(usize, Scratch, Ctx)> = Vec::new();
     for &mi in std::iter::once(&i).chain(state.attached[i].iter()) {
@@ -7963,10 +7942,10 @@ fn melee_parts(statics: &[UnitStatic], state: &State, i: usize, ti: usize, seams
     parts
 }
 
-/// MEL-PAR-B14 (`EPOCH_73_V36`, table twin `_run_ai_melee`/`_run_human_melee`): a defender whose
+/// From epoch 73 (GF Core Rules v3.6.1, p. 1, Melee and Fatigue), a defender whose
 /// living chain (host plus joined heroes) carries no melee profile at all — an Assault weapon's melee
 /// copy counts, `unit::melee_profiles_at` builds it at this epoch — cannot strike back and is not
-/// made Fatigued by the fight. FAB-B4 (MEL-02b, the table's `_solo_strike_back_block` "spent" read): a
+/// made Fatigued by the fight. Under Limited (GF Core Rules v3.6.1, p. 2), a
 /// Limited melee profile the member already spent counts as absent, so an all-spent chain is "no melee".
 fn chain_has_no_melee(statics: &[UnitStatic], state: &State, i: usize) -> bool {
     std::iter::once(i)
@@ -7995,16 +7974,14 @@ fn chain_fear(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> 
 /// ONE side's strike phase on the tray, wounds LANDED. The landing is the point:
 /// the table resolves Impact, the charger's strikes and the strike-back as
 /// separate phases, and each later one is survivor-scaled by what the earlier
-/// ones killed (main.gd:8067-8102). Returns the PRE-Regeneration wounds it
-/// caused — the melee-winner tally, which is what the table compares — plus
+/// ones killed. From epoch 73 the score counts wounds taken after Regeneration
+/// (GF Core Rules v3.6.1, p. 1, Melee Results), plus
 /// block B13's Retaliate credit (the unsaved lash-back hits, credited to the
 /// DEFENDER's tally by the caller, main.gd:8056/:8079/:8099).
 ///
 /// Block B13 — Retaliate(X), main.gd:6146-6171. Measured like the table
 /// measures it: the trigger is what ACTUALLY LANDED on the defender
-/// (`landed_on_defender`, the post-Regeneration return of the pooled
-/// `_solo_land_wounds` :6148-6149 — here `absorb`'s wound count, the same
-/// wound-pool difference), not what the strikes rolled. `X` is the
+/// (the drop in wounds left, GF Alien Hives v3.6.1, Retaliate). `X` is the
 /// per-unit `retaliate_hits_per_wound` (`unit.rs::ctx_for`), so hits =
 /// per-wound x wounds TAKEN. The saves roll at the STRIKER's own
 /// Shielded-adjusted Defense with no AP (`dice::retaliate_saves_with_tray`),
@@ -8190,7 +8167,7 @@ fn strike_phase_closest(
         }
         // Reckless Piercing (epoch 7, main.gd:6017): the chain's buff stamp
         // and the TARGET's backfire stamp both ride the +AP fold —
-        // `_solo_reckless_ap(attacker, target)`'s net read.
+        // add one for each active effect this round (AoF Daemons of War v3.6.1, Reckless Piercing).
         att.reckless_ap = (next.reckless_ap_round[*mi] == next.round) as i64
             + (next.reckless_backfire_round[ti] == next.round) as i64;
         // FEAT PR 3 — the latch's melee read: "Piercing Feat" is
@@ -8445,7 +8422,7 @@ fn strike_phase_closest(
     let members: Vec<usize> = parts.iter().map(|(mi, _, _)| *mi).collect();
     let hazard_self = land_hazardous_self(statics, next, &members, seams, tray, shot);
     // B13: the table measures the lash-back on wounds actually TAKEN — the
-    // wound-POOL difference (`_solo_retaliate_hits` :4570, NML-937), snapshotted
+    // drop in wounds left (GF Alien Hives v3.6.1, Retaliate), snapshotted
     // BEFORE the landing like the table's `pools_before` (:6146) — overkill
     // wounds past the last model are lost and lash nothing back.
     let pool_before = wounds_left(next, ti);
@@ -8472,8 +8449,7 @@ fn strike_phase_closest(
     };
     let deadly_n: i64 = shot.deadly_groups.iter().map(|&(post, _)| post).sum();
     let mut alloc = if seams.tray_exact { open_alloc_id(next, ti, &alloc_id, (w, deadly_n), tray) } else { None };
-    // The table lands Deadly inline per weapon and says one line per weapon (`_solo_land_deadly_wounds`), then the report of the pool
-    // wounds, whose "takes N wounds" count includes the inline ones (`land_chain_report_said`).
+    // Report each Deadly weapon before pooled wounds (GF Core Rules v3.6.1, p. 2, Deadly).
     let side = next.player[si];
     let mut deadly_dealt = 0;
     let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
@@ -8575,9 +8551,8 @@ fn strike_phase_closest(
     // DAT-17a: the striker's grant is spent on wounds COMING IN (pre-Regeneration),
     // the same rule as the defender side — an all-ignored lash-back still spends it.
     let mut att_incoming = retaliated;
-    // Block C4 — Deathstrike / Self-Destruct death-half (`_solo_deathstrike_hits`
-    // main.gd:16698-16731, called at :6174 immediately after the Retaliate
-    // block): models KILLED by this phase's strikes lash out at the striker,
+    // After Retaliate, Deathstrike (GF Goblin Reclaimers v3.6.1) and Self-Destruct
+    // (GF Alien Hives v3.6.1) combine their ratings. The striker takes
     // X hits per killed model with X = `death_hits_per_kill` (the two
     // literals' summed rating, `maxi(rating, 1)` each). The hits save at the
     // STRIKER's Shielded-adjusted melee Defense with ap 0 — the same
@@ -8628,10 +8603,8 @@ fn strike_phase_closest(
     (caused, retaliated, hazard_self, scourge_taken)
 }
 
-/// The charge's Impact, pool by pool — `main._solo_charge_impact` :6292. The
-/// pools are resolved SEPARATELY because :6304 re-checks the defender's alive
-/// count before each one: an Impact pool that wipes the defender means the Heavy
-/// pool never rolls. Returns the pre-Regeneration wounds caused.
+/// Resolve Impact (GF Core Rules v3.6.1, p. 2) and Heavy Impact (GF Change Disciples v3.6.1).
+/// Skip further saves after a wipe. `tally_post_regen` excludes ignored wounds.
 /// Rules 3.6 (`EPOCH_73_V36`) — one Impact event with Parry: every pool's hit
 /// dice first, then the defender's Parry dice (capped at the hits taken),
 /// then the saves with the heavy pool's hits cancelled first.
@@ -8822,9 +8795,7 @@ fn impact_phase(
     caused
 }
 
-/// Block C4 — the SURVIVAL half of `Self-Destruct` (`_solo_self_destruct_post_melee`
-/// main.gd:17346-17370, called for BOTH combatants at main.gd:8431-8433 and
-/// :10456-10458): after both sides have finished attacking, every surviving
+/// Self-Destruct (GF Alien Hives v3.6.1) also applies after both sides attack. Each surviving
 /// carrier of `ui` is removed — "it is immediately killed", the table applies
 /// 9999 wounds with NO saves (main.gd:17363) — and the enemy takes X hits per
 /// removed model, X = the rule's own `maxi(rating, 1)` read off the alive count
@@ -8973,8 +8944,8 @@ fn live_morale_ctx(
         ctx.fearless = morale_fearless(statics, state, i, seams);
     }
     // The LIVE Banner/spell bonus, not the static one: `morale_fails_expected`
-    // reads `state.morale_bonus[i]` and `_solo_morale_bonus` (main.gd:6632) is
-    // the same live read, so the ROLLED target has to be too. Reading the static
+    // reads `state.morale_bonus[i]` (GF Core Rules v3.6.1, p. 1, Morale Tests).
+    // Start from that same bonus when rolling the test. Reading the static
     // profile instead is a whole point of target off on every Banner unit.
     // B2b: the live morale records join the Banner bonus in the SAME
     // [2,6]-clamped target the table builds (main.gd:8288-8296). Wave 2: a
@@ -9194,7 +9165,7 @@ fn command_banner(
     lost
 }
 
-/// The table's lines before the test die (`_solo_morale_test`), for a unit that rolls one: the rating and the Banner family name the
+/// Before rolling (GF Core Rules v3.6.1, p. 1, Morale Tests), show the rating and Banner family with the
 /// bonus they add (the bonus is the stamped share minus what a cause or the Valiant band took back out, so spell tokens stay out of
 /// it), then the live spell tokens ("<spell> +1: ... passes on N+"), a Great Banner token left out when a rule forced the test.
 /// The target is the one the die is rolled against. Shared by the ordinary test and the Mind Control family's.
@@ -9236,7 +9207,7 @@ fn morale_bonus_source(us: &UnitStatic, bonus: i64) -> String {
     if bonus > rating { format!("Morale({rating}) + {family}") } else { format!("Morale({rating})") }
 }
 
-/// `main._solo_morale_test` :8305 on the played path — the tray twin of
+/// Roll morale (GF Core Rules v3.6.1, p. 1, Morale Tests), the tray counterpart to
 /// `morale_fails_expected`, with No Retreat's self-wounds landed regen-free
 /// ("can't be ignored") and the Rout half clearing the unit off the board
 /// exactly as `expected_melee_morale` does. A test shooting or melee caused.
@@ -9308,7 +9279,7 @@ pub(crate) fn tray_morale_step(
         shot.log.push(format!("Shaken: {} is the unit of its dead host {host}, which is Shaken — the test fails without a die", us.name));
     }
     if shaken {
-        // The table's `_solo_morale_test` says it before the outcome line: a lone hero's test is its host's (the unit it was aimed at).
+        // Report automatic failure before the outcome (GF Core Rules v3.6.1, p. 1, Shaken).
         say_rule(tray, "morale", state.player[i], || format!("{shown} is already Shaken — automatically fails morale ({CITE})"));
     }
     // EPOCH_39_MORALE_RATING — rules-must-log (main.gd:8596-8602): the test
@@ -9336,7 +9307,7 @@ pub(crate) fn tray_morale_step(
         if standalone || unit_wounds { morale_wounds_left(state, i, seams) } else { wounds_left(state, i) },
         tray,
     );
-    // Rules 3.6 rules-must-log (main.gd `_solo_morale_test`): a unit Fearless by MOST of its models names the
+    // For a Fearless majority (GF Core Rules v3.6.1, p. 2, Fearless), show the model
     // count when it draws the recovery die - the die follows the test die, or stands alone for a Shaken unit.
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && ctx.fearless && r.rolls.len() > usize::from(!shaken) {
         let (with, total) = fearless_models(statics, state, i, seams);
@@ -9345,15 +9316,14 @@ pub(crate) fn tray_morale_step(
             say_rule(tray, "morale", state.player[i], || format!("Fearless: {with} of {total} models of {} have it — most do, so the whole unit counts", us.name));
         }
     }
-    // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (table `_solo_morale_test`, #2804).
+    // From epoch 81 automatic failure spends no single-use bonus (GF Core Rules v3.6.1, p. 1, Shaken).
     if !(shaken && rule_on(seams.rules_epoch, crate::acts::EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF)) {
         mods::spend_once_except(state, i, &[mods::Role::Morale], melee, |r| {
             skip_gb && &*r.name == "Great Banner"
         });
     }
     let self_wounds = shot.absorb(r);
-    // `MoraleArgs::land` (the doors only): the test lands what it did on the whole chain, as the table's `_solo_apply_wounds`
-    // did - No Retreat's self-wounds host first, heroes last (p.15), the owner's picks first when it was asked - and says
+    // For No Retreat (GF Alien Hives v3.6.1), `land` applies picks, then host wounds before Hero wounds, and logs
     // the outcome line; its landing report goes ahead of that line, a rout's after it.
     let land = standalone && args.land;
     let before = if land { chain_snapshot(state, i, tray) } else { None };
@@ -9368,8 +9338,7 @@ pub(crate) fn tray_morale_step(
     } else {
         land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
     }
-    // One-core P3 step 26: the table's outcome line after the last morale die (`_solo_morale_test`'s match,
-    // main.gd:13170-13184); its dice line stays the tray's. Every cause reaches that one match on the table.
+    // Report the outcome after the last die (GF Core Rules v3.6.1, p. 1, Morale Tests and Melee Results).
     if !standalone || land {
         let text = match outcome {
             Morale::Passed => format!("{shown} passes morale"), Morale::Shaken => format!("{shown} fails morale — Shaken"),
@@ -9437,11 +9406,8 @@ fn strike_back_answer(next: &State, si: usize, ti: usize, tname: &str, tray: &mu
     d
 }
 
-/// The whole CHARGE melee on the tray — `main._solo_resolve_ai_charge`
-/// :8039-8118 in its own order: Counter's pre-phase (flagged), Impact (:8067),
-/// the charger's strikes (:8081), the strike-back (:8100), the melee result
-/// (:8110). UNWIELDY swaps the charger BEHIND the strike-back (:8073-8078);
-/// Counter and Impact keep their slots either way.
+/// From epoch 73 resolve Impact before Counter (GF Core Rules v3.6.1, p. 2, Impact and Counter).
+/// Then resolve the charge and strike-back, reversed for Unwieldy (GF Alien Hives v3.6.1).
 ///
 /// Returns the loser of the melee — the destroyed side from epoch 65, else
 /// the side that caused fewer wounds (Fear(X) adds to the score only).
@@ -9521,7 +9487,7 @@ fn tray_charge_closest(
     }
     // Audit 2026-09-13 §2.2, strike-order half — main.gd:8268-8274: at the
     // CURRENT epoch the defender's Counter weapons run a whole COUNTER_ONLY
-    // strike phase BEFORE Impact, counted into the defender's tally; only
+    // strike phase after Impact (before it in epochs 13–72), credited to the defender. Only
     // the NON-counter weapons remain for the normal strike-back slot
     // (:8315). Below the epoch the core keeps its marker-only reading.
     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
@@ -9544,7 +9510,7 @@ fn tray_charge_closest(
             shot.log.push(format!("Counter: {name} strikes first"));
         }
     }
-    // Rules 3.6 (`EPOCH_73_V36`, table twin `_run_ai_melee`/`_run_human_melee`): Impact rolls before
+    // From epoch 73, roll Impact (GF Core Rules v3.6.1, p. 2, Impact) before
     // either side strikes, so it moves ahead of the Counter phase, which keeps its alive gates (an
     // Impact wipe leaves none). The Counter cut of the Impact dice is read before any strike either way.
     let impact_first = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
@@ -9725,11 +9691,7 @@ fn tray_charge_closest(
 /// 131 charges — which is why this is seam-gated OFF: those recordings are the
 /// dice oracle, and an oracle that plays an illegal target still has to replay.
 ///
-/// WHAT THIS DOES NOT DO, stated so the seam is not read as more than it is:
-/// there is no per-model SPILL. Wounds fill the host and stop there; the hero
-/// starts taking them only once its host has no living models, which is p.14's
-/// "fights on alone" reached an activation later than the table's own
-/// allocation (`main.gd:10823` -> `_solo_wound_models`) reaches it.
+/// Target selection leaves excess wounds to `land_pool_wounds` (GF Core Rules v3.6.1, p. 2, Hero and Tough).
 ///
 /// Seam-gated on `hero_last` AND `hero_attach`, like every other chain read in
 /// this file: without the fold the resolver does not believe in the chain at all.
@@ -9772,7 +9734,7 @@ pub(crate) fn stamp_moved(state: &mut State, si: usize, hero_attach: bool, rules
     }
 }
 
-/// `BattleSim._unit_group` battle_sim.gd:528-547 as a membership test — is unit
+/// For movement spacing (GF Core Rules v3.6.1, p. 1, Movement), is unit
 /// `oi` part of the group `key_i` moves and ends as? That is `key_i` itself plus
 /// its attached heroes, plus (only when `include_host`) its host. Only the
 /// attached-heroes half mirrors `SoloController._spacing_zones_world`; the host
@@ -9857,7 +9819,7 @@ impl SpacingObstacles {
     }
 }
 
-/// `BattleSim._spacing_fraction` battle_sim.gd:550-620 — the largest fraction
+/// For unit separation (GF Core Rules v3.6.1, p. 1, Movement), find the largest fraction
 /// of `delta` that leaves every mover model clear of every OTHER alive unit's
 /// models (horizontal distance only, the `control_gap_in` convention).
 ///
