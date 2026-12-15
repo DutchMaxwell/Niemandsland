@@ -3090,6 +3090,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_a_displaced_landing_pays_the_move_dangerous_count() {
+        let st = two_unit_state(vec![[0.0; 3]], vec![[0.6, 0.0, 0.0]]);
+        let mut land = stay_put(EPOCH_73_V36, &st, &dangerous_board());
+        land.notes.dangerous_models = 1;
+        let edge = 0.0005_f32;
+        // A Vector3 component is f32. Its nearest half millimetre widens just above the f64 cutoff.
+        for (x, expected) in [(0.0, None), (edge.next_down(), None), (edge, Some(1)), (edge.next_up(), Some(1))] {
+            land.end[0] = [x, 0.0, 0.0];
+            assert_eq!(land.landed_dangerous(&st), expected, "{x:?}");
+        }
+        land.end[0] = [0.0, 0.001, 0.0];
+        land.notes.dangerous_models = 0;
+        assert_eq!(land.landed_dangerous(&st), Some(0));
+    }
+
+    #[test]
     fn red_a_torn_unit_that_stays_put_is_gathered_from_rules_3_6() {
         let (state, t) = torn_row();
         let land = stay_put(EPOCH_73_V36, &state, &t);
