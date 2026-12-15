@@ -1184,6 +1184,9 @@ pub const PENDING_EPOCH_JOINED_SHOOTING_AURA: u32 = 148;
 /// Human Rush intents allow a shot with Quick Shot. Earlier sessions keep the blanket refusal.
 pub const PENDING_EPOCH_HUMAN_QUICK_SHOT: u32 = 149;
 
+/// Hit & Run requires a weapon to fire or a melee to take place. Older records keep the declared action.
+pub const PENDING_EPOCH_HIT_AND_RUN_ATTACK: u32 = 151;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

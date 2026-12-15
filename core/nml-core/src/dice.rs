@@ -850,6 +850,8 @@ pub struct BlastSpill {
 /// What one shooting activation did on the tray.
 #[derive(Debug, Default, Clone)]
 pub struct ShootResult {
+    /// A ranged weapon actually rolled attacks, even if none hit. Only regular volley groups contribute to the activation.
+    pub volley_fired: bool,
     /// Unsaved wounds after Deadly, Shred and Regeneration — handed to the
     /// trainer's OWN casualty machinery, which decides who dies.
     pub wounds: i64,
@@ -2554,6 +2556,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         } else {
             tray.owner_next(sh.att.unit);
             let faces = tray.roll(n as usize);
+            out.volley_fired = true;
             out.rolls.push(Roll { kind: "attack", count: n, target, faces: faces.clone(), owner: sh.owner.into() });
             faces
         };
