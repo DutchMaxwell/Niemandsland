@@ -666,3 +666,7 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
+
+
+static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
+	return main._engine_enemy(attacker, target)
