@@ -73,7 +73,7 @@ func _unit(pid: int, uname: String, unit_rules: Array = [], weapon_rules: Array 
 	return u
 
 
-## One-core release (0.3.16): the flag is ON unless the kill switch NML_ONE_CORE_ACTIVATION is "0" or "off".
+## Check that the retired environment setting cannot disable the core.
 func _enabled_with_env(raw: String) -> bool:
 	var saved := OS.get_environment("NML_ONE_CORE_ACTIVATION")
 	OS.set_environment("NML_ONE_CORE_ACTIVATION", raw)
@@ -111,15 +111,10 @@ func test_an_explicit_one_keeps_the_flag_on() -> void:
 	assert_bool(_enabled_with_env("1")).is_true()
 
 
-func test_the_kill_switch_takes_the_old_path_at_every_door() -> void:
+func test_a_human_unit_at_an_ai_table_uses_the_activation_lifecycle() -> void:
 	var gu := _unit(1, "Rifles")
 	_main.solo_ai_slots = {2: true}
 	assert_bool(CoreActivation.is_lifecycle_unit(_main, gu)).is_true()
-	CoreActivation._env = 0   # what NML_ONE_CORE_ACTIVATION=0 resolves to
-	assert_bool(CoreActivation.applies(_main)).is_false()
-	assert_bool(CoreActivation.is_lifecycle_unit(_main, gu)).is_false()
-	assert_bool(CoreActivation.is_core_unit(_main, gu)).is_false()
-	assert_bool(CoreActivation.on_move_path(_main, gu)).is_false()
 
 
 func test_a_bare_unit_with_one_plain_weapon_is_plain() -> void:
@@ -144,12 +139,6 @@ func test_an_attached_hero_makes_a_unit_not_plain() -> void:
 	assert_bool(CoreActivation.is_plain(hero)).override_failure_message("the joined hero").is_false()
 	host.unit_properties["attached_heroes"] = [hero]
 	assert_bool(CoreActivation.is_plain(host)).override_failure_message("the host with a hero").is_false()
-
-
-func test_applies_is_false_with_the_flag_off() -> void:
-	_main.solo_ai_slots = {2: true}
-	CoreActivation._env = 0
-	assert_bool(CoreActivation.applies(_main)).is_false()
 
 
 func test_applies_is_true_on_a_hotseat_automatic_table() -> void:
@@ -710,13 +699,6 @@ func test_a_denied_unit_opens_a_session_without_core_bands() -> void:
 	assert_dict(CoreActivation.bands(_main, f)).is_not_empty()
 
 
-func test_no_session_opens_with_the_flag_off() -> void:
-	var u := _human("Rifles")
-	CoreActivation._env = 0
-	assert_bool(CoreActivation.open_session(_main, u)).is_false()
-	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
-
-
 ## R6: a unit that comes back moved but not activated (an MP rejoin) starts where the ledger says its round began, not
 ## where it stands, so a new Start cannot launder the move.
 func test_a_unit_that_moved_this_round_starts_at_its_ledger_start() -> void:
@@ -992,18 +974,6 @@ func test_activate_off_turn_in_an_agreed_room_starts_nothing() -> void:
 	_end_session()
 
 
-## Step 29: with the flag off the door activates as today. A second human unit keeps the round open, and the frames let
-## the AI's owed reply finish before the table is freed.
-func test_with_the_flag_off_activate_activates_as_today() -> void:
-	var u := _human("Rifles")
-	_human("Reserves")
-	CoreActivation._env = 0
-	await _main.radial_menu_controller.card_start_activation(u)
-	assert_bool(u.is_activated).is_true()
-	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
-	await _runner.simulate_frames(10)
-
-
 ## Step 30: a real drag start of `objs` (the object_manager_test pattern); the objects it lifted. A started drag is
 ## cancelled again, so the models stand where they stood.
 func _lifted(objs: Array) -> Array:
@@ -1048,7 +1018,7 @@ func test_a_drag_while_another_activation_is_open_names_it() -> void:
 
 
 ## Step 30 (O14 (1b)): a "Furious" unit is blocked the same way; terrain is never blocked; a joined hero moves with its
-## started host; with the flag off every unit drags.
+## started host.
 func test_the_drag_gate_covers_every_lifecycle_unit_and_nothing_else() -> void:
 	var furious := _human("Berserkers", ["Furious"])
 	assert_bool(_drag_starts([_node(furious)])).override_failure_message("Furious dragged").is_false()
@@ -1062,8 +1032,6 @@ func test_the_drag_gate_covers_every_lifecycle_unit_and_nothing_else() -> void:
 	assert_array(_lifted([_node(host), _node(hero)])).override_failure_message("hero left behind") \
 		.contains_exactly_in_any_order([_node(host), _node(hero)])
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 0
-	assert_bool(_drag_starts([_node(furious)])).override_failure_message("flag off").is_true()
 
 
 ## ---- R2: a roll goes to the unit the core names by roster key, never by display name ----
@@ -1319,8 +1287,7 @@ func test_a_group_turn_inside_an_activation_writes_a_ledger_drop_and_sends_it() 
 	_end_session()   # the recording transport is not in the tree: free it inside the case (no orphan)
 
 
-## Step 65a: no drop without an open activation (flag on), for a unit that is not a lifecycle unit (a table without an AI
-## seat), and with the flag off - each tool leaves the ledger as today.
+## Formation and rotation leave no drop before Start or outside the activation lifecycle.
 func test_a_formation_without_an_open_activation_leaves_no_drop() -> void:
 	var u := _human("Rifles")
 	var drops: Array = [0]
@@ -1332,12 +1299,11 @@ func test_a_formation_without_an_open_activation_leaves_no_drop() -> void:
 	_main.object_manager.arrange_selected_in_rows(2)
 	assert_int(drops[0]).override_failure_message("a drop for a unit that is not a lifecycle unit").is_equal(0)
 	_main.solo_ai_slots = {2: true}
-	CoreActivation._env = 0
 	_main.object_manager.arrange_selected_arrow()
 	_main.object_manager.begin_rotation_capture()
 	_main.object_manager.rotate_selected_group(90.0)
 	_main.object_manager.commit_rotation_capture()
-	assert_int(drops[0]).override_failure_message("a drop with the flag off").is_equal(0)
+	assert_int(drops[0]).override_failure_message("a drop without an open activation").is_equal(0)
 	assert_array(_main.move_trails.ledger.entries_for_unit(u.unit_id)).is_empty()
 
 
@@ -1406,16 +1372,6 @@ func test_declared_mode_is_the_cores_kind() -> void:
 		_main.object_manager.set_movement_cap(mode)
 		got.append(CoreActivation.declared_mode(_main))
 	assert_array(got).is_equal([1, 2, 3])
-
-
-## Step 31: with the flag off the row is today's: Off shown, an Off selector stays Off for a plain human unit.
-func test_with_the_flag_off_the_selector_row_is_as_today() -> void:
-	var u := _human("Rifles")
-	CoreActivation._env = 0
-	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
-	_pick([_node(u, 0), _node(u, 1)])
-	assert_bool(_off_shown()).is_true()
-	assert_int(_cap()).is_equal(ObjectManager.MovementCap.OFF)
 
 
 ## ---- step 65: the formation tools and the group rotation pass the drag gate ----
@@ -1647,7 +1603,7 @@ func test_a_refused_drop_snaps_back_and_tells_the_other_table() -> void:
 	GraphicsSettings.enforce_movement_limit = was
 
 
-## Flag off, and flag on without a Start: the drop is exactly as today - no core call, no line, no toast, no session.
+## Before Start a drop leaves no line, toast or session.
 func test_a_drop_without_an_open_activation_is_as_today() -> void:
 	var was: bool = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
@@ -1655,10 +1611,7 @@ func test_a_drop_without_an_open_activation_is_as_today() -> void:
 	var over := "Rifles: a model moved 13.0\" - the Advance allowance is 6.0\"."
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)   # a declared mode: only the Start is missing
 	_shift(u, 13.0)
-	assert_bool(_main.attacked_unit_drag_refused(u, 13.0)).override_failure_message("flag on, not started").is_false()
-	CoreActivation._env = 0
-	assert_bool(CoreActivation.open_session(_main, u)).override_failure_message("a session with the flag off").is_false()
-	assert_bool(_main.attacked_unit_drag_refused(u, 13.0)).override_failure_message("flag off").is_false()
+	assert_bool(_main.attacked_unit_drag_refused(u, 13.0)).override_failure_message("not started").is_false()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
 	assert_int(_log_lines(over).size()).is_equal(0)
 	assert_int(_toasts(over).size()).is_equal(0)
@@ -1979,19 +1932,14 @@ func test_a_shot_without_an_open_activation_is_refused(timeout := 120000) -> voi
 	assert_int(_toasts("Activate Rifles first.").size()).is_equal(1)
 
 
-## Not the core's: a target with a state the deny slice refuses (H-30), the flag off - the old path runs (false). A Charge
-## selector is refused now (see core_human_small_clauses_test).
-func test_a_special_target_and_the_flag_off_leave_the_shot_to_the_old_path() -> void:
+## A target with vengeance markers stays outside the human shooting slice (H-30).
+func test_a_special_target_leaves_the_shot_unresolved() -> void:
 	var units := _shot_units()
 	var att: GameUnit = units[0]
 	var foe: GameUnit = units[1]
 	_started(att, ObjectManager.MovementCap.ADVANCE, 0.0)
 	foe.unit_properties["vengeance_markers"] = 1
 	assert_bool(await CoreActivation.human_shoot(_main, att, foe)).override_failure_message("a special target").is_false()
-	foe.unit_properties.erase("vengeance_markers")
-	foe.unit_properties["special_rules"] = []
-	CoreActivation._env = 0
-	assert_bool(await CoreActivation.human_shoot(_main, att, foe)).override_failure_message("the flag off").is_false()
 	assert_int(_log_lines("Activate Rifles first.").size()).is_equal(0)
 	assert_bool(CoreActivation.session_open(att.unit_id)).is_true()
 

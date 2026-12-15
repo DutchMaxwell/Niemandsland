@@ -1,5 +1,5 @@
-//! NML-1073 M4-5 — `MovementPlanner.plan_unit_step` (movement_planner.gd:499)
-//! and `_plan_unit_step_unified` (:899), the TOP of the movement port.
+//! NML-1073 M4-5 — `plan_unit_step`
+//! and `unified`, the TOP of the movement port.
 //!
 //! This is the whole pipeline in one place, and it is deliberately thin: every
 //! stage below it was ported and gated on its own, so all this file owes is the
@@ -9,7 +9,7 @@
 //!   plan_sequential_flow   -> endpoints + trails + flow_order   (mv::flow, M4-4)
 //!   solve_formation        -> the least-violating configuration (mv::form, M4-5)
 //!   _append_trail_finals   -> the solver's move drawn onto the trail
-//!   _cap_difficult_polylines -> the p.11 6" per-polyline cap     (mv::cap, M4-5)
+//!   cap_difficult_polylines -> the p.11 6" per-polyline cap     (mv::cap, M4-5)
 //! ```
 //!
 //! THE TWO GUARDS, in the order the GDScript applies them (:501-508):
@@ -47,7 +47,7 @@ pub struct Planned {
     pub planned: Vec<V2>,
     /// The `trails` out-array as the pipeline left it — the recorder's `trails`.
     pub trails: Vec<Vec<V2>>,
-    /// `opts["flow_order"]`, written back by `_plan_unit_step_unified` (:906).
+    /// `opts["flow_order"]`, written back by `unified`.
     pub flow_order: Vec<i64>,
     /// `solve_formation`'s per-sweep trace — compared against
     /// `trace.solve_passes`. Empty when the solver short-circuited.
@@ -131,7 +131,7 @@ pub fn plan_unit_step_cfg(call: &MoveCall, cfg: ThetaCfg, bend: PlanBend) -> Pla
     )
 }
 
-/// `MovementPlanner._plan_unit_step_unified` — movement_planner.gd:899.
+/// `unified`.
 #[allow(clippy::too_many_arguments)]
 pub fn unified(
     model_pos: &[V2],

@@ -1,10 +1,10 @@
 //! NML-1073 — the MOVE as the TABLE executes it, over a `State`: `charge_move`
 //! (M5 D5-2, aimed at a target's near face) and `plain_move` (aimed at a
-//! destination the caller picked), both through the one `_execute_move` body.
+//! destination the caller picked), both through the one `Move::execute` body.
 //!
 //! The chain on the table is `_charge_move` (solo_controller.gd:8582, the aim)
-//! -> `_move_toward` (:4558) -> `_execute_move` (:4769, the band and the passes)
-//! -> `_plan_positions` (:6136, the `plan_unit_step` call) -> the M4 port. This
+//! -> `_move_toward` -> `Move::execute` (the band and the passes)
+//! -> `Move::build_call` (the `plan_unit_step` call) -> the M4 port. This
 //! file is that chain built from a `State` instead of from live `GameUnit`
 //! nodes, so the fast core lands a charge where the table lands it and can
 //! measure the arc the melee snap has to fit into (`last_move_remaining_in`
@@ -112,10 +112,10 @@ pub struct Landing {
     pub arc_in: f64,
     /// `last_move_climb_in` — the largest climb any model's route paid over a container edge, 0 when none.
     pub climb_in: f64,
-    /// `_dangerous_trail_flags(trails, trail_radii_m)` :5036, in `movers` order:
+    /// `Move::crosses_dangerous` for each trail and radius, in `movers` order:
     /// did this model's ROUTE cross a DANGEROUS cell? Read off the trails at the
     /// same point the table reads them — after the distance-truth trim, BEFORE
-    /// `_retrace_to` (:5053) rewrites them toward the gated endpoint. Always
+    /// `retrace_to` rewrites them toward the gated endpoint. Always
     /// false for a Flying unit, which ignores terrain effects while moving (p.13).
     pub dangerous: Vec<bool>,
     /// The per-model polylines `last_move_paths` publishes: the route RETRACED to the gated endpoint (`retrace_to`).
@@ -131,13 +131,13 @@ pub struct Landing {
     pub notes: MoveNotes,
 }
 
-/// The table's log of one move (`_execute_move`): clamp-note counts, the Dangerous count and its causes. Outcome-neutral
+/// The table's log of one move (see `MoveNotes`): clamp-note counts, the Dangerous count and its causes. Outcome-neutral
 /// metadata for the move door; no recorded act reads it (ADR 0002), so it has no epoch of its own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MoveNotes {
-    /// `_cut_fliers_to_rest_legal`: fliers cut back to their first rest-legal spot (Flying clamp note).
+    /// `gate::rest_legal_cut`: fliers cut back to their first rest-legal spot (Flying clamp note).
     pub flier_cut: usize,
-    /// AIG-L6 `_retrace_wall_true`: models kept on their own side of a wall (`wall_kept`).
+    /// AIG-L6 `wall_true`: models kept on their own side of a wall (`wall_kept`).
     pub wall_kept: usize,
     /// AIG-L6b: models stopped short of a container or its wall (`container_cut`).
     pub container_cut: usize,
@@ -156,7 +156,7 @@ pub struct MoveNotes {
     pub goal_in_danger: bool,
     /// `goal_in_unstable` (rules 3.6): a move over 6" whose rigid targets land in an Unstable ruin.
     pub goal_in_unstable: bool,
-    /// `_dangerous_count`: models that take the p.12 test (route, stood in it at the start, or the carried rule).
+    /// `Move::danger_notes`: models that take the p.12 test (route, stood in it at the start, or the carried rule).
     pub dangerous_models: usize,
     /// Of those, models that stood in or at the field at the start (`stood`).
     pub stood: usize,
@@ -168,7 +168,7 @@ pub struct MoveNotes {
     pub unstable: bool,
 }
 
-/// #3090 `_danger_detour`'s clamp note.
+/// #3090 `Move::danger_detour`'s clamp note.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Detour {
     /// The sideways goal shift in inches (+ = right of travel); 0 when the unit stops short instead.
@@ -398,7 +398,7 @@ fn plan_unit_move(pos: &[V3], target: V3, max_in: f64) -> V3 {
     [dest[0] - anchor[0], 0.0, dest[2] - anchor[2]]
 }
 
-/// `_targets_in_difficult` :5144 / `_targets_in_dangerous` :5160 — would the
+/// `targets_in` with `terrain::is_difficult` or `terrain::is_dangerous` — would the
 /// RIGID move's per-model targets land (base edge included) in that class?
 fn targets_in(
     pos: &[V3],
@@ -416,7 +416,7 @@ fn targets_in(
     pos.iter().any(|p| terrain::base_in_terrain(geom::add(*p, delta), radius_m, t, class))
 }
 
-/// #3090 (`EPOCH_93_DANGER_RULES_RIDER`, table twin `_goal_in_dangerous`): does the unit's own GOAL, its centre at the
+/// #3090 (`EPOCH_93_DANGER_RULES_RIDER`, `goal_in` with `terrain::is_dangerous`): does the unit's own GOAL, its centre at the
 /// end of the rigid move, land (base edge included) in that class? One model's rigid corner no longer decides.
 fn goal_in(pos: &[V3], goal: V3, reach_in: f64, radius_m: f64, t: &Terrain, half: [f64; 2], class: fn(i32) -> bool) -> bool {
     if !t.is_valid() || pos.is_empty() {
@@ -427,7 +427,7 @@ fn goal_in(pos: &[V3], goal: V3, reach_in: f64, radius_m: f64, t: &Terrain, half
     terrain::base_in_terrain(geom::add(geom::centre(&owned), delta), radius_m, t, class)
 }
 
-/// `_terrain_grid_in` :5254 — the typed 3" cell grid plus its avoid set.
+/// `terrain_cells` — the typed 3" cell grid plus its avoid set.
 fn terrain_cells(t: &Terrain, board: [f64; 2], avoid_diff: bool, avoid_dang: bool) -> (Grid, CellSet) {
     let mut grid = Grid::default();
     let mut avoid = CellSet::default();
@@ -456,7 +456,7 @@ fn terrain_cells(t: &Terrain, board: [f64; 2], avoid_diff: bool, avoid_dang: boo
     (grid, avoid)
 }
 
-/// The 1"-cell sweep `_avoid_fine_cells_in` :5296 and `_forbid_cells_in` :5335
+/// The 1"-cell sweep `avoid_fine` and `forbid_cells` in `Move::build_call`
 /// share: the move's own AABB plus a margin, clamped to the board, one
 /// predicate per cell CENTRE in world metres.
 fn fine_cells(
@@ -543,7 +543,7 @@ fn spacing_zones(
 
 /// Everything one move's plan passes need that does not change between them —
 /// the two passes differ ONLY in the granted band and the avoid-difficult flag
-/// (`_execute_move` :4791-4805), so those two stay arguments and the rest lives
+/// (`Move::execute`), so those two stay arguments and the rest lives
 /// here instead of in a sixteen-parameter signature. `plan_once` (below) reads
 /// none of this as charge-specific, so a future non-charge caller builds one of
 /// these too — only `allow_contact` tells `build_call` which move it is.
@@ -554,7 +554,7 @@ struct Move<'a> {
     t: &'a Terrain,
     si: usize,
     /// The charge target — `None` for a non-charge move, which has none
-    /// (`_execute_move`'s `charge_target` argument defaults to `null`, :4785).
+    /// (the legacy `charge_target` argument defaults to `null`, see `Move::ci`).
     ci: Option<usize>,
     movers: Vec<Mover>,
     /// `_positions_of(models)` :4772, world metres, in `movers` order.
@@ -581,7 +581,7 @@ struct Move<'a> {
     player: bool,
 }
 
-/// `_plan_positions` :7645-7648 — the walls the solve sees and the container edges it climbs instead (heights B2,
+/// `Move::build_call` — the walls the solve sees and the container edges it climbs instead (heights B2,
 /// GF p.11). From `EPOCH_73_V36` a container's edges leave the walls and are priced as ledges: a leg over one pays
 /// its height, a model never ends mid-climb. Flying ignores walls and climbs alike (:6157).
 pub(crate) fn walls_and_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -> (Vec<Wall>, Vec<Ledge>) {
@@ -602,7 +602,7 @@ pub(crate) fn walls_and_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -
     (walls, ledges)
 }
 
-/// `_ledges_world` — the climbs in the table's world frame (metres), for the trims, the gate slack and the core's
+/// `world_ledges_of` — the climbs in the table's world frame (metres), for the trims, the gate slack and the core's
 /// move check. Empty below `EPOCH_74_CLIMB_COST` and for a Flying unit, so every flat trim stays byte-identical.
 pub(crate) fn world_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -> Vec<Ledge> {
     if !rule_on(rules_epoch, EPOCH_74_CLIMB_COST) {
@@ -641,7 +641,7 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
         climb_in: walks.iter().map(|w| w.1).fold(0.0, f64::max),
         dangerous: inch.iter().enumerate().map(|(i, leg)| {
             let r = radius_of(state, movers[i]);
-            // Rules 3.6 (`EPOCH_73_V36`), as the move solver's `crosses_dangerous` and the table's `_dangerous_trail_flags`:
+            // Rules 3.6 (`EPOCH_73_V36`), as the move solver's `crosses_dangerous` and `Landing::dangerous`:
             // a model whose own walked move is over 6" and meets an Unstable ruin takes the same test.
             let walked_in = trail(i).windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / IN2M;
             !flying && (leg_crosses(leg, r, t, terrain::is_dangerous)
@@ -696,13 +696,13 @@ fn world_ledges(&self) -> Vec<Ledge> {
     world_ledges_of(self.t, self.flying, self.rules_epoch)
 }
 
-/// `_priced_len_m` — a world trail's ground length plus the climb it pays (GF p.11), in metres.
+/// `Move::priced_len_m` — a world trail's ground length plus the climb it pays (GF p.11), in metres.
 fn priced_len_m(world: &[V2], ledges_w: &[Ledge]) -> f64 {
     let climb_in: f64 = world.windows(2).map(|w| ledge_cost(w[0], w[1], ledges_w)).sum();
     g2::polyline_length(world) + climb_in * IN2M
 }
 
-/// `_plan_positions` :6136 — one `plan_unit_step` call, inputs only.
+/// `Move::build_call` — one `plan_unit_step` call, inputs only.
 fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dang: bool) -> MoveCall {
     let (state, t, si, ci) = (self.state, self.t, self.si, self.ci);
     let (walls, ledges) = self.walls_and_ledges();
@@ -792,7 +792,7 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
     }
 }
 
-/// `_plan_move` :5132 — the rigid delta, bounds-clamped, then the solver. A
+/// `Move::plan_once` — the rigid delta, bounds-clamped, then the solver. A
 /// zero delta short-circuits to straight (zero-length) trails, :5136.
 fn plan_once(
     &self,
@@ -831,7 +831,7 @@ fn plan_once(
     }
 }
 
-/// `_gate_disp_caps_m` :6343, in INCHES: how far the gate may still displace
+/// `Move::gate_caps`, in INCHES: how far the gate may still displace
 /// each model past its planned endpoint before the RETRACED trail (which
 /// appends the correction) would exceed the model's legal band. Budget = the
 /// granted reach, p.11-capped for a model whose OWN leg entered difficult
@@ -895,7 +895,7 @@ fn trim_to_band(&self, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
     leg.last().copied().map(|p| (p, super::gate::to_world_f32(p, self.t.board_in())))
 }
 
-/// #183 `_charge_band_in`: the model's band — the granted reach, 6" when its own route entered difficult (p.11).
+/// #183 `Move::charge_band_in`: the model's band — the granted reach, 6" when its own route entered difficult (p.11).
 fn charge_band_in(&self, leg: &[V2], r: f64, reach_in: f64) -> f64 {
     if !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult) { reach_in.min(DIFFICULT_MOVE_CAP_IN) } else { reach_in }
 }
@@ -911,7 +911,7 @@ fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f
             if !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult) {
                 budget = budget.min(DIFFICULT_MOVE_CAP_IN);
             }
-            // `_gate_disp_caps_m` measures the routed world trail, then
+            // `Move::gate_caps` measures the routed world trail, then
             // converts that length to inches before computing the remainder.
             let walked = if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) {
                 let world: Vec<V2> = leg.iter()
@@ -925,7 +925,7 @@ fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f
         .collect()
 }
 
-/// `_external_obstacle_shapes` :6676 — every OTHER on-table unit's alive-model
+/// `Move::external_discs` — every OTHER on-table unit's alive-model
 /// base, in the planner's inch frame. Excluded exactly as the GDScript does it:
 /// the moving unit and its attached heroes (coherency owns their spacing), any
 /// Ambush reserve (off table) and any Aircraft (its base blocks nothing).
@@ -970,7 +970,7 @@ fn enemy_discs(&self) -> Vec<super::gate::Disc> {
     if engaged { Vec::new() } else { out }
 }
 
-/// `_has_lateral_room`: an eight-point perimeter probe around the original anchor.
+/// `Move::has_lateral_room`: an eight-point perimeter probe around the original anchor.
 /// Own models move together; attached units are absent from the obstacle list.
 fn has_lateral_room(&self, reach_in: f64) -> bool {
     if self.through_units() { return true; }
@@ -1013,7 +1013,7 @@ fn crosses_dangerous(&self, leg: &[V2], r: f64) -> bool {
         && leg_crosses(leg, r, self.t, terrain::is_unstable)
 }
 
-/// `_execute_move` :4813-4855 from the pass-1 plan onward — the p.11 cap
+/// `Move::execute` from the pass-1 plan onward — the p.11 cap
 /// re-plan, the distance-truth trim, the p.12 crossing flags and the retrace.
 /// The table runs ONE body here for a charge and for a plain move; everything
 /// the two disagree about was already decided when `Move` was built, so the
@@ -1035,7 +1035,7 @@ fn execute(&self, band_in: f64, avoid_diff: bool, radii_m: &[f64]) -> Landing {
         trails = re.1;
         call = re.2;
     }
-    // #3090 (`EPOCH_93_DANGER_RULES_RIDER`, table twin in `_execute_move`): a plan that still crosses Dangerous ground
+    // #3090 (`EPOCH_93_DANGER_RULES_RIDER`, `Move::execute`): a plan that still crosses Dangerous ground
     // first tries a sideways goal shift, then stopping short (`danger_detour`). A player's Auto order is never re-aimed.
     if !self.player && rule_on(self.rules_epoch, EPOCH_93_DANGER_RULES_RIDER) && self.avoid_dang && !self.flying && !self.allow_contact
         && self.any_dangerous(&trails, radii_m)
@@ -1053,7 +1053,7 @@ fn execute(&self, band_in: f64, avoid_diff: bool, radii_m: &[f64]) -> Landing {
     self.goal_notes(land, band_in)
 }
 
-/// `goal_in_danger` / `goal_in_unstable` of `_execute_move`, read before any detour re-aims the goal.
+/// `goal_in_danger` / `goal_in_unstable` of `Move::execute`, read before any detour re-aims the goal.
 fn goal_notes(&self, mut land: Landing, band_in: f64) -> Landing {
     land.notes.goal_in_danger = !self.flying && !self.avoid_dang;
     let d = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, self.goal, band_in), self.half);
@@ -1063,7 +1063,7 @@ fn goal_notes(&self, mut land: Landing, band_in: f64) -> Landing {
     land
 }
 
-/// The joined unit's wounds left, one per living model at least (`dangerous_dice_for` from rules 3.6, `_unit_wounds_now`).
+/// The joined unit's wounds left, one per living model at least (`dangerous_dice_for` from rules 3.6, `Move::wounds_now`).
 fn wounds_now(&self) -> i64 {
     self.movers.iter().map(|m| self.state.wounds[m.unit].get(m.model).copied().unwrap_or(1).max(1)).sum()
 }
@@ -1083,7 +1083,7 @@ fn stall_toll(&self, trails: &[Vec<V2>], radii_m: &[f64]) -> Option<(f64, f64)> 
     (tough > 0).then(|| (dice as f64 / 6.0, (0.1 * now as f64).max(1.0)))
 }
 
-/// `_dangerous_count` after the move: who takes the p.12 test and the dice the table rolls (`_execute_move` reads the
+/// `Move::danger_notes` after the move: who takes the p.12 test and the dice the table rolls (`Move::execute_from` reads the
 /// walked, retraced `trails` from `EPOCH_87_WALKED_DANGEROUS`, the chosen route below it).
 fn danger_notes(&self, notes: &mut MoveNotes, trails: &[Vec<V2>], radii_m: &[f64]) {
     if self.flying { return; }
@@ -1103,7 +1103,7 @@ fn danger_notes(&self, notes: &mut MoveNotes, trails: &[Vec<V2>], radii_m: &[f64
     notes.unstable = notes.dangerous_models > 0 && !other;
 }
 
-/// #3090 (table twin `_rigid_sweep_dangerous`): how many models' RIGID straight legs toward `goal` (reach `reach_in`)
+/// #3090 (`Move::rigid_sweep_dangerous`): how many models' RIGID straight legs toward `goal` (reach `reach_in`)
 /// would take the p.12 test? Cheap: one straight leg per model, no planner.
 fn rigid_sweep_dangerous(&self, goal: V3, reach_in: f64, radii_m: &[f64]) -> usize {
     let d = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, goal, reach_in), self.half);
@@ -1113,7 +1113,7 @@ fn rigid_sweep_dangerous(&self, goal: V3, reach_in: f64, radii_m: &[f64]) -> usi
     }).count()
 }
 
-/// #3090 (`EPOCH_93_DANGER_RULES_RIDER`, table twin `_danger_detour`): the planned route still crosses Dangerous ground.
+/// #3090 (`EPOCH_93_DANGER_RULES_RIDER`, `Move::danger_detour`): the planned route still crosses Dangerous ground.
 /// A: shift the goal sideways (+ = right of travel); rank the `DANGER_SIDESTEP_IN` shifts by how many models' rigid
 /// straight sweep crosses (fewest first, then list order), full-plan the best `DANGER_SIDESTEP_PLANS`, first clean wins. C: else stop at the farthest
 /// clear rigid reach (`DANGER_STOP_STEP_IN` steps) when the expected toll (whole unit, one die per wound left, 1/6 each)
@@ -1161,12 +1161,12 @@ fn danger_detour(&self, band_in: f64, reach: f64, avoid_diff: bool, check_diff: 
     clean(&plan.1).then(|| (self.clone(), r_free, plan, 0.0))
 }
 
-/// Does any model's routed trail take the p.12 test (`_dangerous_trail_flags(...).has(true)`)?
+/// Does any model's routed trail take the p.12 test (`Move::any_dangerous` over `Move::crosses_dangerous`)?
 fn any_dangerous(&self, trails: &[Vec<V2>], radii_m: &[f64]) -> bool {
     trails.iter().enumerate().any(|(i, leg)| self.crosses_dangerous(leg, radii_m.get(i).copied().unwrap_or(0.0)))
 }
 
-/// `_execute_move` from the stall escalation onward, on the pass-1 plan `first` = (reach, planned, trails, call).
+/// `Move::execute_from` from the stall escalation onward, on the pass-1 plan `first` = (reach, planned, trails, call).
 fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     first: (f64, Vec<V2>, Vec<Vec<V2>>, Option<MoveCall>)) -> Landing {
     let (state, t) = (self.state, self.t);
@@ -1218,7 +1218,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let r = radii_m.get(i).copied().unwrap_or(0.0);
         dangerous.push(self.crosses_dangerous(leg, r));
     }
-    // `EPOCH_78_FLIER_CUT` (table twin `_cut_fliers_to_rest_legal`, #2827): Flying moves through terrain but may not END
+    // `EPOCH_78_FLIER_CUT` (`gate::rest_legal_cut`, #2827): Flying moves through terrain but may not END
     // on it. A flier whose end rests on forbidden ground is cut back along its OWN route to the first rest-legal spot,
     // BEFORE the gate, so the gate sees legal ends and keeps the formation instead of shortening it whole.
     if self.flying && !self.allow_contact && rule_on(self.rules_epoch, EPOCH_78_FLIER_CUT) {
@@ -1241,8 +1241,8 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         .iter()
         .enumerate()
         .any(|(i, p)| g2::distance_to(*p, starts[i]) * IN2M > OVERLAP_EPS_M);
-    // G4-C7b (Regroup, `EPOCH_73_V36`): `_act_regroup` hands `_finalize_placement` the UNMOVED positions, so a unit
-    // that starts torn still runs the gate when its centre goes nowhere. It never enters `_execute_move`, so it
+    // G4-C7b (Regroup, `EPOCH_73_V36`): the legacy `_act_regroup` hands `gate::finalize_placement` the UNMOVED positions, so a unit
+    // that starts torn still runs the gate when its centre goes nowhere. It never enters the table counterpart of `Move::execute`, so it
     // spends no sidestep attempt either (the boxed escape below is skipped).
     let regroup = !walked
         && rule_on(self.rules_epoch, EPOCH_73_V36)
@@ -1350,7 +1350,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 }
             }
             // :4986-4999 — TORN AT EVERY REACH from a coherent start: movement
-            // may never CREATE a tear, so `_execute_move` returns 0 and the unit
+            // may never CREATE a tear, so the table counterpart of `Move::execute_from` returns 0 and the unit
             // holds where it stands, publishing no path. A unit that already
             // started torn keeps its best-effort move instead of freezing.
             // It returns BEFORE the boxed reposition, so no sidestep attempt is
@@ -1418,12 +1418,12 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     }
     let (walls, ledges) = self.walls_and_ledges();
     let mut climb_in = 0.0f64;
-    // The retrace (:5068-5071) and the AIG-L6/L6b wall truth (`_retrace_wall_true`) as one step, so the #183 cap can
+    // The retrace and the AIG-L6/L6b wall truth (`wall_true`) as one step, so the #183 cap can
     // re-run it on a shortened end. Returns the published polyline, the end it lands on and whether a container cut it.
     let wall_true = |leg: &[V2], i: usize, gated: V2| -> (Vec<V2>, V2, bool) {
         let mut trail = retrace_to(leg, starts[i], gated);
         let mut end_p = gated;
-        // AIG-L6 (`EPOCH_73_V36`, table twin `_retrace_wall_true`): the retrace closes the trimmed route with ONE
+        // AIG-L6 (`EPOCH_73_V36`, `wall_true`): the retrace closes the trimmed route with ONE
         // straight leg, which can run through a wall the route bent around once the gate moved the end off the
         // route (a charge's coherency pull). That model keeps its route-true endpoint; walls here are the
         // planner's own (container edges are climbs, a Flying unit has none).
@@ -1435,7 +1435,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 trail = leg.to_vec();
             }
         } else if rule_on(self.rules_epoch, EPOCH_73_V36) && !self.flying && n >= 2 && leg.len() >= 2 {
-            // AIG-L6b (`EPOCH_73_V36`, table twin `_retrace_wall_true`): a model never ends with its base where it may
+            // AIG-L6b (`EPOCH_73_V36`, `wall_true`): a model never ends with its base where it may
             // not rest (a container, its wall). The gate's push-out is reverted by the wall clamp when it starts
             // inside the wall clearance, so a climber that came down a container edge stayed ON it: it stops at the
             // first rest-legal point of its own route instead.
@@ -1457,7 +1457,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     for (i, leg) in trails.iter_mut().enumerate() {
         let trail = if i < planned.len() {
             let (mut tr, mut end_p, boxed) = wall_true(leg, i, planned[i]);
-            // #183 (`EPOCH_77_CHARGE_CAP`, table twin `_charge_arc_cap`): a gate correction that stretched the trail
+            // #183 (`EPOCH_77_CHARGE_CAP`, `Move::execute_from` charge cap): a gate correction that stretched the trail
             // past band + contact epsilon slides back along pre-gate -> gated to the farthest end that still fits.
             let limit = if cap { self.charge_band_in(leg, radii_m.get(i).copied().unwrap_or(0.0), budget_in)
                 + crate::sim::BASE_CONTACT_EPSILON_IN - CHARGE_CAP_MARGIN_IN } else { f64::INFINITY };
@@ -1507,7 +1507,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         .enumerate()
         .map(|(i, m)| {
             let p = planned.get(i).copied().unwrap_or_else(|| t.to_inch(pos_of(state, *m)));
-            // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, table twin `_plan_positions`): moved endpoints use the same
+            // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, `gate::to_world_f32`): moved endpoints use the same
             // `to_world_f32` multiply-then-subtract as every intermediate step and the table (avoiding 1-ULP `from_inch`
             // drift that flips exact contact/separation tie-breaks); unmoved (`!stirred`) models keep `self.pos[i]`.
             let w = if rule_on(self.rules_epoch, EPOCH_92_MELEE_CAUSES) {
@@ -1534,7 +1534,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
 }
 }
 
-/// `SoloController._retrace_to` :6912 — THE step the arc measure lives or dies
+/// `retrace_to` — THE step the arc measure lives or dies
 /// on. `last_move_paths` (:5062) does not publish the solver's routed polyline;
 /// it publishes the route RETRACED to the gated endpoint, i.e. trimmed to the
 /// STRAIGHT-LINE displacement plus one hop to the end. So the arc
@@ -1586,7 +1586,7 @@ fn rescue_should_fire(
     ach_in < planned_in * 0.8 && goal_gap_in > reach_in
 }
 
-/// `_trails_cross_difficult` :5174 over `_path_crosses_terrain` :6963 — the p.11
+/// `trails_cross_difficult` over `leg_crosses` — the p.11
 /// cap trigger, measured on the REAL polyline with the base edge included.
 fn trails_cross_difficult(trails: &[Vec<V2>], radii_m: &[f64], t: &Terrain) -> bool {
     trails
@@ -1613,7 +1613,7 @@ pub(crate) fn leg_crosses(leg: &[V2], r: f64, t: &Terrain, class: fn(i32) -> boo
     false
 }
 
-/// `SoloController._charge_move` :8582 through `_execute_move` :4769, for ONE
+/// `SoloController._charge_move` through `Move::execute`, for ONE
 /// charge. `None` = the port declines and the caller keeps its rigid move: no
 /// board, no models on one side, or a target with nothing left to charge.
 #[allow(clippy::too_many_arguments)]
@@ -1630,14 +1630,14 @@ pub fn charge_move(
     MoveRules::default().charge_move(state, t, si, ci, band_in, hero_attach, fast_planner, guard)
 }
 
-/// `SoloController._move_toward` :4575 -> `_execute_move` :4784 for a NON-charge
+/// `SoloController._move_toward` -> `Move::execute` for a NON-charge
 /// move (ADVANCE, RUSH, the post-melee consolidation, Hit & Run's step): the
 /// same two passes and the same distance truth as a charge, aimed at a
 /// destination the caller already picked instead of at a target's near face.
 /// `None` = the port declines and the caller keeps its rigid translation.
 ///
-/// The boxed/sidestep escape :4960 (S8), `_finalize_placement`
-/// :6371, the stall escalation :4820 (S7) and the gate-collapse ladder :4890
+/// The boxed/sidestep escape :4960 (S8), `gate::finalize_placement`,
+/// the stall escalation :4820 (S7) and the gate-collapse ladder :4890
 /// (S6) are all entered below. Epoch-6 charges share final placement but
 /// retain the table's exclusion from stall, ladder and boxed retries.
 #[allow(clippy::too_many_arguments)]
@@ -1823,7 +1823,7 @@ pub fn charge_move_direct(self, state: &State, t: &Terrain, si: usize, ci: usize
 }
 
 /// G4-C2 (c): would the table's declaration probe (`charge_path_probe`) accept this charge? False when the whole
-/// formation, planned the way `_execute_move` plans it, still ends short of the engage ring. `true` when the port
+/// formation, planned the way `Move::execute` plans it, still ends short of the engage ring. `true` when the port
 /// declines (no board, no models): it has no opinion then.
 pub fn charge_reaches_contact(self, state: &State, t: &Terrain, si: usize, ci: usize,
     band_in: f64, hero_attach: bool) -> bool {
@@ -2055,7 +2055,7 @@ fn plain_move_fresh(
         return None;
     }
     let pos: Vec<V3> = movers.iter().map(|m| pos_of(state, *m)).collect();
-    // :4579 / :4766 — every caller hands `_execute_move` a bounds-clamped goal.
+    // Every caller hands `Move::execute` a bounds-clamped goal.
     let goal = clamp_to_bounds(dest, half);
     // `_move_base_radius_m` :5209 — the LARGEST moving base is the clearance.
     let own_r_m =
@@ -2329,7 +2329,7 @@ pub(crate) mod tests {
         assert!(!leg_crosses(&short, 0.0, &t, terrain::is_dangerous));
     }
 
-    /// `_execute_move` :5033-5047 — WHAT the test rolls. THE FIXTURE the brief
+    /// `sim::dangerous_dice` — WHAT the test rolls. THE FIXTURE the brief
     /// asks for: a 3-model unit whose route crossed one dangerous cell draws 3
     /// dice, and a Tough(3) model draws 3 on its own.
     #[test]
@@ -2400,7 +2400,7 @@ pub(crate) mod tests {
     }
     const PICK_GRID_CHECKSUM: i64 = 11_715_374_026;
 
-    /// `_retrace_to` :6912 is the whole arc measure, so it gets its own red-green.
+    /// `retrace_to` is the whole arc measure, so it gets its own red-green.
     /// GREEN: a route that walks 3" of arc to displace 1" is republished trimmed
     /// to that 1" plus ONE hop to the endpoint — strictly shorter than the route,
     /// which is why a bent charge can still have budget left for its snap.
@@ -2967,7 +2967,7 @@ pub(crate) mod tests {
         assert_eq!(ran.get(), 2);
     }
 
-    /// G4-C7b (rules 3.6, the Regroup rule): the table's regroup hands `_finalize_placement` the UNMOVED positions, so
+    /// G4-C7b (rules 3.6, the Regroup rule): the table's regroup hands `gate::finalize_placement` the UNMOVED positions, so
     /// a torn unit is gathered although its centre goes nowhere. One unit, three models in a row at 2.5" steps then
     /// 5": the last stands 3" past its neighbour's edge, past the 1" link.
     fn torn_row() -> (State, Terrain) {
@@ -2981,7 +2981,7 @@ pub(crate) mod tests {
         end.windows(2).map(|w| geom::length(geom::sub(w[1], w[0])) as f64 / IN2M - 2.0).fold(f64::MIN, f64::max)
     }
 
-    /// `EPOCH_78_FLIER_CUT` (table twin `_cut_fliers_to_rest_legal`, #2827): a lone flier whose 12" end lies inside a
+    /// `EPOCH_78_FLIER_CUT` (`gate::rest_legal_cut`, #2827): a lone flier whose 12" end lies inside a
     /// container (x 3..6") stops at the last rest-legal spot of its OWN route before the box. Below 78 the old reading.
     #[test]
     fn a_flier_never_ends_inside_a_container() {
@@ -3103,7 +3103,7 @@ pub(crate) mod tests {
     }
 
     /// A gap of 1.5" is a half-inch pull: short enough that the boxed escape's own guard (a move under 1") would fire.
-    /// The table's regroup never enters `_execute_move`, so it spends no sidestep attempt.
+    /// The table's regroup never enters the old equivalent of `Move::execute`, so it spends no sidestep attempt.
     #[test]
     fn red_the_gather_spends_no_sidestep_attempt() {
         let (r, s) = (IN2M, IN2M as f32);
@@ -3392,7 +3392,7 @@ pub(crate) mod tests {
     }
 
     /// DS-GMC2 Cause 1 (`EPOCH_92_MELEE_CAUSES`): `Move::execute` converts moved endpoints via `to_world_f32`
-    /// (matching `SoloController._plan_positions`), eliminating the 1-ULP `from_inch` drift that flips exact
+    /// (matching `gate::to_world_f32`'s table arithmetic), eliminating the 1-ULP `from_inch` drift that flips exact
     /// base-contact/separation tie-breaks on Versatile Reach and Fast, while keeping `!stirred` models verbatim
     /// and preserving legacy `from_inch` below the epoch gate (91).
     #[test]

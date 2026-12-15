@@ -30,7 +30,6 @@ func before_test() -> void:
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)
-	CoreActivation._env = 0
 
 
 func after_test() -> void:
