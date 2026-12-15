@@ -131,7 +131,7 @@ func test_faded_result_releases_the_continue_click_and_next_phase_reopens() -> v
 	Boot.motion_canvas(vp, point)
 	Boot.click_canvas(vp, point, true)
 	Boot.click_canvas(vp, point, false)
-	assert_int(clicks.size()).override_failure_message("The faded result swallowed Continue").is_equal(1)
+	assert_int(clicks.size()).override_failure_message("Continue missed the click").is_equal(1)
 
 	st.activation_begin("Y fires at X")
 	st.collect("Two hits")
