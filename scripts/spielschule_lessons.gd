@@ -7,7 +7,7 @@ extends RefCounted
 ## Step shape: {id: String, text: String, rule: String ("p.5" or ""), all: Array} — `all` is the
 ## LessonChecks.passes() check list that completes this step.
 const _S01_STEPS := [
-	{"id": "camera_turn", "text": "Hold the right mouse button and drag to turn the camera.",
+	{"id": "camera_turn", "text": "Hold the right mouse button on empty ground and drag to turn the camera.",
 		"rule": "", "all": [{"check": "camera_turned", "args": {"deg": 20}}]},
 	{"id": "camera_zoom", "text": "Roll the mouse wheel to zoom in or out.",
 		"rule": "", "all": [{"check": "camera_zoomed", "args": {"ratio": 0.18}}]},
@@ -49,23 +49,23 @@ const _S03_STEPS := [
 
 
 const _S04_STEPS := [
-	{"id": "bands", "text": "Select Alpha Squad and press M: the rings show Advance 6\" and Rush 12\".",
+	{"id": "bands", "text": "Select Alpha Squad (starts on the left) and press M. The rings show Advance 6\" and Rush 12\".",
 		"rule": "p.7", "all": [{"check": "flag", "args": {"key": "bands"}}]},
-	{"id": "activate_alpha", "text": "Activate: a unit must be activated before it can move. Select Alpha Squad and press Activate on its card.",
+	{"id": "activate_alpha", "text": "Select Alpha Squad (starts on the left). Press Activate on its card before moving.",
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
-	{"id": "advance_alpha", "text": "Advance: press Advance in the Movement row, then drag Alpha Squad up to 6\".",
+	{"id": "advance_alpha", "text": "Press Advance in the Movement row, then drag Alpha Squad (starts on the left) up to 6\".",
 		"rule": "p.7", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 1}},
 			{"check": "unit_moved", "args": {"tag": "alpha", "inches": 1.0}}]},
 	{"id": "cancel_alpha", "text": "Changed your mind? Press Cancel on the card: until you roll a die, the unit goes back to where it started.",
 		"rule": "", "all": [{"check": "counter_grew", "args": {"key": "log:cancel"}}]},
-	{"id": "end_alpha", "text": "Activate Alpha Squad again, drag it up to 6\" (Advance) and press End activation: now the unit has acted.",
+	{"id": "end_alpha", "text": "Activate Alpha Squad (starts on the left) again. Advance up to 6\" and press End activation. The unit has now acted.",
 		"rule": "p.7", "all": [
 			{"check": "unit_moved", "args": {"tag": "alpha", "inches": 1.0}},
 			{"check": "tag_flag", "args": {"key": "activated", "tag": "alpha", "value": true}}]},
 	{"id": "ai_turn", "text": "Now NACHTMAHR activates one unit — turns alternate, one unit each.",
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "activated", "tag": "target", "value": true}}]},
-	{"id": "rush_bravo", "text": "Rush: activate Bravo Squad, press Rush in the Movement row, drag it more than 6\" (up to 12\") and press End activation. A rushing unit may not shoot.",
+	{"id": "rush_bravo", "text": "Activate Bravo Squad (starts on the right). Press Rush in the Movement row, drag it more than 6\" (up to 12\") and press End activation. A rushing unit may not shoot.",
 		"rule": "", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 2}},
 			{"check": "unit_moved", "args": {"tag": "bravo", "inches": 6.5}},
@@ -153,12 +153,12 @@ const _S07_STEPS := [
 
 
 const _S09_STEPS := [
-	{"id": "left_marker", "text": "Activate Alpha Squad, press Rush in the Movement row, drag it within 3\" of the left marker and press End activation.",
+	{"id": "left_marker", "text": "Activate Alpha Squad (starts on the left). Press Rush in the Movement row, drag it within 3\" of the left marker and press End activation.",
 		"rule": "p.6", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 2}},
 			{"check": "obj_within", "args": {"tag": "alpha", "index": 0, "inches": 3.0}},
 			{"check": "tag_flag", "args": {"key": "activated", "tag": "alpha", "value": true}}]},
-	{"id": "right_marker", "text": "Do the same with Bravo Squad on the right marker — the enemy stands there too. The last End activation of the round ends the round by itself.",
+	{"id": "right_marker", "text": "Repeat with Bravo Squad (starts on the right) at the right marker. The enemy is there too. The last End activation ends the round automatically.",
 		"rule": "p.6", "all": [
 			{"check": "obj_within", "args": {"tag": "bravo", "index": 2, "inches": 3.0}},
 			{"check": "at_least", "args": {"key": "round", "n": 2}}]},

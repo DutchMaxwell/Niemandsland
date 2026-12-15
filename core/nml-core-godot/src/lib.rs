@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
+    #[func]
+    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
+        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    }
+
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {
@@ -758,6 +764,21 @@ impl NmlCore {
         vdict! { "ok" => true, "ids" => &eligible, "reasons" => &reasons }
     }
 
+    /// Keep row indices alongside the IDs so an unmatched roster can recover the exact live objects.
+    #[func]
+    fn activation_supplement(&self, ids: PackedStringArray, rows: PackedInt64Array, human: bool, pool: i32) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        if !rest.is_empty() || facts.len() != ids.len() || pool < 0 { return actcall::not_ok("passenger rows"); }
+        let (pending, total) = nml_core::state::activation_supplement(human, pool as usize, facts);
+        let mut passengers = PackedStringArray::new();
+        let mut indices = PackedInt64Array::new();
+        for i in pending {
+            passengers.push(&ids.as_slice()[i]);
+            indices.push(i as i64);
+        }
+        vdict! { "ok" => true, "ids" => &passengers, "indices" => &indices, "total" => total as i64 }
+    }
+
     /// Live roster facts only. A null ride flag means the unit is not embarked.
     #[func]
     fn live_unit_eligible(&self, activated: bool, alive: i64, host_alive: i64, held: bool, ride_held: Variant, ai: bool) -> bool {
@@ -947,6 +968,18 @@ impl NmlCore {
         let mut out = roundcall::begin_of(&res);
         out.set("handle", self.push(Slot { cap, statics }));
         out
+    }
+
+    /// Round stamps may arrive as floats after a JSON save round trip.
+    #[func]
+    fn replied_this_round(&self, mark: Variant, round: i64) -> bool {
+        use nml_core::round::ReplyMark;
+        let saved = match mark.get_type() {
+            VariantType::BOOL => ReplyMark::Legacy(mark.to::<bool>()),
+            VariantType::INT | VariantType::FLOAT => ReplyMark::Round(plain::int(&mark)),
+            _ => ReplyMark::Absent,
+        };
+        nml_core::round::replied_this_round(saved, round)
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
@@ -1787,6 +1820,16 @@ impl NmlCore {
     fn ev_rule_on_most(&self, view: VarDictionary, rule: GString) -> bool {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
+    }
+
+    /// The live morale seed and its source for the joined unit in an AiEv facts view.
+    #[func]
+    fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        let (bonus, name) = nml_core::unit::captured_morale(reg, &host, &heroes, rules_epoch.max(0) as u32);
+        vdict! { "bonus" => bonus, "name" => name.as_str() }
     }
 
     /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,

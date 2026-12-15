@@ -26,6 +26,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [ ] 2.3 fix(solo): a Cancel of a re-opened activation (un-mark, re-mark, Cancel after a core-resolved End) keeps the
   earlier activation's mark (today `cancel` erases the round mark, so a following End the core does not take runs the
   table Mend again in hotseat); an un-mark and re-mark does not let the core run the activation again.
+- [x] 2.4 refactor(round): ask the core for ordered unspent human passengers and the seat total.
+  Preserve the automatic pool, refused sets, reserve state and replay epochs.
 
 ## 3. ai-body
 
@@ -65,6 +67,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   its Surprise burst and beats to `run_ai_charge` (sent unpaid), proof in `core_surprise_door_test.gd`.
 - [x] 3.6 refactor(beats): prove the standing Dangerous Terrain count against the live sampler.
   Keep the existing caller in play. Cover a joined unit, remaining wounds and legacy epochs.
+- [x] 3.7 refactor(beats): take the standing model and dice counts from the core on an unmoved activation.
+  Preserve joined wounds, exemptions and legacy epochs. Leave the charge estimate and payment unchanged.
 
 ## 4. ai-refusal
 
@@ -163,3 +167,10 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 12.2 refactor(round): use one ordered activation set with per-unit reasons for a matching side.
   `SoloController.is_eligible` asks the live scalar core query for individual checks and refused sets
   (cargo, reserves and legacy lone heroes). No change to captured transport state or replay epochs.
+- [x] 12.3 refactor(round): check the human activation reply mark in the core (GF 3.6.1 p.1).
+  Preserve old boolean saves and numeric round stamps. A repeat signal still drains pending answers.
+
+## 13. Idle recovery
+
+- [x] 13.1 refactor(beats): ask the core's idle Hold predicate before clearing Shaken on clear ground.
+  Preserve the existing Dangerous test and mandatory Aircraft flight. No extra activation or die.

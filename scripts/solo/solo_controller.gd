@@ -778,32 +778,36 @@ static func deploy_side_resolve(human_neg_z_now: bool, swap: bool) -> Dictionary
 ## ever auto-activate it (it acts through the radial — disembark, or "Stay aboard").
 ## The round-over check waits on this list instead of closing the round over it.
 func human_cargo_pending() -> Array:
-	var out: Array = []
+	return _activation_supplement(human_slot, 0).pending
+
+
+func _activation_supplement(slot: int, pool: int) -> Dictionary:
 	if army_manager == null:
-		return out
-	for u in army_manager.get_game_units_for_player(human_slot):
-		var gu := u as GameUnit
-		if gu == null or gu.is_activated or gu.is_destroyed():
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		var tr: GameUnit = army_manager.transport_of(gu)
-		if tr == null or unit_in_reserve(tr):
-			continue
-		out.append(gu)
-	return out
+		return {"pending": [], "total": pool}
+	var units := army_manager.get_game_units_for_player(slot)
+	var ids := PackedStringArray()
+	var rows := PackedInt64Array()
+	for u in units:
+		var ride := army_manager.transport_of(u)
+		ids.append(u.unit_id)
+		rows.append(int(u.is_activated))
+		rows.append(u.get_alive_count())
+		rows.append(int(u.is_attached()))
+		rows.append(int(unit_in_reserve(ride)) if ride != null else -1)
+	var result: Dictionary = CoreActivation.rules_core().activation_supplement(ids, rows, slot == human_slot, pool)
+	var pending: Array = []
+	for i in result.indices:
+		pending.append(units[i])
+	return {"pending": pending, "total": result.total}
 
 
 ## How many units a side can still activate, as the ALTERNATION counts them: the eligible pool, plus the human's
 ## passengers (they are not in the pool - nothing may auto-activate them - but a unit leaves its transport with any
-## move action of its own, so an embarked unit can still activate: GF Core Rules v3.6.0 p.2, Transport). The AI's own
+## move action of its own, so an embarked unit can still activate: GF Core Rules v3.6.1 p.2, Transport). The AI's own
 ## cargo is already in the pool (#230). Counting only the pool made the AI play out its whole army in a row (and open
 ## the next round) while a passenger of the human was still owed its activation.
 func units_left_for(slot: int) -> int:
-	var n := eligible_units_for(slot).size()
-	if slot == human_slot:
-		n += human_cargo_pending().size()
-	return n
+	return int(_activation_supplement(slot, eligible_units_for(slot).size()).total)
 
 
 ## The official unit pick: Shaken last; then D6 → 2 table sections split along the AI's deployment edge
@@ -5291,28 +5295,20 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 	return _door_move(unit, _clamp_to_bounds(goal), inches, false, null)
 
 
-## A non-moving activation still tests each model whose base is in Dangerous terrain.
+## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
+## A living model without a node adds wounds to the joined total but cannot trigger the test.
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
-	var models := 0
-	var dice := 0
-	if is_aircraft(unit) or unit_in_reserve(unit) \
-			or (army_manager != null and army_manager.transport_of(unit) != null):
-		return {"models": models, "dice": dice}
-	var debuffed: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_27_TERRAIN_DEBUFF \
-		and _chain_has_special_rule(unit, "Dangerous Terrain")
-	if unit.has_special_rule("Flying"):
-		return {"models": models, "dice": dice}
-	for raw in _moving_models(unit):
-		var model := raw as ModelInstance
-		if debuffed or (terrain_type_at.is_valid() and TerrainRules.base_in_terrain(
-				model.node.global_position, model_base_radius_m(model), terrain_type_at,
-				TerrainRules.is_dangerous)):
-			models += 1
-			dice += maxi(1, int(model.wounds_max))
-	# UX-20 (EPOCH_73_V36, rules 3.6): one model in it is enough - the whole joined unit takes ONE test.
-	if models > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		dice = OPRArmyManager.dangerous_dice_for(unit)
-	return {"models": models, "dice": dice}
+	var flags := {"aircraft": is_aircraft(unit), "reserve": unit_in_reserve(unit),
+		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
+		"flying": unit.has_special_rule("Flying"), "debuff": _chain_has_special_rule(unit, "Dangerous Terrain")}
+	var rows := PackedFloat64Array()
+	for model: ModelInstance in unit.get_alive_models_with_attached():
+		var placed := is_instance_valid(model.node)
+		var pos := model.node.global_position if placed else Vector3.ZERO
+		var radius := model_base_radius_m(model) if placed else 0.0
+		rows.append_array(PackedFloat64Array([pos.x, pos.y, pos.z, radius,
+			model.wounds_max, model.wounds_current, int(placed)]))
+	return CoreActivation.rules_core().standing_dangerous(rows, flags, AiActRecorder.rules_epoch, terrain_type_at)
 
 
 ## Move through the rules core (`CoreActivation.unit_move`). A refusal holds the unit with one battle-log line
@@ -5572,8 +5568,9 @@ static func bounding_rule_names(unit: GameUnit) -> Array:
 	return out
 
 
-## Rules 3.6: the Bravery rule's two spellings (see `morale_bonus_of`).
-const BRAVERY_FAMILY: Array = ["Bravery Aura", "Bravery"]
+## Give the capture query its own staged book root in exports. It must not
+## reset the registries or roster cache of a core running an activation.
+static var _morale_core: Object = null
 
 
 ## Banner's morale-test bonus for a unit (wave 5): +1 when the unit or an attached hero carries Banner
@@ -5593,47 +5590,10 @@ static func morale_bonus_of(unit: GameUnit) -> int:
 ## FAB-C20: same walk, plus the Banner-family entry that supplied the winning bonus. The number stays
 ## the ONE truth; callers that need the entry's name read it here instead of re-walking the family.
 static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
-	var best := 0
-	var best_name := ""
-	var bravery := 0
-	var bravery_name := ""
-	var members: Array = [unit]
-	if unit != null and unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		if RulesRegistry.unit_rule_active(member, "Banner"):
-			var plain := int(RulesRegistry.unit_param(member, "Banner", "morale_bonus",
-				CoreActivation.rules_core().combat_banner_morale_bonus()))
-			if plain > best:
-				best = plain
-				best_name = "Banner"
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Banner"):
-			var ed := e as Dictionary
-			var rule_name := str(ed["name"])
-			if rule_name == "Banner":
-				continue
-			# MOR-09 Valiant (rules 3.6): "Valiant" needs a strict model majority; the 3.5 spellings
-			# (Hold the Line, Hive Bond) keep their printed shape and always count.
-			if rule_name == "Valiant" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-					and not valiant_majority:
-				continue
-			var entry_bonus := int((ed.get("params", {}) as Dictionary).get("morale_bonus", 0))
-			if rule_name in BRAVERY_FAMILY and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-				if entry_bonus > bravery:
-					bravery = entry_bonus
-					bravery_name = rule_name
-				continue
-			if entry_bonus > best:
-				best = entry_bonus
-				best_name = rule_name
-	var shown := best_name if not best_name.is_empty() else "Banner"
-	if bravery > 0:
-		shown = bravery_name if best == 0 else shown + " + " + bravery_name
-	return {"bonus": best + bravery + morale_rating_of(unit), "name": shown}
+	if _morale_core == null:
+		_morale_core = ClassDB.instantiate("NmlCore")
+		_morale_core.set_repo_root(CoreAssets.root())
+	return _morale_core.captured_morale(AiEv._facts_view(unit) if unit != null else {}, AiActRecorder.rules_epoch)
 
 
 ## MOR-09 Valiant — the Banner-family share that only counts beyond the distance gate. MAX, never a sum.

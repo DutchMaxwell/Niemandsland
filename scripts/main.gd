@@ -1220,10 +1220,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		# correction reads like a broken game to the player watching the move.
 		for note in solo_controller.board_clamp_notes:
 			battle_log.log_event(BattleLog.Category.GENERAL, str(note), true)
-	# Shaken idle (OPR p.10): the unit spends its activation idle and recovers — clear via the radial seam
-	# (state + marker + MP broadcast) and skip movement narration / combat entirely. An AIRCRAFT's
-	# mandatory straight move still happened (GF v3.5.1: it flies even Shaken and still recovers) — show
-	# the flight, then the recovery.
+	# GF Core Rules v3.6.1 pp. 1–2. A Shaken unit recovers after a full idle activation.
+	# Show an Aircraft's mandatory flight before recovery. The radial updates markers and peers.
 	if bool(report.get("idle_shaken", false)):
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
@@ -1233,6 +1231,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			else:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
+				return unit
+		elif not bool(report.get("aircraft", false)):
+			# Clear ground needs only the verdict. A second activation could repeat start effects.
+			if not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken,
+					int(report.get("action", -1)), bool(report.get("shoot", false))):
 				return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
 			if battle_log != null:
@@ -1751,8 +1754,8 @@ func _solo_drop_open_pick_of(gu: GameUnit) -> void:
 
 ## Whether `unit_id`'s activation already earned the AI's reply in the CURRENT round (see `_solo_replied_ids`).
 func _solo_replied_this_round(unit_id: String) -> bool:
-	var mark: Variant = _solo_replied_ids.get(unit_id)
-	return bool(mark) if mark is bool else (mark is int or mark is float) and int(mark) == opr_army_manager.current_round
+	return bool(ClassDB.instantiate("NmlCore").call("replied_this_round",
+		_solo_replied_ids.get(unit_id), opr_army_manager.current_round))
 
 
 func _on_solo_human_activated(gu: GameUnit) -> void:
@@ -2077,7 +2080,7 @@ func _show_solo_ai_banner() -> void:
 	if is_instance_valid(_solo_ai_banner):
 		return
 	_solo_ai_banner = _make_status_banner("SoloAiBanner",
-		"NACHTMAHR is taking its turn…", STATUS_LANE_BANNER)
+		"NACHTMAHR is taking its turn…", 40 if _scenario_mode else STATUS_LANE_BANNER)
 
 
 func _hide_solo_ai_banner() -> void:
@@ -15193,6 +15196,7 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		combat_stage.set_lesson_layout(false)
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
@@ -16293,6 +16297,7 @@ func _start_lesson(_object_count: int) -> void:
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
 	var lesson_ai_mode := SpielschuleLessons.ai_mode(_scenario_chapter)
 	if lesson_ai_mode != "none":
+		combat_stage.set_lesson_layout(true)
 		unit_dock.set_lesson_margin(left_panel_scroll, _scenario_chapter == "S-09")
 		_ensure_solo_controller()
 		if solo_controller != null:
@@ -16308,6 +16313,18 @@ func _start_lesson(_object_count: int) -> void:
 	card.name = "LessonCard"
 	card.chapter_title = title
 	$UI.add_child(card)
+	if _scenario_chapter == "S-02":
+		# The toolbox scrolls and the player needs every grid cell. Reserve a third
+		# column only while both the editor and the instructions are on screen.
+		var space := Control.new()
+		space.custom_minimum_size.x = card.size.x
+		map_layout_editor.get_node("MarginContainer/VBox/MainContent").add_child(space)
+		var sync_layout := func() -> void:
+			space.visible = _scenario_mode and map_layout_editor.visible and card.visible
+			card.set_beside_grid(space.visible)
+		map_layout_editor.visibility_changed.connect(sync_layout)
+		card.visibility_changed.connect(sync_layout)
+		sync_layout.call()
 	card.continue_pressed.connect(func() -> void: facts.bump("continue"))
 	card.action_pressed.connect(_on_lesson_action)
 	card.skip_pressed.connect(runner.skip_step)

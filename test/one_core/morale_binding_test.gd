@@ -113,3 +113,65 @@ func test_step_morale_handles_fearless_no_retreat_and_use_hero_flag() -> void:
 	assert_str(str(_core.step_morale(_h, "missing", {}, [])["step"])).is_equal("refused")
 	_core.release(_h)
 	assert_int(int(_core.live_handles())).is_equal(0)
+
+
+## The number on the board, the seed that crosses the binding and the rule name must agree.
+func _check_capture(host: GameUnit, hero: GameUnit, epoch: int, bonus: int, source: String) -> void:
+	var previous := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var h := _capture({"host": host, "hero": hero})
+	var seed_read: int = _core.plain_of(h)["units"]["host"]["morale_bonus"]
+	var live := SoloController.morale_bonus_named_of(host)
+	var input := AiEv._facts_view(host)
+	var opts := {"use_hero": false, "over_in": 10.0, "rules_epoch": epoch}
+	var roll: Dictionary = _core.step_morale(h, "host", opts, [])
+	var result: Dictionary = _core.step_morale(h, "host", opts, [[2]])
+	_core.release(h)
+	AiActRecorder.rules_epoch = previous
+	assert_int(seed_read).is_equal(bonus)
+	assert_dict(live).is_equal({"bonus": bonus, "name": source})
+	assert_int(int(roll["target"])).is_equal(maxi(2, 4 - bonus))
+	assert_str(result["outcome"]).is_equal("passed" if bonus >= 2 else "shaken")
+	assert_bool(_core.has_method("captured_morale")).override_failure_message("missing captured_morale").is_true()
+	if _core.has_method("captured_morale"):
+		assert_dict(_core.captured_morale(input, epoch)).is_equal(live)
+
+
+func test_captured_morale_preserves_ties_and_recounts_living_carriers_after_loss() -> void:
+	var host := _unit(1, 0.0, "host", 4, 2, ["Valiant", "Banner"])
+	var hero := _unit(1, 1.5, "hero", 4, 1, ["Hero", "Bravery Aura", "Bravery"])
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	_check_capture(host, hero, 72, 1, "Banner")
+	_check_capture(host, hero, 73, 2, "Banner + Bravery Aura")
+	host.unit_properties["special_rules"] = ["Valiant"]
+	_check_capture(host, hero, 73, 2, "Valiant + Bravery Aura")
+	host.models[1].is_alive = false
+	_check_capture(host, hero, 73, 1, "Bravery Aura")
+	hero.unit_properties["item_grants"] = {"order": ["Morale(2)"]}
+	_check_capture(host, hero, 73, 3, "Bravery Aura")
+	hero.models[0].is_alive = false
+	_check_capture(host, hero, 73, 1, "Valiant")
+
+
+class MoraleProbe:
+	func captured_morale(view: Dictionary, epoch: int) -> Dictionary:
+		return {"bonus": 3 if epoch == 73 and view.alive == 2 else 0, "name": "Bravery Aura"}
+
+
+func test_the_capture_and_live_label_take_the_same_core_answer() -> void:
+	var host := _unit(1, 0.0, "host", 4, 2)
+	var previous := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 73
+	var script: Script = load("res://scripts/solo/solo_controller.gd")
+	var real: Variant = script.get("_morale_core")
+	script.set("_morale_core", MoraleProbe.new())
+	var answer := SoloController.morale_bonus_named_of(host)
+	var h := _capture({"host": host})
+	var seed_read: int = _core.plain_of(h)["units"]["host"]["morale_bonus"]
+	_core.release(h)
+	script.set("_morale_core", real)
+	AiActRecorder.rules_epoch = previous
+	assert_int(seed_read).is_equal(3)
+	assert_dict(answer).is_equal({"bonus": 3, "name": "Bravery Aura"})
+	assert_dict(SoloController.morale_bonus_named_of(null)).is_equal({"bonus": 0, "name": "Banner"})
