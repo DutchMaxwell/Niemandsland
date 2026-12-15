@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## E2E walk of Game School chapter 8 (S-08, Terrain) over the real scenes/main.tscn:
 ## move Alpha into the forest, burn the difficult cap with a real drag, read cover, shoot the enemy
-## (the log names the +1), then read the dangerous-ground step and Continue — the six
+## (the log names the +1), then read the dangerous-ground step and Continue — the seven
 ## steps complete the chapter, and an idle boot stays on step 0.
 ##
 ## The cap is driven through the PLAYER'S OWN path (ObjectManager's strict drag cap), never by
@@ -227,7 +227,8 @@ func test_s08_seven_steps_complete(timeout := 120000) -> void:
 	assert_bool(progress.is_completed("S-08")) \
 		.override_failure_message("S-08 not completed: index=%d" % _lesson.current_index()) \
 		.is_true()
-	await Boot.settle(get_tree())
+	# The automatic reply refreshes the dock. Its final card layout needs two more frames.
+	await Boot.settle(get_tree(), 6)
 
 
 func test_idle_s08_stays_unfinished(timeout := 60000) -> void:
@@ -238,3 +239,31 @@ func test_idle_s08_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-08")).is_false()
 	await Boot.settle(get_tree())
+
+
+## The volcanic biome turns trees into monoliths and mine markers into lava pools.
+func test_landmarks_frame_both_forests_without_changing_the_rules_terrain(timeout := 60000) -> void:
+	var overlay: Node3D = _main.terrain_overlay
+	assert_int(overlay.grid_cells.size()).is_equal(80)
+	assert_array(overlay.get_wall_segments_world()).is_empty()
+	var flanks := {}
+	var hazards := 0
+	for prop: Dictionary in _main.map_layout_editor.placed_objects:
+		var cell: Vector2i = prop.cell
+		var kind: int = overlay.grid_cells.get(cell, -1)
+		if prop.object_type == "tree":
+			assert_int(kind).is_equal(TerrainRules.TerrainType.FOREST)
+			# Leave the squads and Alpha's straight advance clear in the centre of this 4' board.
+			var x := (cell.x + float(prop.offset.x) - 12.0) * 3.0
+			assert_float(absf(x)).is_greater(4.0)
+			flanks[Vector2i(signi(cell.x - 12), signi(cell.y - 12))] = true
+		else:
+			assert_str(prop.object_type).is_equal("mine")
+			assert_int(kind).is_equal(TerrainRules.TerrainType.DANGEROUS)
+			hazards += 1
+	assert_int(flanks.size()).is_equal(4)
+	assert_int(hazards).is_greater(0)
+
+	var terrain := AiActRecorder.terrain_line_of(overlay)
+	overlay.update_placed_objects([], overlay.table_size_feet, overlay.grid_rotation_degrees)
+	assert_dict(AiActRecorder.terrain_line_of(overlay)).is_equal(terrain)

@@ -260,6 +260,13 @@ func test_nothing_drives_the_tables_ai_melee() -> void:
 			"parity_table_melee.gd drives the melee resolver")
 
 
+func test_opponent_selection_does_not_repeat_the_startup_check() -> void:
+	for path in ["res://scripts/pending_opponent.gd", "res://scripts/table_opponent_layer.gd"]:
+		var src := _source(path)
+		for needle in ["_engine_refused_without_core", "engine_offered"]:
+			assert_bool(src.contains(needle)).override_failure_message("%s still uses %s" % [path, needle]).is_false()
+
+
 ## one-core-reanimation 3.1/3.2: the table's Reanimation at the activation start is gone (the census group `activation_start`
 ## is 0): no table roll, allocation or spot picker in main.gd, no SoloController helper, and the start-paid leftovers
 ## (`CoreSlice._start_paid`, `CoreActivation._note_start_twice`) went with it; `begin_activation` asks the core's start.
@@ -321,6 +328,7 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 ## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_has_storm")).override_failure_message("_solo_has_storm is back in main.gd").is_false()
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
