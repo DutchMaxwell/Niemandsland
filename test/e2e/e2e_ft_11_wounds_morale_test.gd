@@ -64,7 +64,7 @@ func test_two_wounds_on_tough_3_fail_morale_and_shake(timeout := 180000) -> void
 	_scene(1)
 	await _round_one(FAIL_SEED)
 	assert_int(_t.count("Target takes 2 wounds (1/3 wounds)")).override_failure_message("2 wounds: %s" % [_t.lines]).is_equal(1)
-	assert_int(_t.count("Target is at half its tough value (1/3) — morale test")) \
+	assert_int(_t.count("Target is at half its tough value or less (1/3) — morale test")) \
 		.override_failure_message("the morale test: %s" % [_t.lines]).is_equal(1)
 	assert_int(_t.count("Target fails morale — Shaken")).override_failure_message("Shaken: %s" % [_t.lines]).is_equal(1)
 	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("round 2: %s" % [_t.lines]).is_equal(2)

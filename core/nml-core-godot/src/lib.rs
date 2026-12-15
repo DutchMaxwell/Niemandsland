@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Whether the settled AI action spends a Speed Feat already offered for this unit.
+    #[func]
+    fn speed_feat_moves(&self, action: i64) -> bool {
+        nml_core::sim::speed_feat_moves(action)
+    }
+
     /// Marker and carried-objective requests for one joined hero.
     #[func]
     fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {
@@ -1991,6 +1997,11 @@ impl NmlCore {
     }
 
     #[func]
+    fn printed_rule_active(&self, printed: bool, missing: bool, registered: bool) -> bool {
+        nml_core::unit::printed_rule_active(printed, || (missing, registered))
+    }
+
+    #[func]
     fn delayed_action_carrier(&self, alive: i64, rules: VarArray, alias: bool) -> bool {
         nml_core::pass_turn::table_carrier(alive, &rule_names(&rules), alias)
     }
@@ -3504,6 +3515,16 @@ impl NmlCore {
     fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    /// Keep the mechanical record and the token on the same duration.
+    #[func]
+    fn spell_duration(&self, text: GString, has_once: bool, once: bool, duration: GString) -> VarDictionary {
+        let value = nml_core::spell::spell_duration(&text.to_string(), has_once.then_some(once), &duration.to_string());
+        let mut out = VarDictionary::new();
+        out.set("duration", value);
+        out.set("once", value == "once");
+        out
     }
 
     /// Defaults for callers without a per-caster registry value.

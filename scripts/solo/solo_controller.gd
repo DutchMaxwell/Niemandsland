@@ -4238,7 +4238,7 @@ func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 ## E2 (EPOCH_76_MOVE_FIXES): the once-per-game Speed Feat is spent only when the settled action moves the unit
 ## (ADVANCE, RUSH or CHARGE), as the core grants and stamps it (sim.rs speed_feat_band_in). A Hold keeps it.
 func _settle_speed_feat(unit: GameUnit, action: int, report: Dictionary, taken: Dictionary) -> void:
-	if action in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH, AiDecision.Action.CHARGE]:
+	if CoreActivation.rules_core().speed_feat_moves(action):
 		_spend_speed_feat(unit, report, taken)
 
 
@@ -4838,7 +4838,7 @@ func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded:
 			and effect.get("kind") in ["buff", "debuff"] and not effect.get("no_live_grant", false):
 		fields = SpellsRegistry.effect_fields(entry["name"], effect)
 		if not fields.is_empty():
-			fields["duration"] = "once" if spell_lasts_once(army_manager, member, entry["name"], effect) else "round"
+			fields["duration"] = spell_duration(army_manager, member, entry["name"], effect)["duration"]
 	for cu in spell_candidates(unit, entry, ai_slot, human_slot):
 		if not fields.is_empty() and _already_active(cu, fields):
 			if not unchanged.has(entry["name"]):
@@ -6700,24 +6700,23 @@ static func cast_pick_step(picked: Array, want: int, valid: Array, target) -> Di
 		"unpicked": false}
 
 
-static func spell_lasts_once(army: OPRArmyManager, caster: GameUnit, spell_name: String, effect: Dictionary) -> bool:
+static func spell_duration(army: OPRArmyManager, caster: GameUnit, spell_name: String, effect: Dictionary) -> Dictionary:
+	var text := ""
 	if army != null and army.has_method("get_spells_for_unit"):
 		for sp in army.get_spells_for_unit(caster):
 			if str((sp as Dictionary).get("name", "")) == spell_name:
-				var t := str((sp as Dictionary).get("effect", ""))
-				if not t.is_empty():
-					return spell_text_lasts_once(t)
-	return bool(effect.get("once", str(effect.get("duration", "")) == "once"))
+				text = str((sp as Dictionary).get("effect", ""))
+				if not text.is_empty():
+					break
+	return spell_text_duration(text, effect)
 
 
 ## Maintainer rules check (31.07.): a spell marker's duration comes from the spell's OWN text.
 ## "next time ..." wording persists until the effect applies; "until the end of ..." — and any
 ## unrecognized wording — expires with the round (the safe old behavior).
-static func spell_text_lasts_once(text: String) -> bool:
-	var t := text.to_lower()
-	if t.find("until the end of") >= 0:
-		return false
-	return t.find("next time") >= 0
+static func spell_text_duration(text: String, effect: Dictionary = {}) -> Dictionary:
+	return CoreActivation.rules_core().spell_duration(text, effect.has("once"),
+		bool(effect.get("once", false)), str(effect.get("duration", "")))
 
 
 ## Stage 3 (transparency, grilled 2026-07-30): the unit's newest decision as ONE plain

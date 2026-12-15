@@ -69,11 +69,13 @@ const RULER_LINE_Y := 0.012
 const RULER_LINE_THIN := 0.001
 const RULER_LINE_WIDTH := 0.003
 
-## Ruler label height above the table (metres) — above the line, below the minis.
-const RULER_LABEL_Y := 0.02
+## Lift the camera-facing text above both ranks in the billboard plane (metres).
+const RULER_LABEL_LIFT_M := 0.065
+## Match the drag readout's one-second hold after a charge.
+const CHARGE_HOLD_S := 1.0
 
 ## Ruler label sizing (mirrors the measurement tool's Label3D for a consistent look).
-const RULER_LABEL_PIXEL_SIZE := 0.001
+const RULER_LABEL_PIXEL_SIZE := 0.0007
 const RULER_LABEL_FONT_SIZE := 22
 const RULER_LABEL_OUTLINE := 8
 
@@ -128,6 +130,7 @@ var _ruler_line_mesh: BoxMesh = null
 var _ruler_material: StandardMaterial3D = null
 var _ruler_label: Label3D = null
 var _ruler_last_text: String = ""
+var _charge_hold_left := 0.0
 
 
 func _ready() -> void:
@@ -187,6 +190,7 @@ func set_retreat_ruler(from_xz: Vector2, to_xz: Vector2, gap_inches: float, is_f
 		clear_retreat_ruler()  # degenerate (concentric bases) -> nothing to draw
 		return
 
+	_charge_hold_left = 0.0
 	_ruler_line.visible = true
 	_ruler_label.visible = true
 	visible = true  # a violation always co-occurs with a wall, but be explicit
@@ -206,12 +210,18 @@ func set_retreat_ruler(from_xz: Vector2, to_xz: Vector2, gap_inches: float, is_f
 	if text != _ruler_last_text:
 		_ruler_label.text = text
 		_ruler_last_text = text
-	_ruler_label.global_position = Vector3(mid.x, RULER_LABEL_Y, mid.z)
-	_ruler_label.rotation = Vector3(-PI * 0.5, angle, 0.0)
+	_ruler_label.global_position = mid
+
+
+## Only the charge measurement expires. A new measurement cancels this countdown.
+func settle_charge() -> void:
+	if _ruler_label != null and _ruler_label.visible:
+		_charge_hold_left = CHARGE_HOLD_S
 
 
 ## Hide the retreat ruler (no active violation). Cheap; keeps the cached nodes for reuse.
 func clear_retreat_ruler() -> void:
+	_charge_hold_left = 0.0
 	_ruler_last_text = ""
 	if _ruler_line != null:
 		_ruler_line.visible = false
@@ -241,7 +251,8 @@ func _build_ruler() -> void:
 
 	_ruler_label = Label3D.new()
 	_ruler_label.name = "SeparationRetreatRulerLabel"
-	_ruler_label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	_ruler_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_ruler_label.offset.y = RULER_LABEL_LIFT_M / RULER_LABEL_PIXEL_SIZE
 	_ruler_label.no_depth_test = true
 	_ruler_label.render_priority = RULER_LABEL_PRIORITY
 	_ruler_label.pixel_size = RULER_LABEL_PIXEL_SIZE
@@ -254,6 +265,11 @@ func _build_ruler() -> void:
 	add_child(_ruler_label)
 
 func _process(delta: float) -> void:
+	if _charge_hold_left > 0.0:
+		_charge_hold_left -= delta
+		if _charge_hold_left <= 0.0:
+			clear_retreat_ruler()
+
 	_pulse_phase = fmod(_pulse_phase + delta * PULSE_SPEED, TAU)
 	var pulse := 0.5 + 0.5 * sin(_pulse_phase)  # 0..1
 	var fade_step := (MAX_ALPHA_VIOLATION / FADE_DURATION) * delta
