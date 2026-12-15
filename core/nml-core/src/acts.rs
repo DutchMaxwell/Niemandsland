@@ -1179,6 +1179,9 @@ pub const PENDING_EPOCH_POST_MELEE_SEPARATION: u32 = 146;
 /// GF v3.6.1 Martial Prowess counts qualifying units at game start, including reserves.
 pub const PENDING_EPOCH_MARTIAL_PROWESS_START: u32 = 147;
 
+/// GF v3.6.1 Martial Prowess also requires every living joined hero to carry the rule.
+pub const PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS: u32 = 150;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
