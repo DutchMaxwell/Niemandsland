@@ -44,7 +44,7 @@ fn a_non_precise_volley_does_not_log_precise() {
     );
 }
 
-/// The melee leg folds the same flag (`_solo_hits` serves both), so it names
+/// The melee leg folds the same flag (`fold_hit` serves both), so it names
 /// itself there too, with the strike wording and the striker's name.
 #[test]
 fn a_precise_melee_strike_logs_the_rule() {

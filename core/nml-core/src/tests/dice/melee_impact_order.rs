@@ -149,7 +149,7 @@ use super::*;
     }
 
     /// An attached hero strikes under the host's activation and signs its own
-    /// dice (`_solo_attack_groups` :4284-4290), host first.
+    /// dice (`sim::melee_parts`), host first.
     #[test]
     fn an_attached_hero_strikes_after_the_host_and_signs_its_own_dice() {
         let hp = [blade(4)];

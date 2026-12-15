@@ -131,8 +131,8 @@ use super::*;
     }
 
     /// Precise (+1 to hit) is applied when the hits are COUNTED, not when the
-    /// dice leave the cup: the table rolls at the plain `to_hit` (main.gd:3200)
-    /// and `_solo_hits` scores them one better (:4405-4406). Recording the
+    /// dice leave the cup: the table rolls at the plain `to_hit`
+    /// and `faces_to_hits` scores them one better at `count_target`. Recording the
     /// improved target instead would part company with `dice.jsonl` on every
     /// Precise weapon while the faces themselves still matched.
     #[test]
