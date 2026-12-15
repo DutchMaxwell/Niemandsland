@@ -1789,6 +1789,16 @@ impl NmlCore {
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
     }
 
+    /// The live morale seed and its source for the joined unit in an AiEv facts view.
+    #[func]
+    fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        let (bonus, name) = nml_core::unit::captured_morale(reg, &host, &heroes, rules_epoch.max(0) as u32);
+        vdict! { "bonus" => bonus, "name" => name.as_str() }
+    }
+
     /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,
     /// Family). `view` as in `ev_rule_on_all`.
     #[func]

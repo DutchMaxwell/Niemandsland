@@ -9114,6 +9114,52 @@ fn table_param_i(params: &serde_json::Value, key: &str) -> Option<i64> {
     }
 }
 
+/// Live capture before the cause, movement and casualty adjustments in sim.
+/// GF 3.6.1 p. 1, Morale Tests. Alien Hives, Valiant requires most models.
+/// War Disciples, Bravery Aura grants a separate +1. The table splits it from
+/// epoch 73, while the recorded profile fold keeps its epoch 75 boundary.
+pub fn captured_morale(
+    reg: &mut Registries, host: &TableMember, heroes: &[TableMember], epoch: u32,
+) -> (i64, String) {
+    reg.set_rules_epoch(epoch);
+    let split = rule_on(epoch, EPOCH_73_V36);
+    let valiant = !split || table_on_most(host, heroes, "Valiant");
+    let mut best = (0, String::from("Banner"));
+    let mut bravery = (0, String::new());
+    let mut rating = 0;
+    for member in std::iter::once(host).chain(heroes).filter(|m| m.alive > 0) {
+        let p = &member.p;
+        // First source wins ties. Check the named Banner before this member's aliases.
+        if unit_rule_active(reg, p, "Banner") {
+            let bonus = unit_param_i(reg, p, "Banner", "morale_bonus", BANNER_MORALE_BONUS);
+            if bonus > best.0 {
+                best = (bonus, String::from("Banner"));
+            }
+        }
+        for (name, params, _) in table_hits(reg, p, "Banner") {
+            if name == "Banner" || (name == "Valiant" && !valiant) {
+                continue;
+            }
+            let bonus = table_param_i(&params, "morale_bonus").unwrap_or(0);
+            let source = if split && BRAVERY_FAMILY.contains(&name.as_str()) { &mut bravery } else { &mut best };
+            if bonus > source.0 {
+                *source = (bonus, name);
+            }
+        }
+        for (_, params, value) in table_hits(reg, p, "Morale") {
+            if params.get("rating").and_then(|v| v.as_str()) == Some("X") {
+                rating = rating.max(value);
+            }
+        }
+    }
+    let name = match (best.0, bravery.0) {
+        (_, 0) => best.1,
+        (0, _) => bravery.1,
+        _ => format!("{} + {}", best.1, bravery.1),
+    };
+    (best.0 + bravery.0 + rating, name)
+}
+
 /// `AiEv.rule_on_all_models`: every LIVING member carries `rule` (a dead host or hero neither withholds nor grants it).
 fn table_on_all(host: &TableMember, heroes: &[TableMember], rule: &str) -> bool {
     let mut found = false;
