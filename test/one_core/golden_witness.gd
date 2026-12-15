@@ -1,5 +1,5 @@
 extends SceneTree
-## P4.0-10 golden witness CLI. Boots the real main.tscn with the one-core kill switch OFF (the OLD table path),
+## P4.0-10 golden witness CLI. Boots the real main.tscn with a live AI seat,
 ## runs one combat family's grid through GoldenWitness, and either writes the committed fixture or compares a run
 ## against it. `--family shooting_volley|melee|morale|human_shoot|split|dangerous|mixed_kit` picks the family (default: the shooting volley).
 ##
@@ -29,8 +29,6 @@ func _initialize() -> void:
 
 func _run(capture: bool, family: String) -> void:
 	ProjectSettings.set_setting("niemandsland/harness_mode", true)
-	# Set before any door asks; the harness clears the once-cached decision after it is loaded.
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
 	# Hermetic like golden_witness_test.gd (P4.D-66): the witness pins the RULES of the old table path, not the net. With
 	# the core up an onnx-built extension loads the shipped Erlkoenig brain and the AI's picks (and the "Erlkoenig did not
 	# load" start line) follow the build; the seam keeps the GDScript AI on every build (no env switch turns the core off).
@@ -47,7 +45,7 @@ func _run(capture: bool, family: String) -> void:
 		quit(1)
 		return
 	if not harness.configure(main):
-		printerr("GOLDEN-WITNESS-FAIL: the one-core flag is ON — this harness must record the old table path")
+		printerr("GOLDEN-WITNESS-FAIL: the golden witness needs a live core activation table")
 		quit(1)
 		return
 	var path: String = harness.fixture_path(family)

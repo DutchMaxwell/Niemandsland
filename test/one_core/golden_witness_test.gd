@@ -1,17 +1,6 @@
 extends GdUnitTestSuite
-## P4.0-10 — the golden witness must notice when the OLD table path changes.
-##
-## CI half of test/one_core/golden_witness.gd: boots the real main.tscn with the one-core kill switch OFF and compares
-## the shooting-volley, melee and morale grids against their committed fixtures. Each family also plants one changed
-## line in a copy of its fixture and asserts the comparator reports it — the fixture set can fail, it is not a
-## snapshot that would accept anything.
-##
-## Regenerate the fixture ONLY after an intended, owned table change: --capture (see the CLI header), then review
-## the diff line by line. A red here means the table's volley result moved without its replacement being recorded.
-##
-## PLAN_FIRST_DELETION 34 FT-C6: the AI-volley families (shoot, Dangerous, mixed kit, move-through, the AI split)
-## are no longer captured from the table (its AI resolver retires at step 31); their fixtures stay as the core's
-## goldens; the human_split witness stays until step 36.
+## Compare live melee and morale runs with the committed table records.
+## Faults planted in copies of the records must still fail the comparison.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
@@ -19,15 +8,10 @@ const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
-var _saved_flag: String
 
 
 func before_test() -> void:
 	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
-	# The kill switch is process-wide (and CoreActivation caches it once): remember the value so every later suite
-	# runs under the setting it expects.
-	_saved_flag = OS.get_environment("NML_ONE_CORE_ACTIVATION")
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
 	CoreActivation._env = -1
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -35,12 +19,11 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	assert_bool(Harness.configure(_main)).override_failure_message(
-		"the kill switch is on: this suite must run the old table path").is_true()
+		"the golden witness needs a live core activation table").is_true()
 
 
 func after_test() -> void:
 	BattleSim._core_env = -1
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", _saved_flag)
 	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -127,7 +110,7 @@ func test_the_morale_fixture_matches_the_old_table_path() -> void:
 	var got: Dictionary = await Harness.capture(_main, Harness.MORALE_FAMILY)
 	var problems := Harness.compare(want, got)
 	assert_array(problems).override_failure_message(
-		"the old table path no longer matches its morale golden witness (%s):
+		"morale differs from its frozen table record (%s):
 %s" % [
 			Harness.describe_provenance(want, got), "
 ".join(problems)]).is_empty()
