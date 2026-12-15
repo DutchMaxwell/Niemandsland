@@ -64,18 +64,20 @@ func test_two_wounds_on_tough_3_fail_morale_and_shake(timeout := 180000) -> void
 	_scene(1)
 	await _round_one(FAIL_SEED)
 	assert_int(_t.count("Target takes 2 wounds (1/3 wounds)")).override_failure_message("2 wounds: %s" % [_t.lines]).is_equal(1)
-	assert_int(_t.count("Target is at half its tough value (1/3) — morale test")) \
+	assert_int(_t.count("Target is at half its tough value or less (1/3) — morale test")) \
 		.override_failure_message("the morale test: %s" % [_t.lines]).is_equal(1)
 	assert_int(_t.count("Target fails morale — Shaken")).override_failure_message("Shaken: %s" % [_t.lines]).is_equal(1)
 	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("round 2: %s" % [_t.lines]).is_equal(2)
 	assert_int(_t.main.terrain_overlay.get_objective_owner(0)) \
 		.override_failure_message("a Shaken unit cannot seize: %s" % [_t.lines]).is_equal(0)
+	assert_int(_t.count("Target spends its activation idle — recovers from Shaken")).is_equal(0)
 	# Round 2: P1 opens (it finished first), then T's idle activation (Activate, End) ends its Shaken.
 	assert_bool(_target.is_shaken).is_true()
 	await _idle(_x)
 	await _idle(_target)
 	assert_bool(_target.is_activated).override_failure_message("T spent its idle activation: %s" % [_t.lines]).is_true()
 	assert_bool(_target.is_shaken).override_failure_message("not Shaken after the idle activation: %s" % [_t.lines]).is_false()
+	assert_int(_t.count("Target spends its activation idle — recovers from Shaken")).is_equal(1)
 
 
 ## #3849, maintainer ruling 29.11. (warn and allow): a Shaken unit's drag stands; its End names the break in one line (synced
@@ -93,6 +95,7 @@ func test_a_shaken_unit_moves_with_a_warning(timeout := 180000) -> void:
 	await _t.end(_target)
 	assert_bool(_target.is_activated).override_failure_message("End spends T: %s" % [_t.lines]).is_true()
 	assert_bool(_target.is_shaken).override_failure_message("still Shaken (not idle): %s" % [_t.lines]).is_true()
+	assert_int(_t.count("Target spends its activation idle — recovers from Shaken")).is_equal(0)
 	assert_int(_t.count("⚠ Target moved while Shaken — Shaken units must stay idle")) \
 		.override_failure_message("one warning line: %s" % [_t.lines]).is_equal(1)
 	assert_bool(_t.toast_shows("moved while Shaken")).override_failure_message("the warning shows on screen").is_true()

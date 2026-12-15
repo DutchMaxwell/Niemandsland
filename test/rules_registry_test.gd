@@ -930,3 +930,37 @@ func test_book_chain_does_not_repeat_the_startup_check() -> void:
 	var body := source.get_slice("static func book_chain_in(", 1).get_slice("\nstatic func ", 0)
 	assert_str(body).contains('call("book_chain_in"')
 	assert_bool(body.contains('class_exists("NmlCore")')).is_false()
+
+
+class ActiveProbe:
+	var readings := []
+
+	func printed_rule_active(printed: bool, missing: bool, registered: bool) -> bool:
+		readings.append([printed, missing, registered])
+		return not printed
+
+
+func test_split_uses_its_own_book_and_only_falls_back_when_the_map_is_absent() -> void:
+	var carrier := _unit_with([{"name": "Split(Hatchlings [3])"}], "gf", "daemons_of_change")
+	var other := _unit_with(["Split"], "gf", "human_defense_force")
+	var absent := _unit_with(["Split Aura"], "gf", "daemons_of_change")
+	RulesRegistry.reset_cache()
+	assert_bool(RulesRegistry.unit_rule_active(absent, "Split")).is_false()
+	assert_bool(RulesRegistry._cache.has("gf")).is_false()
+	assert_bool(RulesRegistry.unit_rule_active(carrier, "Split")).is_true()
+	assert_bool(RulesRegistry.unit_rule_active(other, "Split")).is_false()
+	assert_bool(RulesRegistry.unit_rule_active(_unit_with(["Split"], "unknown", "human_defense_force"), "Split")).is_false()
+	var real := AiEv.core
+	var probe := ActiveProbe.new()
+	AiEv.core = probe
+	var answers := [RulesRegistry.unit_rule_active(absent, "Split"),
+		RulesRegistry.unit_rule_active(carrier, "Split"), RulesRegistry.unit_rule_active(other, "Split")]
+	RulesRegistry._cache["gf"] = {}
+	answers.append(RulesRegistry.unit_rule_active(other, "Split"))
+	AiEv.core = real
+	assert_bool(RulesRegistry.unit_rule_active(other, "Split")).is_true()
+	assert_bool(RulesRegistry.unit_rule_active(absent, "Split")).is_false()
+	RulesRegistry.reset_cache()
+	assert_array(probe.readings).contains_exactly([[false, false, false], [true, false, true],
+		[true, false, false], [true, true, false]])
+	assert_array(answers).contains_exactly([true, false, false, false])

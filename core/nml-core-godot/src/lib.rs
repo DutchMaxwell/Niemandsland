@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Whether the settled AI action spends a Speed Feat already offered for this unit.
+    #[func]
+    fn speed_feat_moves(&self, action: i64) -> bool {
+        nml_core::sim::speed_feat_moves(action)
+    }
+
     /// Marker and carried-objective requests for one joined hero.
     #[func]
     fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {
@@ -450,6 +456,21 @@ impl NmlCore {
     #[func]
     fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
         nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    }
+
+    /// Ask about Rush before picking a shooting target. An empty reason leaves the offer alone.
+    #[func]
+    fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
+        let t = match actcall::inputs_of(&transcript) {
+            Ok(t) => t,
+            Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
+        };
+        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
@@ -1991,6 +2012,11 @@ impl NmlCore {
     }
 
     #[func]
+    fn printed_rule_active(&self, printed: bool, missing: bool, registered: bool) -> bool {
+        nml_core::unit::printed_rule_active(printed, || (missing, registered))
+    }
+
+    #[func]
     fn delayed_action_carrier(&self, alive: i64, rules: VarArray, alias: bool) -> bool {
         nml_core::pass_turn::table_carrier(alive, &rule_names(&rules), alias)
     }
@@ -3504,6 +3530,16 @@ impl NmlCore {
     fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    /// Keep the mechanical record and the token on the same duration.
+    #[func]
+    fn spell_duration(&self, text: GString, has_once: bool, once: bool, duration: GString) -> VarDictionary {
+        let value = nml_core::spell::spell_duration(&text.to_string(), has_once.then_some(once), &duration.to_string());
+        let mut out = VarDictionary::new();
+        out.set("duration", value);
+        out.set("once", value == "once");
+        out
     }
 
     /// Defaults for callers without a per-caster registry value.

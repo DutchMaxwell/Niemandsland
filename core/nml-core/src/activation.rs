@@ -256,6 +256,21 @@ pub fn rush_blocks_shooting(kind: i64) -> bool {
     kind == RUSH
 }
 
+/// Target-independent preview for an open human activation. Match the resolver's last placement
+/// and the simulator's native (including aura) and live grants. No intent, roll or state change.
+pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input]) -> Option<String> {
+    let placed = t.iter().rev().find_map(|input| match input {
+        Input::Placed { at, .. } => Some(at.as_slice()),
+        _ => None,
+    });
+    let kind = effective_kind(declared, &state.positions[si], placed);
+    let profile = &statics[state.roster.profile[si]];
+    if !rush_blocks_shooting(kind) || profile.quick_shot_active || crate::mods::granted(state, si, "Quick Shot") {
+        return None;
+    }
+    Some(format!("{} rushed this activation - it cannot shoot.", profile.name))
+}
+
 /// Not moving is Hold: the core reads the declaration from the selector, never
 /// from distance. ADVANCE or RUSH with no placement, or with every model within
 /// `DROP_FLOOR_IN` (horizontal, the table's measure) of its start, is HOLD;
@@ -2583,6 +2598,24 @@ mod tests {
         assert!(!rush_blocks_shooting(effective_kind(RUSH, &[[0.; 3]], None)));
     }
 
+    #[test]
+    fn rush_shot_offer_reads_the_latest_placement_and_quick_shot() {
+        let (mut st, mut statics) = volley_line();
+        let shift = |inches: f64| placed(st.positions[0].iter().map(|p| [p[0] + inches * INCHES_TO_METERS, p[1], p[2]]).collect());
+        let moved = [Begin, shift(8.0)];
+        let ask = |kind, t: &[Input]| rush_shot_refusal(&statics, &st, 0, kind, t);
+        assert_eq!(ask(RUSH, &moved).as_deref(), Some("a rushed this activation - it cannot shoot."));
+        assert_eq!(ask(ADVANCE, &moved), None);
+        assert_eq!(ask(RUSH, &[Begin]), None);
+        assert_eq!(ask(RUSH, &[Begin, shift(8.0), shift(0.05)]), None);
+        statics[0].quick_shot_active = true;
+        assert_eq!(rush_shot_refusal(&statics, &st, 0, RUSH, &moved), None);
+        statics[0].quick_shot_active = false;
+        st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+            move_mod: 0, range_in: 0, grants_rule: Rc::from("Quick Shot"), scope: Rc::from("shooting"), attackers: false, once: false, game: false, name: Rc::from("Gift") });
+        assert_eq!(rush_shot_refusal(&statics, &st, 0, RUSH, &moved), None);
+    }
+
     /// O3: a unit that moved as a Rush cannot shoot (RED: drop the Rush check).
     #[test]
     fn a_rush_cannot_shoot() {        let (st, statics) = volley_line();
@@ -3320,7 +3353,7 @@ mod tests {
         let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![1, 1], vec![6]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("taken, got {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x4+|Foe", "spell_morale|1x4+|Foe"]);
-        assert!(lines.iter().any(|l| l.text.starts_with("Foe is at half its tough value (2/4) — morale test")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text.starts_with("Foe is at half its tough value or less (2/4) — morale test")), "{lines:?}");
         assert_eq!((state.wounds[2][0], state.shaken[2]), (2, false));
     }
 
