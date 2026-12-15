@@ -1390,6 +1390,7 @@
       "scripts/main.gd:_solo_capture_for_morale",
       "scripts/main.gd:_solo_core_round_end",
       "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_final_round_active",
       "scripts/main.gd:_solo_run_both_ai_game",
       "scripts/main.gd:_solo_show_game_summary"
     ],
