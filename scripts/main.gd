@@ -4225,11 +4225,10 @@ func _solo_deploy_ui_drag(event: InputEvent) -> void:
 		_solo_deploy_panel_relayout()
 
 
-## The HUMAN's army tray side: true when it stands on the -Z half (the side pick's reference).
+## Front Line draws P1 on -Z and P2 on +Z until the colours are swapped.
 func _solo_human_zone_is_neg_z() -> bool:
-	if terrain_overlay != null and "deployment_colors_flipped" in terrain_overlay:
-		return not bool(terrain_overlay.deployment_colors_flipped)
-	return true
+	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
+	return (solo_controller.human_slot == 1) != flipped
 
 
 ## The roll-off winner's side pick. The table ALREADY draws both deployment zones in the player
@@ -4242,7 +4241,7 @@ func _solo_deploy_pick_side(swap: bool) -> void:
 	# state survives into the next game of a session, so the absolute shortcut
 	# (swap == ai_neg_z) sent the player into the exact zone he clicked away from.
 	# One pure resolver owns the mapping for the AI edge AND the drawn colours.
-	var side: Dictionary = SoloController.deploy_side_resolve(_solo_human_zone_is_neg_z(), swap)
+	var side: Dictionary = SoloController.deploy_side_resolve(_solo_human_zone_is_neg_z(), swap, solo_controller.human_slot)
 	if terrain_overlay != null and terrain_overlay.has_method("set_deployment_colors_flipped"):
 		terrain_overlay.set_deployment_colors_flipped(bool(side["flipped"]))
 	if battle_log != null:
@@ -17203,8 +17202,6 @@ func table_deploy_break(gu: GameUnit) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var neg_z := (slot == 1) != flipped
-	if not solo_ai_slots.is_empty() and solo_controller != null and slot == solo_controller.human_slot:
-		neg_z = _solo_human_zone_is_neg_z()
 	var scout := SoloController.unit_has_scout(gu)
 	var enemies: Array = []
 	var facts: Array = []   # per base: [scout, reserved, off_table] of its unit; the core keeps the bases the Scout gap counts

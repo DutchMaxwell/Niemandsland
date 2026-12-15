@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## (swap == ai_neg_z) sent the player into the exact zone he clicked away from
 ## whenever the previous game left the colours flipped. Truth table, all four
 ## combinations: the AI always ends on the opposite edge of the human's CHOICE,
-## and the drawn-colour flip always agrees (flipped == human on +Z).
+## and the drawn-colour flip always agrees (these cases use a P1 human).
 
 
 func test_first_game_default_keep_and_swap() -> void:

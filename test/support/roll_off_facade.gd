@@ -115,3 +115,8 @@ func human_gate_violation(gu: GameUnit) -> String:
 ## The phase-zone refusal text for one of the human's units ("" = the phase zone admits it).
 func phase_zone_violation(gu: GameUnit) -> String:
 	return _main._solo_phase_zone_violation(gu)
+
+
+## Choose the edge relative to the colours currently on the table.
+func pick_side(swap: bool) -> void:
+	await _main._solo_deploy_pick_side(swap)
