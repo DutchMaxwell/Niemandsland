@@ -15178,6 +15178,7 @@ func _on_load_file_selected(path: String) -> void:
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
 		unit_dock.set_lesson_margin(null)
+		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
 		performance_label.show()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
@@ -16261,6 +16262,7 @@ func _start_lesson(_object_count: int) -> void:
 		"range_rings": range_ring_controller})
 	if _scenario_mode:
 		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
+		object_manager.lesson_drag_readout = true
 		# D4: a lesson always plays the gentlest ladder grade, in memory only — the player's saved
 		# grade (SoloGrade.save) is deliberately never written from a lesson.
 		_solo_interactive_grade = "daemmerung"
