@@ -3107,6 +3107,12 @@ impl NmlCore {
         d
     }
 
+    #[func]
+    fn formation_off_table(&self, points: PackedVector2Array, table: Rect2) -> bool {
+        let pts: Vec<_> = points.as_slice().iter().map(|p| [p.x, p.y]).collect();
+        nml_core::deployment::formation_off_table(&pts, [table.position.x, table.position.y], [table.size.x, table.size.y])
+    }
+
     /// The start gate (`deployment::deploy_start_refusal`): which units still have to be placed before play may start.
     /// `rows_json`: `[[alive, attached, reserve, ambush, embarked, off_table], ...]` (bools, one row per unit). Returns
     /// the row indices that hold the start; empty = play may start.
