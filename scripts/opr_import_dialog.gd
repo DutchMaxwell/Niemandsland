@@ -7,6 +7,7 @@ signal army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: 
 const PREVIEW_NAME_PX := 26   # the army preview's name (sheet 04 .ptitle h3)
 const PREVIEW_GAP := 12
 const LAYER := 108
+const EMPTY_CLIPBOARD := "Clipboard is empty"
 const SHEET_W := 620
 const ARMY_FORGE_URL := "https://army-forge.onepagerules.com"
 const SHEET_W_MAX := 1320   # sheet 04: up to 1320 px wide, inputs left and the preview right
@@ -42,6 +43,7 @@ var api_client: OPRApiClient
 var army_manager: OPRArmyManager = null
 ## Where the recent lists are kept (tests hand in a temporary file).
 var recent_path := RecentArmyLists.DEFAULT
+var read_clipboard: Callable = DisplayServer.clipboard_get
 
 
 func _ready() -> void:
@@ -331,9 +333,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _on_paste_link() -> void:
-	var clipboard = DisplayServer.clipboard_get()
-	if not clipboard.is_empty():
-		share_link_input.text = clipboard
+	var clipboard: String = read_clipboard.call()
+	if clipboard.strip_edges().is_empty():
+		_set_status(EMPTY_CLIPBOARD, HouseStyle.TONE_WARN)
+		return
+	share_link_input.text = clipboard
+	if link_status_label.text == EMPTY_CLIPBOARD:
+		link_status_label.text = ""
 
 
 func _on_fetch_from_link() -> void:
