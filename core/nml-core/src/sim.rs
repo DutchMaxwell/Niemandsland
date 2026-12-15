@@ -289,6 +289,20 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
     }
 }
 
+/// GF v3.6.1 pp.1-2, Shaken and Hero. A joined member shares the host's
+/// state. The live table only drops a carried objective on entry into Shaken.
+/// This projects a host change after resolution, independently of the replay
+/// epoch that stores separate member flags in the simulation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct JoinedShaken {
+    pub toggle: bool,
+    pub drop_carried: bool,
+}
+
+pub fn joined_shaken(host: bool, hero: bool) -> JoinedShaken {
+    JoinedShaken { toggle: host != hero, drop_carried: host && !hero }
+}
+
 /// GF Core Rules v3.6.1 p. 1, Shaken. Recovery requires a full idle activation.
 /// An ordinary Hold with a shot is not idle. Aircraft resolve their mandatory flight separately.
 pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool) -> bool {

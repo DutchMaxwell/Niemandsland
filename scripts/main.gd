@@ -10557,10 +10557,13 @@ func _solo_mirror_shaken(unit: GameUnit) -> void:
 		return
 	for h in unit.get_attached_heroes():
 		var hu := h as GameUnit
-		if hu != null and hu.is_shaken != unit.is_shaken:
+		if hu == null:
+			continue
+		var change: Dictionary = CoreActivation.rules_core().joined_shaken(unit.is_shaken, hu.is_shaken)
+		if change["toggle"]:
 			radial_menu_controller.card_toggle_shaken(hu)
-			if hu.is_shaken:
-				_solo_drop_carried(hu, "shaken")
+		if change["drop_carried"]:
+			_solo_drop_carried(hu, "shaken")
 
 
 func _solo_set_fatigued(unit: GameUnit) -> void:
