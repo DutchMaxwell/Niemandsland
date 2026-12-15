@@ -3506,6 +3506,16 @@ impl NmlCore {
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
     }
 
+    /// Keep the mechanical record and the token on the same duration.
+    #[func]
+    fn spell_duration(&self, text: GString, has_once: bool, once: bool, duration: GString) -> VarDictionary {
+        let value = nml_core::spell::spell_duration(&text.to_string(), has_once.then_some(once), &duration.to_string());
+        let mut out = VarDictionary::new();
+        out.set("duration", value);
+        out.set("once", value == "once");
+        out
+    }
+
     /// Defaults for callers without a per-caster registry value.
     #[func]
     fn spell_defaults(&self) -> VarDictionary {

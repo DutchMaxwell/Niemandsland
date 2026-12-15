@@ -5387,13 +5387,6 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## Announce a successful buff/debuff/utility spell: the effect stays MANUALLY applied (exactly like
 ## every other unautomated rule — the once-per-session log convention), but the human sees WHAT the
 ## spell does: the live army-book spell text (runtime data from the import — never committed).
-## Maintainer rules check (31.07.): a spell's OWN text decides its duration — "next time
-## the effect would apply" persists until consumed; "until the end of the round" (and any
-## unrecognized wording) expires with the round, as before.
-func _solo_spell_lasts_once(caster: GameUnit, spell_name: String, effect: Dictionary = {}) -> bool:
-	return SoloController.spell_lasts_once(opr_army_manager, caster, spell_name, effect)
-
-
 func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
 	if battle_log == null:
 		return
