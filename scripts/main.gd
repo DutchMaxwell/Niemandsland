@@ -15806,6 +15806,13 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 ## Handle army imported from dialog
 func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> void:
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
+	if ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
+		var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+		if deploying or not opr_army_manager.is_deployment_phase():
+			var reason := "Armies are locked once deployment starts. Start a new game to change armies."
+			_show_toast(reason)
+			_log_rule_event(BattleLog.Category.GENERAL, reason)
+			return
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the

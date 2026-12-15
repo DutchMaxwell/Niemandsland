@@ -111,3 +111,49 @@ func test_replacing_one_army_retires_its_models_and_its_deployment_debt(timeout 
 	assert_array(_main.object_manager.get_selected_objects()).is_empty()
 	assert_object(mgr.get_game_unit(other.units[0])).is_same(observer)
 	assert_bool(is_instance_valid(observer.models[0].node)).is_true()
+
+
+func test_busy_army_stays_but_an_empty_seat_can_import(playing: bool, test_parameters := [[true], [false]]) -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	var old := _list_for(1, "Original", 1, 2)
+	await flow.accept(_main, old)
+	var original := mgr.get_game_unit(old.units[0])
+	if playing:
+		mgr.start_game()
+	else:
+		preload("res://test/support/roll_off_facade.gd").new(_main).set_solo_fsm({"phase": "rolloff"})
+	await flow.accept(_main, _list_for(1, "Replacement", 1, 1))
+	var reason := "Armies are locked once deployment starts. Start a new game to change armies."
+	var refusals := 0
+	for entry in _main.battle_log.entries():
+		if entry["text"] == reason:
+			refusals += 1
+	assert_int(refusals).is_equal(1)
+	var notices := _main.get_node("UI").get_children().filter(func(c): return c is Label and c.visible and c.text == reason)
+	assert_int(notices.size()).is_equal(1)
+	assert_object(mgr.armies[1]).is_same(old)
+	assert_object(mgr.get_game_unit(old.units[0])).is_same(original)
+	assert_bool(is_instance_valid(original.models[0].node)).is_true()
+	var second := _list_for(2, "New seat", 1, 1)
+	await flow.accept(_main, second)
+	assert_object(mgr.armies.get(2)).is_same(second)
+	assert_int(mgr.get_game_units_for_player(2).size()).is_equal(1)
+
+
+func test_replacing_a_host_retires_its_joined_hero_too() -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	var old := _list_for(1, "Host", 2, 5)
+	old.units[0].selection_id = "host"
+	old.units[1].size = 1
+	old.units[1].join_to_unit = "host"
+	old.units[1].special_rules.append("Hero")
+	await flow.accept(_main, old)
+	var hero := mgr.get_game_unit(old.units[1])
+	assert_object(hero.get_attached_to()).is_same(mgr.get_game_unit(old.units[0]))
+	await flow.accept(_main, _list_for(1, "Replacement", 1, 1))
+	await E2EBoot.settle(get_tree())
+	assert_bool(is_instance_valid(hero.models[0].node)).is_false()
+	assert_object(mgr.get_game_unit_by_id(hero.unit_id)).is_null()
+	assert_int(mgr.model_to_unit.size()).is_equal(1)
