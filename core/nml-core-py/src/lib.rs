@@ -424,11 +424,11 @@ impl PyState {
         }
     }
 
-    /// The per-round reset a FORK PLAYOUT does (`tools/core_selfplay.gd:
-    /// _fork_playout` :382-386): the round number, and `activated`/`fatigued`
+    /// The per-round reset a FORK PLAYOUT does in
+    /// `refresh_round`: the round number, and `activated`/`fatigued`
     /// cleared on every unit of both sides.
     ///
-    /// Deliberately NOT the game's own round start (`_play_one` :190-206), which
+    /// Deliberately NOT the game's own round start (`round::begin_round`), which
     /// also expires the spell modifiers and refills the Caster(X) tokens — an
     /// imagined round inherits the last one's modifiers, exactly as the shipped
     /// playouts do.
@@ -443,13 +443,13 @@ impl PyState {
     }
 
     /// `su["casts"]` of every unit, in CAPTURE order — the spell-token ledger
-    /// `_magic_tally` reads either side of the played apply (core_selfplay.gd
-    /// :63-69) and `_magic_eligibility_tally` reads pre-apply (:109-114).
+    /// `_magic_tally` reads either side of the played apply in
+    /// `selfplay.py` and `_magic_eligibility_tally` reads pre-apply.
     fn casts(&self) -> Vec<i64> {
         self.inner.casts.clone()
     }
 
-    /// `_magic_eligibility_tally`'s in-range test (core_selfplay.gd:124-131):
+    /// `_magic_eligibility_tally`'s in-range test (`enemy_within`):
     /// does `actor` have a LIVING enemy whose nearest model sits within
     /// `range_in`? The 0.001" slack is the GDScript's own, and `BattleSim
     /// .dist_in` is `geom::dist_in` — the same f32 lengths.
@@ -467,7 +467,7 @@ impl PyState {
     }
 
     /// The `kind` stamp of every entry in `state["cast_events"]`, in order —
-    /// what `_spells_by_kind_tally` (core_selfplay.gd:74-81) counts from its
+    /// what `_spells_by_kind_tally` in `selfplay.py` counts from its
     /// pre-apply mark. Empty while the cast sub-phase is off.
     fn cast_event_kinds(&self) -> Vec<String> {
         self.inner
@@ -578,7 +578,7 @@ impl PyState {
 
 /// Godot's `RandomNumberGenerator`, bit-exact (`nmlcore::GodotRng`).
 ///
-/// The harness owns the DICE, not this module: `tools/core_selfplay.gd:_play_one`
+/// The harness owns the DICE, not this module: the game loop
 /// seeds ONE generator per game and keeps drawing from it — deployment, the
 /// opener roll-off and every played `resolve_stochastic` share that stream, so a
 /// per-call seed would be a different game. This is that generator, handed over
@@ -644,7 +644,7 @@ impl PyRng {
 /// A SECOND stream, deliberately: `Rng` above is the game's own generator
 /// (deployment, opener roll-off, played activations), while the tray is the
 /// one `main.seed_tray_rng(_dice_seed)` seeds after deployment
-/// (arena_match.gd:478, main.gd:7120-7121). Sharing one generator between the
+/// (the arena calls `seed_tray_rng` on the main scene). Sharing one generator between the
 /// two could never reproduce the table, however correct the roll order got.
 ///
 /// `roll(count)` is `main.gd:7152-7159` including its `maxi(1, count)`: a
@@ -961,11 +961,11 @@ impl Core {
     /// _charge_illegal_matrix` (act_recorder.gd:204-222) read off the pure
     /// contract instead of off a live `Callable`.
     ///
-    /// On the table `SoloController` stamps `state["charge_illegal"]` with
-    /// `charge_candidate_illegal` (solo_controller.gd:1450, wired at
-    /// :3002/:3358/:3475/:3704) and the recorder samples it for every ordered
+    /// The original table stamped `state["charge_illegal"]` with
+    /// a charge refusal callback. The recorder samples it
+    /// for every ordered
     /// pair of ALIVE opposite-side units at that pair's ROOT gap
-    /// (`dist_in - CONTACT_IN`, floored at 0 — not the edge gap `_best_charge`
+    /// (`dist_in - CONTACT_IN`, floored at 0 — not the edge gap `menu::best_charge`
     /// uses). `gate::charge_illegal` is that same body as a pure function of
     /// the capture (NML-1073 M2-0c), so this method answers what the table
     /// stamped.
@@ -1174,15 +1174,15 @@ impl Core {
     /// for, answered here so the trainer never grows a second reader that can
     /// drift (the `capture_reads` precedent above).
     ///
-    /// * `ring_m` — `_reserve_min_enemy_dist_m` (solo_controller.gd:9617-9621):
+    /// * `ring_m` — `deployment::arrival_rings`:
     ///   the infiltrator's registry-scoped ring, else the plain 9" Ambush one.
-    /// * `repel_m` — `repel_ambush_dist_m` (:9724-9727), `0.0` without the rule.
+    /// * `repel_m` — `deployment::arrival_rings`, `0.0` without the rule.
     /// * `beacon` — an "Ambush Beacon" carrier's models project the 6" waiver
-    ///   circle (:9781+); own rule line or item grant, like `unit_carries_rule`.
-    /// * `earliest` — `ambush_earliest_round` (:9832-9835): 1 with Rapid
+    ///   circle (`deployment::arrival_rings`); own rule line or item grant, like `unit_carries_rule`.
+    /// * `earliest` — `ambush_earliest_round`: 1 with Rapid
     ///   Ambush, else 2 (GF/AoF v3.5.1 p.13, "any round after the first").
     /// * `flying` — the p.13 difficult-terrain exemption the arrival branches
-    ///   on (:10047), a plain rule-name read.
+    ///   on, a plain rule-name read.
     /// * `radius` / `footprint` / `base_r` / `models` — the already-ported
     ///   deploy geometry (deployment.rs:495/:510), reused unchanged.
     fn arrival_reads(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -1208,7 +1208,7 @@ impl Core {
                 "beacon_r_m".into(),
                 if rings.beacon_m > 0.0 { rings.beacon_m } else { deployment::AMBUSH_BEACON_RADIUS_IN * nmlcore::IN2M }.into(),
             );
-            // `arrive_from_round` off "Rapid Ambush", the name-literal 1/2 ladder below it (:9832-9835).
+            // `arrive_from_round` off "Rapid Ambush", the name-literal 1/2 ladder below it.
             m.insert(
                 "earliest".into(),
                 if us.ambush_family.arrive_from_round > 0 {
@@ -1334,15 +1334,15 @@ impl Core {
     /// from `sight::sight_matrix` over this header's board.
     ///
     /// `BattleSim.capture` runs that sweep before EVERY activation
-    /// (battle_sim.gd:1563-1576, `los_of` = `SoloController._has_los`); the
-    /// search underneath then inherits the answer, because `clone_state` copies
+    /// (`los_of` = `SoloController._has_los`); the
+    /// search underneath then inherits the answer, because the state clone copies
     /// `su["los"]` and never recomputes it. This is the trainer's way of doing
     /// the same, and it is the caller's job to ask for it at the same cadence:
     /// `selfplay._play_round` calls it once per played activation.
     ///
     /// Both seams are written, because the port reads two: the menu asks
-    /// `BattleSim.sees` (the `los` row) and the resolve ANDs it with
-    /// `_los_clear` (the matrix). Filling only one leaves the other's answer
+    /// `State::sees` (the `los` row) and the resolve ANDs it with
+    /// `State::los_clear` (the matrix). Filling only one leaves the other's answer
     /// standing, which is exactly the split this knob exists to close.
     fn restamp_los(&self, py: Python<'_>, state: &PyState) -> PyState {
         let mut out = state.copy(py);
@@ -1364,11 +1364,11 @@ impl Core {
         out
     }
 
-    /// `AiPlanner.plan_with_rollout` ai_planner.gd:118-275 — the whole search.
+    /// `plan_with_rollout` — the whole search.
     ///
     /// `statics` is the per-activation class-static snapshot the recorder writes
     /// (`opener_seat`, `playout_search`, `fit_mode`, `playout_net`); `sig` is
-    /// `AiPlanner._playout_sig` at record time and is an INPUT — without it a
+    /// the playout signature at record time and is an INPUT — without it a
     /// close top-2 declines rather than inventing a dice stream.
     ///
     /// Returns the pick plus `trace` and `leaf_state`, or `{"used": false,
@@ -1496,13 +1496,13 @@ impl Core {
         }
     }
 
-    /// `AiPlanner.full_playout` ai_planner.gd:1338-1417 — play ONE candidate from
+    /// `full_playout` — play ONE candidate from
     /// `state` to GAME END under the cheap greedy policy (`policy_step` both
     /// sides) and report the arena verdict. This is the continuation judge the
     /// escalation loop uses, exposed directly so a caller can play a decision out
     /// WITHOUT running the whole search.
     ///
-    /// `sig` seeds the playout's `GodotRng` — the model's `_playout_sig`, which
+    /// `sig` seeds the playout's `GodotRng` — the playout signature, which
     /// the shipped escalation derives per branch as `sig*31 + i*2` (`arbitrate_bent`).
     /// It is an INPUT, not a port: a guessed stream is a silent lie.
     ///
@@ -1541,7 +1541,7 @@ impl Core {
         }
     }
 
-    /// `AiPlanner._policy_candidates`'s parent — the FULL menu of one unit
+    /// `Policy::policy_candidates`'s parent — the FULL menu of one unit
     /// (`menu::candidates_in`), for the harness's diagnostics.
     fn candidates(
         &mut self,
@@ -1603,8 +1603,8 @@ impl Core {
     }
 
     /// The same activation against a LIVE generator — the game's own dice
-    /// stream, advanced by this call and kept by the caller (`tools/
-    /// core_selfplay.gd:_play_round` passes the game `rng` to every played
+    /// stream, advanced by this call and kept by the caller (the
+    /// `selfplay._play_round` loop passes the game `rng` to every played
     /// resolve). `resolve_stochastic` above seeds a fresh one per call, which is
     /// what the log-local pair/fork branches want and what a whole game does not.
     fn resolve_stochastic_rng(
@@ -1706,8 +1706,8 @@ impl Core {
         stepcall::rest(self, py, &state, unit_ids.as_slice())
     }
 
-    /// `AiMissionEval.score` with the reply threat — the RICH leaf
-    /// (`AiPlanner._policy_step` ai_planner.gd:508-510).
+    /// `score_with` with the reply threat — the RICH leaf
+    /// (`Policy::policy_step`).
     fn score(&mut self, state: PyRef<'_, PyState>, player: i64) -> PyResult<f64> {
         let statics = self.statics_for(&state.inner)?;
         let incoming = reply_threat_at_epoch(&statics, &state.inner, player, self.knobs.rules_epoch);
@@ -1739,7 +1739,7 @@ impl Core {
     }
 
     /// NML-1142 — load a `netlab/fork_train.py` ENCODER net and play with it.
-    /// The loader GATE is the GDScript's own (`_encoder_selftest_ok`): a net
+    /// The loader uses the original self-test (`Net::gate`): a net
     /// without a `selftest` block, or one whose forward here misses that block's
     /// answer by more than 1e-4, RAISES instead of quietly scoring games.
     ///
@@ -1825,8 +1825,8 @@ impl Core {
         Ok(reply_threat_at_epoch(&statics, &state.inner, player, self.knobs.rules_epoch))
     }
 
-    /// `AiPlanner._policy_step` ai_planner.gd:602-624 with the RICH leaf — the
-    /// cheap greedy brain `tools/core_selfplay.gd:_fork_pick` (:422-430) plays
+    /// `Policy::policy_step` with the RICH leaf — the
+    /// cheap greedy brain the fork harness plays
     /// every fork continuation with. Returns the action dict, or `None` when the
     /// side has no living un-activated unit with a candidate.
     #[pyo3(signature = (state, player, rich = true))]
@@ -2924,7 +2924,7 @@ fn deploy_side(
 /// A board that blocks nothing — the ARRIVAL fixture's own reading. Its 98
 /// recorded cases were reconstructed from `acts.jsonl`, which carries no
 /// per-arrival terrain probe, and its 2 synthetic cases were dumped off a bare
-/// `main.tscn` whose `_deploy_blocked_normal` answers false everywhere
+/// `main.tscn` whose normal deployment blocker check returned false everywhere
 /// (`tools/ambush_arrival_dump.gd`). So `board=None` is not a convenience
 /// default: it is the oracle's terrain, stated instead of guessed. The twin's
 /// own self-play passes its real `Board` and gets the real terrain law.

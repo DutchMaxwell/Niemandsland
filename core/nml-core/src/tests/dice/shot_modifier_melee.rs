@@ -2,10 +2,10 @@ use super::*;
 
     // ------------------ block C2: Shot Modifier, the melee / charge leg ---
 
-    /// (a) `_solo_hit_mod_info`'s melee branch (main.gd:5658-5668) keeps a
+    /// (a) `melee_hit_target` keeps a
     /// `melee_only` Shot Modifier on EVERY melee strike, charge or not: a Good
     /// Fighter carrier hits one better than its plain Quality both ways. The
-    /// SHOOTING branch (:5721-5722) skips `melee_only` entries — the dead-aura
+    /// SHOOTING branch (`unit::stamp_shot_modifier`) skips `melee_only` entries — the dead-aura
     /// wave — so the same unit's rifle stays at Quality 4+.
     #[test]
     fn a_good_fighter_carrier_hits_one_better_in_melee_charging_or_not() {
@@ -24,7 +24,7 @@ use super::*;
             "the melee-scoped bonus never reaches the rifle (dead-aura wave)");
     }
 
-    /// (b) `when: "charge"` is a GATE (main.gd:5661-5663 keeps the entry only
+    /// (b) `when: "charge"` is a GATE (the original melee branch keeps the entry only
     /// when `charge_only3 and charging`): a Precision Charge Aura carrier hits
     /// one better ONLY while charging, and at its plain Quality when it does
     /// not. RED if the `if charging` guard is dropped — the uncharged strike

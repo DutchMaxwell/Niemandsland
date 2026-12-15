@@ -8,8 +8,8 @@ use super::*;
         (d.iter().map(|x| x.count).sum(), d.first().map(|x| x.target).unwrap_or(-1))
     }
 
-    /// The table resolves a Takedown "as a unit of [1]" (main.gd `_solo_takedown_context` and
-    /// `_solo_hits`, TC-023): Blast(3) has ONE model to spill onto, and a non-Blast save reads the
+    /// The table resolves a Takedown "as a unit of [1]" (`sim::takedown_pick_cover_after` and
+    /// the Blast cap in `resolve_volley_with_pick_label`, TC-023): Blast(3) has ONE model to spill onto, and a non-Blast save reads the
     /// picked model's OWN square — a pick in the open saves uncovered although the unit's majority
     /// stands in woods. With `Seams::tray_exact` the core does both; without it Blast multiplies onto
     /// the unit and the save keeps the unit's cover.

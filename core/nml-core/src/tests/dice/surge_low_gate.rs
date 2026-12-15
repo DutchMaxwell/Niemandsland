@@ -85,11 +85,11 @@ use super::*;
     }
 
     /// Stage-0 tray census: the melee fold resolves at 0.0" exactly as the
-    /// table's `_solo_hits(.., 0.0, ..)` (main.gd:7062) does — the within cap
+    /// table's original melee hit count at 0.0 does — the within cap
     /// always passes, the low window opens only for the sentinel — so a melee
     /// Surge is no divergence and must not flag `surge_gates` (the true-tray
     /// tree declines on every flag). The one real gap: the Bloodthirsty extra
-    /// dice (main.gd:7128, the same `_solo_hits`, fives included) never pay
+    /// dice (the same table hit count, fives included) never pay
     /// the sentinel's 5s here, so that leg alone still flags.
     #[test]
     fn a_melee_surge_flags_only_the_bloodthirsty_low_window_gap() {
