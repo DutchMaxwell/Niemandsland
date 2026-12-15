@@ -216,8 +216,10 @@ pub struct Ctx {
     /// Plan H (H-15a): the book rule the volley die belongs to ("Unpredictable", "Unpredictable Shooter"; "" without), for the step path's line
     /// `<rule>: <unit>'s volley rolls N -> AP(+1) | +1 to hit` (the table's `_solo_unpredictable_rule`). No die, no outcome moves.
     pub unpredictable_name: &'static str,
-    /// Plan H (H-17b): the Armor(X) rating when it IMPROVES this unit's Defense (`armored_defense` below the printed Defense), else 0, for the
-    /// step path's line `<unit> has Armor(X): counts as Defense X+` (the table's `_solo_log_armor`). `defense` already carries the effect.
+    /// Armor(X) sets Defense to X+ (GF Daemons of Change v3.6.1, Armor).
+    /// If it improves the printed save, keep X for the step log
+    /// `<unit> has Armor(X): counts as Defense X+`. Otherwise store 0.
+    /// `defense` already includes the effect.
     pub armor_line: i64,
     /// The volley die's own registry params (`assets/solo/rules_mechanics_*
     /// .json`, both "Unpredictable" and "Unpredictable Shooter"): a face at
@@ -719,8 +721,10 @@ pub struct Ctx {
     /// Door lines: the growth ladder's Defense parts as the table's Pierce line lists them (`<rule> +<bonus>`, joined with ", ";
     /// `_solo_pierce_defense`), stamped by `sim::ctx_live` beside `growth_def_mod` ("" = none). Interned.
     pub growth_def_parts: &'static str,
-    /// The table's per-part Defense lines (`_solo_log_defense_parts`): each live record behind `defense_mod`, as `<name>\t<signed X>`
-    /// (X = its "+/-X to defense rolls"), one per line, stamped by `sim::ctx_live` ("" = none). Interned.
+    /// For the save log, `sim::ctx_live` interns one `<name>\t<signed X>` line per
+    /// nonzero contribution to `defense_mod`, or an empty string if none apply.
+    /// The sign describes the roll bonus, e.g. +1 for Shroud Field (GF Goblin
+    /// Reclaimers v3.6.1) and -1 for Tech-Sickness (GF Ratmen Clans v3.6.1).
     pub defense_mod_parts: &'static str,
     /// Issue #854 (wave 4) — the DICE-side DIRECTION of `growth_def_mod`.
     /// The table folds every defence part as `base = clampi(base - bonus, 2, 6)`
