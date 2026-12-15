@@ -9771,6 +9771,16 @@ fn lone_hero_of(state: &State, ti: usize, seams: Seams) -> Option<usize> {
     }
 }
 
+/// The table already knows which models moved, including joined heroes. Stamp their owners
+/// once, in first-path order, before presentation can yield. Zero marks an unowned path.
+/// Unlike an activation, a walk can also be a pile-in. It grants no act_moved_round stamp.
+pub fn animated_move_stamps(round: i64, owners: &[i64]) -> Vec<(usize, i64)> {
+    let mut seen = std::collections::HashSet::new();
+    owners.iter().enumerate().filter_map(|(i, &owner)| {
+        (owner != 0 && seen.insert(owner)).then_some((i, round))
+    }).collect()
+}
+
 /// The table's executed-move stamp (`_solo_animate_move`): the host's `moved_round`, and from `EPOCH_94_PARITY_BATCH` the living
 /// joined heroes' too (their models are in the move paths, the stamp goes to the unit of each model).
 pub(crate) fn stamp_moved(state: &mut State, si: usize, hero_attach: bool, rules_epoch: u32) {
