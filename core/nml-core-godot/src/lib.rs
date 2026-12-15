@@ -458,6 +458,21 @@ impl NmlCore {
         nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
     }
 
+    /// Ask about Rush before picking a shooting target. An empty reason leaves the offer alone.
+    #[func]
+    fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
+        let t = match actcall::inputs_of(&transcript) {
+            Ok(t) => t,
+            Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
+        };
+        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
+    }
+
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {

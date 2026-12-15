@@ -278,6 +278,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 						# Regiment trays never passed game_unit here (Cast/Spot/Speed-Feat/Pass stay
 						# absent, unchanged) — only auto_ok is new.
 						var solo_items := RadialMenu.solo_combat_items(null, _solo_auto_available(game_unit))
+						_apply_shoot_refusal(game_unit, solo_items)
 						for si in range(solo_items.size()):
 							items.insert(si, solo_items[si])
 					radial_menu.open(screen_position, items, context)
@@ -323,6 +324,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 			if game_unit != null:
 				items.append_array(RadialMenu.reinforcement_items(game_unit))
 			_append_transport_items(game_unit, context, items)
+		_apply_shoot_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
 		items = RadialMenu.create_terrain_menu()
@@ -333,6 +335,16 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 
 	if not items.is_empty():
 		radial_menu.open(screen_position, items, context)
+
+
+func _apply_shoot_refusal(unit: GameUnit, items: Array) -> void:
+	for item in items:
+		if item.id == "solo_shoot":
+			var reason := CoreActivation.rush_shot_refusal(get_node("/root/Main"), unit)
+			if not reason.is_empty():
+				item.enabled = false
+				item.tooltip = reason
+			return
 
 
 ## Closes the radial menu.
