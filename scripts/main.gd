@@ -16336,6 +16336,8 @@ func _on_lesson_action(fixture: String) -> void:
 	army.player_id = 1
 	opr_army_manager.armies[1] = army
 	await opr_army_manager.spawn_army(army)
+	if _scenario_chapter == "S-03":
+		Spielschule.frame_tray_labels(_scenario_chapter, opr_army_manager.army_trays)
 
 
 ## A lesson finished (played through or skipped) — quick, non-blocking confirmation.
