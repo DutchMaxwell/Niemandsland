@@ -11,7 +11,6 @@ var _root_before: Array
 
 
 func before_test() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	CoreActivation._env = -1
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -23,7 +22,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	BattleSim._core_env = -1
 	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

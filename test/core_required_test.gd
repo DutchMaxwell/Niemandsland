@@ -17,7 +17,6 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.offer_override = -1
 	OS.set_environment("NML_CORE", _env_core)
-	BattleSim._core_env = -1
 
 
 func _mount(core_loaded: bool) -> Control:
@@ -96,6 +95,5 @@ func test_with_the_core_the_menu_builds_its_routes_and_no_error_screen() -> void
 func test_no_environment_switch_turns_the_core_off() -> void:
 	for value: String in ["0", "off", "", "1"]:
 		OS.set_environment("NML_CORE", value)
-		BattleSim._core_env = -1
-		assert_bool(BattleSim.core_enabled()).override_failure_message("NML_CORE=%s" % value) \
+		assert_bool(CoreActivation.engine_offered()).override_failure_message("NML_CORE=%s" % value) \
 			.is_equal(ClassDB.class_exists("NmlCore"))

@@ -59,8 +59,6 @@ func _init() -> void:
 			"redgreen": redgreen = kv[1] == "1"
 			"out": out_path = kv[1]
 	_say("[CORE-CHECK] ClassDB.class_exists(\"NmlCore\") = %s" % str(ClassDB.class_exists("NmlCore")))
-	_say("[CORE-CHECK] BattleSim.core_enabled() = %s (NML_CORE=%s)"
-		% [str(BattleSim.core_enabled()), OS.get_environment("NML_CORE")])
 	if not ClassDB.class_exists("NmlCore"):
 		_say("[CORE-CHECK] the extension is not loaded — nothing to check")
 		quit(1)
