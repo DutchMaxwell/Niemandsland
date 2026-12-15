@@ -106,6 +106,58 @@ func test_start_button_refuses_while_a_unit_is_still_on_the_tray(timeout := 1200
 		.contains("Start refused")
 
 
+## First Steps stays available alongside the guided deployment's Done button.
+func _guided_last_placement(ai_won: bool) -> GameUnit:
+	SoloHarness.start(_main)
+	_register(1, "Walker", ON_TABLE)
+	var opener := _register(2, "Pathfinders", ON_TABLE_2)
+	_main._solo_deploy_fsm = {"phase": "main", "winner_is_ai": ai_won}
+	_main._solo_deploy_show_human_turn()
+	return opener
+
+
+func test_deploy_and_start_cannot_skip_the_roll_or_a_mission_placement(timeout := 120000) -> void:
+	SoloHarness.start(_main)
+	_register(1, "Walker", ON_TABLE)
+	_main._solo_deploy_fsm = {"phase": "rolloff", "human_turn": false}
+	_main._on_start_game_pressed()
+	assert_bool(_is_deployment()).is_true()
+
+	_main._solo_deploy_fsm = {"phase": "main", "human_turn": true, "phases": [["attacker", "all"]]}
+	_main._on_start_game_pressed()
+	assert_bool(_is_deployment()).is_true()
+	assert_bool(_main._solo_deploy_fsm.human_turn).is_true()
+
+
+func test_deploy_and_start_gives_the_winning_ai_the_first_activation(timeout := 120000) -> void:
+	var opener := _guided_last_placement(true)
+	_main._on_start_game_pressed()
+	while _main._solo_ai_busy:
+		await get_tree().process_frame
+
+	assert_bool(_is_deployment()).is_false()
+	assert_bool(opener.is_activated).is_true()
+	assert_str(_main._solo_deploy_fsm.phase).is_equal("done")
+	assert_bool(_main._solo_deploy_ui.visible).is_false()
+	assert_int(_log_text().count("it takes the first turn")).is_equal(1)
+
+
+func test_deploy_and_start_closes_the_guide_without_spending_an_ai_turn_when_i_win(timeout := 120000) -> void:
+	var opponent := _guided_last_placement(false)
+	var last := _register(1, "Infantry", ON_TRAY)
+	_main._on_start_game_pressed()
+	assert_bool(_is_deployment()).is_true()
+	assert_bool(_main._solo_deploy_ui.visible).is_true()
+
+	E2EBoot.place_unit_at(last, ON_TABLE + Vector3(0, 0, 0.2))
+	_main._on_start_game_pressed()
+	assert_bool(_is_deployment()).is_false()
+	assert_bool(_main._solo_deploy_ui.visible).is_false()
+	assert_bool(_main._solo_ai_busy).is_false()
+	assert_bool(opponent.is_activated).is_false()
+	assert_int(_log_text().count("Deployment complete")).is_equal(1)
+
+
 ## The negative control. Without this the suite would also pass on a Start button that never starts.
 func test_start_button_starts_play_once_every_unit_stands_on_the_table(timeout := 120000) -> void:
 	_register(1, "Wachtturm", ON_TABLE)
