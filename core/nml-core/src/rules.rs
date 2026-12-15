@@ -222,6 +222,24 @@ pub fn carries_command(system: &str, rules: &[String]) -> bool {
     book(system).one_command_upgrade_each && rules.iter().any(|r| r == "Banner" || r == "Musician")
 }
 
+/// AoF Skirmish 3.6.1, Banner and Musician. A named aura has its own
+/// catalogue entry. Preserve the table's reason order even on stale cards.
+pub fn command_pick_refusal(command: bool, aura: Option<bool>, deploying: bool, ai: bool, local: bool) -> &'static str {
+    match aura {
+        None if !command => "command",
+        Some(false) => "aura",
+        _ if !deploying => "phase",
+        _ if ai || !local => "owner",
+        _ => "",
+    }
+}
+
+/// A click outside the owner's friendly units closes the picker. A dead
+/// friendly still reaches the separate toggle check and leaves it open.
+pub fn command_pick_click(admitted: bool, owner: i64, clicked: Option<i64>, same: bool) -> bool {
+    admitted && !same && clicked == Some(owner)
+}
+
 /// The carried "<X> Aura" rules of `p` that reach picked units at `rules_epoch`: in a book whose auras pick
 /// (`Book::auras_pick_from`), every carried rule ending in " Aura" whose catalogue row says so - `aura_expand` with
 /// `max_picks` above 1 (the bearer's unit plus `max_picks - 1` picked units; the epoch-55 Fortified aura rows' keys), any
@@ -1402,6 +1420,21 @@ mod tests {
         for sys in ["gff", "aofs"] {
             assert_eq!(hero_join_refusal_for(sys, e, 0, 10, 0, false), Some(HERO_JOIN_REFUSED), "{sys} never joins");
         }
+    }
+
+    #[test]
+    fn command_admission_keeps_reason_order_and_closes_on_other_seats() {
+        assert_eq!(command_pick_refusal(false, None, false, true, false), "command");
+        assert_eq!(command_pick_refusal(true, Some(false), false, true, false), "aura");
+        assert_eq!(command_pick_refusal(false, Some(true), false, true, false), "phase");
+        assert_eq!(command_pick_refusal(false, Some(true), true, false, true), "");
+        assert_eq!(command_pick_refusal(true, None, true, true, true), "owner");
+        assert_eq!(command_pick_refusal(true, None, true, false, false), "owner");
+        assert!(!command_pick_click(false, 1, Some(1), false));
+        assert!(!command_pick_click(true, 1, None, false));
+        assert!(!command_pick_click(true, 1, Some(2), false));
+        assert!(!command_pick_click(true, 1, Some(1), true));
+        assert!(command_pick_click(true, 1, Some(1), false));
     }
 
     /// AoF: Skirmish fields one Sergeant, one Musician and one Banner per army; a second of any one is refused by
