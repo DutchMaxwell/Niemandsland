@@ -15277,10 +15277,15 @@ func _on_load_completed(object_count: int) -> void:
 ## but replaces every GameUnit. Keep both AI seats and leave arrival timing to the round step.
 func _solo_rebind_ai_reserves_after_load() -> void:
 	var held: Array = []
+	var mission: Array = []
 	for unit in opr_army_manager.get_all_game_units():
 		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
 				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
-			held.append(unit)
+			if bool(unit.unit_properties.get("mission_reserve", false)):
+				mission.append(unit)
+			else:
+				held.append(unit)
+	held.append_array(mission)   # deploy_begin queues Ambush first, then mission_reserve_set adds the leftovers
 	if not held.is_empty():
 		# Building a controller for a restored seat must not reset its saved alternation debt.
 		var pending := _solo_pending_replies
