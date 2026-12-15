@@ -15282,6 +15282,9 @@ func _on_save_completed(path: String) -> void:
 ## Load completed callback
 func _on_load_completed(object_count: int) -> void:
 	print("Game loaded: %d objects" % object_count)
+	# Stamp new entries, including the activation restart below, with the restored round.
+	if battle_log != null and opr_army_manager != null:
+		battle_log.current_round = opr_army_manager.current_round
 	if _solo_target_mode.has("cast_entry"):
 		_solo_end_targeting()   # The caster and every legal target belonged to the previous table.
 	_solo_rebind_carried_after_load()
