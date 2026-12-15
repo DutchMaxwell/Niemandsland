@@ -26,6 +26,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [ ] 2.3 fix(solo): a Cancel of a re-opened activation (un-mark, re-mark, Cancel after a core-resolved End) keeps the
   earlier activation's mark (today `cancel` erases the round mark, so a following End the core does not take runs the
   table Mend again in hotseat); an un-mark and re-mark does not let the core run the activation again.
+- [x] 2.4 refactor(round): ask the core for ordered unspent human passengers and the seat total.
+  Preserve the automatic pool, refused sets, reserve state and replay epochs.
 
 ## 3. ai-body
 
@@ -152,6 +154,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   Ambush arrivals; rules epoch 136 (`EPOCH_136_ROUND_START_ORDER`, `io.rs` derives a same-round arrival as swept).
 - [x] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat ran on that path): it runs
   the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).
+- [x] 11.5 refactor(round): get the round-start Shaken recovery rule and target together from the core.
+  Preserve joined majorities, the live book's alias order and the owner's tray.
 - [x] 11.6 refactor(round): report ordered Fatigue resets from the core at round begin and on live table flags.
   The table applies the returned marker changes and broadcasts them in order (GF 3.6.1 p.1).
 
@@ -163,3 +167,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 12.2 refactor(round): use one ordered activation set with per-unit reasons for a matching side.
   `SoloController.is_eligible` asks the live scalar core query for individual checks and refused sets
   (cargo, reserves and legacy lone heroes). No change to captured transport state or replay epochs.
+
+## 13. Idle recovery
+
+- [x] 13.1 refactor(beats): ask the core's idle Hold predicate before clearing Shaken on clear ground.
+  Preserve the existing Dangerous test and mandatory Aircraft flight. No extra activation or die.

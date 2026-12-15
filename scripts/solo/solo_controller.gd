@@ -778,32 +778,36 @@ static func deploy_side_resolve(human_neg_z_now: bool, swap: bool) -> Dictionary
 ## ever auto-activate it (it acts through the radial — disembark, or "Stay aboard").
 ## The round-over check waits on this list instead of closing the round over it.
 func human_cargo_pending() -> Array:
-	var out: Array = []
+	return _activation_supplement(human_slot, 0).pending
+
+
+func _activation_supplement(slot: int, pool: int) -> Dictionary:
 	if army_manager == null:
-		return out
-	for u in army_manager.get_game_units_for_player(human_slot):
-		var gu := u as GameUnit
-		if gu == null or gu.is_activated or gu.is_destroyed():
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		var tr: GameUnit = army_manager.transport_of(gu)
-		if tr == null or unit_in_reserve(tr):
-			continue
-		out.append(gu)
-	return out
+		return {"pending": [], "total": pool}
+	var units := army_manager.get_game_units_for_player(slot)
+	var ids := PackedStringArray()
+	var rows := PackedInt64Array()
+	for u in units:
+		var ride := army_manager.transport_of(u)
+		ids.append(u.unit_id)
+		rows.append(int(u.is_activated))
+		rows.append(u.get_alive_count())
+		rows.append(int(u.is_attached()))
+		rows.append(int(unit_in_reserve(ride)) if ride != null else -1)
+	var result: Dictionary = CoreActivation.rules_core().activation_supplement(ids, rows, slot == human_slot, pool)
+	var pending: Array = []
+	for i in result.indices:
+		pending.append(units[i])
+	return {"pending": pending, "total": result.total}
 
 
 ## How many units a side can still activate, as the ALTERNATION counts them: the eligible pool, plus the human's
 ## passengers (they are not in the pool - nothing may auto-activate them - but a unit leaves its transport with any
-## move action of its own, so an embarked unit can still activate: GF Core Rules v3.6.0 p.2, Transport). The AI's own
+## move action of its own, so an embarked unit can still activate: GF Core Rules v3.6.1 p.2, Transport). The AI's own
 ## cargo is already in the pool (#230). Counting only the pool made the AI play out its whole army in a row (and open
 ## the next round) while a passenger of the human was still owed its activation.
 func units_left_for(slot: int) -> int:
-	var n := eligible_units_for(slot).size()
-	if slot == human_slot:
-		n += human_cargo_pending().size()
-	return n
+	return int(_activation_supplement(slot, eligible_units_for(slot).size()).total)
 
 
 ## The official unit pick: Shaken last; then D6 → 2 table sections split along the AI's deployment edge

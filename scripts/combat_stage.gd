@@ -30,6 +30,7 @@ var _lines_label: Label = null
 var _pause_btn: Button = null
 var _fade: Tween = null
 var _placed := false
+var _lesson_layout := false
 var _drag_start := Vector2.INF
 var _drag_offset := Vector2.ZERO
 var _dragging := false
@@ -148,6 +149,9 @@ func _render() -> void:
 	_lines_label.text = body.strip_edges()
 	if not _placed:
 		_placed = true
+		# The left column has 750 px at the minimum canvas width, including panel padding.
+		_lines_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if _lesson_layout else TextServer.AUTOWRAP_OFF
+		_lines_label.custom_minimum_size.x = 600 if _lesson_layout else 0
 		call_deferred("_place_default")
 
 
@@ -156,8 +160,21 @@ func _render() -> void:
 const DEFAULT_TOP := 172.0
 
 
+## The instructions and Continue occupy the centre in Game School. Start beside them
+## and keep the player's drag position until leaving the lesson.
+func set_lesson_layout(on: bool) -> void:
+	if _lesson_layout == on:
+		return
+	_lesson_layout = on
+	_placed = false
+
+
 func _place_default() -> void:
 	if _panel == null or not is_instance_valid(_panel):
+		return
+	_panel.reset_size()
+	if _lesson_layout:
+		_panel.position = Vector2(14, 72)
 		return
 	var vp := _panel.get_viewport_rect().size
 	_panel.position = Vector2((vp.x - _panel.size.x) * 0.5, DEFAULT_TOP)

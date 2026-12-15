@@ -724,3 +724,16 @@ fn ascending_mixed_casualties_restore_into_their_own_max_from_epoch_140() {
     assert_eq!((p1.wounds, p1.at), (1, spots_p[0].1), "dead:a:1 keeps 1W and its ring spot");
     assert_eq!((p0.wounds, p0.at), (1, spots_p[1].1), "dead:a:0 keeps 1W and its ring spot");
 }
+
+#[test]
+fn the_reanimation_start_candidate_uses_the_host_book_and_exact_table_names() {
+    use crate::activation::reanimation_start_candidate;
+    let names = ["Hero".to_string(), " Reanimation Aura (spell) ".to_string()];
+    assert!(reanimation_start_candidate(&names, false, true));
+    assert!(reanimation_start_candidate(&names, true, false));
+    assert!(!reanimation_start_candidate(&names, false, false));
+    assert!(!reanimation_start_candidate(&[], true, false));
+    for other in ["Reanimation Aura Extra", "Greater Reanimation", "Reanimation\u{a0}"] {
+        assert!(!reanimation_start_candidate(&[other.to_string()], false, true));
+    }
+}

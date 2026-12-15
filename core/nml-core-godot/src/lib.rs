@@ -194,7 +194,7 @@ pub struct NmlCore {
     dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
-fn movement_registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
+fn registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
     nml_core::rules::Entry {
         primitive: entry.get("primitive").and_then(|v| {
             v.try_to::<GString>().ok().map(|s| s.to_string())
@@ -437,6 +437,12 @@ impl NmlCore {
         let rules_epoch = self.seams_at_header_epoch().rules_epoch;
         let slot = self.slab[i].as_ref().unwrap();
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
+    }
+
+    /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
+    #[func]
+    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
+        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
     }
 
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
@@ -756,6 +762,21 @@ impl NmlCore {
             reasons.set(id, blocker.unwrap_or("eligible"));
         }
         vdict! { "ok" => true, "ids" => &eligible, "reasons" => &reasons }
+    }
+
+    /// Keep row indices alongside the IDs so an unmatched roster can recover the exact live objects.
+    #[func]
+    fn activation_supplement(&self, ids: PackedStringArray, rows: PackedInt64Array, human: bool, pool: i32) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        if !rest.is_empty() || facts.len() != ids.len() || pool < 0 { return actcall::not_ok("passenger rows"); }
+        let (pending, total) = nml_core::state::activation_supplement(human, pool as usize, facts);
+        let mut passengers = PackedStringArray::new();
+        let mut indices = PackedInt64Array::new();
+        for i in pending {
+            passengers.push(&ids.as_slice()[i]);
+            indices.push(i as i64);
+        }
+        vdict! { "ok" => true, "ids" => &passengers, "indices" => &indices, "total" => total as i64 }
     }
 
     /// Live roster facts only. A null ride flag means the unit is not embarked.
@@ -1796,6 +1817,16 @@ impl NmlCore {
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
     }
 
+    /// The live morale seed and its source for the joined unit in an AiEv facts view.
+    #[func]
+    fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        let (bonus, name) = nml_core::unit::captured_morale(reg, &host, &heroes, rules_epoch.max(0) as u32);
+        vdict! { "bonus" => bonus, "name" => name.as_str() }
+    }
+
     /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,
     /// Family). `view` as in `ev_rule_on_all`.
     #[func]
@@ -1803,6 +1834,25 @@ impl NmlCore {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Family,
             rules_epoch.max(0) as u32)
+    }
+
+    /// Read the live book entries, including the table's faction aliases and edition.
+    #[func]
+    fn round_start_recovery(&self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let (host, heroes) = plain::rules_unit(&view);
+        let entry = |key: &str| {
+            registry_entry(&view.get(key).unwrap_or_default().try_to::<VarDictionary>().unwrap_or_default())
+        };
+        let aliases: Vec<_> = plain::any_array(&view.get("aliases").unwrap_or_default()).iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok())
+            .map(|row| (plain::text(&row.get("name").unwrap_or_default()), registry_entry(&row)))
+            .collect();
+        let empty = plain::flag(&view.get("book_empty").unwrap_or_default());
+        match nml_core::unit::table_round_recovery(&host, &heroes, rules_epoch.max(0) as u32, empty,
+            &entry("battleborn"), &entry("steadfast"), &aliases) {
+            Some((name, target)) => vdict! { "rule" => name.as_str(), "target" => target },
+            None => VarDictionary::new(),
+        }
     }
 
     /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
@@ -2287,7 +2337,7 @@ impl NmlCore {
             delta: [delta.x, delta.y, delta.z], consumed: unpack(consumed), applied: unpack(applied),
         };
         let rows = names.as_slice().iter().zip(entries.iter_shared()).map(|(name, entry)| {
-            (name.to_string(), movement_registry_entry(&entry))
+            (name.to_string(), registry_entry(&entry))
         });
         let grounded = |within| {
             let sample = terrain.get("terrain_at")?.try_to::<Callable>().ok()?;
@@ -2312,7 +2362,7 @@ impl NmlCore {
     fn permanent_move_band_key(
         &self, base_name: GString, entry: VarDictionary, applied_keys: PackedStringArray,
     ) -> Variant {
-        let parsed = movement_registry_entry(&entry);
+        let parsed = registry_entry(&entry);
         let applied: Vec<String> = applied_keys.as_slice().iter().map(|s| s.to_string()).collect();
         nml_core::unit::permanent_move_band_key(&base_name.to_string(), &parsed, &applied)
             .map_or_else(Variant::nil, |k| GString::from(k.as_str()).to_variant())
@@ -3622,6 +3672,12 @@ impl NmlCore {
             ..Default::default()
         };
         nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
+    }
+
+    /// Reanimation preflight on the live host and its attached heroes, before capture.
+    #[func]
+    fn reanimation_start_candidate(&self, lines: VarArray, book_empty: bool, mapped: bool) -> bool {
+        nml_core::activation::reanimation_start_candidate(&rule_strings(&lines), book_empty, mapped)
     }
 
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
