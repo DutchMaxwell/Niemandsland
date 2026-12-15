@@ -3224,6 +3224,9 @@ func _hotseat_round_spent() -> bool:
 	return int(counts.get(1, 0)) <= 0 and int(counts.get(2, 0)) <= 0
 
 
+const HOTSEAT_TURN_MESSAGE := "It is P%d's turn"
+
+
 ## The off-turn refusal line for `slot`, or "" when the side may act. A hotseat Automatic table AND an
 ## agreed online Automatic room (3.3a) alternate; Manual and solo-vs-AI tables are untouched (an AI
 ## seat keeps the SoloController alternation, step 2.4).
@@ -3232,7 +3235,7 @@ func hotseat_turn_refusal(slot: int) -> String:
 		return ""
 	if slot == _hotseat_side_on_turn():
 		return ""
-	return "It is P%d's turn" % _hotseat_side_on_turn()
+	return HOTSEAT_TURN_MESSAGE % _hotseat_side_on_turn()
 
 
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
@@ -8697,13 +8700,12 @@ func _solo_is_ai_unit(unit: GameUnit) -> bool:
 func _engine_enemy(attacker: GameUnit, target: GameUnit) -> bool:
 	if attacker == null or target == null or target == attacker:
 		return false
-	if _solo_is_ai_unit(target):
-		return true
-	if opr_army_manager == null or RulesAutomation.effective(
-			opr_army_manager.rules_automation, not solo_ai_slots.is_empty()) != RulesAutomation.Level.AUTOMATIC:
-		return false
-	return unit_owner_slot(target.unit_properties) != unit_owner_slot(attacker.unit_properties) \
-		and _solo_combined_alive(target) > 0 and not SoloController.unit_in_reserve(target)
+	var ai := _solo_is_ai_unit(target)
+	var automatic := opr_army_manager != null and RulesAutomation.effective(
+			opr_army_manager.rules_automation, not solo_ai_slots.is_empty()) == RulesAutomation.Level.AUTOMATIC
+	return CoreActivation.rules_core().targeting_enemy(unit_owner_slot(attacker.unit_properties),
+			unit_owner_slot(target.unit_properties), ai, automatic,
+			0 if ai else _solo_combined_alive(target), SoloController.unit_in_reserve(target))
 
 
 ## #196, DISPLAY only: whether the hovered unit lights the live LOS line. It is a superset of
@@ -8769,13 +8771,17 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	if unit == null:
 		return
 	# X1 belt-and-braces for a stale radial: the menu may have been built before the unit activated.
-	if unit.is_activated:
+	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
+	var refusal: String = CoreActivation.rules_core().targeting_refusal(
+			unit.is_activated, unit_owner_slot(unit.unit_properties), turn)
+	if refusal == "activated":
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"%s has already activated this round — one activation per unit (%s)" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		return
 	_ensure_solo_controller()
-	if _hotseat_verb_refused(unit):   # the turn is the real refusal: an off-turn side may not shoot, cast or fight
+	if refusal == "turn":
+		hotseat_log_refusal(HOTSEAT_TURN_MESSAGE % turn)
 		return
 	if core_door_refused(unit):   # one-core P3 step 63: before any spend of the window (Utility Buff, Precision Tag)
 		return

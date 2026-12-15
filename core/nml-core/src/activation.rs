@@ -236,6 +236,20 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// GF 3.6.1 p.1, activation order. A stale picker reports the spent activation
+/// first. Only two-human automatic tables supply a turn token.
+pub fn targeting_refusal(activated: bool, owner: i64, on_turn: Option<i64>) -> &'static str {
+    if activated { "activated" }
+    else if on_turn.is_some_and(|side| side != owner) { "turn" }
+    else { "" }
+}
+
+/// Membership for two distinct units, before any shot or melee validation.
+/// A designated computer target has always bypassed the human seat filters.
+pub fn targeting_enemy(owner: i64, other: i64, ai: bool, automatic: bool, alive: i64, reserve: bool) -> bool {
+    ai || (automatic && owner != other && alive > 0 && !reserve)
+}
+
 /// A foreign save can lack either printed stat (zero). The table accepts only 2+ through 6+ for both.
 pub fn has_statline(quality: i64, defense: i64) -> bool {
     (2..=6).contains(&quality) && (2..=6).contains(&defense)
@@ -1821,6 +1835,20 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
 mod tests {
     use super::*;
     use Input::{Begin, Cancel, Faces};
+
+    #[test]
+    fn targeting_checks_spent_before_turn_and_keeps_the_ai_shortcut() {
+        assert_eq!(targeting_refusal(true, 2, Some(1)), "activated");
+        assert_eq!(targeting_refusal(false, 2, Some(1)), "turn");
+        assert_eq!(targeting_refusal(false, 2, Some(2)), "");
+        assert_eq!(targeting_refusal(false, 2, None), "");
+        assert!(targeting_enemy(1, 2, false, true, 1, false));
+        assert!(!targeting_enemy(1, 1, false, true, 1, false));
+        assert!(!targeting_enemy(1, 2, false, true, 0, false));
+        assert!(!targeting_enemy(1, 2, false, true, 1, true));
+        assert!(!targeting_enemy(1, 2, false, false, 1, false));
+        assert!(targeting_enemy(1, 1, true, false, 0, true));
+    }
 
     #[test]
     fn volley_guards_bound_both_stats_and_keep_a_living_hero_from_epoch_73() {

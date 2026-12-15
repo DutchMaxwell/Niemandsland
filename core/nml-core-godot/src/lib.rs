@@ -2085,6 +2085,16 @@ impl NmlCore {
     }
 
     #[func]
+    fn targeting_refusal(&self, activated: bool, owner: i64, on_turn: Variant) -> GString {
+        GString::from(nml_core::activation::targeting_refusal(activated, owner, on_turn.try_to::<i64>().ok()))
+    }
+
+    #[func]
+    fn targeting_enemy(&self, owner: i64, other: i64, ai: bool, automatic: bool, alive: i64, reserve: bool) -> bool {
+        nml_core::activation::targeting_enemy(owner, other, ai, automatic, alive, reserve)
+    }
+
+    #[func]
     fn has_statline(&self, quality: i64, defense: i64) -> bool {
         nml_core::activation::has_statline(quality, defense)
     }
