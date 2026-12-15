@@ -214,12 +214,13 @@ static func base_rule_name(rule: String) -> String:
 ## fields it (system-scoped; no cross-system bleed). Falls back to the plain rule check when the
 ## map is absent (test/dev builds without assets).
 static func unit_rule_active(unit: GameUnit, rule_name: String) -> bool:
-	if unit == null or not unit.has_special_rule(rule_name):
+	if unit == null:
 		return false
-	var m := map_for(system_of_unit(unit))
-	if m.is_empty():
-		return true
-	return has_primitive(system_of_unit(unit), faction_of_unit(unit), rule_name)
+	# Keep the loader lazy. Unprinted rules never register a book or fold an unknown system.
+	var printed := unit.has_special_rule(rule_name)
+	var missing := printed and map_for(system_of_unit(unit)).is_empty()
+	var registered := printed and not missing and has_primitive(system_of_unit(unit), faction_of_unit(unit), rule_name)
+	return CoreActivation.rules_core().printed_rule_active(printed, missing, registered)
 
 
 ## The numeric rating of a rule string ("Retaliate(3)" -> 3; `fallback` when unrated).

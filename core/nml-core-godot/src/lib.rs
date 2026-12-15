@@ -1991,6 +1991,11 @@ impl NmlCore {
     }
 
     #[func]
+    fn printed_rule_active(&self, printed: bool, missing: bool, registered: bool) -> bool {
+        nml_core::unit::printed_rule_active(printed, || (missing, registered))
+    }
+
+    #[func]
     fn delayed_action_carrier(&self, alive: i64, rules: VarArray, alias: bool) -> bool {
         nml_core::pass_turn::table_carrier(alive, &rule_names(&rules), alias)
     }
