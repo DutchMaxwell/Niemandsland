@@ -3493,7 +3493,7 @@ mod tests {
         let (ActStep::Done { state: picked_st, lines, .. }, _) = run(&["Deadly(2)"], Some("slot:1,slot:0")) else { panic!("picked") };
         assert_eq!((&picked_st.positions[2], &picked_st.wounds[2]), (&vec![start.positions[2][0]], &vec![3]), "picked kills slot 1, slot 0 untouched");
         assert!(lines.iter().any(|l| l.text == "Deadly(2): 2 unsaved \u{00d7}2, no carry-over \u{2192} 3 wounds dealt (Test Bolt)"), "{lines:?}");
-        assert!(lines.iter().any(|l| l.text.starts_with("Deadly(2): 1 wound finish the already-wounded Tough model first")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text.starts_with("Deadly(2): 1 wound goes to the already-wounded Tough model first")), "{lines:?}");
         assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "forced wound took no pick: {lines:?}");
 
         // Plain spell (non-Deadly): "slot:1,slot:1" wounds slot 1 (leaving slot 0 at 3, slot 1 at 1) instead of automatic slot 0.
