@@ -34,6 +34,33 @@ const OPENING_VIEWS := {
 }
 
 
+## Keep the opening camera on the action. Each tag fits or stays beyond the shot.
+static func frame_tray_labels(chapter_id: String, trays: Dictionary) -> void:
+	if not trays.has(1) or not trays.has(2):
+		return
+	const RIM_X := OPRArmyManager.TRAY_SIZE_INCHES * OPRArmyManager.INCHES_TO_METERS * 0.5 - 0.04
+	for pid in [1, 2]:
+		var tray: Node3D = trays[pid]
+		var inward := 1.0 if pid == 1 else -1.0
+		var inner := HORIZONTAL_ALIGNMENT_RIGHT if pid == 1 else HORIZONTAL_ALIGNMENT_LEFT
+		var outer := HORIZONTAL_ALIGNMENT_LEFT if pid == 1 else HORIZONTAL_ALIGNMENT_RIGHT
+		var army := tray.get_node("ArmyNameLabel") as Label3D
+		if chapter_id in ["S-06", "S-SPELL"]:
+			# Close-ups keep both names at the outer corners in the smaller staging font.
+			army.position.x = -inward * RIM_X
+			army.horizontal_alignment = outer
+			army.font_size = OPRArmyManager.BAND_LABEL_FONT_SIZE
+			continue
+		army.position.x = inward * RIM_X
+		army.horizontal_alignment = inner
+		var tag := "AmbushScoutLabel_Scout" if pid == 1 else "AmbushScoutLabel_Ambush"
+		var band := tray.get_node(tag) as Label3D
+		# Medium shots show the names only. Put staging text beside the divider in its own half.
+		var at_divider := chapter_id in ["S-07", "S-08", "S-09"]
+		band.position.x = inward * (0.012 if at_divider else RIM_X)
+		band.horizontal_alignment = outer if at_divider else inner
+
+
 ## The eleven curriculum chapters, in menu order (the spell lesson follows S-08, printed-rulebook
 ## order p.11 terrain then p.13 caster).
 static func chapters() -> Array:
