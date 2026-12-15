@@ -144,3 +144,7 @@ static func core_asks_hero_choice(main: Node, unit: GameUnit) -> bool:
 	var r: Dictionary = core.step_morale(h, unit.unit_id, {"use_hero": true, "ask_hero_morale": true}, [])
 	core.release(h)
 	return str(r.get("step", "")) == "need_choice" and str(r.get("id", "")) == "hero_morale:%s" % unit.unit_id
+
+
+static func mirror_shaken(main: Node, unit: GameUnit) -> void:
+	main._solo_mirror_shaken(unit)

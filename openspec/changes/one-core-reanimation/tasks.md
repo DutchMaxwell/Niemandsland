@@ -131,6 +131,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   3.1. Proof: as 3.1; table lines left go down.
 - [x] 3.2a refactor(activation): ask the core whether a joined unit needs a Reanimation start check
   before capture. Keep the host book, fallen aura notice, owner choice and pool roll unchanged.
+- [x] 3.2b refactor(activation): return the Shaken skip and fallen aura from Start as data.
+  Preserve the same-round retry guard, the single aura notice and the original log lines.
 - [ ] 3.3 docs: truth pass. These tasks ticked, the door and census comments, the one-core docs rows, the census final
   (the activation-start rules lines at 0, the glue listed), the deletion-blocker rows say what is true, and this change
   archived. Depends on 3.2. Proof: `openspec validate --all --strict`, `table_census.py --check`, the deletion-blocker

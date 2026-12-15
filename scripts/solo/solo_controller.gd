@@ -729,17 +729,20 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	var tr: GameUnit = army_manager.transport_of(unit)
 	var foe := _nearest_enemy_of(unit)
 	var toward: Vector3 = unit_centre(foe) if foe != null else Vector3.INF
-	var ok: bool = army_manager.set_unit_embarked(unit, null, false, toward)
+	# GF 3.6.1 p.2, Transport. Require a whole exit formation before unloading.
+	# The manager's fallback restores saved positions even when no formation fits.
+	var spots := army_manager.disembark_positions(tr, unit, toward)
+	var ok := not spots.is_empty() and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
 	record_decision({"kind": "mission", "unit": unit.get_name(),
 		"rule": "Official Solo rules p.58: units inside transports always disembark on their first activation (if possible); the exit is an Advance move action — the shot window stays open",
 		"candidates": [],
 		"chosen": ("disembarks from %s" % (tr.get_name() if tr != null else "transport")) if ok else "no room — stays inside",
 		"why": "cargo first-activation disembark" if ok else "no legal exit spot", "data": {}})
 	if not ok or foe == null:
-		return {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
+		return {"unit": unit, "target": null, "action": AiDecision.Action.HOLD, "disembarked": ok,
 			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
 			"dist_in": INF, "dangerous_models": 0}
-	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE,
+	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE, "disembarked": true,
 		"toward": AiDecision.Toward.ENEMY, "shoot": true, "can_shoot": true,
 		"dist_in": CoreActivation.melee_gap_in(unit, foe), "dangerous_models": 0}
 
@@ -7031,7 +7034,6 @@ static func opening_growth_after_arrivals() -> bool:
 #      while it is un-activated. spend_second_wind() clears is_activated at the moment the second
 #      turn is granted, so an open-but-unspent second activation is invisible in the balance —
 #      which is what is_eligible() reports anyway.
-const RULE_DELAYED_ACTION := "Delayed Action"
 ## The registry primitive both users share. Delayed Action is the free version, Combat Hesitation
 ## (p.41, not shipped) the dice-gated one.
 const PRIMITIVE_PASS_TURN := "Pass Turn"
@@ -7046,7 +7048,7 @@ const DELAYED_ACTION_STAMP := "delayed_action_round"
 ## carriers can therefore not pass each other back and forth forever, and a pass always ends with
 ## the opponent actually activating. Equality refuses — that is the guard, not a rounding detail.
 static func delayed_action_surplus(opponent_left: int, own_left: int) -> bool:
-	return opponent_left > own_left
+	return bool(CoreActivation.rules_core().delayed_action_surplus(opponent_left, own_left))
 
 
 ## TERMINATION GUARD (b). "Once per round" per carrier unit (ruling 2): a carrier that already
@@ -7072,10 +7074,15 @@ static func delayed_action_member_of(gu: GameUnit) -> GameUnit:
 		members = members + gu.get_attached_heroes()
 	for m in members:
 		var mu := m as GameUnit
-		if mu == null or mu.get_alive_count() <= 0:
+		if mu == null:
 			continue
-		if unit_carries_rule(mu, RULE_DELAYED_ACTION) \
-				or not RulesRegistry.unit_rules_of_primitive(mu, PRIMITIVE_PASS_TURN).is_empty():
+		var rules: Array = []
+		rules.assign(mu.get_special_rules())
+		for grants in (mu.unit_properties.get("item_grants", {}) as Dictionary).values():
+			for grant in grants:
+				rules.append(str(grant))
+		var has_alias := not RulesRegistry.unit_rules_of_primitive(mu, PRIMITIVE_PASS_TURN).is_empty()
+		if CoreActivation.rules_core().delayed_action_carrier(mu.get_alive_count(), rules, has_alias):
 			return mu
 	return null
 
@@ -7111,16 +7118,8 @@ static func shot_feat_spent(unit: GameUnit, entry: Dictionary) -> bool:
 ## already-activated branch refuses. A pass REPLACES an activation, it cannot follow one.
 static func delayed_action_refusal(has_carrier: bool, already_activated: bool, already_passed: bool,
 		opponent_left: int, own_left: int) -> String:
-	if not has_carrier:
-		return "no model in the unit has Delayed Action"
-	if already_activated:
-		return "it has already activated this round — a pass replaces an activation, it cannot follow one"
-	if already_passed:
-		return "it already passed a turn this round — Delayed Action is once per round"
-	if not delayed_action_surplus(opponent_left, own_left):
-		return "your opponent has %d units left to activate, you have %d — the rule needs them to have MORE than you" % [
-			opponent_left, own_left]
-	return ""
+	return str(CoreActivation.rules_core().delayed_action_refusal(
+		has_carrier, already_activated, already_passed, opponent_left, own_left))
 
 
 ## Whether an enemy that has NOT activated yet can reach `gap_in` inches with `reach_in` (the larger

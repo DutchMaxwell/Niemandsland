@@ -289,6 +289,20 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
     }
 }
 
+/// GF v3.6.1 pp.1-2, Shaken and Hero. A joined member shares the host's
+/// state. The live table only drops a carried objective on entry into Shaken.
+/// This projects a host change after resolution, independently of the replay
+/// epoch that stores separate member flags in the simulation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct JoinedShaken {
+    pub toggle: bool,
+    pub drop_carried: bool,
+}
+
+pub fn joined_shaken(host: bool, hero: bool) -> JoinedShaken {
+    JoinedShaken { toggle: host != hero, drop_carried: host && !hero }
+}
+
 /// GF Core Rules v3.6.1 p. 1, Shaken. Recovery requires a full idle activation.
 /// An ordinary Hold with a shot is not idle. Aircraft resolve their mandatory flight separately.
 pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool) -> bool {
@@ -1694,11 +1708,11 @@ pub(crate) fn tray_breath_attack(
 pub(crate) fn tray_reanimation(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, board: Option<&Terrain>,
-) {
-    let Some(spec) = statics[next.roster.profile[si]].reanimation.clone() else { return };
+) -> Option<ReanimationSkip> {
+    let spec = statics[next.roster.profile[si]].reanimation.clone()?;
     let spot_rule = rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) || next.shaken[si] {
-        return; // below-7 replays byte-exact; the Shaken activation stays idle (main.gd:4731)
+        return None; // below-7 replays byte-exact; the Shaken activation stays idle (main.gd:4731)
     }
     let owner = statics[next.roster.profile[si]].name.clone();
     let side = next.player[si];
@@ -1710,11 +1724,11 @@ pub(crate) fn tray_reanimation(
     let (mut members, missing, bar) = reanimation_gate(statics, next, si, seams);
     if spot_rule {
         if !missing {
-            return; // nothing to restore: no roll and no line, on both sides
+            return None; // nothing to restore: no roll and no line, on both sides
         }
-        if let Some(line) = bar {
-            say(tray, shot, line);
-            return;
+        if let Some(reason) = bar {
+            say(tray, shot, reason.text(&owner));
+            return bar;
         }
         members.retain(|&u| statics[next.roster.profile[u]].reanimation.is_some()); // a fallen joined hero without the rule is not in the pool
     }
@@ -1725,7 +1739,7 @@ pub(crate) fn tray_reanimation(
     let mut unrevived = dead.clone();
     let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.2).sum::<i64>();
     if pool <= 0 {
-        return;
+        return None;
     }
     let faces = tray.roll(pool as usize);
     shot.rolls.push(crate::dice::Roll {
@@ -1770,7 +1784,7 @@ pub(crate) fn tray_reanimation(
                     if next_cost != cost {
                         tray.refuse_free(&id, format!("{} cannot stand up as named: the casualties of {key} stand up last one first, and the \
                             next one, dead:{key}:{last}, has {next_cost} wound(s), not {cost}", options[o].0));
-                        return;
+                        return None;
                     }
                     let r = revive_radius(statics, next, u);
                     let Some(spot) = ring(tray, shot, next, r) else {
@@ -1880,6 +1894,7 @@ pub(crate) fn tray_reanimation(
             align_restored_slots(next, shot, u, &placed);
         }
     }
+    None
 }
 
 /// The id of the owner's Reanimation choice, `reanimation:<unit>`: asked only in the activation start alone (`Input::Start`).
@@ -2022,25 +2037,40 @@ pub fn revive_spots(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     out
 }
 
+/// GF v3.6.1 p.1 Shaken, Robot Legions Reanimation and Reanimation Aura.
+/// A start can report one refusal. Only Shaken consumes this round's attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReanimationSkip { Shaken, MissingRule, AuraEnded }
+
+impl ReanimationSkip {
+    pub(crate) fn text(self, owner: &str) -> String {
+        let why = match self {
+            Self::Shaken => "Shaken (activation stays idle)",
+            Self::MissingRule => "a joined model lacks the rule",
+            Self::AuraEnded => "the Reanimation Aura bearer has fallen",
+        };
+        format!("Reanimation: {owner} does not reanimate — {why}")
+    }
+}
+
 /// The Reanimation chain of `si` (the host, then its joined heroes when heroes join), whether any of it lacks a model or a wound,
 /// and why it does not reanimate although the host carries the rule (`None`: it may). EPOCH_96_PARITY_BATCH (REVIVE-MEMBERS, lead
 /// ruling): the rule fires only for a unit where ALL models carry it, and a joined hero is part of the unit - a standing joined hero
 /// without it means no roll for the whole chain. Lead ruling "Aura bearer dead": the Aura gives Reanimation to "this model and its
 /// unit" - with every bearer fallen the chain no longer has it (the table's `reanimation_members` ends the Aura the same way).
 /// Shared by `tray_reanimation` and the activation start alone (`activation::step_activation`, `Input::Start`).
-pub(crate) fn reanimation_gate(statics: &[UnitStatic], next: &State, si: usize, seams: Seams) -> (Vec<usize>, bool, Option<String>) {
+pub(crate) fn reanimation_gate(statics: &[UnitStatic], next: &State, si: usize, seams: Seams) -> (Vec<usize>, bool, Option<ReanimationSkip>) {
     let mut members: Vec<usize> = vec![si];
     if seams.hero_attach {
         members.extend(next.attached[si].iter().copied());
     }
-    let owner = &statics[next.roster.profile[si]].name;
     let (has, standing) = (|u: usize| statics[next.roster.profile[u]].reanimation.is_some(), |u: usize| !next.positions[u].is_empty());
     let missing = members.iter().any(|&u| next.profile(u).wounds_max.iter().sum::<i64>() > next.wounds[u].iter().sum::<i64>());
     let aura = |u: usize| next.profile(u).special_rules.iter().chain(&next.profile(u).item_grants).any(|r| r.trim() == "Reanimation Aura");
     let bar = if members.iter().any(|&u| standing(u) && !has(u)) {
-        Some(format!("Reanimation: {owner} does not reanimate — a joined model lacks the rule"))
+        Some(ReanimationSkip::MissingRule)
     } else if members.iter().any(|&u| aura(u)) && !members.iter().any(|&u| aura(u) && standing(u)) {
-        Some(format!("Reanimation: {owner} does not reanimate — the Reanimation Aura bearer has fallen"))
+        Some(ReanimationSkip::AuraEnded)
     } else {
         None
     };
@@ -9789,6 +9819,20 @@ fn lone_hero_of(state: &State, ti: usize, seams: Seams) -> Option<usize> {
     }
 }
 
+/// GF v3.6.1 p.1, Activation and Movement. A player's own drag sets both
+/// movement stamps, as in `stamp_moved`. A push or placement consumes the
+/// whole drop (None). An ordinary drop still reaches crossing resolution
+/// even if every model is inside the table's 0.1-inch click tolerance.
+pub fn human_drop_stamps(inches: &[f64], placement: bool) -> Option<Vec<i64>> {
+    if placement { return None; }
+    let mut rows = Vec::new();
+    for (i, &distance) in inches.iter().enumerate() {
+        if distance <= HUMAN_STRAFE_MIN_MOVE_IN { continue; }
+        rows.push(i as i64);
+    }
+    Some(rows)
+}
+
 /// The table's executed-move stamp (`_solo_animate_move`): the host's `moved_round`, and from `EPOCH_94_PARITY_BATCH` the living
 /// joined heroes' too (their models are in the move paths, the stamp goes to the unit of each model).
 pub(crate) fn stamp_moved(state: &mut State, si: usize, hero_attach: bool, rules_epoch: u32) {
@@ -16336,6 +16380,14 @@ mod cast_fold_tests {
         assert!(boards_with_tough_block > 20, "property test must exercise Tough blocking ({boards_with_tough_block})");
         assert!(boards_with_hero_block > 20, "property test must exercise Hero-last blocking ({boards_with_hero_block})");
         assert!(boards_with_tied_tough > 20, "property test must exercise multi-wounded Tough boards ({boards_with_tied_tough})");
+    }
+
+    #[test]
+    fn human_drop_stamps_keep_the_batch_order_and_exclude_placements() {
+        let distances = [4.0, 0.1, 0.100000001, 0.0, 1.0];
+        assert_eq!(human_drop_stamps(&distances, false), Some(vec![0, 2, 4]));
+        assert_eq!(human_drop_stamps(&distances, true), None);
+        assert_eq!(human_drop_stamps(&[0.1], false), Some(vec![]));
     }
 
     #[test]

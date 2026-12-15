@@ -98,3 +98,38 @@ func test_a_take_back_restores_the_stamp() -> void:
 	assert_int(int(unit.unit_properties.get("act_moved_round", -1))).is_equal(1)
 	undo.undo_for(0)
 	assert_bool(unit.unit_properties.has("act_moved_round")).is_false()
+
+
+class DropProbe:
+	var seen := PackedFloat64Array()
+
+	func human_drop_stamps(inches: PackedFloat64Array, _placement: bool) -> Dictionary:
+		seen = inches
+		return {"placement": false, "indices": PackedInt64Array()}
+
+
+func test_the_core_can_withhold_both_stamps_for_an_ordinary_drop() -> void:
+	var f := _fixture()
+	var real := AiEv.core
+	var probe := DropProbe.new()
+	AiEv.core = probe
+	_drop(f)
+	AiEv.core = real
+	assert_that(probe.seen).is_equal(PackedFloat64Array([4.0]))
+	assert_bool(f.unit.unit_properties.has("moved_round")).is_false()
+	assert_bool(f.unit.unit_properties.has("act_moved_round")).is_false()
+
+
+func test_a_mixed_drop_uses_actual_inches_and_excludes_the_exact_click_boundary() -> void:
+	var f := _fixture()
+	var g := _fixture()
+	var moves := [{"node": f.model, "inches": 0.1, "arc_in": 4.0}, {"node": g.model, "inches": 0.100000001}]
+	CoreActivation.replace_pick = {"unit": f.unit, "out": []}
+	await SoloHarness.drop(f.main, [moves[1], moves[0]])
+	CoreActivation.replace_pick = {}
+	assert_bool(g.unit.unit_properties.has("moved_round")).is_false()
+	assert_bool(g.unit.unit_properties.has("act_moved_round")).is_false()
+	await SoloHarness.drop(f.main, moves)
+	for key in ["moved_round", "act_moved_round"]:
+		assert_bool(f.unit.unit_properties.has(key)).is_false()
+		assert_int(g.unit.unit_properties.get(key, -1)).is_equal(1)

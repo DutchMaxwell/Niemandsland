@@ -439,6 +439,13 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Marker and carried-objective requests for one joined hero.
+    #[func]
+    fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {
+        let change = nml_core::sim::joined_shaken(host, hero);
+        vdict! { "toggle" => change.toggle, "drop_carried" => change.drop_carried }
+    }
+
     /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
     #[func]
     fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
@@ -585,6 +592,12 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
         actcall::check_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &drop, enforce)
+    }
+
+    /// Classify one sample when the drag has no activation handle for `move_difficult`.
+    #[func]
+    fn terrain_is_difficult(&self, terrain_type: i64) -> bool {
+        i32::try_from(terrain_type).is_ok_and(nml_core::terrain::is_difficult)
     }
 
     /// Does the move check hold this drop of `unit` on handle `h` to the 6" Difficult cap? `drop` as `check_move` takes it
@@ -1845,6 +1858,16 @@ impl NmlCore {
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
     }
 
+    /// Ordered charge penalty and floor for the recorded target, or an empty array.
+    #[func]
+    fn captured_melee_shroud(&mut self, view: VarDictionary, rules_epoch: i64) -> VarArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        nml_core::unit::captured_melee_shroud(reg, &host, &heroes, rules_epoch.max(0) as u32)
+            .into_iter().flatten().map(|x| x.to_variant()).collect()
+    }
+
     /// The live morale seed and its source for the joined unit in an AiEv facts view.
     #[func]
     fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
@@ -1898,11 +1921,32 @@ impl NmlCore {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
     }
 
+    /// The per-activation charge exemption from the live unit's own rule entries.
+    #[func]
+    fn charge_ignores_difficult(&self, rules: VarArray) -> bool {
+        nml_core::unit::charge_ignores_difficult(&rule_names(&rules))
+    }
+
     /// Whether the host carries `rule` by its EXACT name, rating stripped (`unit::has_exact_rule`). `view` is
     /// `AiEv.rules_view`.
     #[func]
     fn rules_has_exact(&self, view: VarDictionary, rule: GString) -> bool {
         nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
+    }
+
+    #[func]
+    fn delayed_action_carrier(&self, alive: i64, rules: VarArray, alias: bool) -> bool {
+        nml_core::pass_turn::table_carrier(alive, &rule_names(&rules), alias)
+    }
+
+    #[func]
+    fn delayed_action_surplus(&self, opponent: i64, own: i64) -> bool {
+        nml_core::pass_turn::surplus(opponent, own)
+    }
+
+    #[func]
+    fn delayed_action_refusal(&self, carrier: bool, activated: bool, used: bool, opponent: i64, own: i64) -> GString {
+        GString::from(nml_core::pass_turn::refusal(carrier, activated, used, opponent, own).as_str())
     }
 
     /// G4-T2 (`unit::chain_holder`): which member of the joined unit `view` (`AiEv.rules_view`) holds its models now -
@@ -3840,6 +3884,14 @@ impl NmlCore {
     #[func]
     fn weapon_rating(&self, weapon: Variant, rule: GString) -> i64 {
         nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
+    }
+
+    /// Indices of the original drop rows to stamp, before resolving crossings.
+    #[func]
+    fn human_drop_stamps(&self, inches: PackedFloat64Array, placement: bool) -> VarDictionary {
+        let rows = nml_core::sim::human_drop_stamps(inches.as_slice(), placement);
+        let indices = PackedInt64Array::from(rows.as_deref().unwrap_or_default());
+        vdict! { "placement" => rows.is_none(), "indices" => &indices }
     }
 
     /// Whether a human drag qualifies for move-through Strafing (`sim::human_strafe_drop_open`: `EPOCH_73_V36`, non-AI, > 0.1").
