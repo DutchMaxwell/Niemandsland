@@ -758,6 +758,15 @@ impl NmlCore {
             &origins, band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// One straight Aircraft trail per model, packed as successive start/end pairs in world metres.
+    /// Both heading and table half extents use the XZ plane.
+    #[func]
+    fn aircraft_trails(&self, starts: PackedVector3Array, heading: Vector2, move_in: f64, half_m: Vector2) -> PackedVector3Array {
+        let points: Vec<_> = starts.as_slice().iter().map(|p| [p.x, p.y, p.z]).collect();
+        nml_core::mv::step::aircraft_trails(&points, [heading.x, heading.y], move_in, [half_m.x as f64, half_m.y as f64])
+            .into_iter().flatten().map(|[x, y, z]| Vector3::new(x, y, z)).collect()
+    }
+
     /// The move door (one-core-move B1): one automatic move of `unit` on handle `h` (the board before it), solved by the
     /// core's own executor and checked by its legality checker before the table lands it. `kind` 3 = a charge on `target`
     /// (`charge_move`, then the snap; `dest` unread); any other kind (an Advance, a Rush, a move away, a consolidation, a
