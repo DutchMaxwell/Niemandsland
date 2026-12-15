@@ -3037,13 +3037,14 @@ func _finish_match_once() -> void:
 				_log_rule_event(BattleLog.Category.GENERAL, "Game over suppressed while the practice lesson is active.")
 			return
 	_solo_game_finished = true
+	if _solo_alternation_active():
+		_update_round_button()
 	_solo_show_game_summary()
 
 
 ## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — NmlCore.mission_winner
 ## names the winner from the mission's OWN currency (NML-1048), never from a second count taken here.
-## A battle-log block + a results dialog; the table stays as-is (the Next-Round button still works for
-## anyone playing on).
+## A battle-log block and a results dialog. The finished table stays visible for inspection.
 func _solo_show_game_summary() -> void:
 	var objectives: Array = terrain_overlay.get_objectives() if terrain_overlay != null else []
 	var ai_slot := _solo_ai_slot()
@@ -3816,11 +3817,11 @@ func _solo_mission_rounds(mission_id: String) -> int:
 	return int(MissionCatalog.get_mission(mission_id).get("rounds", SOLO_GAME_ROUNDS))
 
 
-## The live match length: the controller's value (catalog-driven), the const when none is set.
+## Use the live length when set. A cold load already knows the saved mission before controller setup.
 func _solo_total_rounds() -> int:
 	if solo_controller != null and solo_controller.game_rounds > 0:
 		return solo_controller.game_rounds
-	return SOLO_GAME_ROUNDS
+	return _solo_mission_rounds(_solo_mission_id)
 
 
 func _solo_apply_mission_if_chosen() -> void:
@@ -12138,6 +12139,7 @@ func _on_clear_all() -> void:
 func _do_clear_all() -> void:
 	object_manager.clear_all_objects()
 	_clear_dice_log()
+	_solo_game_finished = false
 	_update_round_button()  # clear_all_objects() resets the round to 1
 	_clear_map_objectives()
 	if _table_biome_presenter != null:
@@ -12180,6 +12182,8 @@ func _on_remote_sort_table() -> void:
 ## ONTO (community request, GitHub #161) — and in a solo match's final round it says
 ## plainly that advancing ends the game.
 func _on_next_round() -> void:
+	if _round_action_finished():
+		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
 	_show_action_confirm(
@@ -12197,7 +12201,7 @@ func _on_next_round() -> void:
 ## hand-marked Shaken unit) never saw their round-start rolls — which also made the
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 func _do_next_round() -> void:
-	if CoreActivation.charge_pending(self):
+	if _round_action_finished() or CoreActivation.charge_pending(self):
 		return
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
@@ -12281,26 +12285,37 @@ static func next_round_confirm_body(current_round: int, final_round: bool) -> St
 	return "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
 
 
-## True while a SOLO match plays its FINAL round (advancing ends the game after
-## SOLO_GAME_ROUNDS) — sandbox/MP games have no round cap.
+## Use the same match length as settlement even before a loaded table creates its controller.
+## Only the solo button settles the match. Two-human tables keep their own advance controls.
 func _solo_final_round_active() -> bool:
-	return _solo_alternation_active() and solo_controller != null \
-		and solo_controller.game_rounds > 0 and opr_army_manager != null \
-		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, solo_controller.game_rounds))
+	return opr_army_manager != null and _solo_alternation_active() \
+		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds()))
 
 
-## Updates the Next Round button to name the round it moves ONTO (GitHub #161).
+func _round_action_finished() -> bool:
+	return _solo_game_finished and _solo_alternation_active()
+
+
+## The menu and top bar share the same round action.
 func _update_round_button() -> void:
 	if next_round_btn and opr_army_manager:
-		next_round_btn.text = next_round_button_label(opr_army_manager.current_round, _solo_final_round_active())
-		# Step 2.6a: on a hotseat Automatic table / agreed online room the round ends by itself, so the
-		# manual lever is disabled while any unit still has to act (exactly as solo) and says why.
-		var hotseat_waiting: bool = _solo_engine_automatic() and not _hotseat_round_spent()
-		next_round_btn.disabled = hotseat_waiting
+		var rnd := opr_army_manager.current_round
+		var final_round := _solo_final_round_active()
+		var finished := _round_action_finished()
+		# Step 2.6a: Automatic two-human tables wait only while a unit still has to act.
+		var hotseat_waiting := _solo_engine_automatic() and not _hotseat_round_spent()
+		next_round_btn.text = "Game over" if finished else next_round_button_label(rnd, final_round)
+		next_round_btn.disabled = finished or hotseat_waiting
 		if not next_round_btn.has_meta("_nml_default_tooltip"):
 			next_round_btn.set_meta("_nml_default_tooltip", next_round_btn.tooltip_text)
-		next_round_btn.tooltip_text = ("the round ends when every unit has acted" if hotseat_waiting
-			else String(next_round_btn.get_meta("_nml_default_tooltip")))
+		if finished:
+			next_round_btn.tooltip_text = "This game has ended."
+		elif hotseat_waiting:
+			next_round_btn.tooltip_text = "the round ends when every unit has acted"
+		elif final_round:
+			next_round_btn.tooltip_text = next_round_confirm_body(rnd, true)
+		else:
+			next_round_btn.tooltip_text = String(next_round_btn.get_meta("_nml_default_tooltip"))
 	_update_rules_chip()
 
 
@@ -15236,6 +15251,7 @@ func _on_load_completed(object_count: int) -> void:
 	save_manager.core_restart = ""
 	if not restart.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % restart)
+	_solo_game_finished = false
 	_update_round_button()  # restored round may differ from 1
 	# A loaded battle spawns no army_spawned signal, so the unit strip was only ever built on a fresh
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
@@ -16811,6 +16827,7 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
 		if solo_ai_slots.is_empty():
 			_solo_drop_ai_queues()   # #1719: the last tick off leaves no AI deployment/arrival queue behind
 			_solo_drop_mission_state("no AI seat left")
+	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
 	_refresh_solo_panel.call_deferred()   # the grade picker follows the AI seat's row
