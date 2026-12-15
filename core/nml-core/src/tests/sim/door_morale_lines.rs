@@ -2,7 +2,7 @@ use super::*;
 use super::save_lines::att_def;
 use crate::mods::LiveMod;
 
-    // ---- Door rule lines (lane dlines, PR 4): the lines of the table's `_solo_morale_test` that only the core's ledger had ----
+    // ---- Door rule lines (lane dlines, PR 4): the lines of the table morale test (`sim::tray_morale_for`) that only the core's ledger had ----
 
     fn token(name: &str, morale_mod: i64) -> LiveMod {
         LiveMod {

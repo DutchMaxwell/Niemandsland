@@ -87,7 +87,7 @@ use super::*;
         assert_eq!(out.rolls[1].faces, vec![6], "fixture: the one extra die is itself a natural 6");
     }
 
-    /// Melee strikes draw their own extra attack die too (`_solo_hits` is
+    /// Melee strikes draw their own extra attack die too (`primal_extras` is
     /// shared by both call sites) — the same two-six seed as the shooting
     /// case, through `resolve_melee_with_tray` instead.
     #[test]

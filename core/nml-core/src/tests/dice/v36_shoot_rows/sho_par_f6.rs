@@ -3,7 +3,7 @@ use super::super::*;
 /// SHO-PAR-F6 (lead ruling O1: all weapons of a volley fire together): the core takes every shot's
 /// attack count from the declaration and never re-reads the target's survivors between weapons. A
 /// Deadly missile that wipes a one-model target first still leaves the flamer's three declared dice
-/// on the tray; the table matches this from EPOCH_73_V36 (main.gd `_solo_resolve_ai_volley`).
+/// on the tray; the table matches this from EPOCH_73_V36 (`resolve_volley_leg`).
 #[test]
 fn a_later_weapon_rolls_its_declared_dice_after_a_deadly_wipe() {
     let att = shooter(2);

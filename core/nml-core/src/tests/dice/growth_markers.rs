@@ -2,11 +2,11 @@ use super::*;
 
     // -------------------------------------- block B7: Growth Markers ---
 
-    /// Piercing Growth: main.gd:4287's marker-driven AP delta (folded into
+    /// Piercing Growth: the marker-driven AP delta (folded into
     /// `Ctx.growth_ap_mod` by `sim::ctx_live`) lands on the SAVE target the
     /// table's own arithmetic reads (`save_target`, defense + max(ap, 0)) —
-    /// shooting and melee both, since `_solo_attack_groups` adds it to `prof
-    /// ["ap"]` regardless of which the caller built profiles for.
+    /// shooting and melee both, since both folds add `growth_ap_mod` to
+    /// the profile's `ap` regardless of which the caller built profiles for.
     #[test]
     fn piercing_growth_raises_the_ap_on_both_the_shooting_and_the_melee_save() {
         let plain_att = shooter(4);
@@ -29,8 +29,8 @@ use super::*;
         assert_eq!(melee.rolls[1].target, 5, "the SAME AP delta reaches the melee save too");
     }
 
-    /// Precision Frenzy: main.gd:5677-5680's marker-driven hit bonus is
-    /// SHOOTING ONLY — `_solo_hit_mod_info`'s melee branch (main.gd:5608-5648)
+    /// Precision Frenzy: the volley's marker-driven hit bonus is
+    /// SHOOTING ONLY — the melee branch of the original hit modifier
     /// returns before that code runs, so `melee_hit_target` never reads
     /// `growth_hit_mod` even though the SAME live `Ctx` carries it.
     #[test]

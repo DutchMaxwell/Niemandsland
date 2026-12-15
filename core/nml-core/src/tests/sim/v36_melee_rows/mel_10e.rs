@@ -1,8 +1,8 @@
 //! MEL-10e: the AI's melee-morale ESTIMATE twin of MEL-10. From `EPOCH_73_V36` the loser is the
 //! side that TOOK more wounds over the whole activation: the enemy's strikes, the enemy's Fear(X)
 //! (which rides the ENEMY's tally) and the charger's own charge-move wounds. Below 73 the side that
-//! dealt fewer loses and self-wounds are ignored. The table twin is
-//! `scripts/solo/battle_sim.gd` `_expected_melee_morale`.
+//! dealt fewer loses and self-wounds are ignored. The table estimate now lives in
+//! `sim::expected_melee_morale`.
 use super::super::*;
 use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 

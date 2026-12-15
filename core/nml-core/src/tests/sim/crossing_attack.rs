@@ -32,7 +32,7 @@ use crate::rules::Registries;
     /// A single-model carrier "a" (1"-radius base) facing a single-model enemy
     /// "b" parked ON the advance lane at x=5": a straight 12" advance from
     /// x=0 to x=12" crosses b's base — the trigger geometry of the table's
-    /// post-move crossing roll (`_solo_apply_crossing_attack` main.gd:17086).
+    /// post-move crossing roll (`sim::tray_crossing_attack`).
     fn crossing_line() -> (State, Vec<UnitStatic>) {
         let mut st = four_unit_line();
         st.roster = Rc::new(Roster {
