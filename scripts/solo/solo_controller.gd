@@ -8851,7 +8851,8 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var best := {}
 	var points := PackedVector2Array(teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
 			thr, thr != Vector2.INF, cover_at))
-	var clear: Array = CoreActivation.rules_core().teleport_clearance(points, own_r, _rest_walls(), discs)
+	var walls := _rest_walls()
+	var clear: Array = CoreActivation.rules_core().teleport_clearance(points, own_r, walls, discs)
 	for i in points.size():
 		var pt := points[i]
 		if not CoreActivation.rules_core().teleport_candidate_in_range(cap_in, from, pt):
@@ -8868,7 +8869,8 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 			best = e
 	if best.is_empty():
 		return {"rule": rule, "used": false, "why": "no legal landing beats staying by the fixed margin"}
-	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met"}
+	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met",
+		"space": {"t": "teleport_space", "from": from, "radius": own_r, "walls": walls.duplicate(true), "discs": discs}}
 
 
 # === Ambush variants, wave 1 (army-book rules, GF 3.5.2 / registry-tuned) ======================

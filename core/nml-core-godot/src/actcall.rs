@@ -125,6 +125,29 @@ pub(crate) fn consolidate_of(d: &VarDictionary) -> Option<ConsolidatePlan> {
     })
 }
 
+pub(crate) fn teleport_space(radius: f64, walls: VarArray, discs: VarArray) -> Option<nml_core::sim::TeleportClearance> {
+    use nml_core::sim::{TeleportClearance, TeleportObstacle};
+    let xy = |v: Vector2| [v.x, v.y];
+    let segment = |v: Variant| {
+        let w = v.try_to::<VarArray>().ok()?;
+        Some([xy(w.get(0)?.try_to::<Vector2>().ok()?), xy(w.get(1)?.try_to::<Vector2>().ok()?)])
+    };
+    let model = |v: Variant| {
+        let d = v.try_to::<VarDictionary>().ok()?;
+        let flag = |k: &str| d.get(k).and_then(|b| b.try_to::<bool>().ok()).unwrap_or(false);
+        Some(TeleportObstacle {
+            centre: xy(d.get("c")?.try_to::<Vector2>().ok()?), radius: d.get("r")?.try_to::<f64>().ok()?,
+            own: flag("own"), reserve: flag("reserve"), aircraft: flag("aircraft"), target: flag("target"),
+        })
+    };
+    let walls = walls.iter_shared().map(segment).collect::<Option<Vec<_>>>()?;
+    let mut table = TeleportClearance { radius, walls, discs: Vec::new() };
+    for v in discs.iter_shared() {
+        table.add_model(model(v)?);
+    }
+    Some(table)
+}
+
 fn input_of(v: &Variant) -> Option<Input> {
     let d = v.try_to::<VarDictionary>().ok()?;
     let field = |k: &str| d.get(k);
@@ -135,6 +158,11 @@ fn input_of(v: &Variant) -> Option<Input> {
         // `{"t": "casts"}`: the activation's casts alone, right after `begin` (only casts, faces and choices may follow).
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
+        "teleport_space" => {
+            let p = field("from")?.try_to::<Vector2>().ok()?;
+            let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
+            Input::TeleportSpace { from: [p.x, 0.0, p.y], table }
+        }
         "intent" => Input::Intent {
             kind: plain::int(&field("kind")?),
             shoot: field("shoot").map(|s| plain::text(&s)).filter(|s| !s.is_empty()),
