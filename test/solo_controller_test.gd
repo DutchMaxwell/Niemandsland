@@ -2532,6 +2532,31 @@ func test_coordinate_marker_is_a_per_round_stamp() -> void:
 ## TERMINATION GUARD (a), proven symmetrically: the condition is STRICTLY more, so it can never be
 ## true for both sides at once. Without that, two carriers could pass each other forever and the
 ## round would never end. The equality case is the one that closes the loop — it must refuse BOTH.
+class PassProbe:
+	func delayed_action_carrier(_alive: int, _rules: Array, _alias: bool) -> bool:
+		return false
+
+	func delayed_action_surplus(_opponent: int, _own: int) -> bool:
+		return false
+
+	func delayed_action_refusal(_carrier: bool, _activated: bool, _used: bool, _opp: int, _own: int) -> String:
+		return "withheld"
+
+
+func test_the_pass_caller_obeys_the_core_for_bearer_surplus_and_first_reason() -> void:
+	var unit := _unit(1, [Vector3.ZERO])
+	unit.unit_properties["special_rules"] = ["Delayed Action"]
+	var real := AiEv.core
+	AiEv.core = PassProbe.new()
+	var member := SoloController.delayed_action_member_of(unit)
+	var surplus := SoloController.delayed_action_surplus(3, 2)
+	var reason := SoloController.delayed_action_refusal(true, false, false, 3, 2)
+	AiEv.core = real
+	assert_object(member).is_null()
+	assert_bool(surplus).is_false()
+	assert_str(reason).is_equal("withheld")
+
+
 func test_delayed_action_surplus_is_strict_and_never_holds_for_both_sides() -> void:
 	assert_bool(SoloController.delayed_action_surplus(4, 3)).is_true()
 	assert_bool(SoloController.delayed_action_surplus(1, 0)).is_true()

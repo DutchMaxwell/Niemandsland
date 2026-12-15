@@ -7067,7 +7067,6 @@ static func opening_growth_after_arrivals() -> bool:
 #      while it is un-activated. spend_second_wind() clears is_activated at the moment the second
 #      turn is granted, so an open-but-unspent second activation is invisible in the balance —
 #      which is what is_eligible() reports anyway.
-const RULE_DELAYED_ACTION := "Delayed Action"
 ## The registry primitive both users share. Delayed Action is the free version, Combat Hesitation
 ## (p.41, not shipped) the dice-gated one.
 const PRIMITIVE_PASS_TURN := "Pass Turn"
@@ -7082,7 +7081,7 @@ const DELAYED_ACTION_STAMP := "delayed_action_round"
 ## carriers can therefore not pass each other back and forth forever, and a pass always ends with
 ## the opponent actually activating. Equality refuses — that is the guard, not a rounding detail.
 static func delayed_action_surplus(opponent_left: int, own_left: int) -> bool:
-	return opponent_left > own_left
+	return bool(CoreActivation.rules_core().delayed_action_surplus(opponent_left, own_left))
 
 
 ## TERMINATION GUARD (b). "Once per round" per carrier unit (ruling 2): a carrier that already
@@ -7108,10 +7107,15 @@ static func delayed_action_member_of(gu: GameUnit) -> GameUnit:
 		members = members + gu.get_attached_heroes()
 	for m in members:
 		var mu := m as GameUnit
-		if mu == null or mu.get_alive_count() <= 0:
+		if mu == null:
 			continue
-		if unit_carries_rule(mu, RULE_DELAYED_ACTION) \
-				or not RulesRegistry.unit_rules_of_primitive(mu, PRIMITIVE_PASS_TURN).is_empty():
+		var rules: Array = []
+		rules.assign(mu.get_special_rules())
+		for grants in (mu.unit_properties.get("item_grants", {}) as Dictionary).values():
+			for grant in grants:
+				rules.append(str(grant))
+		var has_alias := not RulesRegistry.unit_rules_of_primitive(mu, PRIMITIVE_PASS_TURN).is_empty()
+		if CoreActivation.rules_core().delayed_action_carrier(mu.get_alive_count(), rules, has_alias):
 			return mu
 	return null
 
@@ -7147,16 +7151,8 @@ static func shot_feat_spent(unit: GameUnit, entry: Dictionary) -> bool:
 ## already-activated branch refuses. A pass REPLACES an activation, it cannot follow one.
 static func delayed_action_refusal(has_carrier: bool, already_activated: bool, already_passed: bool,
 		opponent_left: int, own_left: int) -> String:
-	if not has_carrier:
-		return "no model in the unit has Delayed Action"
-	if already_activated:
-		return "it has already activated this round — a pass replaces an activation, it cannot follow one"
-	if already_passed:
-		return "it already passed a turn this round — Delayed Action is once per round"
-	if not delayed_action_surplus(opponent_left, own_left):
-		return "your opponent has %d units left to activate, you have %d — the rule needs them to have MORE than you" % [
-			opponent_left, own_left]
-	return ""
+	return str(CoreActivation.rules_core().delayed_action_refusal(
+		has_carrier, already_activated, already_passed, opponent_left, own_left))
 
 
 ## Whether an enemy that has NOT activated yet can reach `gap_in` inches with `reach_in` (the larger
