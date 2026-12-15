@@ -12,6 +12,9 @@ class_name GameMenu
 ## Dresses the shell `column` and the `sections` built with the scene. `danger` = the buttons that end
 ## something for good.
 static func style(column: ScrollContainer, sections: Array, danger: Array) -> void:
+	# Clip drawing directly. Control clipping also clips input on low dropdowns,
+	# and using the translucent panel as an alpha mask dims every row.
+	column.draw.connect(RenderingServer.canvas_item_set_clip.bind(column.get_canvas_item(), true))
 	column.add_theme_stylebox_override(&"panel", HouseStyle.theme().get_stylebox(&"panel", HouseStyle.PANEL_VARIANT))
 	for box: Variant in sections:
 		section(box as VBoxContainer, danger)

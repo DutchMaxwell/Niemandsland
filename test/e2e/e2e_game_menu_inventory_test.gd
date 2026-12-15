@@ -299,6 +299,12 @@ func test_scrolled_menu_keeps_close_clicks_out_of_next_round(timeout := 120000) 
 	assert_bool(panel.get_global_rect().has_point(at)).is_false()
 	assert_bool(next_round.get_global_rect().has_point(at)).override_failure_message(
 		"the scrolled row must overlap the close point in canvas coordinates").is_true()
+	assert_int(panel.clip_children).override_failure_message(
+		"the translucent panel must not multiply row opacity").is_equal(CanvasItem.CLIP_CHILDREN_DISABLED)
+	assert_bool(panel.draw.is_connected(RenderingServer.canvas_item_set_clip.bind(panel.get_canvas_item(), true))) \
+		.override_failure_message("clip rows to the panel rectangle when drawing").is_true()
+	assert_bool(panel.clip_contents).override_failure_message(
+		"input clipping blocks the lower edge of the mission and grade pickers").is_false()
 	var actions: Array[String] = []
 	next_round.pressed.connect(func() -> void: actions.append("round"))
 	menu.pressed.connect(func() -> void: actions.append("close"))
