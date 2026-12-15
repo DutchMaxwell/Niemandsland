@@ -24,7 +24,6 @@ var _saved_flag: String
 
 
 func before_test() -> void:
-	BattleSim._core_env = 0   # pinned to the GDScript AI: the witness records the table's rules, not the net's picks
 	_saved_flag = OS.get_environment("NML_ONE_CORE_ACTIVATION")
 	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
 	CoreActivation._env = -1
@@ -38,7 +37,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	BattleSim._core_env = -1
 	OS.set_environment("NML_ONE_CORE_ACTIVATION", _saved_flag)
 	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)

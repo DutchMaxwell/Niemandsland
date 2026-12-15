@@ -22,7 +22,6 @@ func after_test() -> void:
 	# shipped_knobs() stamps the aifix bundle through SoloController._apply_aifix, i.e. six planner
 	# STATICS. Pin every one of them back: a shuffled run showed this suite leaving no_end_threat on
 	# and act_recorder_mission_stamp_test then reading 'true' where it asserts the default 'false'.
-	BattleSim._core_env = -1
 	BattleSim.hero_fold = false
 	AiPlanner.opener_by_finish = false
 	AiPlanner.no_end_threat = false
