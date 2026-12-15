@@ -218,6 +218,17 @@ func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
 			"%s checks for the core after startup" % method).is_false()
 
 
+func test_rules_picks_and_saves_do_not_repeat_the_startup_check() -> void:
+	var rules := _source("res://scripts/rules_automation.gd")
+	assert_bool(rules.contains("func playable(")).override_failure_message("playable is back").is_false()
+	for header in ["static func default_pick(", "static func remember_pick("]:
+		var body := _span(rules, header)
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("engine_offered")).override_failure_message("%s checks for the core again" % header).is_false()
+	assert_bool(_source("res://scripts/save_manager.gd").contains("RulesAutomation.playable")).override_failure_message(
+		"save load forces Manual without the core").is_false()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
