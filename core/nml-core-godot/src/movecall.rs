@@ -241,6 +241,9 @@ fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
         heights.push((t.tier_in_at(f64::from(p[0]) / IN2M, f64::from(p[2]) / IN2M) * IN2M) as f32);
     }
     let mut d = VarDictionary::new();
+    let danger = land.landed_dangerous(state);
+    d.set("moved", danger.is_some());
+    d.set("dangerous", danger.unwrap_or_default() as i64);
     d.set("units", &units);
     d.set("trails", &trails);
     d.set("model_ids", &ids);

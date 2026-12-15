@@ -154,9 +154,17 @@ pub struct ExpiredBuff {
 pub struct RoundBeginOut {
     pub opener: i64,
     pub lines: Vec<LogLine>,
+    /// Tired members before the refresh, in roster order.
+    pub fatigue_resets: Vec<String>,
     /// Per unit (roster key -> expired records in ascending index order); only units that lost at
     /// least one record appear.
     pub expired_buffs: Vec<(String, Vec<ExpiredBuff>)>,
+}
+
+/// GF 3.6.1 p.1, Fatigue ends with the round. The table toggles markers, so return
+/// only transitions, preserving the input order for peers and including joined heroes.
+pub fn fatigue_resets<K>(members: impl Iterator<Item = (K, bool)>) -> impl Iterator<Item = K> {
+    members.filter_map(|(id, tired)| tired.then_some(id))
 }
 
 /// Expire every round-scoped spell record on `state` (`!r.once && !r.game`), keeping `"once"` and
@@ -195,6 +203,29 @@ pub fn replied_this_round(mark: ReplyMark, round: i64) -> bool {
         ReplyMark::Absent => false,
         ReplyMark::Legacy(replied) => replied,
         ReplyMark::Round(saved) => saved == round,
+    }
+}
+
+/// GF Human Defense Force 3.6.1, Coordinate. The input is the friendly activation pool
+/// in army order, measured from the bearer by the table's melee gap query. Preserve that
+/// order for the human offer and for equal AI scores. A spent bearer is outside the pool.
+pub fn coordinate_receivers(alive: bool, bearer: Option<usize>, reach: f64, gaps: &[f64]) -> Vec<usize> {
+    if !alive {
+        return Vec::new();
+    }
+    gaps.iter()
+        .enumerate()
+        .filter_map(|(i, &gap)| (Some(i) != bearer && gap <= reach).then_some(i))
+        .collect()
+}
+
+/// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
+pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
+    match (alive, via_coordinate, candidates) {
+        (false, _, _) => "dead",
+        (_, true, _) => "chain",
+        (_, _, ..=0) => "none",
+        _ => "",
     }
 }
 
@@ -267,6 +298,8 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
 /// has one (`ai_opens_next_round`, GF and AoF). With no unit on either side it stays the opener (the table names the
 /// human side there; nothing can activate in that round). `None` = `cross_round`'s head count.
 pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Option<i64>) -> RoundBeginOut {
+    let fatigue_resets = fatigue_resets(state.fatigued.iter().copied().enumerate())
+        .map(|i| state.key(i).to_owned()).collect();
     let expired_buffs = expire_round_buffs(state);
     let mut opener = cross_round(statics, state, finished_first);
     let has = |side: i64| (0..state.units()).any(|k| state.player[k] == side && state.alive[k] > 0 && !state.dormant[k]);
@@ -275,6 +308,7 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
     }
     RoundBeginOut {
         opener,
+        fatigue_resets,
         lines: vec![general("round_begin", format!("Round {} begins", state.round))],
         expired_buffs,
     }
@@ -350,6 +384,21 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinate_keeps_eligible_order_and_checks_the_bearer_first() {
+        use super::{coordinate_receivers, coordinate_refusal};
+        let gaps = [12.0, 0.0, 12.000_001, 4.0, f64::INFINITY, 4.0];
+        assert_eq!(coordinate_receivers(true, Some(1), 12.0, &gaps), [0, 3, 5]);
+        assert_eq!(coordinate_receivers(true, None, 4.0, &gaps), [1, 3, 5]);
+        assert!(coordinate_receivers(false, None, 12.0, &gaps).is_empty());
+        assert!(coordinate_receivers(true, None, 12.0, &[]).is_empty());
+        assert_eq!(coordinate_refusal(false, true, 0), "dead");
+        assert_eq!(coordinate_refusal(true, true, 0), "chain");
+        assert_eq!(coordinate_refusal(true, true, 2), "chain");
+        assert_eq!(coordinate_refusal(true, false, 0), "none");
+        assert_eq!(coordinate_refusal(true, false, 1), "");
+    }
+
     use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, opening_growth_after_arrivals, RoundWords};
     use crate::state::{Objective, State};
     use crate::unit::UnitStatic;
@@ -409,6 +458,17 @@ mod tests {
             let want = [format!("Objective 1 seized by P1 (Alpha) — {spawn}"), format!("Objective 2: {spawn}{tail}")];
             assert_eq!(lines.into_iter().map(|l| l.text).collect::<Vec<_>>(), want);
         }
+    }
+
+    #[test]
+    fn fatigue_resets_follow_roster_order_and_never_repeat() {
+        let statics = [UnitStatic::default()];
+        let mut st = board(1, 30.0, 0);
+        st.fatigued = vec![false, true, false, true];
+        let tired = [st.key(1).to_owned(), st.key(3).to_owned()];
+        assert_eq!(begin_round(&statics, &mut st, Some(2)).fatigue_resets, tired);
+        assert_eq!(st.fatigued, [false; 4]);
+        assert!(begin_round(&statics, &mut st, Some(1)).fatigue_resets.is_empty());
     }
 
     /// Round 2 ends with every unit activated; side 2 finished first and opens round 3, every unit is fresh. With side

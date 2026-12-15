@@ -112,6 +112,32 @@ func test_round_start_clears_fatigue_on_both_sides_in_plain_mp(timeout := 120000
 			.is_false()
 
 
+func test_only_the_tired_member_clears_once_before_the_opener(timeout := 120000) -> void:
+	var tired := _reg(1, "Tired")
+	var fresh := _reg(2, "Fresh")
+	tired.is_fatigued = true
+	tired.activate(1)
+	var peer := GameUnit.from_dict(tired.to_dict())
+	assert_bool(peer.is_fatigued).is_true()
+	var army: OPRArmyManager = _main.opr_army_manager
+	army.advance_round()
+	army.round_advanced.emit(army.current_round)
+	assert_bool(tired.is_fatigued).is_false()
+	assert_bool(fresh.is_fatigued).is_false()
+	assert_array(_marker_frames(fresh)).is_empty()
+	assert_array(_marker_frames(tired)).is_equal([{
+		"kind": "marker", "unit": tired.unit_id, "marker": "FatiguedMarker", "add": false,
+	}])
+	for frame in _marker_frames(tired):
+		_main.get_node("%NetworkManager").remote_unit_marker_updated.emit(
+			peer, frame.marker, frame.add, Color.WHITE, -1)
+	assert_bool(peer.is_fatigued).is_false()
+	assert_bool(tired.is_activated).is_false()
+	tired.activate(army.current_round)
+	assert_int(tired.activation_round).is_equal(2)
+	assert_bool(GameUnit.from_dict(tired.to_dict()).is_fatigued).is_false()
+
+
 ## Offline solo is untouched by the re-ordering: with slots present the clear still runs, and it
 ## still logs. (In solo the gate never actually blocked it — the dict is what MAKES it solo — so
 ## this is the byte-identical-behaviour control.)

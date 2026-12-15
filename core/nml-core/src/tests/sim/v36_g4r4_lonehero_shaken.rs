@@ -219,3 +219,15 @@ fn an_idle_recovery_clears_the_heros_flag_with_the_hosts_from_the_pending_epoch(
     assert_eq!((below.shaken[2], below.shaken[3]), (false, true), "below the pending epoch the hero keeps the flag");
 }
 
+#[test]
+fn the_joined_marker_changes_once_and_a_clear_never_drops_an_objective() {
+    for (host, hero, toggle, drop) in [
+        (true, false, true, true),
+        (true, true, false, false),
+        (false, true, true, false),
+        (false, false, false, false),
+    ] {
+        let change = crate::sim::joined_shaken(host, hero);
+        assert_eq!((change.toggle, change.drop_carried), (toggle, drop));
+    }
+}

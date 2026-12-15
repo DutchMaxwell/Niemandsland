@@ -100,6 +100,46 @@ func _shroud_family(system: String, faction: String) -> Array:
 	return out
 
 
+## GF Dark Brothers 3.6.1, Melee Shrouding and Darkborn. Before epoch 110
+## Enhanced Darkborn had a distinct charge penalty, so the order is observable.
+func test_capture_preserves_shroud_priority_joined_carriers_and_the_floor() -> void:
+	for row: Array in [
+		[109, ["Enhanced Darkborn", "Darkborn"], false, [4.0, 6.0], 8.0],
+		[109, ["Darkborn", "Enhanced Darkborn"], false, [2.0, 6.0], 10.0],
+		[109, ["Enhanced Darkborn", "Darkborn", "Melee Shrouding"], false, [2.0, 6.0], 10.0],
+		[_epoch0, [{"name": "Darkborn"}], false, [2.0, 6.0], 10.0],
+		[_epoch0, ["Melee Shrouding"], true, [2.0, 6.0], 10.0],
+		# Preserve the existing all-member alias gate, distinct from the named majority.
+		[_epoch0, ["Darkborn"], true, [], 12.0],
+		[_epoch0, ["Ranged Shrouding"], false, [], 12.0],
+	]:
+		AiActRecorder.rules_epoch = row[0]
+		var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+		var sc: SoloController = auto_free(SoloController.new())
+		add_child(sc)
+		var charger := _unit(2, "c", "gf", "dark_brothers", [], 0.0)
+		var target := _unit(1, "t", "gf", "dark_brothers", row[1], 12.0, 2)
+		if row[2]:
+			var hero := _unit(1, "h", "gf", "dark_brothers", ["Hero"], 13.5)
+			target.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = target
+			army.game_units[hero.unit_id] = hero
+		army.game_units[charger.unit_id] = charger
+		army.game_units[target.unit_id] = target
+		army.current_round = 2
+		sc.setup(army, null, null, 1, 2)
+		var d := CoreActivation.charge_band_vs(sc, charger, target, 12.0)
+		assert_array(d["shroud"]).override_failure_message(str([row, d])).is_equal(row[3])
+		assert_float(float(d["charge_band"])).is_equal(row[4])
+		var short := CoreActivation.charge_band_vs(sc, charger, target, 7.0)
+		assert_float(float(short["charge_band"])).is_equal(7.0 if row[3].is_empty() else 6.0)
+		for u: GameUnit in army.game_units.values():
+			for mi in u.models:
+				mi.node.queue_free()
+			u.unit_properties.erase("attached_to")
+			u.unit_properties.erase("attached_heroes")
+
+
 func test_the_door_answers_the_frozen_table_fold() -> void:
 	var calls := 0
 	var diffs := 0

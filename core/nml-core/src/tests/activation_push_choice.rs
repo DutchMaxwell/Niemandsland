@@ -87,7 +87,7 @@ fn play(choices: &[(&str, &str)], push_face: u8) -> (ActStep, State) {
             })),
             ActStep::Done { ref state, .. } => {
                 let s = state.clone();
-                return (ActStep::Done { state: s.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new() }, s);
+                return (ActStep::Done { state: s.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None }, s);
             }
             other => return (other, st),
         }

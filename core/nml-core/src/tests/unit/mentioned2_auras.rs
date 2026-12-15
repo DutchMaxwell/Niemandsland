@@ -302,3 +302,12 @@ use super::*;
             "a Slow-only unit keeps the flat -2/-4 fold"
         );
     }
+
+    #[test]
+    fn charge_terrain_reads_the_grant_but_not_its_source_name() {
+        for rule in ["Strider", "Flying", " Flying (spell) ", "Strider(2)"] {
+            assert!(charge_ignores_difficult(&[rule.into()]), "{rule}");
+        }
+        assert!(!charge_ignores_difficult(&["Strider Aura".into(), "Flying Squad".into()]));
+        assert!(!charge_ignores_difficult(&[]));
+    }

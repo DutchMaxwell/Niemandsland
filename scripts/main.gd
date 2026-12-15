@@ -1214,6 +1214,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	if radial_menu_controller != null:
 		radial_menu_controller._update_activated_markers(unit)
 	var report: Dictionary = solo_controller.last_report
+	if _solo_core_ai_h != 0 and report.get("disembarked", false):
+		# The exit used the Advance move. Resolve the activation from the placed formation
+		# so the core never measures a walk from the storage tray (GF 3.6.1 pp.1-2).
+		solo_controller._core_node_ready().release(_solo_core_ai_h)
+		_solo_core_ai_h = CoreActivation.capture(self, true)
 	_print_rule_notes(report)
 	if battle_log != null:
 		# #215: the placement gate pulled a planned position back onto the table — say so. A silent
@@ -7971,15 +7976,19 @@ func _solo_present_move_start(move_paths: Array) -> void:
 var solo_glide_faces_travel := true   # false = the old glide (sideways/backwards)
 const SOLO_GLIDE_TURN_M := 0.0254
 func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
-	# Entrenched-family bookkeeping: any executed move stamps the unit's moved_round (the
-	# stationary gate reads it; pile-in/consolidation count as moving per the rule's wording).
-	if opr_army_manager != null:
-		for mv0 in move_paths:
-			var mi0 := (mv0 as Dictionary).get("model") as ModelInstance
-			if mi0 != null and mi0.unit is GameUnit:
-				_sync_unit_property(mi0.unit as GameUnit, "moved_round", opr_army_manager.current_round)   # MP: the other table reads a target's stamp
 	if move_paths.is_empty():
 		return
+	# Stamp before the first frame, even for a snap. Instance IDs stay local to this query.
+	if opr_army_manager != null:
+		var owners := PackedInt64Array()
+		for entry in move_paths:
+			var mi := (entry as Dictionary).get("model") as ModelInstance
+			owners.append(mi.unit.get_instance_id() if mi != null and mi.unit is GameUnit else 0)
+		var stamps: PackedInt64Array = CoreActivation.rules_core().animated_move_stamps(
+				opr_army_manager.current_round, owners)
+		for i in range(0, stamps.size(), 2):
+			var moved := move_paths[stamps[i]]["model"] as ModelInstance
+			_sync_unit_property(moved.unit as GameUnit, "moved_round", stamps[i + 1])
 	var speed: float = SoloController.PACE_MOVE_SPEED_M_S / (SoloController.PACE_FAST_SCALE if _solo_fast else 1.0)
 	# (c) Draw every model's corridor (persistent — they stay lit through the beat + the glide) and snap
 	# each model back to its route START, so the attention beat shows the plotted paths with the models
@@ -9200,6 +9209,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
 		CoreActivation.hold_human_cast(self, unit, {"targets": targets})
 		return
+	if CoreActivation.cast_pending(self, unit):
+		return
+	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
 	if targets.size() > 1:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
@@ -9251,6 +9263,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
 	await CoreActivation.human_cast(self, unit, cast)
+	CoreActivation.set_cast_pending(unit, false)
 	human_cast_resolved.emit(unit)
 
 
@@ -9294,6 +9307,8 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] \
 			and _solo_target_mode.get("auto_suggested") != null:
+		if CoreActivation.cast_pending(self, _solo_target_mode.get("unit")):
+			return true
 		await _solo_auto_click(_solo_target_mode["auto_suggested"])
 		return true
 	match SoloController.targeting_route(event):
@@ -9348,6 +9363,8 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 			var mb := event as InputEventMouseButton
 			var target := _solo_pick_unit_at(mb.position)
 			var attacker: GameUnit = _solo_target_mode.get("unit")
+			if CoreActivation.cast_pending(self, attacker):
+				return true   # keep the picker open for a fresh click on the post-cast board
 			# Spell wave F2: cast mode accepts any unit from the precomputed LEGAL set (friendly-side
 			# spells target OWN units — the attack-path AI-only filter below must not run).
 			# Spotter UX (maintainer 31.07.): spot mode owns the click — one pick, one roll.
@@ -9626,6 +9643,8 @@ func _solo_split_declare_second(target: GameUnit) -> void:
 ## real completion); the button Callable fires it without awaiting.
 func _solo_split_commit() -> void:
 	var attacker: GameUnit = _solo_target_mode.get("unit")
+	if CoreActivation.cast_pending(self, attacker):
+		return
 	var a: GameUnit = _solo_target_mode.get("split_first")
 	var b: GameUnit = _solo_target_mode.get("split_second")
 	var sb: Array = _solo_target_mode.get("split_b_names", [])
@@ -10195,6 +10214,8 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 ## up to two targets, per weapon group, declared before rolling). Melee never splits
 ## (Assault actions may not split fire). Fire-and-forget async — the input handler stays sync.
 func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool) -> void:
+	if CoreActivation.cast_pending(self, attacker):
+		return
 	var choice: Dictionary = {} if melee else await _solo_offer_split_fire(attacker, target)
 	await _solo_attack_after_split_choice(attacker, target, melee, choice)
 
@@ -10552,10 +10573,13 @@ func _solo_mirror_shaken(unit: GameUnit) -> void:
 		return
 	for h in unit.get_attached_heroes():
 		var hu := h as GameUnit
-		if hu != null and hu.is_shaken != unit.is_shaken:
+		if hu == null:
+			continue
+		var change: Dictionary = CoreActivation.rules_core().joined_shaken(unit.is_shaken, hu.is_shaken)
+		if change["toggle"]:
 			radial_menu_controller.card_toggle_shaken(hu)
-			if hu.is_shaken:
-				_solo_drop_carried(hu, "shaken")
+		if change["drop_carried"]:
+			_solo_drop_carried(hu, "shaken")
 
 
 func _solo_set_fatigued(unit: GameUnit) -> void:
@@ -11399,12 +11423,14 @@ func _solo_beacon_reads_of(gu: GameUnit) -> Dictionary:
 func _solo_reset_all_fatigue() -> void:
 	if opr_army_manager == null or radial_menu_controller == null:
 		return
-	var cleared := 0
+	var flags: Dictionary[int, bool] = {}
 	for u in opr_army_manager.get_all_game_units():
-		if u != null and u.is_fatigued:
-			radial_menu_controller.card_toggle_fatigued(u)
-			cleared += 1
-	if cleared > 0 and battle_log != null:
+		if u != null:
+			flags[u.get_instance_id()] = u.is_fatigued
+	var resets: PackedInt64Array = ClassDB.instantiate("NmlCore").call("round_fatigue_resets", flags)
+	for id in resets:
+		radial_menu_controller.card_toggle_fatigued(instance_from_id(id) as GameUnit)
+	if not resets.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
 
 
@@ -12202,6 +12228,7 @@ func _do_next_round() -> void:
 		return
 	if _solo_alternation_active():
 		_ensure_solo_controller()
+		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave
 		await _solo_end_round()
 		return
 	if opr_army_manager:
@@ -17628,15 +17655,19 @@ func _on_units_dropped(moves: Array) -> void:
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
+	var inches := PackedFloat64Array()
+	var placement := false
 	for mv in moves:
-		if CoreActivation.take_push_drop(self, mv):   # step 29e-1: the push spot is the drop, not a move of that unit
-			return
-		if CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)):
-			return   # step 29e-2a: placing the rest after a push is no move of that unit
-	for mv in moves:
-		if float((mv as Dictionary).get("inches", 0.0)) <= 0.1:
-			continue
-		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		# A push consumes its answer. Stop at the first push, replacement or fall.
+		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)):
+			placement = true
+			break
+		inches.append(float((mv as Dictionary).get("inches", 0.0)))
+	var stamps: Dictionary = CoreActivation.rules_core().human_drop_stamps(inches, placement)
+	if stamps["placement"]:
+		return
+	for index in stamps["indices"]:
+		var unit := UnitUtils.get_game_unit((moves[index] as Dictionary).get("node") as Node3D)
 		if unit != null:
 			_sync_unit_property(unit, "moved_round", opr_army_manager.current_round)   # MP: the other table's AI shoots at a unit that moved
 			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.
