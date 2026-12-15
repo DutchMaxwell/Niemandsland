@@ -2,7 +2,7 @@
 //! input dictionary into the JSON line `scripts/solo/move_recorder.gd` writes.
 //!
 //! This file is `MoveRecorder.begin`'s return literal (move_recorder.gd:79-86)
-//! plus `_flatten`/`_flatten_opts`/`_cell_list`/`_grid_list` (:150-200), in
+//! plus `flat`, `opts_json` and the cell and grid forms of `cell_rows`, in
 //! Rust. The seam hands the port the SAME dictionary object the recorder
 //! receives, so there is exactly one description of what a call is; the JSON is
 //! then parsed by `mv::entry::read_call_line`, which is `io::read_moves` — the
@@ -72,7 +72,7 @@ pub fn flat(v: &Variant) -> Value {
     }
 }
 
-/// `MoveRecorder._grid_list` (:177) and `_cell_list` (:169): a `Vector2i`-keyed
+/// `cell_rows` with and without values: a `Vector2i`-keyed
 /// dictionary flattened to `[[cx, cy, type], …]` / `[[cx, cy], …]`, because a
 /// `Vector2i` cannot be a JSON key.
 ///
@@ -108,7 +108,7 @@ fn cell_rows(v: &Variant, with_value: bool) -> Value {
     Value::Array(out)
 }
 
-/// `MoveRecorder._flatten_opts` — move_recorder.gd:150. Verbatim, EXCEPT the
+/// `opts_json` — the recorded options verbatim, EXCEPT the
 /// three `Vector2i`-keyed sets (which become row lists) and `flow_order`, which
 /// is an OUTPUT `plan_unit_step` writes back into this same dictionary and is
 /// therefore never an input.
@@ -261,7 +261,7 @@ fn opts_dict(o: &nml_core::mv::CallOpts) -> VarDictionary {
     d.set("forbid_cells", &cell_dict(&o.forbid_cells));
     d.set("board_y_in", o.board_y_in);
     // STANDALONE_SWEEP_A_2026-09-14 — the moving unit's granted terrain
-    // debuffs; the planner's `_terrain_cost_at` prices them like the cell.
+    // debuffs; the planner's `terrain_cost_at` prices them like the cell.
     if o.dangerous_debuff {
         d.set("dangerous_debuff", true);
     }
@@ -310,7 +310,7 @@ fn opts_dict(o: &nml_core::mv::CallOpts) -> VarDictionary {
 }
 
 /// A parsed call back in the LIVE dictionary shape — the one
-/// `SoloController._plan_positions` builds (solo_controller.gd:6062-6069):
+/// `call_dict` reconstructs for the table's position plan:
 /// `Vector2` positions, a `Vector2i`-keyed terrain grid and `Vector2i`-keyed
 /// cell sets, nested option dictionaries.
 ///

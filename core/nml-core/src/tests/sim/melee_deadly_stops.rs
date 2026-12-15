@@ -4,7 +4,7 @@ use super::melee_landing_gaps::two_unit_melee;
     // ---- Melee Deadly (lane melee95): the wounds left once the chain is dead roll no ignore dice, as at the table ----
 
     /// A Deadly(3) strike with two unsaved wounds at ONE Tough(3) model with a 6+ ignore rule (Cursed Undead, Regeneration): the first wound's
-    /// three ignore dice and its landing kill the model, so the table (`_solo_land_deadly_wounds`: empty pick, break) rolls no dice for the second.
+    /// three ignore dice and its landing kill the model, so the table (empty pick, break; see `dice::push_deadly_groups`) rolls no dice for the second.
     /// Returns the ignore rolls (three dice at 6+) the strike drew at `epoch`.
     fn ignore_rolls(epoch: u32) -> usize {
         let (mut statics, mut st) = two_unit_melee(1, 1, 3);

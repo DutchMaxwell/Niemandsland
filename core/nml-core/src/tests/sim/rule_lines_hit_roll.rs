@@ -21,7 +21,7 @@ use super::volley_landings::volley_line;
         tray.all_lines().into_iter().map(|l| l.text).collect()
     }
 
-    /// The lines between the announce and the volley's hit line: what the weapon's hit roll adds (the table's `_solo_hits`).
+    /// The lines between the announce and the volley's hit line: what the weapon's hit roll adds (`dice::resolve_volley_with_pick_label`).
     fn hit_roll_lines(tune: impl FnOnce(&mut ShootProfile), faces: Vec<u8>) -> Vec<String> {
         let lines = rule_lines(|_, s| tune(&mut s[0].shoot[0]), vec![faces, vec![1; 6]]);
         let end = lines.iter().position(|l| l.starts_with("Att fires Rifle at Def")).expect("the hit line");
@@ -57,7 +57,7 @@ use super::volley_landings::volley_line;
         assert!(none.is_empty(), "no 6, no bonus, no line: {none:?}");
     }
 
-    /// The AP-on-6 rules name the hits they upgraded before the save they roll (the table's `_solo_resolve_saves`): Rending by name,
+    /// The AP-on-6 rules name the hits they upgraded before the save they roll (`dice::say_on6_ap`): Rending by name,
     /// a book entry (Crack) by its own, one hit in the singular.
     #[test]
     fn an_ap_on_6_weapon_names_its_upgraded_hits() {

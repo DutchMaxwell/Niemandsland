@@ -100,3 +100,16 @@ func test_undo_drop_erases_exactly_one_drops_trail_and_proof() -> void:
 	assert_int(t.ledger.entries.size()).is_equal(2)
 	for e in t.ledger.entries:
 		assert_bool(int(e["drop_id"]) == 100 and str(e["unit"]) == "u1").is_false()
+
+
+func test_lesson_stamp_reports_the_span_without_losing_individual_proofs() -> void:
+	var t := _mt()
+	for i in [3, 5]:
+		t.commit_trail(1, "alpha", "Alpha", i, _line([Vector2.ZERO, Vector2(i, 0)]), 0.02, 1, 200)
+	for trail in t._trails:
+		assert_bool(trail.label.visible).is_true()  # A regular table keeps both.
+	t.group_lesson_stamps(200)
+	assert_str(t._trails[0].label.text).is_equal("3.0–5.0\"")
+	assert_bool(t._trails[1].label.visible).is_false()
+	assert_int(t.ledger.entries.size()).is_equal(2)
+	assert_int(t._trails.size()).is_equal(2)

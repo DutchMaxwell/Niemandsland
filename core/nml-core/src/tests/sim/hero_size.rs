@@ -2,7 +2,7 @@
 
     // -------- inventory C12: a joined hero counts in the unit size ----------
     // GF/AoF v3.5.1 p.14: "when a Hero joins a unit ... the unit's size is increased by 1". The table
-    // (`main._solo_below_half_strength`, `_solo_shooting_morale`) already measures COMBINED alive over
+    // (now `sim::below_half` and `sim::shooting_morale_trigger`) already measures COMBINED alive over
     // COMBINED total; the imagination measured the host alone.
 
     /// Unit 0 = a four-model squad with a joined hero (unit 1, one model); `squad_alive` squad models live.

@@ -219,6 +219,34 @@ func commit_trail(owner: int, unit_key: String, unit_name: String, model_id: int
 	})
 
 
+## One stamp per moving lesson squad. Different paths (e.g. at contact) show a
+## span. The individual ribbons, ledger entries and click-to-read proof stay intact.
+func group_lesson_stamps(drop_id: int) -> void:
+	var groups := {}
+	for rec in _trails:
+		if rec.drop_id != drop_id or rec.fading:
+			continue
+		if not groups.has(rec.unit):
+			groups[rec.unit] = []
+		groups[rec.unit].append(rec)
+	for group in groups.values():
+		if group.size() < 2:
+			continue
+		var stamp: Label3D = group[0].label
+		var shortest: float = group[0].inches
+		var longest := shortest
+		var left := stamp.global_position.x
+		for rec in group:
+			shortest = minf(shortest, rec.inches)
+			longest = maxf(longest, rec.inches)
+			left = minf(left, rec.label.global_position.x)
+			rec.label.visible = rec.label == stamp
+		if "%.1f" % shortest != "%.1f" % longest:
+			stamp.text = "%.1f–%.1f\"" % [shortest, longest]
+		stamp.pixel_size = 0.0007
+		stamp.global_position.x = left - 0.085
+
+
 ## Fade every visible trail of one unit (its activation ended).
 func fade_unit(unit_key: String, duration: float = FADE_S) -> void:
 	for rec in _trails:

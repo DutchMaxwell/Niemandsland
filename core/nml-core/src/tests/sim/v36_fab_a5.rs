@@ -1,6 +1,6 @@
 use super::*;
 
-    /// FAB-A5 (`EPOCH_79_EV_MOVED_ROUND`, table twin `BattleSim._held_for`): the sim's shoot EV reads the target's
+    /// FAB-A5 (`EPOCH_79_EV_MOVED_ROUND`, `def.moved_round` against `def.round`): the sim's shoot EV reads the target's
     /// Hold state. An Artillery target that MOVED this round hands the shooter no -1 to hit past 9"; one that held
     /// still does. Below 79 the EV built the defender without the stamp and always applied the -1.
     fn artillery_volley(rules_epoch: u32, target_moved: bool) -> i64 {

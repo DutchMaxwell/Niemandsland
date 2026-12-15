@@ -219,7 +219,7 @@ fn a_weapon_borne_imprecise_is_inert_at_epoch_72_when_shooting() {
     assert!(!shot.log.iter().any(|l| l.contains("Imprecise")), "{:?}", shot.log);
 }
 
-/// Lines audit: the door writes the tray's lines, and the Unwieldy sentences (the table's `_run_ai_melee`, same words) were in
+/// Lines audit: the door writes the tray's lines, and the Unwieldy sentences (`sim::tray_charge_closest`, same words) were in
 /// `ShootResult.log` only. RED on main: no tray line.
 #[test]
 fn the_door_tray_says_the_unwieldy_lines() {

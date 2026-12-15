@@ -89,6 +89,12 @@ func test_s04_eight_steps_complete(timeout := 180000) -> void:
 		nodes.append(model.node)
 	_main.movement_range_controller.toggle(nodes)
 	assert_bool(await _wait_index(1)).is_true()   # bands shown
+	assert_int(_main.movement_range_controller.active_count()).is_equal(nodes.size())
+	var advance := 0
+	for label in _main.movement_range_controller.find_children("AdvanceLabel", "Label3D", true, false):
+		if label.is_visible_in_tree():
+			advance += 1
+	assert_int(advance).override_failure_message("Overlapping Advance labels on Alpha").is_equal(1)
 
 	# Activate: the card's button opens the activation.
 	Flow.select(_main, alpha)
@@ -97,6 +103,12 @@ func test_s04_eight_steps_complete(timeout := 180000) -> void:
 	# Advance: the Movement row's Advance, then a real drag moves the unit.
 	Flow.set_mode(_main, ObjectManager.MovementCap.ADVANCE)
 	await Flow.drag(_main, get_tree(), alpha, 5.0, 0.0)
+	var distances := 0
+	for label in _main.move_trails.find_children("*", "Label3D", true, false):
+		if label.is_visible_in_tree():
+			distances += 1
+	assert_int(distances).override_failure_message("Overlapping inch stamps on Alpha").is_equal(1)
+	assert_int(_main.move_trails.ledger.entries.size()).is_equal(nodes.size())
 	assert_bool(await _wait_index(3)).override_failure_message("index=%d" % _lesson.current_index()).is_true()
 	# Cancel: the unit is back at its start, the activation is closed.
 	var at: Vector3 = (alpha.models[0] as ModelInstance).node.global_position
@@ -115,6 +127,11 @@ func test_s04_eight_steps_complete(timeout := 180000) -> void:
 	# Rush: Bravo, Rush in the Movement row, more than 6" - End activation ends the last unit, so round 2 begins.
 	var bravo := _find("bravo")
 	assert_object(bravo).is_not_null()
+	await get_tree().process_frame
+	var camera := _main.get_viewport().get_camera_3d()
+	for model in bravo.get_alive_models():
+		assert_bool(camera.is_position_in_frustum(model.node.global_position)).override_failure_message(
+			"Bravo is off screen after the AI reply at %s" % camera.unproject_position(model.node.global_position)).is_true()
 	Flow.select(_main, bravo)
 	assert_bool(Flow.press(_main, "Activate")).is_true()
 	Flow.set_mode(_main, ObjectManager.MovementCap.RUSH)
