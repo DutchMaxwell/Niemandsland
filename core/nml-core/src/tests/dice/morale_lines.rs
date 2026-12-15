@@ -1,6 +1,6 @@
 use super::*;
 
-    // ------ The morale dice say the table's kinds and lines (`main._solo_morale_test`) ------
+    // ------ The morale dice say the table's kinds and lines (`resolve_morale_with_tray`) ------
     //
     // After a failed test the table rolls the Fearless recovery die as kind "fearless" and writes
     // "<unit> is Fearless — recovery die (4+) holds|fails"; the No Retreat self-wound dice are kind "no_retreat"
