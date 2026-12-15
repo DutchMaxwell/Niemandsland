@@ -79,6 +79,36 @@ func test_set_player_preselects_the_callers_slot() -> void:
 	assert_int(_dlg.player_option.get_selected_id()).is_equal(3)
 
 
+func test_empty_clipboard_explains_the_click_and_preserves_a_loaded_army() -> void:
+	_dlg.show()
+	_dlg.read_clipboard = func() -> String: return ""
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.link_status_label.text).is_equal("Clipboard is empty")
+	assert_str(_dlg.share_link_input.text).is_empty()
+	assert_bool(_dlg.import_btn.disabled).is_true()
+	_dlg.share_link_input.text = "Ready"
+	var army := _load_fake_army()
+	_dlg.link_status_label.text = "Loaded!"
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.link_status_label.text).is_equal("Clipboard is empty")
+	assert_str(_dlg.share_link_input.text).is_equal("Ready")
+	assert_bool(_dlg.import_btn.disabled).is_false()
+	assert_array(_imported).is_empty()
+	_button("Import army").pressed.emit()
+	assert_array(_imported).is_equal([[army, 1, false]])
+
+
+func test_a_real_paste_clears_the_blank_clipboard_warning() -> void:
+	_dlg.show()
+	_dlg.read_clipboard = func() -> String: return "   "
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.link_status_label.text).is_equal("Clipboard is empty")
+	_dlg.read_clipboard = func() -> String: return "List42"
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.share_link_input.text).is_equal("List42")
+	assert_str(_dlg.link_status_label.text).is_empty()
+
+
 func test_load_army_without_a_link_says_so_and_touches_nothing() -> void:
 	_button("Load army").pressed.emit()
 	assert_str(_dlg.link_status_label.text).is_equal("No link entered")
