@@ -67,12 +67,16 @@ func _move_unit_to(unit: GameUnit, spot: Vector3) -> void:
 		node.global_position += delta
 
 
-func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
-	assert_int(_lesson.current_index()).is_equal(0)
+func _import_practice_army() -> void:
 	_main.left_panel_scroll.visible = true
 	assert_bool(await _wait_index(1)).is_true()
 	await _main._on_lesson_action(PRACTICE_ARMY)
 	assert_bool(await _wait_index(2)).is_true()
+
+
+func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
+	assert_int(_lesson.current_index()).is_equal(0)
+	await _import_practice_army()
 	for unit in _main.opr_army_manager.get_game_units_for_player(1):
 		_move_unit_to(unit, Vector3(0.0, 0.0, -18.0 * 0.0254))
 	assert_bool(await _wait_index(3)).is_true()
@@ -119,10 +123,7 @@ func test_deployment_starts_clear_and_dice_remain_reachable(timeout := 60000) ->
 
 
 func test_practice_army_keeps_scout_label_inside_deployment_view(timeout := 60000) -> void:
-	_main.left_panel_scroll.visible = true
-	assert_bool(await _wait_index(1)).is_true()
-	await _main._on_lesson_action(PRACTICE_ARMY)
-	assert_bool(await _wait_index(2)).is_true()
+	await _import_practice_army()
 	_main.opr_army_manager.settle_spawn_drop()
 	await Boot.settle(get_tree())
 	var tray: Node3D = _main.opr_army_manager.army_trays[1]
