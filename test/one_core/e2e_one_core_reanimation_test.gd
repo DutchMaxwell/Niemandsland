@@ -415,6 +415,52 @@ func _run_seeded_interactive_start(u: GameUnit, faces: Array, clicks: Array, see
 	SoloHarness.instant(_main, true)
 
 
+class RefuseStart:
+	func reanimation_start_candidate(_lines: Array, _empty: bool, _mapped: bool) -> bool:
+		return false
+
+
+func test_a_core_refusal_removes_the_human_start_probe() -> void:
+	var built := _make_reanim_unit({"player": 1, "dead": 1})
+	var unit: GameUnit = built["unit"]
+	var start := [{"t": "begin"}, {"t": "start"}]
+	var real := AiEv.core
+	AiEv.core = RefuseStart.new()
+	var offers := CoreActivation.reanimation_probes(_main, unit, start)
+	AiEv.core = real
+	assert_array(offers).is_empty()
+	assert_array(CoreActivation.reanimation_probes(_main, unit, start)).is_equal(["reanimation:" + unit.unit_id])
+
+
+func test_a_joined_carrier_can_request_a_check_but_cannot_grant_a_roll_alone() -> void:
+	const Witness := preload("res://test/one_core/golden_witness_harness.gd")
+	var built := _make_reanim_unit({"player": 1, "dead": 1, "rules": [], "hero_rules": ["Hero", "Reanimation"]})
+	var host: GameUnit = built["unit"]
+	var hero: GameUnit = built["hero"]
+	var start := [{"t": "begin"}, {"t": "start"}]
+	var id := "reanimation:" + host.unit_id
+	var probes := func() -> Array: return CoreActivation.reanimation_probes(_main, host, start)
+	_main.seed_tray_rng(7)
+	var before := Witness._rng_state(_main)
+	assert_array(probes.call()).is_equal([id])
+	assert_array(CoreActivation.reanimation_probes(_main, host, start + [{"t": "choice", "id": id}])).is_empty()
+	host.unit_properties["faction_folder"] = "battle_brothers"
+	assert_array(probes.call()).is_empty()
+	host.unit_properties["faction_folder"] = "robot_legions"
+	hero.unit_properties["special_rules"] = ["Reanimation Aura Extra"]
+	assert_array(probes.call()).is_empty()
+	hero.unit_properties["special_rules"] = ["Reanimation Aura (spell)"]
+	assert_array(probes.call()).is_equal([id])
+	(hero.models[0] as ModelInstance).is_alive = false
+	(hero.models[0] as ModelInstance).wounds_current = 0
+	# Fallen carriers still reach Start so it can report an expired aura. This host has no grant.
+	assert_array(probes.call()).is_equal([id])
+	var result := await CoreActivation.run_start(_main, host)
+	assert_bool(result["acted"]).is_false()
+	assert_bool(host.unit_properties.has("reanimated_round")).is_false()
+	assert_str(Witness._rng_state(_main)).is_equal(before)
+
+
 func test_interactive_click_allocation_solo_hotseat_and_online_gate(timeout := 120000) -> void:
 	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
 		return

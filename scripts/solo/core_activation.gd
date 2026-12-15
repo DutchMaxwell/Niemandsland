@@ -698,23 +698,18 @@ static func effect_wound_probes(main, unit: GameUnit, transcript: Array) -> Arra
 	return [id]
 
 
-## one-core-reanimation: whether `unit` or any attached hero carries Reanimation / Reanimation Aura on a mapped faction.
+## Supply the host book and all attached rule lines, including a fallen aura bearer.
+## The core checks whether Start is needed before we capture a board or ask for a choice.
 static func _carries_reanimation_chain(unit: GameUnit) -> bool:
 	if unit == null:
 		return false
 	var system := RulesRegistry.system_of_unit(unit)
-	if not RulesRegistry.map_for(system).is_empty() \
-			and not RulesRegistry.has_primitive(system, RulesRegistry.faction_of_unit(unit), "Reanimation"):
-		return false
-	for m in [unit] + unit.get_attached_heroes():
-		var gu := m as GameUnit
-		if gu == null:
-			continue
-		for raw in gu.get_special_rules():
-			var base := RulesRegistry.base_rule_name(str(raw))
-			if base == "Reanimation" or base == "Reanimation Aura":
-				return true
-	return false
+	var lines: Array = []
+	for member in [unit] + unit.get_attached_heroes():
+		if member is GameUnit:
+			lines.append_array((member as GameUnit).get_special_rules())
+	return rules_core().reanimation_start_candidate(lines, RulesRegistry.map_for(system).is_empty(),
+		RulesRegistry.has_primitive(system, RulesRegistry.faction_of_unit(unit), "Reanimation"))
 
 
 ## one-core-reanimation (2.3): probe `reanimation:<unit>` for a human-owned activation start outside online rooms.
