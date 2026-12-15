@@ -190,6 +190,10 @@ static func fire(main: Node, att: GameUnit, target: GameUnit) -> void:
 	await main._run_human_attack(att, target, false)
 
 
+static func dice_panel_rect(main: Node) -> Rect2:
+	return main._dice_panel.get_global_rect()
+
+
 ## Show a fixed die on the same tray and leg as a core spell roll.
 static func show_spell_die(main: Node, kind: String, owner: String, face: int, target: int) -> void:
 	var mapping: Array = CoreActivation.CAST_KINDS[kind]
