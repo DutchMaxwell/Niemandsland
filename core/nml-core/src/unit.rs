@@ -220,6 +220,7 @@ pub struct Ctx {
     /// If it improves the printed save, keep X for the step log
     /// `<unit> has Armor(X): counts as Defense X+`. Otherwise store 0.
     /// `defense` already includes the effect.
+    /// H-17b records the rating only for `armor >= BEST_HIT_TARGET && armor < p.defense`, when `armored_defense` improves the printed value.
     pub armor_line: i64,
     /// The volley die's own registry params (`assets/solo/rules_mechanics_*
     /// .json`, both "Unpredictable" and "Unpredictable Shooter"): a face at

@@ -997,6 +997,7 @@ fn sixes(faces: &[u8]) -> i64 {
 }
 
 /// Explain why fatigued sixes hit without triggering special rules (GF Core Rules v3.6.1 p. 1, Fatigue).
+/// MEL-09 requires this line in the melee strike phase.
 fn fatigued_sixes_line(owner: &str, n: i64) -> String {
     format!("Fatigued: {owner} — {n} unmodified 6{} hit but trigger no special rules", if n == 1 { "" } else { "s" })
 }
@@ -1047,6 +1048,8 @@ fn shielded_alias_line(def: &Ctx, def_owner: &str) -> String {
 /// Show each token's adjustment next to the combined Defense target (AoF Human Empire
 /// v3.6.1, Defense Buff). Include Shielded and growth before AP, cover or Guarded.
 /// Clamp the displayed target to 2–6 (AoF Core Rules v3.6.1 p. 1, Modifiers).
+/// NML-932 uses each record's own name and signed shift from `def.defense_mod_parts`.
+/// Every line shows the working Defense with all tokens applied, before the over-9" bonus.
 fn defense_token_lines(def: &Ctx, def_owner: &str) -> Vec<String> {
     let rung = (def.defense - def.shielded_bonus() - def.growth_def_mod + def.defense_mod).clamp(2, 6);
     def.defense_mod_parts.lines().filter_map(|l| l.split_once('\t'))
@@ -1094,6 +1097,7 @@ pub(crate) fn say_guarded(tray: &mut Tray, def: &Ctx, def_owner: &str, mod_dist_
 
 /// Announce Armor when it improves the starting Defense, before adding other bonuses
 /// (GF Daemons of Change v3.6.1, Armor).
+/// Say `<U> has Armor(X): counts as Defense X+` once before the volley announcement, ahead of Shielded and growth.
 pub(crate) fn say_armor(tray: &mut Tray, def: &Ctx, name: &str) {
     if def.armor_line > 0 {
         let x = def.armor_line;
@@ -1103,6 +1107,8 @@ pub(crate) fn say_armor(tray: &mut Tray, def: &Ctx, name: &str) {
 
 /// Show the Shielded bonus and the resulting save target when the defender qualifies
 /// (GF Rebel Guerrillas v3.6.1, Shielded).
+/// On a supplied tray, say `<U> is <rule>: +N Defense (saves on M+)` once before the volley announcement.
+/// `Tray::say` never builds this text on a seeded tray.
 pub(crate) fn say_shielded(tray: &mut Tray, def: &Ctx, name: &str) {
     let Some((rule, bonus)) = shielded_label(def) else { return };
     say_rule(tray, "shielded", def.side, || format!("{name} is {rule}: +{bonus} Defense (saves on {}+)", parts_defense(def).clamp(BEST_HIT_TARGET, 6)));
@@ -1110,6 +1116,7 @@ pub(crate) fn say_shielded(tray: &mut Tray, def: &Ctx, name: &str) {
 
 /// Pair the active rule name with its bonus. Only Shielded itself can carry the majority
 /// note (GF Rebel Guerrillas v3.6.1, Shielded).
+/// Use the literal or the alias driving `shielded`. Return `None` when there is no bonus to name.
 fn shielded_label(def: &Ctx) -> Option<(String, i64)> {
     let bonus = def.shielded_bonus();
     if !def.shielded || bonus <= 0 {
@@ -1130,6 +1137,7 @@ fn shielded_label(def: &Ctx) -> Option<(String, i64)> {
 
 /// The displayed save starts with Shielded. Growth adds its adjustment and the token
 /// modifier before cover and AP (GF Human Inquisition v3.6.1, Defensive Growth).
+/// For "saves on N+", use the pre-AP part of `save_batch`. With no growth adjustment the Shielded result stands alone.
 fn parts_defense(def: &Ctx) -> i64 {
     let d = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
     let gd = def.growth_def_mod;
@@ -1146,6 +1154,7 @@ fn parts_defense(def: &Ctx) -> i64 {
 
 /// After Shielded, list the Defense bonus earned by each growth rule (GF Human Inquisition
 /// v3.6.1, Defensive Growth, and AoF Daemons of War v3.6.1, Defensive Frenzy).
+/// Emit `<U> is <rule>: +N Defense (saves on M+)` once per earned Defensive Growth or Defensive Frenzy bonus before the announcement.
 pub(crate) fn say_growth_defense(tray: &mut Tray, def: &Ctx, name: &str, parts: &[(String, i64)]) {
     if def.growth_def_mod == 0 {
         return;
@@ -1157,6 +1166,7 @@ pub(crate) fn say_growth_defense(tray: &mut Tray, def: &Ctx, name: &str, parts: 
 
 /// Explain the replacement only when the matching base rule is present. Enhanced Sturdy
 /// extends Sturdy's bonus without adding another one (AoF Dwarves v3.6.1, Enhanced Sturdy).
+/// C-STURDY-BOOST (`EPOCH_73_V36`) comes last among the Defense lines. `guarded_name` must name the replaced base rule.
 pub(crate) fn say_sturdy_replaces(tray: &mut Tray, def: &Ctx) {
     let base = def.shielded_alias.replaced_rule();
     if def.v36_rules && def.sturdy_boost_gates_guarded && def.guarded && !base.is_empty() && def.guarded_name == base {
@@ -1187,6 +1197,8 @@ pub(crate) fn say_rule(tray: &mut Tray, rule: &'static str, side: i64, text: imp
 
 /// List the bonuses Pierce ignores in display order, ending with cover for shooting
 /// (GF Orc Marauders v3.6.1, Pierce). Omit the line if no bonus applies.
+/// Name the weapon, then the positive parts in order. Shielded comes first, then growth, then the spell token.
+/// Append Cover only when `cover` is true, never in melee.
 fn say_pierce(tray: &mut Tray, side: i64, weapon: &str, def: &Ctx, cover: bool) {
     if tray.feed().is_none() {
         return;
@@ -2027,6 +2039,7 @@ pub(crate) fn resolve_volley_with_pick_label(
     } else if shooters.first().is_some_and(|sh| sh.att.v36_rules) {
         // From EPOCH_73_V36, if the host makes no roll, roll once per firing hero with Unpredictable.
         // Announce the bonus for that hero's profiles (GF Orc Marauders v3.6.1, Unpredictable).
+        // AIG-G2 R5 resolves all these dice before any weapon fires. Each die applies only to its owner's profiles.
         for (i, sh) in shooters.iter().enumerate().skip(1).filter(|(_, sh)| sh.att.unpredictable_shooting && fires(sh)) {
             tray.owner_next(sh.att.unit);
             let faces = tray.roll(1);
@@ -2511,6 +2524,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         }
         // GF Core Rules v3.6.1 p. 1, Quality Tests and Modifiers. Before each shot's attack
         // roll, log the target if a modifier or explanation applies. Fixed hits skip this step.
+        // After Reliable and Versatile, test `info_mod != 0 || !full_note.trim().is_empty()` once per shot immediately before rolling.
         let base_hit_note = if tray.feed().is_some() && p.fixed_hits.is_none() {
             let target_art_applies = def.artillery && if v36_target_art {
                 target_art && mod_dist_in > def.artillery_target_over_in
@@ -2532,6 +2546,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         };
         // Keep the rolled target in the record. Apply the weapon's hit adjustment when
         // counting successes (GF Rebel Guerrillas v3.6.1, Precise).
+        // Precise adds +1 when counting hits. The tray and `dice.jsonl` retain the raw to-hit target (`Roll::target`).
         // A fixed-hits weapon (the Blast spread's neighbour leg) rolls no attack die: no faces, no attack roll.
         let faces = if p.fixed_hits.is_some() {
             Vec::new()
@@ -2642,6 +2657,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         }
         if p.surge && hits > surge_before && surge_gates {
             // Explain any qualifying condition before the bonus total (GF Core Rules v3.6.1 p. 2, Surge).
+            // The alias names its gate first, followed by the plain Surge total.
             let bonus = hits - surge_before;
             if !p.surge_alias_rule.is_empty() {
                 let plain = p.alias_gate && p.surge_over_in < 0.0;
@@ -2653,6 +2669,7 @@ pub(crate) fn resolve_volley_with_pick_label(
                 if bonus == 1 { "" } else { "s" }, if surge_fives == 0 { "6s" } else { "5-6s" }));
         }
         // Roll extra attacks separately after Surge (GF Blood Prime Brothers v3.6.1, Predator).
+        // Block B6 gives the extra attack dice their own tray slot immediately after Surge's.
         // Wave 2 — a granted "Primal Boost", the same low-surge form (one group per member: `primal_extras`).
         hits += primal_extras(p, att.surge_grant && primal_grant_reaches(p, att.rules_epoch), rule_on(att.rules_epoch, EPOCH_73_V36), &faces, count_target, sh.owner, att.side, tray, &mut out);
         // EPOCH 44 SURGE MARK — the mark's once-grant ("Surge", placed by
@@ -2669,6 +2686,7 @@ pub(crate) fn resolve_volley_with_pick_label(
                     "Surge Mark: {} — +{} bonus hit{} on unmodified 6s against the marked target (once)",
                     sh.owner, mark_sixes, if mark_sixes == 1 { "" } else { "s" }));
                 // Credit these bonus hits to the spent mark (AoF Chivalrous Kingdoms v3.6.1, Surge Mark).
+                // The mark's total replaces the plain Surge line.
                 say_rule(tray, "surge_mark", att.side, || format!("Surge Mark: +{mark_sixes} hit{} (unmodified 6s) against the marked {def_owner} (once)", if mark_sixes == 1 { "" } else { "s" }));
             }
         }
@@ -2805,11 +2823,13 @@ pub(crate) fn resolve_volley_with_pick_label(
         }
         // Report ignored Defense bonuses for each weapon with hits to save. A Takedown
         // target uses its own cover (GF Core Rules v3.6.1 pp. 1–2, Cover Terrain and Takedown).
+        // Call `say_pierce` per weapon, with no once-per-volley limit.
         if pierce {
             say_pierce(tray, att.side, &p.name, def, if unit_of_one { td_own } else { def.in_cover || def.screened });
         }
         if unit_of_one {
             // Explain the selected model's own save (GF Core Rules v3.6.1 p. 2, Takedown).
+            // Tray-exact S10 records both the target number and why the pick gets that save.
             let why = if skips_cover { "cover ignored" }
                 else if td_own { "in cover of its own" } else { "no cover of its own" };
             out.log.push(format!("Takedown ({}): the pick saves on {save_def}+ ({why})", p.name));
@@ -3860,6 +3880,8 @@ pub fn resolve_melee_leg_wipe(
             }
             // Name the hit modifiers on each striker's first weapon when applicable. Separately report
             // a penalty removed by Unstoppable (GF Core Rules v3.6.1 p. 2, Unstoppable).
+            // Name the defender's penalty by rule. The weapon's own Unstoppable line requires a negative modifier it cleared.
+            // These lines leave the target unchanged.
             if tray.feed().is_some() && k == 0 {
                 let note = if sh.att.fatigued { String::new() } else {
                     melee_to_hit_note(sh.att, def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in)
@@ -3912,6 +3934,7 @@ pub fn resolve_melee_leg_wipe(
             }
             // Adjust the hit count threshold without changing the recorded roll. Imprecise applies
             // from EPOCH_73_V36 (GF Rebel Guerrillas v3.6.1, Precise, and GF Robot Legions v3.6.1, Imprecise).
+            // AIG-G2 scores Precise at +1 and weapon-borne Imprecise at -1, both at count time.
             let imprecise = sh.att.v36_rules && p.imprecise;
             let weapon_mod = p.precise as i64 - imprecise as i64;
             let count_target = if weapon_mod != 0 { fold_hit(def.modifier_sum, raw, weapon_mod).1 } else { target };
@@ -3955,6 +3978,7 @@ pub fn resolve_melee_leg_wipe(
             }
             if p.surge && alias_fires && hits > surge_before {
                 // On a charge, name the qualifying rule before the bonus (GF Core Rules v3.6.1 p. 2, Surge).
+                // A strike-back pays no charging alias. The plain Surge total follows the alias line when present.
                 let bonus = hits - surge_before;
                 if charging && !p.surge_alias_rule.is_empty() {
                     say_rule(tray, "surge", sh.att.side, || if p.surge_closest { format!("{}: charged the closest enemy — bonus hits on unmodified 6s", p.surge_alias_rule) }
@@ -3978,10 +4002,12 @@ pub fn resolve_melee_leg_wipe(
                         "Surge Mark: {} — +{} bonus hit{} on unmodified 6s against the marked target (once)",
                         sh.owner, mark_sixes, if mark_sixes == 1 { "" } else { "s" }));
                     // Name the spent mark and the marked target (AoF Chivalrous Kingdoms v3.6.1, Surge Mark).
+                    // The mark's total replaces the plain Surge line.
                     say_rule(tray, "surge_mark", sh.att.side, || format!("Surge Mark: +{mark_sixes} hit{} (unmodified 6s) against the marked {def_owner} (once)", if mark_sixes == 1 { "" } else { "s" }));
                 }
             }
             // Count eligible sixes only on the charge (GF Core Rules v3.6.1 p. 2, Furious).
+            // Furious applies to every melee profile of the unit and adds one hit per unmodified 6.
             if charging && sh.att.furious {
                 let furious_hits = sixes(trig);
                 hits += furious_hits;
@@ -4012,6 +4038,7 @@ pub fn resolve_melee_leg_wipe(
                 hits = boosted;
             }
             // Report each weapon's hit count, including zero (GF Core Rules v3.6.1 p. 1, Melee).
+            // Emit this line after each melee hit roll, including misses.
             tray.say(|| LogLine { rule: "melee", category: Category::Combat, side: sh.att.side,
                 text: format!("{} strikes with {} at {def_owner} — {hits} hit{}", sh.owner, p.name, if hits == 1 { "" } else { "s" }),
                 detail: None });
@@ -4434,6 +4461,8 @@ fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
 /// Name the defender's penalty first, then any Grounded Precision and Precision Feat
 /// bonuses. With no modifiers the note is empty (GF Battle Brothers v3.6.1, Evasive,
 /// and AoF Ossified Undead v3.6.1, Precision Feat).
+/// Use the penalty applied by `combat::melee_hit_modifier`. Evasive or Melee Evasion and their Boosts take priority.
+/// Otherwise name the Stealth alias on a charge past its gate (Changebound, Machine-Fog, Empyrean Spirit or Grounded Stealth).
 fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) -> String {
     let mut notes: Vec<String> = Vec::new();
     if def.evasive || def.melee_evasion {
@@ -4458,6 +4487,7 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
 
 /// Keep the base shooting note for Takedown. The full note also reports Indirect,
 /// Spotted and Tagged when applicable (GF Core Rules v3.6.1 p. 2, Takedown and Indirect).
+/// Return `(base_note, full_note)` in display order. Append the Indirect, Spotted and Tagged fragments in that order.
 #[allow(clippy::too_many_arguments)]
 fn compose_to_hit_note(
     att: &Ctx, def: &Ctx, p: &ShootProfile, mod_dist_in: f64,

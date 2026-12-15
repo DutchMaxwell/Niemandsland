@@ -35,6 +35,7 @@ use super::*;
     /// The caller uses earlier groups to update the pick, so the first saves
     /// on 3+ in the woods and the next on 4+ in the open. Without `tray_exact`,
     /// the result still lists `takedown` in `unported`.
+    /// Tray-exact S10 expects no `unported` flag for either pick. S8 rechecks the pick's own square after earlier groups land.
     #[test]
     fn a_takedown_volley_is_unflagged_and_logged_with_tray_exact() {
         let def = Ctx { in_cover: true, ..defender(4, 5) };
