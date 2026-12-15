@@ -12202,6 +12202,7 @@ func _do_next_round() -> void:
 		return
 	if _solo_alternation_active():
 		_ensure_solo_controller()
+		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave
 		await _solo_end_round()
 		return
 	if opr_army_manager:
