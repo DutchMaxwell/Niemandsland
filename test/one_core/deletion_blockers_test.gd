@@ -1455,7 +1455,10 @@ func test_the_round_flow_asks_the_core() -> void:
 		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
 		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
 			.override_failure_message("%s keeps its own game end" % fn).is_false()
-	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
+	for caller in ["func _solo_end_round(", "func _on_load_completed("]:
+		assert_bool(_span(mn, caller).contains("await _solo_start_round_and_open()")) \
+			.override_failure_message("%s bypasses the awaited solo round start" % caller).is_true()
+	assert_bool(_span(mn, "func _solo_start_round_and_open(").contains("\"first_turn\"")) \
 		.override_failure_message("the solo round start does not ask first_turn").is_true()
 	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \
 		.override_failure_message("the dead round gate is back").is_false()

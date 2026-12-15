@@ -431,10 +431,11 @@
         "round_flow"
       ],
       "adapters": {
-        "scripts/main.gd:_solo_end_round": "books the round end and begin through the core doors round_end / round_begin, ends the game on the core door final_round, runs the round-start beats and takes the side on turn from the core door first_turn; the rest is the summary, the peer broadcast and the AI pump; decides nothing",
+        "scripts/main.gd:_solo_end_round": "books round_end and round_begin, ends the game on the core door final_round and checkpoints the pending start for the round autosave; decides nothing",
         "scripts/main.gd:_solo_final_round_active": "names the final round on the Next Round button from the core door final_round; UI text, decides nothing",
         "scripts/main.gd:_solo_mobile_marker_round_start": "asks the core door marker_walks which mission markers walk and vip_walk_z where to, then hands the point to the defender's click prompt or applies the core's point; decides nothing",
         "scripts/main.gd:_solo_round_start": "runs the round-start beats of the solo and the both-AI table in the order the core door round_start_beats names (SoloController.round_start_beats); each beat is its own function; decides nothing",
+        "scripts/main.gd:_solo_start_round_and_open": "awaits the round-start beats on advance and resume, then asks first_turn for the opener and runs the AI pump; decides nothing",
         "scripts/solo/core_activation.gd:activation_pool": "packs one owner's on-table facts for activation_set, declining unrepresented sets as a whole; decides no eligibility",
         "scripts/solo/solo_controller.gd:eligible_ai_units": "lists the AI side's units through eligible_units_for; decides nothing",
         "scripts/solo/solo_controller.gd:eligible_units_for": "resolves ordered activation_set IDs or asks the scalar door for every unit of an unsupported set; decides nothing",
@@ -1373,6 +1374,10 @@
       "scripts/main.gd:_solo_pick_wound_slots"
     ],
     "scripts/main.gd:_solo_round_start": [
+      "scripts/main.gd:_solo_start_round_and_open"
+    ],
+    "scripts/main.gd:_solo_start_round_and_open": [
+      "scripts/main.gd:_on_load_completed",
       "scripts/main.gd:_solo_end_round"
     ],
     "scripts/main.gd:_solo_shred_facet_applies": [
@@ -1433,16 +1438,16 @@
     ],
     "scripts/solo/solo_controller.gd:eligible_ai_units": [
       "scripts/main.gd:_solo_after_activation",
-      "scripts/main.gd:_solo_end_round",
       "scripts/main.gd:_solo_pump",
       "scripts/main.gd:_solo_side_has_eligible",
+      "scripts/main.gd:_solo_start_round_and_open",
       "scripts/solo/solo_controller.gd:activate_next_ai_unit",
       "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
       "scripts/solo/solo_controller.gd:peek_next_ai_unit"
     ],
     "scripts/solo/solo_controller.gd:eligible_units_for": [
       "scripts/main.gd:_solo_after_activation",
-      "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_start_round_and_open",
       "scripts/main.gd:solo_begin_pass",
       "scripts/solo/solo_controller.gd:coordinate_candidates",
       "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
@@ -1450,7 +1455,7 @@
       "scripts/solo/solo_controller.gd:units_left_for"
     ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
-      "scripts/main.gd:_solo_end_round"
+      "scripts/main.gd:_solo_start_round_and_open"
     ],
     "scripts/two_human_turn.gd:after_activation": [
       "scripts/main.gd:hotseat_record_activation"
@@ -1534,7 +1539,7 @@
         "scripts/radial_menu_controller.gd:_solo_begin_spot": "beats_spot",
         "scripts/main.gd:_on_units_dropped": "beats_strafing",
         "scripts/main.gd:_solo_human_strafing": "beats_strafing",
-        "scripts/main.gd:_solo_end_round": "beats_round_start"
+        "scripts/main.gd:_solo_start_round_and_open": "beats_round_start"
       },
       "move_tree": {
         "scripts/main.gd:_run_solo_ai_turn": "move_tree_decision",
