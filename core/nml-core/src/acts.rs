@@ -1179,6 +1179,9 @@ pub const PENDING_EPOCH_POST_MELEE_SEPARATION: u32 = 146;
 /// GF v3.6.1 Martial Prowess counts qualifying units at game start, including reserves.
 pub const PENDING_EPOCH_MARTIAL_PROWESS_START: u32 = 147;
 
+/// Human Rush intents allow a shot with Quick Shot. Earlier sessions keep the blanket refusal.
+pub const PENDING_EPOCH_HUMAN_QUICK_SHOT: u32 = 149;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

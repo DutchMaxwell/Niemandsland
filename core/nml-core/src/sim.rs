@@ -13389,6 +13389,11 @@ pub(crate) fn band_parts(
     BandParts { base, bounding: bounding_in, vr, gs, feat, buff, grant, rapid_mark, cmd }
 }
 
+/// The printed rule (including Quick Shot Aura) or a live grant to the shooter.
+pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> bool {
+    profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resolve_with(
     statics: &[UnitStatic],
@@ -14175,8 +14180,7 @@ fn resolve_with(
     // "may shoot after using Rush actions": its move-and-shoot band becomes
     // its RUSH distance). The `moved` decline right below still applies to a
     // Quick Shot RUSH exactly as it already does to a moved ADVANCE.
-    let quick_shot_active =
-        statics[pi_s].quick_shot_active || mods::granted(&next, si, "Quick Shot");
+    let quick_shot_active = has_quick_shot(&statics[pi_s], &next, si);
     // Rules 3.6 Cumbersome (SHO-16): a unit that moved fires no volley. The key
     // is dropped here, so the Hit & Run shot leg below sees no attack either.
     let shoot_key = if fell && !shoot_key.is_empty() {
@@ -14380,10 +14384,11 @@ fn resolve_with(
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
                         if kind == RUSH && quick_shot_active {
-                            shot.log.push(format!(
-                                "Quick Shot: {} shoots after its Rush action",
-                                statics[pi_s].name
-                            ));
+                            let line = format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name);
+                            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT) {
+                                say_rule(tray, "quick_shot", next.player[si], || line.clone());
+                            }
+                            shot.log.push(line);
                         }
                         if probe != si {
                             shot.log.push(format!("Hero: {} has no models left - {} fires the volley as the unit",
