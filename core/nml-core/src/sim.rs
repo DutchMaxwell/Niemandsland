@@ -2831,7 +2831,16 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             }
             let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
-                say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
+                // Import already stamped the joined unit's shooting profiles. A zero-inch
+                // pick can miss the host even when its shots carry the printed grant.
+                let host = &statics[next.roster.profile[si]];
+                if bearer != si && b.name == "Rending when Shooting Aura" && b.range_in == 0.0
+                    && host.shoot.iter().any(|shot| shot.range > 0 && shot.rending)
+                {
+                    say(format!("{}: {member} grants Rending to {} when shooting", b.name, host.name));
+                } else {
+                    say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
+                }
             }
             for ti in picks {
                 let tn = statics[next.roster.profile[ti]].name.clone();
