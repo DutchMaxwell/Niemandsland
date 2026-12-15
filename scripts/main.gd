@@ -15852,6 +15852,13 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 ## Handle army imported from dialog
 func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> void:
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
+	if ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
+		var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+		if deploying or not opr_army_manager.is_deployment_phase():
+			var reason := "Armies are locked once deployment starts. Start a new game to change armies."
+			_show_toast(reason)
+			_log_rule_event(BattleLog.Category.GENERAL, reason)
+			return
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
@@ -15903,10 +15910,6 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	# Store army
-	opr_army_manager.armies[player_id] = army
-	_refresh_solo_panel()   # the deferred refresh above ran BEFORE this store and saw no army: the section stayed hidden
-
 	# Spawn the army on tray (position determined by player ID).
 	# Awaitable: on-demand models are downloaded up front before spawning.
 	# Serialize against a concurrently-arriving REMOTE army: a local import AND an incoming army
@@ -15914,6 +15917,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# two simultaneous mid-session imports would clobber each other's network_ids and lose models
 	# (the headless stress-test finding). The restore-lock makes the two builds mutually exclusive.
 	var import_gen: int = await save_manager.begin_restore()
+	if ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
+		opr_army_manager.retire_army(player_id)
+	opr_army_manager.armies[player_id] = army
+	_refresh_solo_panel()   # the deferred refresh above ran before the store
 	var spawned = await opr_army_manager.spawn_army(army)
 	save_manager.end_restore(import_gen)
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
