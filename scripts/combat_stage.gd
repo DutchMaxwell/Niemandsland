@@ -91,6 +91,7 @@ func activation_end() -> void:
 	_fade = create_tween()
 	_fade.tween_interval(maxf(hold_s, 1.0))
 	_fade.tween_property(_panel, "modulate:a", 0.0, 0.5)
+	_fade.tween_callback(_panel.hide)   # A transparent Control still intercepts pointer input.
 
 
 ## Click semantics: browsing → back to live; live hold → advance now.

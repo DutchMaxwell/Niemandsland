@@ -994,6 +994,7 @@ func _ready() -> void:
 		if not scenario_path.is_empty() and FileAccess.file_exists(scenario_path) \
 				and str(ProjectSettings.get_setting("niemandsland/pending_load_path", "")).is_empty():
 			_scenario_mode = true  # skips the table-size chooser + intro (see the harness short-circuit)
+			performance_label.hide()
 			_scenario_chapter = scenario_chapter
 			ProjectSettings.set_setting("niemandsland/pending_load_path", scenario_path)
 			# Pause autosave for the whole lesson so the lesson table can NEVER overwrite the player's
@@ -15176,7 +15177,9 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		unit_dock.set_lesson_margin(null)
 		_scenario_mode = false
+		performance_label.show()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
 	# game, whether or not the tutorial goes on, so it gets its autosave back.
 	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
@@ -16270,6 +16273,7 @@ func _start_lesson(_object_count: int) -> void:
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
 	var lesson_ai_mode := SpielschuleLessons.ai_mode(_scenario_chapter)
 	if lesson_ai_mode != "none":
+		unit_dock.set_lesson_margin(left_panel_scroll, _scenario_chapter == "S-09")
 		_ensure_solo_controller()
 		if solo_controller != null:
 			solo_controller.lesson_hold = lesson_ai_mode == "hold"
