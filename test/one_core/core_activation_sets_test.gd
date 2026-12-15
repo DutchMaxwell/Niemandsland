@@ -21,6 +21,9 @@ class BatchProbe extends RefCounted:
 			reply = real.activation_set(ids, rows, epoch)
 		return reply
 
+	func activation_supplement(_ids, _rows, _human, _pool) -> Dictionary:
+		return {"ids": PackedStringArray(), "indices": PackedInt64Array(), "total": 0}
+
 	func live_unit_eligible(activated: bool, alive: int, host_alive: int, held: bool, ride_held: Variant, ai: bool) -> bool:
 		var actual: bool = real.live_unit_eligible(activated, alive, host_alive, held, ride_held, ai)
 		return not actual if invert_live else actual
@@ -214,3 +217,50 @@ func test_one_unrepresented_passenger_or_reserve_keeps_the_entire_owner_on_the_s
 		ride.unit_properties["ambush_reserve"] = false
 		assert_array(_pool(pid, probe)).is_equal([first, ride] if pid == 1 else [first, ride, cargo])
 		assert_array(probe.seen).is_empty()
+
+
+func test_independent_passengers_wait_in_army_order_outside_the_automatic_pool() -> void:
+	var ride := _unit(1, "ride", ["Transport(6)"])
+	var z := _unit(1, "z")
+	var a := _unit(1, "a")
+	var hero := _unit(1, "hero", ["Hero"])
+	# Deliberate mismatch: even a hero with a separate embarkation link owes no second turn.
+	for passenger in [a, z, hero]:
+		assert_bool(_army.set_unit_embarked(passenger, ride, true)).is_true()
+	hero.unit_properties["attached_to"] = a
+	a.unit_properties["attached_heroes"] = [hero]
+	ride.is_activated = true
+	var pool := CoreActivation.activation_pool(_army, _army.get_game_units_for_player(1))
+	assert_str(pool.reason).is_equal("reserve_or_cargo")
+	assert_array(_sc.eligible_units_for(1)).is_empty()
+	assert_array(_sc.human_cargo_pending()).is_equal([z, a])
+	assert_int(_sc.units_left_for(1)).is_equal(2)
+	z.is_activated = true
+	assert_array(_sc.human_cargo_pending()).is_equal([a])
+	assert_int(_sc.units_left_for(1)).is_equal(1)
+
+	var probe := BatchProbe.new()
+	AiEv.core = probe
+	var pending := _sc.human_cargo_pending()
+	var count := _sc.units_left_for(1)
+	AiEv.core = probe.real
+	assert_array(pending).is_empty()
+	assert_int(count).is_equal(0)
+
+	ride.unit_properties["ambush_reserve"] = true
+	assert_int(_sc.units_left_for(1)).is_equal(0)
+	ride.unit_properties["ambush_reserve"] = false
+	a.activate(2)
+	assert_int(_sc.units_left_for(1)).is_equal(0)
+
+
+func test_passenger_ids_and_seat_total_share_one_ordered_answer() -> void:
+	var core := CoreActivation.rules_core()
+	var ids := PackedStringArray(["z", "ride", "a"])
+	var rows := PackedInt64Array([0, 1, 0, 0, 0, 1, 0, -1, 0, 2, 0, 0])
+	var answer: Dictionary = core.activation_supplement(ids, rows, true, 1)
+	assert_array(Array(answer.ids)).is_equal(["z", "a"])
+	assert_array(Array(answer.indices)).is_equal([0, 2])
+	assert_int(answer.total).is_equal(3)
+	assert_int(core.activation_supplement(ids, rows, false, 3).total).is_equal(3)
+	assert_bool(core.activation_supplement(ids, rows.slice(1), true, 1).ok).is_false()

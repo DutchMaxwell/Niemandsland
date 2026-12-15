@@ -1220,10 +1220,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		# correction reads like a broken game to the player watching the move.
 		for note in solo_controller.board_clamp_notes:
 			battle_log.log_event(BattleLog.Category.GENERAL, str(note), true)
-	# Shaken idle (OPR p.10): the unit spends its activation idle and recovers — clear via the radial seam
-	# (state + marker + MP broadcast) and skip movement narration / combat entirely. An AIRCRAFT's
-	# mandatory straight move still happened (GF v3.5.1: it flies even Shaken and still recovers) — show
-	# the flight, then the recovery.
+	# GF Core Rules v3.6.1 pp. 1–2. A Shaken unit recovers after a full idle activation.
+	# Show an Aircraft's mandatory flight before recovery. The radial updates markers and peers.
 	if bool(report.get("idle_shaken", false)):
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
@@ -1233,6 +1231,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			else:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
+				return unit
+		elif not bool(report.get("aircraft", false)):
+			# Clear ground needs only the verdict. A second activation could repeat start effects.
+			if not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken,
+					int(report.get("action", -1)), bool(report.get("shoot", false))):
 				return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
 			if battle_log != null:
@@ -2077,7 +2080,7 @@ func _show_solo_ai_banner() -> void:
 	if is_instance_valid(_solo_ai_banner):
 		return
 	_solo_ai_banner = _make_status_banner("SoloAiBanner",
-		"NACHTMAHR is taking its turn…", STATUS_LANE_BANNER)
+		"NACHTMAHR is taking its turn…", 40 if _scenario_mode else STATUS_LANE_BANNER)
 
 
 func _hide_solo_ai_banner() -> void:
@@ -7852,6 +7855,11 @@ func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, expl
 		_status_plate(_solo_toast, STATUS_LANE_TOAST)
 		_solo_toast.gui_input.connect(_on_solo_toast_gui_input)
 		$UI.add_child(_solo_toast)
+	if _scenario_mode:
+		# The same label is reused after the player dismisses the lesson card.
+		var card := get_node_or_null("UI/LessonCard") as LessonCard
+		_solo_toast.position.y = card.get_rect().end.y + HouseStyle.GAP_ROW \
+			if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
 	_solo_toast.text = text
 	_solo_toast.visible = true
 	_solo_toast_gen += 1
@@ -9118,7 +9126,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 			"enabled": member.casts_current >= int(e.get("threshold", 1))})
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
-	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries)
+	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
+	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
 	if entry.is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
@@ -10920,7 +10929,7 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 
 
 ## Round-start Shaken recovery — wave-4 Battleborn (army-book rule, Battle Brothers) and the quick-win
-## Steadfast, whose official texts are byte-identical: "If a unit where all models have this rule is
+## Steadfast, whose official texts are byte-identical: "If a unit where most models have this rule is
 ## Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken." At round start
 ## every Shaken unit with such a rule rolls one die on its OWNER's tray and recovers at the
 ## (registry-tuned) target, NOT spending its activation. Step 2.6b: the human side rolls too, through
@@ -10938,10 +10947,11 @@ func _solo_battleborn_recovery() -> void:
 		# hero too would split the pair whenever only one side passes (soak S1: host 1 / hero 0).
 		if gu.is_attached():
 			continue
-		var rule := _solo_round_start_recovery_rule(gu)
-		if rule.is_empty():
+		var offer := _solo_round_start_recovery_rule(gu)
+		if offer.is_empty():
 			continue
-		var target: int = int(RulesRegistry.unit_param(gu, rule, "recover_target", CoreActivation.rules_core().combat_battleborn_recover_target()))
+		var rule: String = offer["rule"]
+		var target: int = offer["target"]
 		if _solo_is_ai_unit(gu):
 			var face: Array = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
 			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
@@ -10965,19 +10975,17 @@ func _solo_battleborn_recovery() -> void:
 					rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
 
 
-## The round-start Shaken-recovery rule a unit benefits from ("" when none). Battleborn keeps its wave-4
-## plain-rule check; Steadfast is gated the wave-5 way (fires only where the unit's book fields it).
-## Coverage wave: DATA aliases (Honor Code, …) resolve through the generic primitive layer.
-func _solo_round_start_recovery_rule(gu: GameUnit) -> String:
-	if _solo_rule_on_most_models(gu, "Battleborn"):
-		return "Battleborn"
-	if _solo_rule_on_most_models(gu, "Steadfast") and RulesRegistry.unit_rule_active(gu, "Steadfast"):
-		return "Steadfast"
-	for e in RulesRegistry.unit_rules_of_primitive(gu, "Battleborn"):
-		var n := str((e as Dictionary)["name"])
-		if n != "Battleborn" and n != "Steadfast" and _solo_rule_on_most_models(gu, n):
-			return n
-	return ""
+## Supply the live book rows and the same joined view as the other most-models checks.
+## The core returns the rule and target together, or an empty offer.
+func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
+	var view := AiEv.rules_view(gu, _solo_takedown_solo.is_empty() or gu != _solo_takedown_solo.get("unit"))
+	var system := RulesRegistry.system_of_unit(gu)
+	var faction := RulesRegistry.faction_of_unit(gu)
+	view["book_empty"] = RulesRegistry.map_for(system).is_empty()
+	view["battleborn"] = RulesRegistry.lookup(system, faction, "Battleborn")
+	view["steadfast"] = RulesRegistry.lookup(system, faction, "Steadfast")
+	view["aliases"] = RulesRegistry.unit_rules_of_primitive(gu, "Battleborn")
+	return CoreActivation.rules_core().round_start_recovery(view, AiActRecorder.rules_epoch)
 
 
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
@@ -15188,6 +15196,7 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		combat_stage.set_lesson_layout(false)
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
@@ -16288,6 +16297,7 @@ func _start_lesson(_object_count: int) -> void:
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
 	var lesson_ai_mode := SpielschuleLessons.ai_mode(_scenario_chapter)
 	if lesson_ai_mode != "none":
+		combat_stage.set_lesson_layout(true)
 		unit_dock.set_lesson_margin(left_panel_scroll, _scenario_chapter == "S-09")
 		_ensure_solo_controller()
 		if solo_controller != null:
