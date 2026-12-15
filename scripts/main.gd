@@ -12394,12 +12394,12 @@ func _table_has_list() -> bool:
 	return not opr_army_manager.game_units.is_empty()
 
 
-func _refuse_table_system(reason: String, prefix: String = "Game system unchanged") -> void:
+func _refuse_table_system(reason: String, prefix: String = "Game system unchanged", hint: String = "") -> void:
 	var text := "%s: %s" % [prefix, reason]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
 	if get_node_or_null("UI") != null:
-		_show_toast(text)
+		_show_toast(text + hint)
 
 
 ## The import door's game-system check (PLAN_GAME_SYSTEM_SWITCH): a list of another system than the table's is refused
@@ -12418,7 +12418,8 @@ func _admit_list_system(army: OPRApiClient.OPRArmy) -> bool:
 		return true
 	if list_system == table_system:
 		return true
-	_refuse_table_system("%s is a list for %s, this table plays %s." % [army.name, GameSystem.label(list_system), GameSystem.label(table_system)], "Import refused")
+	_refuse_table_system("%s is a list for %s, this table plays %s." % [army.name, GameSystem.label(list_system), GameSystem.label(table_system)],
+		"Import refused", " Choose another list.")
 	return false
 
 
@@ -15800,7 +15801,9 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 	army.player_id = slot
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
 	await _on_opr_army_imported(army, slot, true)
-	_solo_show_toast("NACHTMAHR: %s ready (player %d)" % [army.name, slot])
+	# A refused list may leave an older army in this seat.
+	if opr_army_manager.armies.get(slot) == army and solo_ai_slots.has(slot):
+		_solo_show_toast("NACHTMAHR: %s ready (player %d)" % [army.name, slot])
 
 
 ## Handle army imported from dialog
