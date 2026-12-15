@@ -282,7 +282,7 @@ func test_a_non_opr_attacker_is_a_free_roll_on_the_human_door() -> void:
 ## One human volley (seat 1: 10 Rifles, Hold) at 5 models of a profile-less target of `defense` (seat 2, AI), through the
 ## window door `_run_human_attack`; the pattern of e2e_one_core_human_test. `core_run`: the flag is on and the unit is
 ## started. Returns what the comparison reads, and whether the core's declaration line ("<Att> fires at <Target>") is in.
-func _human_volley(s: int, defense: int, core_run: bool, auto := false) -> Dictionary:
+func _human_volley(s: int, defense: int, auto := false) -> Dictionary:
 	_main.solo_ai_slots = {2: true}   # seat 1 is the human: the shooter is a lifecycle unit
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
@@ -293,9 +293,7 @@ func _human_volley(s: int, defense: int, core_run: bool, auto := false) -> Dicti
 	foe.source_type = "opr" if s % 2 == 0 else "generic"
 	foe.is_activated = true   # the AI has nothing left to do: no reply, in either run
 	var spare := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "models": 1, "x_in": 40.0}), {})
-	CoreActivation._env = 1 if core_run else 0
-	if core_run:
-		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(on_entry)
@@ -314,7 +312,7 @@ func _human_volley(s: int, defense: int, core_run: bool, auto := false) -> Dicti
 ## P4.D-13b, human door: the volley at a loaded profile-less target goes through the core. The core's declaration line
 ## is only there when it took the shot. RED: put the OPR-profile clause back into `is_plain_target` -> no such line.
 func test_a_non_opr_target_is_shot_by_the_core_on_the_human_door() -> void:
-	var core := await _human_volley(1, 4, true)
+	var core := await _human_volley(1, 4)
 	assert_bool(core["core"]).override_failure_message("the table shot a non-OPR target: %s" % [_log_texts()]).is_true()
 	assert_int(core["alive"]).override_failure_message("the volley hurt nobody (seed 1 wounds)").is_less(5)
 
@@ -323,7 +321,7 @@ func test_a_non_opr_target_is_shot_by_the_core_on_the_human_door() -> void:
 ## first (here nothing moved, so it shoots from where it stands). RED: put the `auto` refusal back into `human_shoot` -> the
 ## core's declaration line is missing.
 func test_an_auto_verbs_shot_goes_through_the_core() -> void:
-	var out := await _human_volley(1, 4, true, true)
+	var out := await _human_volley(1, 4, true)
 	assert_bool(out["core"]).override_failure_message("the core did not take an auto verb's shot: %s" % [_log_texts()]).is_true()
 	assert_int(out["alive"]).override_failure_message("the core's volley hurt nobody (seed 1 wounds)").is_less(5)
 
