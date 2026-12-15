@@ -115,6 +115,11 @@ func test_s04_eight_steps_complete(timeout := 180000) -> void:
 	# Rush: Bravo, Rush in the Movement row, more than 6" - End activation ends the last unit, so round 2 begins.
 	var bravo := _find("bravo")
 	assert_object(bravo).is_not_null()
+	await get_tree().process_frame
+	var camera := _main.get_viewport().get_camera_3d()
+	for model in bravo.get_alive_models():
+		assert_bool(camera.is_position_in_frustum(model.node.global_position)).override_failure_message(
+			"Bravo is off screen after the AI reply at %s" % camera.unproject_position(model.node.global_position)).is_true()
 	Flow.select(_main, bravo)
 	assert_bool(Flow.press(_main, "Activate")).is_true()
 	Flow.set_mode(_main, ObjectManager.MovementCap.RUSH)
