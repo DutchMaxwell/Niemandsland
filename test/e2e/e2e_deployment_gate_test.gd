@@ -83,6 +83,30 @@ func _is_deployment() -> bool:
 	return _main.opr_army_manager.is_deployment_phase()
 
 
+func test_trays_and_turn_counts_use_the_live_formation_centre() -> void:
+	var rect := preload("res://test/support/arrival_facade.gd").table_rect(_main)
+	var split := _register(1, "Split", Vector3(rect.end.x - 0.02, 0, 0), 3)
+	split.models[2].node.global_position = ON_TRAY
+	split.models[2].is_alive = false
+	_register(1, "Near", Vector3(rect.position.x, 0, rect.position.y), 1)
+	var far := _register(1, "Far", Vector3(rect.end.x, 0, 0), 1)
+	var back := _register(2, "Back", Vector3(0, 0, rect.end.y), 1)
+	var pending := _register(2, "Pending", ON_TRAY, 1)
+	var node := pending.models[0].node
+	pending.models[0].node = null
+	assert_array(ReserveFacade.still_on_tray(_main, 1)).is_equal([far])
+	assert_array(ReserveFacade.still_on_tray(_main, 2)).is_equal([back])
+	assert_int(ReserveFacade.deployed_count(_main, 1)).is_equal(2)
+	assert_int(ReserveFacade.deployed_count(_main, 2)).is_equal(1)
+	pending.models[0].node = node
+	node.global_position = ON_TABLE
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_log_text()).contains("Start refused")
+	assert_str(_log_text()).contains("Far")
+	assert_str(_log_text()).contains("Back")
+
+
 # ===== Door 1 — the Start / Ready button =====
 
 func test_start_button_refuses_while_a_unit_is_still_on_the_tray(timeout := 120000) -> void:
@@ -316,6 +340,29 @@ func test_unattended_both_ai_runs_are_exempt(timeout := 120000) -> void:
 	assert_bool(_main._deployment_gate_refuses_start()) \
 		.override_failure_message("the gate refuses an unattended both-AI run — no human is present to place anything, so every self-play batch would deadlock on it") \
 		.is_false()
+
+
+func test_solo_start_names_my_units_even_when_the_opponent_fills_the_first_six_places() -> void:
+	for i in 6:
+		_register(2, "Opponent %d" % i, ON_TRAY)
+	_register(1, "Warriors", ON_TRAY)
+	_register(1, "Eternals", ON_TRAY)
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_toast_text()).contains("Warriors").contains("Eternals")
+	assert_str(_toast_text()).not_contains("Opponent 0")
+	assert_str(_toast_text()).contains("top-left menu").contains("Start Deployment")
+	assert_str(_log_text()).contains("Start refused").contains("Warriors").contains("Opponent 5")
+
+
+func test_solo_start_with_only_the_opponent_on_the_tray_points_to_guided_deployment() -> void:
+	_register(1, "Warriors", ON_TABLE)
+	_register(2, "Pathfinders", ON_TRAY)
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_toast_text()).contains("NACHTMAHR").contains("top-left menu").contains("Start Deployment")
+	assert_str(_toast_text()).not_contains("place them")
+	assert_str(_log_text()).contains("Pathfinders")
 
 
 func test_solo_round_action_waits_for_play_even_after_start_is_refused(timeout := 120000) -> void:

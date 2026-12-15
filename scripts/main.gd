@@ -1670,11 +1670,11 @@ func _solo_coordinate_gate(bearer: GameUnit) -> String:
 func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 	if not _solo_is_ai_unit(bearer) or _solo_coordinate_gate(bearer) != "":
 		return
-	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer)
-	if receiver == null:
+	var offered := solo_controller.coordinate_candidates(bearer)
+	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer, offered)
+	if receiver == null or solo_controller.coordinate_hand_off(offered, receiver, true).is_empty():
 		return
 	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
-	solo_controller.coordinate_hand_off(receiver)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
@@ -1706,26 +1706,26 @@ func _solo_try_coordinate_human(bearer: GameUnit) -> bool:
 
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
 func _solo_coordinate_click(target: GameUnit) -> void:
-	var bearer: GameUnit = _solo_target_mode.get("unit")
-	if not (_solo_target_mode.get("coord_valid", []) as Array).has(target):
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"%s cannot take the hand-off (already activated, in reserve, or over %.0f\")" % [
-					target.get_name(), SoloController.coordinate_range_of(bearer)])
-		return
-	_solo_end_targeting()
-	await _solo_coordinate_pick(bearer, target)
+	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
-## The hand-off itself (decision already taken). Split from the prompt so the mechanics are drivable
-## without a click. The receiver is STAMPED now, not when it activates: the player activates it by
-## their own click later, and the stamp is what stops it handing off again and what keeps the reply
-## bookkeeping honest.
+## A click must use the exact offer that drew the rings. A promptless hand-off requests
+## the offer directly. A refusal keeps the rings open and books no reply.
 func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
 	if bearer == null or receiver == null:
 		return
-	receiver.mark_activated_via_coordinate()
-	_solo_coordinate_hold_id = receiver.get_instance_id()
+	var clicking := _solo_target_mode.has("coordinate")
+	var offered: Array = _solo_target_mode.get("coord_valid", []) if clicking else solo_controller.coordinate_candidates(bearer)
+	var reservation := solo_controller.coordinate_hand_off(offered, receiver, false)
+	if reservation.is_empty():
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.GENERAL,
+				"%s cannot take the hand-off (already activated, in reserve, or over %.0f\")" % [
+					receiver.get_name(), SoloController.coordinate_range_of(bearer)])
+		return
+	if clicking:
+		_solo_end_targeting()
+	_solo_coordinate_hold_id = reservation.hold
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -2529,23 +2529,23 @@ func _solo_drop_carried(gu: GameUnit, reason: String) -> void:
 		var other := u as GameUnit
 		if other != null and int(other.unit_properties.get("player_id", 0)) != carrier_side:
 			opponents.append(other)
-	var human_places := solo_controller != null and carrier_side != solo_controller.human_slot \
-		and not _solo_batch and not _solo_both_ai
-	for i in range(SoloController.mission_markers.size()):
-		var mk: Dictionary = SoloController.mission_markers[i]
-		if bool(mk.get("carry", false)) and String(mk.get("carried_by", "")) == gu.unit_id:
-			mk["carried_by"] = ""
-			var reach_in := float(mk.get("drop_in", 1.0))   # D14.5: Rescue drops 6", the others 1"
-			terrain_overlay.set_objective_position(i, SoloController.drop_point(gu, opponents, reach_in))
-			terrain_overlay.set_objective_carried(i, false)
-			var entry := {"index": i, "name": gu.get_name(), "reason": reason,
-				"centre": (gu.models[0] as ModelInstance).node.global_position,
-				"radius": SoloController.model_base_radius_m(gu.models[0] as ModelInstance),
-				"placer": "P%d" % (3 - carrier_side), "reach": reach_in}
-			if human_places:
-				_solo_relic_drop_queue.append(entry)
-			else:
-				_solo_log_relic_drop(entry)
+	var human: Variant = solo_controller.human_slot if solo_controller != null else null
+	var plan: Dictionary = CoreActivation.rules_core().table_drops(SoloController.mission_markers,
+		gu.unit_id, carrier_side, human, _solo_batch, _solo_both_ai)
+	for drop in plan["markers"]:
+		var i := int(drop[0])
+		var reach_in := float(drop[1])
+		SoloController.mission_markers[i]["carried_by"] = ""
+		terrain_overlay.set_objective_position(i, SoloController.drop_point(gu, opponents, reach_in))
+		terrain_overlay.set_objective_carried(i, false)
+		var entry := {"index": i, "name": gu.get_name(), "reason": reason,
+			"centre": (gu.models[0] as ModelInstance).node.global_position,
+			"radius": SoloController.model_base_radius_m(gu.models[0] as ModelInstance),
+			"placer": "P%d" % plan["placer"], "reach": reach_in}
+		if plan["prompt"]:
+			_solo_relic_drop_queue.append(entry)
+		else:
+			_solo_log_relic_drop(entry)
 	_solo_sync_relic_map()
 	_solo_next_relic_drop_prompt()
 
@@ -2885,7 +2885,7 @@ static func core_objectives_generate(core: Object, layout_seed: int, mission: Di
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
-## the start spot and `deploy_edge` from MissionCatalog.vip_start, the objective on the table, and the
+## the core resolves the click or the default from MissionCatalog.vip_start, the owner, and the
 ## runtime zone style "marker_disc_12" (12" around the marker) the defender's deployment phase names.
 func _solo_vip_setup() -> void:
 	var spec: Dictionary = (MissionCatalog.get_mission(_solo_mission_id).get("markers", {}) as Dictionary) \
@@ -2901,23 +2901,23 @@ func _solo_vip_setup() -> void:
 		map_layout_editor.begin_vip_pick()
 		_show_toast(MissionCatalog.vip_text("pick"))
 		return
-	var start := MissionCatalog.vip_start(defender, table.table_size.y * 12.0)
-	_solo_vip_apply(start["pos"], int(start["deploy_edge"]))
+	_solo_vip_apply(MissionCatalog.vip_start(defender, table.table_size.y * 12.0))
 
 
-## The VIP marker at `pos` (table inches) with `edge` (the z sign of the edge it starts on), owned by the
-## defender, plus the runtime zone "marker_disc_12" the defender's deployment phase names.
-func _solo_vip_apply(pos: Vector2, edge: int) -> void:
+## The editor and the AI choose a point in table inches. Install the core's marker and defender zone.
+func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
+	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked)
+	var pos: Vector2 = setup.pos
 	SoloController.mission_markers = SoloController.marker_metadata(spec)
 	for mk in SoloController.mission_markers:
-		(mk as Dictionary)["deploy_edge"] = edge
-	terrain_overlay.update_objectives([Vector3(pos.x, 0.0, pos.y) * SoloController.INCHES_TO_METERS], [defender])
+		(mk as Dictionary)["deploy_edge"] = setup.deploy_edge
+	terrain_overlay.update_objectives([Vector3(pos.x, 0.0, pos.y) * SoloController.INCHES_TO_METERS], [setup.owner])
 	_solo_sync_relic_map()
-	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, 12.0))
+	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, setup.radius_in))
 	_log_rule_event(BattleLog.Category.GENERAL, MissionCatalog.vip_text("set") % [
-		_solo_player_label(defender), table.table_size.y * 6.0 - absf(pos.y)], true)
+		_solo_player_label(setup.owner), table.table_size.y * 6.0 - absf(pos.y)], true)
 
 
 ## The human defender's click: the spot is taken, the Map Tool closes, and the close handler applies it.
@@ -2932,11 +2932,8 @@ func _solo_vip_spot_chosen(spot: Vector2) -> void:
 func _solo_vip_pick_finished() -> void:
 	var picked: Variant = _solo_vip_pick.get("spot")
 	_solo_vip_pick = {}
-	if picked is Vector2:
-		_solo_vip_apply(picked, 1 if (picked as Vector2).y > 0.0 else -1)
-		return
 	var start := MissionCatalog.vip_start(int(SoloController.mission_roles.get("defender", 0)), table.table_size.y * 12.0)
-	_solo_vip_apply(start["pos"], int(start["deploy_edge"]))
+	_solo_vip_apply(start, picked)
 
 
 ## The human defender's click: first the relic, then the trap (a different marker). The second click
@@ -2944,35 +2941,28 @@ func _solo_vip_pick_finished() -> void:
 func _solo_secret_marker_picked(index: int) -> void:
 	if _solo_secret_pick.is_empty():
 		return
-	if int(_solo_secret_pick["relic"]) < 0:
-		_solo_secret_pick["relic"] = index
-		_show_toast("Now click the marker that holds the TRAP")
-		return
-	if index == int(_solo_secret_pick["relic"]):
+	var pick: String = AiEv.core.secret_pick(int(_solo_secret_pick["relic"]), index)
+	if pick == "duplicate":
 		_show_toast("That marker holds the relic - pick another one for the trap")
 		return
-	_solo_secret_pick["trap"] = index
-	map_layout_editor._on_close_pressed()
+	_solo_secret_pick[pick] = index
+	if pick == "relic":
+		_show_toast("Now click the marker that holds the TRAP")
+	else:
+		map_layout_editor._on_close_pressed()
 
 
 func _solo_secret_pick_finished() -> void:
 	var picked := _solo_secret_pick
 	_solo_secret_pick = {}
-	var kinds: Array = _solo_secret_default_kinds()
-	if int(picked["relic"]) >= 0 and int(picked["trap"]) >= 0:
-		kinds = []
-		for i in range(SoloController.mission_markers.size()):
-			kinds.append("relic" if i == int(picked["relic"]) else ("trap" if i == int(picked["trap"]) else ""))
-	_solo_secret_apply(kinds)
+	_solo_secret_apply(_solo_secret_default_kinds(), int(picked["relic"]), int(picked["trap"]))
 
 
-func _solo_secret_apply(kinds: Array) -> void:
+func _solo_secret_apply(kinds: Array, relic := -1, trap := -1) -> void:
 	var markers: Array = SoloController.mission_markers
-	for i in range(mini(markers.size(), kinds.size())):
-		(markers[i] as Dictionary)["secret"] = kinds[i]
-		if kinds[i] == "relic":
-			(markers[i] as Dictionary)["carry"] = true
-			(markers[i] as Dictionary)["carried_by"] = ""
+	var changes: Array = AiEv.core.secret_setup(markers.size(), PackedStringArray(kinds), relic, trap)
+	for i in range(changes.size()):
+		(markers[i] as Dictionary).merge(changes[i], true)
 	_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) hides the trap and the relic among %d markers" % [
 		_solo_player_label(int(SoloController.mission_roles.get("defender", 0))), markers.size()], true)
 
@@ -17143,15 +17133,12 @@ func _table_rect() -> Rect2:
 ## measured — casualties are parked on the tray by design, and a per-model test would flag every unit
 ## that ever lost one. A unit whose models have not spawned yet cannot be judged and counts as placed.
 func _unit_is_off_table(gu: GameUnit, trect: Rect2) -> bool:
-	var pts: Array = []
+	var pts := PackedVector2Array()
 	for m in gu.get_alive_models():
 		var node: Node3D = (m as ModelInstance).node
 		if node != null and is_instance_valid(node):
-			pts.append(node.global_position)
-	if pts.is_empty():
-		return false
-	var c: Vector3 = MoveIntent.anchor_of(pts)
-	return not trect.has_point(Vector2(c.x, c.z))
+			pts.append(Vector2(node.global_position.x, node.global_position.z))
+	return CoreActivation.rules_core().formation_off_table(pts, trect)
 
 
 ## Units of `slot` (-1 = every army on this table) that still stand on their tray — the deployment
@@ -17300,18 +17287,29 @@ func _deployment_gate_refuses_start() -> bool:
 					else opr_army_manager.get_all_game_units())
 		_set_aside_offtable_ambush()
 		return false
-	var ai_side := false
-	for u in left:
-		if not solo_ai_slots.is_empty() and _solo_is_ai_unit(u as GameUnit):
-			ai_side = true
-			break
-	var hint := "\nNACHTMAHR has not deployed either — press Start Deployment." if ai_side else ""
-	_solo_show_toast("%d unit(s) are still on the tray: %s — place them, then start.%s" % [
-		left.size(), _tray_names(left), hint])
+	var message: String
+	var detail: String
+	if slot < 0 and not solo_ai_slots.is_empty():
+		var human := []
+		var opponent := []
+		for unit in left:
+			if _solo_is_ai_unit(unit):
+				opponent.append(unit)
+			else:
+				human.append(unit)
+		var guide := "Open the top-left menu and scroll to Start Deployment"
+		message = "Only NACHTMAHR has units left to deploy." if human.is_empty() else "Your units to deploy: %s" % _tray_names(human)
+		detail = "Units to deploy — You: %s. NACHTMAHR: %s. %s" % [
+			"none" if human.is_empty() else _tray_names(human, 99),
+			"none" if opponent.is_empty() else _tray_names(opponent, 99), guide]
+		message += "\n" + guide + "."
+	else:
+		message = "%d unit(s) are still on the tray: %s — place them, then start." % [left.size(), _tray_names(left)]
+		detail = "%d unit(s) still on the tray: %s. Deploy them first" % [left.size(), _tray_names(left, 99)]
+	_solo_show_toast(message)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
-			"Start refused — %d unit(s) still on the tray: %s. Deploy them first (%s)." % [
-				left.size(), _tray_names(left, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
 
 
