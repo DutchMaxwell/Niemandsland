@@ -36,7 +36,7 @@ use super::volley_landings::volley_line;
         };
         let hit3 = vec![vec![6, 6, 6, 1], vec![1; 3], vec![1]];
         let lines = rule_lines(tough, hit3);
-        let at = lines.iter().position(|l| l == "Def is at half its tough value (1/4) — morale test ({cite})").unwrap_or_else(|| panic!("{lines:?}"));
+        let at = lines.iter().position(|l| l == "Def is at half its tough value or less (1/4) — morale test ({cite})").unwrap_or_else(|| panic!("{lines:?}"));
         assert!(lines[at - 1].starts_with("Def takes 3 wounds"), "{lines:?}");
         let hit1 = rule_lines(tough, vec![vec![6, 1, 1, 1], vec![1], vec![1]]);
         assert!(hit1.iter().all(|l| !l.contains("half its tough value")), "{hit1:?}");
