@@ -101,6 +101,7 @@ func _pair(shooter_pid: int = 1) -> Array:
 	var src := OPRApiClient.OPRUnit.new()
 	var w := OPRApiClient.OPRWeapon.new()
 	w.name = "Sniper"
+	w.range_value = 36
 	w.special_rules = ["Takedown"]
 	src.weapons = [w]
 	a.source_data = src

@@ -439,6 +439,13 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Marker and carried-objective requests for one joined hero.
+    #[func]
+    fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {
+        let change = nml_core::sim::joined_shaken(host, hero);
+        vdict! { "toggle" => change.toggle, "drop_carried" => change.drop_carried }
+    }
+
     /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
     #[func]
     fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
@@ -963,9 +970,16 @@ impl NmlCore {
         GString::from(roundcall::mission_winner_of(Some(st), &args))
     }
 
+    /// The round-begin reset for live table members, also before a handle is available.
+    #[func]
+    fn round_fatigue_resets(&self, flags: Dictionary<i64, bool>) -> PackedInt64Array {
+        nml_core::round::fatigue_resets(flags.iter_shared()).collect()
+    }
+
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
     /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..],
-    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "handle"}` (the next round's state, on a NEW handle),
+    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "fatigue_resets": [unit_id, ...],
+    /// "handle"}` (the next round's state, on a NEW handle),
     /// or `{"refused": reason}` for an unknown handle.
     #[func]
     fn round_begin(&mut self, h: i64, finished_first: i64) -> VarDictionary {
@@ -974,6 +988,34 @@ impl NmlCore {
         let mut out = roundcall::begin_of(&res);
         out.set("handle", self.push(Slot { cap, statics }));
         out
+    }
+
+    /// Round stamps may arrive as floats after a JSON save round trip.
+    #[func]
+    fn replied_this_round(&self, mark: Variant, round: i64) -> bool {
+        use nml_core::round::ReplyMark;
+        let saved = match mark.get_type() {
+            VariantType::BOOL => ReplyMark::Legacy(mark.to::<bool>()),
+            VariantType::INT | VariantType::FLOAT => ReplyMark::Round(plain::int(&mark)),
+            _ => ReplyMark::Absent,
+        };
+        nml_core::round::replied_this_round(saved, round)
+    }
+
+    /// One row per unit in army order. An empty tail means no matching rule.
+    #[func]
+    fn second_wind_pool(&self, rows: VarArray, uses: i64) -> VarDictionary {
+        let mut pool = nml_core::sim::SecondWindPool::default();
+        let mut eligible = PackedInt64Array::new();
+        for (i, row) in rows.iter_shared().enumerate() {
+            let Ok(v) = row.try_to::<PackedInt64Array>() else { return actcall::not_ok("carrier row"); };
+            let &[alive, reserve, attached, activated, used, ref fractions @ ..] = v.as_slice()
+                else { return actcall::not_ok("carrier facts"); };
+            if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
+                eligible.push(i as i64);
+            }
+        }
+        vdict! { "ok" => true, "eligible" => &eligible, "open" => pool.open(uses) }
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
@@ -1867,6 +1909,12 @@ impl NmlCore {
     #[func]
     fn rules_unit_rating(&self, view: VarDictionary, rule_name: GString) -> i64 {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
+    }
+
+    /// The per-activation charge exemption from the live unit's own rule entries.
+    #[func]
+    fn charge_ignores_difficult(&self, rules: VarArray) -> bool {
+        nml_core::unit::charge_ignores_difficult(&rule_names(&rules))
     }
 
     /// Whether the host carries `rule` by its EXACT name, rating stripped (`unit::has_exact_rule`). `view` is

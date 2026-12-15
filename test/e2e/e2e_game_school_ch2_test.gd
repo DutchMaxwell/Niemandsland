@@ -103,3 +103,38 @@ func test_idle_s02_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-02")).is_false()
 	await Boot.settle(get_tree())
+
+
+func test_layout_instructions_leave_the_grid_and_toolbox_clear(timeout := 60000) -> void:
+	_place_three_pieces_one_forest()
+	assert_bool(await _wait_index(1)).is_true()
+	var editor: Control = _main.map_layout_editor
+	var lesson := _main.get_node("UI/LessonCard") as LessonCard
+	var original := lesson.position
+	editor.show()
+	await Boot.settle(get_tree())
+	var grid := editor.grid_container as Control
+	var generate := editor.autogen_button as Button
+	assert_bool(generate.is_visible_in_tree()).is_true()
+	assert_bool(lesson.get_global_rect().intersects(generate.get_global_rect())).is_false()
+	assert_bool(lesson.get_global_rect().intersects(grid.get_global_rect())).override_failure_message(
+		"The instructions obscure the terrain grid").is_false()
+	generate.pressed.emit()
+	assert_bool(await _wait_index(2)).is_true()
+	(editor.find_child("TabDeploymentButton", true, false) as Button).pressed.emit()
+	await Boot.settle(get_tree())
+	var deployment := editor.deployment_type_option as Control
+	assert_bool(deployment.is_visible_in_tree()).is_true()
+	assert_bool(lesson.get_global_rect().intersects(deployment.get_global_rect())).is_false()
+	assert_bool(lesson.get_global_rect().intersects(grid.get_global_rect())).is_false()
+	assert_bool(_main.get_viewport().get_visible_rect().encloses(lesson.get_global_rect())).is_true()
+	var reserved_width := grid.size.x
+	lesson.hide()
+	await Boot.settle(get_tree())
+	assert_float(grid.size.x).is_greater(reserved_width)
+	lesson.show()
+	await Boot.settle(get_tree())
+	assert_float(grid.size.x).is_equal_approx(reserved_width, 1.0)
+	editor.hide()
+	await Boot.settle(get_tree())
+	assert_vector(lesson.position).is_equal(original)

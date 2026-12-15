@@ -1214,6 +1214,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	if radial_menu_controller != null:
 		radial_menu_controller._update_activated_markers(unit)
 	var report: Dictionary = solo_controller.last_report
+	if _solo_core_ai_h != 0 and report.get("disembarked", false):
+		# The exit used the Advance move. Resolve the activation from the placed formation
+		# so the core never measures a walk from the storage tray (GF 3.6.1 pp.1-2).
+		solo_controller._core_node_ready().release(_solo_core_ai_h)
+		_solo_core_ai_h = CoreActivation.capture(self, true)
 	_print_rule_notes(report)
 	if battle_log != null:
 		# #215: the placement gate pulled a planned position back onto the table — say so. A silent
@@ -1754,8 +1759,8 @@ func _solo_drop_open_pick_of(gu: GameUnit) -> void:
 
 ## Whether `unit_id`'s activation already earned the AI's reply in the CURRENT round (see `_solo_replied_ids`).
 func _solo_replied_this_round(unit_id: String) -> bool:
-	var mark: Variant = _solo_replied_ids.get(unit_id)
-	return bool(mark) if mark is bool else (mark is int or mark is float) and int(mark) == opr_army_manager.current_round
+	return bool(ClassDB.instantiate("NmlCore").call("replied_this_round",
+		_solo_replied_ids.get(unit_id), opr_army_manager.current_round))
 
 
 func _on_solo_human_activated(gu: GameUnit) -> void:
@@ -10552,10 +10557,13 @@ func _solo_mirror_shaken(unit: GameUnit) -> void:
 		return
 	for h in unit.get_attached_heroes():
 		var hu := h as GameUnit
-		if hu != null and hu.is_shaken != unit.is_shaken:
+		if hu == null:
+			continue
+		var change: Dictionary = CoreActivation.rules_core().joined_shaken(unit.is_shaken, hu.is_shaken)
+		if change["toggle"]:
 			radial_menu_controller.card_toggle_shaken(hu)
-			if hu.is_shaken:
-				_solo_drop_carried(hu, "shaken")
+		if change["drop_carried"]:
+			_solo_drop_carried(hu, "shaken")
 
 
 func _solo_set_fatigued(unit: GameUnit) -> void:
@@ -11399,12 +11407,14 @@ func _solo_beacon_reads_of(gu: GameUnit) -> Dictionary:
 func _solo_reset_all_fatigue() -> void:
 	if opr_army_manager == null or radial_menu_controller == null:
 		return
-	var cleared := 0
+	var flags: Dictionary[int, bool] = {}
 	for u in opr_army_manager.get_all_game_units():
-		if u != null and u.is_fatigued:
-			radial_menu_controller.card_toggle_fatigued(u)
-			cleared += 1
-	if cleared > 0 and battle_log != null:
+		if u != null:
+			flags[u.get_instance_id()] = u.is_fatigued
+	var resets: PackedInt64Array = ClassDB.instantiate("NmlCore").call("round_fatigue_resets", flags)
+	for id in resets:
+		radial_menu_controller.card_toggle_fatigued(instance_from_id(id) as GameUnit)
+	if not resets.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
 
 
@@ -16313,6 +16323,18 @@ func _start_lesson(_object_count: int) -> void:
 	card.name = "LessonCard"
 	card.chapter_title = title
 	$UI.add_child(card)
+	if _scenario_chapter == "S-02":
+		# The toolbox scrolls and the player needs every grid cell. Reserve a third
+		# column only while both the editor and the instructions are on screen.
+		var space := Control.new()
+		space.custom_minimum_size.x = card.size.x
+		map_layout_editor.get_node("MarginContainer/VBox/MainContent").add_child(space)
+		var sync_layout := func() -> void:
+			space.visible = _scenario_mode and map_layout_editor.visible and card.visible
+			card.set_beside_grid(space.visible)
+		map_layout_editor.visibility_changed.connect(sync_layout)
+		card.visibility_changed.connect(sync_layout)
+		sync_layout.call()
 	card.continue_pressed.connect(func() -> void: facts.bump("continue"))
 	card.action_pressed.connect(_on_lesson_action)
 	card.skip_pressed.connect(runner.skip_step)

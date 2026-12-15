@@ -3369,6 +3369,12 @@ fn shielded_alias_of(
     None
 }
 
+/// GF v3.6.1 pp.1-2, Difficult Terrain, Strider and Flying. The charge
+/// gate reads the unit's own rule lines after any grants have been applied.
+pub fn charge_ignores_difficult(rules: &[String]) -> bool {
+    has_special_rule(rules, "Strider") || has_special_rule(rules, "Flying")
+}
+
 /// The four reads above for one unit profile.
 pub fn capture_reads(reg: &mut Registries, p: &Profile) -> CaptureReads {
     capture_reads_for_epoch(reg, p, 0)
@@ -3402,8 +3408,7 @@ pub fn capture_reads_for_epoch(
     CaptureReads {
         morale_bonus,
         aircraft: unit_rule_active(reg, p, "Aircraft"),
-        charge_no_difficult: has_special_rule(&p.special_rules, "Strider")
-            || has_special_rule(&p.special_rules, "Flying"),
+        charge_no_difficult: charge_ignores_difficult(&p.special_rules),
         shroud: melee_shroud_params(reg, p, rules_epoch),
     }
 }

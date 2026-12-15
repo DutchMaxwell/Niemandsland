@@ -1006,7 +1006,7 @@ static func _charge_illegal_matrix(state: Dictionary) -> Dictionary:
 ##   charge_probe_r      _move_base_radius_m(_moving_models(u)) (:4735/:4915). NOT state["radii"]:
 ##                       capture (:1176) writes the unit's OWN alive models, the gate measures
 ##                       unit + attached heroes and floors at DEFAULT_BASE_RADIUS_M.
-##   charge_no_difficult has_special_rule("Strider"/"Flying") — the p.13 difficult exemption.
+##   charge_no_difficult the core's Strider/Flying exemption (GF v3.6.1 pp.1-2).
 ##   shroud              [penalty_in, floor_in] the core applies (activation::target_shroud); absent when
 ##                       the victim carries no rule of the Melee-Shrouding family.
 ## Per ACT, not in the once-written header: all three drift in a live game (models die, an
@@ -1026,7 +1026,10 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 			continue
 		var u: GameUnit = (state["units"][key] as Dictionary)["unit"]
 		pu["charge_probe_r"] = _move_base_radius_of(u)
-		pu["charge_no_difficult"] = u.has_special_rule("Strider") or u.has_special_rule("Flying")
+		# Live rosters carry Array[String]. The binding also accepts dictionary entries in an untyped array.
+		var rules: Array = []
+		rules.assign(u.get_special_rules())
+		pu["charge_no_difficult"] = CoreActivation.rules_core().charge_ignores_difficult(rules)
 		pu["prof"] = BattleSim.unit_profile_dyn(u)
 		var sh := _melee_shroud_params(u)
 		if not sh.is_empty():

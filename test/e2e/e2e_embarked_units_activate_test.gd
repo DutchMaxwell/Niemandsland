@@ -84,6 +84,61 @@ func _truck_with_cargo(pid: int, at: Vector3, embarked := true) -> Array:
 	return [truck, cargo]
 
 
+## GF 3.6.1 p.2 Transport. The automatic formation leaves a 12 mm gap to the truck.
+## A 140 mm base reaches 152 mm from its edge, a 141 mm base exceeds 6" (152.4 mm).
+func _passenger_turn(base_mm: int, reach: int) -> void:
+	SoloHarness.start(_main, [1, 2])
+	_main.seed_tray_rng(7)
+	var tray := Node3D.new()
+	_main.add_child(tray)
+	_main.opr_army_manager.army_trays[2] = tray
+	var tc := _truck_with_cargo(2, Vector3.ZERO)
+	var truck: GameUnit = tc[0]
+	var riders: GameUnit = tc[1]
+	assert_float(riders.models[0].node.global_position.length()).is_greater(0.1524)
+	riders.unit_properties["base_size_round"] = base_mm
+	var rifle := OPRApiClient.OPRWeapon.new()
+	rifle.name = "Rifle"
+	rifle.range_value = reach
+	rifle.attacks = 1
+	rifle.count = 2
+	var src := OPRApiClient.OPRUnit.new()
+	src.weapons.assign([rifle])
+	riders.source_type = "opr"
+	riders.source_data = src
+	var target := _register(1, "Guard", Vector3(0.45, 0, 0), 4)
+	truck.activate(_round())
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var spots := manager.disembark_positions(truck, riders, _main.solo_controller.unit_centre(target))
+	var runs := CoreActivation.ai_runs
+	var refusals := CoreActivation.ai_refusals
+	assert_object(await SoloHarness.activate_one_ai(_main)).is_same(riders)
+	assert_int(CoreActivation.ai_refusals).override_failure_message(_log_text()).is_equal(refusals)
+	if base_mm == 141:
+		assert_array(spots).is_empty()
+		assert_object(manager.transport_of(riders)).is_same(truck)
+	else:
+		assert_object(manager.transport_of(riders)).is_null()
+		assert_int(spots.size()).is_equal(2)
+		for i in spots.size():
+			assert_vector(riders.models[i].node.global_position).is_equal_approx(spots[i], Vector3.ONE * 0.00001)
+	var volleys := 1 if base_mm == 140 and reach == 24 else 0
+	assert_int(_count("Riders fires at Guard")).override_failure_message(_log_text()).is_equal(volleys)
+	assert_int(CoreActivation.ai_runs - runs).is_equal(volleys)
+
+
+func test_passengers_fire_once_from_the_exit_without_a_second_move() -> void:
+	await _passenger_turn(140, 24)
+
+
+func test_passengers_cannot_shoot_beyond_range_after_exiting() -> void:
+	await _passenger_turn(140, 6)
+
+
+func test_passengers_without_room_stay_aboard_and_cannot_fire_out() -> void:
+	await _passenger_turn(141, 24)
+
+
 func _log_text() -> String:
 	var text := ""
 	for e in _main.battle_log.entries():

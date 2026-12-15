@@ -502,7 +502,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
 			return ids
-		if choice_enabled("takedown_model") and (target as GameUnit).get_alive_models().size() >= 2 and _takedown_weapon(unit):
+		if choice_enabled("takedown_model") and (target as GameUnit).get_alive_models().size() >= 2 and _takedown_weapon(unit, true):
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
 			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
@@ -775,14 +775,18 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 	return wounds_landed
 
 
-## Whether `unit` carries a Takedown shooting profile — the core's `ShootProfile.takedown` is stamped from
-## the same weapon entries (`weapon_has(w, "Takedown")`).
-static func _takedown_weapon(unit: GameUnit) -> bool:
+## The ranged pick needs a living bearer and a shooting profile. Keep the
+## melee probe's existing weapon scan. The core filters ranged profiles.
+static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
+		if shooting and (u as GameUnit).is_destroyed():
+			continue
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
 		for w in src.weapons if src != null else []:
 			for r in (w as OPRApiClient.OPRWeapon).special_rules:
-				if GameUnit.rule_name_matches(str(r), "Takedown"):
+				if not GameUnit.rule_name_matches(str(r), "Takedown"):
+					continue
+				if not shooting or AiShooting.profiles_in_range([w], 0.0).any(func(p: Dictionary) -> bool: return p.takedown):
 					return true
 	return false
 
@@ -1653,14 +1657,14 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		if kind_step == "done":
 			if int(r.get("handle", 0)) != 0:
 				core.release(int(r["handle"]))
-			for line in r.get("lines", []):
+			if r["shaken_skip"]:
+				unit.unit_properties["reanimated_round"] = cur_round
+			# A fallen aura is the start's only line. Report it once across retries.
+			var repeated := bool(r["aura_ended"]) and bool(unit.unit_properties.get("reanimation_aura_ended", false))
+			if r["aura_ended"]:
+				unit.unit_properties["reanimation_aura_ended"] = true
+			for line in [] if repeated else r.get("lines", []):
 				var txt := str((line as Dictionary).get("text", ""))
-				if txt.contains("does not reanimate — Shaken"):
-					unit.unit_properties["reanimated_round"] = cur_round
-				elif txt.contains("Aura bearer has fallen"):
-					if bool(unit.unit_properties.get("reanimation_aura_ended", false)):
-						continue
-					unit.unit_properties["reanimation_aura_ended"] = true
 				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
 					txt, ai, str((line as Dictionary).get("detail", "")))
 			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)
