@@ -400,6 +400,21 @@ pub fn role_winner(scoring: &str, state: &State, deploy_edge: i64, table_w_in: f
     }
 }
 
+pub struct VipSetup {
+    pub pos: (f64, f64),
+    pub deploy_edge: i64,
+    pub owner: i64,
+    pub radius_in: f64,
+}
+
+/// VIP Escort (GF Advanced Rules v3.6.0 p.26): the defender deploys within 12" of the marker.
+/// The Map Tool has already checked the band. On cancel keep the AI's chosen edge and point.
+/// A picked point on the centre line retains the table's negative-edge tie break.
+pub fn vip_setup(defender: i64, start: (f64, f64), edge: i64, picked: Option<(f64, f64)>) -> VipSetup {
+    let deploy_edge = picked.map_or(edge, |(_, z)| if z > 0.0 { 1 } else { -1 });
+    VipSetup { pos: picked.unwrap_or(start), deploy_edge, owner: defender, radius_in: 12.0 }
+}
+
 /// D10b (R10a): the z a VIP marker walks to — straight toward the edge OPPOSITE
 /// `deploy_edge` (its z sign), up to 12", stopping 6" short of that edge; x is
 /// untouched. A marker already inside the 6" stays. The table asks it through

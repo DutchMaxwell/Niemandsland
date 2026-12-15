@@ -3535,6 +3535,15 @@ impl NmlCore {
         self.deploy_call("mission_reserve_judge", || deploycall::reserve_judge(&query_json.to_string(), centres.as_slice()))
     }
 
+    /// Accepted VIP point or nil on cancel, with the defender's default choice. Coordinates in inches.
+    #[func]
+    fn vip_setup(&self, defender: i64, start: Vector2, edge: i64, picked: Variant) -> VarDictionary {
+        let point = |p: Vector2| (p.x as f64, p.y as f64);
+        let setup = nml_core::mission::vip_setup(defender, point(start), edge, picked.try_to::<Vector2>().ok().map(point));
+        let pos = Vector2::new(setup.pos.0 as f32, setup.pos.1 as f32);
+        vdict! { "pos" => pos, "deploy_edge" => setup.deploy_edge, "owner" => setup.owner, "radius_in" => setup.radius_in }
+    }
+
     /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
     /// `deploy_edge`, up to 12", stopping 6" short of it (`mission::vip_walk_z`).
     #[func]
