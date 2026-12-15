@@ -15261,11 +15261,29 @@ func _on_load_completed(object_count: int) -> void:
 	_update_game_phase_ui()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	_solo_rebind_ai_reserves_after_load()
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
+
+
+## Deployment normally builds the AI's arrival list. A load restores the flags and seats,
+## but replaces every GameUnit. Keep both AI seats and leave arrival timing to the round step.
+func _solo_rebind_ai_reserves_after_load() -> void:
+	var held: Array = []
+	for unit in opr_army_manager.get_all_game_units():
+		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
+				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
+			held.append(unit)
+	if not held.is_empty():
+		# Building a controller for a restored seat must not reset its saved alternation debt.
+		var pending := _solo_pending_replies
+		_ensure_solo_controller()
+		_solo_pending_replies = pending
+	if solo_controller != null:
+		solo_controller.ambush_reserve = held
 
 
 ## The saved marker metadata arrives before load_completed; the GameUnit model nodes exist now.

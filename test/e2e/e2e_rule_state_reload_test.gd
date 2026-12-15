@@ -71,6 +71,35 @@ func _reload(units: Array) -> Array:
 	return out
 
 
+## The arrival loop reads a paced AI list. After a load it must point at the new units, even
+## when the controller did not exist before the load, and never keep the previous table's list.
+func test_loaded_ai_reserves_follow_the_saved_side_and_the_new_units() -> void:
+	_main.solo_ai_slots = {1: true}
+	var scout := E2EBoot.make_unit(_main, 1, "Scout", [Vector3.ZERO])
+	var relief := E2EBoot.make_unit(_main, 1, "Relief", [Vector3.ZERO])
+	var human := E2EBoot.make_unit(_main, 2, "Human", [Vector3.ZERO])
+	var fielded := E2EBoot.make_unit(_main, 1, "Fielded", [Vector3.ZERO])
+	for unit in [scout, relief, human]:
+		unit.unit_properties["ambush_reserve"] = true
+	relief.unit_properties["mission_reserve"] = true
+	_main.opr_army_manager.rule_state["pending_replies"] = 1
+	var back := _reload([scout, relief, human, fielded])
+	var controller := SoloHarness.controller(_main)
+	assert_int(_main.opr_army_manager.rule_state.get("pending_replies", 0)).is_equal(1)
+	assert_array(controller.ambush_reserve).is_equal([back[0], back[1]])
+	assert_array(controller.human_reserve_units()).is_equal([back[2]])
+	assert_int(controller.ambush_reserve_ready(2)).is_equal(1)
+	back[1].unit_properties["mission_arrival_round"] = 2
+	assert_int(controller.ambush_reserve_ready(2)).is_equal(2)
+
+	back[0].unit_properties["ambush_reserve"] = false
+	var again := _reload(back)
+	assert_array(SoloHarness.controller(_main).ambush_reserve).is_equal([again[1]])
+	again[1].unit_properties["ambush_reserve"] = false
+	_reload(again)
+	assert_array(SoloHarness.controller(_main).ambush_reserve).is_empty()
+
+
 # === B1 — the round opener [state 3] ============================================================
 
 func test_the_round_opener_survives_a_reload(timeout := 120000) -> void:
