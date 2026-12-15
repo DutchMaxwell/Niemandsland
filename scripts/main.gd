@@ -9180,17 +9180,13 @@ static func cast_pick_prompt(unit_name: String, side: String, spell: String, mar
 ## one they follow the CASTER — its own slot, and every other slot that fields
 ## a unit as an opponent (a local table may import up to four armies) — so P2 casts as P2.
 func _solo_cast_sides(unit: GameUnit) -> Dictionary:
-	if not solo_ai_slots.is_empty():
-		var mine := unit_owner_slot(unit.unit_properties)
-		return {"own": mine if mine > 0 else solo_controller.human_slot, "foes": [solo_controller.ai_slot]}
-	var own := unit_owner_slot(unit.unit_properties)
-	var foes: Array = []
-	for u in opr_army_manager.get_all_game_units():
-		var slot := unit_owner_slot((u as GameUnit).unit_properties)
-		if slot > 0 and slot != own and not foes.has(slot):
-			foes.append(slot)
-	foes.sort()
-	return {"own": own, "foes": foes}
+	var solo := not solo_ai_slots.is_empty()
+	var slots := PackedInt64Array()
+	if not solo:
+		for u in opr_army_manager.get_all_game_units():
+			slots.append(unit_owner_slot(u.unit_properties))
+	return CoreActivation.rules_core().cast_sides(unit_owner_slot(unit.unit_properties), solo,
+		solo_controller.human_slot if solo else 0, solo_controller.ai_slot if solo else 0, slots)
 
 
 ## one-core-cast DOOR (C5a/C5b): the player's cast through the rules core on the activation's session. Nothing is spent here: the
