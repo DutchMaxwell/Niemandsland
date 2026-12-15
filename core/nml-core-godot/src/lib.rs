@@ -1823,6 +1823,16 @@ impl NmlCore {
         nml_core::rules::command_limit(&system.to_string(), &units).err().map(|e| GString::from(e.as_str())).unwrap_or_default()
     }
 
+    #[func]
+    fn command_pick_refusal(&self, command: bool, aura: Variant, deploying: bool, ai: bool, local: bool) -> GString {
+        GString::from(nml_core::rules::command_pick_refusal(command, aura.try_to::<bool>().ok(), deploying, ai, local))
+    }
+
+    #[func]
+    fn command_pick_click(&self, admitted: bool, owner: i64, clicked: Variant, same: bool) -> bool {
+        nml_core::rules::command_pick_click(admitted, owner, clicked.try_to::<i64>().ok(), same)
+    }
+
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty
     /// unless a unit of `system` with `rules` carries a command group; else the two nearest living friendly units of
     /// `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres), ties by key. `at` = the unit's model centre.
