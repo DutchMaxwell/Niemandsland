@@ -2944,35 +2944,28 @@ func _solo_vip_pick_finished() -> void:
 func _solo_secret_marker_picked(index: int) -> void:
 	if _solo_secret_pick.is_empty():
 		return
-	if int(_solo_secret_pick["relic"]) < 0:
-		_solo_secret_pick["relic"] = index
-		_show_toast("Now click the marker that holds the TRAP")
-		return
-	if index == int(_solo_secret_pick["relic"]):
+	var pick: String = AiEv.core.secret_pick(int(_solo_secret_pick["relic"]), index)
+	if pick == "duplicate":
 		_show_toast("That marker holds the relic - pick another one for the trap")
 		return
-	_solo_secret_pick["trap"] = index
-	map_layout_editor._on_close_pressed()
+	_solo_secret_pick[pick] = index
+	if pick == "relic":
+		_show_toast("Now click the marker that holds the TRAP")
+	else:
+		map_layout_editor._on_close_pressed()
 
 
 func _solo_secret_pick_finished() -> void:
 	var picked := _solo_secret_pick
 	_solo_secret_pick = {}
-	var kinds: Array = _solo_secret_default_kinds()
-	if int(picked["relic"]) >= 0 and int(picked["trap"]) >= 0:
-		kinds = []
-		for i in range(SoloController.mission_markers.size()):
-			kinds.append("relic" if i == int(picked["relic"]) else ("trap" if i == int(picked["trap"]) else ""))
-	_solo_secret_apply(kinds)
+	_solo_secret_apply(_solo_secret_default_kinds(), int(picked["relic"]), int(picked["trap"]))
 
 
-func _solo_secret_apply(kinds: Array) -> void:
+func _solo_secret_apply(kinds: Array, relic := -1, trap := -1) -> void:
 	var markers: Array = SoloController.mission_markers
-	for i in range(mini(markers.size(), kinds.size())):
-		(markers[i] as Dictionary)["secret"] = kinds[i]
-		if kinds[i] == "relic":
-			(markers[i] as Dictionary)["carry"] = true
-			(markers[i] as Dictionary)["carried_by"] = ""
+	var changes: Array = AiEv.core.secret_setup(markers.size(), PackedStringArray(kinds), relic, trap)
+	for i in range(changes.size()):
+		(markers[i] as Dictionary).merge(changes[i], true)
 	_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) hides the trap and the relic among %d markers" % [
 		_solo_player_label(int(SoloController.mission_roles.get("defender", 0))), markers.size()], true)
 
