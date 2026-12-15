@@ -1,11 +1,11 @@
-//! S5a — `mv::gate::finalize_placement`, the port of `_finalize_placement`
-//! passes 1 and 2 (solo_controller.gd:6371).
+//! S5a — `mv::gate::finalize_placement`, the port of the table placement gate
+//! passes 1 and 2.
 //!
 //! The fixture is two RECORDED non-charge plans from `qbg_ref` whose own
 //! models' bases overlap at the planner's endpoints, each the LAST plan call
 //! its activation made — i.e. the configuration the table itself handed the
 //! gate. `roomy` has band slack to spare and the gate must clear the overlap;
-//! `frozen` walked its whole band, so `_gate_disp_caps_m` freezes six of seven
+//! `frozen` walked its whole band, so `Move::gate_caps` freezes six of seven
 //! models at the packed-contact epsilon and the residual overlap is left to the
 //! caller's ladder by design (:6722-6728) — there the RED is the CAP, not the
 //! clearing.
@@ -42,7 +42,7 @@ fn load(name: &str) -> Case {
             .map(|p| [f(&p[0]) as f32, f(&p[1]) as f32])
             .collect(),
         radii_in: arr(&c["radii_in"]).iter().map(f).collect(),
-        // `_gate_disp_caps_m` :6343 — every leg here is under the p.11 cap
+        // `Move::gate_caps` — every leg here is under the p.11 cap
         // already (reach <= 12", and the difficult branch only lowers it to 6"),
         // so the budget is the granted reach and the slack is what it left.
         caps_in: arr(&c["trail_len_in"])
@@ -279,7 +279,7 @@ fn coherent(cfg: &[V2], radii: &[f64]) -> bool {
     count == n && !(0..n).any(|i| (i + 1..n).any(|j| edge(i, j) > MAX_CHAIN_IN))
 }
 
-/// The recorded torn plan and the band caps `_gate_disp_caps_m` :6343 hands it.
+/// The recorded torn plan and the band caps `Move::gate_caps` hands it.
 fn straggler_case() -> (Vec<V2>, Vec<f64>, Vec<f64>, [f64; 2], usize, f64) {
     let raw = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -397,7 +397,7 @@ fn pass_four_terminates_on_a_config_it_can_never_repair() {
     );
 }
 
-/// `_clamp_gate_walls` :6477 — no gate step may TUNNEL. A model planned right
+/// `mv::gate::clamp_gate_walls` — no gate step may TUNNEL. A model planned right
 /// beside a container wall is projected THROUGH it by pass 3; the clamp sees the
 /// displacement graze the wall inside the base radius and reverts the model
 /// whole to its route-true endpoint, leaving the debt to the caller's ladder.
@@ -461,7 +461,7 @@ fn the_wall_clamp_reverts_a_gate_push_that_tunnels() {
 /// reconnect step stops AT the 1" link so it never overlaps the model it walks
 /// toward — but the over-spread step (b) pulls a full link toward the centroid
 /// with no such guard, and either step can walk a model across a THIRD one. The
-/// table therefore ends the pull with `_resolve_overlaps_world` whenever it did
+/// table therefore ends the pull with `mv::gate::resolve_overlaps` whenever it did
 /// not exit early on a coherent config, and so does this.
 ///
 /// The fixture is the worst of 4000 pseudo-random torn configurations: five

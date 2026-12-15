@@ -59,7 +59,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -146,7 +145,6 @@ func test_fire_and_end_core_choices_each_produce_exactly_one_strike() -> void:
 		var spare := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "models": 1, "x_in": 40.0}), {})
 		foe.is_activated = true
 		_wire_models(att, 1200)
-		CoreActivation._env = 1
 		assert_bool(await _main.core_activation_start(att)).is_true()
 		var lines: Array = []
 		var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
@@ -211,7 +209,6 @@ func test_crossed_target_nearest_pick_once_per_round_and_table_struck_single_str
 	var spare2 := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare2", "models": 1, "x_in": 40.0}), {})
 	special_foe.is_activated = true
 	_wire_models(att2, 1400)
-	CoreActivation._env = 1
 	assert_bool(await _main.core_activation_start(att2)).is_true()
 	var lines2: Array = []
 	var tap2 := func(e: Dictionary) -> void: lines2.append(str(e["text"]))

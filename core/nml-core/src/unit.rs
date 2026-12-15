@@ -9173,6 +9173,34 @@ pub fn table_rule_on(host: &TableMember, heroes: &[TableMember], rule: &str, q: 
     }
 }
 
+/// GF Battle Brothers v3.6.1, Battleborn, and Change Disciples, Steadfast.
+/// The live tray names the first qualifying rule in table order. The rollout's
+/// battleborn_recover_target_of instead prices the lowest threshold across aliases.
+pub fn table_round_recovery(
+    host: &TableMember, heroes: &[TableMember], epoch: u32, book_empty: bool,
+    battleborn: &crate::rules::Entry, steadfast: &crate::rules::Entry,
+    aliases: &[(String, crate::rules::Entry)],
+) -> Option<(String, i64)> {
+    let applies = |name: &str| if rule_on(epoch, crate::acts::EPOCH_73_V36) {
+        table_on_most(host, heroes, name)
+    } else {
+        table_on_all(host, heroes, name)
+    };
+    let offer = |name: &str, entry: &crate::rules::Entry| {
+        (name.to_owned(), entry.param_i("recover_target", crate::combat::BATTLEBORN_RECOVER_TARGET))
+    };
+    if applies("Battleborn") {
+        return Some(offer("Battleborn", battleborn));
+    }
+    if applies("Steadfast") && has_special_rule(&host.p.special_rules, "Steadfast")
+        && (book_empty || steadfast.has_primitive())
+    {
+        return Some(offer("Steadfast", steadfast));
+    }
+    aliases.iter().find(|(name, _)| name != "Battleborn" && name != "Steadfast" && applies(name))
+        .map(|(name, entry)| offer(name, entry))
+}
+
 /// `table_regen_target`: the best wound-ignore target of the unit (0 = none), at the spell threshold when `from_spell`.
 fn table_regen_target(reg: &mut Registries, host: &TableMember, heroes: &[TableMember], from_spell: bool, rules_epoch: u32) -> i64 {
     let p = &host.p;

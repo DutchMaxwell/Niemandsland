@@ -37,7 +37,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	AiDiceRecorder.close()
 	OS.set_environment("NML_DICE_DUMP", "")
 	var d := DirAccess.open(_DUMP_DIR)
@@ -109,7 +108,6 @@ func _door_volley(epoch: int) -> void:
 	_main.solo_ai_slots = {1: true, 2: true}
 	_main.solo_controller.ai_slot = 2
 	_main.solo_controller.human_slot = 1
-	CoreActivation._env = 1
 	var f := _fixture(2)
 	var host: GameUnit = f["host"]
 	var host_src := OPRApiClient.OPRUnit.new()   # the host fires nothing itself: only the hero's pistol rolls dice

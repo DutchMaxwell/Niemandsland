@@ -10,7 +10,7 @@
 //!   order   the PLACEMENT order (`opts["flow_order"]`) — deferrals move a
 //!           model to the back of it, so this is not just the initial sort
 //!   entry   every attempt: which model, whether it deferred, and its endpoint
-//!           AFTER `_pull_into_placed` (trace v2's `pull`)
+//!           AFTER `mv::flow::pull_into_placed` (trace v2's `pull`)
 //!   swap    `untangle_endpoints`' accepted swaps, in sweep order
 //!   end     the endpoints after untangle, rebuilt from the trace
 //!   search  every Theta* pop list the call produced, the untangle RE-ROUTES

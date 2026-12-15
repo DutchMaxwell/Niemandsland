@@ -178,7 +178,7 @@ fn the_open_unit_takes_every_wound_at_56_and_below_55_still_pools() {
     );
 }
 
-/// Ledger 5 / COV-L1 (6 cells): the table's `_solo_regen_pick` trace is a battle-log line before the ignore step - "<unit> — <rule>: within N" of
+/// Ledger 5 / COV-L1 (6 cells): the table's Regeneration trace (`sim::ctx_live`) is a battle-log line before the ignore step - "<unit> — <rule>: within N" of
 /// terrain -> Regeneration T+" over the in-cover verdict, "<rule>: in the open -> no Regeneration" over the open one. RED on main: neither was said.
 #[test]
 fn the_save_moment_verdict_is_said_before_the_ignore_roll() {

@@ -43,7 +43,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)   # seeded dice (the physics tray is not deterministic); the foe's dialog opens in batch mode too
 	SoloHarness.fast(_main)
 	GraphicsSettings.combat_stage_hold_s = 0.0
-	CoreActivation._env = 1
 	CoreActivation._choice_on = {"interference": true}
 
 
@@ -53,7 +52,6 @@ func after_test() -> void:
 	AiActRecorder._checked = false
 	AiActRecorder._header_written = false
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	CoreActivation._choice_on = {}
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)

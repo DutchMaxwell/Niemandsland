@@ -50,7 +50,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -78,7 +77,6 @@ func _volley_then_clear() -> int:
 	_main.solo_controller.ai_slot = 1
 	_main.solo_controller.human_slot = 2
 	_main.opr_army_manager.current_round = 1
-	CoreActivation._env = 1
 	var runs := CoreActivation.ai_runs
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
 	await _main._run_ai_shooting(ActIntent.blank_report(shooters))

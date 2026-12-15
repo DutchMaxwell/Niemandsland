@@ -3,7 +3,7 @@ use super::*;
     // ---- Volley Deadly (gate 12, Eternal Artillery -> Ancient Wraith): the wounds left once the chain is dead roll no ignore dice ----
 
     /// A Deadly(3) gun with two unsaved wounds at ONE Tough(3) model with a 6+ Regeneration: the first wound's three ignore dice
-    /// and its landing kill the model, so the table (`_solo_land_deadly_wounds`: empty pick, break) rolls no dice for the second.
+    /// and its landing kill the model, so the table (empty pick, break; see `dice::push_deadly_groups`) rolls no dice for the second.
     /// The volley twin of `melee_deadly_stops`. Returns the 3-dice ignore rolls (6+) the volley drew at `epoch`.
     fn ignore_rolls(epoch: u32) -> usize {
         let mut st = four_unit_line();

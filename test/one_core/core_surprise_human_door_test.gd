@@ -28,14 +28,12 @@ func before_test() -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)

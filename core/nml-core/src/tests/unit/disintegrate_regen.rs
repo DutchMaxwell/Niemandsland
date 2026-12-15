@@ -61,8 +61,8 @@ use super::*;
     /// EPOCH 46 DISINTEGRATE REGEN — a Regeneration unit wounded by a weapon
     /// whose Disintegrate entry carries `bypass_regen: true` gets NO
     /// Regeneration roll at 46 — the table refuses the heal
-    /// (`_solo_ignores_regen`'s registry-driven weapon-rule arm,
-    /// main.gd:7121-7137) while the core's regen split still pools the
+    /// (the original registry-driven weapon-rule arm,
+    /// now `regen_bypass_rule` in `dice::resolve_volley_with_pick_label`) while the core's regen split still pools the
     /// wounds — and still gets the roll at the epoch below. Rules-must-log:
     /// the refusal names the rule ("Disintegrate: Regeneration ignored", the
     /// Bane-in-Melee arm's own line, main.gd:7175-7176).
@@ -95,8 +95,8 @@ use super::*;
         );
     }
 
-    /// The melee twin — the table's arm is reach-blind (`_solo_ignores_regen`
-    /// answers for the strike phase too, main.gd:6435), so a MELEE weapon
+    /// The melee twin — the table's arm is reach-blind (the same bypass
+    /// answers for the strike phase too, see `dice::resolve_melee_leg_wipe`), so a MELEE weapon
     /// carrying Disintegrate refuses the heal as well.
     #[test]
     fn disintegrate_refuses_the_regeneration_roll_in_melee() {
