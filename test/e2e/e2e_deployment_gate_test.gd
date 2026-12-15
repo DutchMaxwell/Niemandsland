@@ -24,6 +24,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 
 ## Well inside the real 6x4 ft table rect (±0.914 x ±0.610 m).
 const ON_TABLE := Vector3(0.2, 0.0, -0.2)
@@ -33,6 +34,7 @@ const ON_TRAY := Vector3(3.0, 0.0, 0.0)
 
 var _runner: GdUnitSceneRunner
 var _main: Node
+var _roll: RollOffFacade
 var _root_before: Array
 
 
@@ -42,6 +44,7 @@ func before_test() -> void:
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
+	_roll = RollOffFacade.new(_main)
 	await _runner.simulate_frames(4)
 	# Solo, player 2 = NACHTMAHR — the configuration every one of these doors ships in.
 	_main.solo_ai_slots = {2: true}
@@ -111,49 +114,49 @@ func _guided_last_placement(ai_won: bool) -> GameUnit:
 	SoloHarness.start(_main)
 	_register(1, "Walker", ON_TABLE)
 	var opener := _register(2, "Pathfinders", ON_TABLE_2)
-	_main._solo_deploy_fsm = {"phase": "main", "winner_is_ai": ai_won}
-	_main._solo_deploy_show_human_turn()
+	_roll.set_solo_fsm({"phase": "main", "winner_is_ai": ai_won})
+	_roll.show_human_turn()
 	return opener
 
 
 func test_deploy_and_start_cannot_skip_the_roll_or_a_mission_placement(timeout := 120000) -> void:
 	SoloHarness.start(_main)
 	_register(1, "Walker", ON_TABLE)
-	_main._solo_deploy_fsm = {"phase": "rolloff", "human_turn": false}
-	_main._on_start_game_pressed()
+	_roll.set_solo_fsm({"phase": "rolloff", "human_turn": false})
+	_roll.press_start_game()
 	assert_bool(_is_deployment()).is_true()
 
-	_main._solo_deploy_fsm = {"phase": "main", "human_turn": true, "phases": [["attacker", "all"]]}
-	_main._on_start_game_pressed()
+	_roll.set_solo_fsm({"phase": "main", "human_turn": true, "phases": [["attacker", "all"]]})
+	_roll.press_start_game()
 	assert_bool(_is_deployment()).is_true()
-	assert_bool(_main._solo_deploy_fsm.human_turn).is_true()
+	assert_str(_roll.solo_phase()).is_equal("main")
 
 
 func test_deploy_and_start_gives_the_winning_ai_the_first_activation(timeout := 120000) -> void:
 	var opener := _guided_last_placement(true)
-	_main._on_start_game_pressed()
-	while _main._solo_ai_busy:
+	_roll.press_start_game()
+	while _roll.ai_busy():
 		await get_tree().process_frame
 
 	assert_bool(_is_deployment()).is_false()
 	assert_bool(opener.is_activated).is_true()
-	assert_str(_main._solo_deploy_fsm.phase).is_equal("done")
-	assert_bool(_main._solo_deploy_ui.visible).is_false()
+	assert_str(_roll.solo_phase()).is_equal("done")
+	assert_bool(_roll.strip_button().is_visible_in_tree()).is_false()
 	assert_int(_log_text().count("it takes the first turn")).is_equal(1)
 
 
 func test_deploy_and_start_closes_the_guide_without_spending_an_ai_turn_when_i_win(timeout := 120000) -> void:
 	var opponent := _guided_last_placement(false)
 	var last := _register(1, "Infantry", ON_TRAY)
-	_main._on_start_game_pressed()
+	_roll.press_start_game()
 	assert_bool(_is_deployment()).is_true()
-	assert_bool(_main._solo_deploy_ui.visible).is_true()
+	assert_bool(_roll.strip_button().is_visible_in_tree()).is_true()
 
 	E2EBoot.place_unit_at(last, ON_TABLE + Vector3(0, 0, 0.2))
-	_main._on_start_game_pressed()
+	_roll.press_start_game()
 	assert_bool(_is_deployment()).is_false()
-	assert_bool(_main._solo_deploy_ui.visible).is_false()
-	assert_bool(_main._solo_ai_busy).is_false()
+	assert_bool(_roll.strip_button().is_visible_in_tree()).is_false()
+	assert_bool(_roll.ai_busy()).is_false()
 	assert_bool(opponent.is_activated).is_false()
 	assert_int(_log_text().count("Deployment complete")).is_equal(1)
 
