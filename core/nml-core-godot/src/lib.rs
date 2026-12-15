@@ -970,6 +970,18 @@ impl NmlCore {
         out
     }
 
+    /// Round stamps may arrive as floats after a JSON save round trip.
+    #[func]
+    fn replied_this_round(&self, mark: Variant, round: i64) -> bool {
+        use nml_core::round::ReplyMark;
+        let saved = match mark.get_type() {
+            VariantType::BOOL => ReplyMark::Legacy(mark.to::<bool>()),
+            VariantType::INT | VariantType::FLOAT => ReplyMark::Round(plain::int(&mark)),
+            _ => ReplyMark::Absent,
+        };
+        nml_core::round::replied_this_round(saved, round)
+    }
+
     /// One row per unit in army order. An empty tail means no matching rule.
     #[func]
     fn second_wind_pool(&self, rows: VarArray, uses: i64) -> VarDictionary {

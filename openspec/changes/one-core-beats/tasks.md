@@ -68,6 +68,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 3.5a refactor(round): share the live Second Wind carrier and round cap checks in the core. Keep the table ranking and first tie (e2e_unread_params_test).
 - [x] 3.6 refactor(beats): prove the standing Dangerous Terrain count against the live sampler.
   Keep the existing caller in play. Cover a joined unit, remaining wounds and legacy epochs.
+- [x] 3.7 refactor(beats): take the standing model and dice counts from the core on an unmoved activation.
+  Preserve joined wounds, exemptions and legacy epochs. Leave the charge estimate and payment unchanged.
 
 ## 4. ai-refusal
 
@@ -166,6 +168,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 12.2 refactor(round): use one ordered activation set with per-unit reasons for a matching side.
   `SoloController.is_eligible` asks the live scalar core query for individual checks and refused sets
   (cargo, reserves and legacy lone heroes). No change to captured transport state or replay epochs.
+- [x] 12.3 refactor(round): check the human activation reply mark in the core (GF 3.6.1 p.1).
+  Preserve old boolean saves and numeric round stamps. A repeat signal still drains pending answers.
 
 ## 13. Idle recovery
 
