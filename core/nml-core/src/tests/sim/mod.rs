@@ -116,6 +116,7 @@
             growth_strike_round: vec![-1; 4],
             second_wind_used: vec![false; 4], surprise_attack_used: vec![false; 4], teleport_used: vec![false; 4],
             reinforcement_used: vec![false; 4],
+            second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: 0,
             sidestep_budget: Default::default(),

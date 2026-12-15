@@ -346,3 +346,15 @@ use crate::acts::{EPOCH_129_NO_RETREAT_UNIT as BELOW, EPOCH_130_SPEED_FEAT_FAMIL
         Rc::make_mut(&mut st.feats_used)[0] = vec!["Speed Feat".into()];
         assert!(!open(&st), "a spent feat stays spent");
     }
+
+    #[test]
+    fn pending_speed_feat_follows_the_final_action_and_its_band() {
+        let (mut st, statics) = feat_line(FAMILY);
+        let seams = Seams { rules_epoch: FAMILY, ..Seams::default() };
+        for (kind, bonus) in [(HOLD, 0.0), (ADVANCE, 2.0), (RUSH, 4.0), (CHARGE, 4.0), (4, 0.0)] {
+            assert_eq!(crate::sim::speed_feat_moves(kind), bonus > 0.0);
+            assert_eq!(crate::sim::speed_feat_band_in(&statics, &st, 0, kind, seams), bonus);
+        }
+        Rc::make_mut(&mut st.feats_used)[0] = vec!["Speed Feat".into()];
+        assert_eq!(crate::sim::speed_feat_band_in(&statics, &st, 0, CHARGE, seams), 0.0);
+    }

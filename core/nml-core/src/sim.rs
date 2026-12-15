@@ -5016,24 +5016,30 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
-/// GF Human Inquisition 3.6.1, Inquisitorial Agent. Preserve the existing
-/// live host count here. The book's initial roster and all-model tests
-/// need separate replay gates.
+pub fn tracks_second_wind_start(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_START)
+}
+
+/// GF v3.6.1 Human Inquisition, Inquisitorial Agent and Martial Prowess.
+/// Reserves count at setup but cannot take the extra activation on the tray.
 #[derive(Default)]
-pub struct SecondWindPool { carriers: i64, fraction: i64 }
+pub struct SecondWindPool { pub starting: i64, carriers: i64, fraction: i64 }
 
 impl SecondWindPool {
     pub fn offer(&mut self, alive: i64, reserve: bool, attached: bool, activated: bool, used: bool, fractions: &[i64]) -> bool {
-        if alive <= 0 || reserve || attached || fractions.is_empty() { return false; }
+        if alive <= 0 || attached || fractions.is_empty() { return false; }
+        self.starting += 1;
+        if reserve { return false; }
         self.carriers += 1;
         // The largest named denominator wins, even on an already spent carrier.
         for &d in fractions { self.fraction = self.fraction.max(d); }
         activated && !used
     }
 
-    pub fn open(&self, uses: i64) -> bool {
+    pub fn open(&self, uses: i64, starting: Option<i64>) -> bool {
+        let carriers = starting.unwrap_or(self.carriers);
         let d = if self.fraction > 0 { self.fraction } else { SECOND_WIND_CAP_FRACTION };
-        uses < self.carriers / d + i64::from(self.carriers % d != 0)
+        uses < carriers / d + i64::from(carriers % d != 0)
     }
 }
 
@@ -5052,7 +5058,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> 
         }
     }
     let uses = if state.second_wind_round == state.round { state.second_wind_uses } else { 0 };
-    if !pool.open(uses) {
+    if !pool.open(uses, state.second_wind_start.get(&player).copied()) {
         return None;
     }
     best.map(|(i, _)| i)
@@ -5419,7 +5425,7 @@ pub(crate) fn shooting_morale_line(
     if total == 1 {
         let start = us.wounds_max.first().copied().unwrap_or(0);
         return (alive > 0 && at_or_below_half(now, start))
-            .then(|| format!("{} is at half its tough value ({now}/{start}) — morale test ({CITE})", us.name));
+            .then(|| format!("{} is at half its tough value or less ({now}/{start}) — morale test ({CITE})", us.name));
     }
     (rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES) && alive > 0 && at_or_below_half(alive, total)
         && !should_test_shooting_morale(alive_before, alive, total))
@@ -12127,6 +12133,11 @@ pub fn unspent_speed_feat<'a>(statics: &'a [UnitStatic], state: &State, si: usiz
     (!spent).then_some(spec)
 }
 
+/// GF Orc Marauders v3.6.1, Speed Feat. Only the final action can spend a pending feat.
+pub fn speed_feat_moves(kind: i64) -> bool {
+    matches!(kind, ADVANCE | RUSH | CHARGE)
+}
+
 /// Speed Feat (FEAT PR 1) — the band bonus THIS move earns: `+advance_mod` on
 /// an ADVANCE, `+rush_mod` on a RUSH/CHARGE (the table's `advance += adv_b;
 /// rush += rush_b; charge_reach += rush_b`, solo_controller.gd:1718-1720).
@@ -12144,14 +12155,10 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
         return 0.0;
     }
     let rounds_left = (state.rounds_total - state.round + 1).max(1);
-    if rounds_left > 2 {
+    if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }
-    match kind {
-        ADVANCE => spec.advance_mod,
-        RUSH | CHARGE => spec.rush_mod,
-        _ => 0.0,
-    }
+    if kind == ADVANCE { spec.advance_mod } else { spec.rush_mod }
 }
 
 /// Great Musician — the LIVE per-activation band bonus off this unit's own

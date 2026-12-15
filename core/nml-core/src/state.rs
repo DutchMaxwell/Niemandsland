@@ -699,6 +699,8 @@ pub struct State {
     /// Second Winds granted in `second_wind_round`; -1 = never counted.
     pub second_wind_round: i64,
     pub second_wind_uses: i64,
+    /// Starting carriers by army. Missing on old saves and pre-147 activation records.
+    pub second_wind_start: Rc<HashMap<i64, i64>>,
     /// GF v3.5.1 "Limited" — "may only be used once per game"
     /// (`unit_properties["limited_used"]`, solo_controller.gd:7681-7722).
     /// Per unit, weapon names fired this game; never resets on a later round.

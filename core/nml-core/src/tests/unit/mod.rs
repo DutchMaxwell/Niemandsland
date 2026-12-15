@@ -1100,3 +1100,11 @@ mod table_unit_facts;
 mod table_rule_on;
 mod table_los_blockers;
 mod cover_holder;
+
+    #[test]
+    fn printed_rule_active_requires_a_carrier_even_without_a_book() {
+        assert!(!printed_rule_active(false, || panic!("absent rule read the book")));
+        assert!(printed_rule_active(true, || (true, false)));
+        assert!(printed_rule_active(true, || (false, true)));
+        assert!(!printed_rule_active(true, || (false, false)));
+    }

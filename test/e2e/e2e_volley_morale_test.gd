@@ -341,3 +341,16 @@ func test_deadly_only_volley_triggers_half_strength_morale(timeout := 120000) ->
 		.override_failure_message("the Deadly volley killed %d models, but its banner must name those landed wounds: %s" % [4 - alive, outcome]) \
 		.contains("→ %d wounds land — Wachtrupp loses %d models" % [4 - alive, 4 - alive])
 	await E2EBoot.settle(get_tree())
+
+
+func test_deadly_volley_notice_counts_wounds_on_a_surviving_model(timeout := 120000) -> void:
+	var ai := _unit(2, "Tank", [Vector3.ZERO], 2)
+	var target := _make_tough(_unit(1, "Annihilator", [Vector3(0.15, 0.0, 0.0)]), 6)
+	seed(139)
+	_main.seed_tray_rng(139)
+	await _core_volley(ai, "Cannon", 1, 5, 24, ["Deadly(3)"])
+	assert_int(target.models[0].wounds_current).is_equal(3)
+	assert_int(target.get_alive_count()).is_equal(1)
+	var notice := _main.get_node("UI/SoloActionToast") as Label
+	assert_str(notice.text).contains("1 hit → 3 wounds land").contains("loses 0 models")
+	await E2EBoot.settle(get_tree())

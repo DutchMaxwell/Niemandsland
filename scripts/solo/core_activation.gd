@@ -1535,9 +1535,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
 	main._solo_announce_spell_effect(caster, name, effect, targets)
 	var placed := effect.duplicate()
-	var once: bool = main._solo_spell_lasts_once(caster, name, effect)
-	placed["once"] = once
-	placed["duration"] = "once" if once else "round"
+	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
 
 
@@ -2623,6 +2621,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 	var prev := str((shots[clampi(n - 1, 0, shots.size() - 1)]["profile"] as Dictionary).get("name", "weapon"))
 	if ev == "throw" and kind == "attack":
 		if n == 0:
+			# One snapshot per target, after any opening effects. Failed saves can multiply or be ignored.
+			st["wounds_before"] = main._solo_unit_wounds_now(target)
 			st["announce"] = main._solo_show_attack_announce(unit, target, "fires at", false)
 			main._solo_show_fan_for_unit(unit)
 			await main._solo_stage_phase("Declaration", SoloController.Pace.ANNOUNCE)
@@ -2651,7 +2651,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 			st["result"] = true
 			main._solo_clear_announce(st["announce"])
 			main._solo_clear_auto_fan()
-			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], st["landed"],
+			var dealt := maxi(0, int(st.get("wounds_before", 0)) - int(main._solo_unit_wounds_now(target)))
+			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], dealt,
 				int(st["before"]) - main._solo_combined_alive(target)))
 			await main._solo_stage_phase("Result")
 		if ev == "done" and int(st["landed"]) > 0:
@@ -2667,8 +2668,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 ## P4.D-41: the outcome sentence the AI volley toast shows, moved verbatim out of the table so the core door owns it.
 ## DN-2: the table's wrapper is gone; the AI volley resolver asks this sentence itself.
 static func volley_outcome(target: GameUnit, hits: int, wounds: int, lost: int) -> String:
-	return "%s: %d hit%s → %d wound%s land — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
-		wounds, ("" if wounds == 1 else "s"), target.get_name(), lost, ("" if lost == 1 else "s")]
+	return "%s: %d hit%s → %d %s — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
+		wounds, ("wound lands" if wounds == 1 else "wounds land"), target.get_name(), lost, ("" if lost == 1 else "s")]
 
 
 ## Step 38b / volley_shots DOOR: the weapons of a human volley as `_present_human` shows them, {member, profile}, in the
