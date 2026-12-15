@@ -1,5 +1,5 @@
-//! Loader for the node corpus written by `AiPlanner._record_node`
-//! (ai_planner.gd:470-487): line 1 is `{"profiles": {key: profile}}`, every line
+//! Loader for the node corpus written by the original AI planner.
+//! Line 1 is `{"profiles": {key: profile}}`, every line
 //! after it is one rollout node.
 //!
 //! The `units` object carries CAPTURE ORDER in its key order, and serde's
@@ -361,7 +361,7 @@ pub struct PlainLedger {
     #[serde(default)]
     second_wind_used: bool,
     /// D19 (a), `EPOCH_67_MARKERS_BURSTS` — `unit_properties["surprise_attack_used"]`
-    /// (main.gd `_solo_apply_surprise_attack`), the "first activation" latch,
+    /// (`sim::tray_surprise_attack`), the "first activation" latch,
     /// per unit, ONCE per game (the `second_wind_used` shape). Absent from
     /// every corpus recorded before this key, and `false` there — an old act
     /// replays with the burst unspent, exactly as it did.
@@ -420,7 +420,7 @@ pub struct PlainLedger {
     piercing_tag_markers: i64,
     #[serde(default)]
     piercing_tag_source: String,
-    /// C-12 — `unit_properties["piercing_tag_used"]` (main.gd `_solo_apply_piercing_tag`): the bearer's
+    /// C-12 — `unit_properties["piercing_tag_used"]` (`sim::tray_piercing_tag`): the bearer's
     /// once-per-game placement latch, the `second_wind_used` shape. Absent from every corpus recorded
     /// before this key, and `false` there — an old act replays with the tag unplaced, exactly as it did.
     #[serde(default)]
@@ -494,13 +494,13 @@ pub(crate) struct PlainState {
     #[serde(default)]
     cast_events: Vec<serde_json::Value>,
     /// One string per unit in capture order, one character per unit: "1" = the
-    /// line of fire is clear (`BattleSim._los_clear`). Written by
+    /// line of fire is clear (`State::los_clear`). Written by
     /// `BattleSim.state_to_plain`; absent when the state has no los_blocked seam.
     #[serde(default)]
     los_pairs: Option<Vec<String>>,
 }
 
-/// One rollout action — `AiPlanner._policy_candidates` ai_planner.gd:517-545.
+/// One rollout action from `Policy::policy_candidates` in playout.rs.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Action {
     pub kind: i64,
@@ -571,7 +571,7 @@ struct PlainNode {
     #[serde(default)]
     cover_dest: Option<bool>,
     /// Which leaf priced this node: RICH (`score + reply_threat`) or CHEAP
-    /// (`score` alone) — `AiPlanner._policy_step` ai_planner.gd:508-510.
+    /// (`score` alone) — `Policy::policy_step` in playout.rs.
     #[serde(default)]
     rich: bool,
 }
@@ -652,7 +652,7 @@ pub struct Seams {
     /// CHARGE fights only when the table would have fought it.
     ///
     /// Landing within `MELEE_ENGAGE_IN` is only the FIRST question
-    /// `main._run_ai_melee` asks (main.gd:8005-8006). The second is whether the
+    /// the AI melee check asks. The second is whether the
     /// SNAP that closes the residual base gap still fits the move budget the
     /// charge left over: `snap_charge(unit, target, last_move_remaining_in())`
     /// returning negative is a falls-short and no fight (main.gd:8015-8022,
@@ -675,7 +675,7 @@ pub struct Seams {
     /// `alive`. Scoped to the TRAY resolver on purpose: the planner's EV must
     /// keep scaling by `alive` on both sides, because the table itself is
     /// asymmetric — it plans in `alive` (`AiEv.shoot_ev` via
-    /// `BattleSim._profiles_of`) and resolves in `sighted`.
+    /// `sim::profiles_of`) and resolves in `sighted`.
     #[serde(default)]
     pub sighting: bool,
     /// NML-1073 M5 D5-2 — the trainer plays `movement="table"`, so a CHARGE
@@ -736,9 +736,9 @@ pub struct Seams {
     pub melee_reach: bool,
     /// W1 — whether `resolve` will resolve a MOVED unit's volley at all.
     /// `sim.rs` has always had the ADVANCE arm, and has always declined it two
-    /// lines later (`Unsupported::MovedShootLos`): `sees`/`_los_clear` are read
+    /// lines later (`Unsupported::MovedShootLos`): `sees` and `State::los_clear` are read
     /// off rows recorded for the PRE-move centre, and no recorder ever wrote
-    /// the post-move answer, because `_policy_candidates` never paired a shoot
+    /// the post-move answer, because the recorded policy candidates never paired a shoot
     /// with a move. `menu_wide` puts that pairing in the menu, so the resolve
     /// has to be able to answer — from the BOARD, `Terrain::los_blocked` on the
     /// post-move centres, which is the same source `tools/core_selfplay.gd:675`
@@ -803,7 +803,7 @@ pub struct Seams {
     pub tray_exact: bool,
     /// Fantasy-table S2 — DORMANT: with it, the table-style sight sweep also reads
     /// the header's freely placed shelf pieces as boxes (`sight::zones_of_with`), the
-    /// way `TerrainOverlay._sandbox_volumes` does. No header sets it: every corpus
+    /// way the table reads sandbox volumes. No header sets it: every corpus
     /// and rollout reads painted cells only, as recorded. Tests set it.
     #[serde(default)]
     pub shelf_sight: bool,
@@ -891,7 +891,7 @@ impl Seams {
 
 impl Node {
     /// The caster's line-of-sight row for the CAST sub-phase — the answers
-    /// `BattleSim._best_spell_target` (battle_sim.gd:930) gets from `_los_clear`
+    /// `sim::best_spell_target` needs from the recorded line-of-fire check (`State::los_clear`)
     /// with the POST-move centres, which `state_before.los_pairs` (a pre-move
     /// matrix) cannot supply. Read off `state_after.los_pairs`, the same
     /// recorded-Callable-answer trick `cover_dest` uses for terrain.
@@ -1202,7 +1202,7 @@ pub(crate) fn state_of(
         teleport_used: vec![false; n],
         los_pairs: plain.los_pairs.as_ref().map(|rows| {
             // Read the matrix in its own (key-sorted) order and STORE it in
-            // roster order, so `_los_clear`'s port can index it with roster
+            // roster order, so `State::los_clear` can index it with roster
             // indices.
             let raw: Vec<&[u8]> = rows.iter().map(|r| r.as_bytes()).collect();
             let mut m = Vec::with_capacity(n * n);
@@ -1260,7 +1260,7 @@ pub(crate) fn state_of(
         st.mods_base.push(Rc::new(u.mods_base));
         st.los.push(u.los.map(Rc::new));
         // `SoloController.sim_move_bands(su["unit"])` — the LIVE read
-        // `BattleSim.resolve` (:636) and `AiMissionEval._presence` (:602) take
+        // `sim::resolve_with` and `score::presence` take
         // on every call. The act corpus stamps it per activation because the
         // dict it derives from GROWS during a game (battle_sim.gd:1391-1401);
         // the node corpus predates that stamp, and its profile copy of the SAME
@@ -1269,7 +1269,7 @@ pub(crate) fn state_of(
             let mb = st.profiles.list[st.roster.profile[ui]].move_bands;
             Bands { advance: mb.advance, rush: mb.rush, charge: mb.charge }
         }));
-        // `_melee_shroud_charge_in_plain` (battle_sim.gd:1572) takes the pair only
+        // The input to `gate::melee_shroud_charge_in` takes the pair only
         // when the recorded array holds BOTH numbers; anything shorter is "absent".
         st.shroud.push(match u.shroud {
             Some(v) if v.len() >= 2 => Some([v[0], v[1]]),
@@ -1489,7 +1489,7 @@ pub fn state_from_json_with_epoch(
 }
 
 /// The cast-ATTEMPT events of a state — the entries carrying a `spell`, the
-/// table's `_cast_phase` shape (battle_sim.gd:1295-1297). Log lines
+/// table's cast-phase shape (`sim::cast_phase`). Log lines
 /// (`rule`/`log`) are not attempts and are not compared.
 fn cast_attempts(st: &State) -> Vec<&serde_json::Value> {
     st.cast_events.iter().map(|e| &**e).filter(|e| e.get("spell").is_some()).collect()
@@ -1590,7 +1590,7 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         if st.earliest_arrival_round[i] != -1 {
             u.insert("earliest_arrival_round".into(), st.earliest_arrival_round[i].into());
         }
-        // `_apply_expected_wounds` (battle_sim.gd:1050-1059) CREATES the key the
+        // `sim::apply_expected_wounds` CREATES the key the
         // first time a volley lands; a zero carry is indistinguishable from
         // "never touched" and stays absent — plain.rs:506-509 says the same.
         if st.wound_frac[i] != 0.0 {
