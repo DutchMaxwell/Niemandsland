@@ -116,3 +116,27 @@ func test_deployment_starts_clear_and_dice_remain_reachable(timeout := 60000) ->
 	await Boot.settle(get_tree())
 	assert_bool(rail.panel(&"dice").is_visible_in_tree()).is_true()
 	assert_int(_lesson.current_index()).is_equal(0)
+
+
+func test_practice_army_keeps_scout_label_inside_deployment_view(timeout := 60000) -> void:
+	_main.left_panel_scroll.visible = true
+	assert_bool(await _wait_index(1)).is_true()
+	await _main._on_lesson_action(PRACTICE_ARMY)
+	assert_bool(await _wait_index(2)).is_true()
+	_main.opr_army_manager.settle_spawn_drop()
+	await Boot.settle(get_tree())
+	var tray: Node3D = _main.opr_army_manager.army_trays[1]
+	var label := tray.get_node("AmbushScoutLabel_Scout") as Label3D
+	assert_bool(label.is_visible_in_tree()).is_true()
+	var bounds := label.get_aabb()
+	assert_float(bounds.size.x).is_greater(0.0)
+	# Project the shipped widescreen view even when headless uses a square viewport.
+	var camera := _main.get_viewport().get_camera_3d() as Camera3D
+	var lens := Projection.create_perspective(camera.fov, 16.0 / 9.0, camera.near, camera.far)
+	var view := camera.global_transform.affine_inverse()
+	var whole := true
+	for i in 8:
+		var p := view * label.to_global(bounds.get_endpoint(i))
+		var clip := lens * Vector4(p.x, p.y, p.z, 1.0)
+		whole = whole and maxf(absf(clip.x), absf(clip.y)) < clip.w
+	assert_bool(whole).override_failure_message("Scout label crosses the deployment view edge").is_true()
