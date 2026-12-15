@@ -1443,6 +1443,17 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
+## A carrier and its receiver can both have Coordinate. Keep the chain veto and reach in the core.
+func test_coordinate_offers_use_the_core_before_ranking() -> void:
+	var solo := _source("res://scripts/solo/solo_controller.gd")
+	var offer := _span(solo, "func coordinate_candidates(")
+	assert_str(offer).contains(".coordinate_receivers(")
+	assert_str(offer).not_contains("<= range_in")
+	var refusal := _span(solo, "static func coordinate_refusal(")
+	assert_str(refusal).contains(".coordinate_refusal(")
+	assert_str(refusal).not_contains("if bearer_via_coordinate")
+
+
 ## Round flow: the game length, the side on turn at a round start and the walking mission markers are the rules core's
 ## (`NmlCore.final_round`, `first_turn`, `marker_walks`); the table only asks. RED: the table's own `current_round >=`
 ## game-end compare, its `opener if ... else NONE` start, or its mobile/edge/defender marker filter back.

@@ -77,25 +77,52 @@ func _mods_on(u: GameUnit) -> Array:
 	return _main._solo_spell_mods.get(u.get_instance_id(), [])
 
 
-## Compare the same eligible pool and base-edge gaps before either the human offer or the AI ranking.
+class CoordinateProbe:
+	var real := AiEv.core
+	var args: Array = []
+
+	func activation_set(ids, rows, epoch) -> Dictionary:
+		return real.activation_set(ids, rows, epoch)
+
+	func melee_gap(a, b, reach, epoch) -> PackedFloat64Array:
+		return real.melee_gap(a, b, reach, epoch)
+
+	func coordinate_receivers(alive, bearer, reach, gaps) -> PackedInt64Array:
+		args = [alive, bearer, reach, gaps.size()]
+		return PackedInt64Array([2, 1])
+
+	func coordinate_refusal(_alive, _via, _size) -> String:
+		return "chain"
+
+
+func test_coordinate_offer_uses_the_core_order_and_refusal_without_refiltering() -> void:
+	var sc: SoloController = _main.solo_controller
+	var bearer := _reg(E2EBoot.make_unit(_main, 2, "Officer", [_at(0.0)]), ["Coordinate"])
+	var near := _reg(E2EBoot.make_unit(_main, 2, "Near", [_at(5.0)]), [])
+	var far := _reg(E2EBoot.make_unit(_main, 2, "Far", [_at(24.0)]), [])
+	var probe := CoordinateProbe.new()
+	AiEv.core = probe
+	var offered := sc.coordinate_candidates(bearer)
+	var why := SoloController.coordinate_refusal(true, false, offered.size())
+	AiEv.core = probe.real
+	assert_array(probe.args).is_equal([true, 0, 12.0, 3])
+	assert_array(offered).is_equal([far, near])
+	assert_str(why).is_equal("chain")
+
+
+## Hand-written offers pin receiver order independently of the AI ranking and the human menu.
 func _compare_coordinate(sc: SoloController, bearer: GameUnit, expected: Array, reason: String) -> void:
-	var core := CoreActivation.rules_core()
-	var pool := sc.eligible_units_for(int(bearer.unit_properties["player_id"]))
-	var gaps := PackedFloat64Array()
-	for unit: GameUnit in pool:
-		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
 	var alive := not bearer.is_destroyed()
 	var via := bearer.was_activated_via_coordinate()
-	var indices: PackedInt64Array = core.coordinate_receivers(alive, pool.find(bearer),
-			SoloController.coordinate_range_of(bearer), gaps)
-	var actual: Array = []
-	for index in indices:
-		actual.append(pool[index])
-	var live := sc.coordinate_candidates(bearer)
+	var actual := sc.coordinate_candidates(bearer)
 	assert_array(actual).is_equal(expected)
-	assert_array(actual).is_equal(live)
-	assert_str(core.coordinate_refusal(alive, via, actual.size())).is_equal(reason)
-	assert_str(SoloController.coordinate_refusal(alive, via, live.size())).is_equal(reason)
+	assert_str(SoloController.coordinate_refusal(alive, via, actual.size())).is_equal(reason)
+
+
+func test_coordinate_accepts_the_exact_edge_and_excludes_the_bearer() -> void:
+	var gaps := PackedFloat64Array([12.0, 0.0, 12.000001])
+	var indices: PackedInt64Array = CoreActivation.rules_core().coordinate_receivers(true, 1, 12.0, gaps)
+	assert_array(Array(indices)).is_equal([0])
 
 
 func test_coordinate_core_matches_offer_order_tie_and_chain_refusal() -> void:
