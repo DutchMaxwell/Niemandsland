@@ -113,6 +113,11 @@ static func targeting_unit(main: Node) -> GameUnit:
 	return main._solo_target_mode.get("unit")
 
 
+## Send a pick or a cancellation through the same handler as a click on a unit.
+static func targeting_input(main: Node, event: InputEvent) -> void:
+	await main._solo_targeting_input(event)
+
+
 static func click_target(main: Node, target: GameUnit) -> bool:
 	var cam: Camera3D = main.get_viewport().get_camera_3d()
 	if cam == null:

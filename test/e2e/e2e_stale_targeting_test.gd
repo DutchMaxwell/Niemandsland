@@ -378,11 +378,11 @@ func test_fight_prompts_for_an_enemy_with_the_log_closed_and_clears_on_escape() 
 		miss.pressed = true
 		miss.button_index = MOUSE_BUTTON_LEFT
 		miss.position = Vector2(5, 5)
-		await _main._solo_targeting_input(miss)
+		await SoloHarness.targeting_input(_main, miss)
 		assert_bool(hint.is_visible_in_tree()).is_true()
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
 	esc.pressed = true
-	await _main._solo_targeting_input(esc)
+	await SoloHarness.targeting_input(_main, esc)
 	await _runner.simulate_frames(2)
 	assert_object(_main.get_node_or_null("UI/FightTargetHint")).is_null()
