@@ -142,8 +142,8 @@ use super::*;
     }
 
     /// Out of reach is out of mind: an enemy beyond 18" is no legal pick, so
-    /// no die is drawn at all (the table's `_solo_utility_target` returns
-    /// null and the resolver skips, main.gd:17012-17013).
+    /// no die is drawn at all (the table's original utility target search returns
+    /// null and the resolver skips, as in `sim::tray_fatigue_debuff`).
     #[test]
     fn no_enemy_in_reach_draws_no_die() {
         let (mut st, statics) = fatigue_line(7);

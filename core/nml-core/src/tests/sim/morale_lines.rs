@@ -5,7 +5,7 @@ use crate::logline::Category;
     // ---- One-core P3 step 26: the core says the table's morale outcome lines, byte for byte ----
 
     /// Step 23's plain volley with Def at Quality 4+: 7 failed saves leave it at 3/10, so it tests morale. After
-    /// the morale die (stamp 3) the table's outcome line (`_solo_morale_test`'s match, main.gd:13170-13184), as
+    /// the morale die (stamp 3) the table's outcome line (`sim::tray_morale_step`'s match), as
     /// step 23 pinned it for seed 57 (face 6) and seed 0 (face 3). RED: drop the em dash and the Shaken case fails.
     #[test]
     fn a_supplied_volley_says_the_tables_morale_line() {
@@ -44,7 +44,7 @@ use crate::logline::Category;
         assert_eq!(texts, [(1, "Def fails morale at half strength — ROUTS".to_string())]);
     }
 
-    // ---- The table's "gets +N to morale test rolls" line before the test die (`_solo_morale_test`) ----
+    // ---- The table's "gets +N to morale test rolls" line before the test die (`sim::say_morale_bonus`) ----
 
     /// The words of the lines said before the morale die: `att_def`'s Def at 4+ with 10 models, 5 standing (the
     /// half-strength fixture of the Rout test above), a stamped bonus of `bonus` of which `rating` is the Morale(X)
@@ -83,7 +83,7 @@ use crate::logline::Category;
         assert!(lines_before_the_die(2, 2, "", true, 6).is_empty());
     }
 
-    /// A Shaken unit fails its test without a die and the table says so before the outcome (`_solo_morale_test`'s "is already Shaken" line).
+    /// A Shaken unit fails its test without a die and the table says so before the outcome (`sim::tray_morale_step`'s "is already Shaken" line).
     /// RED on main: the outcome line stood alone.
     #[test]
     fn a_shaken_unit_says_it_fails_its_test_without_a_die() {
@@ -115,7 +115,7 @@ use crate::logline::Category;
     }
 
     /// No Retreat's self-wounds land before the table writes its outcome: "has No Retreat", the wounds and models it cost
-    /// (`_solo_apply_wounds`), then "passes morale". The landing report that follows the test says them ahead of the outcome
+    /// (`sim::land_chain_report_said`), then "passes morale". The landing report that follows the test says them ahead of the outcome
     /// line; the landing itself is one record, unchanged. RED on main: the outcome came first and the wounds after it.
     #[test]
     fn no_retreat_self_wounds_are_said_ahead_of_the_outcome_line() {

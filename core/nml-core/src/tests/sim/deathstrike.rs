@@ -6,7 +6,7 @@ use super::*;
     /// pools [1,3,1]: the two outer models die, the middle survives on 1
     /// wound left — the striker faces a 4-die save batch at its own Defense,
     /// AP 0, the lash lands on the striker, and the returned TALLY credit
-    /// stays 0 (main.gd:6174 touches no `_solo_retaliate_credit`).
+    /// stays 0 (the Deathstrike block touches no `_solo_retaliate_credit`).
     #[test]
     fn deathstrike_throws_two_hits_per_killed_model_at_the_striker() {
         let (mut st, mut statics) = duel(0);
@@ -47,7 +47,7 @@ use super::*;
 
     /// (c) The dying lash is NOT a Retaliate: even with the lash landing on
     /// the striker, the returned tally credit stays exactly what the Retaliate
-    /// block left it (0 here) — main.gd:6174 runs `_solo_deathstrike_hits`
+    /// block left it (0 here) — `sim::strike_phase_closest` resolves Deathstrike
     /// without touching `_solo_retaliate_credit`. RED the moment the credit
     /// line is copied over from the Retaliate block.
     #[test]

@@ -131,7 +131,7 @@ fn the_door_tray_says_the_regeneration_bypass_of_a_strike() {
     assert!(said(vec![], "").iter().all(|l| !l.contains("Regeneration ignored")), "a plain strike says nothing");
 }
 
-/// Lines audit: a Pierce strike names what it ignores on the door tray (the table's `_solo_resolve_saves` says it for strikes too: the
+/// Lines audit: a Pierce strike names what it ignores on the door tray (`say_pierce` emits the table line for strikes too: the
 /// weapon and the target's positive Defense parts, no Cover in melee). RED on main: the melee fold said no Pierce line anywhere.
 #[test]
 fn a_pierce_strike_names_what_it_ignores_on_the_door_tray() {

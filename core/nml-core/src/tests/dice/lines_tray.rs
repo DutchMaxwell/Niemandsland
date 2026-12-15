@@ -33,8 +33,8 @@ fn pierce_gun() -> ShootProfile {
 
 const PIERCE: &str = "Pierce: Rifle ignores Shielded +1, Cover +1";
 
-/// The table's Pierce line (`_solo_resolve_saves`): the weapon's name and every positive Defense part the target holds, in
-/// `_solo_defense_parts` order (Shielded, growth ladder, spell token), Cover last, said for EVERY weapon with hits (twice for two
+/// The table's Pierce line (`say_pierce`): the weapon's name and every positive Defense part the target holds, in
+/// display order (Shielded, growth ladder, spell token), Cover last, said for EVERY weapon with hits (twice for two
 /// shooters, no once-per-volley latch). RED on main: the line was only in `ShootResult.log`, worded with the shooter.
 #[test]
 fn a_pierce_weapon_names_what_it_ignores_on_the_door_tray() {
@@ -67,7 +67,7 @@ fn anti_regen() -> ShootProfile {
 
 const REGEN: &str = "Anti-Regen: Regeneration ignored";
 
-/// The table's `_solo_ignores_regen` line (rules 3.6): a weapon whose Regeneration bypass is a named map-read rule names it when the target
+/// The table's `say_regen_bypass` line (rules 3.6): a weapon whose Regeneration bypass is a named map-read rule names it when the target
 /// really has a Regeneration roll to skip, once per weapon with hits, whether or not a wound got through. RED on main: `out.log` only.
 #[test]
 fn an_anti_regen_weapon_names_its_bypass_on_the_door_tray() {
@@ -81,7 +81,7 @@ fn an_anti_regen_weapon_names_its_bypass_on_the_door_tray() {
     assert_eq!(said(&plain, REGEN), 0, "a plain weapon has no bypass rule to name: {plain:?}");
 }
 
-/// The Surge Mark's own line (`_solo_hits`), in the table's words, when the mark's grant paid at least one 6.
+/// The Surge Mark's own line (`surge_mark_grant`), in the table's words, when the mark's grant paid at least one 6.
 /// RED on main: only `out.log`, worded `Surge Mark: <shooter> — +N bonus hits ... against the marked target (once)`.
 #[test]
 fn a_surge_mark_names_its_bonus_on_the_door_tray() {
@@ -107,7 +107,7 @@ fn unstoppable_gun() -> ShootProfile {
     ShootProfile { rules: vec!["Unstoppable".into()], unstoppable: true, ..rifle(6) }
 }
 
-/// The table says a printed Unstoppable cutting through Regeneration (`_solo_ignores_regen`, the S1-06 arm): `Unstoppable: Regeneration
+/// The table says a printed Unstoppable cutting through Regeneration (`say_regen_bypass`, the S1-06 arm): `Unstoppable: Regeneration
 /// ignored`, once per weapon with hits, only against a target that really has a Regeneration roll (from 73). A Bane weapon answers
 /// silently. RED on main: the core said nothing at all, not even in the recorded log.
 #[test]

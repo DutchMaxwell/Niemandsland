@@ -78,7 +78,7 @@ fn below_73_the_sergeant_never_strikes() {
     assert!(sergeant_lines(&log).is_empty(), "{log:?}");
 }
 
-// ------ The bearer's strike is said on the tray, as the table says it (`_solo_resolve_saves`) ------
+// ------ The bearer's strike is said on the tray, as the table says it (`sergeant_line`) ------
 
 /// The whole squad strikes with 10 of 20 dice hitting: one Sergeant hit. The supplied replay of a seeded run says the
 /// table's line right before the bearer's save batch (the one at AP 1), on the volley leg and on the melee leg alike.
