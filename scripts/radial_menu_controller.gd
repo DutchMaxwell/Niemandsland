@@ -1072,10 +1072,15 @@ func card_toggle_activation(unit: GameUnit) -> void:
 		_toggle_activation({"game_unit": unit})
 
 
+## The primary action starts a player's turn. The separate Activated chip corrects a marker.
+func card_can_start_activation(unit: GameUnit) -> bool:
+	return unit != null and not unit.is_activated and not _is_ai_unit(unit)
+
+
 ## D23 stage 2: the card's "Activate" button — the committed start (main.begin_activation, then the unit
 ## counts as spent). Not a toggle: a unit that already started does nothing here.
 func card_start_activation(unit: GameUnit) -> void:
-	if unit != null and not unit.is_activated:
+	if card_can_start_activation(unit):
 		await _toggle_activation({"game_unit": unit})
 
 
