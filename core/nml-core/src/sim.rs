@@ -8114,8 +8114,8 @@ fn strike_phase_closest(
             }
         }
     }
-    // AIG-G2 R3 rules-must-log (`EPOCH_73_V36`): a Strafing / Crossing Strike weapon never strikes in melee, so every strike names it
-    // once per such weapon of each living member (the table's `_solo_log_crossing_strike_melee`).
+    // Crossing Strike (GF Orc Marauders v3.6.1) only fires during a move through an enemy.
+    // From EPOCH_73_V36, explain each omitted weapon in the melee log, including legacy Strafing profiles.
     if rule_on(seams.rules_epoch, EPOCH_73_V36) && tray.feed().is_some() {
         for (mi, _, _) in parts.iter() {
             let um = &statics[next.roster.profile[*mi]];
@@ -8125,8 +8125,8 @@ fn strike_phase_closest(
             }
         }
     }
-    // G4-C8a rules-must-log: "Who Can Strike" names itself when fewer models strike than live (the table's
-    // MEL-02 line, main.gd `_solo_attack_groups`, which prints the same text without the rule name).
+    // GF Core Rules v3.6.1 p. 1, Melee. When reach limits participation, report how many
+    // of each member's surviving models can strike.
     let who_can_strike: Vec<(i64, String)> = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
         parts.iter().filter(|(mi, sc, _)| sc.strikers < next.alive[*mi]).map(|(mi, sc, _)| {
             let line = format!("{}: {} of {} models are within {}\" and strike", statics[next.roster.profile[*mi]].name,
@@ -8210,12 +8210,14 @@ fn strike_phase_closest(
     let ut = &statics[next.roster.profile[ti]];
     let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, next, ti), statics, next, ti, true, seams.rules_epoch), statics, next, ti, seams), seams.rules_epoch);
     def.side = next.player[ti];
-    // The table's `_solo_log_defense_parts` lines, the first thing `_solo_melee_strike_phase` says: Armor, the Shielded family, then the growth ladder.
+    // Report Armor, Shielded and growth bonuses before the strike, then explain any Sturdy
+    // replacement (AoF Eternal Wardens v3.6.1, Armor, and AoF Dwarves v3.6.1, Enhanced Sturdy).
     crate::dice::say_armor(tray, &def, &ut.name);
     crate::dice::say_shielded(tray, &def, &ut.name);
     crate::dice::say_growth_defense(tray, &def, &ut.name, &growth_defense_parts(statics, next, ti));
     crate::dice::say_sturdy_replaces(tray, &def);
-    // The Guarded family's line, the next one the table says (`_solo_melee_strike_phase`): a charge from over the gate gives the defender +1 Defense.
+    // GF Blessed Sisters v3.6.1, Guarded. Explain the bonus on a charge using the defender's
+    // movement this round. Older replays use the charge distance instead.
     let gate = if def.guarded_charge_over_in > 0.0 { def.guarded_charge_over_in } else { crate::combat::LONG_RANGE_IN };
     if charging && def.guarded && def.guarded_gap_open(charge_from_in, gate) && !def.sturdy_boost_gates_guarded && (seams.tray_exact || def.guarded_charge_over_in > 0.0) {
         let saves = crate::combat::guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
@@ -8343,8 +8345,8 @@ fn strike_phase_closest(
     for (side, line) in who_can_strike {
         say_melee(tray, side, line);
     }
-    // S1-02 rules-must-log (the table's `_solo_melee_strike_phase`, once per member group before its first weapon): a Shaken unit strikes back counting as
-    // Fatigued. The Counter-only pre-phase says nothing; the main phase names each Shaken member (the host's Shaken covers its joined heroes).
+    // GF Core Rules v3.6.1 p. 1, Shaken and Fatigue. Announce a fatigued strike-back once
+    // per affected member outside the Counter-only phase. A Shaken host includes its joined heroes.
     if rule_on(seams.rules_epoch, EPOCH_73_V36) && set != StrikeSet::CounterOnly {
         for (mi, _, _) in &parts {
             if next.shaken[si] || next.shaken[*mi] {
@@ -9655,8 +9657,8 @@ fn tray_charge_closest(
         b += scourge_on_charger;
         let loser_without = melee_loser(next, si, ti, a_base, b_base, seams);
         let loser_with = melee_loser(next, si, ti, a, b, seams);
-        // The table's result line (`_solo_log_melee_result`): what each side TOOK = the enemy's score, with the Fear
-        // and self-inflicted parts named. The Regeneration note is said; the Scourge notes are not (that rule stays off the door).
+        // GF Core Rules v3.6.1 p. 1, Melee Results, and p. 2, Fear. Report the opposing
+        // score as wounds taken. Split out Fear and label the remainder beyond attacks and Fear as self-inflicted.
         let tally = |struck: i64, taken: i64, fear: i64| {
             let mut extra = Vec::new();
             if fear > 0 { extra.push(format!("Fear: {fear}")); }
@@ -9668,7 +9670,7 @@ fn tray_charge_closest(
             None if combined_alive(next, si, seams) <= 0 && combined_alive(next, ti, seams) <= 0 => "both destroyed — no morale test".into(),
             None => "a draw — no morale test".into(),
         };
-        // MEL-10r: only when Regeneration cancelled a wound that would have counted (`_solo_log_melee_result`).
+        // Mention only wounds cancelled during this melee (GF Core Rules v3.6.1 p. 2, Regeneration).
         let cancelled = shot.regen_ignored - regen_ignored_before;
         let regen_note = if cancelled > 0 { format!(" ({cancelled} wound{} cancelled by Regeneration {} not count)", if cancelled == 1 { "" } else { "s" }, if cancelled == 1 { "does" } else { "do" }) } else { String::new() };
         let text = format!("Melee result: {sname} took {}, {tname} took {} — {verdict}{regen_note}",
@@ -9689,7 +9691,8 @@ fn tray_charge_closest(
                 ));
             }
         }
-        // The table's `_solo_log_melee_result` says the notes right after the result line, the charger's side first.
+        // GF War Disciples v3.6.1, Scourge. After the result, explain each side's extra
+        // wounds for scoring and whether they changed the loser, starting with the charger.
         for (n, unit) in [(scourge_on_charger, si), (scourge_on_defender, ti)] {
             if n > 0 {
                 let decides = loser_with == Some(unit) && loser_without != Some(unit);
