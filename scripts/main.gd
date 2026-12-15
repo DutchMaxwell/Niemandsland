@@ -15741,7 +15741,7 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 		return
 	var army = await opr_army_manager.api_client._parse_tts_api_response(text)
 	if army == null or army.units.is_empty():
-		_solo_show_toast("AI list failed to load (network needed for the army book?)")
+		_solo_show_toast("Cannot read saved AI list %s. Choose another army or points value in Opponent…" % file)
 		return
 	army.player_id = slot
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.

@@ -9,7 +9,7 @@ const OLD_CACHE := "user://ai_lists_cache"
 const NEW_CACHE := "user://ai_lists_cache_v36"
 
 
-## main.gd with the toast stubbed; its AiLists is a recorder of every requested CDN path (no bundle, no cache).
+## Capture the table's toast and every requested CDN path. Only the probe file can use the local cache.
 class Probe extends "res://scripts/main.gd":
 	var toasts: Array = []
 
@@ -24,8 +24,8 @@ class Lists extends AiLists:
 		fetched.append(rel_path)
 		return ""
 
-	func local_text(_file: String) -> String:
-		return ""
+	func local_text(file: String) -> String:
+		return super.local_text(file) if file == PROBE_FILE else ""
 
 
 func after_test() -> void:
@@ -34,13 +34,32 @@ func after_test() -> void:
 			DirAccess.remove_absolute("%s/%s" % [d, PROBE_FILE])
 
 
-func test_a_list_is_fetched_from_the_v36_folder() -> void:
-	var probe: Node = auto_free(Probe.new())
-	var lists: Lists = auto_free(Lists.new())
+func _try_list(probe: Probe, lists: Lists, file: String) -> void:
 	probe._ai_lists = lists
-	await probe._load_ai_opponent_list("orc_tribes_1000.json", 2)
+	await probe._load_ai_opponent_list(file, 2)
+
+
+func test_a_list_is_fetched_from_the_v36_folder() -> void:
+	var probe: Probe = auto_free(Probe.new())
+	var lists: Lists = auto_free(Lists.new())
+	await _try_list(probe, lists, "orc_tribes_1000.json")
 	assert_array(lists.fetched).is_equal(["ai_lists_v36/orc_tribes_1000.json"])
 	assert_int(probe.toasts.size()).is_equal(1)
+	assert_str(probe.toasts[0]).contains("not found")
+
+
+func test_a_broken_saved_list_names_the_file_and_another_choice() -> void:
+	var probe: Probe = auto_free(Probe.new())
+	probe.opr_army_manager = auto_free(OPRArmyManager.new())
+	probe.opr_army_manager.api_client = auto_free(OPRApiClient.new())
+	var lists: Lists = auto_free(Lists.new())
+	lists.cache_write(PROBE_FILE, '{"gameSystem":"gf","units":[')
+	for attempt in 2:
+		await _try_list(probe, lists, PROBE_FILE)
+		assert_int(probe.toasts.size()).is_equal(attempt + 1)
+		assert_str(probe.toasts.back()).contains(PROBE_FILE).contains("Choose another").not_contains("network")
+		assert_bool(probe.opr_army_manager.armies.has(2)).is_false()
+	assert_array(lists.fetched).is_empty()
 
 
 ## The delivery probe's default is the v36 manifest the maintainer uploads (no --path needed).
