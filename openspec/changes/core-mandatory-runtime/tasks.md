@@ -15,7 +15,7 @@ parity witnesses of `docs/one_core/PARITY_RULING.md` (D-PAR1) unchanged.
 
 ## 2. dead absent-core branches
 
-- [ ] 2.1 refactor(solo): the M-3 Manual-only doors (`CoreActivation.engine_offered` refusals in `scripts/main.gd` and
+- [x] 2.1 refactor(solo): the M-3 Manual-only doors (`CoreActivation.engine_offered` refusals in `scripts/main.gd` and
   `scripts/rules_automation.gd`, `CoreLoadNotice.ENGINE_OFF_LINE`) and their suites (`test/core_mandatory_test.gd`,
   `test/e2e/e2e_core_mandatory_test.gd`, the no-core case of `test/e2e/e2e_setup_opponent_handover_test.gd`) are
   deleted; the start refusal keeps its own predicate. Depends on 1.1; parallel to the family changes. Proof: no
