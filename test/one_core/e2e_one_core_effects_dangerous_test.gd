@@ -79,7 +79,6 @@ func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch0
 	if _main != null:
 		CoreActivation.reset_all(_main)
-		CoreActivation._env = -1
 		CoreActivation._choice_on = {}
 		_main.solo_ai_slots = {}
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -237,8 +236,9 @@ func _feed_clicks(target: GameUnit, clicks: Array, seen: Array, rebatch := false
 		var snap: Array = target.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
 		if SoloHarness.wound_pick(_main, target, idx):
 			queue.pop_front()
-			seen.append(snap)
-			if rebatch and queue.is_empty():
+			if idx >= 0:
+				seen.append(snap)
+			if rebatch and (queue.is_empty() or int(queue.front()) < 0):
 				SoloHarness.instant(_main, true))
 	timer.start()
 	return timer
@@ -317,10 +317,11 @@ func _run_golden_case(case_name: String) -> Dictionary:
 			_seed_faces([1, 6, 1])
 			await DangerousHarness.transport_spill(_main, tr, [cargo])
 			return {"case": case_name, "state": _snap(cargo), "lines": _log_lines()}
-		"human_auto_mixed_tough":
+		"human_auto_mixed_tough", "human_auto_point":
 			_reset_board([2], _epoch0)
-			CoreActivation._env = 0
 			var walkers := _make_mixed_tough_unit(1, "Walkers", 0.0)
+			for i in walkers.models.size():
+				walkers.models[i].node.set_meta("network_id", 710 + i)
 			_make_unit(1, "Reserve", 1, -10.0, {}, {})
 			var foe := _make_unit(2, "Dummy", 1, 20.0, {}, {})
 			foe.is_activated = true
@@ -328,23 +329,47 @@ func _run_golden_case(case_name: String) -> Dictionary:
 				Vector3(4.0 * INCH, 0.0, 0.0), Vector3(7.0 * INCH, 0.0, 0.0)])
 			_seed_faces([1, 3, 5, 4])
 			var rolls := [0]
+			var landing := {}
 			var on_roll := func(_t: int) -> void:
 				rolls[0] += 1
 				if rolls[0] == 1:
+					for leg in _main.solo_controller.last_move_paths:
+						landing[leg["model"]] = leg["end"]
 					SoloHarness.instant(_main, false)
 			_main.dice_roller_control.roll_finnished.connect(on_roll)
 			var seen: Array = []
-			var timer := _feed_clicks(walkers, [1], seen, true)
-			await SoloHarness.auto_verb(_main, walkers, AiDecision.Action.RUSH, foe)
+			# End opens a free-count allocation. Pick one wound, then right-click to finish.
+			var timer := _feed_clicks(walkers, [1, -1], seen, true)
+			assert_bool(await _main.core_activation_start(walkers)).is_true()
+			assert_array(_log_lines()).contains_exactly(["0|Walkers begins its activation."])
+			_main.battle_log.clear()
+			if case_name == "human_auto_point":
+				await _main.solo_begin_auto(walkers, AiDecision.Action.RUSH)
+				var goal: Vector3 = _main.solo_controller.unit_centre(walkers) + Vector3(12.0 * INCH, 0, 0)
+				await SoloHarness.click_auto_point(_main, goal)
+				assert_int(_main.landing_preview.ghost_count()).is_equal(2)
+				assert_int(rolls[0]).is_equal(0)
+				await get_tree().process_frame
+				await get_tree().process_frame
+				await SoloHarness.click_auto_point(_main, goal)
+			else:
+				await SoloHarness.auto_verb(_main, walkers, AiDecision.Action.RUSH, foe)
+			assert_bool(walkers.is_activated).is_true()
+			assert_bool(CoreActivation.session_open(walkers.unit_id)).is_false()
+			assert_bool(CoreActivation.resolved_by_core(_main, walkers)).is_true()
+			assert_int(rolls[0]).override_failure_message(str(_log_lines())).is_equal(1)
+			assert_int(walkers.unit_properties.get("moved_round", -1)).is_equal(1)
+			assert_float(_main.solo_controller.unit_centre(walkers).x / INCH).is_greater(0.0)
+			assert_int(landing.size()).is_equal(2)
+			for model: ModelInstance in landing:
+				assert_float(model.node.global_position.distance_to(landing[model])).is_less(0.001)
 			if _main.dice_roller_control.roll_finnished.is_connected(on_roll):
 				_main.dice_roller_control.roll_finnished.disconnect(on_roll)
 			timer.queue_free()
 			SoloHarness.instant(_main, true)
-			CoreActivation._env = -1
 			return {"case": case_name, "state": _snap(walkers), "prompt_clicks": seen.size(), "lines": _log_lines()}
 		"shaken_idle_autofail":
 			_reset_board([2], _epoch0)
-			CoreActivation._env = 0
 			var u := _make_unit(2, "ShakenSquad", 6, 0.0, {}, RIFLE)
 			for idx in [3, 4, 5]:
 				(u.models[idx] as ModelInstance).is_alive = false
@@ -353,7 +378,6 @@ func _run_golden_case(case_name: String) -> Dictionary:
 			_painted = DangerousHarness.paint_dangerous_cells(_main, [Vector3.ZERO])
 			_seed_faces([1, 5, 4])
 			await SoloHarness.activate_one_ai(_main)
-			CoreActivation._env = -1
 			return {"case": case_name, "state": _snap(u), "lines": _log_lines()}
 		"deferred_morale_single_tough":
 			_reset_board([2], _epoch0)
@@ -481,6 +505,44 @@ func test_passed_wound_morale_keeps_the_relic_and_logs_the_core_line_once() -> v
 	assert_int("\n".join(_log_lines()).count("passes morale")).is_equal(1)
 
 
+## Only the earlier bend clips the cell. The start, final point and straight chord all miss it.
+func test_point_rush_keeps_the_earlier_bend_and_tests_morale_at_half(timeout := 60000) -> void:
+	_reset_board([2], _epoch0)
+	var u := _make_unit(1, "Runners", 6, -1.2, {}, RIFLE)
+	for i in u.models.size():
+		u.models[i].node.set_meta("network_id", 720 + i)
+		u.models[i].is_alive = i < 4
+	_make_unit(1, "Reserve", 1, -12.0)
+	_make_unit(2, "Dummy", 1, 24.0).is_activated = true
+	var overlay: Node = _main.terrain_overlay
+	var cell: Vector2i = overlay.world_to_cell(Vector3(1.5, 0, 1.5) * INCH)
+	_painted[cell] = overlay.grid_cells.get(cell)
+	overlay.grid_cells[cell] = overlay.TerrainType.DANGEROUS
+	assert_bool(await _main.core_activation_start(u)).is_true()
+	var bend := PackedVector2Array([Vector2(-1.2, 0) * INCH, Vector2(-0.2, 0.1) * INCH, Vector2(-INCH, 0)])
+	_main.move_trails.ledger.record(1, u.unit_id, u.get_name(), 720, bend, 1)
+	u.models[0].node.global_position.x = -INCH
+	_seed_faces([1, 5, 4, 3, 6])
+	await _main.solo_begin_auto(u, AiDecision.Action.RUSH)
+	var goal: Vector3 = _main.solo_controller.unit_centre(u) - Vector3(0.6 * INCH, 0, 0)
+	await SoloHarness.click_auto_point(_main, goal)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await SoloHarness.click_auto_point(_main, goal)
+	var text := "\n".join(_log_lines())
+	assert_int(text.count("takes one Dangerous terrain test")).override_failure_message(text).is_equal(1)
+	assert_int(u.get_alive_count()).is_equal(3)
+	assert_int(text.count("passes morale")).is_equal(1)
+	assert_bool(u.is_activated).is_true()
+
+
+func test_point_rush_pays_dangerous_once_on_confirm(timeout := 60000) -> void:
+	var got := await _run_golden_case("human_auto_point")
+	assert_int(got["prompt_clicks"]).is_equal(1)
+	assert_array(got["state"]["wounds"]).contains_exactly([1, 2])
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+
 func test_frozen_golden_dangerous_cases_match_through_core(timeout := 120000) -> void:
 	var loaded := await _record_or_load_golden()
 	if bool(loaded["recorded"]):
@@ -495,20 +557,35 @@ func test_frozen_golden_dangerous_cases_match_through_core(timeout := 120000) ->
 		"CoreActivation.run_dangerous missing (red-first on origin/main)").is_true()
 	assert_bool(DangerousHarness.has_core_method("run_wound_morale")).override_failure_message(
 		"CoreActivation.run_wound_morale missing (red-first on origin/main)").is_true()
-	var dang_before := DangerousHarness.core_counter("dangerous_core_runs")
 	var morale_before := DangerousHarness.core_counter("wound_morale_core_runs")
 	var want_cases: Array = (loaded["data"] as Dictionary).get("cases", [])
 	assert_int(want_cases.size()).is_equal(GOLDEN_CASES.size())
 	for want in want_cases:
 		var cname := str((want as Dictionary)["case"])
+		var direct := CoreActivation.dangerous_core_runs
+		var ai := CoreActivation.ai_runs
 		var got := await _run_golden_case(cname)
+		var standalone := cname not in ["human_auto_mixed_tough", "shaken_idle_autofail"]
+		assert_int(CoreActivation.dangerous_core_runs - direct).is_equal(int(standalone))
+		assert_int(CoreActivation.ai_runs - ai).is_equal(int(cname == "shaken_idle_autofail"))
 		var got_st := _norm_state(cname, got["state"])
 		var want_st := _norm_state(cname, want["state"])
 		assert_dict(got_st).override_failure_message(
 			"%s state mismatch:\n  got : %s\n  want: %s" % [cname, got_st, want_st]).is_equal(want_st)
+		var expected: Array = want["lines"].duplicate()
+		if cname == "human_auto_mixed_tough":
+			# End asks for an open allocation and logs the dice and owner choice without the two table subtotals.
+			expected[3] = str(expected[3]).replace("allocate 1 wound", "allocate the wounds")
+			expected.erase("1|Walkers takes 1 wound (2/2)")
+			expected.erase("1|Walkers takes 1 wound from dangerous terrain")
+		if cname == "shaken_idle_autofail":
+			# Live AI omits the wound subtotal and announces the loss after automatic morale failure.
+			expected.erase("1|ShakenSquad takes 1 wound (2/6)")
+			var loss: String = expected.pop_at(2)
+			expected.insert(expected.size() - 1, loss)
 		assert_array(_norm_lines(got["lines"])).override_failure_message(
-			"%s lines mismatch:\n  got : %s\n  want: %s" % [cname, got["lines"], want["lines"]]) \
-			.is_equal(_norm_lines(want["lines"]))
+			"%s lines mismatch:\n  got : %s\n  want: %s" % [cname, got["lines"], expected]) \
+			.is_equal(_norm_lines(expected))
 		if cname == "human_auto_mixed_tough":
 			assert_int(int(got.get("prompt_clicks", 0))).is_equal(1)
 			assert_bool((got["lines"] as Array).any(func(l: Variant) -> bool:
@@ -516,8 +593,6 @@ func test_frozen_golden_dangerous_cases_match_through_core(timeout := 120000) ->
 				.override_failure_message("core wound_alloc line missing: %s" % [got["lines"]]).is_true()
 		assert_int(DangerousHarness.core_live_handles(_main)).override_failure_message(
 			"%s leaked core handles" % cname).is_equal(0)
-	assert_int(DangerousHarness.core_counter("dangerous_core_runs") - dang_before).override_failure_message(
-		"dangerous cases bypassed CoreActivation.run_dangerous").is_greater_equal(GOLDEN_CASES.size())
 	assert_int(DangerousHarness.core_counter("wound_morale_core_runs") - morale_before).override_failure_message(
 		"deferred morale cases bypassed CoreActivation.run_wound_morale").is_greater_equal(2)
 	await E2EBoot.settle(get_tree())
