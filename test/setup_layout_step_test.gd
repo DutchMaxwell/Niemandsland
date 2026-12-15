@@ -412,3 +412,14 @@ func test_the_board_card_does_not_repeat_the_startup_check() -> void:
 	var source := FileAccess.get_file_as_string(SCRIPT)
 	assert_str(source).contains("func _refresh(")
 	assert_bool(source.contains("core_loaded") or source.contains('class_exists("NmlCore")')).is_false()
+
+
+func test_theme_rail_counts_the_ready_made_pieces_without_an_empty_grid_percentage() -> void:
+	var step := _step(Vector2(6, 4))
+	_way(step, "theme").pressed.emit()
+	var pieces := TableTheme.load_theme(SetupLayout.THEME_ID).pieces.size()
+	var labels := _rail_texts(step)
+	assert_bool(labels.any(func(l: Label) -> bool: return l.text == "%d PIECES" % pieces)).is_true()
+	assert_bool(labels.any(func(l: Label) -> bool: return l.text.contains("COVERAGE"))).is_false()
+	_way(step, "generated").pressed.emit()
+	assert_bool(_rail_texts(step).any(func(l: Label) -> bool: return l.text.contains(" PIECES · COVERAGE "))).is_true()

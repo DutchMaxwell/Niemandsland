@@ -2722,18 +2722,21 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
     }
 }
 
-/// `RulesRegistry.unit_rule_active` rules_registry.gd:132-137 — the unit carries
-/// it AND the map fields it for this (system, faction). A MISSING map answers
-/// true (the wave-1..4 fallback).
+/// A printed rule needs an automating primitive in its own system and faction.
+/// Only a missing map permits the printed name alone (wave 1–4 fallback).
+/// Read (missing map, live primitive) lazily to keep absent rules out of registry provenance.
+pub fn printed_rule_active(printed: bool, book: impl FnOnce() -> (bool, bool)) -> bool {
+    printed && {
+        let (missing, registered) = book();
+        missing || registered
+    }
+}
+
 pub(crate) fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
-    if !has_special_rule(&p.special_rules, rule) {
-        return false;
-    }
-    let map = reg.rules_for(&p.game_system);
-    if map.empty {
-        return true;
-    }
-    map.has_primitive(&p.faction_folder, rule)
+    printed_rule_active(has_special_rule(&p.special_rules, rule), || {
+        let map = reg.rules_for(&p.game_system);
+        (map.empty, !map.empty && map.has_primitive(&p.faction_folder, rule))
+    })
 }
 
 /// The live Musician bearer gets the printed inches once. Skirmish picks are separate.

@@ -138,13 +138,23 @@ func test_s06_unlucky_melee_keeps_continue_available(timeout := 60000) -> void:
 	assert_bool(_main.has_node("GameOverLayer")).is_true()
 
 
-func _complete_s06(tray_seed: int) -> void:
-	assert_int(_lesson.current_index()).is_equal(0)
-	var alpha := _find("alpha")
-	assert_object(alpha).is_not_null()
-	var target := _find("target")
-	assert_object(target).is_not_null()
+func test_charge_ruler_reads_above_the_bases_then_clears(timeout := 60000) -> void:
+	await _charge_into_contact(_find("alpha"), _find("target"))
+	var hint: SeparationVisualizer = _main.separation_visualizer
+	var label := hint.get_node("SeparationRetreatRulerLabel") as Label3D
+	var line := hint.get_node("SeparationRetreatRuler") as MeshInstance3D
+	assert_bool(label.is_visible_in_tree()).is_true()
+	assert_str(label.text).ends_with(' / 1.0"')
+	assert_int(label.billboard).is_equal(BaseMaterial3D.BILLBOARD_ENABLED)
+	# Clear both ranks of one-inch bases at the lesson camera.
+	assert_float(label.offset.y * label.pixel_size).is_greater(2.0 * INCH)
+	await get_tree().create_timer(1.5).timeout
+	assert_bool(label.is_visible_in_tree()).is_false()
+	assert_bool(line.is_visible_in_tree()).is_false()
+	assert_bool(hint.is_visible_in_tree()).override_failure_message("the warning wall should remain").is_true()
 
+
+func _charge_into_contact(alpha: GameUnit, target: GameUnit) -> void:
 	# Activate on the card, Charge in the Movement row, then a real drag into base contact.
 	Flow.select(_main, alpha)
 	assert_bool(Flow.press(_main, "Activate")).override_failure_message("no Activate button on Alpha's card").is_true()
@@ -155,6 +165,15 @@ func _complete_s06(tray_seed: int) -> void:
 	assert_bool(await _wait_index(2)).override_failure_message("charge reached contact: index=%d gap=%s" % [
 		_lesson.current_index(), str(_lesson._facts.snapshot().tags.get("alpha", {}).get("enemy_gap_in"))]).is_true()   # charge reached contact
 
+
+func _complete_s06(tray_seed: int) -> void:
+	assert_int(_lesson.current_index()).is_equal(0)
+	var alpha := _find("alpha")
+	assert_object(alpha).is_not_null()
+	var target := _find("target")
+	assert_object(target).is_not_null()
+
+	await _charge_into_contact(alpha, target)
 	_main.seed_tray_rng(tray_seed)
 	await _main._run_human_attack(alpha, target, true)
 

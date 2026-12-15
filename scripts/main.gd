@@ -5387,13 +5387,6 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## Announce a successful buff/debuff/utility spell: the effect stays MANUALLY applied (exactly like
 ## every other unautomated rule — the once-per-session log convention), but the human sees WHAT the
 ## spell does: the live army-book spell text (runtime data from the import — never committed).
-## Maintainer rules check (31.07.): a spell's OWN text decides its duration — "next time
-## the effect would apply" persists until consumed; "until the end of the round" (and any
-## unrecognized wording) expires with the round, as before.
-func _solo_spell_lasts_once(caster: GameUnit, spell_name: String, effect: Dictionary = {}) -> bool:
-	return SoloController.spell_lasts_once(opr_army_manager, caster, spell_name, effect)
-
-
 func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
 	if battle_log == null:
 		return
@@ -13205,6 +13198,7 @@ func _setup_battle_log() -> void:
 	battle_log_panel.offset_bottom = 6.0
 	battle_log_panel.grow_vertical = Control.GROW_DIRECTION_END
 	battle_log_panel.bind(battle_log)
+	combat_stage.bind_battle_log(battle_log_panel)
 	battle_log_panel.export_requested.connect(_on_battle_log_export)
 	battle_log_panel.copy_requested.connect(_on_battle_log_copy)
 	battle_log.on_game_started()
@@ -16905,7 +16899,7 @@ func _init_deployment_zones_ui() -> void:
 
 	# Info label explaining where to edit
 	var info_label = Label.new()
-	info_label.text = "(Configure in Map Tool)"
+	info_label.text = "(Configure in Map Layout)"
 	info_label.theme_type_variation = HouseStyle.CAPTION
 	deployment_panel.add_child(info_label)
 
@@ -18160,6 +18154,10 @@ func _init_radial_menu() -> void:
 	separation_visualizer = SeparationVisualizer.new()
 	separation_visualizer.name = "SeparationVisualizer"
 	add_child(separation_visualizer)
+	# The drop check has refreshed the ruler by now. A charge leaves the wall, not a permanent measurement.
+	object_manager.drag_ended.connect(func() -> void:
+		if object_manager._movement_cap == ObjectManager.MovementCap.CHARGE:
+			separation_visualizer.settle_charge())
 
 	# Base-anchored range rings ("auras"): per-model range circles toggled with G on the
 	# selection (local-only display aid). Owns the rings under /root/Main.
