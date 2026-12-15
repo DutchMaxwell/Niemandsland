@@ -549,9 +549,11 @@ func _add_opponent_row(column: VBoxContainer) -> void:
 	column.add_child(row)
 	opponent.changed.connect(func() -> void:
 		online = opponent.who == "online"
-		_opponent_name.text = opponent.label()
+		_opponent_name.text = opponent.summary()
+		if is_instance_valid(_step04) and _step04 is SetupLayoutStep:
+			(_step04 as SetupLayoutStep).set_opponent_summary(_opponent_name.text)
 		if _summary.has("Opponent"):
-			_summary.Opponent.text = opponent.label())
+			_summary.Opponent.text = _opponent_name.text)
 
 
 ## The inner pages: "who" (step 04) or "layout" (step 05) in place of steps 01-03 and the summary; "" is state one.
@@ -571,7 +573,7 @@ func _show_state(state: String) -> void:
 	get_child(0).add_child(_step04)
 	_step04.connect("create_requested", _confirm)
 	if state == "layout":
-		_step04.call("setup", layout, values + [opponent.label()])
+		_step04.call("setup", layout, values + [opponent.summary()])
 		_step04.connect("change_requested", func(step: int) -> void: _show_state("who" if step == 4 else ""))
 	else:
 		_step04.call("setup", opponent, values + [layout.label()])
