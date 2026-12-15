@@ -29,6 +29,7 @@ var left: VBoxContainer
 var _layout: SetupLayout
 var _cards: Dictionary = {}
 var _note: Label
+var _last_layout_note := ""
 var _file: FileDialog
 var _legend: HBoxContainer
 var _facts: Label
@@ -466,7 +467,10 @@ func _refresh() -> void:
 		HouseStyle.set_selected(_zones[i], i == _layout.editor.deployment_type)
 	var count: int = _layout.editor.mission_objectives.size()
 	_objectives.text = "No objectives placed" if count == 0 else "%d objective%s placed" % [count, "" if count == 1 else "s"]
-	_note.text = _layout.note if not _layout.note.is_empty() else _note.text
+	# A file or board code error can share this label. Only clear the layout's own message.
+	if not _layout.note.is_empty() or _note.text == _last_layout_note:
+		_note.text = _layout.note
+	_last_layout_note = _layout.note
 	for way: String in _cards:
 		var card: Button = _cards[way]
 		var on := way == _layout.way
