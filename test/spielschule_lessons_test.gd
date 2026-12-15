@@ -99,6 +99,14 @@ func test_s05_has_five_steps_and_holds_the_ai() -> void:
 	assert_str(SpielschuleLessons.ai_mode("S-05")).is_equal("hold")
 
 
+func test_melee_wrap_up_explains_separation_and_the_optional_survivor_move() -> void:
+	var last: Dictionary = SpielschuleLessons.steps_for("S-06").back()
+	assert_str(last.id).is_equal("consolidate")
+	assert_str(last.text).contains("chargers move back 1\" if possible")
+	assert_str(last.text).contains("survivor may move up to 3\"")
+	assert_str(last.text).contains("Battle Log")
+
+
 func test_s06_has_six_steps_and_holds_the_ai() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-06")).has_size(6)
 	assert_str(SpielschuleLessons.ai_mode("S-06")).is_equal("hold")
