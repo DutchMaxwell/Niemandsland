@@ -7843,6 +7843,11 @@ func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, expl
 		_status_plate(_solo_toast, STATUS_LANE_TOAST)
 		_solo_toast.gui_input.connect(_on_solo_toast_gui_input)
 		$UI.add_child(_solo_toast)
+	if _scenario_mode:
+		# The same label is reused after the player dismisses the lesson card.
+		var card := get_node_or_null("UI/LessonCard") as LessonCard
+		_solo_toast.position.y = card.get_rect().end.y + HouseStyle.GAP_ROW \
+			if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
 	_solo_toast.text = text
 	_solo_toast.visible = true
 	_solo_toast_gen += 1
