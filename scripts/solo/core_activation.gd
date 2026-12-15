@@ -185,8 +185,7 @@ static func hotseat_room(main) -> bool:
 ## The engine resolves at this table: an AI seat, an agreed Automatic online room, or (P4.D-43c) a
 ## local hotseat Automatic table. Manual rooms: false.
 static func applies(main) -> bool:
-	return enabled() and ClassDB.class_exists("NmlCore") \
-		and (not main.solo_ai_slots.is_empty() or main._online_turn_room() or hotseat_room(main))
+	return enabled() and (not main.solo_ai_slots.is_empty() or main._online_turn_room() or hotseat_room(main))
 
 
 ## P4.0-6: the per-choice switch. A choice id's prefix (`takedown_model:<shooter>:<target>`) names its

@@ -6,13 +6,11 @@ extends GdUnitTestSuite
 func after_test() -> void:
 	OS.unset_environment("NML_LEAF_OPENER")
 	auto_free(SoloController.new())._apply_aifix(null)   # resets the per-pick statics (brain_knobs off)
-	BattleSim._core_env = -1
 
 
 ## A solo controller that reads as "core wanted + loaded + brain accepted" without a real GDExtension.
 func _brain_wired_solo() -> SoloController:
 	var solo: SoloController = auto_free(SoloController.new())
-	BattleSim._core_env = 1
 	solo._core_node = auto_free(Node.new())
 	solo.shipped_brain_sha = "test"
 	assert_bool(solo.shipped_brain_ready()).is_true()

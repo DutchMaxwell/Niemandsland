@@ -7,13 +7,11 @@ extends GdUnitTestSuite
 func after_test() -> void:
 	OS.unset_environment("NML_BRAIN_BREADTH")
 	auto_free(SoloController.new())._apply_aifix(null)   # resets the per-pick statics (brain_knobs off)
-	BattleSim._core_env = -1
 
 
 ## A solo controller that reads as "core wanted + loaded + brain accepted" without a real GDExtension.
 func _brain_wired_solo() -> SoloController:
 	var solo: SoloController = auto_free(SoloController.new())
-	BattleSim._core_env = 1
 	solo._core_node = auto_free(Node.new())
 	solo.shipped_brain_sha = "test"
 	assert_bool(solo.shipped_brain_ready()).is_true()
@@ -78,8 +76,8 @@ func test_brain_wired_header_carries_top_k_128() -> void:
 
 
 func test_no_brain_keeps_the_core_default() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	var solo: SoloController = auto_free(SoloController.new())
+	solo._core_node = auto_free(Node.new())   # Loaded core, no accepted brain.
 	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
 	var k := _knobs()
 	assert_bool(k.has("brain_breadth")).is_false()
