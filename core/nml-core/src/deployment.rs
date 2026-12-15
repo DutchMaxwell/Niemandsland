@@ -5558,8 +5558,8 @@ pub struct ArrivalBreach {
     pub repel: bool,
 }
 
-/// D7 (M5) — which ring a human Ambush arrival breaches worst. `own_in` is the arriver's ring (GF v3.6 p.13 Ambush
-/// "over 9" away from enemy units", Infiltrate "over 3""), `enemies` one `(gap_in, repel_in)` per enemy unit on the
+/// D7 (M5) — which ring a human Ambush arrival breaches worst. `own_in` is the arriver's ring (GF/AoF Core Rules 3.6.1 p.2
+/// Ambush "over 9" away from enemy units", Infiltrate "over 3""), `enemies` one `(gap_in, repel_in)` per enemy unit on the
 /// table: its nearest base-to-base gap (infinite = no pair) and its Repel Ambushers ring ("Enemy units using Ambush
 /// must be set up over 12" away from this model's unit"; 0 = none). Each enemy needs the wider of the two rings; the
 /// breach that falls shortest of its ring wins, the first on a tie. `None` = no ring breached. A human breach is
@@ -5567,9 +5567,13 @@ pub struct ArrivalBreach {
 pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBreach> {
     let mut worst: Option<ArrivalBreach> = None;
     for &(gap_in, repel_in) in enemies {
-        let need = own_in.max(repel_in);
+        let ring = own_in.max(repel_in);
+        // The table converts metres back to inches. Restore a whole-inch ring only on an exact
+        // round trip (e.g. 12 becomes 11.999999999999998). Never round the measured gap.
+        let whole = ring.round();
+        let need = if whole * crate::IN2M / crate::IN2M == ring { whole } else { ring };
         let deeper = worst.is_none_or(|w| need - gap_in > w.ring_in - w.gap_in);
-        if gap_in < need && deeper {
+        if gap_in <= need && deeper {
             worst = Some(ArrivalBreach { gap_in, ring_in: need, repel: repel_in > own_in });
         }
     }
