@@ -38,6 +38,7 @@ var _preview_army: OPRApiClient.OPRArmy = null
 
 ## API Client for parsing
 var api_client: OPRApiClient
+var _load_generation := 0
 ## The table's armies by seat (main sets it): an import into a held seat asks first. Null = no question.
 var army_manager: OPRArmyManager = null
 ## Where the recent lists are kept (tests hand in a temporary file).
@@ -337,6 +338,8 @@ func _on_paste_link() -> void:
 
 
 func _on_fetch_from_link() -> void:
+	if fetch_btn.disabled:
+		return
 	var link = share_link_input.text.strip_edges()
 	if link.is_empty():
 		_set_status("No link entered", HouseStyle.TONE_WARN)
@@ -348,8 +351,12 @@ func _on_fetch_from_link() -> void:
 	import_btn.disabled = true
 	fetch_btn.disabled = true
 
-	# Fetch from API
-	_preview_army = await api_client.import_from_share_link(link)
+	# Cancel may have reopened this sheet even for the same link.
+	var generation := _load_generation
+	var result := await api_client.import_from_share_link(link)
+	if generation != _load_generation:
+		return
+	_preview_army = result
 	fetch_btn.disabled = false
 	if _preview_army and _preview_army.units.size() > 0:
 		_set_status("Loaded!", HouseStyle.TONE_OK)
@@ -490,6 +497,10 @@ func _on_cancel() -> void:
 
 
 func _reset_dialog() -> void:
+	_load_generation += 1
+	if fetch_btn.disabled:
+		api_client.cancel_pending_import()
+		fetch_btn.disabled = false
 	_preview_army = null
 	share_link_input.text = ""
 	link_status_label.text = ""
