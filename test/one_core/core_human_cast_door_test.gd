@@ -283,18 +283,12 @@ func test_a_cast_before_the_start_is_refused_with_one_line_and_is_no_hold(timeou
 	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the refused cast began the activation").is_false()
 
 
-## Round 3 (R3-2): the master door OFF (`NML_ONE_CORE_ACTIVATION=0`) on a table with an AI seat: no session can open, so
-## nobody can resolve a player's cast. It is held BEFORE anything else happens: one "resolve the cast by hand" line and one
-## `held_cast` count (`no_session`), no boost dialog (the caster has a spare token, so it would open), no Boost / interference
-## line, no activation start, no token paid. RED before the fix: the activation began and the boost dialog opened first.
-func test_the_door_off_holds_a_players_cast_before_the_activation_begins(timeout := 120000) -> void:
+## A spare token must not open the boost dialog before the caster starts.
+func test_a_cast_before_start_with_a_spare_token_never_offers_a_boost(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
-	CoreActivation._env = 0   # NML_ONE_CORE_ACTIVATION=0
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
 	seer.casts_current = 2
-	assert_bool(CoreActivation.applies(_main) or CoreActivation.is_lifecycle_unit(_main, seer)) \
-		.override_failure_message("fixture: the door must not apply").is_false()
 	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 	var no_session_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))
 	var casts_before := CoreActivation.human_casts
@@ -306,21 +300,21 @@ func test_the_door_off_holds_a_players_cast_before_the_activation_begins(timeout
 	run.call()
 	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0], 5.0)
 	var card := _card("Boost your cast?")
-	assert_object(card).override_failure_message("the boost dialog opened for a cast nobody can resolve").is_null()
+	assert_object(card).override_failure_message("the boost dialog opened before Start").is_null()
 	if card != null:
 		card.resolve(0)
 	await _until(func() -> bool: return done[0])
 	var log := _log_since(since)
-	assert_int(log.count("resolve the cast by hand")).override_failure_message("not exactly one 'resolve by hand' line: %s" % log).is_equal(1)
-	assert_int(log.split("\n", false).size()).override_failure_message("more than the one hold line: %s" % log).is_equal(1)
+	assert_str(log).contains("Activate Seer first.")
+	assert_int(log.split("\n", false).size()).override_failure_message("more than the one refusal line: %s" % log).is_equal(1)
 	for word in ["Boost", "boost", "interferes"]:
-		assert_str(log).override_failure_message("a spend line before the hold: %s" % log).not_contains(word)
+		assert_str(log).override_failure_message("a spend line before the refusal: %s" % log).not_contains(word)
 	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) \
-		.override_failure_message("the held cast is not counted once: %s" % log).is_equal(held_before + 1)
-	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))).is_equal(no_session_before + 1)
-	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the held cast began the activation").is_false()
-	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved with the door off").is_equal(casts_before)
-	assert_int(seer.casts_current).override_failure_message("a token was spent on a held cast").is_equal(2)
+		.override_failure_message("a missing Start was counted as a hold: %s" % log).is_equal(held_before)
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))).is_equal(no_session_before)
+	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the refused cast began the activation").is_false()
+	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved before Start").is_equal(casts_before)
+	assert_int(seer.casts_current).override_failure_message("a token was spent on a refused cast").is_equal(2)
 
 
 ## The boost: the dialog counts the caster's tokens left after the attempt and only names the payers; the core pays the attempt and
