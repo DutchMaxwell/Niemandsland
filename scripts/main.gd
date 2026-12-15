@@ -16890,7 +16890,7 @@ func _init_deployment_zones_ui() -> void:
 
 	# Info label explaining where to edit
 	var info_label = Label.new()
-	info_label.text = "(Configure in Map Tool)"
+	info_label.text = "(Configure in Map Layout)"
 	info_label.theme_type_variation = HouseStyle.CAPTION
 	deployment_panel.add_child(info_label)
 

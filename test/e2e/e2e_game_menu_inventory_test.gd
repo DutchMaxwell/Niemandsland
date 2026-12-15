@@ -35,7 +35,7 @@ const GRAPHICS := ["Performance", "Low", "Medium", "High", "Ultra"]
 const TOOLTIPS := ["Sort Table", "Next Round", "Settings", "Opponent…"]
 ## Row 6: deployment zones and the phase gate (the host tools show only to the host of a live session).
 const DEPLOY_BUTTONS := ["Show Deployment Zones", "Flip Zone Colours", "Start Game"]
-const DEPLOY_LABELS := ["Deployment Zones:", "(Configure in Map Tool)"]
+const DEPLOY_LABELS := ["Deployment Zones:", "(Configure in Map Layout)"]
 ## Row 5 with two imported armies (no army object: "Army"); the grade picker joins the AI seat's row.
 const SOLO_BUTTONS := ["Fast AI (short pauses)", "AI reasoning in the log", "AI plays P1 — Army",
 	"AI plays P2 — Army", "Start Deployment"]
