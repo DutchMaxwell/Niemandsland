@@ -475,7 +475,7 @@ func test_compulsory_pullback_after_failed_morale_is_not_a_shaken_drag() -> void
 	assert_bool(att.is_shaken).override_failure_message(text).is_true()
 	assert_str(text).contains("Runner fails morale").contains("automatic post-melee move").contains("Runner moves back 1\"")
 	assert_str(text).not_contains("moved while Shaken")
-	await _runner.simulate_frames(2)
+	await E2EBoot.settle(get_tree())
 	RosterSweep.free_units(_main, [att, foe])
 
 
