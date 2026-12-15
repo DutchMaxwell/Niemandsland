@@ -4069,13 +4069,10 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 
 
 func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
-	# YOU win: choose your edge — NACHTMAHR takes the opposite one.
-	# The labels name what the player SEES: the near edge is the one on his side of the camera.
-	# NACHTMAHR always takes the other one.
-	# The labels name the zones the table is already SHOWING him, not an abstract edge.
+	# Preview the two edges while the choice is open, including on a fresh table with no zones drawn.
 	_solo_deploy_ui_show("Roll-off %d:%d — YOU win and deploy first.\nWhich deployment zone do you take?" % [you_roll, ai_roll],
 		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
-		"Take the other zone", func() -> void: _solo_deploy_pick_side(true))
+		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
 
 
 ## Fire one strip button. The callbacks used to live inside `_solo_deploy_fsm`, which is REASSIGNED
@@ -4103,7 +4100,9 @@ func _solo_strip_fire(cb: Callable, which: String) -> void:
 ## The deployment hand-over panel (maintainer flow): ONE persistent bottom-centre panel with a
 ## status line and up to two buttons — every human placement is handed over by CLICK, never by
 ## drop guessing. Buttons dispatch through the fsm so the panel is rebuilt-free between states.
-func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable()) -> void:
+func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable(), preview_zones := false) -> void:
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_preview(preview_zones)
 	if _solo_deploy_ui == null or not is_instance_valid(_solo_deploy_ui):
 		_solo_deploy_ui = CanvasLayer.new()
 		_solo_deploy_ui.layer = 85
@@ -4185,6 +4184,8 @@ func _solo_board_prompt(text: String, b1: String, b2: String = "") -> int:
 
 
 func _solo_deploy_ui_hide() -> void:
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_preview(false)
 	if _solo_deploy_ui != null and is_instance_valid(_solo_deploy_ui):
 		_solo_deploy_ui.visible = false
 

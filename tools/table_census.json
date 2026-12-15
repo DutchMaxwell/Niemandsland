@@ -220,6 +220,7 @@
         "scripts/main.gd:_solo_deploy_ui_drag": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_hide": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_show": "deployment panel: shows a prompt and relays the click",
+        "scripts/terrain_overlay.gd:set_deployment_preview": "deployment panel: previews the zone meshes for the edge choice, decides nothing",
         "scripts/main.gd:_solo_human_zone_is_neg_z": "reads which table edge the overlay shows as the player's",
         "scripts/main.gd:_solo_lock_table_to_units": "limits the mouse to the units a prompt names",
         "scripts/main.gd:_solo_log_scout_deployment": "builds a log or prompt text from values other functions decided",
