@@ -187,6 +187,19 @@ func _complete_s06(tray_seed: int) -> void:
 	assert_bool(_main.has_node("GameOverLayer")).override_failure_message("Game over covers Continue at the pile-in step").is_false()
 	assert_bool(await _continue_and_wait(3)).is_true()   # pile-in read
 	assert_bool(await _continue_and_wait(4)).is_true()   # strike-back read
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var panel := _main.battle_log_panel as BattleLogPanel
+	var initial := card.get_global_rect()
+	panel.set_open(true)
+	await Boot.settle(get_tree())
+	assert_bool(panel.is_visible_in_tree()).is_true()
+	assert_bool(card.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(panel.get_global_rect())).override_failure_message(
+		"Lesson %s covers the open Battle Log %s" % [card.get_global_rect(), panel.get_global_rect()]).is_false()
+	assert_bool(card.get_viewport_rect().encloses(card.get_global_rect())).is_true()
+	panel.set_open(false)
+	await Boot.settle(get_tree())
+	assert_bool(card.get_global_rect().is_equal_approx(initial)).is_true()
 	assert_bool(await _continue_and_wait(5)).is_true()   # the last read; the chapter completes
 
 	var progress := SpielschuleProgress.new(TEST_CFG)
