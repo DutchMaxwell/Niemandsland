@@ -1,6 +1,6 @@
 extends SceneTree
-## One core C-7: the roster sweep as a command (harness: test/one_core/roster_sweep.gd). Boots the real main.tscn with the one-core
-## kill switch OFF (the table half is the OLD table), loads every list of the given directories (`<faction>_<points>.json` or any
+## One core C-7: the roster sweep as a command (harness: test/one_core/roster_sweep.gd). Boots the real main.tscn,
+## loads every list of the given directories (`<faction>_<points>.json` or any
 ## list JSON), pairs them in a ring per game system and runs every unit of every list as a shooter and as a target, `--seeds` times,
 ## on the table and on the core. Writes <out>/{sweep_table,sweep_core}.jsonl (the parity files), verdicts.jsonl, coverage.json, uncovered.txt.
 ##
@@ -51,7 +51,6 @@ func _run(args: Array) -> void:
 		quit(2)
 		return
 	ProjectSettings.set_setting("niemandsland/harness_mode", true)
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
 	change_scene_to_file("res://scenes/main.tscn")
 	var main := await _boot()
 	if main == null:

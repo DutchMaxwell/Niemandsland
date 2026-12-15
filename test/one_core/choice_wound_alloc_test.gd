@@ -101,14 +101,12 @@ func before_test() -> void:
 	SoloHarness.instant(_main, false)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	CoreActivation._env = 1
 	# hero_morale is probed for every human unit (the core decides where a Hero lends): off here, these cases pin wound_alloc
 	CoreActivation._choice_on = {"wound_alloc": true, "hero_morale": false}
 
 
 func after_test() -> void:
 	CoreActivation._choice_on = {}
-	CoreActivation._env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		_main.network_manager = _real_net

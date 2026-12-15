@@ -34,7 +34,6 @@ func before_test() -> void:
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -93,7 +92,6 @@ func _chain() -> Dictionary:
 ## door shoots; false from the door would mean the table is left to resolve it.
 func _door_fire(attacker: GameUnit, target: GameUnit) -> void:
 	AiActRecorder.rules_epoch = _epoch_before   # the live epoch: the core shoots a dead-host chain from EPOCH_83_LONE_HERO_TARGET on
-	CoreActivation._env = 1
 	assert_bool(CoreActivation.open_session(_main, attacker)).override_failure_message("no activation session for the attacker").is_true()
 	var took: bool = await CoreActivation.human_shoot(_main, attacker, target)
 	assert_bool(took).override_failure_message("the core door did not take the volley (the table would resolve it)").is_true()
@@ -108,7 +106,6 @@ func _door_volley(shooter: GameUnit) -> void:
 	_main.solo_controller.ai_slot = 1
 	_main.solo_controller.human_slot = 2
 	_main.opr_army_manager.current_round = 1
-	CoreActivation._env = 1
 	_main.seed_tray_rng(7)
 	var runs := CoreActivation.ai_runs
 	_main._solo_core_ai_h = CoreActivation.capture(_main)

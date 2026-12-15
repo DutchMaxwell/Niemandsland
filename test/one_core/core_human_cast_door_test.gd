@@ -159,7 +159,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
@@ -170,7 +169,6 @@ func after_test() -> void:
 		_main.network_manager = _real_net
 		_main.radial_menu_controller.network_manager = _real_net
 		Harness._free_units(_main, _units)
-	CoreActivation._env = -1
 	_units.clear()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

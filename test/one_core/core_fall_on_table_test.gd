@@ -32,7 +32,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -74,7 +73,6 @@ func test_a_core_fall_lands_at_the_foot_with_its_wounds(do_skip := not ClassDB.c
 		(ms[k] as ModelInstance).node.global_position = ledge[0] + Vector3(0, 0, (k - 1) * 1.2 * INCH)
 		(ms[k] as ModelInstance).node.set_meta("network_id", 901 + k)
 		(ms[k] as ModelInstance).node.set_meta("model_instance", ms[k])
-	CoreActivation._env = 1
 	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	_main.seed_tray_rng(0)   # seed 0: the jump misses, the fall wounds the model once - it dies (Tough 1)
 	var lines: Array = []

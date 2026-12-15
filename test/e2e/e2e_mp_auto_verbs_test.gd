@@ -14,7 +14,6 @@ var _net: Node
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the rules core on: the Auto verbs run inside the unit's open activation and shoot through the core
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	E2EBoot.arm_harness_mode()
@@ -29,7 +28,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	_end_session()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

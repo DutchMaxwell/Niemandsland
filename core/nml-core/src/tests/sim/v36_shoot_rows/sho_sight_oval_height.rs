@@ -1,5 +1,5 @@
 //! AI-G4 C-SIGHT: the table reads a model's sight height off its base size, and an OVAL base feeds the MEAN of
-//! its two axes into the height table (`_solo_model_base_mm`). The core read the circumscribing radius instead and
+//! its two axes into the height table (`sight::model_height_shaped_m`). The core read the circumscribing radius instead and
 //! so stood an oval cavalry model about 1.3" taller than the table does. From `EPOCH_73_V36` the volley's sight
 //! (blockers and the two eyes) takes the height from the profile's `base_w_mm` / `base_d_mm`; below it nothing moves.
 use super::super::*;

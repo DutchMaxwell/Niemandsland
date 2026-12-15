@@ -128,7 +128,7 @@ fn g1b_the_pure_charge_gate_reproduces_the_root_pair_matrix() {
             let (ai, vi) = (idx(&act.state, ak), idx(&act.state, vk));
             // `AiActRecorder._charge_illegal_matrix` (act_recorder.gd:225-227):
             // the ROOT gap is the model-to-model distance minus CONTACT_IN,
-            // floored at 0 — not the edge gap `_best_charge` uses.
+            // floored at 0 — not the edge gap `menu::best_charge` uses.
             let gap = (nml_core::geom::dist_in(
                 &act.state.positions[ai],
                 &act.state.positions[vi],
@@ -363,7 +363,7 @@ fn the_shoot_los_gate_is_inert_on_a_recorded_arena_menu() {
 
 /// NML-1161 RED — and load-bearing where the TRAINER lives. Self-play stamps a
 /// `los_pairs` matrix (`tools/core_selfplay.gd:675`), and the resolve refuses a
-/// blocked pair (`sim.rs`, `sees` AND `_los_clear`) while the menu today asks
+/// blocked pair (`sim.rs`, `sees` AND `sim::los_clear`) while the menu today asks
 /// only `sees`. Blank the matrix over every ordered pair and the menu must lose
 /// exactly its shoot targets — with the gate off it keeps them, offering shots
 /// the resolve would drop, each of them a state bit-equal to plain HOLD.

@@ -1,6 +1,6 @@
 //! G4R4 row C-GRANTED-BANE: a cast that hands the shooter "Bane when Shooting" ("Breath of Change") makes its ranged
 //! weapons Bane weapons for the volley: the defender re-rolls its unmodified Defense 6s. The table reads the live grant
-//! (`_solo_striker_has_bane`); the core's live context had no Bane grant to read, so the re-roll never happened.
+//! (now `sim::ctx_live` sets `bane_grant`); the core's live context had no Bane grant to read, so the re-roll never happened.
 //! From `EPOCH_73_V36` the volley reads it (battle log: "Bane when Shooting: ... re-rolls N unmodified Defense 6s").
 //! Replay row: gf_1000_net_037 act 10 (the harness half, carrying the cast's token into the act's `pre` block, is a
 //! separate row).

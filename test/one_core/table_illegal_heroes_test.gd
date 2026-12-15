@@ -20,7 +20,6 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	SoloHarness.start(_main, [1, 2], 2)
-	CoreActivation._env = 1
 
 
 func after_test() -> void:

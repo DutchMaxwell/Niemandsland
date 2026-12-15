@@ -36,7 +36,6 @@ func before_test() -> void:
 func after_test() -> void:
 	_main.battle_log.entry_added.disconnect(_tap)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -62,7 +61,6 @@ func _volley(pick: String) -> String:
 	var ai := _unit(2, "Gunner", 0.0, 0.0, gun)
 	var squad := _unit(1, "Squad", 12.0, 0.0, {})
 	var mates := _unit(1, "Mates", 12.0, 4.0, {})
-	CoreActivation._env = 1
 	var h := CoreActivation.capture(_main, true)
 	var done := [null]
 	var go := func() -> void:
