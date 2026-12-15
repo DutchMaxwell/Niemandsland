@@ -120,13 +120,11 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	CoreActivation._env = 1
 	CoreActivation._choice_on = {"interference": true}
 
 
 func after_test() -> void:
 	CoreActivation._choice_on = {}
-	CoreActivation._env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		_main.network_manager = _real_net

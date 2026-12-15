@@ -20,7 +20,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -29,7 +28,6 @@ func after_test() -> void:
 ## The player's own volley through the core door (the Fire! button's path): the activation is opened first,
 ## then the door shoots; false from the door would mean the table is left to resolve it.
 func _door_fire(attacker: GameUnit, target: GameUnit) -> bool:
-	CoreActivation._env = 1
 	assert_bool(CoreActivation.open_session(_main, attacker)).override_failure_message("no activation session for the attacker").is_true()
 	var took: bool = await CoreActivation.human_shoot(_main, attacker, target)
 	assert_bool(took).override_failure_message("the core door did not take the volley (the table would resolve it)").is_true()

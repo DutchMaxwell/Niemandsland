@@ -37,13 +37,11 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main, true)
 	SoloHarness.fast(_main, true)
 	SoloHarness.lesson_paused(_main, true)
-	CoreActivation._env = 1
 	CoreActivation.reset_all(_main)
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

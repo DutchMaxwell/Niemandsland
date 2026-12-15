@@ -33,7 +33,6 @@ func before_test() -> void:
 func after_test() -> void:
 	_main.battle_log.entry_added.disconnect(_tap)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -60,7 +59,6 @@ func _unit(player: int, name: String, x_in: float, quality: int, weapon: Diction
 func _shot(answer: String, drags: Array, push_face := 5, tag := "") -> Array:
 	var gunner := _unit(1, "Gunner" + tag, 0.0, 2, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
 	var squad := _unit(2, "Squad" + tag, 12.0, 6, {})
-	CoreActivation._env = 1
 	var h := CoreActivation.capture(_main)
 	var t := [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": squad.unit_id},
 		{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]}, {"t": "faces", "faces": [1]}, {"t": "faces", "faces": [push_face]}]

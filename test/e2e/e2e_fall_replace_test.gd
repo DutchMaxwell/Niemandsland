@@ -34,7 +34,6 @@ func before_test() -> void:
 func after_test() -> void:
 	_main.battle_log.entry_added.disconnect(_tap)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -109,7 +108,6 @@ func test_a_fall_is_placed_for_me_and_ends_through_the_card(
 		(ms[k] as ModelInstance).node.global_position = ledge[0] + spots[k]
 		(ms[k] as ModelInstance).node.set_meta("network_id", 901 + k)
 		(ms[k] as ModelInstance).node.set_meta("model_instance", ms[k])
-	CoreActivation._env = 1
 	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	_main.seed_tray_rng(0)   # seed 0: model 1 misses its jump; Tough 3 lives through the fall
 	var n0: Node3D = (ms[0] as ModelInstance).node
