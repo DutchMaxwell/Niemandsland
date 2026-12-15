@@ -502,7 +502,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
 			return ids
-		if choice_enabled("takedown_model") and (target as GameUnit).get_alive_models().size() >= 2 and _takedown_weapon(unit):
+		if choice_enabled("takedown_model") and (target as GameUnit).get_alive_models().size() >= 2 and _takedown_weapon(unit, true):
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
 			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
@@ -775,14 +775,18 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 	return wounds_landed
 
 
-## Whether `unit` carries a Takedown shooting profile — the core's `ShootProfile.takedown` is stamped from
-## the same weapon entries (`weapon_has(w, "Takedown")`).
-static func _takedown_weapon(unit: GameUnit) -> bool:
+## The ranged pick needs a living bearer and a shooting profile. Keep the
+## melee probe's existing weapon scan. The core filters ranged profiles.
+static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
+		if shooting and (u as GameUnit).is_destroyed():
+			continue
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
 		for w in src.weapons if src != null else []:
 			for r in (w as OPRApiClient.OPRWeapon).special_rules:
-				if GameUnit.rule_name_matches(str(r), "Takedown"):
+				if not GameUnit.rule_name_matches(str(r), "Takedown"):
+					continue
+				if not shooting or AiShooting.profiles_in_range([w], 0.0).any(func(p: Dictionary) -> bool: return p.takedown):
 					return true
 	return false
 
