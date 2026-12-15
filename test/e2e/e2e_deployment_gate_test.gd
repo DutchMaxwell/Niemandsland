@@ -318,6 +318,29 @@ func test_unattended_both_ai_runs_are_exempt(timeout := 120000) -> void:
 		.is_false()
 
 
+func test_solo_start_names_my_units_even_when_the_opponent_fills_the_first_six_places() -> void:
+	for i in 6:
+		_register(2, "Opponent %d" % i, ON_TRAY)
+	_register(1, "Warriors", ON_TRAY)
+	_register(1, "Eternals", ON_TRAY)
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_toast_text()).contains("Warriors").contains("Eternals")
+	assert_str(_toast_text()).not_contains("Opponent 0")
+	assert_str(_toast_text()).contains("top-left menu").contains("Start Deployment")
+	assert_str(_log_text()).contains("Start refused").contains("Warriors").contains("Opponent 5")
+
+
+func test_solo_start_with_only_the_opponent_on_the_tray_points_to_guided_deployment() -> void:
+	_register(1, "Warriors", ON_TABLE)
+	_register(2, "Pathfinders", ON_TRAY)
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_toast_text()).contains("NACHTMAHR").contains("top-left menu").contains("Start Deployment")
+	assert_str(_toast_text()).not_contains("place them")
+	assert_str(_log_text()).contains("Pathfinders")
+
+
 func test_solo_round_action_waits_for_play_even_after_start_is_refused(timeout := 120000) -> void:
 	var human := _register(1, "Infantry", ON_TRAY)
 	var ai := _register(2, "Guard", ON_TRAY)
