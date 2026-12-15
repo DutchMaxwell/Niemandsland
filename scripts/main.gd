@@ -1751,8 +1751,8 @@ func _solo_drop_open_pick_of(gu: GameUnit) -> void:
 
 ## Whether `unit_id`'s activation already earned the AI's reply in the CURRENT round (see `_solo_replied_ids`).
 func _solo_replied_this_round(unit_id: String) -> bool:
-	var mark: Variant = _solo_replied_ids.get(unit_id)
-	return bool(mark) if mark is bool else (mark is int or mark is float) and int(mark) == opr_army_manager.current_round
+	return bool(ClassDB.instantiate("NmlCore").call("replied_this_round",
+		_solo_replied_ids.get(unit_id), opr_army_manager.current_round))
 
 
 func _on_solo_human_activated(gu: GameUnit) -> void:

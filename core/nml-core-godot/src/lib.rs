@@ -949,6 +949,18 @@ impl NmlCore {
         out
     }
 
+    /// Round stamps may arrive as floats after a JSON save round trip.
+    #[func]
+    fn replied_this_round(&self, mark: Variant, round: i64) -> bool {
+        use nml_core::round::ReplyMark;
+        let saved = match mark.get_type() {
+            VariantType::BOOL => ReplyMark::Legacy(mark.to::<bool>()),
+            VariantType::INT | VariantType::FLOAT => ReplyMark::Round(plain::int(&mark)),
+            _ => ReplyMark::Absent,
+        };
+        nml_core::round::replied_this_round(saved, round)
+    }
+
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
     /// unless it has no unit on the table and the other side has one.
     #[func]
