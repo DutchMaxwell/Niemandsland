@@ -4803,7 +4803,7 @@ pub fn resolve_morale_with_tray(
         failed // `morale_result_shaken` :558 — no Quality roll, and no draw.
     } else {
         let target = morale_target(unit.quality, unit.morale_bonus);
-        tray.name_next("morale"); // the table's kind (main.gd `_solo_morale_test`): its dice line says passed/failed
+        tray.name_next("morale"); // the table's kind (`resolve_morale_with_tray`): its dice line says passed/failed
         tray.owner_next(owner_unit);
         let faces = tray.roll(1);
         let passed = faces_to_hits(&faces, target as u8) > 0;
@@ -4815,7 +4815,7 @@ pub fn resolve_morale_with_tray(
         }
     };
     if result != Morale::Passed && unit.fearless {
-        tray.name_next("fearless"); // the table's kind (main.gd `_solo_morale_test`): the recovery die is its own kind
+        tray.name_next("fearless"); // the table's kind (`resolve_morale_with_tray`): the recovery die is its own kind
         tray.owner_next(owner_unit);
         let faces = tray.roll(1);
         let passed = faces_to_hits(&faces, FEARLESS_RECOVER_TARGET as u8) > 0;
@@ -4837,7 +4837,7 @@ pub fn resolve_morale_with_tray(
         // `maxi(1, wounds_to_destroy)` :8364 — the zero-die rule applies here
         // too, and the recorded target is the SAFE face, `MAX + 1`.
         let n = wounds_to_destroy.max(1);
-        tray.name_next("no_retreat"); // the table's kind (main.gd `_solo_morale_test`): the self-wound dice are their own kind
+        tray.name_next("no_retreat"); // the table's kind (`resolve_morale_with_tray`): the self-wound dice are their own kind
         tray.owner_next(owner_unit);
         let faces = tray.roll(n as usize);
         out.wounds =

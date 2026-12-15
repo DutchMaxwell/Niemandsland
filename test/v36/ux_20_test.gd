@@ -69,7 +69,7 @@ func _host_with_hero_clipping() -> GameUnit:
 ## The dice of the activated-in-it test (a unit that holds or idles where it stands).
 func _standing_dice(unit: GameUnit, epoch: int) -> int:
 	AiActRecorder.rules_epoch = epoch
-	return int(_solo._dangerous_standing_counts(unit)["dice"])
+	return int(_table_counts(unit)["dice"])
 
 
 ## The dice of a 6" move away from the field, the first model starting in it.
@@ -119,3 +119,52 @@ func test_a_wrecked_transports_cargo_tests_as_one_joined_unit_at_epoch_73() -> v
 	assert_int(OPRArmyManager.dangerous_dice_for(_host_with_hero_clipping())) \
 		.override_failure_message("the spilled unit tests with its joined hero, in one test") \
 		.is_equal(13)
+
+
+func _table_counts(unit: GameUnit) -> Dictionary:
+	return _solo._dangerous_standing_counts(unit)
+
+
+func test_standing_dangerous_matches_the_table_before_any_roll() -> void:
+	var core := CoreActivation.rules_core()
+	assert_bool(core.has_method("standing_dangerous")).override_failure_message("standing_dangerous missing").is_true()
+	if not core.has_method("standing_dangerous"):
+		return
+	var host := _host_with_hero_clipping()
+	var hero: GameUnit = host.get_attached_heroes()[0]
+	var hurt: ModelInstance = hero.models[0]
+	hurt.wounds_current = 2
+	hurt.node.global_position.x = 0.001  # only the base edge touches
+	var rows := PackedFloat64Array()
+	for m: ModelInstance in host.get_alive_models_with_attached():
+		var p := m.node.global_position
+		rows.append_array(PackedFloat64Array([p.x, p.y, p.z, SoloController.model_base_radius_m(m),
+			m.wounds_max, m.wounds_current, 1]))
+	var check := func(epoch: int, flags: Dictionary, models: int, dice: int) -> void:
+		AiActRecorder.rules_epoch = epoch
+		var table := _table_counts(host)
+		assert_dict(table).is_equal({"models": models, "dice": dice})
+		assert_dict(core.standing_dangerous(rows, flags, epoch, _solo.terrain_type_at)).is_equal(table)
+	check.call(72, {}, 1, 3)
+	check.call(73, {}, 1, 12)
+	for rule in ["Flying", "Aircraft"]:
+		host.unit_properties["special_rules"] = [rule]
+		check.call(73, {rule.to_lower(): true}, 0, 0)
+	host.unit_properties["special_rules"] = []
+	host.unit_properties["ambush_reserve"] = true
+	check.call(73, {"reserve": true}, 0, 0)
+	host.unit_properties["ambush_reserve"] = false
+	host.unit_properties["embarked_in"] = _unit("Carrier", 1, 4.0).unit_id
+	check.call(73, {"embarked": true}, 0, 0)
+	host.unit_properties.erase("embarked_in")
+	_solo.terrain_type_at = Callable()
+	check.call(73, {}, 0, 0)
+	hero.unit_properties["special_rules"] = ["Dangerous Terrain (spell)"]
+	check.call(26, {"debuff": true}, 0, 0)
+	check.call(27, {"debuff": true}, 11, 13)
+	check.call(73, {"debuff": true}, 11, 12)
+	hurt.node = null
+	rows[rows.size() - 1] = 0  # no base to trigger, still two wounds in the joined total
+	check.call(72, {"debuff": true}, 10, 10)
+	check.call(73, {"debuff": true}, 10, 12)
+	assert_dict(core.standing_dangerous(PackedFloat64Array([1]), {}, 73, Callable())).is_empty()
