@@ -13509,7 +13509,7 @@ func _warn_table_rule(text: String) -> void:
 func table_warn_at_end(gu: GameUnit) -> void:
 	if gu == null or _solo_is_ai_unit(gu):
 		return
-	if gu.is_shaken and CoreActivation.has_moved(self, gu):
+	if CoreActivation.moved_while_shaken(self, gu):
 		_warn_table_rule("⚠ %s moved while Shaken — Shaken units must stay idle (%s); the move stands, it stays Shaken" % [
 			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	if gu.get_alive_models_with_attached().size() <= 1:
