@@ -65,6 +65,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `CAST_BEAT_PRIMITIVES` / `cast_chain_clear` / `beat_primitive` deleted, proof in `cast_door_test.gd` and
   `core_surprise_door_test.gd`); the charge half (DOOR-2a): a charge the core takes (`takes_ai_charge`, `charge_door`) leaves
   its Surprise burst and beats to `run_ai_charge` (sent unpaid), proof in `core_surprise_door_test.gd`.
+- [x] 3.5a refactor(round): share the live Second Wind carrier and round cap checks in the core. Keep the table ranking and first tie (e2e_unread_params_test).
 - [x] 3.6 refactor(beats): prove the standing Dangerous Terrain count against the live sampler.
   Keep the existing caller in play. Cover a joined unit, remaining wounds and legacy epochs.
 - [x] 3.7 refactor(beats): take the standing model and dice counts from the core on an unmoved activation.
@@ -158,6 +159,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).
 - [x] 11.5 refactor(round): get the round-start Shaken recovery rule and target together from the core.
   Preserve joined majorities, the live book's alias order and the owner's tray.
+- [x] 11.6 refactor(round): report ordered Fatigue resets from the core at round begin and on live table flags.
+  The table applies the returned marker changes and broadcasts them in order (GF 3.6.1 p.1).
 
 ## 12. Census bookings, 13.12.
 
@@ -174,3 +177,5 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 - [x] 13.1 refactor(beats): ask the core's idle Hold predicate before clearing Shaken on clear ground.
   Preserve the existing Dangerous test and mandatory Aircraft flight. No extra activation or die.
+- [x] 13.2 refactor(morale): ask the core which joined heroes change their Shaken marker and
+  drop a carried objective. Keep the table's member order, marker broadcast and replay epochs.

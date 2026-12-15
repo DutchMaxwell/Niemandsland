@@ -8,6 +8,7 @@ use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
 use nml_core::mv::legal;
+use nml_core::sim::ReanimationSkip;
 use nml_core::state::State;
 use nml_core::terrain::Terrain;
 use nml_core::unit::UnitStatic;
@@ -598,7 +599,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported, revived: ids } => {
+        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip } => {
             out.set("step", "done");
             out.set("lines", &lines_of(&lines));
             let mut marks = VarArray::new();
@@ -609,6 +610,8 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("landings", &landings_of(state, &landings));
             // A start alone answers what it restored (`revived` / `healed`), which the door lands itself, and no delta row.
             if t.get(1) == Some(&Input::Start) {
+                out.set("shaken_skip", reanimation_skip == Some(ReanimationSkip::Shaken));
+                out.set("aura_ended", reanimation_skip == Some(ReanimationSkip::AuraEnded));
                 let (revived, healed) = restored_of(state, &s, &ids);
                 let v3 = |p: [f64; 3]| Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32);
                 out.set("revived", &revived.iter().map(|r| vdict! { "unit" => r.key.as_str(), "dead" => r.dead as i64, "wounds" => r.wounds, "at" => v3(r.at) }.to_variant()).collect::<VarArray>());

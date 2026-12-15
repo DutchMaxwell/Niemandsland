@@ -193,15 +193,37 @@ func test_a_humans_drop_stamp_rides_the_wire_and_holds_on_the_other_table(timeou
 		.override_failure_message("the move stamp never reached the wire (frames: %s)" % str(_frames())) \
 		.is_equal([1])
 	assert_str(_first_unit("moved_round")).is_equal(u.unit_id)
+	assert_array(_values("act_moved_round")).is_equal([1])
+	assert_str(_first_unit("act_moved_round")).is_equal(u.unit_id)
 
 	# The AI answers on the other table, and reads the target's Hold there.
 	var frames := _take_frames()
 	u.unit_properties.erase("moved_round")
+	u.unit_properties.erase("act_moved_round")
 	assert_bool(_main.solo_controller._held_now(u)).override_failure_message("control: a table that heard nothing reads it as held").is_true()
 	_replay(frames)
+	var loaded := GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+	for key in ["moved_round", "act_moved_round"]:
+		assert_int(u.unit_properties.get(key, -1)).is_equal(1)
+		assert_float(float(loaded.unit_properties.get(key, -1))).is_equal(1.0)
 	assert_bool(_main.solo_controller._held_now(u)) \
 		.override_failure_message("the other table's AI still reads a unit that moved this round as held (Entrenched / Artillery)") \
 		.is_false()
+
+
+func test_a_push_spot_consumes_the_whole_drop_before_either_stamp() -> void:
+	var u := _unit(1, "Riflemen", HUMAN_LINE)
+	var other := _unit(2, "Pushed", Vector3.ZERO)
+	var node := (other.models[0] as ModelInstance).node
+	var out := []
+	CoreActivation.push_pick = {"target": other, "out": out}
+	await SoloHarness.drop(_main, [{"node": (u.models[0] as ModelInstance).node, "inches": 3.0},
+		{"node": node, "inches": 1.0, "from_raw": Vector3.ZERO}])
+	CoreActivation.push_pick = {}
+	assert_int(out.size()).is_equal(1)
+	for key in ["moved_round", "act_moved_round"]:
+		assert_array(_values(key)).is_empty()
+		assert_bool(u.unit_properties.has(key) or other.unit_properties.has(key)).is_false()
 
 
 func _walk(paths: Array, snap := true, before_frame := Callable()) -> void:

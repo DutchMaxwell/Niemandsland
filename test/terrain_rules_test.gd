@@ -18,6 +18,16 @@ func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests - restore
 
 
+func test_difficult_class_uses_the_same_domain_as_the_core_move_test() -> void:
+	var core := CoreActivation.rules_core()
+	assert_bool(core.has_method("terrain_is_difficult")).is_true()
+	if not core.has_method("terrain_is_difficult"):
+		return
+	for t in [T.NONE, T.RUINS, T.FOREST, T.CONTAINER, T.DANGEROUS, -1, (1 << 32) + T.FOREST]:
+		assert_bool(core.terrain_is_difficult(t)).is_equal(t == T.FOREST)
+		assert_bool(TerrainRules.is_difficult(t)).is_equal(t == T.FOREST)
+
+
 func test_type_predicates_match_the_rulebook() -> void:
 	# Ruins: Cover + Blocks LoS. Forest: + Difficult. Container: Impassable + Blocks LoS. Dangerous: only.
 	assert_bool(TerrainRules.blocks_los(T.RUINS)).is_true()

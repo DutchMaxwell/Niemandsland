@@ -1,6 +1,6 @@
 # Tasks
 
-- [ ] 1.1 After this proposal merges, fix the joined hero choice in one serial pull request.
+- [x] 1.1 After this proposal merges, fix the joined hero choice in one serial pull request.
   First reproduce the refused AI volley on main and the missing human choice. Check the host
   key, living target slots, the selected model, a single target and an absent bearer. Replay
   an older recording and compare the standard seed-7 games without differences. In the Human

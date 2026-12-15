@@ -347,6 +347,21 @@ func test_a_reserve_unit_does_not_tip_the_balance(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
+func test_a_joined_hero_supplies_the_pass_after_the_host_loses_its_last_model() -> void:
+	var host := _carrier(1, "Host", HUMAN_LINE)
+	var hero := _register(1, "Hero", HUMAN_LINE, 1)
+	var rules: Array[String] = ["Hero", "Delayed Action Beacon"]
+	hero.unit_properties["special_rules"] = rules
+	hero.unit_properties["item_grants"] = {"order": ["Delayed Action (spell)"]}
+	host.unit_properties["attached_heroes"] = [hero]
+	assert_object(SoloController.delayed_action_member_of(host)).is_same(host)
+	for m in host.models:
+		(m as ModelInstance).is_alive = false
+	assert_object(SoloController.delayed_action_member_of(host)).is_same(hero)
+	hero.unit_properties.erase("item_grants")
+	assert_object(SoloController.delayed_action_member_of(host)).is_null()
+
+
 # === 7. the entry is offered, and an activated unit is still refused ===========================
 
 ## Transparency doctrine: the radial carries the entry for every carrier — it is NOT hidden when the

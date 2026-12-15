@@ -99,3 +99,16 @@ fn a_joined_hero_brings_the_rule_to_its_host() {
     let pass = pass_choice(&statics, &st, 2, e).expect("the hero's rule reaches its host");
     assert_eq!(pass, DelayedPass { unit: 0, opponent_left: 2, own_left: 1 });
 }
+
+#[test]
+fn live_pass_carrier_and_refusal_precedence() {
+    assert!(table_carrier(1, &[" Delayed Action (spell) ".into()], false));
+    assert!(!table_carrier(0, &["Delayed Action".into()], true));
+    assert!(!table_carrier(1, &["Delayed Action Beacon".into()], false));
+    assert!(table_carrier(1, &[], true));
+    assert!(refusal(false, true, true, 1, 1).starts_with("no model"));
+    assert!(refusal(true, true, true, 1, 1).contains("already activated"));
+    assert!(refusal(true, false, true, 1, 1).contains("already passed"));
+    assert!(refusal(true, false, false, 1, 1).contains("MORE"));
+    assert!(refusal(true, false, false, 2, 1).is_empty());
+}

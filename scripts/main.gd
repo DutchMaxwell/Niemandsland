@@ -1214,6 +1214,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	if radial_menu_controller != null:
 		radial_menu_controller._update_activated_markers(unit)
 	var report: Dictionary = solo_controller.last_report
+	if _solo_core_ai_h != 0 and report.get("disembarked", false):
+		# The exit used the Advance move. Resolve the activation from the placed formation
+		# so the core never measures a walk from the storage tray (GF 3.6.1 pp.1-2).
+		solo_controller._core_node_ready().release(_solo_core_ai_h)
+		_solo_core_ai_h = CoreActivation.capture(self, true)
 	_print_rule_notes(report)
 	if battle_log != null:
 		# #215: the placement gate pulled a planned position back onto the table — say so. A silent
@@ -10556,10 +10561,13 @@ func _solo_mirror_shaken(unit: GameUnit) -> void:
 		return
 	for h in unit.get_attached_heroes():
 		var hu := h as GameUnit
-		if hu != null and hu.is_shaken != unit.is_shaken:
+		if hu == null:
+			continue
+		var change: Dictionary = CoreActivation.rules_core().joined_shaken(unit.is_shaken, hu.is_shaken)
+		if change["toggle"]:
 			radial_menu_controller.card_toggle_shaken(hu)
-			if hu.is_shaken:
-				_solo_drop_carried(hu, "shaken")
+		if change["drop_carried"]:
+			_solo_drop_carried(hu, "shaken")
 
 
 func _solo_set_fatigued(unit: GameUnit) -> void:
@@ -11403,12 +11411,14 @@ func _solo_beacon_reads_of(gu: GameUnit) -> Dictionary:
 func _solo_reset_all_fatigue() -> void:
 	if opr_army_manager == null or radial_menu_controller == null:
 		return
-	var cleared := 0
+	var flags: Dictionary[int, bool] = {}
 	for u in opr_army_manager.get_all_game_units():
-		if u != null and u.is_fatigued:
-			radial_menu_controller.card_toggle_fatigued(u)
-			cleared += 1
-	if cleared > 0 and battle_log != null:
+		if u != null:
+			flags[u.get_instance_id()] = u.is_fatigued
+	var resets: PackedInt64Array = ClassDB.instantiate("NmlCore").call("round_fatigue_resets", flags)
+	for id in resets:
+		radial_menu_controller.card_toggle_fatigued(instance_from_id(id) as GameUnit)
+	if not resets.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
 
 
@@ -12206,6 +12216,7 @@ func _do_next_round() -> void:
 		return
 	if _solo_alternation_active():
 		_ensure_solo_controller()
+		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave
 		await _solo_end_round()
 		return
 	if opr_army_manager:
@@ -17632,15 +17643,19 @@ func _on_units_dropped(moves: Array) -> void:
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
+	var inches := PackedFloat64Array()
+	var placement := false
 	for mv in moves:
-		if CoreActivation.take_push_drop(self, mv):   # step 29e-1: the push spot is the drop, not a move of that unit
-			return
-		if CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)):
-			return   # step 29e-2a: placing the rest after a push is no move of that unit
-	for mv in moves:
-		if float((mv as Dictionary).get("inches", 0.0)) <= 0.1:
-			continue
-		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		# A push consumes its answer. Stop at the first push, replacement or fall.
+		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)):
+			placement = true
+			break
+		inches.append(float((mv as Dictionary).get("inches", 0.0)))
+	var stamps: Dictionary = CoreActivation.rules_core().human_drop_stamps(inches, placement)
+	if stamps["placement"]:
+		return
+	for index in stamps["indices"]:
+		var unit := UnitUtils.get_game_unit((moves[index] as Dictionary).get("node") as Node3D)
 		if unit != null:
 			_sync_unit_property(unit, "moved_round", opr_army_manager.current_round)   # MP: the other table's AI shoots at a unit that moved
 			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.

@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, resolve_stochastic_tray_on_board, BandParts, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -135,7 +135,7 @@ pub enum ActStep {
     /// `unported`: the resolver's own `ShootResult.unported` marks (dice.rs `mark`), so a core that
     /// knows it diverged from the table says so; `[]` on a fully ported volley. `revived`: each casualty Reanimation stood back
     /// up, `(member unit, casualty ordinal at the start)` in restore order (`ShootResult.revived`, `restored_of`).
-    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)> },
+    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip> },
 }
 
 /// The order rules, checked in their numbered order on each input; the error
@@ -768,7 +768,12 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
     let target = shoot?;
     let ti = *state.roster.index.get(target)?;
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
-    if living.len() < 2 || !statics[state.roster.profile[si]].shoot.iter().any(|p| p.takedown) {
+    // GF v3.6.1 p.2, Hero and Takedown. The same living members as the volley
+    // can supply the profile. The host still owns the single choice.
+    let mut members = std::iter::once(&si).chain(&state.attached[si]);
+    if living.len() < 2 || !members.any(|&m| {
+        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| p.takedown)
+    }) {
         return None;
     }
     let owner = state.roster.keys[si].clone();
@@ -951,11 +956,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
-            ActStep::Done { state: mut s, lines, landings, unported, revived } => {
+            ActStep::Done { state: mut s, lines, landings, unported, revived, reanimation_skip } => {
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
-                ActStep::Done { state: s, lines, landings, unported, revived }
+                ActStep::Done { state: s, lines, landings, unported, revived, reanimation_skip }
             }
             ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + 1 }, reason },
             other => other,
@@ -1338,7 +1343,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     eprintln!("LANDING-GAP {unit}: {gap}");
                 }
             }
-            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived }
+            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None }
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
@@ -1382,33 +1387,36 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         if let Some((_, a)) = &answer {
             tray.offer_free(id.clone(), a.clone());
         }
-        if carrier && state.shaken[si] {
+        let reanimation_skip = if carrier && state.shaken[si] {
             let (_, missing, bar) = crate::sim::reanimation_gate(statics, state, si, seams);
-            match bar.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)) {
-                Some(text) if missing => tray.say(|| LogLine { rule: "reanimation", category: Category::Combat, side, text, detail: None }),
-                Some(_) => {}
-                None => tray.say(|| LogLine { rule: "reanimation", category: Category::General, side,
-                    text: format!("Reanimation: {name} does not reanimate — Shaken (activation stays idle)"), detail: None }),
+            let skip = match bar.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)) {
+                Some(reason) => missing.then_some(reason),
+                None => Some(ReanimationSkip::Shaken),
+            };
+            if let Some(reason) = skip {
+                let category = if reason == ReanimationSkip::Shaken { Category::General } else { Category::Combat };
+                tray.say(|| LogLine { rule: "reanimation", category, side, text: reason.text(name), detail: None });
             }
+            skip
         } else {
-            crate::sim::tray_reanimation(statics, &mut next, si, seams, tray, &mut shot, terrain.is_valid().then_some(terrain));
-        }
+            crate::sim::tray_reanimation(statics, &mut next, si, seams, tray, &mut shot, terrain.is_valid().then_some(terrain))
+        };
         *reached.borrow_mut() = tray.feed().and_then(|f| f.free_choices.first().cloned());
-        (next, shot)
+        (next, shot, reanimation_skip)
     };
-    match step_with(&faces, resolve, |(_, shot)| shot.rolls.as_slice()) {
+    match step_with(&faces, resolve, |(_, shot, _)| shot.rolls.as_slice()) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
             ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), lines, landings },
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         // A bad answer is refused at its input; an ask the spend reached is NeedChoice with the lines before it; an answer to a choice
         // never opened (it does not matter: one candidate, or successes for all) is refused; an ask never reached is done automatic.
-        Step::Done((next, shot), lines, landings) => match (answer, reached.take()) {
+        Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
                 ActStep::NeedChoice { id, options: hints, owner, lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
-            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived },
+            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip },
         },
     }
 }
@@ -2063,6 +2071,40 @@ mod tests {
 
     /// The fixture's choice id: stable (the shooter's and the target's roster keys).
     const TAKEDOWN_ID: &str = "takedown_model:a:b";
+
+    #[test]
+    fn a_joined_hero_supplies_the_host_pick_and_hits_the_chosen_model() {
+        let (mut st, mut statics) = takedown_line();
+        statics[1].shoot = std::mem::take(&mut statics[0].shoot);
+        statics[1].ctx.quality = 2;
+        let ask = |st: &State| {
+            let t = [Begin, intent(HOLD, Some("b")), Input::Choice { id: TAKEDOWN_ID.into(), option: String::new() }];
+            step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, true)
+        };
+        match ask(&st) {
+            ActStep::NeedChoice { id, options, owner, .. } => {
+                assert_eq!((id.as_str(), owner.as_str()), (TAKEDOWN_ID, "a"));
+                assert_eq!(options, ["slot:0", "slot:1"]);
+            }
+            other => panic!("missing joined pick: {other:?}"),
+        }
+        let mut t = vec![Begin, intent(HOLD, Some("b")), Input::Choice { id: TAKEDOWN_ID.into(), option: "slot:0".into() }];
+        loop {
+            match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+                ActStep::NeedRoll { kind, faces, .. } => t.push(Faces(vec![if kind == "attack" { 6 } else { 1 }; faces])),
+                ActStep::Done { state, .. } => {
+                    assert_eq!(state.wounds[2], [2, 3]);
+                    break;
+                }
+                other => panic!("expected the joined volley: {other:?}"),
+            }
+        }
+        st.alive[1] = 0;
+        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+        st.alive[1] = 1;
+        st.wounds[2] = vec![3, 0];
+        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+    }
 
     /// One choice point: without a `Choice` the automatic pick stands (the last living slot); with
     /// `Input::Choice` answered, the OTHER model takes the Takedown wound. RED: drop the answer ->

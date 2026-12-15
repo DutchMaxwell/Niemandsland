@@ -94,6 +94,7 @@ pub fn mission_winner_of(state: Option<&State>, args: &VarDictionary) -> &'stati
 pub fn begin_of(res: &RoundBeginOut) -> VarDictionary {
     let mut out = VarDictionary::new();
     out.set("opener", res.opener);
+    out.set("fatigue_resets", &res.fatigue_resets.iter().map(GString::from).collect::<PackedStringArray>());
     out.set("lines", &actcall::lines_of(&res.lines));
     let mut expired = VarDictionary::new();
     for (unit_id, buffs) in &res.expired_buffs {
