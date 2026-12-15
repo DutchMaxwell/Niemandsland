@@ -36,6 +36,35 @@ pub const EPOCH_114_DELAYED_ACTION: u32 = 114;
 /// The book's rule name, the battle-log tag of an applied pass.
 pub const RULE_DELAYED_ACTION: &str = "Delayed Action";
 
+/// GF Human Inquisition v3.6.1, Delayed Action. A living bearer brings
+/// the pass to its unit. The table also supplies item grants and registry aliases.
+pub fn table_carrier(alive: i64, rules: &[String], alias: bool) -> bool {
+    alive > 0 && (alias || rules.iter().any(|r| crate::rules::movement_rule_base_name(r) == RULE_DELAYED_ACTION))
+}
+
+/// Strict comparison prevents the two sides from passing back and forth.
+pub fn surplus(opponent: i64, own: i64) -> bool {
+    opponent > own
+}
+
+/// A pass replaces an activation and leaves the carrier available later.
+/// Report the first failing condition in the order used by the radial menu.
+pub fn refusal(carrier: bool, activated: bool, used: bool, opponent: i64, own: i64) -> String {
+    if !carrier {
+        return "no model in the unit has Delayed Action".into();
+    }
+    if activated {
+        return "it has already activated this round — a pass replaces an activation, it cannot follow one".into();
+    }
+    if used {
+        return "it already passed a turn this round — Delayed Action is once per round".into();
+    }
+    if !surplus(opponent, own) {
+        return format!("your opponent has {opponent} units left to activate, you have {own} — the rule needs them to have MORE than you");
+    }
+    String::new()
+}
+
 /// One applied pass: the unit that passes and the two counts the condition was measured on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DelayedPass {
@@ -89,7 +118,7 @@ pub fn pass_choice(statics: &[UnitStatic], state: &State, player: i64, seams: Se
         .filter(|&i| state.player[i] != player && state.player[i] > 0 && owes_activation(state, i, state.player[i], seams))
         .collect();
     let (opponent_left, own_left) = (opp.len() as i64, own.len() as i64);
-    if opponent_left <= own_left {
+    if !surplus(opponent_left, own_left) {
         return None;
     }
     let mut prize = own[0];

@@ -1870,6 +1870,21 @@ impl NmlCore {
         nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
     }
 
+    #[func]
+    fn delayed_action_carrier(&self, alive: i64, rules: VarArray, alias: bool) -> bool {
+        nml_core::pass_turn::table_carrier(alive, &rule_names(&rules), alias)
+    }
+
+    #[func]
+    fn delayed_action_surplus(&self, opponent: i64, own: i64) -> bool {
+        nml_core::pass_turn::surplus(opponent, own)
+    }
+
+    #[func]
+    fn delayed_action_refusal(&self, carrier: bool, activated: bool, used: bool, opponent: i64, own: i64) -> GString {
+        GString::from(nml_core::pass_turn::refusal(carrier, activated, used, opponent, own).as_str())
+    }
+
     /// G4-T2 (`unit::chain_holder`): which member of the joined unit `view` (`AiEv.rules_view`) holds its models now -
     /// 0 the host, k the k-th entry of its `heroes`, -1 nobody. `rules_epoch` is the game's (`AiActRecorder.rules_epoch`).
     #[func]
