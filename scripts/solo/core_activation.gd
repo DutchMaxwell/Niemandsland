@@ -222,7 +222,7 @@ static func is_plain_target_human(gu: GameUnit) -> bool:
 ## Quality and defense both in 2..6 (the rules' range). A hand-written foreign save may carry none: get_quality() and
 ## get_defense() then answer 0, and there is nothing to hand the core.
 static func has_statline(gu: GameUnit) -> bool:
-	return gu.get_quality() in range(2, 7) and gu.get_defense() in range(2, 7)
+	return rules_core().has_statline(gu.get_quality(), gu.get_defense())
 
 
 ## P4.D-13c: a unit with no statline cannot be shot at a core table. True = the shot must not happen; ONE battle-log line
