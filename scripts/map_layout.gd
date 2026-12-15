@@ -1991,6 +1991,10 @@ func _input(event: InputEvent) -> void:
 				# editor mode — they route through _paint_at_position regardless of mode.
 				if objectives_editing or custom_zone_editing:
 					_paint_at_position(event.global_position)
+				# The rotation grid extends behind the toolbox. Only start terrain
+				# edits inside the viewport, and leave the press for the control there.
+				elif not mouse_in_grid or not grid_container.get_global_rect().has_point(event.position):
+					return
 				elif editor_mode == EditorMode.MOVE_PIECES:
 					var grab_cell := _get_cell_at_screen_pos(event.global_position)
 					var grab_idx := _piece_index_at_cell(grab_cell)

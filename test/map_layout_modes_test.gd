@@ -60,3 +60,87 @@ func test_r1_opens_in_place_mode_with_the_eraser_not_selected() -> void:
 	assert_int(erase.size()).override_failure_message("R1 — no 'Erase' terrain button").is_equal(1)
 	if erase.size() == 1:
 		assert_bool((erase[0] as Button).button_pressed).is_false()
+
+
+## Headless has no OS pointer to warp. Slide the whole editor under its pointer
+## so the event, the clicked control and the grid's local mouse position agree.
+func _left_at(point: Vector2, down: bool) -> void:
+	var mouse := _ed.get_global_mouse_position()
+	_ed.global_position += mouse - point
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = down
+	event.position = mouse
+	event.global_position = mouse
+	_ed._input(event)
+
+
+func test_deployment_tab_inside_expanded_grid_cannot_place_a_ruin() -> void:
+	_ed.set_table_size(Vector2(4, 4))
+	_ed.zoom_level = 2.0
+	var tab := _btn("TabDeploymentButton")
+	_left_at(tab.get_global_rect().get_center(), true)
+	var mouse := _ed.get_global_mouse_position()
+	assert_bool(tab.get_global_rect().has_point(mouse)).is_true()
+	assert_bool(_ed.grid_container.get_global_rect().has_point(mouse)).is_false()
+	assert_bool(_ed._is_valid_cell(_ed._get_cell_at_screen_pos(mouse))).is_true()
+	assert_int(_ed.placed_pieces.size()).override_failure_message(
+		"Terrain pieces added by Deployment press: %d" % _ed.placed_pieces.size()).is_zero()
+
+
+func _place_at_corners(rotation: float, pan: Vector2) -> void:
+	_ed.set_table_size(Vector2(4, 4))
+	_ed.zoom_level = 2.0
+	_ed.pan_offset = pan
+	_ed.grid_rotation_degrees = rotation
+	var grid: Control = _ed.grid_container
+	for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.ONE]:
+		var inner := grid.get_global_rect().grow(-4.0)
+		var count: int = _ed.placed_pieces.size()
+		_left_at(inner.position + inner.size * corner, true)
+		assert_int(_ed.placed_pieces.size()).override_failure_message(
+			"Lost corner %s at rotation %s and pan %s" % [corner, rotation, pan]).is_equal(count + 1)
+		_left_at(_ed.get_global_mouse_position(), false)
+
+
+func test_all_four_corners_accept_terrain_when_zoomed() -> void:
+	_place_at_corners(0.0, Vector2.ZERO)
+
+
+func test_all_four_corners_accept_terrain_when_panned() -> void:
+	_place_at_corners(0.0, Vector2(35, -25))
+
+
+func test_all_four_corners_accept_terrain_at_45_degrees() -> void:
+	_place_at_corners(45.0, Vector2(35, -25))
+
+
+func test_all_four_corners_accept_terrain_at_90_degrees() -> void:
+	_place_at_corners(90.0, Vector2(35, -25))
+
+
+func test_paint_release_outside_grid_still_ends_the_stroke() -> void:
+	_btn("ModePaintButton").pressed.emit()
+	_left_at(_ed.grid_container.get_global_rect().get_center(), true)
+	assert_bool(_ed.is_painting).is_true()
+	_left_at(_btn("TabDeploymentButton").get_global_rect().get_center(), false)
+	assert_bool(_ed.is_painting).is_false()
+
+
+func test_toolbar_press_cannot_start_a_paint_stroke_when_zoomed() -> void:
+	_btn("ModePaintButton").pressed.emit()
+	_ed.zoom_level = 2.0
+	_left_at(_btn("TabDeploymentButton").get_global_rect().get_center(), true)
+	assert_bool(_ed.is_painting).is_false()
+	assert_int(_ed.free_cells.size()).is_zero()
+
+
+func test_move_drag_released_over_the_toolbox_stays_released() -> void:
+	var grid: Control = _ed.grid_container
+	_left_at(grid.get_global_rect().get_center(), true)
+	_left_at(_ed.get_global_mouse_position(), false)
+	_btn("ModeMoveButton").pressed.emit()
+	_left_at(grid.get_global_rect().get_center(), true)
+	assert_bool(_ed._dragging_piece).is_true()
+	_left_at(_btn("TabDeploymentButton").get_global_rect().get_center(), false)
+	assert_bool(_ed._dragging_piece).is_false()
