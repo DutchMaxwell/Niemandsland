@@ -1143,6 +1143,16 @@ impl NmlCore {
         roundcall::wound_morale_step_of(&s.cap.state, nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
+    /// Same latch field as a completed burst, available even when capture fails.
+    #[func]
+    fn surprise_hold_delta(&self, alive: i64, carries: bool, spent: bool) -> VarDictionary {
+        if nml_core::effect::surprise_hold_spends(alive, carries, spent) {
+            vdict! { "surprise_attack_used" => true }
+        } else {
+            VarDictionary::new()
+        }
+    }
+
     /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the
     /// caller asks (`wound_alloc:<bearer>:<target>:surprise`, `hero_morale:<target>`), `answers` = {id: option} so far.
     /// Done carries `handle` (the state after the burst) and `latched` (the bearers whose once-per-game latch it set).
