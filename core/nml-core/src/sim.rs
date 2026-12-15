@@ -2755,6 +2755,7 @@ pub const INCREASED_SHOOTING_RANGE_MARK_IN: f64 = 6.0;
 /// "...which may immediately move by up to 9\"" (mechanics param
 /// `reposition_in: 9.0`).
 pub const REPOSITION_MOVE_IN: f32 = 9.0;
+const SHOOTING_AURA: &str = "Unstoppable when Shooting Aura";
 
 /// BLOCK B2 — the movement half of the "Utility Buff" registry primitive:
 /// Re-Position Artillery, `tray_utility_buff`,
@@ -2820,6 +2821,14 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
                 t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
             };
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA)
+                && b.name == SHOOTING_AURA
+            {
+                // An intrinsic grant. ctx_live checks the bearer at the shot, without a timed buff.
+                let unit = &statics[next.roster.profile[si]].name;
+                say(format!("{SHOOTING_AURA}: {member} grants Unstoppable to {unit} when shooting"));
+                continue;
+            }
             let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
                 say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
@@ -5502,7 +5511,7 @@ pub(crate) fn with_modifier_sum(mut c: Ctx, rules_epoch: u32) -> Ctx {
 }
 
 pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, melee: bool, rules_epoch: u32) -> Ctx {
-    // Exact shortcut: every grant read below needs a live record with a `grants_rule` somewhere on i's joined chain;
+    // Exact shortcut: every ledger grant read needs a live record with a `grants_rule` somewhere on i's joined chain;
     // with none, all of them answer false — walk the chain once instead of 33 times (aifix training-speed lane).
     let grants = mods::chain_has_grants(state, i);
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
@@ -5719,6 +5728,15 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // 37 — the shooting-scoped aura stops bypassing melee Regeneration).
     c.unstoppable_aura = rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA)
         && (grants && mods::granted_shooting_scoped(state, i, "Unstoppable"));
+    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA) {
+        let host = state.attached_to[i].unwrap_or(i);
+        if std::iter::once(host).chain(state.attached[host].iter().copied()).any(|u| {
+            state.alive[u] > 0 && statics[state.roster.profile[u]].utility_buffs.iter().any(|b| b.name == SHOOTING_AURA)
+        }) {
+            c.unstoppable_aura = true; // ignore outside penalties to hit
+            c.unstoppable_grant = true; // bypass Regeneration
+        }
+    }
     c.unstoppable_regen_melee = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
