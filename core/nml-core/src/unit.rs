@@ -6075,8 +6075,8 @@ fn fatigue_debuff_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec
 }
 
 /// One carried "Mind Control" entry with the displacement payload — the
-/// SAME pre-attack slot's other arm (`_solo_apply_mind_control`
-/// :17031-17038): a Mind Control entry with no `effect` param whose failed
+/// SAME pre-attack slot's other arm (`sim::tray_mind_control`
+/// via `MindControlSpec`): a Mind Control entry with no `effect` param whose failed
 /// morale test moves the target up to `move_in` in a straight line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MindControlSpec {
@@ -6089,8 +6089,8 @@ pub struct MindControlSpec {
 
 impl MindControlSpec {
     /// The pick rides the EXACT `utility_targets` scoring the table's
-    /// `_solo_utility_target(member, "enemy", range_in, needs_los)` makes
-    /// (main.gd:17011) — the Fatigue Debuff twin's pick, displacement payload.
+    /// enemy pick uses for the member (`target: "enemy"`, `range_in`, `needs_los`)
+    /// in `sim::utility_targets` — the Fatigue Debuff twin's pick, displacement payload.
     pub fn as_pick(&self) -> UtilityBuff {
         UtilityBuff {
             name: self.name.clone(),
@@ -6569,7 +6569,7 @@ pub(crate) fn re_deployment_max_units_of(reg: &mut Registries, p: &Profile, rule
 }
 
 /// One "Piercing Tag" registry entry the unit carries — wave 3's marker
-/// family (`_solo_apply_piercing_tag` main.gd:16999-17027, the three registry
+/// family (`sim::tray_piercing_tag`, the three registry
 /// names that ride the "Piercing Tag" primitive). The table's resolver reads
 /// exactly these per entry, in `unit_rules_of_primitive`'s own order:
 /// `range_in` (its GDScript default 24.0), `needs_los` (default true) and the
@@ -6591,7 +6591,7 @@ pub struct PiercingTagEntry {
     pub name: String,
     /// The marker count one placement adds: `maxi(rule_rating(raw), 1)`.
     pub markers: i64,
-    /// The pick's range gate, centre to centre (`_solo_utility_target`).
+    /// The pick's range gate, centre to centre (`sim::utility_targets`).
     pub range_in: f64,
     /// The pick's sight gate (`bool(sp.get("needs_los", true))`).
     pub needs_los: bool,
@@ -6791,7 +6791,7 @@ fn cond_ap_of(reg: &mut Registries, p: &Profile, base: &str) -> (Option<CondAp>,
 pub static LEGACY_NO_COND_AP: AtomicBool = AtomicBool::new(false);
 
 /// `AiEv.stamp_conditional_ap` ai_ev.gd:283-315 — NML-1103. The pass
-/// `BattleSim._profiles_of` (battle_sim.gd:927) runs right after `stamp_sergeant`,
+/// in `UnitStatic::build_for` runs right after the `stamp_sergeant` equivalent,
 /// on the melee and the ranged array alike. WEAPON rules stamp their own spec;
 /// the MODEL-level members of the family (Slayer / Piercing Hunter: "when this
 /// model shoots…") sit on the UNIT and are stamped onto every profile, deduped
@@ -7100,8 +7100,8 @@ fn stamp_takedown_named(
 /// DEFENDER rolls blocking this model's melee weapon, +1 extra attack with
 /// that weapon at the same to-hit target, pooled through normal saves and
 /// never chaining (the book's own `no_recursion` param; the table's
-/// `_solo_last_save_ones` main.gd:5969, counted at :6505-6509, consumed at
-/// :6162-6189 with the reset at :6184). The entry is primitive-self with
+/// count of natural save ones, collected during the save batch, consumed
+/// and reset in the blocked-1s leg). The entry is primitive-self with
 /// `melee_only: true`, so the flag rides the MELEE array only. Read BY NAME,
 /// never the primitive whole (#489); the flag routes to the dice.rs melee
 /// fold's blocked-1s leg, and the name lands in `bloodthirsty_rule` for the
@@ -7243,7 +7243,7 @@ fn stamp_takedown_shot_named(
 }
 
 /// `AiShooting.profiles_in_range` ai_shooting.gd:14-26 — the merged RANGED set,
-/// UNSTAMPED (the `AiEv.stamp_sergeant` pass belongs to `BattleSim._profiles_of`,
+/// UNSTAMPED (the `AiEv.stamp_sergeant` pass belongs to the later profile build,
 /// not to this function). `UnitStatic::build` calls it at 0.0 and stamps after;
 /// `rows::board_rows` calls it at `EV_REF_DIST_IN` and stamps NOT AT ALL, which
 /// is exactly what battle_sim.gd:206 does.
@@ -8295,8 +8295,8 @@ impl UnitStatic {
                 }
             }
         }
-        // The same stamping runs on the melee array (`_profiles_of(su, true)`
-        // battle_sim.gd:719-720 takes the identical path); a rule the port
+        // The same stamping runs on the melee array (`stamp` followed by
+        // `stamp_conditional_ap` takes the identical path); a rule the port
         // cannot model is reported ONCE, not once per array.
         let mut melee_unimpl: Vec<Unimplemented> = Vec::new();
         stamp(reg, p, &mut melee, &mut melee_unimpl, rules_epoch, trace73);
@@ -9173,7 +9173,7 @@ pub fn table_rule_on(host: &TableMember, heroes: &[TableMember], rule: &str, q: 
     }
 }
 
-/// `AiEv._regen_target`: the best wound-ignore target of the unit (0 = none), at the spell threshold when `from_spell`.
+/// `table_regen_target`: the best wound-ignore target of the unit (0 = none), at the spell threshold when `from_spell`.
 fn table_regen_target(reg: &mut Registries, host: &TableMember, heroes: &[TableMember], from_spell: bool, rules_epoch: u32) -> i64 {
     let p = &host.p;
     let v36 = rule_on(rules_epoch, EPOCH_73_V36);
@@ -9228,8 +9228,8 @@ pub fn table_brace_unit_rule(reg: &mut Registries, p: &Profile) -> Option<(Strin
 
 /// The table estimate's unit facts (`AiEv.ctx_for`): `host` and its attached `heroes` (dead ones included; the
 /// quantifiers skip them), `fatigued` the host's state, at `rules_epoch`. Each field mirrors the table helper that
-/// computed it: `melee_evasion_on`, `rule_on_defence_family`, `_fortified_over_in`, `guarded_family_on`, `_brace_cut`,
-/// `_parry_dice`, `_parry_carrier_dice`, `_regen_target`, `aircraft_hit_penalty`.
+/// computed it: `melee_evasion_on`, `rule_on_defence_family`, `fortified_over_in`, `guarded_family_on`, `brace_models`,
+/// `parry_dice`, `parry_carrier_dice`, `table_regen_target`, `aircraft_hit_penalty`.
 pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[TableMember], fatigued: bool, rules_epoch: u32) -> TableUnitFacts {
     reg.set_rules_epoch(rules_epoch);
     let p = &host.p;
@@ -9246,7 +9246,7 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
             }
         });
     }
-    // _fortified_over_in: the lowest `over_in` of a Fortified-primitive alias the unit holds (-1 = none).
+    // `fortified_over_in`: the lowest `over_in` of a Fortified-primitive alias the unit holds (-1 = none).
     let mut fortified_over_in = -1.0;
     for (name, params, _) in table_hits(reg, p, "Fortified") {
         if name == "Fortified" || !defence(&name) {
@@ -9257,7 +9257,7 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
             fortified_over_in = t;
         }
     }
-    // _brace_cut: the single best Brace(X) of the living members (a Brace weapon, else a unit rule on the primitive).
+    // `brace_models`: the single best Brace(X) of the living members (a Brace weapon, else a unit rule on the primitive).
     let mut brace_models = 0;
     if v36 {
         for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
@@ -9269,7 +9269,7 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
             }
         }
     }
-    // _parry_dice / _parry_carrier_dice: the unit rule's X, else the best melee Parry weapon; the carriers' dice.
+    // `parry_dice` / `parry_carrier_dice`: the unit rule's X, else the best melee Parry weapon; the carriers' dice.
     let parry_rated = unit_rule_active(reg, p, "Parry") && unit_rating(&p.special_rules, "Parry") > 0;
     let melee_parry = || p.weapons.iter().filter(|w| w.range <= 0.0);
     let parry_dice = if !v36 {
