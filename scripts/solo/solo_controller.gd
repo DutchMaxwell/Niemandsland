@@ -3022,21 +3022,19 @@ func _aircraft_move(unit: GameUnit, dir: Vector2, move_in: float) -> void:
 	var positions := _positions_of(models)
 	if positions.is_empty():
 		return
-	var delta := Vector3(dir.x, 0.0, dir.y) * move_in * INCHES_TO_METERS
-	# Defensive clamp only (the heading pick already guarantees the full length fits).
-	delta = _clamp_delta_to_bounds(positions, delta)
+	# GF 3.6.1 p.2 Aircraft. The core applies one edge scale to the whole formation.
+	var points: PackedVector3Array = CoreActivation.rules_core().aircraft_trails(
+		PackedVector3Array(positions), dir, move_in, _table_half_extents())
 	var new_positions: Array = []
-	for p in positions:
-		new_positions.append((p as Vector3) + delta)
-	var trails: Array = []
-	_fill_straight_trails(trails, positions, new_positions)
+	for i in models.size():
+		new_positions.append(points[2 * i + 1])
 	_apply_model_positions(models, new_positions)
 	last_move_budget_in = move_in
 	last_flow_order = []
 	var radii := _model_radius_map(models)
 	last_move_paths = []
-	for i in range(mini(models.size(), trails.size())):
-		last_move_paths.append({"model": models[i], "path": trails[i],
+	for i in models.size():
+		last_move_paths.append({"model": models[i], "path": [points[2 * i], points[2 * i + 1]],
 			"radius_m": float(radii.get(models[i], SeparationChecker.DEFAULT_BASE_RADIUS_M))})
 	var achieved_m := _achieved_m(positions, new_positions)
 	# Straight move: every model shares the same delta, so centroid == per-model arc (schema-uniform keys).
@@ -6052,15 +6050,6 @@ func _config_coherent_world(models: Array, cfg: Array, max_chain: float) -> bool
 	return true
 
 
-## Straight one-leg trails for a rigid slide (start → end per model).
-static func _fill_straight_trails(world_trails: Array, from_pos: Array, to_pos: Array) -> void:
-	if world_trails == null:
-		return
-	world_trails.clear()
-	for i in range(from_pos.size()):
-		world_trails.append([from_pos[i], to_pos[i]])
-
-
 ## The log line of a Dangerous test asks once whether `unit`'s last move took it only for Unstable ruins (and forgets it).
 func take_unstable_cause(unit: GameUnit) -> bool:
 	var hit := unit != null and last_dangerous_unstable_unit == unit
@@ -8000,25 +7989,6 @@ func _clamp_to_bounds(p: Vector3) -> Vector3:
 	var h := _table_half_extents()
 	return Vector3(clampf(p.x, -h.x + BOUNDS_MARGIN_M, h.x - BOUNDS_MARGIN_M), p.y,
 		clampf(p.z, -h.y + BOUNDS_MARGIN_M, h.y - BOUNDS_MARGIN_M))
-
-
-## Shrink the move delta so no model leaves the table (crude M1 bounds — terrain avoidance is deferred).
-func _clamp_delta_to_bounds(positions: Array, delta: Vector3) -> Vector3:
-	var h := _table_half_extents()
-	var scale := 1.0
-	for p in positions:
-		var dest: Vector3 = p + delta
-		scale = min(scale, _axis_scale(p.x, delta.x, h.x - BOUNDS_MARGIN_M))
-		scale = min(scale, _axis_scale(p.z, delta.z, h.y - BOUNDS_MARGIN_M))
-	return delta * clampf(scale, 0.0, 1.0)
-
-
-static func _axis_scale(start: float, d: float, limit: float) -> float:
-	var dest := start + d
-	if absf(dest) <= limit or is_zero_approx(d):
-		return 1.0
-	var bound := limit if dest > 0.0 else -limit
-	return clampf((bound - start) / d, 0.0, 1.0)
 
 
 # === AI deployment (goal 001 P2 — OPR Solo & Co-Op v3.5.0) ===
