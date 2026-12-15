@@ -236,3 +236,5 @@ file).
 - [x] 5.10 chore(census): RELABEL the raw movement query, its ordered log names, the model preview and the
   human preview forwarding as movement adapters. Guard the raw pass, ring, drag, logging and recording
   paths in `core_human_preview_bands_test.gd` and the retired table loop in `deletion_blockers_test.gd`.
+- [x] 5.12 refactor(move): classify individual Difficult samples with `terrain::is_difficult` when a drag
+  has no session verdict. Keep the existing session checks, free-play radius and bend warning.
