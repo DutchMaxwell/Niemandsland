@@ -305,6 +305,19 @@ func test_the_tables_reanimation_start_is_gone() -> void:
 		"begin_activation no longer asks the core's start").is_true()
 
 
+func test_only_startup_refuses_a_missing_rules_core() -> void:
+	var src := _source(MAIN)
+	for header in ["func _run_solo_ai_turn(", "func set_rules_automation(", "func _on_rules_proposal(",
+			"func _adopt_saved_ai_slots(", "func _on_opr_army_imported(", "func _on_solo_ai_toggled("]:
+		var body := _span(src, header)
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("_engine_refused_without_core")).override_failure_message("%s still checks for a missing core" % header).is_false()
+	assert_bool(src.contains("_engine_refused_without_core")).override_failure_message("the post-start refusal is back").is_false()
+	assert_bool(src.contains("ENGINE_OFF_LINE")).override_failure_message("the post-start warning is back").is_false()
+	assert_bool(_source("res://scripts/core_load_notice.gd").contains("ENGINE_OFF_LINE")).override_failure_message(
+		"the Manual-only notice is back").is_false()
+
+
 ## P4.D-41 retired the row "the core door shows the table's volley outcome sentence": `_present` asks the door's own
 ## `volley_outcome` (the table's sentence, moved verbatim); DN-2 removed the table wrapper.
 ## RED: put `main._solo_volley_outcome(` back into `_present`, or drop either `volley_outcome` call.
@@ -357,8 +370,9 @@ func test_the_table_beat_runners_are_gone() -> void:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
 	for name in ["_solo_human_strafing", "_solo_apply_strafing", "solo_begin_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	assert_bool(src.contains("_solo_place_spot_marker")).override_failure_message("_solo_place_spot_marker is back in main.gd").is_false()
 	var spot := _span(src, "func solo_begin_spot(") + _span(src, "func _solo_spot_click(")
-	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "_solo_place_spot_marker(", "[\"spotted_round\"] ="]:
+	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "[\"spotted_round\"] ="]:
 		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
 	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
 		.override_failure_message("the radial Spot does not ask the core").is_true()
