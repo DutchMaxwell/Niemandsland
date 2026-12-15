@@ -15213,6 +15213,7 @@ func _on_load_completed(object_count: int) -> void:
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
@@ -15563,6 +15564,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	save_manager._deserialize_game_state(state.get("game_state", {}))
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	_sync_loaded_zone_check()
 
 	# Restore marker visualizations (fatigue, shaken, wounds) + AoF:R regiment trays.
 	save_manager._restore_hero_attachments_after_load()
@@ -16872,6 +16874,12 @@ func _init_deployment_zones_ui() -> void:
 	deployment_flip_check.toggled.connect(_on_deployment_flip_toggled)
 	deployment_panel.add_child(deployment_flip_check)
 	GameMenu.section(deployment_panel)
+
+
+## File loads and full peer restores set visibility on the overlay. Mirror it without a local toggle.
+func _sync_loaded_zone_check() -> void:
+	if deployment_zone_check and terrain_overlay:
+		deployment_zone_check.set_pressed_no_signal(terrain_overlay.deployment_zones_visible)
 
 
 ## Handle deployment zone visibility toggle
