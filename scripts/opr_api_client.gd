@@ -13,6 +13,9 @@ const API_BASE_URL = "https://army-forge.onepagerules.com/api"
 ## HTTP request node for API calls
 var _http_request: HTTPRequest
 
+## A malformed roster can be corrected in Army Forge. Retrying the connection won't fix it.
+var unit_list_error := ""
+
 ## Separate HTTP request node for army book fetches (to avoid conflicts)
 var _book_http_request: HTTPRequest
 
@@ -550,6 +553,7 @@ func import_from_tts_json(json_text: String) -> OPRArmy:
 ## Share link format: https://army-forge.onepagerules.com/share?id=XXX&name=YYY
 ## Or just the list ID: XXX
 func import_from_share_link(share_link_or_id: String) -> OPRArmy:
+	unit_list_error = ""
 	var list_id = _extract_list_id(share_link_or_id)
 	if list_id.is_empty():
 		import_failed.emit("Invalid share URL or list ID")
@@ -601,6 +605,22 @@ func _extract_list_id(input: String) -> String:
 	return input
 
 
+## Validate the whole roster before parsing a single unit or fetching its book.
+func _valid_unit_rows(rows: Variant) -> bool:
+	unit_list_error = ""
+	if not rows is Array:
+		unit_list_error = "The army has an invalid unit list."
+	else:
+		for i in rows.size():
+			if not rows[i] is Dictionary:
+				unit_list_error = "Invalid unit at row %d. Check the list in Army Forge and try again." % (i + 1)
+				break
+	if unit_list_error.is_empty():
+		return true
+	import_failed.emit(unit_list_error)
+	return false
+
+
 ## The NETWORK-FREE half of the TTS import: army header, every unit through
 ## `_parse_tts_unit` (Army-Forge base recommendation + Tough fallback, item
 ## grants, typed upgrade gains, selectionId/joinToUnit) and the Combined fold.
@@ -623,6 +643,8 @@ func build_army_offline(data: Dictionary) -> OPRArmy:
 
 	# Parse units - TTS API returns fully resolved units!
 	var units_data = data.get("units", [])
+	if not _valid_unit_rows(units_data):
+		return null
 
 	# Extract armyId from first unit (all units share the same armyId)
 	if units_data.size() > 0:
@@ -739,6 +761,8 @@ func _parse_tts_api_response(json_text: String) -> OPRArmy:
 		return null
 
 	var army = build_army_offline(data)
+	if army == null:
+		return null
 
 	# The book REFINES the faction name the index already set (NML-1115) and is the only
 	# source of rule texts + spells; a failure now costs the texts, not the registry key.
@@ -1571,6 +1595,8 @@ func _parse_army_forge_json(json_text: String, source_name: String = "") -> OPRA
 
 	# Parse units from list
 	var units_data = list_data.get("units", [])
+	if not _valid_unit_rows(units_data):
+		return null
 
 	# NML-1115: the registry key from the offline index, before the network is touched.
 	army.army_id = army_id
