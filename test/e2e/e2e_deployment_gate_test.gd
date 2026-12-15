@@ -261,3 +261,32 @@ func test_unattended_both_ai_runs_are_exempt(timeout := 120000) -> void:
 	assert_bool(_main._deployment_gate_refuses_start()) \
 		.override_failure_message("the gate refuses an unattended both-AI run — no human is present to place anything, so every self-play batch would deadlock on it") \
 		.is_false()
+
+
+func test_solo_round_action_waits_for_play_even_after_start_is_refused(timeout := 120000) -> void:
+	var human := _register(1, "Infantry", ON_TRAY)
+	var ai := _register(2, "Guard", ON_TRAY)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	preload("res://test/support/roll_off_facade.gd").new(_main).tick_ai(2)
+	await _runner.simulate_frames(4)
+	ReserveFacade.press_start(_main)
+	assert_str(_log_text()).contains("Start refused")
+	var bar := _main.find_child("TopBar", true, false) as TopBar
+	var next: Button = bar.items()["next"]
+	assert_bool(_main.next_round_btn.disabled).is_true()
+	assert_bool(next.disabled).is_true()
+	assert_str(next.tooltip_text).contains("deployment")
+	next.pressed.emit()  # a queued press cannot open the confirmation
+	await _runner.simulate_frames(2)
+	assert_bool(_main.get_children().any(func(n: Node) -> bool: return n is PromptCard)).is_false()
+	await ReserveFacade.next_round(_main)  # a stale confirmation cannot settle a round either
+	assert_int(_main.opr_army_manager.current_round).is_equal(1)
+	assert_bool(_is_deployment()).is_true()
+	E2EBoot.place_unit_at(human, ON_TABLE)
+	E2EBoot.place_unit_at(ai, ON_TABLE_2)
+	ReserveFacade.press_start(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(_is_deployment()).is_false()
+	assert_bool(_main.next_round_btn.disabled).is_false()
+	assert_bool(next.disabled).is_false()
+	assert_str(next.tooltip_text).not_contains("deployment")
