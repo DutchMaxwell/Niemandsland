@@ -14388,6 +14388,7 @@ fn resolve_with(
                             if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT) {
                                 say_rule(tray, "quick_shot", next.player[si], || line.clone());
                             }
+                            // tray twin: quick_shot
                             shot.log.push(line);
                         }
                         if probe != si {
