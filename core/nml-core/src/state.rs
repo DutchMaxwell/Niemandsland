@@ -103,7 +103,7 @@ pub struct Profile {
     #[serde(default)]
     pub attached_hero_rules: Vec<Vec<String>>,
     /// `SoloController.sim_move_bands(unit)` — the only live read left in
-    /// `AiMissionEval._presence` (ai_mission_eval.gd:610), static per unit.
+    /// the table's presence calculation (`score::presence`), static per unit.
     #[serde(default)]
     pub move_bands: MoveBands,
 }
@@ -112,7 +112,7 @@ pub struct Profile {
 pub struct MoveBands {
     #[serde(default)]
     pub advance: f64,
-    /// `_presence` reads it as `bands.get("rush", 12)` (ai_mission_eval.gd:610) —
+    /// The original presence calculation reads it as `bands.get("rush", 12)` —
     /// the 12" fallback lives in that default, not in the caller.
     #[serde(default = "twelve")]
     pub rush: f64,
@@ -379,7 +379,7 @@ pub struct Objective {
     pub owner: i64,
 }
 
-/// Marker-mission state — `SoloController` :33, read by `_score_hand` :368-380.
+/// Marker-mission state from the solo controller, read by `score::score_hand`.
 #[derive(Debug, PartialEq, Clone, Deserialize, Serialize)]
 pub struct Marker {
     #[serde(default)]
@@ -532,7 +532,7 @@ pub struct State {
     /// `capture()`'s attachment keys resolved to ROSTER indices — battle_sim.gd:
     /// 1249-1258 stamps `attached` (a unit's attached heroes' snapshot keys, in
     /// capture order) and `attached_to` (its host's key, "" for none).
-    /// `_unit_group` (battle_sim.gd:528-547) reads them and nothing ever writes
+    /// `sim::in_unit_group` reads them and nothing ever writes
     /// them, so `clone_state` shares the reference (battle_sim.gd:490-494) and an
     /// `Rc` bump is the whole copy here. A key the roster does not carry is
     /// dropped: the GDScript puts it in the key set too, but the obstacle loop
@@ -545,10 +545,10 @@ pub struct State {
     /// and the roster by `rebuild_sees`; `None` = ask the String rows. Whoever writes `los` or
     /// grows the roster must call `rebuild_sees` (shared across clones, like `los` itself).
     pub sees_tab: Option<Rc<Vec<bool>>>,
-    /// `BattleSim._los_clear` (battle_sim.gd:666-670) answers for this state, as
+    /// `State::los_clear` answers for this state, as
     /// a row-major n x n matrix in capture order: `los_pairs[i * n + j]` is true
     /// when the line of fire from unit i to unit j is clear. `None` = the state
-    /// carried no `los_blocked` seam, and `_los_clear` then returns true for
+    /// carried no `los_blocked` seam, and `State::los_clear` then returns true for
     /// every pair. Shared across clones because it is never rewritten — see the
     /// staleness note on `sim::resolve`.
     pub los_pairs: Option<Rc<Vec<bool>>>,
@@ -681,7 +681,7 @@ pub struct State {
     /// this never resets on a later round.
     pub second_wind_used: Vec<bool>,
     /// D19 (a), `EPOCH_67_MARKERS_BURSTS` — `unit_properties["surprise_attack_used"]`
-    /// (main.gd `_solo_apply_surprise_attack`): Surprise Attack's "first
+    /// (`sim::tray_surprise_attack`): Surprise Attack's "first
     /// activation" latch, the `second_wind_used` shape — burns whether or not
     /// a target was found, never resets on a later round. Read by
     /// `sim::tray_surprise_attack` in place of the old `round != 1` gate.
@@ -711,7 +711,7 @@ pub struct State {
     pub piercing_tag_used: Vec<bool>,
     /// Wave 3 — `unit_properties["piercing_tag_markers"]` (main.gd:17023):
     /// the marker pool ON the tagged unit — added by the tagger's activation
-    /// (`_solo_apply_piercing_tag`), spent whole by the next volley at this
+    /// (`sim::tray_piercing_tag`), spent whole by the next volley at this
     /// unit for +AP per marker (main.gd:3123 AI / :9857 human, shooting only).
     pub piercing_tag_markers: Vec<i64>,
     /// Wave 3 batch D (`EPOCH_67_MARKERS_BURSTS`, D42 a) — set true on the
@@ -942,7 +942,7 @@ impl State {
         v
     }
 
-    /// `BattleSim._los_clear` battle_sim.gd:859-870, read off the recorded
+    /// The line-of-fire check in `State::los_clear` reads the recorded
     /// answers. No matrix = no `los_blocked` seam on the state = clear for
     /// every pair, which is what an ARENA state is: only the trainer twin
     /// (`tools/core_selfplay.gd:675`) ever stamps that Callable.
