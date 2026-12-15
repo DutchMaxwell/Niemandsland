@@ -3017,7 +3017,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             }
         }
         // Rules 3.6 row MOR-12c: the bearer's share of the plain hits saves as
-        // its own batch at AP(+sergeant_ap), the table's band (`main.gd:8372-8387`).
+        // its own batch at AP(+sergeant_ap), the Sergeant band passed to `save_batch`.
         // G4R4 C-SERGEANT-SCALE: the table stamps the share on the FULL-strength profile, before the sighted
         // scaling, so the share is a fraction of the weapon's whole attack pool (`p.attacks`), not of the
         // sighted dice `n` (the stamp exists only from `EPOCH_73_V36`, so below it nothing changes).
@@ -3031,9 +3031,9 @@ pub(crate) fn resolve_volley_with_pick_label(
             w += save_batch(p, def, def_owner, sgt_hits, save_def, ap + p.sergeant_ap, att.shred_grant, shred_alias_fires, shred_low, deadly_per_model, tray, &mut out);
         }
         w += save_batch(p, def, def_owner, normal - sgt_hits, save_def, ap, att.shred_grant, shred_alias_fires, shred_low, deadly_per_model, tray, &mut out);
-        // `_solo_ignores_regen` :6927-6933 — Bane / Rending (and Unstoppable,
-        // ai_ev.gd:433) cut through Regeneration; everything else is poolable.
-        // B2b: `_solo_ignores_regen`'s last line (main.gd:6941) also answers
+        // `bypass_flag` — Bane / Rending (and Unstoppable,
+        // `p.unstoppable`) cut through Regeneration; everything else is poolable.
+        // B2b: the live grant term (`att.unstoppable_grant`) also answers
         // for a LIVE "Unstoppable" grant — the Unstoppable Mark seam.
         // Audit 2026-09-13 §2.3 — the regen split reads the BYPASS flag, not
         // `bane`: the Bane-primitive aliases (Bestial, Mischievous, Scrapper,
@@ -3041,14 +3041,14 @@ pub(crate) fn resolve_volley_with_pick_label(
         // never join this proof. Pre-port records stamp both flags alike.
         // Audit 2026-09-13 §2.1 — on the 14+ leg a Deadly weapon's share is its
         // OWN group: its Regeneration roll draws on the RAW unsaved count (the
-        // table's roll inside `_solo_land_deadly_wounds`, main.gd:6762), the
+        // legacy roll in `push_deadly_groups`), the
         // landing multiplies PER MODEL with no carry-over
-        // (`apply_deadly_wounds`, solo_controller.gd:8333). The tally keeps the
-        // raw count (`total_caused += w`, main.gd:3318). The legacy leg keeps
+        // (`sim::land_deadly_wounds`). The tally keeps the
+        // raw count (`total_caused += w` in the historical tally). The legacy leg keeps
         // the pool multiply verbatim and lands through `land_wounds` as before.
         // EPOCH 46 DISINTEGRATE REGEN — the registry-driven weapon-rule
-        // bypass joins the SAME seam the Bane family uses (`_solo_ignores_regen`'s
-        // registry arm, main.gd:7133-7137): the stamp carries the rule NAME,
+        // bypass joins the SAME seam the Bane family uses (`bypass_flag`'s
+        // registry arm, `disintegrate_regen`): the stamp carries the rule NAME,
         // so an empty field is the pre-46 silence, replay-exact.
         let disintegrate_regen = !p.regen_bypass_rule.is_empty();
         let bypass_flag = p.bypass_regen
@@ -3059,7 +3059,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             || disintegrate_regen;
         let ignores_regen = bypass_flag && def.bypass_skips_ignore();
         // Rules-must-log: the refusal names the rule — the table's
-        // Bane-in-Melee arm's own line (main.gd:7175-7176). DAT-16b: from rules 3.6
+        // Bane-in-Melee arm's own line (`disintegrate_regen`). DAT-16b: from rules 3.6
         // the line is written only when the target really has a Regeneration-family
         // roll to skip (the pool's own `regeneration` / `regen_target` seam); below
         // 73 the old line stays byte-identical for replay.
@@ -3068,7 +3068,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         {
             out.log.push(format!("{}: Regeneration ignored", p.regen_bypass_rule));
         }
-        // The door's twin (`_solo_ignores_regen`, asked once per weapon with hits: a Deadly or Takedown weapon asks only when it dealt wounds,
+        // The door's twin (`say_regen_bypass`, asked once per weapon with hits: a Deadly or Takedown weapon asks only when it dealt wounds,
         // a plain one always, even when every save held).
         let regen_asked = if p.deadly > 0 || (takedown_exact && p.takedown) { w > 0 } else { true };
         say_regen_bypass(tray, att.side, p, att, def, sh.owner, regen_asked);
@@ -3142,7 +3142,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         }
     }
     let def: &Ctx = if wiped { &def_wiped } else { def_live };
-    // --- `_solo_land_wounds` :6623 -> `_solo_apply_regeneration` :6543 ---
+    // --- Pooled wounds -> `ignore_batch` ---
     if shroud_shortened {
         out.log.push(format!(
             "Ranged Shrouding: {def_owner} — enemy weapon ranges -{:.0}\" (min {:.0}\") against it",
@@ -3213,12 +3213,12 @@ pub(crate) fn resolve_volley_with_pick_label(
     out
 }
 
-/// `main._solo_apply_regeneration` :6543 — one tray die per incoming wound, each
+/// `regen_batch` — one tray die per incoming wound, each
 /// `regen_target`+ ignoring it; the wounds that survive come back. Split out of
 /// the volley tail because D1-B5's melee needs it three more times: Ravage lands
-/// at once (:6002), each Impact pool lands at once (:6337), and the strike phase
-/// pools its own (:6161).
-/// A4 (`EPOCH_72_PLAYTEST_RULES`, the table's `_solo_land_deadly_wounds` since #1914): each unsaved
+/// at once (`resolve_melee_leg_wipe`), each Impact pool lands at once (`impact_saves_with_tray`), and the strike phase
+/// pools its own (`ignore_batch`).
+/// A4 (`EPOCH_72_PLAYTEST_RULES`, the table's Deadly landing since #1914): each unsaved
 /// Deadly(X) wound is X wounds, and the Regeneration family rolls all X before the model's cap — one
 /// landing group per wound, a wound whose X are all ignored lands nothing. Below 72 (or with nothing
 /// to roll) the legacy leg: one roll on the RAW unsaved count, then ×X per model.
@@ -3237,7 +3237,7 @@ fn push_deadly_groups(out: &mut ShootResult, w: i64, x: i64, ignores_regen: bool
         }
         return;
     }
-    // The table's `_solo_land_deadly_wounds` asks its ignore step once per unsaved wound, over the X wounds that wound deals. Where no ignore die
+    // The table's Deadly landing asks its ignore step once per unsaved wound, over the X wounds that wound deals. Where no ignore die
     // can come of it (a bypass weapon at one group, or no ignore rule) the legacy leg's dice stand and only the lines are the table's.
     if def.playtest_rules && (!def.regeneration || (ignores_regen && !def.groups_valid())) {
         for _ in 0..w {
@@ -3267,14 +3267,14 @@ fn roll_ignore_group(w: i64, target: i64, name: &str, def: &Ctx, def_owner: &str
         return w.max(0);
     }
     tray.owner_next(def.unit);
-    // The table asks every wound-ignore die as `regeneration` (`_solo_roll_ignore_group`: `_owner_roll(.., "regeneration", ..)`): the step names
+    // The table asks every wound-ignore die as `regeneration` (`roll_ignore_group`: `_owner_roll(.., "regeneration", ..)`): the step names
     // it so, and the door's volley beats no longer read it as a hit roll (a tracer, the shot counter). The roll RECORD keeps the replay gates'
     // `attack` below (as the morale die does): the gates compare recordings that call it `attack`.
     tray.name_next("regeneration");
     let faces = tray.roll(w as usize);
     let ignored = faces.iter().filter(|&&f| f as i64 >= target).count() as i64;
     if !name.is_empty() {
-        // The table's line (`_solo_roll_ignore_group`): the group's own name, "die" for one wound, "dice" for more.
+        // The table's line (`roll_ignore_group`): the group's own name, "die" for one wound, "dice" for more.
         say_rule(tray, "ignore", def.side, || format!("{def_owner} rolls {w} {name} di{} ({target}+) — {ignored} wound{} ignored",
             if w == 1 { "e" } else { "ce" }, if ignored == 1 { "" } else { "s" }));
     }
@@ -3288,7 +3288,7 @@ fn roll_ignore_group(w: i64, target: i64, name: &str, def: &Ctx, def_owner: &str
     (w - ignored).max(0)
 }
 
-/// The display of an ignore group in the table's "still rolls" list (`display_of` in `_solo_ignore_wounds`): the three named forms capitalised.
+/// The display of an ignore group in the table's "still rolls" list (`display_ignore_name` in `ignore_batch`): the three named forms capitalised.
 fn display_ignore_name(n: &str) -> String {
     match n {
         "regeneration" => "Regeneration".to_string(),
@@ -3298,7 +3298,7 @@ fn display_ignore_name(n: &str) -> String {
     }
 }
 
-/// `main._solo_ignore_wounds`: the wounds of `pool` (regenable) and `bypass` (a Bane / Rending / Unstoppable weapon's) meet the ignore
+/// `ignore_batch`: the wounds of `pool` (regenable) and `bypass` (a Bane / Rending / Unstoppable weapon's) meet the ignore
 /// groups in the table's order. The bypassed wounds skip only the group named Regeneration and join the pool at the first other group;
 /// each group rolls on the wounds still standing. Returns ALL wounds that land. Without valid groups (below epoch 82, or one name, or a
 /// live leg beside them) it is today's single roll on `pool` plus the bypassed wounds untouched.
@@ -3366,18 +3366,18 @@ pub(crate) fn ignore_batch(
     if joined { pool } else { pool + bypass }
 }
 
-/// Block B13 — Retaliate(X)'s saves on the tray, `_solo_melee_strike_phase`
-/// main.gd:6166-6170: the lashed-back hits are saved at the STRIKER's
+/// Block B13 — Retaliate(X)'s saves on the tray, `retaliate_saves_with_tray`
+/// in the strike phase: the lashed-back hits are saved at the STRIKER's
 /// Shielded-adjusted Defense (melee reads neither Cover nor Guarded — the
 /// strike saves' own ladder, `shielded_defense`), AP 0, and NOT a weapon: the
 /// table's rprofile is `{"name": "Retaliate", "ap": 0, "deadly": 0, "rules":
 /// []}`, so no Bane re-roll, no Shred, no Deadly multiplier. The table lands
-/// them with `_solo_land_wounds(striker, rw, 0)` — its `0` is the REGEN_PROOF
+/// them with `rw` wounds on the striker (`ignore_batch(unsaved, 0, …)`) — its `0` is the REGEN_PROOF
 /// bucket, so every failed save stays regenerable and the STRIKER's own
 /// Regeneration draws here, AFTER the save batch, exactly the table's draw
-/// order (:6170). Returns `(unsaved, landed)`: the tally credit is the
+/// order (`retaliate_saves_with_tray`). Returns `(unsaved, landed)`: the tally credit is the
 /// PRE-Regeneration unsaved count (`_solo_retaliate_credit += rw`,
-/// main.gd:6171), the landing is the post-Regeneration one.
+/// `unsaved` here), the landing is the post-Regeneration one.
 pub fn retaliate_saves_with_tray(
     hits: i64,
     def: &Ctx,
@@ -3399,16 +3399,16 @@ pub fn retaliate_saves_with_tray(
 
 // ------------------------------- D1-B5a: MELEE and IMPACT on the same tray ---
 
-/// The melee to-hit target `_solo_melee_strike_phase` hands the tray
-/// (main.gd:6046-6062), in the table's own order and with its own clamping.
+/// The melee to-hit target `resolve_melee_leg_wipe` hands the tray
+/// (`melee_hit_target`), in the table's own order and with its own clamping.
 ///
-/// FATIGUE IS NOT A MODIFIER. main.gd:6062 reads
+/// FATIGUE IS NOT A MODIFIER. The historical table expression reads
 /// `to_hit = 6 if fatigued else modified_hit_target(..)`, so a fatigued striker
 /// hits on an unmodified 6 and NOTHING — not Unpredictable's +1, not Thrust —
 /// reaches it (p.9). Applying a bonus on top of the 6 turns it into a 5+ and the
 /// recorded target stops matching.
 ///
-/// ONE CLAMP, ON THE SUM. main.gd:6053-6055 builds `m_mod = p_mod.mod + uf_hit`,
+/// ONE CLAMP, ON THE SUM. The historical table expression builds `m_mod = p_mod.mod + uf_hit`,
 /// clamps THAT to 0 for an Unstoppable weapon, and calls `modified_hit_target`
 /// exactly once. Clamping the defender's modifier alone and then folding
 /// `uf_hit` in through a second `modified_hit_target` clamps twice: Quality 6,
@@ -3428,15 +3428,15 @@ fn melee_hit_target(
         return (UNMODIFIED_SIX, false);
     }
     // Wave 4 follow-up (port-takedown-strike) — the synthetic bonus group
-    // strikes at its OWN Quality (main.gd:16772: `"quality": extra_attack_q`),
+    // strikes at its OWN Quality (historical profile field: `"quality": extra_attack_q`),
     // never the member's; 0 = every ordinary profile, the Ctx quality as
     // always.
     let q = if p.extra_attack_q > 0 { p.extra_attack_q } else { att.quality };
     let base = thrust_to_hit(reliable_quality(q, p.reliable), charging && (p.thrust || att.thrust_grant), def.def_floor());
-    // B2b: the melee half of `_solo_hit_mod_info` (:5637-5638) sums the same
+    // B2b: the melee half of the modifier fold in `melee_hit_target` sums the same
     // two live nets into `mm` before the single clamp below.
     // EPOCH_22_SCREENED_MELEE (sweep B, row `Screened`) — the Stealth
-    // DATA-alias's CHARGE leg (`applies_charged`, main.gd:5729) reaches the
+    // DATA-alias's CHARGE leg (`applies_charged`, `def.stealth_alias_applies_charged`) reaches the
     // melee fold through `screened_melee`: below the gate the caller passes
     // false and the alias pair stays 0, byte-exact. `charge_from_in` is the
     // pre-charge unit-centre distance the caller measured (0.0 for the
@@ -3451,18 +3451,18 @@ fn melee_hit_target(
         charge_from_in,
     ) + uf_hit + att.hit_mod
         + def.vs_hit_mod;
-    // Block C2 — the melee branch's Shot Modifier loop (main.gd:5658-5668):
+    // Block C2 — the melee branch's Shot Modifier loop (`melee_hit_target`):
     // `melee_only` names on every strike, `when: "charge"` names only on one.
     // Stamped per NAME in `ctx_for` (`melee_hit_bonus*`), never via the shared
     // primitive. Inside the Unstoppable clamp below, like the table's, whose
     // clamp reads `p_mod.mod + uf_hit` with the bonuses already in `p_mod`
-    // (main.gd:6043-6045).
+    // (the historical hit modifier sum).
     m += att.melee_hit_bonus;
     if charging {
         m += att.melee_hit_bonus_charge;
     }
     // Wave 3 — the all-attacks Grounded Precision reaches melee too
-    // (main.gd:5698-5713's coverage wave), gated on the core's own cover
+    // (`grounded_precision_mod`), gated on the core's own cover
     // read (Ctx::in_cover), inside the same Unstoppable clamp as the C2
     // bonuses above.
     m += grounded_precision_mod(att);
@@ -3483,7 +3483,7 @@ fn melee_hit_target(
 }
 
 /// Wave 4 (port-quick-readjustment) — Indirect's moved to-hit penalty
-/// (main.gd:3220-3224): -`moved_hit_penalty` on every shot a MOVED shooter
+/// (`indirect_moved_mod`): -`moved_hit_penalty` on every shot a MOVED shooter
 /// fires with an Indirect weapon (Ctx::moved_this_round, the act-scope flag
 /// sim.rs stamps at its volley site), unless the unit carries "Quick
 /// Readjustment" (Ctx::quick_readjustment, the `no_moved_penalty` opt-out).
@@ -3508,11 +3508,11 @@ fn indirect_moved_mod(att: &Ctx, p: &ShootProfile) -> i64 {
     }
 }
 
-/// Mobile Artillery's volley leg (main.gd:5773-5779): +N to hit strictly
+/// Mobile Artillery's volley leg (`mobile_artillery_mod`): +N to hit strictly
 /// past the entry's own `over_in`, only while the shooter has NOT moved this
 /// round — Ctx::moved_this_round, the act-scope `moved` flag sim.rs stamps
 /// over the template at its volley site (the twin of the table's
-/// `moved_round == current_round` stamp, main.gd:7650).
+/// `moved_round == current_round` stamp on the attacker).
 fn mobile_artillery_mod(att: &Ctx, mod_dist_in: f64) -> i64 {
     if att.mobile_artillery_hit != 0
         && !att.moved_this_round
@@ -3524,10 +3524,10 @@ fn mobile_artillery_mod(att: &Ctx, mod_dist_in: f64) -> i64 {
     }
 }
 
-/// Grounded Precision's leg (main.gd:5710/:5771): +N on every attack while
+/// Grounded Precision's leg (`grounded_precision_mod`): +N on every attack while
 /// the attacker stands in terrain (Ctx::in_cover — the core's own cover
 /// read, the centre-probe stand-in for the table's majority-of-models gate,
-/// `_solo_majority_in_cover` main.gd:7065-7083). 0 = silent.
+/// the earlier test for terrain coverage). 0 = silent.
 fn grounded_precision_mod(att: &Ctx) -> i64 {
     if att.grounded_precision_hit != 0 && att.in_cover {
         att.grounded_precision_hit
@@ -3585,17 +3585,17 @@ pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &s
     }
 }
 
-/// ONE melee strike phase on the tray — `main._solo_melee_strike_phase` :5941,
-/// in its own draw order (main.gd line in brackets):
+/// ONE melee strike phase on the tray — `resolve_melee_leg_wipe`,
+/// in its own draw order (core steps in brackets):
 ///
-///   Unpredictable's one die for the whole phase [:5957] -> Ravage per MEMBER,
-///   each landing at once with its own Regeneration roll [:5983/:6002] -> per
-///   member, per profile: hit dice [:6060] -> the on-6 AP sub-batch and then the
-///   rest of the saves [:6337], Bane's re-roll inside -> the phase's pooled
-///   Regeneration roll [:6161].
+///   Unpredictable's one die for the whole phase [`uf_hit`, `uf_ap`] -> Ravage per MEMBER,
+///   each landing at once with its own Regeneration roll [`regen_batch`] -> per
+///   member, per profile: hit dice [`melee_hit_target`] -> the on-6 AP sub-batch and then the
+///   rest of the saves [`save_batch`], Bane's re-roll inside -> the phase's pooled
+///   Regeneration roll [`ignore_batch`].
 ///
 /// `strikers` are the table's attack GROUPS in build order
-/// (`_solo_attack_groups` :4284-4290): the unit, then each attached hero, each
+/// (`sim::melee_parts`): the unit, then each attached hero, each
 /// with its own melee set, Quality and fatigue. `Shooter::keep` is every melee
 /// profile — melee has no range gate (`melee_profiles_of` sim.rs).
 ///
@@ -3609,7 +3609,7 @@ pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &s
 /// re-roll, Shred, the per-model Deadly groups (audit 2026-09-13 §2.1) and every
 /// Regeneration roll in
 /// its place, and — wave-4 follow-up — Reckless Piercing's round AP stamp
-/// (main.gd:6017's `_solo_reckless_ap` fold, the `Ctx::reckless_ap` leg).
+/// (the strike modifier fold, the `Ctx::reckless_ap` leg).
 ///
 /// FLAGGED per activation, never skipped in silence: `deadly` (the landing's
 /// shape is the `EPOCH_14_DEADLY_LANDING` gate's — per model from 14 on, the
@@ -4209,7 +4209,7 @@ pub fn resolve_melee_leg_wipe(
                         "{}: {} blocked 1{} — {} rolls {} extra attack{}",
                         p.bloodthirsty_rule, bt_ones, if bt_ones == 1 { "" } else { "s" },
                         sh.owner, bt_extra, if bt_extra == 1 { "" } else { "s" }));
-                    // The table's line names the weapon too (`_solo_attack_groups`' Bloodthirsty leg).
+                    // The table's line names the weapon too (the Bloodthirsty leg of `resolve_melee_leg_wipe`).
                     say_rule(tray, "bloodthirsty", sh.att.side, || format!(
                         "{}: {} blocked 1{} — {} rolls {} extra attack{} with {}",
                         p.bloodthirsty_rule, bt_ones, if bt_ones == 1 { "" } else { "s" },
@@ -4227,7 +4227,7 @@ pub fn resolve_melee_leg_wipe(
                     let bt_trig: &[u8] = if mute { &[] } else { &bt_faces };
                     if p.surge {
                         bt_hits += sixes(bt_trig) * p.bonus_hits_per_six.max(1);
-                        // The one real gap: the table's `_solo_hits` (main.gd:7128)
+                        // The one real gap: the table's historic hit count (see `surge_gates`)
                         // also pays the sentinel window's 5s on these extra dice.
                         if p.surge_low < 6 && p.surge_over_in < 0.0 {
                             out.mark("surge_gates");
@@ -4252,9 +4252,9 @@ pub fn resolve_melee_leg_wipe(
             // Regeneration clause, so they never join this proof.
             // Audit 2026-09-13 §2.1 — on the 14+ leg a Deadly weapon's share is
             // its OWN group: its Regeneration roll draws on the RAW unsaved
-            // count (the table's roll inside `_solo_land_deadly_wounds`,
-            // main.gd:6762), the landing multiplies PER MODEL with no carry-over
-            // (`apply_deadly_wounds`, solo_controller.gd:8333). The tally keeps
+            // count (the legacy roll inside `push_deadly_groups`,
+            // before multiplication), the landing multiplies PER MODEL with no carry-over
+            // (`sim::land_deadly_wounds`). The tally keeps
             // the raw count. The legacy leg keeps the pool multiply verbatim
             // and lands through `land_wounds` as before.
             // EPOCH 37 UNSTOPPABLE AURA — the melee half's final answer, not
@@ -4281,7 +4281,7 @@ pub fn resolve_melee_leg_wipe(
             {
                 out.log.push(format!("{}: Regeneration ignored", p.regen_bypass_rule));
             }
-            // The table asks once per strike weapon with hits (`_solo_ignores_regen`): a Takedown or per-model Deadly weapon only when it
+            // The table asks once per strike weapon with hits (`say_regen_bypass`): a Takedown or per-model Deadly weapon only when it
             // dealt wounds. The line (`<rule>: Regeneration ignored`, the printed `Unstoppable: ...`, the Mark's) goes on the tray here.
             let regen_asked = if (tray_exact && p.takedown) || (deadly_per_model && p.deadly > 0) { w > 0 } else { true };
             say_regen_bypass(tray, sh.att.side, p, sh.att, def, sh.owner, regen_asked);
@@ -4380,15 +4380,15 @@ pub fn resolve_melee_leg_wipe(
 
 /// The charge's two Impact pools in the table's order — plain Impact (2+, no AP)
 /// and then Heavy Impact (saves at AP(1)), with the defender's Counter models
-/// stripping the HEAVY dice first, defender-optimal (`_solo_charge_impact`
-/// :6292-6303). A fatigued charger rolls nothing at all (p.13).
+/// stripping the HEAVY dice first, defender-optimal (`impact_pools` delegates
+/// to `impact_pools_with`). A fatigued charger rolls nothing at all (p.13).
 ///
 /// Defender-side reduction: the Counter entry's
 /// `impact_reduction_per_model` (dead-parameter recount 2026-09-15,
 /// family 1) scales `def.counter_models` — hard 1 pre-EPOCH_13 via
 /// `unwrap_or(1)` keeps every earlier replay byte-exact. Stripping the
-/// HEAVY dice first, defender-optimal (`_solo_charge_impact`
-/// :6292-6303). A fatigued charger rolls nothing at all (p.13).
+/// HEAVY dice first, defender-optimal (`impact_pools_with`
+/// uses `def.counter_models`). A fatigued charger rolls nothing at all (p.13).
 ///
 /// Rules 3.6 (`EPOCH_73_V36`) — the `brace_models` carrier flag adds the
 /// single rating X once (the caller zeroes it while the defender is Fatigued).
@@ -4443,7 +4443,7 @@ pub fn parry_cancel(faces: &[u8], pools: [(i64, i64); 2]) -> [(i64, i64); 2] {
 
 /// ONE Impact pool on the tray: the hit roll at 2+, then ONE save batch (no
 /// to-hit faces reach it, so no Rending sub-batch and no Bane), then its own
-/// Regeneration roll — the pool LANDS at once (`_solo_land_wounds` :6337).
+/// Regeneration roll — the pool LANDS at once (`impact_saves_with_tray`).
 ///
 /// One pool per call on purpose. main.gd:6304 re-checks
 /// `_solo_combined_alive(defender) <= 0` before EVERY pool, so an Impact pool
@@ -4452,7 +4452,7 @@ pub fn parry_cancel(faces: &[u8], pools: [(i64, i64); 2]) -> [(i64, i64); 2] {
 ///
 /// FLAGGED: `guarded_over9` — the table raises the Impact save by 1 when the
 /// charge came from over 9" (:6309), a pre-charge gap this port never measured.
-/// Tray-exact S10 — `_solo_takedown_pick`'s line: the rule (its unit-level name, else Takedown), the
+/// Tray-exact S10 — `takedown_pick_line`'s line: the rule (its unit-level name, else Takedown), the
 /// weapon, and the unit of [1] it resolves as.
 fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
     let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
@@ -4624,7 +4624,7 @@ pub fn impact_saves_with_tray(
     out.caused = w;
     // MOR-17a (rules 3.6): Warding's 6+ needs a charge from OVER its gate. A
     // charge from the gate or closer folds nothing — the GD side's
-    // `_solo_land_wounds` gate, mirrored here. `None` keeps the old blanket read.
+    // wound gate (`regen_gap_shut`), mirrored here. `None` keeps the old blanket read.
     let regen_def = &match charge {
         Some((gap_in, _)) if def.gate_in_force() && def.regen_gate_charge_in > 0.0 && def.regen_gap_shut(gap_in, def.regen_gate_charge_in) => def.gate_shut(),
         Some((gap_in, _)) => def.open_named(gap_in, true),
@@ -4661,11 +4661,11 @@ pub fn resolve_impact_pool_at(
 }
 
 /// BLOCK B3 — Breath Attack's hit->defense->wound leg on the tray:
-/// `_solo_resolve_saves`/`_solo_save_batch` (main.gd:6310-6459) called with a
-/// FIXED hit count — Blast(3) already applied by the caller (main.gd:5307-
-/// 5308), so unlike Impact's `resolve_impact_pool_with_tray` this pool never
-/// draws an "attack" roll of its own — then `_solo_land_wounds` (main.gd:
-/// 6596-6600, Regeneration on the RAW unsaved count). A bare profile carrying
+/// `save_batch` in `resolve_breath_attack_with_tray` called with a
+/// FIXED hit count — Blast(3) already applied by the caller (see
+/// `sim::tray_breath_attack`), so unlike Impact's `resolve_impact_pool_with_tray` this pool never
+/// draws an "attack" roll of its own — then `regen_batch` (after
+/// `save_batch`, Regeneration on the RAW unsaved count). A bare profile carrying
 /// only the pool's AP, the Impact precedent's shape (no Bane, no Shred, no
 /// Deadly — Breath Attack's own `bprofile` carries none of them either).
 pub fn resolve_breath_attack_with_tray(
@@ -4687,7 +4687,7 @@ pub fn resolve_breath_attack_with_tray(
 }
 
 /// CC-6a/6b/7a/7b: a damage spell's fixed hits saved on the tray, as the table's old spell-damage resolver did (deleted with
-/// one-core-cast D5) through `_solo_save_batch`, at
+/// one-core-cast D5) through a batch like `save_batch`, at
 /// the Defense a SPELL hit meets (NML-104): the unit's own Defense, Armor already in it, and neither Shielded nor Cover nor the over-9"
 /// family (their wording limits them to attacks), so the batch saves at `def.defense`, never the volley's ladder.
 /// CC-7a: when `upgraded > 0`, the on-6 AP batch (`ap + on6_ap`) saves FIRST, then `hits - upgraded` at `ap`, combined into one landing.
@@ -4736,9 +4736,9 @@ pub fn resolve_spell_hits_with_tray(
 /// ONE save batch carrying the burst's keyword facet — Bane's six-re-roll and
 /// Shred's save-fail +1 through the same `save_batch` legs every ported Bane/
 /// Shred carrier rides, AP(1) as the batch's own AP. Bane's wounds cut through
-/// Regeneration (`_solo_ignores_regen`, the volley tail's own ladder at the
-/// `p.bane` arm above), the other facets land regenerable. The table twin is
-/// `_solo_apply_storm_attack`'s `_solo_save_batch` call (main.gd:17287).
+/// Regeneration (the `bane` check, the volley tail's own ladder at the
+/// `p.bane` arm above), the other facets land regenerable. The Storm Attack save is
+/// the `save_batch` call in `resolve_storm_hits_with_tray`.
 pub fn resolve_storm_hits_with_tray(
     hits: i64, ap: i64, bane: bool, shred_grant: bool, def: &Ctx, def_owner: &str, tray: &mut Tray,
 ) -> ShootResult {
@@ -4761,7 +4761,7 @@ pub enum Morale {
     Routed,
 }
 
-/// ONE morale test on the tray — `main._solo_morale_test` :8305, in its order:
+/// ONE morale test on the tray — `resolve_morale_with_tray`, in its order:
 ///
 ///   the test die at the Banner-modified Quality target [:8336] -> Fearless's
 ///   single re-roll of a FAILED test, a 4+ counting as passed [:8347] -> No
@@ -4851,7 +4851,7 @@ pub fn resolve_morale_with_tray(
             owner: owner.into(),
         });
         result = Morale::Passed;
-        // The table's line after the self-wound dice, before the wounds land (`_solo_morale_test`).
+        // The table's line after the self-wound dice, before the wounds land (`resolve_morale_with_tray`).
         let w = out.wounds;
         tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: unit.side, detail: None,
             text: format!("{owner} has No Retreat — the test counts as passed; {w} self-wound{} (1-{NO_RETREAT_SELF_WOUND_MAX} on {n} dice, can't be ignored)",

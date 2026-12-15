@@ -5,7 +5,6 @@ extends GdUnitTestSuite
 
 func after_test() -> void:
 	OS.unset_environment("NML_AIFIX")
-	BattleSim._core_env = -1
 	AiPlanner.opener_by_finish = false
 	AiPlanner.no_end_threat = false
 	BattleSim.morale_by_probability = false
@@ -34,7 +33,6 @@ func test_a_hand_pick_stamps_the_bundle() -> void:
 
 
 func test_a_preset_without_aifix_stamps_nothing() -> void:
-	BattleSim._core_env = 0   # pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	var solo: SoloController = auto_free(SoloController.new())
 	var diff := SoloDifficulty.for_grade("planner_v0")
 	diff.aifix = false
@@ -53,7 +51,6 @@ func test_the_env_switch_forces_the_bundle_either_way() -> void:
 ## A solo controller that reads as "core wanted + loaded + brain accepted" without a real GDExtension.
 func _brain_wired_solo() -> SoloController:
 	var solo: SoloController = auto_free(SoloController.new())
-	BattleSim._core_env = 1
 	solo._core_node = auto_free(Node.new())
 	solo.shipped_brain_sha = "test"
 	assert_bool(solo.shipped_brain_ready()).is_true()

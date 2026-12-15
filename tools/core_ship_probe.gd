@@ -33,11 +33,12 @@ func _drive() -> void:
 	for _i in SETTLE_FRAMES:
 		await tree.process_frame
 
+	var present := ClassDB.class_exists("NmlCore")
 	var report := {
 		"os": OS.get_name(),
 		"arch": Engine.get_architecture_name(),
-		"class_present": ClassDB.class_exists("NmlCore"),
-		"core_enabled": BattleSim.core_enabled(),
+		"class_present": present,
+		"core_enabled": present,
 	}
 	# Same calls as the Solo panel path (e2e_core_reload_test._arm): prints "opponent: erlkoenig ..."
 	# when the core is up and the packed brain was accepted, "opponent: tree — ..." otherwise.

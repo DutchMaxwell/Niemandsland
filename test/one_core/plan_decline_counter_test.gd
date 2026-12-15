@@ -32,7 +32,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.legacy.clear()
-	BattleSim._core_env = -1
 	OS.unset_environment("NML_TABLE_CENSUS")
 	OS.unset_environment("NML_AIFIX")
 	OS.unset_environment("NML_EVAL_VARIANT")
@@ -87,7 +86,6 @@ func _controller(core: StubCore, grade := "planner_v0") -> SoloController:
 	sc.objectives_provider = func() -> Array: return [Vector3(0, 0, 12.0 * IN2M)]
 	sc.objective_owner_of = func(_i: int) -> int: return 0
 	sc.set_difficulty(2, SoloDifficulty.for_grade(grade))
-	BattleSim._core_env = 1 if core != null else 0
 	sc._core_node = core
 	return sc
 
