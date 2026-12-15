@@ -2500,8 +2500,6 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var to_flank: bool = bool(intent.get("to_flank", false))
 	var enemy_dist_in: float = float(intent.get("enemy_dist_in", 0.0))
 	var shoot_range_in: float = float(intent.get("shoot_range_in", 0.0))
-	var do_shoot: bool = bool(intent.get("shoot", false))
-	var quick_shot: bool = bool(intent.get("quick_shot", false))
 	var source: String = str(intent.get("source", "ai"))
 	var goal_dist := MoveIntent.distance_inches(unit_centre(unit), goal)   # nothing has moved yet
 	var charge_from := charge_from_in(unit, target, enemy_dist_in) if action == AiDecision.Action.CHARGE else enemy_dist_in
@@ -2600,8 +2598,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			and unit.has_special_rule("Artillery"):
 		_rule_note(report, "Artillery: moves like any unit under rules 3.6", true)
 	# Pre-volley permission only. The core asks for sight and grants only when the settled gap allows a shot.
-	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(
-		action, do_shoot, quick_shot, shoot_range_in, source == "player",
+	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(intent,
 		shoot_reach_gap_in.bind(unit, target, d2), _has_los.bind(unit, target),
 		CoreActivation.indirect_waives.bind(unit, action == AiDecision.Action.HOLD),
 		CoreActivation.indirect_granted.bind(unit, target), cumbersome_active.bind(unit))

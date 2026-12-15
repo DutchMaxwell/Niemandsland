@@ -7630,17 +7630,27 @@ pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, targe
     (indirect && waiver) || own_grant || target_grant
 }
 
+/// The shooting fields of the table's settled action intent.
+pub struct FireIntent {
+    pub kind: i64,
+    pub shoot: bool,
+    pub quick: bool,
+    pub reach: f64,
+    pub player: bool,
+}
+
 /// Permission at the settled position, before the volley chooses weapons or rolls.
 /// A player gets the reason for a lost target but never an automatic replacement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PostMoveFire { Direct, QuickShot, Retarget, Explain, Skip }
 
 pub fn post_move_fire(
-    kind: i64, shoot: bool, quick: bool, reach: f64, player: bool,
+    intent: FireIntent,
     gap: impl FnOnce() -> f64, sight: impl FnOnce() -> bool, waiver: impl FnOnce() -> bool,
     granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
 ) -> PostMoveFire {
     use PostMoveFire::*;
+    let FireIntent { kind, shoot, quick, reach, player } = intent;
     let quick_rush = quick && kind == RUSH;
     if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
         return if quick_rush { QuickShot } else { Direct };
@@ -15735,7 +15745,8 @@ mod d6a_tests {
     fn post_move_fire_is_permission_before_the_volley() {
         use PostMoveFire::*;
         let gate = |kind, shoot, quick, gap_in, sight, waiver, grant, cumbersome, player| {
-            post_move_fire(kind, shoot, quick, 12.0, player, || gap_in, || sight, || waiver, || grant, || cumbersome)
+            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player };
+            post_move_fire(intent, || gap_in, || sight, || waiver, || grant, || cumbersome)
         };
         assert_eq!(gate(ADVANCE, true, false, 12.0, true, false, false, false, false), Direct);
         assert_eq!(gate(HOLD, true, false, 11.0, false, true, false, true, false), Direct);
@@ -15746,7 +15757,8 @@ mod d6a_tests {
         assert_eq!(gate(RUSH, false, true, 11.0, true, false, false, false, true), QuickShot);
         assert_eq!(gate(RUSH, false, false, 11.0, true, false, false, false, false), Skip);
         assert_eq!(gate(CHARGE, false, false, 11.0, true, false, false, false, false), Skip);
-        assert_eq!(post_move_fire(HOLD, true, false, 0.0, false, || panic!(), || panic!(),
+        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false };
+        assert_eq!(post_move_fire(unarmed, || panic!(), || panic!(),
             || panic!(), || panic!(), || panic!()), Skip);
     }
 
