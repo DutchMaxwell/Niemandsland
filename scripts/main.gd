@@ -16313,6 +16313,18 @@ func _start_lesson(_object_count: int) -> void:
 	card.name = "LessonCard"
 	card.chapter_title = title
 	$UI.add_child(card)
+	if _scenario_chapter == "S-02":
+		# The toolbox scrolls and the player needs every grid cell. Reserve a third
+		# column only while both the editor and the instructions are on screen.
+		var space := Control.new()
+		space.custom_minimum_size.x = card.size.x
+		map_layout_editor.get_node("MarginContainer/VBox/MainContent").add_child(space)
+		var sync_layout := func() -> void:
+			space.visible = _scenario_mode and map_layout_editor.visible and card.visible
+			card.set_beside_grid(space.visible)
+		map_layout_editor.visibility_changed.connect(sync_layout)
+		card.visibility_changed.connect(sync_layout)
+		sync_layout.call()
 	card.continue_pressed.connect(func() -> void: facts.bump("continue"))
 	card.action_pressed.connect(_on_lesson_action)
 	card.skip_pressed.connect(runner.skip_step)
