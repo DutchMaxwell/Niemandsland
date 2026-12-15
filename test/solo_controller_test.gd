@@ -2541,6 +2541,11 @@ func test_coordinate_marker_is_a_per_round_stamp() -> void:
 ## true for both sides at once. Without that, two carriers could pass each other forever and the
 ## round would never end. The equality case is the one that closes the loop — it must refuse BOTH.
 class PassProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func delayed_action_carrier(_alive: int, _rules: Array, _alias: bool) -> bool:
 		return false
 
