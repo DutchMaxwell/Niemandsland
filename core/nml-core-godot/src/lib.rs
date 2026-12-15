@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
+    #[func]
+    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
+        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    }
+
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {

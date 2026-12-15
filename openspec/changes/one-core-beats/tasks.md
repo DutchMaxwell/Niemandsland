@@ -163,3 +163,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 12.2 refactor(round): use one ordered activation set with per-unit reasons for a matching side.
   `SoloController.is_eligible` asks the live scalar core query for individual checks and refused sets
   (cargo, reserves and legacy lone heroes). No change to captured transport state or replay epochs.
+
+## 13. Idle recovery
+
+- [x] 13.1 refactor(beats): ask the core's idle Hold predicate before clearing Shaken on clear ground.
+  Preserve the existing Dangerous test and mandatory Aircraft flight. No extra activation or die.
