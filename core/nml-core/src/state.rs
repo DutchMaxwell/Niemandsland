@@ -776,6 +776,24 @@ pub fn activation_blocker(activated: bool, alive: i64, host_alive: Option<i64>, 
     (!crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_139_LONE_HERO_ACTIVATES)).then_some("legacy_host")
 }
 
+/// GF Core Rules v3.6.1 p.1 Playing the Game, p.2 Transport and Hero. AI cargo
+/// already belongs to the automatic pool. A human owes one choice per independent
+/// passenger on a deployed ride, even when the ride itself has acted.
+/// Rows in army order: spent, alive, attached, ride reserve (-1 absent, 0 deployed, 1 held).
+pub fn activation_supplement(human: bool, pool: usize, rows: &[[i64; 4]]) -> (Vec<usize>, usize) {
+    if !human { return (Vec::new(), pool); }
+    let mut pending = Vec::new();
+    for (i, &[spent, alive, attached, ride]) in rows.iter().enumerate() {
+        if ride == 0 && attached == 0
+            && activation_blocker(spent != 0, alive, None, crate::acts::CURRENT_RULES_EPOCH).is_none()
+        {
+            pending.push(i);
+        }
+    }
+    let total = pool + pending.len();
+    (pending, total)
+}
+
 /// Live table only. Ambush holds the unit and its passengers off table. Only AI cargo auto-activates
 /// to disembark (Solo p.58). A lone hero already acted on the table before recordings caught up at 139.
 pub fn live_unit_eligible(activated: bool, alive: i64, host_alive: Option<i64>, held: bool,
@@ -994,6 +1012,14 @@ mod lone_hero_tests {
         assert_eq!(activation_blocker(false, 1, Some(1), epoch), Some("attached"));
         assert_eq!(activation_blocker(false, 1, Some(0), epoch), None);
         assert_eq!(activation_blocker(false, 1, Some(0), EPOCH_138_GENERIC_AURA), Some("legacy_host"));
+    }
+
+    #[test]
+    fn activation_supplement_counts_only_independent_passengers_in_roster_order() {
+        let rows = [[0, 2, 0, 0], [1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 0, 0],
+                    [0, 1, 0, 1], [0, 1, 0, -1], [0, 1, 0, 0]];
+        assert_eq!(activation_supplement(true, 3, &rows), (vec![0, 6], 5));
+        assert_eq!(activation_supplement(false, 3, &rows), (vec![], 3));
     }
 
     #[test]

@@ -778,32 +778,36 @@ static func deploy_side_resolve(human_neg_z_now: bool, swap: bool) -> Dictionary
 ## ever auto-activate it (it acts through the radial — disembark, or "Stay aboard").
 ## The round-over check waits on this list instead of closing the round over it.
 func human_cargo_pending() -> Array:
-	var out: Array = []
+	return _activation_supplement(human_slot, 0).pending
+
+
+func _activation_supplement(slot: int, pool: int) -> Dictionary:
 	if army_manager == null:
-		return out
-	for u in army_manager.get_game_units_for_player(human_slot):
-		var gu := u as GameUnit
-		if gu == null or gu.is_activated or gu.is_destroyed():
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		var tr: GameUnit = army_manager.transport_of(gu)
-		if tr == null or unit_in_reserve(tr):
-			continue
-		out.append(gu)
-	return out
+		return {"pending": [], "total": pool}
+	var units := army_manager.get_game_units_for_player(slot)
+	var ids := PackedStringArray()
+	var rows := PackedInt64Array()
+	for u in units:
+		var ride := army_manager.transport_of(u)
+		ids.append(u.unit_id)
+		rows.append(int(u.is_activated))
+		rows.append(u.get_alive_count())
+		rows.append(int(u.is_attached()))
+		rows.append(int(unit_in_reserve(ride)) if ride != null else -1)
+	var result: Dictionary = CoreActivation.rules_core().activation_supplement(ids, rows, slot == human_slot, pool)
+	var pending: Array = []
+	for i in result.indices:
+		pending.append(units[i])
+	return {"pending": pending, "total": result.total}
 
 
 ## How many units a side can still activate, as the ALTERNATION counts them: the eligible pool, plus the human's
 ## passengers (they are not in the pool - nothing may auto-activate them - but a unit leaves its transport with any
-## move action of its own, so an embarked unit can still activate: GF Core Rules v3.6.0 p.2, Transport). The AI's own
+## move action of its own, so an embarked unit can still activate: GF Core Rules v3.6.1 p.2, Transport). The AI's own
 ## cargo is already in the pool (#230). Counting only the pool made the AI play out its whole army in a row (and open
 ## the next round) while a passenger of the human was still owed its activation.
 func units_left_for(slot: int) -> int:
-	var n := eligible_units_for(slot).size()
-	if slot == human_slot:
-		n += human_cargo_pending().size()
-	return n
+	return int(_activation_supplement(slot, eligible_units_for(slot).size()).total)
 
 
 ## The official unit pick: Shaken last; then D6 → 2 table sections split along the AI's deployment edge
@@ -5291,28 +5295,20 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 	return _door_move(unit, _clamp_to_bounds(goal), inches, false, null)
 
 
-## A non-moving activation still tests each model whose base is in Dangerous terrain.
+## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
+## A living model without a node adds wounds to the joined total but cannot trigger the test.
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
-	var models := 0
-	var dice := 0
-	if is_aircraft(unit) or unit_in_reserve(unit) \
-			or (army_manager != null and army_manager.transport_of(unit) != null):
-		return {"models": models, "dice": dice}
-	var debuffed: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_27_TERRAIN_DEBUFF \
-		and _chain_has_special_rule(unit, "Dangerous Terrain")
-	if unit.has_special_rule("Flying"):
-		return {"models": models, "dice": dice}
-	for raw in _moving_models(unit):
-		var model := raw as ModelInstance
-		if debuffed or (terrain_type_at.is_valid() and TerrainRules.base_in_terrain(
-				model.node.global_position, model_base_radius_m(model), terrain_type_at,
-				TerrainRules.is_dangerous)):
-			models += 1
-			dice += maxi(1, int(model.wounds_max))
-	# UX-20 (EPOCH_73_V36, rules 3.6): one model in it is enough - the whole joined unit takes ONE test.
-	if models > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		dice = OPRArmyManager.dangerous_dice_for(unit)
-	return {"models": models, "dice": dice}
+	var flags := {"aircraft": is_aircraft(unit), "reserve": unit_in_reserve(unit),
+		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
+		"flying": unit.has_special_rule("Flying"), "debuff": _chain_has_special_rule(unit, "Dangerous Terrain")}
+	var rows := PackedFloat64Array()
+	for model: ModelInstance in unit.get_alive_models_with_attached():
+		var placed := is_instance_valid(model.node)
+		var pos := model.node.global_position if placed else Vector3.ZERO
+		var radius := model_base_radius_m(model) if placed else 0.0
+		rows.append_array(PackedFloat64Array([pos.x, pos.y, pos.z, radius,
+			model.wounds_max, model.wounds_current, int(placed)]))
+	return CoreActivation.rules_core().standing_dangerous(rows, flags, AiActRecorder.rules_epoch, terrain_type_at)
 
 
 ## Move through the rules core (`CoreActivation.unit_move`). A refusal holds the unit with one battle-log line
