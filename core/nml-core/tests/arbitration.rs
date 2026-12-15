@@ -19,7 +19,7 @@
 //!     Plus the 12 pick/trace fields G4 compares, because a correct arbitration that
 //!     swapped the wrong pair of candidates is still a wrong answer.
 //!
-//! `sig` is an INPUT. `AiPlanner._playout_sig` hashes Godot's own text rendering
+//! `sig` is an INPUT. The recorded planner hashes Godot's own text rendering
 //! of the whole board; the recorder writes the value it used, and this gate
 //! feeds it back. What is being gated is the DICE and the GAME, not Godot's
 //! String hash — see `arbitration.rs`'s module header.
