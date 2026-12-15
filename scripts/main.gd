@@ -2664,7 +2664,7 @@ func _solo_end_round() -> void:
 ## Returns the post-seize handle (> 0) for `_solo_core_round_begin` when `solo_controller` is present, -1 when a
 ## controller-less round end succeeded (its one-shot handle is already released), or 0 on refusal.
 func _solo_core_round_end() -> int:
-	if not ClassDB.class_exists("NmlCore") or terrain_overlay == null or opr_army_manager == null:
+	if terrain_overlay == null or opr_army_manager == null:
 		return 0
 	if solo_controller == null:
 		var was_finished := _solo_game_finished
@@ -17636,12 +17636,9 @@ static func board_kit_state(holder: Node, kit_theme: String) -> Dictionary:
 
 
 ## GEN-4, the release door: lays the generated board `record` (`GeneratedBoard.resolve`) on the table. Refused with a
-## toast off a 4 x 4 ft table, without the core or with models on the table; a board already standing is replaced.
+## toast off a 4 x 4 ft table or with models on the table; a board already standing is replaced.
 func apply_generated_board(record: Dictionary) -> bool:
 	if not record.has("seed") or not record.has("theme"):
-		return false
-	if not ClassDB.class_exists("NmlCore"):
-		_show_toast("Generated boards need the game's rules core")
 		return false
 	if table.table_size != Vector2(4, 4):
 		_show_toast("A generated board needs a 4 x 4 ft table")
@@ -17756,7 +17753,7 @@ func answer_new_board(accept: bool, record: Dictionary, from_peer: int) -> void:
 ## GEN-10: a load or a join lays the board its table block carries, or takes a standing board away ({}). Without
 ## the models check: a load's models arrive after its table. GEN-11: a board this build makes differently is refused.
 func restore_generated_board(record: Dictionary) -> void:
-	if not record.has("seed") or not ClassDB.class_exists("NmlCore"):
+	if not record.has("seed"):
 		if _board_look != null and is_instance_valid(_board_look):
 			_board_look.queue_free()
 		_board_look = null
