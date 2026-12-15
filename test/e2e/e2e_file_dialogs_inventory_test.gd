@@ -87,3 +87,24 @@ func test_inventory_check_names_a_missing_filter() -> void:
 	d.filters = PackedStringArray(["*.nml ; Niemandsland Save"])
 	assert_bool(_filters_ok(d)).is_true()
 	d.free()
+
+
+func test_save_dialog_warns_only_while_saving_the_activation_start() -> void:
+	var dialog: FileDialog = _main.save_game_dialog
+	var original_height := dialog.size.y
+	_main.save_manager.note_activation_start("Walker")
+	_main.save_game_btn.pressed.emit()
+	await _runner.simulate_frames(2)
+	var warning := dialog.find_child("ActivationWarning", true, false) as Label
+	assert_object(warning).is_not_null()
+	if warning != null:
+		assert_bool(warning.is_visible_in_tree()).is_true()
+		assert_int(dialog.size.y).is_less_equal(original_height)
+		assert_str(warning.text).contains("restart").contains("activation").contains("moves")
+	dialog.hide()
+	_main.save_manager.note_activation_end()
+	_main.save_game_btn.pressed.emit()
+	await _runner.simulate_frames(2)
+	if warning != null:
+		assert_bool(warning.is_visible_in_tree()).is_false()
+	dialog.hide()

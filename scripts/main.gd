@@ -15197,6 +15197,18 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 
 ## Open save dialog
 func _on_save_game() -> void:
+	# Match the file writer’s snapshot condition, including computer turns.
+	var box := save_game_dialog.get_vbox()
+	var warning := box.get_node_or_null("ActivationWarning") as Label
+	if warning == null:
+		warning = HouseStyle.label("Loading this save restarts the entire activation.\n" +
+			"All moves, attacks and spells from this activation will be undone.", HouseStyle.BODY)
+		warning.name = "ActivationWarning"
+		# A fixed break keeps the initial minimum height independent of the dialog's layout pass.
+		warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(warning)
+		box.move_child(warning, 0)
+	warning.visible = not save_manager.activation_start.is_empty()
 	# Set default directory
 	save_game_dialog.current_dir = SaveManager.get_default_save_dir()
 	save_game_dialog.current_file = "game_%s.nml" % Time.get_datetime_string_from_system().replace(":", "-")
