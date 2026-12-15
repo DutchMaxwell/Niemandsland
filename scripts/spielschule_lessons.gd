@@ -44,7 +44,7 @@ const _S03_STEPS := [
 			"fixture": "res://assets/tutorial/tutorial_army_p1.json"}},
 	{"id": "deploy", "text": "Drag every unit into your deployment zone, the shaded strip on your side.",
 		"rule": "p.6", "all": [{"check": "flag", "args": {"key": "p1_all_in_zone"}}]},
-	{"id": "start", "text": "Press Start Game.",
+	{"id": "start", "text": "Press Start Game in the top-left menu.",
 		"rule": "", "all": [{"check": "value_is", "args": {"key": "phase", "value": 1}}]},
 ]
 

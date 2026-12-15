@@ -16486,6 +16486,9 @@ func _on_lesson_action(fixture: String) -> void:
 	opr_army_manager.armies[1] = army
 	await opr_army_manager.spawn_army(army)
 	if _scenario_chapter == "S-03":
+		# The practice squads spawn behind the import menu. Respect a close already in progress.
+		if _menu_target_open:
+			_on_hamburger_pressed()
 		Spielschule.frame_tray_labels(_scenario_chapter, opr_army_manager.army_trays)
 
 
