@@ -22,6 +22,7 @@ func before_test() -> void:
 func after_test() -> void:
 	PendingOpponent.who = "local"
 	PendingOpponent.label = ""
+	PendingOpponent.file = ""
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -207,3 +208,35 @@ func test_two_players_bring_the_second_army_on_player_2() -> void:
 	assert_bool(_main.opr_import_dialog.visible).is_true()
 	assert_int(_main.opr_import_dialog.player_option.get_selected_id()).is_equal(2)
 	assert_object(_main.find_child("AiOpponentLayer", true, false)).is_null()
+
+
+class MissingLists extends AiLists:
+	var requests: Array[String] = []
+
+	func list_text(file: String) -> String:
+		requests.append(file)
+		return ""
+
+
+func test_a_missing_solo_army_names_the_retry_before_or_after_the_card(early: bool, test_parameters := [[true], [false]]) -> void:
+	var source := _main.find_children("*", "AiLists", true, false)[0] as AiLists
+	source.set_script(MissingLists)
+	var lists := source as MissingLists
+	var choice := {"who": "solo", "label": "NACHTMAHR · Alien Hives · 1000", "file": "alien_hives_1000.json", "slot": 2}
+	if early:
+		PendingOpponent.store(choice)
+		PendingOpponent.apply(_main)
+	var card := await _arrival_with("solo")
+	if not early:
+		PendingOpponent.store(choice)
+		PendingOpponent.apply(_main)
+	var toast := _main.get_node("UI/SoloActionToast") as Label
+	assert_str(toast.text).contains("Alien Hives").contains("First Steps").contains("Opponent").not_contains(".json")
+	assert_str(_line_text(card, 1)).is_equal("Retry Alien Hives")
+	(card.find_child("Line2", true, false) as Button).pressed.emit()
+	assert_array(lists.requests).is_equal([choice.file, choice.file])
+	_main.solo_ai_slots[2] = true
+	_main.opr_army_manager.armies[2] = OPRApiClient.OPRArmy.new()
+	_main.opr_army_manager.army_spawned.emit(_main.opr_army_manager.armies[2], [] as Array[Node3D])
+	assert_str(_line_text(card, 1)).is_equal("NACHTMAHR brings Alien Hives")
+	assert_str(card.call("state", 1)).is_equal("done")

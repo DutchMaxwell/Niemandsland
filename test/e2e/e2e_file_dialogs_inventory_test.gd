@@ -38,6 +38,7 @@ func test_game_save_dialog_is_a_save_dialog_with_the_nml_filter_folder_and_name(
 	var d: FileDialog = _main.save_game_dialog
 	assert_bool(d.visible).is_true()
 	assert_int(d.file_mode).is_equal(FileDialog.FILE_MODE_SAVE_FILE)
+	assert_int(d.display_mode).is_equal(FileDialog.DISPLAY_LIST)
 	assert_bool(_filters_ok(d)).is_true()
 	assert_str(d.current_dir).is_equal(SaveManager.get_default_save_dir().replace("\\", "/").trim_suffix("/"))
 	assert_bool(d.current_file.begins_with("game_") and d.current_file.ends_with(".nml")).is_true()
@@ -87,3 +88,24 @@ func test_inventory_check_names_a_missing_filter() -> void:
 	d.filters = PackedStringArray(["*.nml ; Niemandsland Save"])
 	assert_bool(_filters_ok(d)).is_true()
 	d.free()
+
+
+func test_save_dialog_warns_only_while_saving_the_activation_start() -> void:
+	var dialog: FileDialog = _main.save_game_dialog
+	var original_height := dialog.size.y
+	_main.save_manager.note_activation_start("Walker")
+	_main.save_game_btn.pressed.emit()
+	await _runner.simulate_frames(2)
+	var warning := dialog.find_child("ActivationWarning", true, false) as Label
+	assert_object(warning).is_not_null()
+	if warning != null:
+		assert_bool(warning.is_visible_in_tree()).is_true()
+		assert_int(dialog.size.y).is_less_equal(original_height)
+		assert_str(warning.text).contains("restart").contains("activation").contains("moves")
+	dialog.hide()
+	_main.save_manager.note_activation_end()
+	_main.save_game_btn.pressed.emit()
+	await _runner.simulate_frames(2)
+	if warning != null:
+		assert_bool(warning.is_visible_in_tree()).is_false()
+	dialog.hide()

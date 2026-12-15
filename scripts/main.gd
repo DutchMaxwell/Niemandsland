@@ -138,6 +138,7 @@ signal dice_controls_changed(kind: StringName, value: int)
 signal human_attack_resolved(attacker: GameUnit, melee: bool)
 ## Lesson seam: a human cast has finished resolving (tokens spent, effects applied).
 signal human_cast_resolved(unit: GameUnit)
+signal opponent_list_failed
 
 var _dice_count: int = DEFAULT_DICE_COUNT
 var _dice_preset_buttons: Array[Button] = []
@@ -235,6 +236,7 @@ var _scenario_mode: bool = false              # Game School: a bundled lesson sc
 var _scenario_loader: ScenarioLoader = null   # holds the paused-autosave + captured-table lesson state
 var _scenario_chapter: String = ""
 var _lesson_game_over_logged := false
+var _lesson_pulses: LessonSquadPulses
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -392,6 +394,7 @@ var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROU
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
 var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking its turn…" banner during the tail
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
+var opponent_list_missing := false   # the failure may precede the First Steps card
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
 var _solo_fast: bool = false                 # fast-forward: shrink pacing holds + skip move animation
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
@@ -2641,7 +2644,10 @@ func _solo_end_round() -> void:
 		_finish_match_once()
 		return
 	_solo_core_round_begin_pending = core_h > 0
+	# advance_round emits the round autosave synchronously, before any arrival dice or owner choice.
+	_rule_state()["pending_round_start"] = opr_army_manager.current_round + 1
 	opr_army_manager.advance_round()
+	_rule_state().erase("pending_round_start")
 	_solo_core_round_begin_pending = false
 	_refresh_round_visuals()
 	if network_manager != null:
@@ -2649,17 +2655,16 @@ func _solo_end_round() -> void:
 	var core_opener := _solo_core_round_begin(core_h)   # step 47: logs "Round %d begins"; 0 = the table picks
 	if battle_log != null and core_opener == 0:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
-	# ROUND-START sequence, AWAITED here so it completes BEFORE the new round's first activation (GF/AoF v3.5.1
-	# p.13): Battleborn Shaken-recovery, then Ambush reserve arrivals (AI) + the human's reserve deployment
-	# prompt. The former path ran these off the fire-and-forget round_advanced signal, CONCURRENTLY with the
-	# opener pump below (field-test round 6, finding 4: the AI could open while reserves were still off-table or
-	# the human ambush dialog was still open, and newly-arrived reserves were miscounted). Eligibility is read
-	# AFTER, so a just-arrived reserve is counted for this round's alternation.
+	await _solo_start_round_and_open()
+
+
+func _solo_start_round_and_open() -> void:
+	# Live and resumed rounds both await recovery and placement (GF 3.6.1 p.2, Ambush).
+	# Asking earlier would miss new arrivals and let the AI act while the player is still choosing.
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# The rules core names the first turn AFTER the round-start arrivals landed (`first_turn`). A new round owes NO carried-over
-	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	# Only the new opener can owe an AI activation here. Discard any replies from the previous round.
 	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
 	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn",
 		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
@@ -2667,9 +2672,7 @@ func _solo_end_round() -> void:
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
-		# The AI opens this round with one activation; the pump's tail then drains an empty human side.
 		await _solo_pump()
-	# Otherwise the human opens — the pump waits for the human's own activation (the alternation resumes there).
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
@@ -3037,13 +3040,14 @@ func _finish_match_once() -> void:
 				_log_rule_event(BattleLog.Category.GENERAL, "Game over suppressed while the practice lesson is active.")
 			return
 	_solo_game_finished = true
+	if _solo_alternation_active():
+		_update_round_button()
 	_solo_show_game_summary()
 
 
 ## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — NmlCore.mission_winner
 ## names the winner from the mission's OWN currency (NML-1048), never from a second count taken here.
-## A battle-log block + a results dialog; the table stays as-is (the Next-Round button still works for
-## anyone playing on).
+## A battle-log block and a results dialog. The finished table stays visible for inspection.
 func _solo_show_game_summary() -> void:
 	var objectives: Array = terrain_overlay.get_objectives() if terrain_overlay != null else []
 	var ai_slot := _solo_ai_slot()
@@ -3816,11 +3820,11 @@ func _solo_mission_rounds(mission_id: String) -> int:
 	return int(MissionCatalog.get_mission(mission_id).get("rounds", SOLO_GAME_ROUNDS))
 
 
-## The live match length: the controller's value (catalog-driven), the const when none is set.
+## Use the live length when set. A cold load already knows the saved mission before controller setup.
 func _solo_total_rounds() -> int:
 	if solo_controller != null and solo_controller.game_rounds > 0:
 		return solo_controller.game_rounds
-	return SOLO_GAME_ROUNDS
+	return _solo_mission_rounds(_solo_mission_id)
 
 
 func _solo_apply_mission_if_chosen() -> void:
@@ -4069,13 +4073,10 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 
 
 func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
-	# YOU win: choose your edge — NACHTMAHR takes the opposite one.
-	# The labels name what the player SEES: the near edge is the one on his side of the camera.
-	# NACHTMAHR always takes the other one.
-	# The labels name the zones the table is already SHOWING him, not an abstract edge.
+	# Preview the two edges while the choice is open, including on a fresh table with no zones drawn.
 	_solo_deploy_ui_show("Roll-off %d:%d — YOU win and deploy first.\nWhich deployment zone do you take?" % [you_roll, ai_roll],
 		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
-		"Take the other zone", func() -> void: _solo_deploy_pick_side(true))
+		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
 
 
 ## Fire one strip button. The callbacks used to live inside `_solo_deploy_fsm`, which is REASSIGNED
@@ -4103,7 +4104,9 @@ func _solo_strip_fire(cb: Callable, which: String) -> void:
 ## The deployment hand-over panel (maintainer flow): ONE persistent bottom-centre panel with a
 ## status line and up to two buttons — every human placement is handed over by CLICK, never by
 ## drop guessing. Buttons dispatch through the fsm so the panel is rebuilt-free between states.
-func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable()) -> void:
+func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable(), preview_zones := false) -> void:
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_preview(preview_zones)
 	if _solo_deploy_ui == null or not is_instance_valid(_solo_deploy_ui):
 		_solo_deploy_ui = CanvasLayer.new()
 		_solo_deploy_ui.layer = 85
@@ -4185,6 +4188,8 @@ func _solo_board_prompt(text: String, b1: String, b2: String = "") -> int:
 
 
 func _solo_deploy_ui_hide() -> void:
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_preview(false)
 	if _solo_deploy_ui != null and is_instance_valid(_solo_deploy_ui):
 		_solo_deploy_ui.visible = false
 
@@ -4225,11 +4230,10 @@ func _solo_deploy_ui_drag(event: InputEvent) -> void:
 		_solo_deploy_panel_relayout()
 
 
-## The HUMAN's army tray side: true when it stands on the -Z half (the side pick's reference).
+## Front Line draws P1 on -Z and P2 on +Z until the colours are swapped.
 func _solo_human_zone_is_neg_z() -> bool:
-	if terrain_overlay != null and "deployment_colors_flipped" in terrain_overlay:
-		return not bool(terrain_overlay.deployment_colors_flipped)
-	return true
+	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
+	return (solo_controller.human_slot == 1) != flipped
 
 
 ## The roll-off winner's side pick. The table ALREADY draws both deployment zones in the player
@@ -4242,7 +4246,7 @@ func _solo_deploy_pick_side(swap: bool) -> void:
 	# state survives into the next game of a session, so the absolute shortcut
 	# (swap == ai_neg_z) sent the player into the exact zone he clicked away from.
 	# One pure resolver owns the mapping for the AI edge AND the drawn colours.
-	var side: Dictionary = SoloController.deploy_side_resolve(_solo_human_zone_is_neg_z(), swap)
+	var side: Dictionary = SoloController.deploy_side_resolve(_solo_human_zone_is_neg_z(), swap, solo_controller.human_slot)
 	if terrain_overlay != null and terrain_overlay.has_method("set_deployment_colors_flipped"):
 		terrain_overlay.set_deployment_colors_flipped(bool(side["flipped"]))
 	if battle_log != null:
@@ -5387,13 +5391,6 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## Announce a successful buff/debuff/utility spell: the effect stays MANUALLY applied (exactly like
 ## every other unautomated rule — the once-per-session log convention), but the human sees WHAT the
 ## spell does: the live army-book spell text (runtime data from the import — never committed).
-## Maintainer rules check (31.07.): a spell's OWN text decides its duration — "next time
-## the effect would apply" persists until consumed; "until the end of the round" (and any
-## unrecognized wording) expires with the round, as before.
-func _solo_spell_lasts_once(caster: GameUnit, spell_name: String, effect: Dictionary = {}) -> bool:
-	return SoloController.spell_lasts_once(opr_army_manager, caster, spell_name, effect)
-
-
 func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
 	if battle_log == null:
 		return
@@ -8782,6 +8779,11 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	if core_door_refused(unit):   # one-core P3 step 63: before any spend of the window (Utility Buff, Precision Tag)
 		return
+	if not melee:
+		var reason := CoreActivation.rush_shot_refusal(self, unit)
+		if not reason.is_empty():
+			_warn_table_rule(reason)
+			return
 	# No activation door here (D23): opening the window commits nothing — _run_human_attack begins it.
 	# Cast-window guard (maintainer decision "Vorfrage" 2026-07-23): spells go BEFORE the attack
 	# ("at any point before attacking" — GF v3.5.1 Caster(X)) and the attack COMPLETES the
@@ -8794,6 +8796,16 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	# one-core-beats DOOR-2b: the Utility Buff family and Precision Tag are the core's (its Fire resolves the pre-attack slot);
 	# no table beat at the attack door.
 	_solo_target_mode = {"unit": unit, "melee": melee}
+	if melee:
+		# The targeting cleanup owns this banner, including a cancelled pick.
+		var hint := _make_status_banner("FightTargetHint",
+			"Click an enemy to fight  ·  Esc or right-click cancels", STATUS_LANE_BANNER)
+		var lesson_card := get_node_or_null("UI/LessonCard") as LessonCard
+		if lesson_card != null and lesson_card.is_visible_in_tree():
+			hint.position.y = lesson_card.get_rect().end.y + HouseStyle.GAP_ROW
+		elif is_instance_valid(battle_log_panel) and battle_log_panel.is_open():
+			hint.position.y = battle_log_panel.get_global_rect().end.y + HouseStyle.GAP_ROW
+		_solo_target_mode["auto_hint"] = hint
 	if not melee and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
 		var weapons: Array = _solo_all_weapons(unit)
 		var rng_in: int = AiArchetype.max_range_inches(weapons) + CoreActivation.range_bonus_in(solo_controller, unit)   # Royal Legion +4"
@@ -12145,6 +12157,7 @@ func _on_clear_all() -> void:
 func _do_clear_all() -> void:
 	object_manager.clear_all_objects()
 	_clear_dice_log()
+	_solo_game_finished = false
 	_update_round_button()  # clear_all_objects() resets the round to 1
 	_clear_map_objectives()
 	if _table_biome_presenter != null:
@@ -12183,10 +12196,17 @@ func _on_remote_sort_table() -> void:
 	object_manager.sort_table(false)
 
 
+## Solo rounds can only settle in play. A manual table keeps its independent round tools.
+func _solo_waiting_for_start() -> bool:
+	return _solo_alternation_active() and opr_army_manager != null and opr_army_manager.is_deployment_phase()
+
+
 ## Advances the game round after confirmation. The prompt names the round it moves
 ## ONTO (community request, GitHub #161) — and in a solo match's final round it says
 ## plainly that advancing ends the game.
 func _on_next_round() -> void:
+	if _round_action_finished() or _solo_waiting_for_start():
+		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
 	_show_action_confirm(
@@ -12204,7 +12224,7 @@ func _on_next_round() -> void:
 ## hand-marked Shaken unit) never saw their round-start rolls — which also made the
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 func _do_next_round() -> void:
-	if CoreActivation.charge_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
 		return
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
@@ -12288,26 +12308,40 @@ static func next_round_confirm_body(current_round: int, final_round: bool) -> St
 	return "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
 
 
-## True while a SOLO match plays its FINAL round (advancing ends the game after
-## SOLO_GAME_ROUNDS) — sandbox/MP games have no round cap.
+## Use the same match length as settlement even before a loaded table creates its controller.
+## Only the solo button settles the match. Two-human tables keep their own advance controls.
 func _solo_final_round_active() -> bool:
-	return _solo_alternation_active() and solo_controller != null \
-		and solo_controller.game_rounds > 0 and opr_army_manager != null \
-		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, solo_controller.game_rounds))
+	return opr_army_manager != null and _solo_alternation_active() \
+		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds()))
 
 
-## Updates the Next Round button to name the round it moves ONTO (GitHub #161).
+func _round_action_finished() -> bool:
+	return _solo_game_finished and _solo_alternation_active()
+
+
+## The menu and top bar share the same round action.
 func _update_round_button() -> void:
 	if next_round_btn and opr_army_manager:
-		next_round_btn.text = next_round_button_label(opr_army_manager.current_round, _solo_final_round_active())
-		# Step 2.6a: on a hotseat Automatic table / agreed online room the round ends by itself, so the
-		# manual lever is disabled while any unit still has to act (exactly as solo) and says why.
-		var hotseat_waiting: bool = _solo_engine_automatic() and not _hotseat_round_spent()
-		next_round_btn.disabled = hotseat_waiting
+		var rnd := opr_army_manager.current_round
+		var final_round := _solo_final_round_active()
+		var finished := _round_action_finished()
+		# Step 2.6a: Automatic two-human tables wait only while a unit still has to act.
+		var hotseat_waiting := _solo_engine_automatic() and not _hotseat_round_spent()
+		next_round_btn.text = "Game over" if finished else next_round_button_label(rnd, final_round)
+		var waiting_for_start := _solo_waiting_for_start()
+		next_round_btn.disabled = finished or hotseat_waiting or waiting_for_start
 		if not next_round_btn.has_meta("_nml_default_tooltip"):
 			next_round_btn.set_meta("_nml_default_tooltip", next_round_btn.tooltip_text)
-		next_round_btn.tooltip_text = ("the round ends when every unit has acted" if hotseat_waiting
-			else String(next_round_btn.get_meta("_nml_default_tooltip")))
+		if finished:
+			next_round_btn.tooltip_text = "This game has ended."
+		elif waiting_for_start:
+			next_round_btn.tooltip_text = "Finish deployment and start the game first."
+		elif hotseat_waiting:
+			next_round_btn.tooltip_text = "the round ends when every unit has acted"
+		elif final_round:
+			next_round_btn.tooltip_text = next_round_confirm_body(rnd, true)
+		else:
+			next_round_btn.tooltip_text = String(next_round_btn.get_meta("_nml_default_tooltip"))
 	_update_rules_chip()
 
 
@@ -12376,12 +12410,12 @@ func _table_has_list() -> bool:
 	return not opr_army_manager.game_units.is_empty()
 
 
-func _refuse_table_system(reason: String, prefix: String = "Game system unchanged") -> void:
+func _refuse_table_system(reason: String, prefix: String = "Game system unchanged", hint: String = "") -> void:
 	var text := "%s: %s" % [prefix, reason]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
 	if get_node_or_null("UI") != null:
-		_show_toast(text)
+		_show_toast(text + hint)
 
 
 ## The import door's game-system check (PLAN_GAME_SYSTEM_SWITCH): a list of another system than the table's is refused
@@ -12400,7 +12434,8 @@ func _admit_list_system(army: OPRApiClient.OPRArmy) -> bool:
 		return true
 	if list_system == table_system:
 		return true
-	_refuse_table_system("%s is a list for %s, this table plays %s." % [army.name, GameSystem.label(list_system), GameSystem.label(table_system)], "Import refused")
+	_refuse_table_system("%s is a list for %s, this table plays %s." % [army.name, GameSystem.label(list_system), GameSystem.label(table_system)],
+		"Import refused", " Choose another list.")
 	return false
 
 
@@ -13205,6 +13240,7 @@ func _setup_battle_log() -> void:
 	battle_log_panel.offset_bottom = 6.0
 	battle_log_panel.grow_vertical = Control.GROW_DIRECTION_END
 	battle_log_panel.bind(battle_log)
+	combat_stage.bind_battle_log(battle_log_panel)
 	battle_log_panel.export_requested.connect(_on_battle_log_export)
 	battle_log_panel.copy_requested.connect(_on_battle_log_copy)
 	battle_log.on_game_started()
@@ -13229,7 +13265,7 @@ func _setup_battle_log() -> void:
 		# NOTE: no remote_dice_rolled hook here — remote rolls reach _add_dice_log_entry (with the peer's
 		# display name) via _on_remote_dice_rolled, which feeds _log_battle_dice; a second hook double-logged.
 	if radial_menu_controller != null and radial_menu_controller.has_signal("unit_activated"):
-		radial_menu_controller.unit_activated.connect(func(gu) -> void: _log_battle_activation(gu, false))
+		radial_menu_controller.activation_committed.connect(func(gu) -> void: _log_battle_activation(gu, false))
 		# Solo P2 alternating activation: the human's radial activation triggers ONE AI answer (goal 003 P2).
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
 		radial_menu_controller.unit_activated.connect(func(gu) -> void: CoreActivation.close_session(self, gu.unit_id))   # one-core P3 step 36
@@ -13317,10 +13353,15 @@ func _log_battle_activation(gu, _remote: bool) -> void:
 func _on_battle_log_dead(node, dead: bool) -> void:
 	if battle_log == null:
 		return
+	# Loading parks existing casualties on their trays. Keep destruction bookkeeping and
+	# signals intact, but only report new losses from live play.
+	var restoring_dead: bool = dead and save_manager != null and save_manager.is_restore_in_flight()
 	# Resolve the model's unit for a real line ("X loses a model (7/10)" / "X destroyed") instead of the
 	# old generic "a unit was wiped out" that fired for EVERY single model kill.
 	var gu: GameUnit = node.get_meta("game_unit", null) if (node != null and node.has_meta("game_unit")) else null
 	if gu == null:
+		if restoring_dead:
+			return
 		battle_log.log_event(BattleLog.Category.COMBAT if dead else BattleLog.Category.GENERAL,
 			"A model was killed" if dead else "A model returns")
 		return
@@ -13334,14 +13375,14 @@ func _on_battle_log_dead(node, dead: bool) -> void:
 			# A volley parks its casualties one by one with the whole unit already dead: write the line once.
 			if not bool(gu.get_meta("destroyed_line_written", false)):
 				gu.set_meta("destroyed_line_written", true)
-				if not _core_said_losses:
+				if not restoring_dead and not _core_said_losses:
 					battle_log.on_unit_destroyed(gu.get_name())
 			_solo_drop_carried(gu, "destroyed")
 			_solo_recycle_if_due(gu)
 		else:
 			gu.set_meta("destroyed_line_written", false)
-			if _core_said_losses:
-				pass   # the core already said this loss line
+			if restoring_dead or _core_said_losses:
+				return
 			elif _volley_losses != null:   # a volley is parking: the funnel writes ONE line when it is done
 				var held: Array = _volley_losses.get(gu, [0, 0, 0])
 				_volley_losses[gu] = [int(held[0]) + 1, alive, total]
@@ -15174,6 +15215,18 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 
 ## Open save dialog
 func _on_save_game() -> void:
+	# Match the file writer’s snapshot condition, including computer turns.
+	var box := save_game_dialog.get_vbox()
+	var warning := box.get_node_or_null("ActivationWarning") as Label
+	if warning == null:
+		warning = HouseStyle.label("Loading this save restarts the entire activation.\n" +
+			"All moves, attacks and spells from this activation will be undone.", HouseStyle.BODY)
+		warning.name = "ActivationWarning"
+		# A fixed break keeps the initial minimum height independent of the dialog's layout pass.
+		warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(warning)
+		box.move_child(warning, 0)
+	warning.visible = not save_manager.activation_start.is_empty()
 	# Set default directory
 	save_game_dialog.current_dir = SaveManager.get_default_save_dir()
 	save_game_dialog.current_file = "game_%s.nml" % Time.get_datetime_string_from_system().replace(":", "-")
@@ -15209,6 +15262,8 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		if is_instance_valid(_lesson_pulses):
+			_lesson_pulses.free()
 		combat_stage.set_lesson_layout(false)
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
@@ -15242,6 +15297,7 @@ func _on_load_completed(object_count: int) -> void:
 	save_manager.core_restart = ""
 	if not restart.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % restart)
+	_solo_game_finished = false
 	_update_round_button()  # restored round may differ from 1
 	# A loaded battle spawns no army_spawned signal, so the unit strip was only ever built on a fresh
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
@@ -15253,11 +15309,44 @@ func _on_load_completed(object_count: int) -> void:
 	_update_game_phase_ui()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	_solo_rebind_ai_reserves_after_load()
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
+	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
+	# any sync or await so a second load notification cannot roll the same reserves again.
+	var pending_round := int(_rule_state().get("pending_round_start", 0))
+	_rule_state().erase("pending_round_start")
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
+	if pending_round > 1 and pending_round == opr_army_manager.current_round and _solo_alternation_active():
+		_ensure_solo_controller()
+		# The file already has the new round and refreshed units. Finish the round-boundary
+		# cleanup (including spell expiry) without advancing or awarding caster points again.
+		_on_solo_round_advanced(pending_round)
+		await _solo_start_round_and_open()
+
+
+## Deployment normally builds the AI's arrival list. A load restores the flags and seats,
+## but replaces every GameUnit. Keep both AI seats and leave arrival timing to the round step.
+func _solo_rebind_ai_reserves_after_load() -> void:
+	var held: Array = []
+	var mission: Array = []
+	for unit in opr_army_manager.get_all_game_units():
+		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
+				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
+			if bool(unit.unit_properties.get("mission_reserve", false)):
+				mission.append(unit)
+			else:
+				held.append(unit)
+	held.append_array(mission)   # deploy_begin queues Ambush first, then mission_reserve_set adds the leftovers
+	if not held.is_empty():
+		# Building a controller for a restored seat must not reset its saved alternation debt.
+		var pending := _solo_pending_replies
+		_ensure_solo_controller()
+		_solo_pending_replies = pending
+	if solo_controller != null:
+		solo_controller.ambush_reserve = held
 
 
 ## The saved marker metadata arrives before load_completed; the GameUnit model nodes exist now.
@@ -15742,17 +15831,22 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot):
 		return   # Keep (maintainer 27.11.: replacing an army asks first)
 	var text: String = await _ai_lists.list_text(file)
-	if text.is_empty():
-		_solo_show_toast("AI list not found: %s (no bundle, no cache, no connection)" % file)
-		return
-	var army = await opr_army_manager.api_client._parse_tts_api_response(text)
+	var army = null if text.is_empty() else await opr_army_manager.api_client._parse_tts_api_response(text)
 	if army == null or army.units.is_empty():
-		_solo_show_toast("AI list failed to load (network needed for the army book?)")
+		if PendingOpponent.who == "solo" and file == PendingOpponent.file and slot == PendingOpponent.slot:
+			opponent_list_missing = true
+			opponent_list_failed.emit()
+			_solo_show_toast("Could not load %s. Retry in First Steps or open Opponent." % PendingOpponent.label.get_slice(" · ", 1))
+		else:
+			_solo_show_toast("Could not load the opponent’s army. Try again under Opponent.")
 		return
+	opponent_list_missing = false
 	army.player_id = slot
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
 	await _on_opr_army_imported(army, slot, true)
-	_solo_show_toast("NACHTMAHR: %s ready (player %d)" % [army.name, slot])
+	# A refused list may leave an older army in this seat.
+	if opr_army_manager.armies.get(slot) == army and solo_ai_slots.has(slot):
+		_solo_show_toast("NACHTMAHR: %s ready (player %d)" % [army.name, slot])
 
 
 ## Handle army imported from dialog
@@ -16323,6 +16417,9 @@ func _start_lesson(_object_count: int) -> void:
 	runner.name = "LessonRunner"
 	add_child(runner)
 	runner.setup(_scenario_chapter, facts, progress)
+	if _scenario_mode:
+		_lesson_pulses = LessonSquadPulses.new()
+		_lesson_pulses.bind(runner, opr_army_manager)
 	var title := String(Spielschule.chapter(_scenario_chapter).get("title", ""))
 	var card := LessonCard.new()
 	card.name = "LessonCard"
@@ -16642,7 +16739,7 @@ func _remote_seat_label(player_id: int) -> String:
 ## Hidden entirely while no armies are imported.
 func _refresh_solo_panel() -> void:
 	_refresh_host_tools_visibility()
-	_update_rules_chip()   # an AI slot tick changes the lock
+	_update_round_button()   # an AI seat changes both the round action and the rules lock
 	if solo_panel_box == null or opr_army_manager == null:
 		return
 	for c in solo_panel_box.get_children():
@@ -16794,6 +16891,7 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
 		if solo_ai_slots.is_empty():
 			_solo_drop_ai_queues()   # #1719: the last tick off leaves no AI deployment/arrival queue behind
 			_solo_drop_mission_state("no AI seat left")
+	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
 	_refresh_solo_panel.call_deferred()   # the grade picker follows the AI seat's row
@@ -16905,7 +17003,7 @@ func _init_deployment_zones_ui() -> void:
 
 	# Info label explaining where to edit
 	var info_label = Label.new()
-	info_label.text = "(Configure in Map Tool)"
+	info_label.text = "(Configure in Map Layout)"
 	info_label.theme_type_variation = HouseStyle.CAPTION
 	deployment_panel.add_child(info_label)
 
@@ -17209,8 +17307,6 @@ func table_deploy_break(gu: GameUnit) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var neg_z := (slot == 1) != flipped
-	if not solo_ai_slots.is_empty() and solo_controller != null and slot == solo_controller.human_slot:
-		neg_z = _solo_human_zone_is_neg_z()
 	var scout := SoloController.unit_has_scout(gu)
 	var enemies: Array = []
 	var facts: Array = []   # per base: [scout, reserved, off_table] of its unit; the core keeps the bases the Scout gap counts
@@ -17328,7 +17424,16 @@ func _on_start_game_pressed() -> void:
 		network_manager.set_local_ready(want_ready)
 		_update_game_phase_ui()
 	elif opr_army_manager != null:
+		# First Steps stays clickable during guided deployment. Only the guide can finish it
+		# and give round one's first activation to the roll-off winner (GF 3.6.1 p.1).
+		var guided: bool = not solo_ai_slots.is_empty() and _solo_deploy_fsm.get("phase", "done") != "done"
+		if guided and (not _solo_deploy_fsm.get("human_turn", false) or _solo_deploy_fsm.has("phases")):
+			_solo_show_toast("Finish the current deployment step first.")
+			return
 		if _deployment_gate_refuses_start():
+			return
+		if guided:
+			_solo_deploy_human_out()   # same handover as Done, including any Scout stage
 			return
 		opr_army_manager.start_game()  # emits game_phase_changed -> _on_game_phase_changed
 
@@ -17341,7 +17446,7 @@ func _on_game_phase_changed(phase: int) -> void:
 	if _roll_off != null:
 		_roll_off.reset()   # a new deployment rolls off again
 	_sync_move_trails_deployment()
-	_update_game_phase_ui()
+	_update_round_button()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
 		_drag_refusal_logged.clear()   # a new game logs its first drag refusals again
 		_log_aura_grants()   # AIG-G2: the import expansion's silent grants surface at battle start
@@ -18151,6 +18256,10 @@ func _init_radial_menu() -> void:
 	separation_visualizer = SeparationVisualizer.new()
 	separation_visualizer.name = "SeparationVisualizer"
 	add_child(separation_visualizer)
+	# The drop check has refreshed the ruler by now. A charge leaves the wall, not a permanent measurement.
+	object_manager.drag_ended.connect(func() -> void:
+		if object_manager._movement_cap == ObjectManager.MovementCap.CHARGE:
+			separation_visualizer.settle_charge())
 
 	# Base-anchored range rings ("auras"): per-model range circles toggled with G on the
 	# selection (local-only display aid). Owns the rings under /root/Main.

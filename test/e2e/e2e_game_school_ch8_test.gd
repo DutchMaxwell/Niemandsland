@@ -293,7 +293,7 @@ func test_advance_card_leaves_the_squad_and_forest_drag_clear(timeout := 60000) 
 	assert_bool(card.is_equal_approx(_main.unit_dock.presented_rect())).is_true()
 
 
-func test_loading_a_regular_save_in_the_same_scene_centres_cards_again(timeout := 60000) -> void:
+func test_loading_a_regular_save_in_the_same_scene_keeps_cards_on_the_right(timeout := 60000) -> void:
 	const SAVE := "user://test_s08_card_position.nml"
 	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
 	await SoloHarness.load_file(_main, SAVE)
@@ -305,7 +305,7 @@ func test_loading_a_regular_save_in_the_same_scene_centres_cards_again(timeout :
 	await get_tree().create_timer(0.6).timeout
 	var card: Rect2 = _main.unit_dock.presented_rect()
 	assert_bool(card.has_area()).is_true()
-	assert_float(card.get_center().x).is_equal_approx(_main.get_viewport().get_visible_rect().get_center().x, 1.0)
+	assert_float(card.end.x).is_equal_approx(SoloHarness.dice_panel_rect(_main).end.x, 1.0)
 
 
 func test_distance_reads_left_to_right_during_a_forward_drag(timeout := 60000) -> void:
