@@ -14266,9 +14266,6 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	# The peer is registered and validated — hand it the full name roster so it
 	# immediately knows everyone already at the table (including the host).
 	network_manager.push_roster_to_peer(peer_id)
-	# Hand it the whole peer→slot table too, so in a 3+-player game it agrees on everyone's slot (hence
-	# colour) immediately, without needing to have witnessed each incremental remap broadcast (bus 036).
-	network_manager.push_slot_table_to_peer(peer_id)
 	_resend_pending_owner_requests(peer_id)   # #1882 part 2: an answer lost during the outage
 	# If anyone is CURRENTLY loading, tell the late joiner so it gates + shows the banner too.
 	network_manager.push_busy_state_to_peer(peer_id)
@@ -15851,6 +15848,11 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 
 ## Handle army imported from dialog
 func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> void:
+	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.may_create_units_for_slot(player_id):
+		var message := "Cannot import an army for another player's seat (P%d)." % player_id
+		_solo_show_toast(message)
+		battle_log.log_event(BattleLog.Category.GENERAL, message)
+		return
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
 		var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
