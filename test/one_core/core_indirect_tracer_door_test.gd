@@ -31,7 +31,6 @@ func before_test() -> void:
 	_main.volley_cue.enabled = true
 	_preset_before = GraphicsSettings.current_preset
 	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.LOW   # still form: one line per tracer
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
@@ -39,7 +38,6 @@ func before_test() -> void:
 func after_test() -> void:
 	GraphicsSettings.current_preset = _preset_before
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

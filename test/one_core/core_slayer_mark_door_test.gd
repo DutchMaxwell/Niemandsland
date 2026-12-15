@@ -39,14 +39,12 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SLICE))

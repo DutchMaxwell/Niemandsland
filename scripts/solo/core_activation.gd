@@ -1,30 +1,8 @@
 class_name CoreActivation
 extends RefCounted
-## One-core P3 step 19: the table's skeleton for core-resolved activations. Every door asks one of the three
-## predicates first. The flag is always ON: the old table flow behind the kill switch NML_ONE_CORE_ACTIVATION=0 was
-## removed (maintainer 10.12.2026, Code Red); the switch is deprecated, ignored, and will be removed.
+## Core-resolved activations for AI and Automatic tables.
 
-static var _env := -1
-## How often the ignored kill switch was reported (at most once per process).
-static var retired_switch_notes := 0
-
-
-## The flag, read once. NML_ONE_CORE_ACTIVATION=0 (or "off") no longer turns the rules core off: the old table flow was
-## removed, so the switch only says so once in the log. `_env` is the tests' seam: 0 pins the old flow in the suites
-## that still witness it, until the drops delete that flow and this seam (nothing in the game sets it).
-static func enabled() -> bool:
-	if _env < 0:
-		var raw := OS.get_environment("NML_ONE_CORE_ACTIVATION").to_lower()
-		if (raw == "0" or raw == "off") and retired_switch_notes == 0:
-			retired_switch_notes += 1
-			print("NML_ONE_CORE_ACTIVATION=%s is ignored: the old table flow was removed; the rules core always runs" % raw)
-		_env = 1
-	return _env == 1
-
-
-## M-3 (maintainer 16.11.): the rules core (NmlCore) is MANDATORY for engine play. Solo (an AI seat) and Automatic are
-## OFFERED only while it is loaded; a build without it plays Manual. Every door that offers either asks this (`applies`
-## below asks the class table itself). Test seam: -1 asks ClassDB, 0 / 1 stands in for an absent / loaded core.
+## Startup requires the rules core. Tests can simulate its absence or presence with 0 or 1.
 static var offer_override := -1
 
 
@@ -185,7 +163,7 @@ static func hotseat_room(main) -> bool:
 ## The engine resolves at this table: an AI seat, an agreed Automatic online room, or (P4.D-43c) a
 ## local hotseat Automatic table. Manual rooms: false.
 static func applies(main) -> bool:
-	return enabled() and (not main.solo_ai_slots.is_empty() or main._online_turn_room() or hotseat_room(main))
+	return not main.solo_ai_slots.is_empty() or main._online_turn_room() or hotseat_room(main)
 
 
 ## P4.0-6: the per-choice switch. A choice id's prefix (`takedown_model:<shooter>:<target>`) names its
@@ -248,8 +226,7 @@ static func has_statline(gu: GameUnit) -> bool:
 
 
 ## P4.D-13c: a unit with no statline cannot be shot at a core table. True = the shot must not happen; ONE battle-log line
-## says why. False when the core door is not on (kill switch, hotseat with its switch off): the caller's shot is a free
-## dice roll, not a table volley.
+## says why. Manual rooms can still make a free dice roll.
 static func refuses_statlineless(main, attacker: GameUnit, target: GameUnit) -> bool:
 	if not applies(main) or has_statline(target):
 		return false

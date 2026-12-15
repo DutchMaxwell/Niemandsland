@@ -238,7 +238,7 @@ use super::*;
     }
 
     /// Lines audit, Piercing: the Piercing Tag spend (one token under 3.6, the whole pool before) and a standing Piercing Target say
-    /// themselves on the door tray in the table's words (`_solo_spend_piercing_tag` wrote them; `ShootResult.log` only before).
+    /// themselves on the door tray in the table's words (the table wrote them at spend, now alongside `sim::piercing_tag_spend`; `ShootResult.log` only before).
     /// RED on main: no tray line.
     #[test]
     fn the_piercing_spend_says_its_line_on_the_door_tray() {

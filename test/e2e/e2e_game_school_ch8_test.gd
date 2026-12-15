@@ -22,7 +22,6 @@ var _lesson: LessonRunner
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it)
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -42,7 +41,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -301,9 +299,30 @@ func test_loading_a_regular_save_in_the_same_scene_centres_cards_again(timeout :
 	await SoloHarness.load_file(_main, SAVE)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	assert_bool(SoloHarness.autosave(_main)._lesson_paused).is_false()
+	assert_bool(_main.object_manager.lesson_drag_readout).is_false()
 	var unit: GameUnit = _main.opr_army_manager.get_game_units_for_player(1).front()
 	Flow.select(_main, unit)
 	await get_tree().create_timer(0.6).timeout
 	var card: Rect2 = _main.unit_dock.presented_rect()
 	assert_bool(card.has_area()).is_true()
 	assert_float(card.get_center().x).is_equal_approx(_main.get_viewport().get_visible_rect().get_center().x, 1.0)
+
+
+func test_distance_reads_left_to_right_during_a_forward_drag(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	Flow.set_mode(_main, ObjectManager.MovementCap.ADVANCE)
+	var om: Node3D = _main.object_manager
+	var start := _alive_nodes(alpha)[0].global_position
+	om._start_dragging(_screen(start.x, start.z))
+	om._update_drag(_screen(start.x, start.z - 3.0 * INCH))
+	var label := om.get_node("DragLabel") as Label3D
+	assert_bool(label.is_visible_in_tree()).is_true()
+	var camera := om.get_viewport().get_camera_3d()
+	var centre_px := camera.unproject_position(label.global_position)
+	var right_px := camera.unproject_position(label.global_position + label.global_basis.x * 0.01)
+	assert_float(right_px.x).override_failure_message(
+		"Forest drag distance reads right to left").is_greater(centre_px.x)
+	om._stop_dragging()

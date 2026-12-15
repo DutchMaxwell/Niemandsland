@@ -23,12 +23,10 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.solo_ai_slots = {}
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

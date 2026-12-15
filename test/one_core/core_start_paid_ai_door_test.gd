@@ -52,7 +52,6 @@ func after_test() -> void:
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -69,7 +68,6 @@ func _free(units: Array) -> void:
 
 ## One AI activation of a 10-model bearer of `rule` with 4 dead, through the door. Returns {pool, runs, rea_lines}.
 func _activation(rule: String, s: int) -> Dictionary:
-	CoreActivation._env = 1
 	CoreActivation.reset_all(_main)
 	CoreActivation.ai_runs = 0
 	var ai := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Bots", "models": 10, "x_in": -10.0, "rules": [rule]}, true), RIFLE)

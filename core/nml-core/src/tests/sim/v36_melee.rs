@@ -92,7 +92,7 @@ mod mel_par_f5 {
         assert_eq!(living_bearers(&st, 0, "CCW"), Some(-1));
     }
 
-    /// 42d: without a loadout the table's melee keeps the ratio (`_solo_attack_groups`), it does not strike with nothing.
+    /// 42d: without a loadout the table's melee keeps the ratio (`sim::melee_bearers_rescale`), it does not strike with nothing.
     #[test]
     fn melee_strike_without_any_loadout_keeps_pro_rata_at_epoch_73() {
         let (mut st, statics) = sisters(3);

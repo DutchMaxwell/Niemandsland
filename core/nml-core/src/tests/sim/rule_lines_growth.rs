@@ -10,7 +10,7 @@ use super::rule_lines_defense::rule_lines;
     }
 
     /// Piercing Growth / Frenzy name the AP their markers add once per weapon profile that has hits to save, after the Fortified and
-    /// conditional-AP lines and before the save (the table's `_solo_resolve_saves`, `EPOCH_73_V36`). Nothing at 0 or 1 marker (the ladder is
+    /// conditional-AP lines and before the save (`dice::say_growth_ap`, `EPOCH_73_V36`). Nothing at 0 or 1 marker (the ladder is
     /// per two). RED: the line is missing.
     #[test]
     fn a_growth_carrier_names_the_ap_its_markers_add() {

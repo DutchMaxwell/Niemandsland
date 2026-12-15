@@ -91,11 +91,9 @@ func _buff(unit_name: String, target: GameUnit, def_mod: int) -> void:
 ## The player's volley through the rules core: the activation is opened first (the Fire! button's path), then the door
 ## shoots; false from the door would mean nothing resolved it.
 func _door_fire(attacker: GameUnit, target: GameUnit) -> void:
-	CoreActivation._env = 1
 	assert_bool(CoreActivation.open_session(_main, attacker)).override_failure_message("no activation session for the attacker").is_true()
 	var took: bool = await CoreActivation.human_shoot(_main, attacker, target)
 	CoreActivation.close_session(_main, attacker.unit_id)
-	CoreActivation._env = -1
 	assert_bool(took).override_failure_message("the core door did not take the volley").is_true()
 
 

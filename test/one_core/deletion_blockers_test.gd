@@ -18,8 +18,6 @@ const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 ## name / retire = the step that removes the fact / file / header = the top-level `func` line whose body is searched
 ## ("" = the whole file) / needles = every one must be present.
 const BLOCKERS: Array[Dictionary] = [
-	{"name": "kill switch CoreActivation.enabled", "retire": "P4.D-41/-43", "file": ACTIVATION,
-		"header": "static func enabled() -> bool:", "needles": ["NML_ONE_CORE_ACTIVATION"]},
 	{"name": "non-OPR clause of is_plain (the attacker side; the target side went with P4.D-13b)",
 		"retire": "the P4.D-13 follow-up, before P4.D-41", "file": SLICE,
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
@@ -75,6 +73,12 @@ func _kept_source(path: String) -> String:
 	return _source(path) if FileAccess.file_exists(path) else ""
 
 
+func test_the_activation_switch_is_gone() -> void:
+	var source := _source(ACTIVATION)
+	for needle in ["static var _env ", "func enabled(", "retired_switch_notes", "NML_ONE_CORE_ACTIVATION"]:
+		assert_bool(source.contains(needle)).override_failure_message("retired activation switch: %s" % needle).is_false()
+
+
 func test_every_deletion_blocker_still_holds() -> void:
 	for b in BLOCKERS:
 		var verdict := _check(b, _source(b["file"]))
@@ -82,7 +86,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(4)   # the class-presence row moved to a deletion check
+	assert_int(BLOCKERS.size()).is_greater_equal(3)   # activation switch removed
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
@@ -619,7 +623,6 @@ func after_test() -> void:
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
-	CoreActivation._env = -1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	if FileAccess.file_exists(DENY_COPY):
@@ -653,7 +656,6 @@ func _table() -> void:
 		SoloHarness.instant(_main)
 		SoloHarness.controller(_main)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1
 	for u in _main.opr_army_manager.game_units.values():
 		for m in (u as GameUnit).models:
 			(m as ModelInstance).node.queue_free()
