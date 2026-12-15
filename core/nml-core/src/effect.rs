@@ -162,6 +162,13 @@ pub fn step_effect_hits(
     }
 }
 
+/// GF Alien Hives and Human Inquisition v3.6.1, Surprise Attack. The first activation
+/// spends a living bearer's burst even if the table has to resolve it by hand.
+/// Snapshot this before the first prompt, when a captured board may not exist.
+pub fn surprise_hold_spends(alive: i64, carries: bool, spent: bool) -> bool {
+    alive > 0 && carries && !spent
+}
+
 /// One step of a standalone Surprise Attack burst (`one-core-beats` DOOR-1a): the core's own
 /// `sim::tray_surprise_attack` (latch, the core's automatic pick, burst die, hits, saves, wounds, the shooting morale
 /// trigger) outside an activation, for the table sites that used to roll it by hand (a human bearer the core did not
@@ -375,6 +382,14 @@ mod tests {
             panic!("expected done");
         };
         assert_eq!((wounds_landed, spent_regen_grant, next.buffs[0].len()), (0, true, 0));
+    }
+
+    #[test]
+    fn surprise_hold_spends_only_a_ready_bearer() {
+        assert!(surprise_hold_spends(1, true, false));
+        assert!(!surprise_hold_spends(0, true, false));
+        assert!(!surprise_hold_spends(1, false, false));
+        assert!(!surprise_hold_spends(1, true, true));
     }
 
     /// DOOR-1a fixture: bearer "a" (player 0, one model, Surprise Attack(2), 6", 2+, AP(1)) at x 0; the enemy "b" (player 1,

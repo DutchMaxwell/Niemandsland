@@ -2,6 +2,15 @@
     use crate::state::{Bands, Mods, MoveBands, Profile, Profiles, Roster};
     use std::collections::HashMap;
 
+    #[test]
+    fn animated_move_stamps_each_path_owner_at_first_appearance() {
+        // Two models of the host, a joined hero and unowned entries. No animation clock.
+        assert_eq!(animated_move_stamps(3, &[0, 27, -42, 27, 0, -42]), [(1, 3), (2, 3)]);
+        assert_eq!(animated_move_stamps(4, &[27]), [(0, 4)]);
+        assert!(animated_move_stamps(4, &[]).is_empty());
+        assert!(animated_move_stamps(4, &[0]).is_empty());
+    }
+
     /// Four 1"-radius single-model units on one line: a charger host (unit 0)
     /// with a joined hero (unit 1) two inches in front of it, and a target host
     /// (unit 2) with a joined hero (unit 3) three inches in front of IT. The
@@ -107,6 +116,7 @@
             growth_strike_round: vec![-1; 4],
             second_wind_used: vec![false; 4], surprise_attack_used: vec![false; 4], teleport_used: vec![false; 4],
             reinforcement_used: vec![false; 4],
+            second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: 0,
             sidestep_budget: Default::default(),

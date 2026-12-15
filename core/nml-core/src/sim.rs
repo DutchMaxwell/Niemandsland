@@ -2755,6 +2755,7 @@ pub const INCREASED_SHOOTING_RANGE_MARK_IN: f64 = 6.0;
 /// "...which may immediately move by up to 9\"" (mechanics param
 /// `reposition_in: 9.0`).
 pub const REPOSITION_MOVE_IN: f32 = 9.0;
+const SHOOTING_AURA: &str = "Unstoppable when Shooting Aura";
 
 /// BLOCK B2 — the movement half of the "Utility Buff" registry primitive:
 /// Re-Position Artillery, `tray_utility_buff`,
@@ -2820,6 +2821,14 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
                 t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
             };
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA)
+                && b.name == SHOOTING_AURA
+            {
+                // An intrinsic grant. ctx_live checks the bearer at the shot, without a timed buff.
+                let unit = &statics[next.roster.profile[si]].name;
+                say(format!("{SHOOTING_AURA}: {member} grants Unstoppable to {unit} when shooting"));
+                continue;
+            }
             let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
                 say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
@@ -5016,24 +5025,30 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
-/// GF Human Inquisition 3.6.1, Inquisitorial Agent. Preserve the existing
-/// live host count here. The book's initial roster and all-model tests
-/// need separate replay gates.
+pub fn tracks_second_wind_start(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_START)
+}
+
+/// GF v3.6.1 Human Inquisition, Inquisitorial Agent and Martial Prowess.
+/// Reserves count at setup but cannot take the extra activation on the tray.
 #[derive(Default)]
-pub struct SecondWindPool { carriers: i64, fraction: i64 }
+pub struct SecondWindPool { pub starting: i64, carriers: i64, fraction: i64 }
 
 impl SecondWindPool {
     pub fn offer(&mut self, alive: i64, reserve: bool, attached: bool, activated: bool, used: bool, fractions: &[i64]) -> bool {
-        if alive <= 0 || reserve || attached || fractions.is_empty() { return false; }
+        if alive <= 0 || attached || fractions.is_empty() { return false; }
+        self.starting += 1;
+        if reserve { return false; }
         self.carriers += 1;
         // The largest named denominator wins, even on an already spent carrier.
         for &d in fractions { self.fraction = self.fraction.max(d); }
         activated && !used
     }
 
-    pub fn open(&self, uses: i64) -> bool {
+    pub fn open(&self, uses: i64, starting: Option<i64>) -> bool {
+        let carriers = starting.unwrap_or(self.carriers);
         let d = if self.fraction > 0 { self.fraction } else { SECOND_WIND_CAP_FRACTION };
-        uses < self.carriers / d + i64::from(self.carriers % d != 0)
+        uses < carriers / d + i64::from(carriers % d != 0)
     }
 }
 
@@ -5052,7 +5067,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> 
         }
     }
     let uses = if state.second_wind_round == state.round { state.second_wind_uses } else { 0 };
-    if !pool.open(uses) {
+    if !pool.open(uses, state.second_wind_start.get(&player).copied()) {
         return None;
     }
     best.map(|(i, _)| i)
@@ -5419,7 +5434,7 @@ pub(crate) fn shooting_morale_line(
     if total == 1 {
         let start = us.wounds_max.first().copied().unwrap_or(0);
         return (alive > 0 && at_or_below_half(now, start))
-            .then(|| format!("{} is at half its tough value ({now}/{start}) — morale test ({CITE})", us.name));
+            .then(|| format!("{} is at half its tough value or less ({now}/{start}) — morale test ({CITE})", us.name));
     }
     (rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES) && alive > 0 && at_or_below_half(alive, total)
         && !should_test_shooting_morale(alive_before, alive, total))
@@ -5496,7 +5511,7 @@ pub(crate) fn with_modifier_sum(mut c: Ctx, rules_epoch: u32) -> Ctx {
 }
 
 pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, melee: bool, rules_epoch: u32) -> Ctx {
-    // Exact shortcut: every grant read below needs a live record with a `grants_rule` somewhere on i's joined chain;
+    // Exact shortcut: every ledger grant read needs a live record with a `grants_rule` somewhere on i's joined chain;
     // with none, all of them answer false — walk the chain once instead of 33 times (aifix training-speed lane).
     let grants = mods::chain_has_grants(state, i);
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
@@ -5713,6 +5728,15 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // 37 — the shooting-scoped aura stops bypassing melee Regeneration).
     c.unstoppable_aura = rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA)
         && (grants && mods::granted_shooting_scoped(state, i, "Unstoppable"));
+    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA) {
+        let host = state.attached_to[i].unwrap_or(i);
+        if std::iter::once(host).chain(state.attached[host].iter().copied()).any(|u| {
+            state.alive[u] > 0 && statics[state.roster.profile[u]].utility_buffs.iter().any(|b| b.name == SHOOTING_AURA)
+        }) {
+            c.unstoppable_aura = true; // ignore outside penalties to hit
+            c.unstoppable_grant = true; // bypass Regeneration
+        }
+    }
     c.unstoppable_regen_melee = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
@@ -9839,6 +9863,16 @@ pub fn human_drop_stamps(inches: &[f64], placement: bool) -> Option<Vec<i64>> {
     Some(rows)
 }
 
+/// The table already knows which models moved, including joined heroes. Stamp their owners
+/// once, in first-path order, before presentation can yield. Zero marks an unowned path.
+/// Unlike an activation, a walk can also be a pile-in. It grants no act_moved_round stamp.
+pub fn animated_move_stamps(round: i64, owners: &[i64]) -> Vec<(usize, i64)> {
+    let mut seen = std::collections::HashSet::new();
+    owners.iter().enumerate().filter_map(|(i, &owner)| {
+        (owner != 0 && seen.insert(owner)).then_some((i, round))
+    }).collect()
+}
+
 /// The table's executed-move stamp (`_solo_animate_move`): the host's `moved_round`, and from `EPOCH_94_PARITY_BATCH` the living
 /// joined heroes' too (their models are in the move paths, the stamp goes to the unit of each model).
 pub(crate) fn stamp_moved(state: &mut State, si: usize, hero_attach: bool, rules_epoch: u32) {
@@ -12117,6 +12151,11 @@ pub fn unspent_speed_feat<'a>(statics: &'a [UnitStatic], state: &State, si: usiz
     (!spent).then_some(spec)
 }
 
+/// GF Orc Marauders v3.6.1, Speed Feat. Only the final action can spend a pending feat.
+pub fn speed_feat_moves(kind: i64) -> bool {
+    matches!(kind, ADVANCE | RUSH | CHARGE)
+}
+
 /// Speed Feat (FEAT PR 1) — the band bonus THIS move earns: `+advance_mod` on
 /// an ADVANCE, `+rush_mod` on a RUSH/CHARGE (the table's `advance += adv_b;
 /// rush += rush_b; charge_reach += rush_b`, solo_controller.gd:1718-1720).
@@ -12134,14 +12173,10 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
         return 0.0;
     }
     let rounds_left = (state.rounds_total - state.round + 1).max(1);
-    if rounds_left > 2 {
+    if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }
-    match kind {
-        ADVANCE => spec.advance_mod,
-        RUSH | CHARGE => spec.rush_mod,
-        _ => 0.0,
-    }
+    if kind == ADVANCE { spec.advance_mod } else { spec.rush_mod }
 }
 
 /// Great Musician — the LIVE per-activation band bonus off this unit's own

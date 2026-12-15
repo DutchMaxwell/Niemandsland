@@ -952,7 +952,7 @@ func test_the_table_charge_gate_clauses_are_gone() -> void:
 # ---- planner family: the combat rule numbers (AiCombatMath) are the core's ------------------------------------------
 
 ## The range gates, Thrust AP, Battleborn recovery, Shrouding, Banner and Musician numbers and the AI estimate's
-## Impact / Reliable / Deadly helpers are read through the typed `NmlCore.combat_*` doors; scripts/solo/ai_combat_math.gd
+## Impact / Reliable / Deadly helpers are read through the typed `NmlCore` doors; scripts/solo/ai_combat_math.gd
 ## is gone. RED: restore the file, or let a script name AiCombatMath again.
 func test_the_table_combat_math_file_is_gone() -> void:
 	assert_bool(FileAccess.file_exists("res://scripts/solo/ai_combat_math.gd")) \
@@ -962,7 +962,8 @@ func test_the_table_combat_math_file_is_gone() -> void:
 		assert_bool(_source(path).contains("AiCombatMath.")) \
 			.override_failure_message("%s still reads AiCombatMath" % path).is_false()
 	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_battleborn_recovery(")) \
-		.contains("rules_core().combat_faces_to_hits(")
+		.contains("rules_core().battleborn_host(") \
+		.contains("rules_core().battleborn_recovered(")
 	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_versatile_over(")) \
 		.contains("rules_core().combat_charge_gate_in(")
 
@@ -1455,7 +1456,10 @@ func test_the_round_flow_asks_the_core() -> void:
 		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
 		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
 			.override_failure_message("%s keeps its own game end" % fn).is_false()
-	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
+	for caller in ["func _solo_end_round(", "func _on_load_completed("]:
+		assert_bool(_span(mn, caller).contains("await _solo_start_round_and_open()")) \
+			.override_failure_message("%s bypasses the awaited solo round start" % caller).is_true()
+	assert_bool(_span(mn, "func _solo_start_round_and_open(").contains("\"first_turn\"")) \
 		.override_failure_message("the solo round start does not ask first_turn").is_true()
 	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \
 		.override_failure_message("the dead round gate is back").is_false()

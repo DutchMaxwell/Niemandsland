@@ -2212,23 +2212,31 @@ func test_cast_pick_step_reclick_takes_the_pick_back() -> void:
 
 # ===== Maintainer rules check (31.07.) — spell marker duration comes from the spell text =====
 
+func test_duration_uses_stored_flags_only_when_the_printed_text_is_empty() -> void:
+	for row in [["", {"duration": "once"}, true], ["", {"duration": "once", "once": false}, false],
+			["", {"duration": "round", "once": true}, true], ["", {}, false],
+			["Other wording", {"once": true}, false], ["NeXt TiMe", {"once": false}, true]]:
+		var expected := {"once": row[2], "duration": "once" if row[2] else "round"}
+		assert_dict(SoloController.spell_text_duration(row[0], row[1])).is_equal(expected)
+
+
 func test_spell_text_next_time_wording_persists_until_it_applies() -> void:
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Target enemy unit gets -1 to hit next time it attacks.")).is_true()
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Target friendly unit gets Poison the next time the effect would apply.")).is_true()
+	assert_bool(SoloController.spell_text_duration(
+		"Target enemy unit gets -1 to hit next time it attacks.")["once"]).is_true()
+	assert_bool(SoloController.spell_text_duration(
+		"Target friendly unit gets Poison the next time the effect would apply.")["once"]).is_true()
 
 
 func test_spell_text_until_end_of_round_expires_with_it() -> void:
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Target friendly unit gets +1 to defense rolls until the end of the round.")).is_false()
+	assert_bool(SoloController.spell_text_duration(
+		"Target friendly unit gets +1 to defense rolls until the end of the round.")["once"]).is_false()
 	# "until the end of" beats a "next time" fragment in the same text.
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Until the end of the round, enemies get -1 next time they shoot.")).is_false()
+	assert_bool(SoloController.spell_text_duration(
+		"Until the end of the round, enemies get -1 next time they shoot.")["once"]).is_false()
 
 
 func test_spell_text_unrecognized_wording_defaults_to_round() -> void:
-	assert_bool(SoloController.spell_text_lasts_once("Target enemy unit takes 8 hits.")).is_false()
+	assert_bool(SoloController.spell_text_duration("Target enemy unit takes 8 hits.")["once"]).is_false()
 
 
 # ===== NML-216 wave B — Caster Group =====
