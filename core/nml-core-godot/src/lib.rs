@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
+    #[func]
+    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
+        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    }
+
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {
@@ -756,6 +762,21 @@ impl NmlCore {
             reasons.set(id, blocker.unwrap_or("eligible"));
         }
         vdict! { "ok" => true, "ids" => &eligible, "reasons" => &reasons }
+    }
+
+    /// Keep row indices alongside the IDs so an unmatched roster can recover the exact live objects.
+    #[func]
+    fn activation_supplement(&self, ids: PackedStringArray, rows: PackedInt64Array, human: bool, pool: i32) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        if !rest.is_empty() || facts.len() != ids.len() || pool < 0 { return actcall::not_ok("passenger rows"); }
+        let (pending, total) = nml_core::state::activation_supplement(human, pool as usize, facts);
+        let mut passengers = PackedStringArray::new();
+        let mut indices = PackedInt64Array::new();
+        for i in pending {
+            passengers.push(&ids.as_slice()[i]);
+            indices.push(i as i64);
+        }
+        vdict! { "ok" => true, "ids" => &passengers, "indices" => &indices, "total" => total as i64 }
     }
 
     /// Live roster facts only. A null ride flag means the unit is not embarked.
@@ -1797,6 +1818,16 @@ impl NmlCore {
     fn ev_rule_on_most(&self, view: VarDictionary, rule: GString) -> bool {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
+    }
+
+    /// The live morale seed and its source for the joined unit in an AiEv facts view.
+    #[func]
+    fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        let (bonus, name) = nml_core::unit::captured_morale(reg, &host, &heroes, rules_epoch.max(0) as u32);
+        vdict! { "bonus" => bonus, "name" => name.as_str() }
     }
 
     /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,
@@ -3644,6 +3675,12 @@ impl NmlCore {
             ..Default::default()
         };
         nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
+    }
+
+    /// Reanimation preflight on the live host and its attached heroes, before capture.
+    #[func]
+    fn reanimation_start_candidate(&self, lines: VarArray, book_empty: bool, mapped: bool) -> bool {
+        nml_core::activation::reanimation_start_candidate(&rule_strings(&lines), book_empty, mapped)
     }
 
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
