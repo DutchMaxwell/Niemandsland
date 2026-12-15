@@ -841,6 +841,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn coordinate_hold(&self, id: i64, alive: bool, acted: bool, reserve: bool, actor: Variant) -> VarDictionary {
+        let (hold, lapsed) = nml_core::round::coordinate_hold(id, alive, acted, reserve, actor.try_to::<i64>().ok());
+        vdict! { "hold" => hold, "lapsed" => lapsed }
+    }
+
+    #[func]
+    fn coordinate_reply_debt(&self, via_coordinate: bool) -> i64 {
+        nml_core::round::coordinate_reply_debt(via_coordinate)
+    }
+
+    #[func]
     fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
         GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
