@@ -567,6 +567,10 @@ static func hold_ai_reply(main: Node, on := true) -> void:
 		main._solo_pending_replies = 0
 
 
+static func spell_record(main: Node, spell: String, effect: Dictionary) -> Dictionary:
+	return main._solo_spell_rec(spell, effect)
+
+
 ## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
 static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: Dictionary) -> void:
 	main._solo_record_spell_mod(unit, spell, effect)
@@ -666,7 +670,3 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
-
-
-static func spell_record(main: Node, spell: String, effect: Dictionary) -> Dictionary:
-	return main._solo_spell_rec(spell, effect)
