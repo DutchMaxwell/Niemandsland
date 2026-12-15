@@ -40,6 +40,8 @@ var _preview_army: OPRApiClient.OPRArmy = null
 var api_client: OPRApiClient
 ## The table's armies by seat (main sets it): an import into a held seat asks first. Null = no question.
 var army_manager: OPRArmyManager = null
+## The table can refuse a list. A standalone picker has no table admission step.
+var import_to_table: Callable
 ## Where the recent lists are kept (tests hand in a temporary file).
 var recent_path := RecentArmyLists.DEFAULT
 
@@ -473,14 +475,18 @@ func _on_import() -> void:
 	_preview_army.player_id = player_id
 	var army := _preview_army  # _reset_dialog() nulls _preview_army; keep a reference
 
-	# Hide + reset BEFORE emitting: the handler spawns the army synchronously (it blocks
-	# the main thread), so anything after the emit would only run once loading is done —
-	# the dialog would otherwise stay on screen over the loading overlay the whole time.
+	# Save the choice before resetting the sheet. Hide it before spawning so it
+	# never covers the loading overlay, even when the import takes several frames.
 	var ai_controlled: bool = ai_check != null and ai_check.button_pressed
-	RecentArmyLists.remember({"link": share_link_input.text, "name": army.name, "system": army.game_system_abbrev,
-		"points": army.points if army.points > 0 else army.get_total_points()}, recent_path)
+	var entry := {"link": share_link_input.text, "name": army.name, "system": army.game_system_abbrev,
+		"points": army.points if army.points > 0 else army.get_total_points()}
 	hide()
 	_reset_dialog()
+	if import_to_table.is_valid():
+		await import_to_table.call(army, player_id, ai_controlled)
+		if army_manager.armies.get(player_id) != army:
+			return
+	RecentArmyLists.remember(entry, recent_path)
 	army_imported.emit(army, player_id, ai_controlled)
 
 

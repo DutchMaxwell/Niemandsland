@@ -802,7 +802,7 @@ func _ready() -> void:
 	# Initialize OPR Import Dialog
 	opr_import_dialog = OPRImportDialog.new()
 	get_tree().root.add_child(opr_import_dialog)
-	opr_import_dialog.army_imported.connect(_on_opr_army_imported)
+	opr_import_dialog.import_to_table = _on_opr_army_imported
 	opr_import_dialog.army_manager = opr_army_manager
 	opr_import_dialog.hide()
 
