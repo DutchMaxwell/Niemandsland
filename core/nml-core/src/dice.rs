@@ -2123,7 +2123,7 @@ pub(crate) fn resolve_volley_with_pick_label(
     // FLATTENED on purpose: one pass over the (member, profile) pairs, so the
     // body below stays the single-shooter one.
     //
-    // ORDER — `resolve_volley_with_tray`, GF v3.5.1 p.14: "Takedown
+    // ORDER — `resolve_volley_with_tray`, GF Core Rules v3.6.1, p. 2, Takedown and Deadly: "Takedown
     // attacks must be resolved before other weapons" and "Hits from Deadly must
     // be resolved first", the ladder `shot_rank` spells
     // out. It runs over the WHOLE shot list, host and heroes together, which is
