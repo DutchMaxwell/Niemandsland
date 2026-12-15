@@ -13198,6 +13198,7 @@ func _setup_battle_log() -> void:
 	battle_log_panel.offset_bottom = 6.0
 	battle_log_panel.grow_vertical = Control.GROW_DIRECTION_END
 	battle_log_panel.bind(battle_log)
+	combat_stage.bind_battle_log(battle_log_panel)
 	battle_log_panel.export_requested.connect(_on_battle_log_export)
 	battle_log_panel.copy_requested.connect(_on_battle_log_copy)
 	battle_log.on_game_started()
