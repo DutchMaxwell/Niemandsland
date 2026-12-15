@@ -1673,7 +1673,7 @@ pub(crate) fn tray_breath_attack(
 /// does — pure segment-vs-disc geometry, no terrain input. Gate: the FROZEN
 /// `EPOCH_7_TABLE_RULES`; a record below 7 never rolls.
 /// `reanimation_gate` + `tray_reanimation`
-/// + the automatic v1 spend in `tray_reanimation`,
+/// plus the automatic v1 spend in `tray_reanimation`,
 /// fired at the TOP of `resolve_with` — the table's own trigger point
 /// (main.gd:953-957: activation-trigger rules run BEFORE the action).
 /// WOUND CURRENCY (main.gd:4683-4691): a dead casualty is its full
