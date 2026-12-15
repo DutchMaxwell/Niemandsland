@@ -1,7 +1,7 @@
 //! The ROUND ROLLOUT and the blended value — `AiPlanner.rollout_boundaries`
-//! (ai_planner.gd:365-397), `_imagined_round_end` (:344-362), `_cross_round`
-//! (:462-476) with `_round_start_refresh` (:446-459) and `_blend_score`
-//! (:439-452). This is what the 1-ply search pays per pool candidate, and the
+//! (ai_planner.gd:365-397), `imagined_round_end`, `cross_round`
+//! with `round_start_refresh` and `Rollout::blend_score`
+//! in this module. This is what the 1-ply search pays per pool candidate, and the
 //! number it returns is the one the pick is made on.
 //!
 //! The shape of a rollout: resolve the opener (the candidate's own activation
@@ -235,7 +235,7 @@ impl<'a> Rollout<'a> {
     }
 }
 
-/// `AiPlanner._imagined_round_end` ai_planner.gd:344-362 — a TRUE imagined round
+/// `imagined_round_end` — a TRUE imagined round
 /// boundary books the same round end the factory playout books: seize from the
 /// final positions, the marker destroy step, then the round's VP.
 ///
@@ -270,7 +270,7 @@ pub fn imagined_round_end(cur: &mut State) {
     cur.vp_memo = Some(Rc::new(Value::Object(memo)));
 }
 
-/// `AiPlanner._round_start_refresh` ai_planner.gd:446-459 — everything the game
+/// `round_start_refresh` — everything the game
 /// refreshes at a round start that the imagined rounds ran without: activation
 /// and fatigue clear (p.9), spell tokens refill, and Battleborn/Steadfast clears
 /// Shaken for free.
@@ -316,7 +316,7 @@ pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: 
 /// The playout books this from arbitration's round boundary, where the seeded
 /// `GodotRng` answers the real tray roll; the planner's imagined refresh
 /// (`round_start_refresh`, `cross_round`) never rolls — GDScript's
-/// `AiPlanner._round_start_refresh` knows neither the aliases nor a die, so
+/// original round refresh knows neither the aliases nor a die, so
 /// the rollout keeps the free-clear Battleborn/Steadfast arm alone. Sweep H
 /// row Steadfast: from the FROZEN `EPOCH_40_STEADFAST_ROLL` the plain
 /// "Steadfast" entry rides this same leg (the alias stamp's own arm), the
@@ -366,7 +366,7 @@ pub(crate) fn battleborn_recovery_roll(
     );
 }
 
-/// `AiPlanner._cross_round` ai_planner.gd:462-476 — cross the round boundary
+/// `cross_round` — cross the round boundary
 /// inside the mental game and return the imagined new round's OPENER: under
 /// strict alternation the side with FEWER alive units finished its activations
 /// first and opens the next one (GF v3.5.1 p.4); a tie opens with the lower slot.
@@ -389,8 +389,8 @@ pub(crate) fn battleborn_recovery_roll(
 /// in the core's ONLY round boundary, in the table's own order:
 ///
 ///   1. ARRIVALS first — the rule times itself AFTER the Ambushers (:10186),
-///      and `_reinforcement_arrivals` is awaited before anything else runs.
-///   2. WITHDRAWALS after (`_solo_reinforcement_ai_offers` :10191), which is
+///      and the table waits for `reinforcement_arrivals` before anything else runs.
+///   2. WITHDRAWALS after (`reinforcement_withdrawals`), which is
 ///      what stops a copy that just came back from being offered again in the
 ///      same breath.
 ///
@@ -553,8 +553,8 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
 }
 
 /// Half 2 — every eligible carrier steps off the table. Deterministic, no dice
-/// and no knob, exactly as NACHTMAHR plays it (`_solo_reinforcement_ai_offers`,
-/// main.gd:10262-10274): a Shaken or destroyed unit is worth far more as a
+/// and no knob, exactly as NACHTMAHR plays it (`reinforcement_withdrawals`
+/// mirrors the table's offer): a Shaken or destroyed unit is worth far more as a
 /// fresh full-strength copy than as a marker, and the rule costs nothing.
 ///
 /// TWO DECLARED SIMPLIFICATIONS, never silent:

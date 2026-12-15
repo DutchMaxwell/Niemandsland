@@ -10,7 +10,7 @@
 //! - `clone(h)` / `resolve(h, action)` return NEW handles; the source is
 //!   untouched, the way `BattleSim.clone_state`/`resolve` leave their input.
 //! - `score(h, player, rich)` prices the state; `rich` computes the reply threat
-//!   in Rust first (`AiPlanner._policy_step` ai_planner.gd:508-510).
+//!   in Rust first (`Policy::policy_step`).
 //! - `release(h)` frees a slot; `plain_of(h)` hands the state back in the same
 //!   plain form for parity checks.
 //! - Handle 0 is never valid. A failed call returns 0 and leaves the reason in
@@ -332,7 +332,7 @@ impl NmlCore {
     /// carry — exactly the two the recorder writes into the node corpus:
     /// `cover_dest` (bool, the `terrain_at` answer at the destination,
     /// battle_sim.gd:596-598) and `cast_los` (a `"0101…"` row, the post-move
-    /// `_los_clear` answers the cast sub-phase needs, battle_sim.gd:930).
+    /// line-of-fire answers the cast sub-phase needs, see `State::los_clear`).
     /// Absent `cover_dest` leaves the mover's cover flag untouched.
     #[func]
     fn resolve(&mut self, h: i64, action: VarDictionary) -> i64 {
@@ -1337,7 +1337,7 @@ impl NmlCore {
     /// `AiPlanner.plan_with_rollout(state, player)` (ai_planner.gd:118-275) over
     /// the plain state `BattleSim.state_to_plain(state, false)` writes, with the
     /// per-activation class statics (`AiActRecorder.begin`, act_recorder.gd:62-63)
-    /// and `AiPlanner._playout_sig(state, player)` (:1345-1347) handed in rather
+    /// and the playout signature for (state, player) handed in rather
     /// than guessed.
     ///
     /// Answers either the pick — the SAME dictionary the GDScript returns, minus
@@ -4013,7 +4013,7 @@ impl NmlCore {
     /// stamps them only when the preset carries `table_fidelity`, which the legacy `nachtmahr` grade does not, yet the
     /// table always measures base edge to base edge, fire per model in range, keeps special bearers last, counts a hero in
     /// the unit's size, prices charge paths and rolls Fearless when Shaken (`main._solo_sighted_count`,
-    /// `_solo_below_half_strength`, `_solo_morale_test`). `charge_needs_path` is a menu knob, not a seam: untouched.
+    /// `combat::at_or_below_half`, `round::step_morale`). `charge_needs_path` is a menu knob, not a seam: untouched.
     /// R5: verify every game system named by `profiles` has readable, non-empty rules and spells files.
     fn validate_rules_files(&mut self, profiles: &nml_core::state::Profiles) -> bool {
         let root = self.root();
@@ -4120,7 +4120,7 @@ impl NmlCore {
     }
 }
 
-/// `AiPlanner._policy_candidates` ai_planner.gd:517-545 — the planner's own
+/// `Policy::policy_candidates` — the planner's own
 /// action dictionary, read off a Variant.
 fn action_of(d: &VarDictionary) -> Action {
     let dest = d.get("dest").and_then(|v| {
@@ -4191,7 +4191,7 @@ fn act_statics_of(d: &VarDictionary) -> ActStatics {
 
 /// The pick as `AiPlanner.plan_with_rollout` returns it (ai_planner.gd:272-275),
 /// plus the two things a Dictionary can carry that the GDScript keeps in class
-/// statics: the winning rollout's LEAF (`_last_leaf_state`, :213) and the search
+/// statics: the winning rollout's LEAF (`Pick::last_leaf`) and the search
 /// TRACE (`AiPlanner.trace`, :97) in its own recorded shape.
 fn pick_out(p: &Pick, root: &plain::Captured, sig: i64) -> VarDictionary {
     let mut out = VarDictionary::new();
