@@ -196,6 +196,16 @@ pub struct ChargeReach {
 }
 
 impl Landing {
+    /// GF v3.6.1 p.1, Dangerous Terrain. A stationary landing owes no crossing test.
+    /// Use the final slots after the gate, snap and close-in. The table measures a 3D
+    /// Vector3 length in f32 before comparing it to the half-millimetre tolerance.
+    /// None leaves the table untouched. Some(0) lands a move on safe ground.
+    pub fn landed_dangerous(&self, state: &State) -> Option<usize> {
+        self.movers.iter().zip(&self.end).any(|(&m, &end)| {
+            f64::from(geom::length(geom::sub(end, pos_of(state, m)))) > OVERLAP_EPS_M
+        }).then_some(self.notes.dangerous_models)
+    }
+
     pub(crate) fn spend_sidestep(&self, state: &mut State) {
         if self.sidestep_spent { state.sidestep_budget.spend(state.round); }
     }

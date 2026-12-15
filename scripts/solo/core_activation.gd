@@ -4431,7 +4431,7 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 
 
 ## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
-## own action record names the move). Returns `r` plus "dangerous".
+## own action record names the move). Returns the answer unchanged.
 static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in: float, goal: Vector3, player := false,
 		record := true) -> Dictionary:
 	var alive := {}
@@ -4443,15 +4443,13 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 		var id := str(r["model_ids"][i]).rsplit(":", true, 1)
 		models.append((alive.get(id[0], []) as Array)[int(id[1])])
 		ends.append(r["units"][id[0]][int(id[1])])
-	var was: Array = sc._positions_of(models)
-	var n: Dictionary = r["notes"]
-	var moved := range(models.size()).any(func(i: int) -> bool: return (ends[i] - was[i]).length() > 0.0005)
-	r["dangerous"] = int(n["dangerous_models"]) if moved else 0
 	sc.last_flow_order = []
 	sc.last_move_paths = []
 	sc.last_core_snap_in = 0.0
-	if not moved:   # the table's early-out: no state write, no broadcast, no test
+	if not bool(r["moved"]):   # no placement, broadcast or crossing test
 		return r
+	var was: Array = sc._positions_of(models)
+	var n: Dictionary = r["notes"]
 	sc._apply_model_positions(models, ends, Array(r["heights"]))
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
