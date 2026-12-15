@@ -236,3 +236,5 @@ file).
 - [x] 5.10 chore(census): RELABEL the raw movement query, its ordered log names, the model preview and the
   human preview forwarding as movement adapters. Guard the raw pass, ring, drag, logging and recording
   paths in `core_human_preview_bands_test.gd` and the retired table loop in `deletion_blockers_test.gd`.
+- [x] 5.11 Use the core capture rule for the live Strider and Flying charge exemption.
+  Record it per activation and verify the difficult cap, charge reach and unchanged ledger.
