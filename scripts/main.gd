@@ -13799,6 +13799,19 @@ func _clear_dice_log() -> void:
 		child.queue_free()
 
 
+## A saved table carries no dice history. Preserve the player's tray settings.
+func _clear_loaded_dice_display() -> void:
+	_clear_dice_log()
+	_set_roll_purpose("")
+	_last_faces = []
+	_last_color_tags = []
+	_last_roll_local = false
+	_remote_roll_context = {}
+	_populate_current_roll_column([], {})
+	_update_reroll_buttons()
+	dice_roller_control.clear_result()
+
+
 ## Builds the success readout column to the left of the dice box by reparenting
 ## the dice control into a horizontal row: [success column | dice box].
 func _build_current_roll_column() -> void:
@@ -15294,6 +15307,7 @@ func _on_load_completed(object_count: int) -> void:
 	save_manager.core_restart = ""
 	if not restart.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % restart)
+	_clear_loaded_dice_display()
 	_solo_game_finished = false
 	_update_round_button()  # restored round may differ from 1
 	# A loaded battle spawns no army_spawned signal, so the unit strip was only ever built on a fresh
