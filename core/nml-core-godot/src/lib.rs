@@ -1991,6 +1991,28 @@ impl NmlCore {
             .collect()
     }
 
+    /// Ordered printed rules and item lists. The supplied lookup reads the table's active
+    /// system, faction and edition, including maps loaded from alternate paths.
+    #[func]
+    fn rules_primitive_rows(&self, printed: VarArray, grants: VarArray, primitive: GString, lookup: Callable) -> VarArray {
+        let mut granted = Vec::new();
+        for list in grants.iter_shared() {
+            granted.extend(plain::any_array(&list).iter_shared().map(|v| v.to_string()));
+        }
+        let rows = nml_core::rules::primitive_rows(&rule_names(&printed), &granted, &primitive.to_string(), |name| {
+            let entry = lookup.call(&[name.to_variant()]).try_to::<VarDictionary>().ok()?;
+            let kind = entry.get("primitive")?;
+            if kind.get_type() != VariantType::STRING { return None; }
+            Some((kind.to_string(), entry.get("params").unwrap_or_else(|| VarDictionary::new().to_variant())))
+        });
+        let mut out = VarArray::new();
+        for (name, rating, params) in rows {
+            let row = vdict! { "name" => name.as_str(), "rating" => rating, "params" => &params };
+            out.push(&row.to_variant());
+        }
+        out
+    }
+
     /// The rating X of the host's unit-level "Name(X)" rule (`rules::unit_rating`), 0 when absent. `view` is
     /// `AiEv.rules_view` (its `special_rules`; a `{"name": ...}` entry carries no rating, as on the table).
     #[func]

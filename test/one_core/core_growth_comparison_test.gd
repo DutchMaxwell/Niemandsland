@@ -108,6 +108,28 @@ func test_kill_credits_both_joined_owners_up_to_their_own_cap() -> void:
 	hero.unit_properties.erase("attached_to")
 
 
+func test_printed_then_granted_growth_keeps_the_first_rating_and_both_aliases() -> void:
+	var att := _attacker("Piercing Growth (+3)", "alien_hives")
+	att.unit_properties.special_rules.append_array([{"name": "Piercing Growth(5)"}, "Unmapped", "Scout"])
+	att.unit_properties["item_grants"] = {"first": ["Piercing Growth(9)", "Regenerative Strength"],
+		"second": ["Regenerative Strength(4)"]}
+	att.unit_properties["growth_piercing_growth"] = 3
+	var read := func(n: String) -> Dictionary: return RulesRegistry.lookup("gf", "alien_hives", n)
+	var grants: Array = att.unit_properties.item_grants.values()
+	var rows: Array = _core.rules_primitive_rows(att.get_special_rules(), grants, "Growth Markers", read)
+	assert_array(rows).is_equal(RulesRegistry.unit_rules_of_primitive(att, "Growth Markers"))
+	assert_array(rows).has_size(2)
+	assert_array([rows[0].name, rows[0].rating, rows[1].name, rows[1].rating]).is_equal(
+		["Piercing Growth", 3, "Regenerative Strength", 0])
+	assert_bool(rows[1].params.on_ignore_wound).is_true()
+	assert_array(_core.rules_primitive_rows(att.get_special_rules(), grants, "", read)).is_empty()
+	# Alien Hives 3.6.1, Piercing Growth gives AP(+1) per two tokens.
+	var bonus: Dictionary = _main._solo_growth_attack_bonus(att)
+	assert_array(bonus.ap_names).is_equal(["Piercing Growth"])
+	assert_int(bonus.ap).is_equal(1)
+	assert_int(_main._growth_facet_bonus(rows[0].params, "ap", 3)).is_equal(bonus.ap)
+
+
 func test_two_growth_keys_cannot_receive_an_unattributed_kill() -> void:
 	AiActRecorder.rules_epoch = 144
 	var att := _attacker("Piercing Frenzy", "dark_elf_raiders")
