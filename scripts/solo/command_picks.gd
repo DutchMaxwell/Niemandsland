@@ -121,9 +121,8 @@ static func finish(main) -> void:
 static func take_click(main, clicked: GameUnit) -> bool:
 	if picking == null:
 		return false
-	# Keep the default command guard here even for an armed aura.
 	var slot: Variant = int(clicked.unit_properties.get("player_id", 0)) if clicked != null else null
-	if not CoreActivation.rules_core().command_pick_click(refusal(main, picking).is_empty(),
+	if not CoreActivation.rules_core().command_pick_click(refusal(main, picking, picking_rule).is_empty(),
 			int(picking.unit_properties.get("player_id", 0)), slot, clicked == picking):
 		finish(main)
 		return false
