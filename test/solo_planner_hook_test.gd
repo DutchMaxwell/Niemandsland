@@ -13,7 +13,6 @@ const IN2M := 0.0254
 func after_test() -> void:
 	OS.unset_environment("NML_AIFIX")
 	OS.unset_environment("NML_EVAL_VARIANT")
-	BattleSim._core_env = -1
 	AiPlanner.opener_by_finish = false
 	AiPlanner.no_end_threat = false
 	BattleSim.morale_by_probability = false
@@ -299,8 +298,7 @@ func test_rollout_intent_is_executed_not_rederived() -> void:
 
 
 ## The core search seam runs directly and deduplicates decline warnings to once per reason per game.
-func test_core_seam_stays_off_and_declines_once_per_reason() -> void:
-	assert_bool(BattleSim.core_enabled()).is_equal(ClassDB.class_exists("NmlCore"))
+func test_core_search_runs_and_warns_once_per_decline_reason() -> void:
 	var sc := _controller()
 	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
 	var taker: GameUnit = sc.army_manager.game_units["Taker"]

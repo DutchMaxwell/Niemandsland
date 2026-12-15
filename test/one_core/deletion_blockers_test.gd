@@ -20,8 +20,6 @@ const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 const BLOCKERS: Array[Dictionary] = [
 	{"name": "kill switch CoreActivation.enabled", "retire": "P4.D-41/-43", "file": ACTIVATION,
 		"header": "static func enabled() -> bool:", "needles": ["NML_ONE_CORE_ACTIVATION"]},
-	{"name": "NmlCore-less build (applies needs the class)", "retire": "P4.D-41 (P4.D-40 made the core mandatory at the doors)", "file": ACTIVATION,
-		"header": "static func applies(main) -> bool:", "needles": ["ClassDB.class_exists(\"NmlCore\")"]},
 	{"name": "non-OPR clause of is_plain (the attacker side; the target side went with P4.D-13b)",
 		"retire": "the P4.D-13 follow-up, before P4.D-41", "file": SLICE,
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
@@ -84,7 +82,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(5)   # the two cast rows went with one-core-cast D4/D5, the hotseat switch row with its retirement
+	assert_int(BLOCKERS.size()).is_greater_equal(4)   # the class-presence row moved to a deletion check
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
@@ -206,6 +204,15 @@ func test_no_table_code_picks_the_main_stage_units() -> void:
 			"%s does not ask the core for the main-stage units" % header).is_true()
 		for needle: String in ["unit_has_scout(", "unit_in_reserve(", "ambush_reserve", "get_alive_count()", "is_attached()"]:
 			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
+
+
+func test_rule_families_do_not_repeat_the_startup_core_check() -> void:
+	var controller := _source(CONTROLLER)
+	var probe := 'class_exists("NmlCore")'
+	assert_bool(_span(_source(ACTIVATION), "static func applies(").contains(probe)).is_false()
+	assert_bool(_source("res://scripts/solo/battle_sim.gd").contains("func core_enabled(")).is_false()
+	assert_bool(_span(controller, "func shipped_brain_ready(").contains("BattleSim.core_enabled")).is_false()
+	assert_bool(_span(controller, "static func winner_side(").contains(probe)).is_false()
 
 
 func test_activation_end_leaves_the_room_check_to_announce() -> void:

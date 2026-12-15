@@ -25,14 +25,11 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _env_core := ""
-var _core_env := -1
 
 
 func before_test() -> void:
 	_env_core = OS.get_environment("NML_CORE")
-	_core_env = BattleSim._core_env
 	OS.set_environment("NML_CORE", "1")
-	BattleSim._core_env = -1
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -42,7 +39,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	OS.set_environment("NML_CORE", _env_core)
-	BattleSim._core_env = _core_env
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
