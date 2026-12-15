@@ -140,6 +140,56 @@ use super::*;
         )
     }
 
+    // Robot Legions 3.6.1: "This model and its unit get Unstoppable on its weapons when shooting."
+    #[test]
+    fn joined_shooting_aura_reaches_its_host_without_a_range_pick() {
+        let epoch = 148;
+        let (st, mut statics) = super::buff_line();
+        // The import gives the host the stripped base. The hero carries the actual aura entry.
+        statics[0].shoot = carrier("gf", "robot_legions", "Unstoppable when Shooting", epoch).shoot;
+        statics[1].utility_buffs = carrier("gf", "robot_legions", "Unstoppable when Shooting Aura", epoch).utility_buffs;
+        assert_eq!(statics[1].utility_buffs[0].range_in, 0.0);
+        statics[2].ctx.evasive = true;
+        for (rules_epoch, target) in [(147, 5), (148, 4)] {
+            let seams = Seams { hero_attach: true, rules_epoch, ..Seams::default() };
+            let (_, shot) = resolve_stochastic_tray_on_board(
+                &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+                seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(13),
+            ).unwrap();
+            assert_eq!(shot.rolls[0].target, target, "host vs Evasive at epoch {rules_epoch}");
+            let mut tray = Tray::supplied(vec![]);
+            tray_utility_buff(&statics, &mut st.clone(), 0, seams, Cover::Recorded(None), Some(&mut tray));
+            let lines = tray.all_lines();
+            assert_eq!(lines.iter().any(|l| l.text.contains("no legal target")), rules_epoch == 147);
+            assert_eq!(lines.iter().filter(|l| l.text.contains("grants Unstoppable")).count(),
+                usize::from(rules_epoch == 148));
+        }
+    }
+
+    #[test]
+    fn shooting_aura_follows_the_living_bearer_only_and_keeps_real_misses() {
+        let (mut st, mut statics) = super::buff_line();
+        statics[1].utility_buffs = carrier("gf", "robot_legions", "Unstoppable when Shooting Aura", 148).utility_buffs;
+        for i in [0, 1] {
+            let ranged = ctx_live(Ctx::default(), &statics, &st, i, false, 148);
+            assert!(ranged.unstoppable_aura && ranged.unstoppable_grant);
+            let melee = ctx_live(Ctx::default(), &statics, &st, i, true, 148);
+            assert!(!melee.unstoppable_mark && !melee.unstoppable_regen_melee);
+        }
+        assert!(!ctx_live(Ctx::default(), &statics, &st, 2, false, 148).unstoppable_aura);
+        st.alive[1] = 0;
+        assert!(!ctx_live(Ctx::default(), &statics, &st, 0, false, 148).unstoppable_aura);
+        statics[0].utility_buffs = std::mem::take(&mut statics[1].utility_buffs);
+        assert!(ctx_live(Ctx::default(), &statics, &st, 0, false, 148).unstoppable_aura);
+        statics[0].utility_buffs.push(UtilityBuff {
+            target: "enemy".into(), range_in: 1.0, ..ub("Speed Debuff")
+        });
+        let mut tray = Tray::supplied(vec![]);
+        let seams = Seams { hero_attach: true, rules_epoch: 148, ..Seams::default() };
+        tray_utility_buff(&statics, &mut st, 0, seams, Cover::Recorded(None), Some(&mut tray));
+        assert!(tray.all_lines().iter().any(|l| l.text.contains("Speed Debuff: a finds no legal target")));
+    }
+
     /// One HOLD activation of the bearer — the pre-attack slot the utility
     /// tray occupies (right after Mend + Breath Attack), dice-free.
     fn run_line(st: &State, statics: &[UnitStatic]) -> State {

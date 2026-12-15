@@ -446,6 +446,7 @@ const MAX_STEPS := 64
 ## on purpose: naming the ObjectManager class here made every `-s` tool that reaches this file (arena_match,
 ## core_dormant_check) compile object_manager.gd and its scene-side chain before the autoloads exist, which died with
 ## "Identifier not found: GraphicsSettings". test/one_core/core_activation_object_manager_parity_test.gd pins the match.
+const CAP_OFF := 0
 const CAP_ADVANCE := 1
 const CAP_RUSH := 2
 const CAP_CHARGE := 3
@@ -2720,6 +2721,20 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 		profile["attacks"] = int(shot["attacks"])
 		out.append({"member": member, "profile": profile, "attacks": int(shot["attacks"]), "why": str(shot["why"])})
 	return out
+
+
+## A hover asks only about the open activation. The actual shot still checks its target.
+static func rush_shot_refusal(main, unit: GameUnit) -> String:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	var s: Dictionary = _sessions.get(host.unit_id, {})
+	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
+		return ""
+	var core: Object = main.solo_controller._core_node_ready()
+	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), s["transcript"])
+	if not verdict.get("ok", false):
+		push_error("rush_shot_refusal: %s" % verdict.get("reason", "missing verdict"))
+		return ""
+	return str(verdict["reason"])
 
 
 ## Shoot-target DOOR: whether `unit` may shoot `target` is the core's answer - the volley_shots record of the unit's open

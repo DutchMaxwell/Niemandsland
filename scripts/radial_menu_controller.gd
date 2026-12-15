@@ -278,6 +278,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 						# Regiment trays never passed game_unit here (Cast/Spot/Speed-Feat/Pass stay
 						# absent, unchanged) — only auto_ok is new.
 						var solo_items := RadialMenu.solo_combat_items(null, _solo_auto_available(game_unit))
+						_apply_shoot_refusal(game_unit, solo_items)
 						for si in range(solo_items.size()):
 							items.insert(si, solo_items[si])
 					radial_menu.open(screen_position, items, context)
@@ -323,6 +324,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 			if game_unit != null:
 				items.append_array(RadialMenu.reinforcement_items(game_unit))
 			_append_transport_items(game_unit, context, items)
+		_apply_shoot_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
 		items = RadialMenu.create_terrain_menu()
@@ -333,6 +335,16 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 
 	if not items.is_empty():
 		radial_menu.open(screen_position, items, context)
+
+
+func _apply_shoot_refusal(unit: GameUnit, items: Array) -> void:
+	for item in items:
+		if item.id == "solo_shoot":
+			var reason := CoreActivation.rush_shot_refusal(get_node("/root/Main"), unit)
+			if not reason.is_empty():
+				item.enabled = false
+				item.tooltip = reason
+			return
 
 
 ## Closes the radial menu.
@@ -552,7 +564,7 @@ func _open_marker_dialog(context: Dictionary) -> void:
 		marker_dialog.open_for_unit(game_unit)
 
 
-func _toggle_activation(context: Dictionary) -> void:
+func _toggle_activation(context: Dictionary, marker_correction := false) -> void:
 	var game_unit = context.get("game_unit") as GameUnit
 	if not game_unit:
 		return
@@ -565,8 +577,14 @@ func _toggle_activation(context: Dictionary) -> void:
 		_update_activated_markers(game_unit)
 		unit_deactivated.emit(game_unit)
 	else:
-		# Step 2.T2a: on a hotseat Automatic table only the side on turn may activate.
 		var main_node := get_node_or_null("/root/Main")
+		# A computer unit has no human Start session. Only the explicit marker may mark it spent.
+		if not marker_correction and _is_ai_unit(game_unit):
+			var reason := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
+			main_node.hotseat_log_refusal(reason)
+			main_node._solo_show_toast(reason)
+			return
+		# Step 2.T2a: on a hotseat Automatic table only the side on turn may activate.
 		var slot: int = int(game_unit.unit_properties.get("player_id", 1))
 		if main_node != null and main_node.has_method("hotseat_turn_refusal"):
 			var refusal: String = main_node.call("hotseat_turn_refusal", slot)
@@ -1078,13 +1096,18 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit) -> void:
 
 func card_toggle_activation(unit: GameUnit) -> void:
 	if unit != null:
-		_toggle_activation({"game_unit": unit})
+		_toggle_activation({"game_unit": unit}, true)
+
+
+## The primary action starts a player's turn. The separate Activated chip corrects a marker.
+func card_can_start_activation(unit: GameUnit) -> bool:
+	return unit != null and not unit.is_activated and not _is_ai_unit(unit)
 
 
 ## D23 stage 2: the card's "Activate" button — the committed start (main.begin_activation, then the unit
 ## counts as spent). Not a toggle: a unit that already started does nothing here.
 func card_start_activation(unit: GameUnit) -> void:
-	if unit != null and not unit.is_activated:
+	if card_can_start_activation(unit):
 		await _toggle_activation({"game_unit": unit})
 
 

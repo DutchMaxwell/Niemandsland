@@ -458,6 +458,21 @@ impl NmlCore {
         nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
     }
 
+    /// Ask about Rush before picking a shooting target. An empty reason leaves the offer alone.
+    #[func]
+    fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
+        let t = match actcall::inputs_of(&transcript) {
+            Ok(t) => t,
+            Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
+        };
+        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
+    }
+
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {
@@ -556,6 +571,32 @@ impl NmlCore {
     #[func]
     fn teleport_candidate_in_range(&self, cap_in: f64, from: Vector2, point: Vector2) -> bool {
         nml_core::sim::teleport_candidate_in_range(cap_in, [from.x, 0.0, from.y], [point.x, 0.0, point.y])
+    }
+
+    /// One verdict per candidate in input order. Malformed geometry returns no mask.
+    #[func]
+    fn teleport_clearance(&self, points: PackedVector2Array, radius: f64, walls: VarArray, discs: VarArray) -> VarArray {
+        use nml_core::sim::{TeleportClearance, TeleportObstacle};
+        let xy = |v: Vector2| [v.x, v.y];
+        let segment = |v: Variant| {
+            let w = v.try_to::<VarArray>().ok()?;
+            Some([xy(w.get(0)?.try_to::<Vector2>().ok()?), xy(w.get(1)?.try_to::<Vector2>().ok()?)])
+        };
+        let model = |v: Variant| {
+            let d = v.try_to::<VarDictionary>().ok()?;
+            let flag = |k: &str| d.get(k).and_then(|b| b.try_to::<bool>().ok()).unwrap_or(false);
+            Some(TeleportObstacle {
+                centre: xy(d.get("c")?.try_to::<Vector2>().ok()?), radius: d.get("r")?.try_to::<f64>().ok()?,
+                own: flag("own"), reserve: flag("reserve"), aircraft: flag("aircraft"), target: flag("target"),
+            })
+        };
+        let Some(walls) = walls.iter_shared().map(segment).collect::<Option<Vec<_>>>() else { return VarArray::new(); };
+        let mut table = TeleportClearance { radius, walls, discs: Vec::new() };
+        for v in discs.iter_shared() {
+            let Some(d) = model(v) else { return VarArray::new(); };
+            table.add_model(d);
+        }
+        points.as_slice().iter().map(|&p| table.allows(xy(p)).to_variant()).collect()
     }
 
     #[func]
@@ -741,6 +782,15 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         actcall::close_in_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &charger.to_string(), &target.to_string(),
             &origins, band_in, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// One straight Aircraft trail per model, packed as successive start/end pairs in world metres.
+    /// Both heading and table half extents use the XZ plane.
+    #[func]
+    fn aircraft_trails(&self, starts: PackedVector3Array, heading: Vector2, move_in: f64, half_m: Vector2) -> PackedVector3Array {
+        let points: Vec<_> = starts.as_slice().iter().map(|p| [p.x, p.y, p.z]).collect();
+        nml_core::mv::step::aircraft_trails(&points, [heading.x, heading.y], move_in, [half_m.x as f64, half_m.y as f64])
+            .into_iter().flatten().map(|[x, y, z]| Vector3::new(x, y, z)).collect()
     }
 
     /// The move door (one-core-move B1): one automatic move of `unit` on handle `h` (the board before it), solved by the
@@ -2032,6 +2082,16 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    #[func]
+    fn targeting_refusal(&self, activated: bool, owner: i64, on_turn: Variant) -> GString {
+        GString::from(nml_core::activation::targeting_refusal(activated, owner, on_turn.try_to::<i64>().ok()))
+    }
+
+    #[func]
+    fn targeting_enemy(&self, owner: i64, other: i64, ai: bool, automatic: bool, alive: i64, reserve: bool) -> bool {
+        nml_core::activation::targeting_enemy(owner, other, ai, automatic, alive, reserve)
     }
 
     #[func]

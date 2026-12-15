@@ -63,6 +63,11 @@ static func show_explanation(main: Node, text: String) -> void:
 	main._solo_show_explain(text)
 
 
+## A temporary table message in the same lane as an action explanation.
+static func show_notice(main: Node, text: String) -> void:
+	main._show_toast(text)
+
+
 ## Shorter pacing holds and no move animation.
 static func fast(main: Node, on := true) -> void:
 	main._solo_fast = on
@@ -668,6 +673,5 @@ static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
 
 
-## A temporary table message in the same lane as an action explanation.
-static func show_notice(main: Node, text: String) -> void:
-	main._show_toast(text)
+static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
+	return main._engine_enemy(attacker, target)

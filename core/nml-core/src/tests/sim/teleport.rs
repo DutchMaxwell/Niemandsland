@@ -342,8 +342,27 @@ use super::*;
             p.solid_cells = solid;
             crate::terrain::Terrain::build(&p)
         };
-        let probe = |t: &crate::terrain::Terrain, heroes: bool| crate::sim::teleport_probe(&st, 0, 3.0, Some(t), heroes);
+        let probe = |t: &crate::terrain::Terrain, heroes: bool| crate::sim::teleport_probe(&st, 0, 3.0, Some(t), heroes, None);
         let p0 = probe(&board(vec![]), false).expect("the open board gives a landing");
+        let xz = [p0[0] as f32, p0[1] as f32];
+        // A 1.5 mm gap clears a solid edge (1 mm), but not that same provider wall (2 mm).
+        let adjacent = board(vec![cell([p0[0] + 4.0 * IN2M, p0[1]])]);
+        let walls = adjacent.solid_walls_world_m();
+        let gap = walls.iter().map(|w| crate::mv::geom2::point_seg_distance(xz, w[0], w[1])).fold(f64::INFINITY, f64::min);
+        let mut one = st.clone();
+        let centre = geom::centre(&st.positions[0]);
+        one.positions[0] = vec![centre.map(f64::from)];
+        let radius = gap - 0.0015;
+        Rc::make_mut(&mut one.radii)[0] = vec![radius];
+        let mut table = crate::sim::TeleportClearance { radius, walls, discs: vec![] };
+        let check = |s: &State, t: Option<&crate::sim::TeleportClearance>| crate::sim::teleport_probe(s, 0, 3.0, Some(&adjacent), false, t);
+        assert_eq!(check(&one, None), Some(p0));
+        assert_ne!(check(&one, Some(&table)), Some(p0));
+        table.walls.clear();
+        table.discs.push((xz, 0.016));
+        assert_ne!(check(&one, Some(&table)), Some(p0));
+        Rc::make_mut(&mut one.radii)[0][0] = gap - 0.0005;
+        assert_ne!(check(&one, None), Some(p0));
         assert_eq!(probe(&board(vec![]), true), Some(p0), "planted: no house, the hero changes nothing");
         // the unit's own landing on a house
         let unit_house = board(vec![cell(p0)]);

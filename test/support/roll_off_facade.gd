@@ -24,6 +24,18 @@ func set_solo_fsm(fsm: Dictionary) -> void:
 	_main._solo_deploy_fsm = fsm
 
 
+func show_human_turn() -> void:
+	_main._solo_deploy_show_human_turn()
+
+
+func press_start_game() -> void:
+	_main._start_game_button.pressed.emit()
+
+
+func ai_busy() -> bool:
+	return _main._solo_ai_busy
+
+
 ## The mission the Solo panel's picker armed for this game ("" = Duel).
 func arm_mission(mission_id: String) -> void:
 	_main._solo_mission_id = mission_id
