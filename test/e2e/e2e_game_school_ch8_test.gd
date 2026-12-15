@@ -305,7 +305,7 @@ func test_loading_a_regular_save_in_the_same_scene_keeps_cards_on_the_right(time
 	await get_tree().create_timer(0.6).timeout
 	var card: Rect2 = _main.unit_dock.presented_rect()
 	assert_bool(card.has_area()).is_true()
-	assert_float(card.end.x).is_equal_approx(_main._dice_panel.get_global_rect().end.x, 1.0)
+	assert_float(card.end.x).is_equal_approx(SoloHarness.dice_panel_rect(_main).end.x, 1.0)
 
 
 func test_distance_reads_left_to_right_during_a_forward_drag(timeout := 60000) -> void:
