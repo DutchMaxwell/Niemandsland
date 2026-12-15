@@ -27,6 +27,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   earlier activation's mark (today `cancel` erases the round mark, so a following End the core does not take runs the
   table Mend again in hotseat); an un-mark and re-mark does not let the core run the activation again.
 
+- [x] 2.5 refactor(round): get both hotseat counts and round exhaustion from the core (e2e_hotseat_round_end_test).
+
 ## 3. ai-body
 
 - [x] 3.1 feat(core): the activation result carries the records the pre-attack beats placed (`State::beat_buffs`,
