@@ -30,6 +30,7 @@ const REFRESH_INTERVAL := 0.4
 
 # Injected by main.gd.
 var army_manager: OPRArmyManager = null
+var save_manager: SaveManager
 var object_manager = null
 var network_manager = null
 var camera_controller = null
@@ -424,6 +425,10 @@ func _add_card(unit: GameUnit) -> void:
 # === Live status ===
 
 func _refresh_status() -> void:
+	# Between model spawns a saved hero link is still an ID. Load completion rebuilds the strip
+	# after those links resolve, and the next tick can read the live units again.
+	if save_manager != null and save_manager.is_restore_in_flight():
+		return
 	var rebuilt := false
 	for unit: GameUnit in _local_units():
 		var entry = _cards.get(unit.unit_id)
