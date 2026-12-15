@@ -713,6 +713,7 @@ func _start_answer(u: GameUnit) -> Dictionary:
 	var core := DangerousHarness.core_node(_main)
 	var r: Dictionary = core.step_activation(h, u.unit_id, [{"t": "begin"}, {"t": "start"}], false)
 	core.release(h)
+	if int(r.get("handle", 0)) != 0:
 		core.release(int(r.handle))
 	assert_str(r.step).is_equal("done")
 	return r
