@@ -106,6 +106,26 @@ pub fn apply_carry_step(state: &mut State, owners: &[i64]) {
     }
 }
 
+pub struct TableDrops {
+    pub markers: Vec<(usize, f64)>,
+    pub placer: i64,
+    pub prompt: bool,
+}
+
+/// GF Advanced 3.6.0 pp. 25–26, Capture & Hold and The Rescue.
+/// The opponent places each marker. The live table queues them in list
+/// order with individual reaches, even when several share a carrier.
+pub fn table_drops(markers: &[(bool, String, Option<f64>)], carrier: &str, side: i64,
+                   human: Option<i64>, batch: bool, both_ai: bool) -> TableDrops {
+    TableDrops {
+        markers: markers.iter().enumerate().filter_map(|(i, (carry, owner, reach))| {
+            (*carry && owner == carrier).then_some((i, reach.unwrap_or(1.0)))
+        }).collect(),
+        placer: 3 - side,
+        prompt: human.is_some_and(|slot| slot != side) && !batch && !both_ai,
+    }
+}
+
 /// Drop every relic held by a unit past its first base edge toward the nearest living opposing model,
 /// measured horizontally (plan amendment M-C1): 1 inch, or the marker's own `drop_in` (D14.5, Rescue: 6").
 /// The distance is the FIRST held marker's, one drop point serves them all.

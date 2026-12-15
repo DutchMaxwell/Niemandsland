@@ -666,3 +666,11 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
+
+
+static func drop_carried(main: Node, unit: GameUnit) -> void:
+	main._solo_drop_carried(unit, "shaken")
+
+
+static func skip_relic_drop(main: Node) -> void:
+	main._solo_relic_drop_timeout(main._solo_relic_drop_gen)

@@ -3459,6 +3459,21 @@ impl NmlCore {
         nml_core::vip_walk_z(z_in, deploy_edge, depth_in)
     }
 
+    #[func]
+    fn table_drops(&self, markers: VarArray, carrier: GString, side: i64, human: Variant, batch: bool, both_ai: bool) -> VarDictionary {
+        let facts: Vec<_> = markers.iter_shared().map(|v| {
+            let m = v.try_to::<VarDictionary>().unwrap_or_default();
+            (m.get("carry").is_some_and(|x| plain::flag(&x)), m.get("carried_by").map(|x| plain::text(&x)).unwrap_or_default(),
+             m.get("drop_in").map(|x| plain::num(&x)))
+        }).collect();
+        let plan = nml_core::mission::table_drops(&facts, &carrier.to_string(), side, human.try_to::<i64>().ok(), batch, both_ai);
+        let mut drops = VarArray::new();
+        for (i, reach) in plan.markers {
+            drops.push(&varray![i as i64, reach].to_variant());
+        }
+        vdict! { "markers" => &drops, "placer" => plan.placer, "prompt" => plan.prompt }
+    }
+
     /// D10b: whether a mission marker walks at this round start: mobile, not destroyed, with a deploy edge, held by the
     /// defender (`3 - attacker`) (`mission::marker_walks`).
     #[func]
