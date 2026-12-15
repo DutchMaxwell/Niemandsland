@@ -393,5 +393,9 @@ func test_spent_carriers_count_towards_the_stricter_mixed_cap_and_ties_keep_orde
 		assert_object(solo.second_wind_candidate()).is_same(army[i])
 		solo.spend_second_wind(army[i])
 		army[i].is_activated = true
+	_unit(1, "Target", "mixed", [], 1, Vector3.ZERO)
+	var decisions: Array = []
+	solo.decision_sink = func(record: Dictionary) -> void: decisions.append(record.kind)
 	assert_object(solo.second_wind_candidate()).is_null()
+	assert_int(decisions.count("target")).is_equal(4)
 	assert_int(_main.opr_army_manager.rule_state.second_wind_round_uses["1"]).is_equal(3)

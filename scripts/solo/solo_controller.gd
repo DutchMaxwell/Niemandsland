@@ -9668,8 +9668,7 @@ func second_wind_candidate() -> GameUnit:
 		rows.append(row)
 	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
 	var pool: Dictionary = CoreActivation.rules_core().second_wind_pool(rows, uses)
-	if not pool.get("open", false):
-		return null
+	# Rank even at the cap. Target selection records the decisions and may draw for ties.
 	var best: GameUnit = null
 	var best_v := -1.0
 	for i in pool.eligible:
@@ -9678,7 +9677,7 @@ func second_wind_candidate() -> GameUnit:
 		if v > best_v:
 			best_v = v
 			best = gu
-	return best
+	return best if pool.open else null
 
 
 func spend_second_wind(unit: GameUnit) -> String:
