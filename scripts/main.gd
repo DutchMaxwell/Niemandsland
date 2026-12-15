@@ -8939,11 +8939,35 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	solo_controller.last_move_paths = []
 	solo_controller.board_clamp_notes = []
 	solo_controller._move_extra = {}
+	# A Rush without Quick Shot goes straight to End. Give it the same walked placement as a manual drop.
+	var end_rush := verb == AiDecision.Action.RUSH and not CoreActivation.quick_shot(unit, target) \
+			and CoreActivation.session_open(unit.unit_id) and CoreActivation.is_core_unit(self, unit) \
+			and CoreActivation.last_target == null and not CoreActivation.table_struck(unit)
+	var movers := solo_controller._moving_models(unit) if end_rush else []
+	var before := solo_controller._positions_of(movers)
 	var report: Dictionary = solo_controller.execute_intent(intent, ActIntent.blank_report(unit))
 	if object_manager != null and verb in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH] and CoreActivation.session_open(unit.unit_id):
 		# The Auto verb is the unit's declared movement, so the rules core checks the Auto move and its shot at it.
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE if verb == AiDecision.Action.ADVANCE else ObjectManager.MovementCap.RUSH)
 		_update_movement_cap_display()
+	if end_rush:
+		var now := {}
+		for leg in solo_controller.last_move_paths:
+			var route := PackedVector2Array()
+			for v: Vector3 in leg["path"]:
+				route.append(Vector2(v.x, v.z))
+			if route.size() >= 2:
+				var at: Vector3 = leg["end"]
+				route.append(Vector2(at.x, at.z))
+				now[int(leg["model"].node.get_meta("network_id", 0))] = route
+		var drop := CoreActivation.place(self, unit, CoreActivation.declared_mode(self), now)
+		if not bool(drop.get("ok", false)):
+			for i in movers.size():
+				movers[i].node.global_position = before[i]
+				_broadcast_restored_position(movers[i])
+			_log_rule_event(BattleLog.Category.MOVEMENT, str(drop.get("reason", "Rush refused")))
+			return
+		end_rush = not CoreActivation.table_struck(unit)
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
 	_solo_present_move_start(solo_controller.last_move_paths)
@@ -8961,6 +8985,10 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if has_move:
 		await _solo_pace_attention()
 		_solo_spend_once_kind(unit, ["speed"])   # NML-006: speed once-mods are spent by the executed move
+	if end_rush:
+		# Await the owner's dice and wound pick before the activation signal books the reply.
+		await radial_menu_controller.card_end_activation(unit)
+		return
 	var dangerous_dice: int = int(report.get("dangerous_dice", 0))
 	if dangerous_dice > 0:
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
