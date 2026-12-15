@@ -2072,6 +2072,41 @@ func test_soft_second_pickup_spends_only_the_remaining_advance() -> void:
 	await _check_second_pickup(false)
 
 
+## GF 3.6.1 p.1, Difficult Terrain. Without a drop verdict the strict drag samples
+## the forest itself. The same strip must leave a free-play drag alone.
+func _rush_without_session(strict: bool, forest: bool) -> void:
+	var was: bool = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = strict
+	var saved := _paint_forest_strip()
+	var u := _human("Rifles")
+	_main.solo_ai_slots = {}
+	assert_int(_main.core_drag_difficult(u, {})).is_equal(-1)
+	var n := _node(u)
+	var start := _xz(n.global_position)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
+	var dir := Vector2.RIGHT if forest else Vector2.LEFT
+	var got := await _drag_model(n, dir, 10.0)
+	_unpaint(saved)
+	GraphicsSettings.enforce_movement_limit = was
+	var limited := strict and forest
+	assert_float(float(got[0])).is_equal_approx(6.0 if limited else 12.0, 0.05)
+	assert_float(float(got[1])).is_equal_approx(6.0 if limited else 10.0, 0.05)
+	var end := start + dir * (6.0 if limited else 10.0) * 0.0254
+	assert_float(_xz(n.global_position).distance_to(end)).is_less(0.002)
+
+
+func test_strict_rush_without_session_crosses_forest() -> void:
+	await _rush_without_session(true, true)
+
+
+func test_strict_rush_without_session_over_clear_ground() -> void:
+	await _rush_without_session(true, false)
+
+
+func test_free_play_rush_without_session_crosses_forest() -> void:
+	await _rush_without_session(false, true)
+
+
 func test_free_play_keeps_the_selected_radius_between_pickups() -> void:
 	var was: bool = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = false

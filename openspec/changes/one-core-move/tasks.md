@@ -238,3 +238,5 @@ file).
   paths in `core_human_preview_bands_test.gd` and the retired table loop in `deletion_blockers_test.gd`.
 - [x] 5.11 Use the core capture rule for the live Strider and Flying charge exemption.
   Record it per activation and verify the difficult cap, charge reach and unchanged ledger.
+- [x] 5.12 refactor(move): classify individual Difficult samples with `terrain::is_difficult` when a drag
+  has no session verdict. Keep the existing session checks, free-play radius and bend warning.

@@ -594,6 +594,12 @@ impl NmlCore {
         actcall::check_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &drop, enforce)
     }
 
+    /// Classify one sample when the drag has no activation handle for `move_difficult`.
+    #[func]
+    fn terrain_is_difficult(&self, terrain_type: i64) -> bool {
+        i32::try_from(terrain_type).is_ok_and(nml_core::terrain::is_difficult)
+    }
+
     /// Does the move check hold this drop of `unit` on handle `h` to the 6" Difficult cap? `drop` as `check_move` takes it
     /// (the mode is not read). `{"ok": true, "difficult": bool}` or `{"ok": false, "reason"}`. Reads only: the table's
     /// drag band asks it, so band and drop check never disagree.
