@@ -152,3 +152,26 @@ func test_captured_morale_preserves_ties_and_recounts_living_carriers_after_loss
 	_check_capture(host, hero, 73, 3, "Bravery Aura")
 	hero.models[0].is_alive = false
 	_check_capture(host, hero, 73, 1, "Valiant")
+
+
+class MoraleProbe:
+	func captured_morale(view: Dictionary, epoch: int) -> Dictionary:
+		return {"bonus": 3 if epoch == 73 and view.alive == 2 else 0, "name": "Bravery Aura"}
+
+
+func test_the_capture_and_live_label_take_the_same_core_answer() -> void:
+	var host := _unit(1, 0.0, "host", 4, 2)
+	var previous := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 73
+	var script: Script = load("res://scripts/solo/solo_controller.gd")
+	var real: Variant = script.get("_morale_core")
+	script.set("_morale_core", MoraleProbe.new())
+	var answer := SoloController.morale_bonus_named_of(host)
+	var h := _capture({"host": host})
+	var seed_read: int = _core.plain_of(h)["units"]["host"]["morale_bonus"]
+	_core.release(h)
+	script.set("_morale_core", real)
+	AiActRecorder.rules_epoch = previous
+	assert_int(seed_read).is_equal(3)
+	assert_dict(answer).is_equal({"bonus": 3, "name": "Bravery Aura"})
+	assert_dict(SoloController.morale_bonus_named_of(null)).is_equal({"bonus": 0, "name": "Banner"})
