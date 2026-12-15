@@ -133,19 +133,11 @@ vec3 tundra_sample(vec2 p) {
 	float contact = woody_contact(p);
 	return mix(exposed*mix(1.0,0.84,contact),snow,tundra_snow(p)*(1.0-contact*0.85));
 }
-// Broad cooled flows interrupted by softer wind-settled ash, never new lava hazards.
-float volcanic_crust(vec2 p) {
-	vec2 warp = vec2(surface_noise(p*3.7),surface_noise(p*3.7+17.0))-vec2(0.5);
-	return smoothstep(0.37,0.68,surface_noise(p*4.5+warp*1.4));
-}
 vec3 volcanic_sample(vec2 p) {
 	vec3 ash = volcanic_surface_sample(meadow_tex,p*5.0)*vec3(0.92,0.94,0.98);
-	vec3 lava = volcanic_surface_sample(earth_tex,p*6.0)*vec3(0.87,0.90,0.96);
 	vec3 chips = volcanic_surface_sample(woodland_tex,p*7.5);
-	float crust = volcanic_crust(p);
-	vec3 base = mix(ash,lava,crust*0.90);
 	float rubble = smoothstep(0.57,0.79,surface_noise(p*13.0));
-	base = mix(base,chips,rubble*0.45+woody_contact(p)*0.25);
+	vec3 base = mix(ash,chips,rubble*0.45+woody_contact(p)*0.25);
 	return base*mix(1.0,0.82,woody_contact(p));
 }
 float jungle_growth(vec2 p) {
