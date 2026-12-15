@@ -364,6 +364,39 @@ func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 12000
 	assert_str(_log_since(since)).contains("+1 boost")
 
 
+## GF v3.6.1 p.2, Caster: a target picked during Cast roll must not start a Declaration
+## on the board the cast is about to replace. Fire again on the resolved board.
+func test_a_target_click_during_the_cast_roll_cannot_start_a_volley(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_main.seed_tray_rng(2)
+	var since: int = _main.battle_log.entries().size()
+	var events := []
+	_main.human_cast_resolved.connect(func(_u): events.append("cast"))
+	_main.human_attack_resolved.connect(func(_u, _m): events.append("shot"))
+	var stage: CombatStage = _main.combat_stage
+	stage.force_for_tests = true
+	SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+	var on_roll := func() -> bool: return stage._holding and stage._phases.back().title == "Cast roll"
+	await _until(func() -> bool: return on_roll.call() or not events.is_empty())
+	assert_bool(stage._holding).is_true()
+	if not stage._holding:
+		return
+	assert_str(stage._phases.back().title).is_equal("Cast roll")
+	SoloHarness.fire(_main, seer, foe)
+	assert_str(stage._phases.back().title).is_equal("Cast roll")
+	stage.skip()
+	await _until(func() -> bool: return events.has("cast"))
+	assert_array(events).contains_exactly(["cast"])
+	assert_str(_log_since(since)).not_contains("unknown handle")
+	assert_bool(CoreActivation.session_open(seer.unit_id)).is_true()
+	stage.force_for_tests = false
+	await SoloHarness.fire(_main, seer, foe)
+	assert_array(events).contains_exactly(["cast", "shot"])
+	assert_str(_log_since(since)).not_contains("unknown handle")
+
+
 ## A shot after the cast is the core's (the session board holds the spell's effect now). RED on main: refused, free roll.
 func test_a_shot_after_the_cast_is_taken_by_the_core(timeout := 120000) -> void:
 	var seer := _unit(SEER, RIFLE)
