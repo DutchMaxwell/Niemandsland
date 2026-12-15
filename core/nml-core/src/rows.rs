@@ -1,6 +1,6 @@
 //! NML-1073 M3-6a — the two vectors the LEARNING side of the planner reads off
 //! a state: the encoder BOARD ROWS (`BattleSim.board_rows`, battle_sim.gd:
-//! 176-249, plus `board_row_indices` :166-173 and `_rule_pairs` :115-160) and
+//! 176-249, plus `board_row_indices` :166-173 and `rule_pairs`) and
 //! the eval's raw FEATURE VECTOR (`AiMissionEval.features`, ai_mission_eval.gd:
 //! 480-584).
 //!
@@ -17,7 +17,7 @@
 //!   round-HALF-UP, not Rust's round-half-away-from-zero.
 //! * `sev`/`mev` value the UNSTAMPED weapon sets. battle_sim.gd:206-209 calls
 //!   `AiShooting.profiles_in_range` / `melee_profiles` directly, NOT
-//!   `BattleSim._profiles_of`, so the `AiEv.stamp_sergeant` facets and the
+//!   `sim::profiles_of`, so the `AiEv.stamp_sergeant` facets and the
 //!   unit-level Bane/Rending/Unstoppable scan never reach these two numbers.
 //!   `UnitStatic.shoot`/`.melee` are the stamped sets and must not be used here.
 //!
@@ -360,7 +360,7 @@ impl RowEncoder {
         }
     }
 
-    /// `BattleSim._rule_pairs` battle_sim.gd:115-160 — the flat
+    /// `rule_pairs` builds the flat
     /// `[slot, value, slot, value, ...]` tail of a unit row, slots ascending.
     pub fn rule_pairs(&mut self, p: &Profile, us: &UnitStatic) -> Vec<i64> {
         let mut vals: BTreeMap<i64, i64> = BTreeMap::new();

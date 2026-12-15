@@ -91,7 +91,7 @@ const VOLCANIC_ASH := {
 	"volcanic_mode": true,
 	"textures": {
 		"meadow": "res://assets/terrain/reference/volcanic/fine-ash.webp",
-		"earth": "res://assets/terrain/reference/volcanic/cooled-lava.webp",
+		"earth": "res://assets/terrain/reference/volcanic/fine-ash.webp",
 		"woodland": "res://assets/terrain/reference/volcanic/porous-basalt.webp",
 	},
 	"understory": "volcanic",

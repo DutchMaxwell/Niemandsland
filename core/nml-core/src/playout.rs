@@ -1,5 +1,5 @@
-//! The ROLLOUT POLICY — `AiPlanner._policy_candidates` (ai_planner.gd:649-677)
-//! and `AiPlanner._policy_step` (:602-624), the greedy brain that plays every
+//! The ROLLOUT POLICY — `Policy::policy_candidates`
+//! and `Policy::policy_step`, the greedy brain that plays every
 //! imagined activation after the opener.
 //!
 //! It is deliberately a SMALLER menu than `menu::candidates`: hold (with the
@@ -16,7 +16,7 @@
 //!     Dictionary whose insertion order is roster order);
 //!   * every argmax keeps the FIRST winner (`>`, never `>=`);
 //!   * the build order of the candidate list is part of the contract, because
-//!     `_policy_step`'s tie-break is "first seen wins".
+//!     `Policy::policy_step`'s tie-break is "first seen wins".
 
 use crate::acts::{rule_on, EPOCH_80_ROLLOUT_CUMBERSOME, EPOCH_8_PLANNER_MENU};
 use crate::gate;
@@ -90,12 +90,12 @@ impl<'a> Policy<'a> {
         }
     }
 
-    /// `AiPlanner._policy_candidates` ai_planner.gd:649-677 — the restricted
+    /// `Policy::policy_candidates` — the restricted
     /// rollout menu, in build order:
     ///   1. HOLD, carrying the best-EV shoot when one exists;
     ///   2. RUSH to the nearest objective (stable on ties by `state.objectives`);
-    ///   3. CHARGE on `_best_charge`;
-    ///   4. the patient `_safe_advance`.
+    ///   3. CHARGE on `menu::best_charge`;
+    ///   4. the patient `menu::safe_advance`.
     ///      A SHAKEN unit gets its recovery hold and nothing else — the same rule
     ///      `plan()` applies (:132-133).
     pub fn policy_candidates(
@@ -129,7 +129,7 @@ impl<'a> Policy<'a> {
             .map(|o| (geom::length(geom::sub(geom::to_f32(o.pos), centre)) as f64, *o))
             .collect();
         sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        // Rules 3.6 (SHO-16, `EPOCH_80_ROLLOUT_CUMBERSOME`, table twin `_policy_candidates`): a Cumbersome unit may only
+        // Rules 3.6 (SHO-16, `EPOCH_80_ROLLOUT_CUMBERSOME`, `Policy::policy_candidates`): a Cumbersome unit may only
         // Hold or Advance and fires no volley after moving: the hold row plus one plain Advance to the nearest objective.
         if rule_on(self.seams.rules_epoch, EPOCH_80_ROLLOUT_CUMBERSOME) && crate::menu::cumbersome_at(state, self.statics, unit) {
             for (_, o) in sorted.into_iter().take(1) {
@@ -228,7 +228,7 @@ impl<'a> Policy<'a> {
         out
     }
 
-    /// `AiPlanner._policy_step` ai_planner.gd:602-624 — the best restricted move
+    /// `Policy::policy_step` — the best restricted move
     /// of `player`'s un-activated units, or `None` when the side is dry.
     ///
     /// `rich` prices the leaf with the reply threat (our own side, R9: the
@@ -271,7 +271,7 @@ impl<'a> Policy<'a> {
                 } else {
                     score_with(&next, self.statics, player, NO_INCOMING, self.fit)
                 };
-                // `_record_node` (:617) sits here and is INERT without
+                // The original node recorder sits here and is INERT without
                 // NML_NODE_DUMP; the rollout it belongs to is byte-identical
                 // with or without it, so this port has no counterpart.
                 if s > best_s {
@@ -339,7 +339,7 @@ fn rush_dominated(
     capped && dist_in.min(gate::DIFFICULT_MOVE_CAP_IN) <= advance_in + 1e-6
 }
 
-/// `AiPlanner._other_player` ai_planner.gd:870-875 — the first unit of the other
+/// `other_player` — the first unit of the other
 /// side in CAPTURE order; `player` itself when the state has no such unit.
 /// Note it does NOT skip the dead: a wiped-out side still answers as "the other
 /// player", so a caller that alternates seats sees a dry side instead of

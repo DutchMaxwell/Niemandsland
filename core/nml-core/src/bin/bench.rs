@@ -1,7 +1,7 @@
 //! NML-1073 M1-4 — the PROBE BENCHMARK behind gate KERN-P.
 //!
 //! The unit of comparison is ONE ROLLOUT NODE, exactly what
-//! `AiPlanner._policy_step` (ai_planner.gd:462-467) costs per candidate:
+//! `Policy::policy_step` costs per candidate:
 //!
 //! ```text
 //! next     = BattleSim.resolve(state, action)          // clone_state is INSIDE resolve
@@ -18,7 +18,7 @@
 //!   calling the `terrain_at` Callable, and reads line of sight off the recorded
 //!   `los_pairs` matrix instead of calling `los_blocked`. The GDScript bench is
 //!   therefore given the SAME recorded LOS answers (as each unit's `los` dict,
-//!   which `sees()` reads before `_los_clear`) and also has no terrain Callable —
+//!   which `sees()` reads before the `State::los_clear` check) and also has no terrain Callable —
 //!   so both sides take the same branches. Neither side pays the terrain/LOS
 //!   Callable the real trainer pays; the factor is measured on the rest.
 //! * `reply_threat` is priced on the state `resolve` produced, whose `los_pairs`
