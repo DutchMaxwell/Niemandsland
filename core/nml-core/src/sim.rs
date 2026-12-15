@@ -5176,7 +5176,7 @@ pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -
     // `edge_gap_in` (battle_sim.gd:869) knows nothing but a radius — so the
     // circumscribing circle IS the parity target and every rollout digest
     // holds. With `charge_landing` or `movement` on it is imitating the LIVE
-    // table (`main._run_ai_melee` -> `nearest_melee_gap_in` :8536 ->
+    // table (`engage_gap_in` -> `geom::edge_gap_shaped_in`, table ->
     // `SeparationChecker.edge_distance`), which walks the exact support extent
     // of an oval base. Same seam split `hero_attach` already draws for the fold.
     let shaped = seams.charge_landing || (seams.movement && !seams.plain_only);
@@ -5235,7 +5235,7 @@ fn modifier_distance_in(state: &State, si: usize, ti: usize, seams: Seams) -> f6
     distance_in(state, si, ti, seams, None)
 }
 
-/// `EPOCH_86_VOLLEY_HEIGHT_REACH` (table twin `_solo_ai_volley_distance_in` over `nearest_melee_gap_in`): the played volley's modifier distance
+/// `EPOCH_86_VOLLEY_HEIGHT_REACH` (`volley_distance_in` over `distance_in`): the played volley's modifier distance
 /// counts only the model pairs within the vertical reach (3" from `EPOCH_73_V36`, `melee_vertical_in`), and a unit with no pair in reach keeps
 /// the HORIZONTAL unit-centre distance. Before, a unit on a platform measured as close as the ground beside it, so the Valiant gate and the
 /// over-9" modifiers read "inside 9"" in the core and "beyond" on the table. Step path only (`sighting`), like the sight gate.
@@ -5296,8 +5296,8 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
     }
 }
 
-/// `BattleSim._expected_shooting_morale` battle_sim.gd:1096-1105 /
-/// `main._solo_shooting_morale` :8232-8250 — WHETHER the volley's target has to
+/// The expected and rolled paths share
+/// `shooting_morale_trigger` — WHETHER the volley's target has to
 /// test at all.
 ///
 /// D1-B5b splits the trigger from the outcome: the trigger is one truth, but
@@ -5315,7 +5315,7 @@ pub(crate) fn shooting_morale_trigger(
 ) -> bool {
     let root = morale_root(state, ti, seams);
     let (ti, us) = if root == ti { (ti, us) } else { (root, &statics[state.roster.profile[root]]) };
-    // A2 (`EPOCH_72_PLAYTEST_RULES`, main.gd `_solo_shooting_morale` since #1912): WOUNDS that leave a
+    // A2 (`EPOCH_72_PLAYTEST_RULES`, the table's shooting morale test since #1912): WOUNDS that leave a
     // multi-model unit at half or less test too, without a lost model (p.10). `wounds_before` is the
     // host's own count, so a hit that lands only on a joined hero is not seen here.
     let wounded = |alive: i64, total: i64| {
@@ -5339,7 +5339,7 @@ pub(crate) fn shooting_morale_trigger(
         || wounded(state.alive[ti], us.model_count)
 }
 
-/// The table's line when WOUNDS, not a lost model, call the shooting morale test (`_solo_shooting_morale`): a single model at half
+/// The table's line when WOUNDS, not a lost model, call the shooting morale test (`shooting_morale_line`): a single model at half
 /// its Tough value, or a multi-model unit at half strength or less. `None` when a lost model called it (the table says nothing).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn shooting_morale_line(
@@ -5366,7 +5366,7 @@ pub(crate) fn shooting_morale_line(
         .then(|| format!("{} takes wounds at half strength or less ({alive}/{total} models) — morale test ({CITE})", us.name))
 }
 
-/// The Scourge note `scourge_morale_trigger` pushed to the recorded log, on the tray (the table's `_solo_scourge_decides` words are the same).
+/// The Scourge note `scourge_morale_trigger` pushed to the recorded log, on the tray (`say_scourge` uses the same words as the table).
 fn say_scourge(tray: &mut Tray, side: i64, lines: &[String]) {
     for l in lines.iter().filter(|l| l.starts_with("Scourge:")) {
         say_rule(tray, "scourge", side, || l.clone());
@@ -5374,7 +5374,7 @@ fn say_scourge(tray: &mut Tray, side: i64, lines: &[String]) {
 }
 
 /// SHO-15a Scourge (`EPOCH_73_V36`): the phantom wounds count toward this trigger only, read as landed on a
-/// scratch copy (nothing is removed). Table twin: main.gd `_solo_scourge_decides`.
+/// scratch copy (nothing is removed). The table uses the same decision as `scourge_morale_trigger`.
 #[allow(clippy::too_many_arguments)]
 fn scourge_morale_trigger(
     state: &State, statics: &[UnitStatic], seams: Seams, us: &UnitStatic, ti: usize,
@@ -5398,7 +5398,7 @@ fn scourge_morale_trigger(
     real || tips
 }
 
-/// `BattleSim._ctx_of(su)` battle_sim.gd:701-712, SHOOTING half: the static
+/// `ctx_of`, SHOOTING half: the static
 /// template with the snapshot's live `alive` and `in_cover` written over it.
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
 #[inline]
@@ -5419,7 +5419,7 @@ pub fn ctx_of(us: &UnitStatic, state: &State, i: usize) -> Ctx {
 
 /// NML block B2b — the live-buff fold on top of an already-built context. It
 /// is a SEPARATE step, not part of `ctx_of`, so the EV imagination keeps
-/// reading the same buff-blind numbers `BattleSim._ctx_of` gives it and only
+/// reading the same buff-blind numbers `ctx_of` gives it and only
 /// the tray path sees the ledger. `melee` is the scope filter of
 /// `AiSpell.mods_for` (ai_spell.gd:390-393), not a fatigue switch.
 #[inline]
@@ -5848,7 +5848,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // at 6): the Gen-3 recorder stamps `rules_epoch: 5` and never saw these
     // rules. A live grant of an unconditional alias raises the working
     // Defense at once; the terrain-conditional kind folds ONLY on the live
-    // majority-in-cover answer (`_solo_majority_in_cover` -> `state.in_cover`,
+    // majority-in-cover answer (table majority -> `state.in_cover`,
     // the same live read `ctx_of` writes over the template) — as does the
     // static stamp's terrain-pending alias. EV-only paths never call
     // `ctx_live` and stay blind, exactly like every other grant leg.
@@ -5969,7 +5969,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // is the rule's own shooting-only facet. Zero below `rules_epoch` 4 (the
     // family stamp is epoch-gated) and for every EV-only path: those never
     // call `ctx_live`, the same buff-blindness `growth_ap_mod` keeps. The table folds it from `EPOCH_73_V36` only (G4R5
-    // F-AMBUSH-ARRIVAL-AP, `_solo_ambush_arrival_ap`): below 73 its records say AP 1, so the core's fold waits for 73 too.
+    // F-AMBUSH-ARRIVAL-AP, `ctx_live`): below 73 its records say AP 1, so the core's fold waits for 73 too.
     if !melee && rule_on(rules_epoch, EPOCH_73_V36) && state.ambush_arrived_round[i] == state.round {
         c.ambush_arrival_ap = statics[state.roster.profile[i]].ambush_family.deploy_round_ap;
     }
@@ -6044,7 +6044,7 @@ fn growth_ap_name_of(statics: &[UnitStatic], state: &State, i: usize) -> &'stati
 }
 
 /// Door lines: one `(rule name, Defense bonus)` per Defensive Growth / Frenzy rule that earned a bonus at the unit's marker count, in the
-/// table's order (`_solo_growth_defense_parts`); empty when none did.
+/// table's order (`growth_defense_parts`); empty when none did.
 fn growth_defense_parts(statics: &[UnitStatic], state: &State, i: usize) -> Vec<(String, i64)> {
     let markers = state.growth_markers[i];
     statics[state.roster.profile[i]].growth.iter()
@@ -6261,7 +6261,7 @@ fn growth_on_ignore_wound(
     ));
 }
 
-/// `BattleSim._ctx_of(su, true)` battle_sim.gd:701-708, MELEE half: the same
+/// `ctx_of_melee`, MELEE half: the same
 /// context plus the snapshot's fatigue flag, which the EV layer is blind to and
 /// which turns the striker's to-hit into a flat unmodified 6 (p.9).
 #[inline]
@@ -6827,7 +6827,7 @@ pub struct Scratch {
     pub indirect_lost: bool,
 }
 
-/// `BattleSim._profiles_of(su, false, d)` battle_sim.gd:714-749 fused with the
+/// `profiles_of` combines ranged profile selection with the
 /// distance gate of `AiShooting.profiles_in_range` (ai_shooting.gd:16-17): the
 /// merged ranged set is precomputed per unit, so all that is left per call is
 /// the range filter and the survivor scaling.
@@ -6940,7 +6940,7 @@ pub fn member_profiles_reach(
     }
 }
 
-/// `BattleSim._profiles_of(su, true)` battle_sim.gd:714-749, MELEE half: every
+/// `melee_profiles_of`, MELEE half: every
 /// melee profile strikes (no range gate), each with its survivor-scaled attack
 /// count. Fills `sc.attacks` index-parallel to `us.melee`.
 pub fn melee_profiles_of(us: &UnitStatic, alive: i64, sc: &mut Scratch) {
@@ -6975,7 +6975,7 @@ pub(crate) fn living_bearers(state: &State, unit: usize, weapon_name: &str) -> O
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) — the first living model of `unit` whose kit carries `weapon`,
-/// the table's `_solo_hazardous_bearer`; None when the state carries no aligned kits (the
+/// as selected by `hazardous_bearer`; None when the state carries no aligned kits (the
 /// unit-level fallback the table takes for a pooled regiment or an older save).
 fn hazardous_bearer(state: &State, unit: usize, weapon: &str) -> Option<usize> {
     let kits = state.kits.get(unit).filter(|k| !k.is_empty() && k.len() as i64 == state.alive[unit])?;
@@ -6987,7 +6987,7 @@ fn hazardous_bearer(state: &State, unit: usize, weapon: &str) -> Option<usize> {
 /// (`max(Blast, Deadly, 1)`) per unmodified 1, capped at the model (no carry-over); the next
 /// 1 goes to the next living bearer. Without kits the unit takes them, as the table's fallback
 /// does. Returns the tally the table keeps (`ones * X`) for the melee-loser comparison, and
-/// writes the rule's own battle-log line (main.gd `_solo_hazardous_bearer_wounds`).
+/// writes the rule's own battle-log line (`hazardous_self_wounds`).
 #[allow(clippy::too_many_arguments)]
 fn hazardous_self_wounds(
     statics: &[UnitStatic], state: &mut State, unit: usize,
@@ -10012,7 +10012,7 @@ fn reach_index_with_walls(state: &State, terrain: &Terrain, walls: &[crate::mv::
     }))
 }
 
-/// `BattleSim._best_spell_target` battle_sim.gd:922-943 — the enemy a
+/// `best_spell_target` — the enemy a
 /// damage/debuff spell lands on: alive, on the other side, inside `range_in`
 /// with line of sight, best damage EV first and NEAREST on a tie. A debuff
 /// prices at 0, so it simply takes the nearest. Rules 3.6 (D-SPELL-LOS): from
@@ -10327,7 +10327,7 @@ fn casting_net_of(statics: &[UnitStatic], state: &State, ci: usize, seams: Seams
 }
 
 /// Spell Conduit (design #824 §4 PR 2) — the conduit half of the
-/// cast-origin walk, PR 1's `battle_sim.gd _cast_origins` twin: every
+/// cast-origin walk, `cast_origins`, the twin of PR 1's walk: every
 /// friendly ALIVE "Spell Conduit" bearer within the rule's OWN `range_in`
 /// of the CASTER, `requires_not_shaken` binding the CONDUIT; entries are
 /// (origin unit, the rule's `casting_mod`). The gate is the FROZEN
@@ -10362,7 +10362,7 @@ fn cast_origins(
     found
 }
 
-/// `BattleSim._cast_phase` battle_sim.gd:856-894 — after the move, before ANY
+/// `cast_phase` — after the move, before ANY
 /// attack, for EVERY activation (which is the whole point of NML-1069: the old
 /// site rode inside the shoot branch, so a melee caster never cast).
 ///
@@ -10424,7 +10424,7 @@ pub(crate) fn cast_phase(
     let caster_x = state.profile(ci).caster_value;
     let weight = 1.0 / 3.0;
     // Spell Conduit (design #824 §4 PR 2) — the origin walk, built ONCE
-    // per cast phase (PR 1's battle_sim.gd `_cast_origins` twin); empty
+    // per cast phase (`cast_origins`, the twin of PR 1's walk); empty
     // below the frozen gate, so the set is the caster alone.
     let mut origins: Vec<(usize, i64)> = vec![(si, 0)];
     origins.extend(cast_origins(statics, state, si, seams));
@@ -10475,7 +10475,7 @@ pub(crate) fn cast_phase(
             });
         let boost = plan.0;
         let p_success = cast_success_chance_vs(casting_net, boost, plan.3);
-        // The cast ATTEMPT event, the table's own shape (battle_sim.gd `_cast_phase`):
+        // The cast ATTEMPT event, the table's own shape (`cast_phase`):
         // the FIRST face's spell names it, and it is the only entry the
         // `_spells_by_kind_tally` counts (the log lines below carry no kind).
         if cost.is_none() {
@@ -10839,7 +10839,7 @@ fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx,
     applied
 }
 
-/// One-core-cast K2 (W2/W3): the spell-only Defense breakdown (`_solo_defense_vs(target, HIT_SOURCE_SPELL)` and
+/// One-core-cast K2 (W2/W3): the spell-only Defense breakdown (`spell_defense_of` for the target's `HIT_SOURCE_SPELL` case and
 /// the table's old spell-defense line, deleted with one-core-cast D5). Shielded, Cover and Guarded/over-9" never apply to spells;
 /// Armor (already in `def.defense`), growth markers and unscoped live records do — and Pierce drops positive
 /// growth / record bonuses while keeping Armor and negative hexes.
@@ -11594,8 +11594,8 @@ pub fn resolve_stochastic_on_board_reach(
 
 /// NML-1150 — SPLIT FIRE's plan: the act's `split` aim folded onto THIS state's
 /// roster. One entry per target group, in the table's group order
-/// (`main.gd:2963-2984`: first-seen order of the per-weapon overlay picks, one
-/// `_solo_resolve_ai_volley` per group).
+/// (`split_plan`: first-seen order of the per-weapon overlay picks, one
+/// volley in `resolve_with` per group).
 struct SplitGroup {
     /// The group's target, by roster index and by key (`sees` reads keys).
     ti: usize,
@@ -11715,7 +11715,7 @@ fn split_plan(
             continue;
         };
         // EPOCH_88_SPLIT_LONE_HERO: a split group aimed at a host with no models left is shot as its living joined hero, as
-        // the one-target volley is from EPOCH_83_LONE_HERO_TARGET (the table: `_solo_defense_holder` for every group).
+        // the one-target volley is from EPOCH_83_LONE_HERO_TARGET (`lone_hero_of` checks the defense holder for every group).
         let ti = if rule_on(seams.rules_epoch, EPOCH_88_SPLIT_LONE_HERO) { lone_hero_of(state, ti, seams).unwrap_or(ti) } else { ti };
         // B11 (main.gd:4098-4104): the table measures shooting range base-EDGE
         // to base-edge — the centre-space equivalent subtracts BOTH base radii
@@ -12609,11 +12609,11 @@ fn say_melee(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "melee", category: Category::Combat, side, text, detail: None });
 }
 
-/// Consolidation Moves (GF v3.5.1 p.9; the table's `_solo_consolidate_melee`), seam-gated by `consolidate`
+/// Consolidation Moves (GF v3.5.1 p.9; `consolidate_after_melee`), seam-gated by `consolidate`
 /// and, from `EPOCH_73_V36`, by the epoch alone. One side destroyed: the survivor may move up to 3" via the
 /// SAME routed chain `plain_move` gives ADVANCE/RUSH. From 73 also neither destroyed: the charger moves back 1",
 /// the sides counted with their joined heroes, then on the dice path the move's Dangerous terrain test
-/// (`_run_ai_dangerous(unit, dang)`: one die per affected model; `no_dangerous` is the RED switch of the MOVE's
+/// (`roll_consolidate_dangerous` for the moving unit and its count: one die per affected model; `no_dangerous` is the RED switch of the MOVE's
 /// test, which the gate turns off when the tray already spent that leg, so this later test ignores it).
 /// Result of the epoch-146 post-melee 1" charger separation solver (`PENDING_EPOCH_POST_MELEE_SEPARATION`).
 struct PostMeleeSep {
@@ -12946,7 +12946,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     if next.alive[winner] <= 0 || (sep && next.alive[ti] <= 0) {
         return;
     }
-    // The table's consolidation lines (`_solo_consolidate_melee`): the separation always, a win's move or its hold.
+    // The table's consolidation lines (`consolidate_after_melee`): the separation always, a win's move or its hold.
     let wname = statics[next.roster.profile[winner]].name.clone();
     let side = next.player[winner];
     let say = |dice: &mut Option<(&mut Tray, &mut ShootResult)>, text: String| if let (true, Some((tray, _))) = (v36, dice.as_mut()) { say_melee(tray, side, text) };
@@ -13047,7 +13047,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     let dist_in = land.as_ref().map_or(0.0, |l| l.movers.iter().zip(&l.end).map(|(m, e)| geom::length(geom::sub(*e, geom::to_f32(next.positions[m.unit][m.model]))) as f64 / IN2M).fold(0.0_f64, f64::max));
     let moved = dist_in * IN2M > 0.0005;
     if sep {
-        // The table says what the models really did (`_solo_consolidate_melee`): the step back, or that no legal spot let them take it.
+        // The table says what the models really did (`consolidate_after_melee`): the step back, or that no legal spot let them take it.
         say(&mut dice, if moved && auto_pm { format!("Consolidation: {wname} pulls back {dist_in:.1}\" (Auto charge — charger separates, {CITE})") }
             else if moved && sep_146 && separated_1in && dist_in > 1.05 { format!("Consolidation: {wname} moves back {dist_in:.1}\" to separate by 1\" ({CITE})") }
             else if moved && (!sep_146 || separated_1in) { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
@@ -13058,7 +13058,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             else if moved { format!("{wname} consolidates up to 3\" (enemy destroyed — {CITE})") } else { holds });
     }
     if let Some(land) = land {
-        // `_execute_move` tests only a move that moved (its 0.0005 m early-out); the count reads the pre-move state.
+        // `consolidate_after_melee` tests only a move that moved (its 0.0005 m early-out); the count reads the pre-move state.
         let moved = land.movers.iter().zip(&land.end).any(|(m, e)| geom::length(geom::sub(*e, geom::to_f32(next.positions[m.unit][m.model]))) > 0.0005);
         let name = statics[next.roster.profile[winner]].name.clone();
         let mut n = 0;
@@ -13552,7 +13552,7 @@ fn resolve_with(
         }
     }
     // D5-3, seam-gated: every NON-charge move with a destination goes through
-    // the SAME ported chain. `_move_toward` :4575 -> `_execute_move` :4784 is
+    // the SAME ported chain. `_move_toward` -> `_door_move` is
     // what the table runs for ADVANCE and RUSH too — routed around difficult
     // and dangerous terrain, capped by p.11, solved per model — where the rigid
     // block below walks one straight delta through walls and forests and then
@@ -13701,8 +13701,8 @@ fn resolve_with(
         }
         // D1-B4b: a joined hero's models move WITH the host. The table plans the
         // host's move over ONE model list that already contains them —
-        // `SoloController._moving_models` :5319-5321 returns
-        // `get_alive_models_with_attached()` — and `_plan_positions` :6084-6086
+        // `SoloController._moving_models` uses
+        // `get_alive_models_with_attached()` — and the original position planner
         // starts every model from the same rigid `delta`. The simplest faithful
         // mirror is that delta, applied AFTER both clamps, so the hero lands
         // inside the unit's footprint instead of being left behind on the board.
@@ -13833,14 +13833,14 @@ fn resolve_with(
     if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         spend_move_rows(statics, &mut next, si);
     }
-    // --- DANGEROUS TERRAIN (main.gd:1039-1047 -> `_run_ai_dangerous` :7026) ---
+    // --- DANGEROUS TERRAIN (`dangerous_dice` -> `dangerous_wounds`) ---
     // The table rolls this after EVERY executed move — advance, rush and charge
     // alike — and BEFORE the casts, the buffs and any melee, so it is also the
     // first thing the activation puts on the tray. Six is the tray's success
-    // TARGET (:7030) but a **1** is what wounds (:7033): the recorded roll is
+    // TARGET but a **1** is what wounds (`dangerous_wounds`): the recorded roll is
     // `attack`, `count` dice, `6`, signed by the moving unit.
     // `dangerous_morale_due` carries the pre-wound (alive, wounds) snapshot past
-    // the cast/shoot/melee/hit-and-run tail below, to where main.gd:1092-1098
+    // the cast/shoot/melee/hit-and-run tail below, to where `resolve_with`
     // actually rolls the END-of-activation test — not here.
     let mut dangerous_morale_due: Option<(i64, i64)> = None;
     // F-DANG-HOLD (`EPOCH_73_V36`, ruling D2): the book's Dangerous Terrain test also fires for a unit that
@@ -13920,8 +13920,8 @@ fn resolve_with(
         }
     }
 
-    // --- cast sub-phase (battle_sim.gd:602-607), seam-gated ---
-    // `_best_spell_target` (:930) probes `_los_clear` with the POST-move
+    // --- cast sub-phase (`cast_phase`), seam-gated ---
+    // `best_spell_target` uses the sight row computed with the POST-move
     // centres, which the pre-move `los_pairs` of `state_before` cannot answer —
     // the same shape of missing input `cover_dest` fixed for terrain. The
     // caller supplies the caster's row; without one the pre-move matrix is used
@@ -14234,7 +14234,7 @@ fn resolve_with(
                     // SHO-06e: the volley's own action decides the Artillery shooter's Hold.
                     att.held = !moved;
                     let mut def = ctx_of(ut, &next, ti);
-                    // FAB-A5 (`EPOCH_79_EV_MOVED_ROUND`, table twin `_held_for`): the target's own move stamp.
+                    // FAB-A5 (`EPOCH_79_EV_MOVED_ROUND`, `def.moved_round` against `def.round`): the target's own move stamp.
                     if rule_on(seams.rules_epoch, EPOCH_79_EV_MOVED_ROUND) {
                         (def.moved_round, def.round) = (next.moved_round[ti], next.round);
                     }
@@ -14317,8 +14317,8 @@ fn resolve_with(
                         // group order, on the SAME tray. The pooled plan is the
                         // act's one recorded target with every weapon (the
                         // pre-1150 path, byte-identical); a split plan comes
-                        // from the act's `split` aim (NML-1150, main.gd
-                        // :2963-2984, one `_solo_resolve_ai_volley` per group).
+                        // from the act's `split` aim (NML-1150, `split_plan`
+                        // with one volley in `resolve_with` per group).
                         //
                         // NO sees/los gate on a split group: it exists because
                         // the table fired it — the table's own per-target
@@ -14343,7 +14343,7 @@ fn resolve_with(
                                 shot.log.push(format!("Hero: {} is the unit now — shots from {} at {} are measured and saved as the hero",
                                     statics[next.roster.profile[g.ti]].name, statics[pi_s].name, g.key));
                             }
-                            // The Hero rule on the step path (`_solo_resolve_ai_volley`, main.gd): the group was NAMED at a host whose
+                            // The Hero rule on the step path (`lone_hero_of`): the group was NAMED at a host whose
                             // own models are all gone and is shot as its living joined hero. The table says so before the volley and
                             // calls the target by the host's name; `shot.log` above is the plain path's copy, the tray's line is the
                             // step path's (a log line, no die: no epoch).
@@ -14384,7 +14384,7 @@ fn resolve_with(
                             // :3123 AI / :9857 human, shooting only — the
                             // melee seams never call it), once per group.
                             // The Piercing spend lines (`Piercing Tag: one token spent ...`, `Piercing Target: ... stands`) say themselves on the
-                            // door tray in the table's words (`_solo_spend_piercing_tag` wrote them before); the pool lands through the delta.
+                            // door tray in the table's words (formerly the table's, now alongside `piercing_tag_spend`); the pool lands through the delta.
                             let tag_ap = piercing_tag_spend(&mut next, g.ti, seams.rules_epoch);
                             if tag_ap > 0 {
                                 if next.piercing_tag_persistent[g.ti] {
@@ -14604,9 +14604,9 @@ fn resolve_with(
                                 att.hit_mod += precision_hit;
                                 att.spot_hit_note = spot_hit;
                                 att.tag_hit_note = tag_hit;
-                                // Reckless Piercing (epoch 7, main.gd:9877):
+                                // Reckless Piercing (epoch 7, `resolve_with`):
                                 // the chain's buff stamp and the TARGET's
-                                // backfire stamp — `_solo_reckless_ap`'s net.
+                                // backfire stamp — the net in `att.reckless_ap`.
                                 att.reckless_ap = (next.reckless_ap_round[*mi] == next.round) as i64
                                     + (next.reckless_backfire_round[g.ti] == next.round) as i64;
                                 // EPOCH_38_WATCHBORN_LATCH — the FIRST eligible volley decides.
@@ -14642,7 +14642,7 @@ fn resolve_with(
                                     }
                                 }
                             }
-                            // G4R5 F-AMBUSH-ARRIVAL-AP (the table's `_solo_ambush_arrival_ap`): each member with the arrival AP
+                            // G4R5 F-AMBUSH-ARRIVAL-AP (`att.ambush_arrival_ap`): each member with the arrival AP
                             // names the rule once, before the announce (`EPOCH_73_V36`, the table's gate for the line and the AP).
                             if tray.feed().is_some() && rule_on(seams.rules_epoch, EPOCH_73_V36) {
                                 for (mi, _, att) in parts.iter().filter(|(_, m, a)| !m.keep.is_empty() && a.ambush_arrival_ap > 0) {
@@ -14806,7 +14806,7 @@ fn resolve_with(
                                     dealt += d;
                                 }
                                 deadly_dealt += dealt;
-                                // The table's lines (`_solo_land_deadly_wounds`), once per weapon and only when a wound landed.
+                                // The table's lines (after `land_deadly_group`), once per weapon and only when a wound landed.
                                 let s = |n: i64| if n == 1 { "" } else { "s" };
                                 if dealt > 0 {
                                     let mut at = if inline_lines { Some((marks[i].0 + ia.shift, marks[i].1)) } else { None };
@@ -14870,9 +14870,9 @@ fn resolve_with(
                             spend_exchange_wounded(&mut next, si, g.ti, false, att_wounded, def_incoming, seams.rules_epoch);
                             spend_protection_feat(statics, &mut next, g.ti, def_incoming, seams.rules_epoch);
                             // D1-B5b: the volley's morale test is the NEXT
-                            // thing on the table's tray (main.gd:8248-8251),
+                            // thing on the table's tray (`tray_morale`),
                             // per group — inside the per-group
-                            // `_solo_resolve_ai_volley` (:3249-3255). Leaving
+                            // volley in `resolve_with`. Leaving
                             // it undrawn is what put every later activation of
                             // a `dice="table"` game on a different stream than
                             // the recording.
@@ -14881,7 +14881,7 @@ fn resolve_with(
                                 &next, statics, seams, ut_g, g.ti, morale_alive_g, wounds_before_g, phantom, &mut shot.log,
                             );
                             if tray.feed().is_some() {
-                                // The table's order (`_solo_shooting_morale`): the half-strength line, then the Scourge note (said even when the
+                                // The table's order (before `tray_morale`): the half-strength line, then the Scourge note (said even when the
                                 // phantom wounds do not decide), then the test.
                                 if let Some(line) = shooting_morale_line(&next, statics, seams, ut_g, g.ti, morale_alive_g, wounds_before_g) {
                                     say_rule(tray, "morale", next.player[g.ti], || line);
@@ -14951,7 +14951,7 @@ fn resolve_with(
             if engage_gap_in <= MELEE_ENGAGE_IN && per_model.as_ref().map_or(engage_gap_in <= BASE_CONTACT_EPSILON_IN
                     || engage_gap_in <= charge_remaining_in + BASE_CONTACT_EPSILON_IN, |t| t.0.is_some())
             {
-                // The snap the table narrates (`_run_ai_melee`): its size and the models left at their band.
+                // The snap the table narrates (`said_snap`): its size and the models left at their band.
                 let mut said_snap = (0.0, 0);
                 if let Some((Some((snapped, s)), _)) = per_model {
                     next = snapped;
@@ -15105,8 +15105,8 @@ fn resolve_with(
                                 let us = &statics[pi_s];
                                 let att = ctx_of_melee(ut, &next, ti, seams.rules_epoch);
                                 let def = with_cond_ap_state(ctx_of(us, &next, si), statics, &next, si, seams);
-                                // The strike-back folds too (`_solo_attack_groups` is built
-                                // for the DEFENDER the same way, main.gd:4284-4290).
+                                // The strike-back folds too (`member_profiles_of` builds groups
+                                // for the DEFENDER the same way).
                                 member_profiles_of(statics, &next, ti, true, 0.0, seams, &mut sc);
                                 let ev = melee_ev(folded_slice(&ut.melee, &sc), &sc.attacks, &att, &def, false, 0.0);
                                 let phantom = scourge_phantom_ev(
@@ -15135,7 +15135,7 @@ fn resolve_with(
                 }
                 fought = Some(ti);
             } else if let Some((tray, _)) = dice.as_mut() {
-                // The table's falls-short lines (`_run_ai_melee`): out of the engage reach, or the snap's budget spent.
+                // The table's falls-short lines (`say_melee`): out of the engage reach, or the snap's budget spent.
                 let sname = &statics[pi_s].name;
                 say_melee(tray, next.player[si], if engage_gap_in > MELEE_ENGAGE_IN {
                     format!("{sname}'s charge falls short ({engage_gap_in:.1}\")")
@@ -15247,7 +15247,7 @@ fn resolve_with(
     // exactly: computed from the DECIDED action, before it is known whether
     // the melee actually connected — a declared CHARGE that fell short of
     // MELEE_ENGAGE_IN still counts (main.gd never resets `report["action"]`
-    // on the early-return "falls short" branches of `_run_ai_melee`), so this
+    // on the early-return "falls short" branches of the former melee resolver), so this
     // port fires on `kind == CHARGE` alone, not on a landed fight. See
     // `tray_hit_and_run`.
     if dice.is_some() {
@@ -15420,8 +15420,8 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
             spend_second_wind(&mut next, bi);
         }
     }
-    // NML-1073 M3-5: the sight matrix follows the MODELS. `BattleSim._los_clear`
-    // (battle_sim.gd:792-796) calls `state["los_blocked"]` with the CURRENT
+    // NML-1073 M3-5: the sight matrix follows the MODELS. `refresh_los_pairs`
+    // mirrors the table's call to `state["los_blocked"]` with the CURRENT
     // centres on every probe, so a unit that just rushed — or one that just lost
     // models, or routed off the table — is seen from its NEW centre by the very
     // next reply-threat read. The parent's matrix answers for where it stood.
