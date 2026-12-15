@@ -18134,6 +18134,10 @@ func _init_radial_menu() -> void:
 	separation_visualizer = SeparationVisualizer.new()
 	separation_visualizer.name = "SeparationVisualizer"
 	add_child(separation_visualizer)
+	# The drop check has refreshed the ruler by now. A charge leaves the wall, not a permanent measurement.
+	object_manager.drag_ended.connect(func() -> void:
+		if object_manager._movement_cap == ObjectManager.MovementCap.CHARGE:
+			separation_visualizer.settle_charge())
 
 	# Base-anchored range rings ("auras"): per-model range circles toggled with G on the
 	# selection (local-only display aid). Owns the rings under /root/Main.
