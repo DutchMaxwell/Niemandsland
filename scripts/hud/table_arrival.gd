@@ -111,7 +111,7 @@ func _show_arrival() -> void:
 		return
 	_arrival = ArrivalCard.new()
 	_arrival.position = Vector2(40, 150)
-	_arrival.set_lines(["Bring your army", "Invite your group" if _online() else _second_line(), "Deploy and start"])
+	_main.opponent_list_failed.connect(_progress)
 	_arrival.line_pressed.connect(_on_line)
 	_arrival.dismissed.connect(_arrival.queue_free)
 	_main.get_node("UI/HUD").add_child(_arrival)   # hidden with the HUD (the layout editor hides it)
@@ -127,9 +127,12 @@ func _show_arrival() -> void:
 
 
 ## Offline, line 2 names who the setup put at the table: NACHTMAHR's faction, or the second player's army.
-func _second_line() -> String:
+func _second_line(done: bool) -> String:
 	if PendingOpponent.who == "solo":
-		return "NACHTMAHR brings %s" % PendingOpponent.label.get_slice(" · ", 1)
+		var faction := PendingOpponent.label.get_slice(" · ", 1)
+		if not done and _main.opponent_list_missing:
+			return "Retry %s" % faction
+		return "NACHTMAHR brings %s" % faction
 	return "Bring the second army"
 
 
@@ -148,7 +151,8 @@ func _progress() -> void:
 		second = not _main.network_manager.connected_peers.is_empty()
 	elif PendingOpponent.who == "solo":
 		second = seats.any(_is_ai)
-	_arrival.set_flags([not seats.all(_is_ai), second])
+	var action := "Invite your group" if _online() else _second_line(second)
+	_arrival.set_lines(["Bring your army", action, "Deploy and start"], [not seats.all(_is_ai), second])
 
 
 func _on_line(index: int) -> void:

@@ -446,6 +446,7 @@ const MAX_STEPS := 64
 ## on purpose: naming the ObjectManager class here made every `-s` tool that reaches this file (arena_match,
 ## core_dormant_check) compile object_manager.gd and its scene-side chain before the autoloads exist, which died with
 ## "Identifier not found: GraphicsSettings". test/one_core/core_activation_object_manager_parity_test.gd pins the match.
+const CAP_OFF := 0
 const CAP_ADVANCE := 1
 const CAP_RUSH := 2
 const CAP_CHARGE := 3
@@ -2621,6 +2622,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 	var prev := str((shots[clampi(n - 1, 0, shots.size() - 1)]["profile"] as Dictionary).get("name", "weapon"))
 	if ev == "throw" and kind == "attack":
 		if n == 0:
+			# One snapshot per target, after any opening effects. Failed saves can multiply or be ignored.
+			st["wounds_before"] = main._solo_unit_wounds_now(target)
 			st["announce"] = main._solo_show_attack_announce(unit, target, "fires at", false)
 			main._solo_show_fan_for_unit(unit)
 			await main._solo_stage_phase("Declaration", SoloController.Pace.ANNOUNCE)
@@ -2649,7 +2652,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 			st["result"] = true
 			main._solo_clear_announce(st["announce"])
 			main._solo_clear_auto_fan()
-			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], st["landed"],
+			var dealt := maxi(0, int(st.get("wounds_before", 0)) - int(main._solo_unit_wounds_now(target)))
+			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], dealt,
 				int(st["before"]) - main._solo_combined_alive(target)))
 			await main._solo_stage_phase("Result")
 		if ev == "done" and int(st["landed"]) > 0:
@@ -2665,8 +2669,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 ## P4.D-41: the outcome sentence the AI volley toast shows, moved verbatim out of the table so the core door owns it.
 ## DN-2: the table's wrapper is gone; the AI volley resolver asks this sentence itself.
 static func volley_outcome(target: GameUnit, hits: int, wounds: int, lost: int) -> String:
-	return "%s: %d hit%s → %d wound%s land — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
-		wounds, ("" if wounds == 1 else "s"), target.get_name(), lost, ("" if lost == 1 else "s")]
+	return "%s: %d hit%s → %d %s — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
+		wounds, ("wound lands" if wounds == 1 else "wounds land"), target.get_name(), lost, ("" if lost == 1 else "s")]
 
 
 ## Step 38b / volley_shots DOOR: the weapons of a human volley as `_present_human` shows them, {member, profile}, in the
@@ -2717,6 +2721,20 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 		profile["attacks"] = int(shot["attacks"])
 		out.append({"member": member, "profile": profile, "attacks": int(shot["attacks"]), "why": str(shot["why"])})
 	return out
+
+
+## A hover asks only about the open activation. The actual shot still checks its target.
+static func rush_shot_refusal(main, unit: GameUnit) -> String:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	var s: Dictionary = _sessions.get(host.unit_id, {})
+	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
+		return ""
+	var core: Object = main.solo_controller._core_node_ready()
+	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), s["transcript"])
+	if not verdict.get("ok", false):
+		push_error("rush_shot_refusal: %s" % verdict.get("reason", "missing verdict"))
+		return ""
+	return str(verdict["reason"])
 
 
 ## Shoot-target DOOR: whether `unit` may shoot `target` is the core's answer - the volley_shots record of the unit's open

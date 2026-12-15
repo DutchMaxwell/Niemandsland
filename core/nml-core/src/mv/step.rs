@@ -390,6 +390,15 @@ fn clamp_delta_to_bounds(pos: &[V3], delta: V3, half: [f64; 2]) -> V3 {
     geom::mul(delta, scale.clamp(0.0, 1.0))
 }
 
+/// GF 3.6.1 p.2 Aircraft: straight Advance, ignoring units and terrain. The caller chooses
+/// the heading and flight budget. Scale the entire formation together at the table edge.
+/// Keep both vector multiplies: each rounds to f32 before the next operation.
+pub fn aircraft_trails(starts: &[V3], heading: V2, move_in: f64, half_m: [f64; 2]) -> Vec<[V3; 2]> {
+    let inches = geom::mul([heading[0], 0.0, heading[1]], move_in);
+    let delta = clamp_delta_to_bounds(starts, geom::mul(inches, IN2M), half_m);
+    starts.iter().map(|&p| [p, geom::add(p, delta)]).collect()
+}
+
 /// `MoveIntent.plan_unit_move` move_intent.gd:49 — anchor, clamp, rigid delta.
 fn plan_unit_move(pos: &[V3], target: V3, max_in: f64) -> V3 {
     if pos.is_empty() {
@@ -2451,6 +2460,23 @@ pub(crate) mod tests {
         assert!((gap - want_gap).abs() < 1e-6, "{gap} vs {want_gap}");
         assert!((gap - 8.0).abs() < 1e-4, "{gap}");
         assert!((dir[0] - 1.0).abs() < 1e-6 && dir[1].abs() < 1e-6, "{dir:?}");
+    }
+
+    #[test]
+    fn aircraft_trails_share_one_edge_scale_and_preserve_height() {
+        let start = [[0.0, 0.1, 0.0], [0.2, 0.3, 0.1]];
+        let half = [0.62, 0.62];
+        let trails = aircraft_trails(&start, [0.8, 0.6], 30.0, half);
+        assert_eq!(trails.len(), 2);
+        for ([from, end], p) in trails.iter().zip(start) {
+            assert_eq!(*from, p);
+            assert_eq!(end[1], p[1]);
+            assert!((end[0] - p[0] - 0.4).abs() < 1e-6);
+            assert!((end[2] - p[2] - 0.3).abs() < 1e-6);
+        }
+        let full = aircraft_trails(&start, [-1.0, 0.0], 24.0, [1.0, 1.0]);
+        assert_eq!(full[0][1], [(-24.0 * IN2M) as f32, 0.1, 0.0]);
+        assert!(aircraft_trails(&[], [0.0, 1.0], 30.0, half).is_empty());
     }
 
     /// `_clamp_delta_to_bounds` :8886 — a move that would carry a model off the

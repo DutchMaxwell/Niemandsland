@@ -503,6 +503,34 @@ pub fn has_special_rule(rules: &[String], rule: &str) -> bool {
     rules.iter().any(|r| rule_name_matches(r, rule))
 }
 
+/// Ordered aliases on one member. The registry supplies an edition-specific entry by exact
+/// name. Keep its parameters intact, including nested values the table owns.
+pub fn primitive_rows<T>(
+    printed: &[String], granted: &[String], primitive: &str,
+    mut lookup: impl FnMut(&str) -> Option<(String, T)>,
+) -> Vec<(String, i64, T)> {
+    if primitive.is_empty() {
+        return Vec::new();
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::new();
+    for raw in printed.iter().chain(granted) {
+        let name = movement_rule_base_name(raw);
+        if name.is_empty() || !seen.insert(name) {
+            continue;
+        }
+        let Some((kind, params)) = lookup(name) else { continue };
+        if kind == primitive {
+            // The table strips ASCII edges and a single closing parenthesis.
+            let rating = raw.trim_end_matches(|c| c <= ' ').split_once('(').and_then(|(_, s)| {
+                s.strip_suffix(')').unwrap_or(s).trim_matches(|c| c <= ' ').parse::<i64>().ok()
+            }).unwrap_or(0);
+            rows.push((name.to_owned(), rating, params));
+        }
+    }
+    rows
+}
+
 /// `AiEv.unit_rating` ai_ev.gd:117-125 — rating X of a unit-level "Name(X)"
 /// rule, 0 when absent; the leading "+" of "Deadly(+3)" is stripped.
 pub fn unit_rating(rules: &[String], rule_name: &str) -> i64 {
@@ -1046,6 +1074,20 @@ pub(crate) fn intern(name: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn primitive_rows_keep_first_rating_and_distinct_grants_in_order() {
+        let printed = [" Alpha (+3) ".into(), "Missing".into(), "Alpha(5)".into()];
+        let items = ["Alpha(9)".into(), "Other".into(), "Beta".into(), "Beta(2)".into()];
+        let rows = primitive_rows(&printed, &items, "Growth Markers", |name| match name {
+            "Alpha" => Some(("Growth Markers".into(), 4)),
+            "Beta" => Some(("Growth Markers".into(), 2)),
+            "Other" => Some(("Growth".into(), 6)),
+            _ => None,
+        });
+        assert_eq!(rows, [("Alpha".into(), 3, 4), ("Beta".into(), 0, 2)]);
+        assert!(primitive_rows::<()>(&printed, &items, "", |_| panic!("empty primitive")).is_empty());
+    }
+
 
     #[test]
     fn captured_shroud_skips_a_nonpositive_alias_before_the_first_melee_penalty() {

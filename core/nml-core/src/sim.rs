@@ -2755,6 +2755,7 @@ pub const INCREASED_SHOOTING_RANGE_MARK_IN: f64 = 6.0;
 /// "...which may immediately move by up to 9\"" (mechanics param
 /// `reposition_in: 9.0`).
 pub const REPOSITION_MOVE_IN: f32 = 9.0;
+const SHOOTING_AURA: &str = "Unstoppable when Shooting Aura";
 
 /// BLOCK B2 — the movement half of the "Utility Buff" registry primitive:
 /// Re-Position Artillery, `tray_utility_buff`,
@@ -2820,6 +2821,14 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
                 t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
             };
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA)
+                && b.name == SHOOTING_AURA
+            {
+                // An intrinsic grant. ctx_live checks the bearer at the shot, without a timed buff.
+                let unit = &statics[next.roster.profile[si]].name;
+                say(format!("{SHOOTING_AURA}: {member} grants Unstoppable to {unit} when shooting"));
+                continue;
+            }
             let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
                 say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
@@ -3591,7 +3600,7 @@ pub(crate) fn teleport_beat(
         Some(to) => Some(to),
         None if action.kind == REPOSITION => teleport_probe(
             next, si, cap_in,
-            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach),
+            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach, None),
         None => None,
     };
     let Some(to) = to else { return false; };
@@ -3649,10 +3658,44 @@ pub fn teleport_candidate_in_range(cap_in: f64, from: V3, point: V3) -> bool {
     point != from && geom::length(geom::sub(point, from)) as f64 / IN2M <= cap_in + 1e-3
 }
 
+/// World XZ metres from the table. The provider includes ruin walls absent from
+/// the solid tier grid, which still checks each translated model independently.
+#[derive(Default)]
+pub struct TeleportClearance {
+    pub radius: f64,
+    pub walls: Vec<crate::terrain::WallSeg>,
+    pub discs: Vec<([f32; 2], f64)>,
+}
+
+pub struct TeleportObstacle {
+    pub centre: [f32; 2],
+    pub radius: f64,
+    pub own: bool,
+    pub reserve: bool,
+    pub aircraft: bool,
+    pub target: bool,
+}
+
+impl TeleportClearance {
+    /// GF 3.6.1 p.1 Movement. A charge waives only the inch, never base overlap.
+    pub fn add_model(&mut self, model: TeleportObstacle) {
+        if model.own || model.reserve || model.aircraft { return; }
+        let gap = if model.target { 0.0 } else { UNIT_SPACING_IN * IN2M };
+        self.discs.push((model.centre, model.radius + gap + self.radius));
+    }
+
+    pub fn allows(&self, p: [f32; 2]) -> bool {
+        use crate::mv::geom2::{distance_to, point_seg_distance};
+        !self.walls.iter().any(|w| point_seg_distance(p, w[0], w[1]) <= self.radius + 0.002)
+            && !self.discs.iter().any(|&(c, r)| distance_to(p, c) < r)
+    }
+}
+
 /// The bounded probe set (design §3): objective clamp, away-from-threat,
 /// first cover bearing, self-carried EV heuristic; best landing past margin.
 pub(crate) fn teleport_probe(
     next: &State, si: usize, cap_in: f64, terrain: Option<&Terrain>, hero_attach: bool,
+    table: Option<&TeleportClearance>,
 ) -> Option<[f64; 2]> {
     let from = geom::centre(&next.positions[si]);
     let chain = teleport_chain(next, si, hero_attach); // L-RF1 F7: the models the beat moves
@@ -3692,6 +3735,7 @@ pub(crate) fn teleport_probe(
     let stay = ev_at(from);
     probes.iter().copied()
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
+        .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
@@ -5502,7 +5546,7 @@ pub(crate) fn with_modifier_sum(mut c: Ctx, rules_epoch: u32) -> Ctx {
 }
 
 pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, melee: bool, rules_epoch: u32) -> Ctx {
-    // Exact shortcut: every grant read below needs a live record with a `grants_rule` somewhere on i's joined chain;
+    // Exact shortcut: every ledger grant read needs a live record with a `grants_rule` somewhere on i's joined chain;
     // with none, all of them answer false — walk the chain once instead of 33 times (aifix training-speed lane).
     let grants = mods::chain_has_grants(state, i);
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
@@ -5719,6 +5763,15 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // 37 — the shooting-scoped aura stops bypassing melee Regeneration).
     c.unstoppable_aura = rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA)
         && (grants && mods::granted_shooting_scoped(state, i, "Unstoppable"));
+    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA) {
+        let host = state.attached_to[i].unwrap_or(i);
+        if std::iter::once(host).chain(state.attached[host].iter().copied()).any(|u| {
+            state.alive[u] > 0 && statics[state.roster.profile[u]].utility_buffs.iter().any(|b| b.name == SHOOTING_AURA)
+        }) {
+            c.unstoppable_aura = true; // ignore outside penalties to hit
+            c.unstoppable_grant = true; // bypass Regeneration
+        }
+    }
     c.unstoppable_regen_melee = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
@@ -13389,6 +13442,11 @@ pub(crate) fn band_parts(
     BandParts { base, bounding: bounding_in, vr, gs, feat, buff, grant, rapid_mark, cmd }
 }
 
+/// The printed rule (including Quick Shot Aura) or a live grant to the shooter.
+pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> bool {
+    profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resolve_with(
     statics: &[UnitStatic],
@@ -14175,8 +14233,7 @@ fn resolve_with(
     // "may shoot after using Rush actions": its move-and-shoot band becomes
     // its RUSH distance). The `moved` decline right below still applies to a
     // Quick Shot RUSH exactly as it already does to a moved ADVANCE.
-    let quick_shot_active =
-        statics[pi_s].quick_shot_active || mods::granted(&next, si, "Quick Shot");
+    let quick_shot_active = has_quick_shot(&statics[pi_s], &next, si);
     // Rules 3.6 Cumbersome (SHO-16): a unit that moved fires no volley. The key
     // is dropped here, so the Hit & Run shot leg below sees no attack either.
     let shoot_key = if fell && !shoot_key.is_empty() {
@@ -14380,10 +14437,12 @@ fn resolve_with(
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
                         if kind == RUSH && quick_shot_active {
-                            shot.log.push(format!(
-                                "Quick Shot: {} shoots after its Rush action",
-                                statics[pi_s].name
-                            ));
+                            let line = format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name);
+                            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT) {
+                                say_rule(tray, "quick_shot", next.player[si], || line.clone());
+                            }
+                            // tray twin: quick_shot
+                            shot.log.push(line);
                         }
                         if probe != si {
                             shot.log.push(format!("Hero: {} has no models left - {} fires the volley as the unit",

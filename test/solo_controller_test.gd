@@ -3096,3 +3096,37 @@ func test_the_planner_chain_is_the_book_chain(do_skip := not ClassDB.class_exist
 		assert_bool(solo.unit_coherent_now(u)).override_failure_message("%s" % sys_want[0]).is_equal(sys_want[1])
 		for m in u.models:
 			(m as ModelInstance).node.free()
+
+
+func test_teleport_clearance_matches_live_zones_and_wall_provider_in_order() -> void:
+	var mover := _unit(1, [Vector3(-0.2, 0, 0)])
+	var ground := _unit(2, [Vector3.ZERO])
+	var flyer := _unit(2, [Vector3(0.2, 0, 0)])
+	flyer.unit_properties["special_rules"] = ["Aircraft"]
+	var reserve := _unit(2, [Vector3(0.0625, 0, 0)])
+	reserve.unit_properties["ambush_reserve"] = true
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {"m": mover, "g": ground, "f": flyer, "r": reserve}
+	var ctl: SoloController = auto_free(SoloController.new())
+	add_child(ctl)
+	ctl.setup(army, null, null, 1, 2)
+	ctl.walls_provider = func() -> Array: return [[Vector2(0, 0.1), Vector2(0, 0.3)]]
+	var r := SeparationChecker.DEFAULT_BASE_RADIUS_M
+	var own := 0.0625 - (r + 0.0254) # ordinary spacing is exactly representable
+	var points := PackedVector2Array([Vector2(0.0625, 0), Vector2(0.06249, 0), Vector2(0.03, 0),
+			Vector2(0.2, 0), Vector2(-0.2, 0), Vector2(own + 0.0015, 0.2), Vector2(own + 0.0021, 0.2)])
+	var core := CoreActivation.rules_core()
+	for charge in [false, true]:
+		var zones := ctl._spacing_zones_world(mover, own, ground if charge else null)
+		assert_int(zones.size()).is_equal(1)
+		var expected := []
+		for p in points:
+			expected.append(not ctl._world_forbidden(Vector3(p.x, 0, p.y), own)
+					and p.distance_to(zones[0].c) >= zones[0].r)
+		assert_array(expected).is_equal([true, charge, false, true, true, false, true])
+		assert_bool(core.has_method("teleport_clearance")).is_true()
+		if core.has_method("teleport_clearance"):
+			var discs := [{"c": Vector2.ZERO, "r": r, "target": charge},
+					{"c": points[0], "r": r, "reserve": true},
+					{"c": points[3], "r": r, "aircraft": true}, {"c": points[4], "r": r, "own": true}]
+			assert_array(core.teleport_clearance(points, own, ctl._rest_walls(), discs)).is_equal(expected)

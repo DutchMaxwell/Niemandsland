@@ -1,10 +1,11 @@
 extends GdUnitTestSuite
-## CoreActivation mirrors three ObjectManager values instead of naming the class: a `-s` tool (arena_match,
+## CoreActivation mirrors ObjectManager values instead of naming the class: a `-s` tool (arena_match,
 ## core_dormant_check) that reaches CoreActivation would otherwise compile object_manager.gd and its scene-side chain
 ## before the autoloads exist and die with "Identifier not found: GraphicsSettings". The mirror must never drift.
 
 
 func test_movement_cap_values_match_the_selector() -> void:
+	assert_int(CoreActivation.CAP_OFF).is_equal(ObjectManager.MovementCap.OFF)
 	assert_int(CoreActivation.CAP_ADVANCE).is_equal(ObjectManager.MovementCap.ADVANCE)
 	assert_int(CoreActivation.CAP_RUSH).is_equal(ObjectManager.MovementCap.RUSH)
 	assert_int(CoreActivation.CAP_CHARGE).is_equal(ObjectManager.MovementCap.CHARGE)

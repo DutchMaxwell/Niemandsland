@@ -76,6 +76,18 @@ func test_morale_roll_line_says_passed_or_failed() -> void:
 	assert_str(str(log_node.entries()[4]["text"])).is_equal("AI (Def) defends: 3 → 0 blocks (4+)")
 
 
+func test_fearless_dice_report_recovery_instead_of_attack_hits() -> void:
+	var log_node: BattleLog = auto_free(BattleLog.new())
+	log_node.on_dice_rolled(1, 1, 4, "AI (Blue)", [4], "fearless")
+	assert_str(str(log_node.entries()[0]["text"])).is_equal("AI (Blue): 4 → Fearless passed (4+)")
+	log_node.on_dice_rolled(1, 0, 4, "You", [3], "fearless")
+	assert_str(str(log_node.entries()[1]["text"])).is_equal("You: 3 → Fearless failed (4+)")
+	log_node.on_dice_rolled(1, 1, 4, "You", [], "fearless")
+	assert_str(str(log_node.entries()[2]["text"])).is_equal("You: 1 die → Fearless passed (4+)")
+	log_node.on_dice_rolled(1, 0, 4, "AI (Blue)", [], "fearless")
+	assert_str(str(log_node.entries()[3]["text"])).is_equal("AI (Blue): 1 die → Fearless failed (4+)")
+
+
 func test_dangerous_roll_line_counts_the_ones() -> void:
 	# Dangerous terrain (GF p.12): only a 1 wounds, so the line counts the 1s, not hits on a 6+ (issue #3090).
 	var log_node: BattleLog = auto_free(BattleLog.new())

@@ -769,10 +769,10 @@ func eligible_units_for(slot: int) -> Array:
 ## right now. The flip state persists across games in a session — an absolute
 ## "swap == ai_neg_z" shortcut handed the player the exact zone he clicked away
 ## from whenever the previous game left the colours flipped. Pure math, one truth
-## for the AI edge and the drawn-colour flip (flipped == human on +Z).
-static func deploy_side_resolve(human_neg_z_now: bool, swap: bool) -> Dictionary:
+## for the AI edge and the drawn-colour flip (flipped means P1 is on +Z).
+static func deploy_side_resolve(human_neg_z_now: bool, swap: bool, human_slot: int = 1) -> Dictionary:
 	var human_neg_z_after := (not human_neg_z_now) if swap else human_neg_z_now
-	return {"ai_neg_z": not human_neg_z_after, "flipped": not human_neg_z_after}
+	return {"ai_neg_z": not human_neg_z_after, "flipped": (human_slot == 1) != human_neg_z_after}
 
 
 ## #338: HUMAN cargo that still owns an activation this round — alive, not activated,
@@ -926,13 +926,7 @@ const COORDINATE_RANGE_IN := 12.0
 ##   "chain" — the bearer was ITSELF activated via Coordinate ("May not be used …")
 ##   "none"  — nobody legal within range
 static func coordinate_refusal(bearer_alive: bool, bearer_via_coordinate: bool, candidates: int) -> String:
-	if not bearer_alive:
-		return "dead"
-	if bearer_via_coordinate:
-		return "chain"
-	if candidates <= 0:
-		return "none"
-	return ""
+	return CoreActivation.rules_core().coordinate_refusal(bearer_alive, bearer_via_coordinate, candidates)
 
 
 ## The Coordinate reach of a bearer, in inches (registry param, 12" fallback).
@@ -952,17 +946,18 @@ static func carries_coordinate(bearer: GameUnit) -> bool:
 ## cargo) and within the rule's range measured BASE EDGE to base edge — never centre-to-centre,
 ## the house measurement truth (a 12" reading off a vehicle oval's centre is simply wrong).
 func coordinate_candidates(bearer: GameUnit) -> Array:
-	var out: Array = []
-	if bearer == null or army_manager == null or bearer.is_destroyed():
-		return out
-	var range_in := coordinate_range_of(bearer)
+	if bearer == null or army_manager == null:
+		return []
 	var slot := int(bearer.unit_properties.get("player_id", 0))
-	for u in eligible_units_for(slot):
-		var gu := u as GameUnit
-		if gu == null or gu == bearer:
-			continue
-		if CoreActivation.melee_gap_in(bearer, gu) <= range_in:
-			out.append(gu)
+	var pool := eligible_units_for(slot).filter(func(u): return u is GameUnit)
+	var gaps := PackedFloat64Array()
+	for unit: GameUnit in pool:
+		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
+	var indices: PackedInt64Array = CoreActivation.rules_core().coordinate_receivers(
+		not bearer.is_destroyed(), pool.find(bearer), coordinate_range_of(bearer), gaps)
+	var out: Array = []
+	for index in indices:
+		out.append(pool[index])
 	return out
 
 
