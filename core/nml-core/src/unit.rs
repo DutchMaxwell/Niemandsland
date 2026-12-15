@@ -1,13 +1,13 @@
 //! The per-unit STATIC layer: everything `resolve`/`reply_threat` read off a
 //! live `GameUnit`, resolved once per game.
 //!
-//! Four GDScript functions are folded in here, in their original order:
-//!   * `AiShooting.profiles_in_range` ai_shooting.gd:14-26 + `merge_identical`
-//!     :63-77 + `_profile` :90-152 — the ranged weapon profiles;
-//!   * `AiShooting.melee_profiles` :44-56 — the same shape at range 0, minus the
+//! Four profile-building steps are folded in here, in their original order:
+//!   * `profiles_in_range` + `merge_identical`
+//!     + `base_profile` — the ranged weapon profiles;
+//!   * `melee_profiles_at` — the same shape at range 0, minus the
 //!     Strafing filter, which lives in `profiles_in_range` alone;
-//!   * `AiEv.stamp_sergeant` ai_ev.gd:203-274 — the registry-driven facets;
-//!   * `AiEv.ctx_for` ai_ev.gd:135-165 + `_regen_target` :171-177 — the context.
+//!   * `stamp` — the registry-driven facets;
+//!   * `ctx_for` + `regen_targets` — the context.
 //!
 //! Merge-then-stamp is load-bearing, not convenience: `Devout` stamps `surge`
 //! onto EVERY profile, so stamping first would let a Surge weapon and a plain
@@ -47,9 +47,9 @@ use crate::rules::{
 use crate::state::{Bands, Profile, Profiles, Weapon};
 
 /// The Shielded-family DATA-alias stamp (wave 3, `acts::EPOCH_6_TABLE_RULES`):
-/// the table's Shielded coverage read (`_solo_defense_parts`, main.gd:5506-
-/// 5525) takes the literal name first, then the family's own entries — each on
-/// all models, its +1 riding the SAME floored rung (`combat::shielded_defense`)
+/// the Shielded coverage read (`shielded_alias_of`, GF Daemons of War v3.6.1,
+/// Shielded) takes the literal name first, then the family's own entries — each on
+/// all models (most for `MOST_MODELS_DEFENCE` from `EPOCH_73_V36`), its +1 riding the SAME floored rung (`combat::shielded_defense`)
 /// and the same "not from spells" clause the spell path's own ladder keeps.
 /// `None` = the literal name or no member of the family; the literal keeps its
 /// pre-port silent read.
@@ -65,7 +65,7 @@ pub enum ShieldedAlias {
     SafetyGearBoost,
     TenaciousBoost,
     /// The terrain-conditional kind: its `terrain_within_in` gates the +1 on
-    /// the majority-in-cover answer (`_solo_majority_in_cover`), which is
+    /// the majority-in-cover answer (`in_cover`, GF Soul-Snatcher Cults v3.6.1, Grounded Defense), which is
     /// live state — the static stamp leaves `shielded` off and
     /// `sim::ctx_live` folds it beside the granted names.
     GroundedReinforcement,
@@ -123,9 +123,9 @@ pub struct ShotModNote {
     pub kind: u8,
 }
 
-/// `AiEv` unit context — `ctx_for`'s dictionary as a struct. `models`,
-/// `in_cover` and `fatigued` are the DYNAMIC three `BattleSim._ctx_of`
-/// (battle_sim.gd:701-712) writes over the template per call.
+/// `Ctx` unit context — `ctx_for`'s dictionary as a struct. `models`,
+/// `in_cover` and `fatigued` are the DYNAMIC three that `sim::ctx_of`
+/// and `sim::ctx_of_melee` write over the template per call.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Ctx {
     /// G4R3 F-HERO-RANGE (`EPOCH_73_V36`): a joined hero's own nearest gap to the volley target, set at the
@@ -220,13 +220,14 @@ pub struct Ctx {
     /// If it improves the printed save, keep X for the step log
     /// `<unit> has Armor(X): counts as Defense X+`. Otherwise store 0.
     /// `defense` already includes the effect.
+    /// H-17b records the rating only for `armor >= BEST_HIT_TARGET && armor < p.defense`, when `armored_defense` improves the printed value.
     pub armor_line: i64,
     /// The volley die's own registry params (`assets/solo/rules_mechanics_*
     /// .json`, both "Unpredictable" and "Unpredictable Shooter"): a face at
     /// or under `low_roll_max` is AP(+ap_bonus) on every profile of the
-    /// volley, above it +hit_bonus to hit (main.gd:3180/:3188-3190,
-    /// `unpredictable_fighter_effect` ai_combat_math.gd:387-388). Read off
-    /// the carried rule's entry in `_ctx_of`, defaults 1/1/3.
+    /// volley, above it +hit_bonus to hit (GF Alien Hives v3.6.1, Unpredictable,
+    /// GF Goblin Reclaimers v3.6.1, Unpredictable Shooter). Read off
+    /// the carried rule's entry in `unpredictable_shooting_params`, defaults 1/1/3.
     pub unpredictable_ap_bonus: i64,
     pub unpredictable_hit_bonus: i64,
     pub unpredictable_low_roll_max: i64,
@@ -261,7 +262,7 @@ pub struct Ctx {
     /// `unit.rs::stealth_alias_of`. 0 = no alias carried.
     pub stealth_alias_penalty: i64,
     /// The alias's own `over_in` gate (0.0 = unconditional for shooting, the
-    /// same `gate <= 0.0` reading `_solo_hit_mod_info` uses, main.gd:5602).
+    /// same `gate <= 0.0` reading `combat::shooting_hit_modifier` uses).
     pub stealth_alias_over_in: f64,
     /// Rule name of the non-stationary Stealth alias (for the to-hit note); "" = none.
     pub stealth_alias_name: &'static str,
@@ -390,8 +391,8 @@ pub struct Ctx {
     /// (`sight::screen_of`), stamped by the played volley from 95 only. Cover against shooting, NOT "standing in terrain":
     /// the Grounded family and the Shielded terrain alias keep reading `in_cover`.
     pub screened: bool,
-    /// `AiEv.ctx_for`'s third argument, which `BattleSim._ctx_of` never passes
-    /// (battle_sim.gd:702) — always 0 in the sim, modelled for `impact_ev`.
+    /// Legacy third context argument, omitted in the original simulation
+    /// — always 0 there, modelled for `impact_ev`. `ctx_for` sets 0 from `EPOCH_73_V36`.
     pub counter_models: i64,
     /// Dead-parameter recount 2026-09-15 (family 1) — the Counter entry's
     /// `impact_reduction_per_model` (registry default 1, stamped behind the
@@ -414,7 +415,7 @@ pub struct Ctx {
     /// the joined heroes too. `None` = not stamped (the hand-built dice
     /// fixtures), which keeps the old `parry_dice * models` read.
     pub parry_dice_total: Option<i64>,
-    /// `EPOCH_75_TABLE_FIXES` (table `AiEv._parry_carrier_dice`) — the dice the unit's Parry WEAPONS bring at full
+    /// `EPOCH_75_TABLE_FIXES` (`parry_weapons_of`, AoF Core Rules v3.6.1, p. 2, Parry) — the dice the unit's Parry WEAPONS bring at full
     /// strength, X per model that carries each (`UnitStatic::parry_weapons`). `combat::parry_cancels` caps the
     /// estimate's `parry_dice * models` with it. 0 below 75 and for the unit-rule form (every model has Parry).
     pub parry_carrier_dice: i64,
@@ -425,8 +426,8 @@ pub struct Ctx {
     pub blast_models: Option<i64>,
     pub regeneration: bool,
     pub regen_target: i64,
-    /// Block B10 — the SPELL-wound twin (`main._solo_regen_pick`'s
-    /// `from_spell` key, main.gd:6595): a whole-unit Resistance carrier folds
+    /// Block B10 — the SPELL-wound twin (`regen_targets`, the legacy
+    /// `from_spell` key, GF Alien Hives v3.6.1, Spell Resistance): a whole-unit Resistance carrier folds
     /// the registry's `ignore_target_spell` (2+) into the MIN; every other
     /// unit repeats `regen_target`, so spell.rs's leg is byte-identical for
     /// non-carriers.
@@ -443,7 +444,7 @@ pub struct Ctx {
     /// The pending kind's SPELL-wound twin (the entry's `ignore_target_spell`,
     /// defaulting to its `ignore_target` like every alias fold).
     pub regen_pending_spell: i64,
-    /// The held-aside entries as the table's `_solo_regen_pick` words them: `[within N" of terrain, in the open]` verdict lines, the terrain rule's name, the once-per-game feat's name.
+    /// The held-aside entries as `regen_targets` words them: `[within N" of terrain, in the open]` verdict lines, the terrain rule's name, the once-per-game feat's name.
     pub regen_pending_notes: [&'static str; 4],
     /// The verdict this save moment says before its ignore roll (`sim::ctx_live`): the held-aside rule when it binds the roll or refuses it.
     pub regen_note: &'static str,
@@ -465,11 +466,11 @@ pub struct Ctx {
     /// Army books 3.6.1 (`"unmoved": true` on the Warding / Knightborn / Angelic Blessing `next` row): the 6+ leg holds while the
     /// unit has not activated and moved this round, on any non-spell wound - the distance gates above no longer decide.
     pub regen_gate_unmoved: bool,
-    /// `EPOCH_82_IGNORE_BY_NAME` (table `_solo_ignore_group_key`): the folded ignore roll includes a rule of the group named
+    /// `EPOCH_82_IGNORE_BY_NAME` (`ignore_group_key`): the folded ignore roll includes a rule of the group named
     /// Regeneration (the rule itself, Medical Training, a Regeneration Buff / Aura form). A bypass skips only THAT group's roll,
     /// so a unit whose ignore rules are all other names (Self-Repair, Resistance, Plaguebound, ...) still rolls bypassed wounds.
     pub regen_named: bool,
-    /// `EPOCH_84_IGNORE_GROUPS` — the wound-ignore rules told apart by NAME, as the table's `_solo_regen_pick` groups them: slot 0 is
+    /// `EPOCH_84_IGNORE_GROUPS` — the wound-ignore rules told apart by NAME, as `lay_out_groups` groups them: slot 0 is
     /// the group named Regeneration (0 = none), slots 1..3 the other names in the table's roll order (most generous target first, then
     /// name; any further name folds into the last slot). Only the flat static rules are here: `Ctx::groups_valid` says when the live
     /// legs (grants, terrain, once-per-game, distance gates) left them alone. All 0 below epoch 84.
@@ -478,8 +479,8 @@ pub struct Ctx {
     /// case, any other group by its rule's own name: "Plaguebound", ...); "" where the slot is empty. The winning name of a group is the one of its lowest target, the first one on a tie.
     pub regen_names: [&'static str; 4],
     /// `EPOCH_84_IGNORE_GROUPS` + MOR-17a: slot i of `regen_groups` is a distance-GATED group (Warding, Knightborn, Angelic Blessing). Set only when the gate
-    /// is stamped beside at least one other group: the gate then shuts that group's own roll and leaves the others rolling (the table's
-    /// `_solo_regen_pick`: a refused rule is simply not in the group list). All false = the gated rule alone (or none): the old reading, where
+    /// is stamped beside at least one other group: the gate then shuts that group's own roll and leaves the others rolling (see
+    /// `Ctx::gate_shut`: a refused rule is simply not in the group list). All false = the gated rule alone (or none): the old reading, where
     /// a shut gate zeroes the one folded target.
     pub regen_gated: [bool; 4],
     /// Set on the local copy `gate_shut` returns, never on a stamp: this resolution came from within the gate, so the line says the refusal.
@@ -490,50 +491,50 @@ pub struct Ctx {
     /// Lines only: Enhanced Knightborn beside a plain gated name it pins open. (shot gate, charge gate, the gated name that names the
     /// group, the form named from within the gate, where the table refuses the plain name). Same target, same dice; ("", "") = none.
     pub regen_open_name: OpenName,
-    /// The DYNAMIC melee flag `BattleSim._ctx_of(su, true)` writes over the
-    /// template (battle_sim.gd:705-707): a fatigued striker hits only on 6s.
+    /// The DYNAMIC melee flag `sim::ctx_of_melee` writes over the
+    /// template (GF Core Rules v3.6.1, p. 1, Fatigue): a fatigued striker hits only on 6s.
     pub fatigued: bool,
     /// Block B13 — `Retaliate(X)`'s hits one carrier throws back FOR EACH wound
-    /// it takes in melee (`_solo_retaliate_hits_per_wound` main.gd:4521-4529):
+    /// it takes in melee (`retaliate_hits_per_wound`, GF Alien Hives v3.6.1, Retaliate):
     /// the rule's own rating ("Retaliate(3)" -> 3, a bare "Retaliate" -> the
     /// wave-7 fallback 1), overridden by the registry's `hits_per_wound` param
     /// ONLY when it is numeric — the shipped registry carries the string "X",
     /// which reads as "the rating" and keeps the rating answer. 0 = the rule is
     /// not on this unit under the registry gate (`unit_rule_active`), so a
     /// carrier whose system map fields no Retaliate primitive stays silent
-    /// exactly like the table's `_solo_retaliate_hits` gate (main.gd:4568).
+    /// exactly like the `sim::strike_phase_closest` gate.
     /// Read only by the tray path (`sim::strike_phase`); the EV imagination
     /// never asks who lashes back.
     pub retaliate_hits_per_wound: i64,
     /// Block C4 — `Deathstrike` / `Self-Destruct`'s death-half
-    /// (`_solo_deathstrike_hits` main.gd:16698-16731, called at :6174 right
+    /// (GF Goblin Reclaimers v3.6.1, Deathstrike, and GF Alien Hives v3.6.1, Self-Destruct, called right
     /// after the Retaliate block): the hits the STRIKER takes for each of this
     /// unit's models KILLED by the phase's strikes. Stamped in `ctx_for` as the
     /// SUM of both literals, each registry-gated (`unit_rule_active`) at its
     /// own `maxi(rating, 1)` off the rule's own rating — a unit carrying both
     /// pays both, like the table's two primitive loops per chain member
-    /// (main.gd:16709-16720). 0 = the unit carries neither. The attached-hero
+    /// (`sim::strike_phase_closest` counts the defender's losses). 0 = the unit carries neither. The attached-hero
     /// facet of the table's chain loop is not ported: this twin's
     /// `land_wounds` never kills a hero's models in the defender's strike
     /// phase. Read only by `sim::strike_phase`, which takes NO tally credit
-    /// from it (main.gd:6174 never touches `_solo_retaliate_credit`).
+    /// from it (the death-half never touches `_solo_retaliate_credit`).
     pub death_hits_per_kill: i64,
-    /// Block C4 — the SURVIVAL half of `Self-Destruct` (`_solo_self_destruct_post_melee`
-    /// main.gd:17346-17370, called for BOTH combatants at main.gd:8431-8433 and
-    /// :10456-10458, after both sides have finished attacking and BEFORE the melee
+    /// Block C4 — the SURVIVAL half of `Self-Destruct` (`sim::self_destruct_post_melee`
+    /// called for BOTH combatants by `sim::tray_charge_closest`,
+    /// after both sides have finished attacking and BEFORE the melee
     /// result / morale test): the rule's own `maxi(rating, 1)` — the hits the ENEMY
     /// takes per surviving model once the melee ends, the carrier itself removed
-    /// first ("it is immediately killed", main.gd:17363's 9999-wound application,
+    /// first ("it is immediately killed", the table's 9999-wound application,
     /// no saves). Registry-gated (`unit_rule_active`), 0 when the unit carries no
     /// Self-Destruct. Deathstrike has NO survival half — the table's loop names
-    /// only "Self-Destruct" (main.gd:17354) — so unlike `death_hits_per_kill` this
+    /// only "Self-Destruct" — so unlike `death_hits_per_kill` this
     /// is a single-literal read, not a sum. The attached-hero facet of the table's
     /// chain loop is not ported, the same host-level fidelity the death half's
     /// stamp carries. Read only by `sim::tray_charge`'s epilogue, gated by the
     /// frozen `EPOCH_41_SELF_DESTRUCT_SURVIVORS`.
     pub self_destruct_rating: i64,
-    /// Block C5 — `Instinctive`'s carried +1 (`_solo_instinctive_mod`
-    /// main.gd:5774-5799): `param_i("hit_bonus", 1)` off the unit's
+    /// Block C5 — `Instinctive`'s carried +1 (GF Goblin Reclaimers v3.6.1,
+    /// Instinctive): `param_i("hit_bonus", 1)` off the unit's
     /// registry-gated "Instinctive" entry, 0 when it carries none. NOT folded
     /// here — the bonus is positional, so only `sim::strike_phase` and the
     /// volley builder add it into the member's `hit_mod`, and only when

@@ -3680,7 +3680,7 @@ func core_rerank_gate(objs: Array) -> Array:
 func core_activation_ended(gu: GameUnit, ended: bool) -> void:
 	var target: GameUnit = CoreActivation.last_target
 	CoreActivation.last_target = null
-	if gu != null and ended and CoreActivation.applies(self):   # step 52c: `ended`, as a round end may have refreshed the flag
+	if gu != null and ended:   # step 52c: `ended`, as a round end may have refreshed the flag
 		CoreActivation.announce(self, gu, target)
 
 

@@ -13,7 +13,6 @@ var _root_before: Array
 
 
 func before_test() -> void:
-	CoreActivation._env = 0   # the engine verbs are hidden from players (main.PLAYER_AUTO_VERBS_ENABLED = false): the Automodus rework must define their Activate door
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -27,7 +26,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
+	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -73,6 +72,7 @@ func test_plain_rush_closes_the_band_with_no_volley(timeout := 60000) -> void:
 	var enemy := _unit(2, "Foe", Vector3(20.0 * INCH, 0, 0), 0)
 	var target_start: Vector3 = enemy.models[0].node.global_position
 	enemy.is_activated = true   # stays put — Watchers is the AI's eligible reply, not Foe itself
+	await _main.core_activation_start(runner)
 	await _main._run_player_intent(runner, AiDecision.Action.RUSH, enemy)
 	await E2EBoot.settle(get_tree())   # activation teardown; the awaited intent completed the glide
 	assert_float(_dist_in(runner, target_start)).is_equal_approx(8.0, 0.5)   # 20" - the 12" Rush band
@@ -95,6 +95,7 @@ func test_quick_shot_bearer_fires_after_its_rush(timeout := 60000) -> void:
 	var enemy := _unit(2, "Foe", Vector3(20.0 * INCH, 0, 0), 0)
 	var target_start: Vector3 = enemy.models[0].node.global_position
 	enemy.is_activated = true   # stays put — Watchers is the AI's eligible reply, not Foe itself
+	await _main.core_activation_start(runner)
 	await _main._run_player_intent(runner, AiDecision.Action.RUSH, enemy)
 	await E2EBoot.settle(get_tree())
 	assert_float(_dist_in(runner, target_start)).is_equal_approx(8.0, 0.5)

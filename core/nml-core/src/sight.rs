@@ -31,7 +31,7 @@
 //!      same 2.5" height. Measured on `~/selfplay_out/qbe_ref`: keeping them
 //!      agrees with the recorded per-shot `sighted` on 9 more shots than dropping
 //!      them, and never on fewer.
-//!   2. MODEL HEIGHTS. `_solo_model_base_mm` (main.gd:4243-4252) reads the base
+//!   2. MODEL HEIGHTS. The table (see `model_height_at`) reads the base
 //!      size off the army data; the capture carries only `radii`, the
 //!      CIRCUMSCRIBING radius (`SeparationChecker.bounding_radius`
 //!      separation_checker.gd:137-140). For a ROUND base the two are the same
@@ -112,7 +112,7 @@ pub fn model_height_m(radius_m: f64) -> f64 {
 }
 
 /// A model's height for the game at `rules_epoch`. From `EPOCH_73_V36` an OVAL base feeds the MEAN of its two axes
-/// into the height table, as `_solo_model_base_mm` does: the half-axes come off the profile's `base_w_mm` /
+/// into the height table, via `model_height_shaped_m`: the half-axes come off the profile's `base_w_mm` /
 /// `base_d_mm`, the recorded radius carrying the model's Tough scale. A round base reads `radius * 2000` as before.
 fn model_height_at(state: &State, unit: usize, radius_m: f64, rules_epoch: u32) -> f64 {
     model_height_shaped_m(state.base_shape(unit), radius_m, rules_epoch)
@@ -156,7 +156,7 @@ pub struct Blocker {
 }
 
 /// One grid-painted terrain zone as an upright prism —
-/// `TerrainOverlay._zone_volumes` :1225-1249. Cells are keyed in the GRID's own
+/// `zones_of_at`. Cells are keyed in the GRID's own
 /// frame (the world cell index minus half the grid), so a rotated table stays
 /// exact; `solid` is `not terrain_is_area(type)` (:1140-1141).
 #[derive(Debug)]
@@ -173,7 +173,7 @@ pub struct Zone {
     centre_first: bool,
 }
 
-/// A free shelf piece's footprint (`TerrainOverlay._sandbox_volumes` "box"): metres, `yaw` as in
+/// A free shelf piece's footprint (`Zone::shelf_box` "box"): metres, `yaw` as in
 /// `TerrainRules.point_in_obb` (local +X -> (cos, -sin)), standing from `y0`.
 #[derive(Debug, Clone, Copy)]
 struct BoxFoot {
@@ -616,7 +616,7 @@ pub fn zones_of_at(t: &Terrain, rules_epoch: u32) -> Vec<Zone> {
         return Vec::new();
     }
     // F-CONT (rules 3.6, `EPOCH_73_V36`): a placed container is its exact box, and the painted container cells whose
-    // centre the box covers drop out (`TerrainOverlay._zone_volumes`, the NML-965 double-block trap).
+    // centre the box covers drop out (`under_box` in `zones_of_at`, the NML-965 double-block trap).
     let boxes: &[terrain::ContainerObb] = if rule_on(rules_epoch, EPOCH_73_V36) { t.containers() } else { &[] };
     let (sin, cos) = t.grid_yaw().sin_cos();
     let under_box = |k: (i64, i64)| {
@@ -695,7 +695,7 @@ pub fn surface_y_m(t: &Terrain, p: [f64; 2], rules_epoch: u32) -> f64 {
 }
 
 /// The highest floor a FREE shelf piece offers at `p` (0 = none): a solid piece's roof (a free container, 2.5 in) and a
-/// multi-storey free ruin's floor slabs - the solid boxes of `TerrainOverlay._sandbox_volumes` that the table's
+/// multi-storey free ruin's floor slabs - the solid boxes of `zones_of_with_at` that the table's
 /// `VolumetricLos.surface_y_at` stands a model on. GF Advanced 3.6.0 "Climbable Terrain": "any terrain piece that is up
 /// to 3" tall may be climbed as part of a unit's move"; and "When standing on top of terrain, units add its height to
 /// their own". Area pieces (forest, ruin hull) are ground you walk in, never a floor.
@@ -718,7 +718,7 @@ fn free_floor_y_m(t: &Terrain, p: [f64; 2]) -> f64 {
 
 /// `zones_of`, plus with `shelf` (the dormant `Seams::shelf_sight`) every freely
 /// placed shelf piece of the header as its own upright box of its type's height —
-/// `TerrainOverlay._sandbox_volumes` (:1283-1300), and a multi-storey free
+/// `Zone::shelf_box`, and a multi-storey free
 /// ruin's floor slabs (the header's `slabs`, step 22c) as thin solid boxes. The
 /// pre-3.6 reading; a game asks `zones_of_with_at`.
 pub fn zones_of_with(t: &Terrain, shelf: bool) -> Vec<Zone> {
@@ -733,7 +733,7 @@ pub fn zones_of_with_at(t: &Terrain, shelf: bool, rules_epoch: u32) -> Vec<Zone>
             let solid = !(s.kind == terrain::FOREST || s.kind == terrain::RUINS);
             out.push(Zone::shelf_box(s.c, s.he, s.yaw, 0.0, volume_height_in(s.kind) * IN2M, solid));
         }
-        // A multi-storey free ruin's floor slabs: thin solid boxes that stay when the hull goes (`_sandbox_volumes` :1288-1294).
+        // A multi-storey free ruin's floor slabs: thin solid boxes that stay when the hull goes (`zones_of_with_at`).
         for sl in t.sandbox().iter().flat_map(|s| s.slabs.iter()) {
             out.push(Zone::shelf_box(sl.c, sl.he, sl.yaw, sl.y0, sl.y1, true));
         }
@@ -896,7 +896,7 @@ pub struct SightAsk {
     pub rules_epoch: u32,
 }
 
-/// `main._solo_unit_base_radius_m` over a snapshot chain: the largest base of `_solo_defense_holder` — the unit itself,
+/// `main._solo_unit_base_radius_m` over a snapshot chain: the largest base of the defense holder in `holder_radius_m` — the unit itself,
 /// or from `EPOCH_73_V36` (G4R3 F-T-SIGHT-LONE) its first joined hero with a model left when the unit has none.
 fn holder_radius_m(chain: &[SnapModel], rules_epoch: u32) -> f64 {
     let holder = if !rule_on(rules_epoch, EPOCH_73_V36) || chain.iter().any(|m| m.member == 0) {
@@ -1441,7 +1441,7 @@ mod tests {
     }
 
     /// `zones_of`: one volume per contiguous zone of one type, DANGEROUS never a
-    /// volume, and the grid frame centred the way `_zone_volumes` centres it
+    /// volume, and the grid frame centred the way `zones_of_at` centres it
     /// (a 6x4 table is a 30x30 grid, so cell 15 is world cell 0).
     #[test]
     fn zones_are_one_volume_per_contiguous_painted_patch() {

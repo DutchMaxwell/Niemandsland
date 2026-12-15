@@ -208,6 +208,13 @@ func test_no_table_code_picks_the_main_stage_units() -> void:
 			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
 
 
+func test_activation_end_leaves_the_room_check_to_announce() -> void:
+	var body := _span(_source(MAIN), "func core_activation_ended(")
+	assert_bool(body.contains("CoreActivation.announce(")).is_true()
+	assert_bool(body.contains("CoreActivation.applies")).override_failure_message(
+		"activation End repeats the room check already made by announce").is_false()
+
+
 ## Startup already requires the rules core. Table state, handles and board records can still be invalid.
 func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
 	var source := _source(MAIN)
@@ -216,6 +223,17 @@ func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
 		assert_str(body).override_failure_message("%s not found" % method).is_not_empty()
 		assert_bool(body.contains('class_exists("NmlCore")')).override_failure_message(
 			"%s checks for the core after startup" % method).is_false()
+
+
+func test_rules_picks_and_saves_do_not_repeat_the_startup_check() -> void:
+	var rules := _source("res://scripts/rules_automation.gd")
+	assert_bool(rules.contains("func playable(")).override_failure_message("playable is back").is_false()
+	for header in ["static func default_pick(", "static func remember_pick("]:
+		var body := _span(rules, header)
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("engine_offered")).override_failure_message("%s checks for the core again" % header).is_false()
+	assert_bool(_source("res://scripts/save_manager.gd").contains("RulesAutomation.playable")).override_failure_message(
+		"save load forces Manual without the core").is_false()
 
 
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
