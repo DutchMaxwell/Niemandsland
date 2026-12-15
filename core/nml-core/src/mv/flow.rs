@@ -1,6 +1,6 @@
-//! NML-1073 M4-4 — `MovementPlanner.plan_sequential_flow`
-//! (movement_planner.gd:1014), `untangle_endpoints` (:1181),
-//! `_pull_into_placed` (:1222), `_centroid` (:421) and `_linked_r` (:1648), a
+//! NML-1073 M4-4 — `plan_sequential_flow`,
+//! `untangle_endpoints`,
+//! `pull_into_placed`, `centroid` and `linked_r`, a
 //! LITERAL transcription.
 //!
 //! This is the stage that OWNS the per-model endpoints. Everything M4-1..M4-3
@@ -23,7 +23,7 @@
 //!     of the queue — once, and only while somebody else still waits. Its
 //!     stalled attempt is recorded and then thrown away; `result` keeps the
 //!     start position until the retry.
-//!   * `_pull_into_placed` (:1222) is the progressive-coherency step, and it is
+//!   * `pull_into_placed` is the progressive-coherency step, and it is
 //!     the reason the trace needs a post-pull field at all: it moves the
 //!     endpoint AFTER `trace_model` has already recorded the walk.
 //!   * THE CHARGE BRANCH (:1103-1126) skips the deferral rule AND the pull, aims
@@ -36,7 +36,7 @@
 //!
 //! PRECISION. Positions are `Vector2` = f32; `allowance`, `intended`, every
 //! distance and every radius sum are GDScript `float` = f64. The two places
-//! where a `Vector2` is divided by a `float` (`_centroid`, the pull's unit step)
+//! where a `Vector2` is divided by a `float` (`centroid`, the pull's unit step)
 //! narrow the divisor to f32 first — see `geom2::div`.
 
 use std::collections::VecDeque;
@@ -56,7 +56,7 @@ use super::{
     STUCK_FRACTION, UNTANGLE_PASSES,
 };
 
-/// `MovementPlanner._centroid` — movement_planner.gd:421. The sum accumulates in
+/// `centroid`. The sum accumulates in
 /// f32 (`Vector2 += Vector2`) and the divisor narrows to f32.
 pub fn centroid(model_pos: &[V2]) -> V2 {
     if model_pos.is_empty() {
@@ -69,7 +69,7 @@ pub fn centroid(model_pos: &[V2]) -> V2 {
     div(s, model_pos.len() as f64)
 }
 
-/// `MovementPlanner._linked_r` — movement_planner.gd:1648. Radii-aware 1" link:
+/// `linked_r`. Radii-aware 1" link:
 /// the f32 `distance_to` against an f64 right-hand side.
 #[inline]
 pub fn linked_r(a: V2, b: V2, ra: f64, rb: f64) -> bool {
@@ -182,19 +182,19 @@ impl FlowBend {
 #[derive(Clone, Debug)]
 pub struct FlowStep {
     pub model: usize,
-    /// `_theta_star_b`'s returned polyline (:1130 / :1115).
+    /// `theta_star_traced_bent`'s returned polyline.
     pub theta: Vec<V2>,
     /// `string_pull` of it, charge goal already appended (:1131 / :1116-1118).
     pub taut: Vec<V2>,
-    /// `_walk_offset` of that, BEFORE `_pull_into_placed` may append to it.
+    /// `walk_offset_bent` of that, BEFORE `pull_into_placed` may append to it.
     pub walked: Vec<V2>,
     /// This attempt went to the back of the queue (:1148-1151).
     pub deferred: bool,
-    /// The endpoint AFTER `_pull_into_placed` (:1160-1163). Equal to `walked`'s
+    /// The endpoint AFTER `pull_into_placed`. Equal to `walked`'s
     /// last point on a charge, on a deferred attempt and whenever the pull was a
     /// no-op — exactly the recorder's `pull` field.
     pub pulled: V2,
-    /// `_walk_offset`'s recomputed arc length of `walked` (:1561-1568).
+    /// `polyline_length` for `walk_offset_bent` — the recomputed arc length of `walked`.
     pub walk_spent: f64,
 }
 
@@ -574,7 +574,7 @@ pub fn untangle_endpoints(
     any
 }
 
-/// `MovementPlanner._pull_into_placed` — movement_planner.gd:1222. Steps `pos`
+/// `pull_into_placed`. Steps `pos`
 /// toward the NEAREST already-placed own model (nearest by BASE EDGE, not by
 /// centre) in `COH_PULL_IN` increments until they link, a step is blocked, or
 /// `GATHER_PASSES` runs out. The neighbour's own body is deliberately NOT a

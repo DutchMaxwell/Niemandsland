@@ -1,10 +1,10 @@
-//! NML-1073 M4-3 — `MovementPlanner.string_pull` (movement_planner.gd:1464),
-//! `_walk_offset` (:1497) and `_furthest_clear` (:1537), a LITERAL transcription.
+//! NML-1073 M4-3 — `string_pull`,
+//! `walk_offset` and `furthest_clear`, a LITERAL transcription.
 //!
 //! THE FUNNEL. `string_pull` is greedy, not optimal, and its `farthest`
 //! DEFAULTS to `anchor + 1` — that leg is never visibility-checked, so a taut
-//! path may still carry a leg `_cspace_blocked` would reject. That is why
-//! `_walk_offset` has a blocked branch at all even when it walks a path the
+//! path may still carry a leg `cost::cspace_blocked` would reject. That is why
+//! `walk_offset` has a blocked branch at all even when it walks a path the
 //! pull just produced with the SAME options.
 //!
 //! THE WALK'S ANCHOR is `out.back()`, the last point actually APPENDED — not
@@ -13,7 +13,7 @@
 //! up if that ever changes. Ported as written.
 //!
 //! A KNOWN QUIRK, PORTED AS IS: `spent` is not incremented on the leg that ends
-//! the walk (the clipped/fractional branch and the `_furthest_clear` branch both
+//! the walk (the clipped/fractional branch and the `furthest_clear` branch both
 //! append and then `break`), so the variable understates the arc actually
 //! consumed. Nothing reads it after the break, so the returned polyline is
 //! unaffected — do not "fix" it. The trace's `walk_spent` is recomputed from the
@@ -28,7 +28,7 @@ use super::cost::{
 use super::geom2::{add, distance_to, lerp, to_f32, V2};
 use super::{COHERENCY_BISECT_STEPS, EPS};
 
-/// `MovementPlanner._board_clamp` — movement_planner.gd:1554. `clampf` is f64
+/// `board_clamp`. `clampf` is f64
 /// over widened f32 components; the narrowing back is exact because the result
 /// is always one of the three inputs.
 #[inline]
@@ -113,7 +113,7 @@ pub fn string_pull_bent(
     out
 }
 
-/// `MovementPlanner._walk_offset` — movement_planner.gd:1497.
+/// `walk_offset`.
 pub fn walk_offset(
     start_pt: V2,
     taut: &[V2],
@@ -127,7 +127,7 @@ pub fn walk_offset(
     walk_offset_bent(start_pt, taut, offset, allowance, walls, grid, opts, board, WalkBend::default())
 }
 
-/// `_walk_offset` with the red-proof knobs.
+/// `walk_offset` with the red-proof knobs.
 #[allow(clippy::too_many_arguments)]
 pub fn walk_offset_bent(
     start_pt: V2,
@@ -211,14 +211,14 @@ pub fn walk_offset_bent(
     out
 }
 
-/// `MovementPlanner._furthest_clear` — movement_planner.gd:1537. `a` is assumed
+/// `furthest_clear`. `a` is assumed
 /// clear; the bisection converges on `lo`, the last parameter proven clear, so
 /// the returned point sits just INSIDE the free side of the boundary.
 pub fn furthest_clear(a: V2, b: V2, walls: &[Wall], grid: &Grid, opts: &StepOpts) -> V2 {
     furthest_clear_steps(a, b, walls, grid, opts, COHERENCY_BISECT_STEPS)
 }
 
-/// `_furthest_clear` with the bisection count as a parameter — the shipped call
+/// `furthest_clear` with the bisection count as a parameter — the shipped call
 /// passes `COHERENCY_BISECT_STEPS` = 14. The parameter exists so the gate can
 /// prove the count is load-bearing (RED PROOF).
 pub fn furthest_clear_steps(
