@@ -178,7 +178,6 @@ func test_crossed_target_nearest_pick_once_per_round_and_table_struck_single_str
 	for u in [far_foe, near_foe, res_foe]:
 		(u as GameUnit).is_activated = true
 	_wire_models(att, 1300)
-	CoreActivation._env = 0
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
