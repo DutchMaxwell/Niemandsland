@@ -199,3 +199,14 @@ use super::*;
             "ceil(4 / 3) = 2 — the third grant is refused this round"
         );
     }
+
+    #[test]
+    fn second_wind_counts_spent_and_unactivated_carriers_but_never_offers_them() {
+        let mut pool = SecondWindPool::default();
+        assert!(!pool.offer(2, false, false, true, true, &[2, 3]));
+        assert!(!pool.offer(2, false, false, false, false, &[2]));
+        assert!(pool.offer(2, false, false, true, false, &[2]));
+        assert!(!pool.offer(2, true, false, true, false, &[2]));
+        assert!(!pool.offer(2, false, true, true, false, &[2]));
+        assert!(pool.open(0) && !pool.open(1));
+    }

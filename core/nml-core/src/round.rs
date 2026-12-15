@@ -154,9 +154,17 @@ pub struct ExpiredBuff {
 pub struct RoundBeginOut {
     pub opener: i64,
     pub lines: Vec<LogLine>,
+    /// Tired members before the refresh, in roster order.
+    pub fatigue_resets: Vec<String>,
     /// Per unit (roster key -> expired records in ascending index order); only units that lost at
     /// least one record appear.
     pub expired_buffs: Vec<(String, Vec<ExpiredBuff>)>,
+}
+
+/// GF 3.6.1 p.1, Fatigue ends with the round. The table toggles markers, so return
+/// only transitions, preserving the input order for peers and including joined heroes.
+pub fn fatigue_resets<K>(members: impl Iterator<Item = (K, bool)>) -> impl Iterator<Item = K> {
+    members.filter_map(|(id, tired)| tired.then_some(id))
 }
 
 /// Expire every round-scoped spell record on `state` (`!r.once && !r.game`), keeping `"once"` and
@@ -179,6 +187,23 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
         }
     }
     out
+}
+
+/// Saved reply state for one human unit. Older saves used flags instead of round numbers.
+pub enum ReplyMark {
+    Absent,
+    Legacy(bool),
+    Round(i64),
+}
+
+/// GF 3.6.1 p.1, alternating activations. Re-marking the same activation does not buy
+/// another answer. A remote round advance can leave the prior round's stamp in place.
+pub fn replied_this_round(mark: ReplyMark, round: i64) -> bool {
+    match mark {
+        ReplyMark::Absent => false,
+        ReplyMark::Legacy(replied) => replied,
+        ReplyMark::Round(saved) => saved == round,
+    }
 }
 
 /// The next round's opener (GF / AoF Advanced Rulebook v3.6.0, "Playing the Game": "On each new round the player that
@@ -250,6 +275,8 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
 /// has one (`ai_opens_next_round`, GF and AoF). With no unit on either side it stays the opener (the table names the
 /// human side there; nothing can activate in that round). `None` = `cross_round`'s head count.
 pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Option<i64>) -> RoundBeginOut {
+    let fatigue_resets = fatigue_resets(state.fatigued.iter().copied().enumerate())
+        .map(|i| state.key(i).to_owned()).collect();
     let expired_buffs = expire_round_buffs(state);
     let mut opener = cross_round(statics, state, finished_first);
     let has = |side: i64| (0..state.units()).any(|k| state.player[k] == side && state.alive[k] > 0 && !state.dormant[k]);
@@ -258,6 +285,7 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
     }
     RoundBeginOut {
         opener,
+        fatigue_resets,
         lines: vec![general("round_begin", format!("Round {} begins", state.round))],
         expired_buffs,
     }
@@ -394,6 +422,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fatigue_resets_follow_roster_order_and_never_repeat() {
+        let statics = [UnitStatic::default()];
+        let mut st = board(1, 30.0, 0);
+        st.fatigued = vec![false, true, false, true];
+        let tired = [st.key(1).to_owned(), st.key(3).to_owned()];
+        assert_eq!(begin_round(&statics, &mut st, Some(2)).fatigue_resets, tired);
+        assert_eq!(st.fatigued, [false; 4]);
+        assert!(begin_round(&statics, &mut st, Some(1)).fatigue_resets.is_empty());
+    }
+
     /// Round 2 ends with every unit activated; side 2 finished first and opens round 3, every unit is fresh. With side
     /// 1's units all dead, side 1 finishing first still hands the opening to side 2, the side with units left.
     #[test]
@@ -419,6 +458,16 @@ mod tests {
         assert_eq!(round_opener(1, false, true), 2, "a wiped side yields the first turn");
         assert_eq!(round_opener(2, false, true), 1);
         assert_eq!(round_opener(1, false, false), 1, "nobody left: the side that finished first stays named");
+    }
+
+    #[test]
+    fn a_reply_mark_only_covers_its_round_unless_it_is_a_legacy_flag() {
+        use super::{replied_this_round, ReplyMark};
+        assert!(replied_this_round(ReplyMark::Round(2), 2));
+        assert!(!replied_this_round(ReplyMark::Round(1), 2));
+        assert!(replied_this_round(ReplyMark::Legacy(true), 2));
+        assert!(!replied_this_round(ReplyMark::Legacy(false), 2));
+        assert!(!replied_this_round(ReplyMark::Absent, 2));
     }
 
     #[test]

@@ -768,7 +768,12 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
     let target = shoot?;
     let ti = *state.roster.index.get(target)?;
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
-    if living.len() < 2 || !statics[state.roster.profile[si]].shoot.iter().any(|p| p.takedown) {
+    // GF v3.6.1 p.2, Hero and Takedown. The same living members as the volley
+    // can supply the profile. The host still owns the single choice.
+    let mut members = std::iter::once(&si).chain(&state.attached[si]);
+    if living.len() < 2 || !members.any(|&m| {
+        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| p.takedown)
+    }) {
         return None;
     }
     let owner = state.roster.keys[si].clone();
@@ -2063,6 +2068,40 @@ mod tests {
 
     /// The fixture's choice id: stable (the shooter's and the target's roster keys).
     const TAKEDOWN_ID: &str = "takedown_model:a:b";
+
+    #[test]
+    fn a_joined_hero_supplies_the_host_pick_and_hits_the_chosen_model() {
+        let (mut st, mut statics) = takedown_line();
+        statics[1].shoot = std::mem::take(&mut statics[0].shoot);
+        statics[1].ctx.quality = 2;
+        let ask = |st: &State| {
+            let t = [Begin, intent(HOLD, Some("b")), Input::Choice { id: TAKEDOWN_ID.into(), option: String::new() }];
+            step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, true)
+        };
+        match ask(&st) {
+            ActStep::NeedChoice { id, options, owner, .. } => {
+                assert_eq!((id.as_str(), owner.as_str()), (TAKEDOWN_ID, "a"));
+                assert_eq!(options, ["slot:0", "slot:1"]);
+            }
+            other => panic!("missing joined pick: {other:?}"),
+        }
+        let mut t = vec![Begin, intent(HOLD, Some("b")), Input::Choice { id: TAKEDOWN_ID.into(), option: "slot:0".into() }];
+        loop {
+            match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+                ActStep::NeedRoll { kind, faces, .. } => t.push(Faces(vec![if kind == "attack" { 6 } else { 1 }; faces])),
+                ActStep::Done { state, .. } => {
+                    assert_eq!(state.wounds[2], [2, 3]);
+                    break;
+                }
+                other => panic!("expected the joined volley: {other:?}"),
+            }
+        }
+        st.alive[1] = 0;
+        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+        st.alive[1] = 1;
+        st.wounds[2] = vec![3, 0];
+        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+    }
 
     /// One choice point: without a `Choice` the automatic pick stands (the last living slot); with
     /// `Input::Choice` answered, the OTHER model takes the Takedown wound. RED: drop the answer ->
