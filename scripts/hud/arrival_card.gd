@@ -14,6 +14,7 @@ const RING := 22
 const TICK := [Vector2(6.5, 11.5), Vector2(9.5, 14.5), Vector2(15.5, 8.0)]
 
 var _lines: Array[Button] = []
+var _labels: Array[Label] = []
 var _flags: Array = []   # per line: done
 var _body: VBoxContainer
 
@@ -40,8 +41,12 @@ func _init() -> void:
 	_body.add_child(_text("Your table is ready.", 18, HouseStyle.font(500), HouseStyle.INK))
 
 
-func set_lines(texts: Array) -> void:
+## Refresh the wording in place so the retry keeps the original button and its focus.
+func set_lines(texts: Array, done: Array = []) -> void:
 	for i in texts.size():
+		if i < _labels.size():
+			_labels[i].text = str(texts[i])
+			continue
 		var line := Button.new()
 		line.name = "Line%d" % (i + 1)
 		line.flat = true
@@ -69,7 +74,8 @@ func set_lines(texts: Array) -> void:
 		line.add_child(row)
 		_body.add_child(line)
 		_lines.append(line)
-	set_flags(_flags)
+		_labels.append(words)
+	set_flags(done)
 
 
 ## The first `count` lines are done.
@@ -82,7 +88,7 @@ func set_done(count: int) -> void:
 func set_flags(done: Array) -> void:
 	_flags = done
 	for i in _lines.size():
-		var label := _lines[i].find_children("*", "Label", true, false)[0] as Label
+		var label := _labels[i]
 		label.add_theme_color_override(&"font_color", HouseStyle.INK if state(i) == &"now" else HouseStyle.MUTED)
 		_lines[i].queue_redraw()
 		for ring: Control in _lines[i].find_children("*", "Control", true, false):

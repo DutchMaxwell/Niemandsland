@@ -138,6 +138,7 @@ signal dice_controls_changed(kind: StringName, value: int)
 signal human_attack_resolved(attacker: GameUnit, melee: bool)
 ## Lesson seam: a human cast has finished resolving (tokens spent, effects applied).
 signal human_cast_resolved(unit: GameUnit)
+signal opponent_list_failed
 
 var _dice_count: int = DEFAULT_DICE_COUNT
 var _dice_preset_buttons: Array[Button] = []
@@ -393,6 +394,7 @@ var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROU
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
 var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking its turn…" banner during the tail
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
+var opponent_list_missing := false   # the failure may precede the First Steps card
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
 var _solo_fast: bool = false                 # fast-forward: shrink pacing holds + skip move animation
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
@@ -4068,13 +4070,10 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 
 
 func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
-	# YOU win: choose your edge — NACHTMAHR takes the opposite one.
-	# The labels name what the player SEES: the near edge is the one on his side of the camera.
-	# NACHTMAHR always takes the other one.
-	# The labels name the zones the table is already SHOWING him, not an abstract edge.
+	# Preview the two edges while the choice is open, including on a fresh table with no zones drawn.
 	_solo_deploy_ui_show("Roll-off %d:%d — YOU win and deploy first.\nWhich deployment zone do you take?" % [you_roll, ai_roll],
 		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
-		"Take the other zone", func() -> void: _solo_deploy_pick_side(true))
+		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
 
 
 ## Fire one strip button. The callbacks used to live inside `_solo_deploy_fsm`, which is REASSIGNED
@@ -4102,7 +4101,9 @@ func _solo_strip_fire(cb: Callable, which: String) -> void:
 ## The deployment hand-over panel (maintainer flow): ONE persistent bottom-centre panel with a
 ## status line and up to two buttons — every human placement is handed over by CLICK, never by
 ## drop guessing. Buttons dispatch through the fsm so the panel is rebuilt-free between states.
-func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable()) -> void:
+func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable(), preview_zones := false) -> void:
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_preview(preview_zones)
 	if _solo_deploy_ui == null or not is_instance_valid(_solo_deploy_ui):
 		_solo_deploy_ui = CanvasLayer.new()
 		_solo_deploy_ui.layer = 85
@@ -4184,6 +4185,8 @@ func _solo_board_prompt(text: String, b1: String, b2: String = "") -> int:
 
 
 func _solo_deploy_ui_hide() -> void:
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_preview(false)
 	if _solo_deploy_ui != null and is_instance_valid(_solo_deploy_ui):
 		_solo_deploy_ui.visible = false
 
@@ -15825,13 +15828,16 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot):
 		return   # Keep (maintainer 27.11.: replacing an army asks first)
 	var text: String = await _ai_lists.list_text(file)
-	if text.is_empty():
-		_solo_show_toast("AI list not found: %s (no bundle, no cache, no connection)" % file)
-		return
-	var army = await opr_army_manager.api_client._parse_tts_api_response(text)
+	var army = null if text.is_empty() else await opr_army_manager.api_client._parse_tts_api_response(text)
 	if army == null or army.units.is_empty():
-		_solo_show_toast("AI list failed to load (network needed for the army book?)")
+		if PendingOpponent.who == "solo" and file == PendingOpponent.file and slot == PendingOpponent.slot:
+			opponent_list_missing = true
+			opponent_list_failed.emit()
+			_solo_show_toast("Could not load %s. Retry in First Steps or open Opponent." % PendingOpponent.label.get_slice(" · ", 1))
+		else:
+			_solo_show_toast("Could not load the opponent’s army. Try again under Opponent.")
 		return
+	opponent_list_missing = false
 	army.player_id = slot
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
 	await _on_opr_army_imported(army, slot, true)
