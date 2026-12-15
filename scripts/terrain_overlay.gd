@@ -289,6 +289,7 @@ var _style_zones: Dictionary = {}   # the catalog style drawn while DeploymentTy
 var table_size_feet := Vector2(6, 4)
 var current_deployment_type := DeploymentType.NONE
 var deployment_zones_visible := false
+var _deployment_preview := false
 ## When true the two deployment-zone colours are swapped, so a player who takes the OTHER table
 ## edge on an asymmetric map can make the zone colour match their side (issue: deployment flip).
 var deployment_colors_flipped := false
@@ -649,6 +650,14 @@ func set_deployment_zones_visible(show_zones: bool) -> void:
 			mesh.visible = show_zones
 
 
+## The roll-off prompt can show the edges without changing the map or the visibility preference.
+func set_deployment_preview(enabled: bool) -> void:
+	if _deployment_preview == enabled:
+		return
+	_deployment_preview = enabled
+	_update_deployment_zones()
+
+
 ## Clear all deployment zone meshes
 func _clear_deployment_zones() -> void:
 	for mesh in deployment_zone_meshes:
@@ -661,20 +670,26 @@ func _clear_deployment_zones() -> void:
 func _update_deployment_zones() -> void:
 	_clear_deployment_zones()
 
-	if current_deployment_type == DeploymentType.NONE:
-		return
+	var draw_type := current_deployment_type
+	if draw_type == DeploymentType.NONE:
+		if not _deployment_preview:
+			return
+		draw_type = DeploymentType.FRONT_LINE
 
 	# Convert table size from feet to meters
 	var table_width_m = table_size_feet.x * 12.0 * INCHES_TO_METERS  # Long edge (X-axis)
 	var table_depth_m = table_size_feet.y * 12.0 * INCHES_TO_METERS  # Short edge (Z-axis)
 
-	match current_deployment_type:
+	match draw_type:
 		DeploymentType.FRONT_LINE:
 			_create_front_line_zones(table_width_m, table_depth_m)
 		DeploymentType.CUSTOM:
 			_create_custom_polygon_zones()
 		DeploymentType.STYLE:
 			_create_style_zones()
+	if _deployment_preview:
+		for mesh in deployment_zone_meshes:
+			mesh.show()
 
 
 ## D4a: draw a catalog style's zones (polygons, discs as 48-gons, bands as four polygons).
