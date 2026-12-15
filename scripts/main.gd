@@ -2641,7 +2641,10 @@ func _solo_end_round() -> void:
 		_finish_match_once()
 		return
 	_solo_core_round_begin_pending = core_h > 0
+	# advance_round emits the round autosave synchronously, before any arrival dice or owner choice.
+	_rule_state()["pending_round_start"] = opr_army_manager.current_round + 1
 	opr_army_manager.advance_round()
+	_rule_state().erase("pending_round_start")
 	_solo_core_round_begin_pending = false
 	_refresh_round_visuals()
 	if network_manager != null:
@@ -2649,17 +2652,16 @@ func _solo_end_round() -> void:
 	var core_opener := _solo_core_round_begin(core_h)   # step 47: logs "Round %d begins"; 0 = the table picks
 	if battle_log != null and core_opener == 0:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
-	# ROUND-START sequence, AWAITED here so it completes BEFORE the new round's first activation (GF/AoF v3.5.1
-	# p.13): Battleborn Shaken-recovery, then Ambush reserve arrivals (AI) + the human's reserve deployment
-	# prompt. The former path ran these off the fire-and-forget round_advanced signal, CONCURRENTLY with the
-	# opener pump below (field-test round 6, finding 4: the AI could open while reserves were still off-table or
-	# the human ambush dialog was still open, and newly-arrived reserves were miscounted). Eligibility is read
-	# AFTER, so a just-arrived reserve is counted for this round's alternation.
+	await _solo_start_round_and_open()
+
+
+func _solo_start_round_and_open() -> void:
+	# Live and resumed rounds both await recovery and placement (GF 3.6.1 p.2, Ambush).
+	# Asking earlier would miss new arrivals and let the AI act while the player is still choosing.
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# The rules core names the first turn AFTER the round-start arrivals landed (`first_turn`). A new round owes NO carried-over
-	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	# Only the new opener can owe an AI activation here. Discard any replies from the previous round.
 	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
 	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn",
 		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
@@ -2667,9 +2669,7 @@ func _solo_end_round() -> void:
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
-		# The AI opens this round with one activation; the pump's tail then drains an empty human side.
 		await _solo_pump()
-	# Otherwise the human opens — the pump waits for the human's own activation (the alternation resumes there).
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
@@ -15292,9 +15292,19 @@ func _on_load_completed(object_count: int) -> void:
 	_solo_rebind_ai_reserves_after_load()
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
+	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
+	# any sync or await so a second load notification cannot roll the same reserves again.
+	var pending_round := int(_rule_state().get("pending_round_start", 0))
+	_rule_state().erase("pending_round_start")
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
+	if pending_round > 1 and pending_round == opr_army_manager.current_round and _solo_alternation_active():
+		_ensure_solo_controller()
+		# The file already has the new round and refreshed units. Finish the round-boundary
+		# cleanup (including spell expiry) without advancing or awarding caster points again.
+		_on_solo_round_advanced(pending_round)
+		await _solo_start_round_and_open()
 
 
 ## Deployment normally builds the AI's arrival list. A load restores the flags and seats,
