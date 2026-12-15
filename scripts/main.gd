@@ -15803,10 +15803,6 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	# Store army
-	opr_army_manager.armies[player_id] = army
-	_refresh_solo_panel()   # the deferred refresh above ran BEFORE this store and saw no army: the section stayed hidden
-
 	# Spawn the army on tray (position determined by player ID).
 	# Awaitable: on-demand models are downloaded up front before spawning.
 	# Serialize against a concurrently-arriving REMOTE army: a local import AND an incoming army
@@ -15814,6 +15810,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# two simultaneous mid-session imports would clobber each other's network_ids and lose models
 	# (the headless stress-test finding). The restore-lock makes the two builds mutually exclusive.
 	var import_gen: int = await save_manager.begin_restore()
+	if ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
+		opr_army_manager.retire_army(player_id)
+	opr_army_manager.armies[player_id] = army
+	_refresh_solo_panel()   # the deferred refresh above ran before the store
 	var spawned = await opr_army_manager.spawn_army(army)
 	save_manager.end_restore(import_gen)
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
