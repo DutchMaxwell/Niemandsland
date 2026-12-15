@@ -1842,6 +1842,12 @@ impl NmlCore {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
     }
 
+    /// The per-activation charge exemption from the live unit's own rule entries.
+    #[func]
+    fn charge_ignores_difficult(&self, rules: VarArray) -> bool {
+        nml_core::unit::charge_ignores_difficult(&rule_names(&rules))
+    }
+
     /// Whether the host carries `rule` by its EXACT name, rating stripped (`unit::has_exact_rule`). `view` is
     /// `AiEv.rules_view`.
     #[func]
