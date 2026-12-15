@@ -1214,6 +1214,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	if radial_menu_controller != null:
 		radial_menu_controller._update_activated_markers(unit)
 	var report: Dictionary = solo_controller.last_report
+	if _solo_core_ai_h != 0 and report.get("disembarked", false):
+		# The exit used the Advance move. Resolve the activation from the placed formation
+		# so the core never measures a walk from the storage tray (GF 3.6.1 pp.1-2).
+		solo_controller._core_node_ready().release(_solo_core_ai_h)
+		_solo_core_ai_h = CoreActivation.capture(self, true)
 	_print_rule_notes(report)
 	if battle_log != null:
 		# #215: the placement gate pulled a planned position back onto the table — say so. A silent
