@@ -109,6 +109,7 @@ func test_s_spell_five_steps_complete(timeout := 120000) -> void:
 	assert_bool(Flow.press(_main, "Activate")).override_failure_message("no Activate button on the Archivist's card").is_true()
 	assert_bool(await _wait_index(2)).override_failure_message("index=%d" % _lesson.current_index()).is_true()   # activation open
 	await _check_spell_list(alpha, target)
+	await _check_spell_refusal(alpha)
 	alpha.casts_current = 2
 	var entry: Dictionary = {}
 	for sp in SpellsRegistry.spells_for_unit(alpha):
@@ -149,6 +150,33 @@ func test_idle_s_spell_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-SPELL")).is_false()
 	await Boot.settle(get_tree())
+
+
+func _check_spell_refusal(caster: GameUnit) -> void:
+	var tokens := caster.casts_current
+	_main.solo_begin_cast(caster)
+	await Boot.settle(get_tree())
+	var choice: Button
+	for button in _main.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree() and button.text.begins_with("Psychic Terror  ("):
+			choice = button
+			break
+	assert_object(choice).is_not_null()
+	if choice == null:
+		return
+	assert_bool(choice.disabled).is_false()
+	choice.pressed.emit()
+	await Boot.settle(get_tree())
+	assert_int(_lesson.current_index()).is_equal(2)
+	assert_int(caster.casts_current).is_equal(tokens)
+	var notice := _main.get_node_or_null("UI/SoloActionToast") as Label
+	assert_object(notice).override_failure_message("No visible explanation after choosing an out-of-range spell").is_not_null()
+	if notice != null:
+		assert_bool(notice.is_visible_in_tree()).is_true()
+		assert_str(notice.text).contains("no legal target for Psychic Terror")
+		assert_str(notice.text).contains("Cast again")
+		var card := _main.get_node("UI/LessonCard") as Control
+		assert_bool(card.get_global_rect().intersects(notice.get_global_rect())).is_false()
 
 
 func _check_spell_list(caster: GameUnit, target: GameUnit) -> void:
