@@ -17186,18 +17186,29 @@ func _deployment_gate_refuses_start() -> bool:
 					else opr_army_manager.get_all_game_units())
 		_set_aside_offtable_ambush()
 		return false
-	var ai_side := false
-	for u in left:
-		if not solo_ai_slots.is_empty() and _solo_is_ai_unit(u as GameUnit):
-			ai_side = true
-			break
-	var hint := "\nNACHTMAHR has not deployed either — press Start Deployment." if ai_side else ""
-	_solo_show_toast("%d unit(s) are still on the tray: %s — place them, then start.%s" % [
-		left.size(), _tray_names(left), hint])
+	var message: String
+	var detail: String
+	if slot < 0 and not solo_ai_slots.is_empty():
+		var human := []
+		var opponent := []
+		for unit in left:
+			if _solo_is_ai_unit(unit):
+				opponent.append(unit)
+			else:
+				human.append(unit)
+		var guide := "Open the top-left menu and scroll to Start Deployment"
+		message = "Only NACHTMAHR has units left to deploy." if human.is_empty() else "Your units to deploy: %s" % _tray_names(human)
+		detail = "Units to deploy — You: %s. NACHTMAHR: %s. %s" % [
+			"none" if human.is_empty() else _tray_names(human, 99),
+			"none" if opponent.is_empty() else _tray_names(opponent, 99), guide]
+		message += "\n" + guide + "."
+	else:
+		message = "%d unit(s) are still on the tray: %s — place them, then start." % [left.size(), _tray_names(left)]
+		detail = "%d unit(s) still on the tray: %s. Deploy them first" % [left.size(), _tray_names(left, 99)]
+	_solo_show_toast(message)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
-			"Start refused — %d unit(s) still on the tray: %s. Deploy them first (%s)." % [
-				left.size(), _tray_names(left, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
 
 
