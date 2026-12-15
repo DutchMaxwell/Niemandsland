@@ -50,7 +50,7 @@ use super::volley_landings::volley_line;
         ]);
     }
 
-    /// The host is wiped and the hero carries the unit's flag: the table says so after the wound lines (`_solo_hero_carries_on`), and the
+    /// The host is wiped and the hero carries the unit's flag: the table says so after the wound lines (`sim::land_chain_report_said`), and the
     /// morale test that follows is the Shaken unit's own (no die). RED on main: neither line was said.
     #[test]
     fn a_hero_that_fights_on_alone_says_the_flag_it_carries() {

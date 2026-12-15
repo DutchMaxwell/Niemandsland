@@ -117,7 +117,7 @@ fn a_dead_hero_does_not_raise_the_blast_cap() {
 }
 
 /// The melee twin (row G4-C9, aof_1000_net_035 act 28): a charging Blast(3) blade hits a host of 1 model with
-/// a living joined hero. The table's `_solo_hits` caps by the combined count in melee as well, so one hit
+/// a living joined hero. The table's hit roll (see `dice::resolve_melee_leg_wipe`) caps by the combined count in melee as well, so one hit
 /// rolls 2 save dice from 73; below 73 and with a dead hero it stays 1.
 fn charge(st: &State, statics: &[UnitStatic], seed: i64, epoch: u32) -> ShootResult {
     let mut near = st.clone(); // the charge fixtures' 2.5" gap

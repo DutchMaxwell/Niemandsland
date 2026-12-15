@@ -169,7 +169,7 @@ fn a_start_with_nothing_to_restore_is_quiet() {
     assert_eq!(restored_of(&st, &state, &[]), (vec![], vec![]));
 }
 
-/// The table's Shaken line (`_solo_try_reanimation`), said by the start branch: a Shaken carrier rolls nothing and says why, wounded or
+/// The table's Shaken line (`activation::start_alone`), said by the start branch: a Shaken carrier rolls nothing and says why, wounded or
 /// at full strength (the table says it before its full-strength return). RED on main: the core never says it.
 #[test]
 fn a_shaken_start_says_why_it_stays_idle() {
