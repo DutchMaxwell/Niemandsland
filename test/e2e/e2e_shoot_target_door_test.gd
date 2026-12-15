@@ -49,12 +49,10 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	SoloHarness.no_autosave(_main)
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	if _main != null:
 		_main.network_manager = _real_net
 		_main.radial_menu_controller.network_manager = _real_net

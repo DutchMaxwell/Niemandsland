@@ -35,7 +35,6 @@ func before_test() -> void:
 func after_test() -> void:
 	_end_session()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
 	SoloController.mission_vp = [0, 0]
@@ -399,7 +398,6 @@ func _assert_mixed_expired(seat: String, unit: GameUnit) -> void:
 
 
 func test_all_four_seats_expire_round_spell_records_and_keep_once_and_game(timeout := 120000) -> void:
-	CoreActivation._env = 1
 	# 1. Solo
 	_end_session()
 	RoundHarness.clear_controller(_main)
