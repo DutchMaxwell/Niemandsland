@@ -1,5 +1,5 @@
-//! NML-1073 M4-5 — `MovementPlanner.solve_formation` (movement_planner.gd:1583),
-//! the four projections it sweeps, the weighted `_formation_score` (:1615) and
+//! NML-1073 M4-5 — `solve_formation`,
+//! the four projections it sweeps, the weighted `formation_score` and
 //! the radii-aware coherency leaves (:1653-1704). A LITERAL transcription.
 //!
 //! THE SOLVER IS THE SAFETY NET, not the placer. It starts from the sequential
@@ -13,9 +13,9 @@
 //!     the returned array is not "the last pass" — it is the best pass, and on
 //!     a corpus where 450 of 655 solving calls run all 24 sweeps the difference
 //!     is routine.
-//!   * GAUSS-SEIDEL (:1712-1737). `_project_separate` writes `out[i]` and
+//!   * GAUSS-SEIDEL. `project_separate` writes `out[i]` and
 //!     `out[j]` in the middle of the pair loop, so every later pair reads the
-//!     already-pushed positions; `_project_out_of_zones` likewise carries `p`
+//!     already-pushed positions; `project_out_of_zones` likewise carries `p`
 //!     forward through the zone list. Reversing either order changes the
 //!     answer — see the red proof in `tests/mv_form.rs`.
 //!   * `forbid_cells` (:1588) IS READ HERE AND NOWHERE ELSE. The step layer
@@ -25,8 +25,8 @@
 //!     entirely (`{} if allow_contact`).
 //!
 //! PRECISION. Positions are `Vector2` = f32; every score term, radius sum,
-//! penalty and distance is a GDScript `float` = f64. `_wall_zone_blocked`
-//! (:1560) is `step_blocked` MINUS the avoid-cell tests — a model may legally
+//! penalty and distance is a GDScript `float` = f64. `wall_zone_blocked`
+//! is `step_blocked` MINUS the avoid-cell tests — a model may legally
 //! REST in Difficult, so only walls and spacing discs are inviolable here.
 
 use super::cost::{cell_of, wall_blocks, zone_blocks, CellSet, Wall, Zone};
@@ -41,8 +41,8 @@ use super::{
     SPREAD_IN, TERRAIN_PUSH_MAX_IN, TERRAIN_PUSH_STEP_IN, W_COHERENCY, W_OVERLAP, W_TERRAIN, W_ZONE,
 };
 
-/// `TAU` — Godot's `Math_TAU`, the value `_nearest_clear_of_terrain` (:1822) and
-/// `_difficult_at_point` (:889) both step around a circle with.
+/// `TAU` — Godot's `Math_TAU`, the value `nearest_clear_of_terrain` and
+/// `cap::difficult_at_point` both step around a circle with.
 pub const TAU: f64 = std::f64::consts::TAU;
 
 /// The `opts` keys `solve_formation` and its projections read —
@@ -51,7 +51,7 @@ pub const TAU: f64 = std::f64::consts::TAU;
 /// flow-local variable and never reaches the solver.
 #[derive(Clone, Copy, Debug)]
 pub struct SolveOpts<'a> {
-    /// `opts["clearance"]` — read by `_wall_zone_blocked` (:1561).
+    /// `opts["clearance"]` — read by `wall_zone_blocked`.
     pub clearance: f64,
     /// `opts["zones"]` (:1589) — scored AND projected out of.
     pub zones: &'a [Zone],
@@ -79,7 +79,7 @@ impl<'a> SolveOpts<'a> {
 pub struct FormBend {
     /// `SOLVE_PASSES` — movement_planner.gd:74. Shipped: 24.
     pub solve_passes: i64,
-    /// RED: sweep `_project_separate`'s pairs from the far end, so the
+    /// RED: sweep `project_separate`'s pairs from the far end, so the
     /// Gauss-Seidel chain runs backwards (movement_planner.gd:1716-1717).
     pub reverse_pairs: bool,
 }
@@ -114,7 +114,7 @@ pub struct FormResult {
     pub passes: Vec<FormPass>,
 }
 
-/// `MovementPlanner._wall_zone_blocked` — movement_planner.gd:1560. `step_blocked`
+/// `wall_zone_blocked`. `step_blocked`
 /// minus the avoid-cell tests: a model may legally REST in Difficult, so only
 /// walls (base-inflated when a clearance is given) and no-go discs may veto a
 /// projection step.
@@ -138,7 +138,7 @@ pub fn wall_zone_blocked(p: V2, c: V2, walls: &[Wall], clearance: f64, zones: &[
 
 // === the radii-aware coherency leaves (movement_planner.gd:1648-1704) ========
 
-/// `MovementPlanner._linked_r` — movement_planner.gd:1648. Re-exported from
+/// `linked_r`. Re-exported from
 /// `flow` so both stages read one truth.
 pub use super::flow::linked_r;
 
@@ -254,7 +254,7 @@ pub fn coherency_penalty(out: &[V2], radii: &[f64]) -> f64 {
 
 // === the score (movement_planner.gd:1615) ===================================
 
-/// `MovementPlanner._formation_score` — movement_planner.gd:1615. The weighted
+/// `formation_score`. The weighted
 /// violation sum, accumulated in f64 IN THIS ORDER: terrain rests, then the
 /// coherency penalty, then every overlapping own pair, then every zone dip.
 /// Zero means fully legal, and `solve_formation` short-circuits on it.
@@ -291,7 +291,7 @@ pub fn formation_score(out: &[V2], radii: &[f64], forbid: &CellSet, zones: &[Zon
 
 // === the four projections ===================================================
 
-/// `MovementPlanner._project_out_of_zones` — movement_planner.gd:1706. Radially
+/// `project_out_of_zones`. Radially
 /// out to the zone edge. `p` is CARRIED through the zone list, so a model
 /// pushed out of one disc is tested against the next from its new spot.
 pub fn project_out_of_zones(
@@ -323,7 +323,7 @@ pub fn project_out_of_zones(
     }
 }
 
-/// `MovementPlanner._project_separate` — movement_planner.gd:1712. ONE
+/// `project_separate`. ONE
 /// Gauss-Seidel sweep: each pair reads `out[i]`/`out[j]` fresh, so a push made
 /// earlier in the sweep is visible to every later pair. Both halves of a push
 /// are wall/zone-gated INDEPENDENTLY — one model may move while the other stays.
@@ -470,9 +470,9 @@ pub fn project_out_of_terrain(
     }
 }
 
-/// `MovementPlanner._nearest_clear_of_terrain` — movement_planner.gd:1816.
+/// `nearest_clear_of_terrain`.
 /// Rings of `TERRAIN_PUSH_STEP_IN` out to `TERRAIN_PUSH_MAX_IN`, `RADIAL_DIRS`
-/// compass points per ring, nearest ring first and `_world_before` inside a
+/// compass points per ring, nearest ring first and `geom2::world_before` inside a
 /// ring. A boxed model is returned unmoved — the least-violating fallback then
 /// keeps the configuration.
 pub fn nearest_clear_of_terrain(

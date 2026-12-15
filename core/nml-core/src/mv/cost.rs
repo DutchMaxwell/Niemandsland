@@ -1,15 +1,15 @@
 //! The movement planner's predicates and soft costs —
-//! `MovementPlanner.step_blocked` (movement_planner.gd:214),
-//! `_terrain_cost_at` (:1256), `_segment_cost` (:1281) and `_cspace_blocked`
-//! (:1299), plus the `_wall_blocks` / `_zone_blocks` leaves they stand on.
+//! `step_blocked`,
+//! `terrain_cost_at`, `segment_cost` and `cspace_blocked`,
+//! plus the `wall_blocks` / `zone_blocks` leaves they stand on.
 //!
-//! These four are what `_theta_star_b` (:1341) evaluates per edge — around 300k
+//! These four are what `theta::theta_star_b` evaluates per edge — around 300k
 //! calls per `plan_unit_step` — so they are the whole reason the GDScript
 //! planner costs 177 s a game.
 //!
 //! NOTE ON BOARD BOUNDS: `step_blocked` does NOT test them. The board only ever
-//! bounds the search through `_theta_star_b`'s `nx`/`ny` cell range (:1360-1361)
-//! and through `_board_clamp` (:1551) in the walk and the solver, never inside
+//! bounds the search through `theta::theta_star_b`'s `nx`/`ny` cell range
+//! and through `pull::board_clamp` in the walk and the solver, never inside
 //! the step predicate. The port keeps that split.
 
 use std::collections::{HashMap, HashSet};
@@ -27,7 +27,7 @@ use super::{
 const UNSTABLE_MOVE_IN: f64 = 6.0;
 
 /// A wall segment in the planner's inch frame — `[a, b]`, the shape
-/// `MovementPlanner._wall_a` / `_wall_b` (movement_planner.gd:128/134) accept.
+/// `step_blocked` passes to `wall_blocks` as two endpoints.
 pub type Wall = [V2; 2];
 
 /// `TerrainRules` typed cell grid — `Vector2i -> TerrainType`, terrain_rules.gd:157.
@@ -234,7 +234,7 @@ pub fn cell_of(p: V2, cell_size: f64) -> (i32, i32) {
 /// The f32 rounding guard of the wall culling in `step_blocked`, inches.
 const WALL_CULL_GUARD: f64 = 1e-3;
 
-/// `MovementPlanner._wall_blocks` — movement_planner.gd:188. A crossing always
+/// `wall_blocks`. A crossing always
 /// blocks; with clearance the step may not dip inside the inflated band, unless
 /// it STARTED inside, where only distance-improving escapes are legal.
 #[inline]
@@ -256,7 +256,7 @@ pub fn wall_blocks(p: V2, c: V2, wa: V2, wb: V2, clearance: f64) -> bool {
     point_seg_distance(c, wa, wb) <= d_p + EPS
 }
 
-/// `MovementPlanner._zone_blocks` — movement_planner.gd:203. The step may
+/// `zone_blocks`. The step may
 /// neither cross the disc nor end inside it; a model starting inside may only
 /// move outward.
 #[inline]
@@ -459,7 +459,7 @@ impl<'a> WallIndex<'a> {
     }
 }
 
-/// `MovementPlanner._terrain_cost_at` — movement_planner.gd:1259. `INF` is a
+/// `terrain_cost_at`. `INF` is a
 /// hard block (an avoided cell, coarse or fine); Dangerous and Difficult only
 /// price a multiplier so the search may still enter them when the detour is
 /// dearer. An EMPTY grid short-circuits to 1.0 before anything else is read —
@@ -494,16 +494,16 @@ fn terrain_cost_cells(cell: (i32, i32), fine: (i32, i32), grid: &Grid, opts: &St
     1.0
 }
 
-/// `MovementPlanner._segment_cost` — movement_planner.gd:1284. Path integral of
+/// `segment_cost`. Path integral of
 /// the straight segment a→b: `ceil(span / (PLAN_CELL_IN * 0.5))` samples at the
 /// SUB-INTERVAL MIDPOINTS, each weighted by its sub-length. An INF sample prices
-/// as plain ground here — hard blocking is `_cspace_blocked`'s job.
+/// as plain ground here — hard blocking is `cspace_blocked`'s job.
 #[inline]
 pub fn segment_cost(a: V2, b: V2, grid: &Grid, opts: &StepOpts) -> f64 {
     segment_cost_at(a, b, grid, opts, PLAN_CELL_IN * 0.5)
 }
 
-/// `_segment_cost` with the resample length as a parameter — the shipped call is
+/// `segment_cost` with the resample length as a parameter — the shipped call is
 /// `segment_cost` (`sample_in = PLAN_CELL_IN * 0.5 = 0.5"`). The parameter exists
 /// only so the gate can prove the step count is load-bearing (RED PROOF).
 pub fn segment_cost_at(a: V2, b: V2, grid: &Grid, opts: &StepOpts, sample_in: f64) -> f64 {
@@ -554,10 +554,10 @@ pub fn legs_cost(path: &[V2], i0: usize, i1: usize, grid: &Grid, opts: &StepOpts
     total
 }
 
-/// `MovementPlanner._cspace_blocked` — movement_planner.gd:1301. `step_blocked`
+/// `cspace_blocked`. `step_blocked`
 /// plus a hard-terrain sweep of the segment INTERIOR: the endpoints are excluded
 /// (the search validates nodes on expansion), so a route may start in a hard
-/// cell and escape it. Same `ceil(span / 0.5)` sampling as `_segment_cost`, but
+/// cell and escape it. Same `ceil(span / 0.5)` sampling as `segment_cost`, but
 /// at the interval BOUNDARIES `i/steps`, not the midpoints.
 pub fn cspace_blocked(a: V2, b: V2, walls: &[Wall], grid: &Grid, opts: &StepOpts) -> bool {
     step_blocked(a, b, walls, opts) || cspace_tail(a, b, grid, opts)
