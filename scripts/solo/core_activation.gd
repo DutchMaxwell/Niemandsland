@@ -2722,6 +2722,20 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 	return out
 
 
+## A hover asks only about the open activation. The actual shot still checks its target.
+static func rush_shot_refusal(main, unit: GameUnit) -> String:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	var s: Dictionary = _sessions.get(host.unit_id, {})
+	if s.is_empty():
+		return ""
+	var core: Object = main.solo_controller._core_node_ready()
+	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), s["transcript"])
+	if not verdict.get("ok", false):
+		push_error("rush_shot_refusal: %s" % verdict.get("reason", "missing verdict"))
+		return ""
+	return str(verdict["reason"])
+
+
 ## Shoot-target DOOR: whether `unit` may shoot `target` is the core's answer - the volley_shots record of the unit's open
 ## session with a shoot intent at the declared mode; valid when a weapon rolls dice. {"ok": true}, or {"ok": false,
 ## "shots": record} (the refusal text reads the record's reach, cut and hold_lost), or {"ok": false, "refused": why} when no
