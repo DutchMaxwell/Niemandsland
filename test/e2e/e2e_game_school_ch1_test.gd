@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const TEST_CFG := "user://test_game_school_ch1.cfg"
+const SAVE_PATH := "user://test_school_fps_return.nml"
 const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
 	"niemandsland/scenario_chapter", "niemandsland/pending_load_path"]
 
@@ -30,6 +31,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -113,3 +116,14 @@ func test_first_squad_is_framed_before_the_player_moves(timeout := 60000) -> voi
 	await Boot.settle(get_tree())
 	assert_float(camera.position.length()).is_equal_approx(distance, 0.001)
 	assert_int(_lesson.current_index()).is_equal(0)
+
+
+func test_fps_chip_is_hidden_until_a_regular_save_replaces_the_lesson(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var chip := _main.get_node("UI/HUD/PerformanceLabel") as Label
+	assert_bool(chip.is_visible_in_tree()).override_failure_message("FPS chip visible in Game School").is_false()
+
+	assert_int(_main.save_manager.save_game(SAVE_PATH)).is_equal(OK)
+	await SoloHarness.load_file(_main, SAVE_PATH)
+	await Boot.settle(get_tree())
+	assert_bool(chip.is_visible_in_tree()).override_failure_message("FPS chip missing after leaving Game School").is_true()
