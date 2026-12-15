@@ -119,6 +119,13 @@ func test_round_autosave_resumes_one_reserve_roll_and_the_pending_human_choice(t
 	units[0].unit_properties["ambush_reserve"] = true
 	controller.mission_reserve_set([units[1]])
 	var fielded_id := units[2].unit_id
+	# The AI places first. Its restored list must be ready before the human prompt can suspend the round.
+	var ai := units[3]
+	ai.unit_properties["player_id"] = 2
+	ai.unit_properties["ambush_reserve"] = true
+	controller.ambush_reserve.append(ai)
+	am.rule_state["ai_took_last_activation"] = false
+	SoloHarness.hold_ai_reply(_main)
 	var rolls: Array = []
 	_main.battle_log.entry_added.connect(func(e):
 		if str(e.text).begins_with("Reserve roll:"):
@@ -139,6 +146,8 @@ func test_round_autosave_resumes_one_reserve_roll_and_the_pending_human_choice(t
 	rolls.clear()
 	assert_int(await save.manager.load_game(save.file)).is_equal(OK)
 	await _runner.simulate_frames(5)
+	var arrival := am.get_game_unit_by_id(ai.unit_id)
+	assert_int(int(arrival.unit_properties.get("ambush_arrived_round", 0))).is_equal(2)
 	# A second notification while the player decides must not run the arrival dice twice.
 	save.manager.load_completed.emit(0)
 	await _runner.simulate_frames(3)
