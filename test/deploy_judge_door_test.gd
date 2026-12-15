@@ -91,3 +91,13 @@ func test_an_oval_enemy_base_is_measured_by_its_true_shape_and_yaw(timeout := 12
 		"stands 8.8\" from Tank — Scouts deploy over 9\" from enemy units that are not Scouts")
 	(foe.models[0] as ModelInstance).node.global_rotation.y = PI * 0.5
 	assert_str(_t.main.table_deploy_break(s)).override_failure_message("short axis rotated toward Scout clears 9 in").is_empty()
+
+
+func test_scout_band_checks_the_last_base_up_to_the_edge(timeout := 120000) -> void:
+	var scouts := _t.unit("gf", 1, "Scouts", 2, 1, 0.0, -6.0, {}, ["Scout"])
+	var last := scouts.models.back() as ModelInstance
+	var radius := SoloController.model_base_radius_m(last)
+	for far in [21.0, 21.01, 21.049]:
+		last.node.global_position.z = (far - 24.0) * INCH - radius
+		var why: String = _t.main.table_deploy_break(scouts)
+		assert_bool(why.is_empty()).override_failure_message("Far rim at %s inches: %s" % [far, why]).is_equal(far == 21.0)

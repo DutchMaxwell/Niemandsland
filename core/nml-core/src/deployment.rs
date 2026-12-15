@@ -5149,9 +5149,17 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
         }
         DeployArea::Edge { board_d_in, neg_z } => {
             let edge_in = board_d_in / 2.0 * if *neg_z { -1.0 } else { 1.0 };
-            let far_in = unit.iter().map(|m| (m.pos.1 / crate::IN2M - edge_in).abs() + m.radius / crate::IN2M).fold(0.0, f64::max);
+            let far_in = unit.iter().map(|m| {
+                let offset = m.pos.1 / crate::IN2M - edge_in;
+                let far = offset.abs() + m.radius / crate::IN2M;
+                // At a flush rim, converting centre and radius separately can add one ulp.
+                // Restore a whole inch only if it reproduces the exact centre in metres.
+                let whole = far.round();
+                let centre = (edge_in + offset.signum() * whole) * crate::IN2M - offset.signum() * m.radius;
+                if centre == m.pos.1 { whole } else { far }
+            }).fold(0.0, f64::max);
             let limit_in = 12.0 + if scout { scout_band_in(rules_epoch) } else { 0.0 };
-            (far_in > limit_in + 0.05).then_some(DeployBreak::PastEdge { far_in, limit_in })
+            (far_in > limit_in).then_some(DeployBreak::PastEdge { far_in, limit_in })
         }
     }
 }
