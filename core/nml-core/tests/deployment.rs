@@ -520,7 +520,7 @@ fn footprint_margins_per_axis_from_real_footprint() {
 
 // ==== NML-1152 step 4b — the adaptive deployment grid against the fixture ====
 //
-// The dump's `footprint` field IS `_deploy_footprint_offsets`' output (the
+// The dump's `footprint` field IS the recorded table output for `deployment::deploy_footprint_offsets` (the
 // check grid the spot search tested every model base against), so the grid law
 // replays against all 1060 recorded footprints. The dump quantizes coordinates
 // to 0.0001 m, so the comparison carries that tolerance; the extract-time
@@ -1612,7 +1612,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
         // --- the FINISHES, in the table's per-side order (step 6d + 6e trays) ---
         let walls = board.walls_world_m();
         // step 6e — the PRE-GAME side-tray rows, INPUT (pregame_dump.gd
-        // `tray_models`): the table's `_deploy_spot_free` (:9350-9367) sees the
+        // `tray_models`): the table's spot check (`deployment::deploy_spot_free`) sees the
         // tray-standing models of BOTH armies through both finishes, so the
         // twin's snapshot consults them during replay — a unit's row is live
         // until its replay placement. The rows must be RESOLVE-inert state

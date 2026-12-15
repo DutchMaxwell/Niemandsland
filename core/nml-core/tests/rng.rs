@@ -191,7 +191,7 @@ const RANGE_FIXTURE: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rng_range_godot.json");
 
 /// GATE R2 (NML-1073 M3-5) — `RandomNumberGenerator.randf_range`, the draw
-/// `tools/core_selfplay.gd:_deploy_zone` makes twice per unit, against
+/// the recorded deployment used (`GodotRng::randf_range`) twice per unit, against
 /// `tests/fixtures/rng_range_godot.json` (`tools/rng_range_fixture.gd`).
 ///
 /// The engine's call is `RandomPCG::random(float, float)` — `randf() * (to -
