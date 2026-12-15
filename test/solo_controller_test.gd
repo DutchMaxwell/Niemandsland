@@ -1299,10 +1299,6 @@ func test_world_forbidden_is_edge_aware_for_a_container_the_base_only_touches() 
 	assert_bool(solo._world_forbidden(centre, 0.02)).is_true()      # edge-aware: the base edge overlaps the container
 
 
-func after_test() -> void:
-	BattleSim._core_env = -1
-
-
 # === Wave-5: Indirect hold overlay + LOS waiver, Musician move bands, Limited once-per-game ===
 
 func _weapon(rng: int, rules: Array) -> OPRApiClient.OPRWeapon:

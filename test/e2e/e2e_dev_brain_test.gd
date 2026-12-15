@@ -6,7 +6,6 @@ var _main: Node
 var _roots: Array
 var _server_pid := -1
 var _env := {}
-var _core_env := -1
 var _planner_statics: Array = []
 ## Wall-clock bound of every wait in this suite. Generous on purpose: a wait only ever runs to the end when
 ## something is really broken, and a loaded CI runner (three gdUnit processes per box) can stall far past 200 ms.
@@ -16,7 +15,6 @@ const WAIT_MS := 10000
 func before_test() -> void:
 	for key in ["NML_CORE", "NML_BRAIN_URL", "NML_BRAIN_W", "NML_BRAIN_TIMEOUT_MS"]:
 		_env[key] = OS.get_environment(key)
-	_core_env = BattleSim._core_env
 	_planner_statics = _planner_statics_now()
 	OS.set_environment("NML_CORE", "1")
 	OS.set_environment("NML_BRAIN_URL", "")
@@ -26,7 +24,6 @@ func before_test() -> void:
 	# is not an error there) and the test saw `onnx` instead of `constant-test`: 200 ms was a flake on a
 	# loaded runner. A dead server is refused at once, so the long budget costs the decline step nothing.
 	OS.set_environment("NML_BRAIN_TIMEOUT_MS", "5000")
-	BattleSim._core_env = -1
 	Boot.arm_harness_mode()
 	_roots = Boot.root_children(get_tree())
 	_runner = scene_runner(Boot.MAIN_SCENE)
@@ -40,7 +37,6 @@ func after_test() -> void:
 	_server_pid = -1
 	for key in _env:
 		OS.set_environment(key, _env[key])
-	BattleSim._core_env = _core_env
 	_restore_planner_statics(_planner_statics)
 	Boot.free_stray_root_nodes(get_tree(), _roots)
 

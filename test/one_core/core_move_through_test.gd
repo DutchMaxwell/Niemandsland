@@ -214,9 +214,7 @@ func _slice_with(extra: Dictionary) -> void:
 
 
 ## One REAL AI activation (`_solo_activate_one_ai`, the planner's own straight run) of an Aircraft strafer over a defender line:
-## `core_run` = the door on, else the kill switch (the table strafes in the body).
-func _body(s: int, core_run: bool) -> Dictionary:
-	CoreActivation._env = 1 if core_run else 0
+func _body(s: int) -> Dictionary:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 5, "x_in": -10.0, "rules": ["Aircraft"]}, true),
 		STRAFE_GUN.merged({"count": 5}))
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 20, "x_in": 0.0}), RIFLE.merged({"count": 20}))
@@ -248,7 +246,7 @@ func test_a_refused_core_call_holds_the_strafe_with_one_line() -> void:
 	_slice_with({"aircraft_test": ["Aircraft"]})
 	var bad: Array = []
 	for s in 10:
-		var core := await _body(s, true)
+		var core := await _body(s)
 		var held: int = (core["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Att: Crossing Strike is held - the rules core")).size()
 		if int(core["core"]) != 0 or int(core["strafes"]) != 0 or held != 1:
 			bad.append("seed %d: core runs %d, strafe lines core %d (report %s)" % [s, core["core"], core["strafes"], core["report"].get("action")])

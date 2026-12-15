@@ -3098,13 +3098,12 @@ func end_verdict(owners: Array, alive1: int, alive2: int) -> String:
 static func winner_side(controller, owners: Array, alive1: int, alive2: int) -> String:
 	if controller != null:
 		return controller.end_verdict(owners, alive1, alive2)
-	if ClassDB.class_exists("NmlCore"):
-		var core: Object = ClassDB.instantiate("NmlCore")
-		if core != null and core.has_method("mission_winner"):
-			var v := str(core.mission_winner(0, {"scoring": mission_scoring, "owners": owners,
-				"vp": mission_vp, "markers": mission_markers, "alive1": alive1, "alive2": alive2}))
-			if v != "":
-				return v
+	var core: Object = ClassDB.instantiate("NmlCore")
+	if core != null and core.has_method("mission_winner"):
+		var v := str(core.mission_winner(0, {"scoring": mission_scoring, "owners": owners,
+			"vp": mission_vp, "markers": mission_markers, "alive1": alive1, "alive2": alive2}))
+		if v != "":
+			return v
 	return "draw"
 
 
@@ -3890,11 +3889,8 @@ func _apply_aifix(diff: SoloDifficulty) -> void:
 	AiPlanner.table_fidelity = _table_fidelity_on(diff)
 
 
-## Ship path (22.09.): true when the core is wanted AND loaded AND the packed brain was
-## accepted — the three things a player's Erlkönig needs. Builds the node on first call.
+## True when the packed brain was accepted. Builds the node on first call.
 func shipped_brain_ready() -> bool:
-	if not BattleSim.core_enabled():
-		return false
 	return _core_node_ready() != null and not shipped_brain_sha.is_empty()
 
 
