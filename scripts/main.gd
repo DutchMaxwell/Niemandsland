@@ -4039,7 +4039,9 @@ func _solo_points_factor() -> float:
 ## D3 (R6a, advice only): what the AI list should weigh in each role; "" when nothing applies.
 func _solo_points_advice_text() -> String:
 	var factor := _solo_points_factor()
-	var mine := _solo_army_points(solo_controller.human_slot if solo_controller != null else 1)
+	# The panel is available before the controller assigns the human seat.
+	var human := 2 if solo_ai_slots.size() == 1 and _solo_ai_slot() == 1 else 1
+	var mine := _solo_army_points(solo_controller.human_slot if solo_controller != null else human)
 	if factor <= 1.0 or mine <= 0:
 		return ""
 	var adv := SoloController.points_advice(factor, mine)
