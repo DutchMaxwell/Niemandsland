@@ -243,6 +243,28 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
     }
 }
 
+/// Stable values for SoloController.AltStep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i64)]
+pub enum SoloTurn {
+    Wait = 0,
+    Reply = 1,
+    Tail = 2,
+    EndRound = 3,
+}
+
+/// GF v3.6.1 p.1, Playing the Game. Alternate until both sides are spent.
+/// Unlike `next_on_turn`, solo can owe a reply before either side has acted
+/// (the AI opens). Pay it before the tail, but only with an eligible unit.
+pub fn solo_turn(pending: i64, human: i64, ai: i64) -> SoloTurn {
+    match (ai > 0, pending > 0, human > 0) {
+        (false, _, false) => SoloTurn::EndRound,
+        (true, true, _) => SoloTurn::Reply,
+        (true, false, false) => SoloTurn::Tail,
+        _ => SoloTurn::Wait,
+    }
+}
+
 /// The table's round begin (`_solo_end_round` after `advance_round()`, main.gd): expire round-scoped
 /// spell records (`!once && !game`), then `cross_round` - the next round, every unit refreshed, the
 /// opener - and "Round %d begins". `finished_first` = the side that finished activating first last
@@ -419,6 +441,17 @@ mod tests {
         assert_eq!(round_opener(1, false, true), 2, "a wiped side yields the first turn");
         assert_eq!(round_opener(2, false, true), 1);
         assert_eq!(round_opener(1, false, false), 1, "nobody left: the side that finished first stays named");
+    }
+
+    #[test]
+    fn solo_turn_only_pays_a_reply_with_an_eligible_unit() {
+        use super::{solo_turn, SoloTurn::{EndRound, Reply, Tail, Wait}};
+        assert_eq!(solo_turn(3, 0, 0), EndRound);
+        assert_eq!(solo_turn(1, 1, 0), Wait);
+        assert_eq!(solo_turn(1, 0, 2), Reply);
+        assert_eq!(solo_turn(0, 0, 2), Tail);
+        assert_eq!(solo_turn(0, 1, 2), Wait);
+        assert_eq!(solo_turn(1, 1, 2), Reply);
     }
 
     #[test]

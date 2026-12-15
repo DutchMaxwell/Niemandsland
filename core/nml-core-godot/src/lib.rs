@@ -1004,6 +1004,12 @@ impl NmlCore {
         nml_core::round::final_round(round, rounds_total)
     }
 
+    /// Next solo action, with the human total including unspent passengers.
+    #[func]
+    fn solo_turn(&self, pending: i64, human: i64, ai: i64) -> i64 {
+        nml_core::round::solo_turn(pending, human, ai) as i64
+    }
+
     /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
     #[func]
     fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
