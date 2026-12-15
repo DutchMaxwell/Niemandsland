@@ -3591,7 +3591,7 @@ pub(crate) fn teleport_beat(
         Some(to) => Some(to),
         None if action.kind == REPOSITION => teleport_probe(
             next, si, cap_in,
-            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach),
+            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach, None),
         None => None,
     };
     let Some(to) = to else { return false; };
@@ -3649,10 +3649,44 @@ pub fn teleport_candidate_in_range(cap_in: f64, from: V3, point: V3) -> bool {
     point != from && geom::length(geom::sub(point, from)) as f64 / IN2M <= cap_in + 1e-3
 }
 
+/// World XZ metres from the table. The provider includes ruin walls absent from
+/// the solid tier grid, which still checks each translated model independently.
+#[derive(Default)]
+pub struct TeleportClearance {
+    pub radius: f64,
+    pub walls: Vec<crate::terrain::WallSeg>,
+    pub discs: Vec<([f32; 2], f64)>,
+}
+
+pub struct TeleportObstacle {
+    pub centre: [f32; 2],
+    pub radius: f64,
+    pub own: bool,
+    pub reserve: bool,
+    pub aircraft: bool,
+    pub target: bool,
+}
+
+impl TeleportClearance {
+    /// GF 3.6.1 p.1 Movement. A charge waives only the inch, never base overlap.
+    pub fn add_model(&mut self, model: TeleportObstacle) {
+        if model.own || model.reserve || model.aircraft { return; }
+        let gap = if model.target { 0.0 } else { UNIT_SPACING_IN * IN2M };
+        self.discs.push((model.centre, model.radius + gap + self.radius));
+    }
+
+    pub fn allows(&self, p: [f32; 2]) -> bool {
+        use crate::mv::geom2::{distance_to, point_seg_distance};
+        !self.walls.iter().any(|w| point_seg_distance(p, w[0], w[1]) <= self.radius + 0.002)
+            && !self.discs.iter().any(|&(c, r)| distance_to(p, c) < r)
+    }
+}
+
 /// The bounded probe set (design §3): objective clamp, away-from-threat,
 /// first cover bearing, self-carried EV heuristic; best landing past margin.
 pub(crate) fn teleport_probe(
     next: &State, si: usize, cap_in: f64, terrain: Option<&Terrain>, hero_attach: bool,
+    table: Option<&TeleportClearance>,
 ) -> Option<[f64; 2]> {
     let from = geom::centre(&next.positions[si]);
     let chain = teleport_chain(next, si, hero_attach); // L-RF1 F7: the models the beat moves
@@ -3692,6 +3726,7 @@ pub(crate) fn teleport_probe(
     let stay = ev_at(from);
     probes.iter().copied()
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
+        .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
