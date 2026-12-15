@@ -76,7 +76,7 @@ pub const REACH_PULL_AHEAD: usize = 6;
 /// exempted — a recorded `opts["zones"]` entry, already resolved to a disc.
 pub const NO_OWNER: u32 = 0;
 
-/// The owner bit of roster index `i`. `BattleSim._spacing_fraction`'s exemptions
+/// The owner bit of roster index `i`. `sim::spacing_fraction`'s exemptions
 /// are per GROUP (the mover plus its attached heroes plus its host,
 /// sim.rs:295-299), which is a SET, not one index — so ownership travels as a
 /// bit and the query carries two masks. A roster beyond 32 units simply cannot
@@ -92,8 +92,8 @@ pub fn owner_bit(i: usize) -> u32 {
 }
 
 /// One no-go disc. `r_body` is the obstacle itself, `r_buf` the same disc with
-/// the 1" unit-spacing buffer — the split `BattleSim._spacing_fraction`
-/// (battle_sim.gd:550-620) makes, where a CHARGE victim projects body-only so
+/// the 1" unit-spacing buffer — the split `sim::spacing_fraction`
+/// makes, where a CHARGE victim projects body-only so
 /// the charge may end in base contact.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Disc {
@@ -114,7 +114,7 @@ pub struct ReachQuery {
     /// The moving unit's clearance — its largest base radius (+ the planner's
     /// `CLEARANCE_EPS_IN` when the caller has it), inches.
     pub radius: f64,
-    /// The arc-length allowance, inches. `_walk_offset` spends ARC against this,
+    /// The arc-length allowance, inches. `pull::walk_offset` spends ARC against this,
     /// which is why the terrain multipliers steer the route but never pay for it.
     pub band: f64,
     /// The p.11 per-polyline difficult cap (`opts["difficult_cap_in"]`), or 0
@@ -909,7 +909,7 @@ pub fn polyline_arc(path: &[V2]) -> f64 {
     total
 }
 
-/// The point `budget` inches along the polyline — `_walk_offset`'s spend, with
+/// The point `budget` inches along the polyline — `pull::walk_offset`'s spend, with
 /// no obstacle test (the polyline is already clear).
 pub fn walk_to(path: &[V2], budget: f64) -> V2 {
     if path.is_empty() {
