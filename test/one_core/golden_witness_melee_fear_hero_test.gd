@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
-## P4.D-47b - the golden witness of Fear and a joined hero in melee, on the OLD table path.
+## P4.D-47b - the golden witness of Fear and a joined hero in melee.
 ##
-## Companion of golden_witness_test.gd (same boot, same kill switch): it replays family `melee_fear_hero`
+## Companion of golden_witness_test.gd: it replays family `melee_fear_hero`
 ## (the AI charge through the core's door, the player's charge through the human charge door; the consolidation cases of
 ## the deleted single table functions stay in the fixture as their frozen record) and compares with test/fixtures/one_core/golden_melee_fear_hero.json.
 ## A fault the witness must notice is planted in a copy of the fixture, so the grid is shown to fail, not assumed to.
@@ -20,12 +20,9 @@ static var _captured: Dictionary = {}
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
-var _saved_flag: String
 
 
 func before_test() -> void:
-	_saved_flag = OS.get_environment("NML_ONE_CORE_ACTIVATION")
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
 	CoreActivation._env = -1
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -33,11 +30,10 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	assert_bool(Harness.configure(_main)).override_failure_message(
-		"the kill switch is on: this suite must run the old table path").is_true()
+		"the golden witness needs a live core activation table").is_true()
 
 
 func after_test() -> void:
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", _saved_flag)
 	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

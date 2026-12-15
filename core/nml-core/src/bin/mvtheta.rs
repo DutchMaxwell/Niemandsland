@@ -3,9 +3,9 @@
 //! Replays the three per-model stages the flow's trace records and compares
 //! each against the recording:
 //!
-//!   theta  `_theta_star_b`  (movement_planner.gd:1341) -> `trace.flow[].theta`
-//!   pull   `string_pull`    (:1464, charge append :1117) -> `.taut`
-//!   walk   `_walk_offset`   (:1497) -> `.walked`
+//!   theta  `theta_star_b` (mv/theta.rs) -> `trace.flow[].theta`
+//!   pull   `string_pull` (including the charge append) -> `.taut`
+//!   walk   `walk_offset` (mv/pull.rs) -> `.walked`
 //!
 //! EVERY STAGE IS FED ITS OWN RECORDED INPUT — the pull replays the recorded
 //! Theta* path, the walk replays the recorded taut path — so a regression in one
@@ -21,7 +21,7 @@
 //!   --guard=N          run with `fast_planner_guard = N` (shipped: 320)
 //!   --pull-break       `string_pull` BREAKS on a too-dear shortcut instead of
 //!                      skipping it
-//!   --bisect=N         `_furthest_clear` bisection steps (shipped: 14)
+//!   --bisect=N         `furthest_clear` bisection steps (shipped: 14)
 //!   --walk-eps-swap    `spent + leg + EPS <= allowance` instead of
 //!                      `spent + leg <= allowance + EPS`
 //!   --bench            micro-bench instead of the gate

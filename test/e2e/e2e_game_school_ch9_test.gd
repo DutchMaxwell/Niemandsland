@@ -93,6 +93,15 @@ func test_s09_four_steps_complete(timeout := 120000) -> void:
 	Flow.select(_main, bravo)
 	assert_bool(Flow.press(_main, "Activate")).is_true()
 	Flow.set_mode(_main, ObjectManager.MovementCap.RUSH)
+	# Both squads must stay visible for the comparison of the two objectives.
+	await get_tree().create_timer(0.6).timeout
+	var panel: Rect2 = _main.unit_dock.presented_rect()
+	assert_bool(panel.has_area()).is_true()
+	for squad: GameUnit in [alpha, bravo]:
+		for model in squad.get_alive_models():
+			var point := _main.get_viewport().get_camera_3d().unproject_position(model.node.global_position)
+			assert_bool(panel.has_point(point)).override_failure_message(
+				"Bravo's card hides %s at %s" % [squad.get_name(), point]).is_false()
 	await Flow.drag(_main, get_tree(), bravo, 0.0, -8.0)
 	assert_bool(Flow.press(_main, "End activation")).is_true()
 	assert_bool(await _wait_index(2)).override_failure_message("Bravo within 3 of the right marker and the round over: index=%d round=%d dists=%s" % [

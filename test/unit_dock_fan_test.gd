@@ -160,3 +160,12 @@ func test_refit_recenters_panel_after_early_mislayout() -> void:
 	var vp_x: float = dock.get_viewport_rect().size.x
 	var expected: float = (vp_x - dock._strip_panel.size.x) * 0.5
 	assert_float(dock._strip_panel.position.x).is_equal_approx(expected, 1.0)
+
+
+func test_regular_table_keeps_the_presented_card_centred() -> void:
+	var dock := _dock_with_units(["Alpha"])
+	dock.present_unit(dock.army_manager.game_units["Alpha"])
+	await get_tree().create_timer(0.6).timeout
+	var card := dock.presented_rect()
+	assert_bool(card.has_area()).is_true()
+	assert_float(card.get_center().x).is_equal_approx(dock.get_viewport_rect().get_center().x, 1.0)

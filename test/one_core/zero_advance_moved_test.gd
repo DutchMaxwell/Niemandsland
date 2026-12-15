@@ -37,11 +37,9 @@ func after_test() -> void:
 	_runner = null
 
 
-## One Advance of the shooter planned by `execute_intent` (`walk` = the goal is 8 in away, else the shooter's own centre), then its
-## volley at the foe through the table (`door` false) or the core (`door` true). Returns the planner's `moved` and the volley's lines.
-func _advance(walk: bool, door: bool, seed: int) -> Dictionary:
+## Walk toward a distant goal or stand on the objective, then resolve the seeded volley.
+func _advance(walk: bool, seed: int) -> Dictionary:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1 if door else 0
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 5, "x_in": -6.0}, true), GUN)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 5, "x_in": 6.0}, true), {})
 	var sc: SoloController = _main.solo_controller
@@ -50,6 +48,9 @@ func _advance(walk: bool, door: bool, seed: int) -> Dictionary:
 	var report := {"unit": att, "action": AiDecision.Action.ADVANCE, "can_shoot": true}
 	sc.execute_intent({"unit": att, "action": AiDecision.Action.ADVANCE, "target": foe, "goal": goal, "band_in": 6.0, "to_objective": true,
 		"enemy_dist_in": 12.0, "shoot_range_in": 24.0, "shoot": true, "source": "ai"}, report)
+	# The walking control skips the animation that stamps the executed move before shooting.
+	if not sc.last_move_paths.is_empty():
+		att.unit_properties["moved_round"] = _main.opr_army_manager.current_round
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -69,21 +70,53 @@ func _said(r: Dictionary, needle: String) -> bool:
 	return (r["lines"] as Array).any(func(l: Variant) -> bool: return str(l).contains(needle))
 
 
-## RED before the fix: the planner calls a zero-inch Advance moved, and the volley says the unit "did not Hold" (a false sentence for a unit
-## that stood still). Green: not moved, no such line, and the core's volley reads the same lines as the table's. Control: a real 8 in Advance is
-## moved on both sides and still says it.
+## Five models fire three dice each at 4+. Seeds 3, 4 and 5 give 10, 8 and 11 hits.
+## Five saves in each case leave only seed 4 with survivors and a morale check.
+# Snapshot pin: volley logs read on main at 573e44137 (docs/adr/0005-snapshot-pins.md).
+const VOLLEY_LINES := {
+	3: [
+		"COMBAT|Att fires at Def",
+		"COMBAT|AI (Att): 6 6 6 5 5 4 4 4 4 4 3 2 1 1 1 → 10 hits (4+)",
+		"COMBAT|Att fires Rifle at Def — 10 hits",
+		"COMBAT|Def saves on 4+",
+		"COMBAT|AI (Def) defends: 6 6 5 5 4 3 3 3 3 1 → 5 blocks (4+)",
+		"COMBAT|Def takes 5 wounds (0/5)",
+		"COMBAT|Def destroyed",
+	],
+	4: [
+		"COMBAT|Att fires at Def",
+		"COMBAT|AI (Att): 6 5 5 4 4 4 4 4 3 3 2 2 2 1 1 → 8 hits (4+)",
+		"COMBAT|Att fires Rifle at Def — 8 hits",
+		"COMBAT|Def saves on 4+",
+		"COMBAT|AI (Def) defends: 6 6 5 4 4 3 3 3 → 5 blocks (4+)",
+		"COMBAT|Def takes 3 wounds (2/5)",
+		"COMBAT|Def loses 3 models (2/5)",
+		"COMBAT|AI (Def): 2 → failed (4+)",
+		"COMBAT|Def fails morale — Shaken",
+	],
+	5: [
+		"COMBAT|Att fires at Def",
+		"COMBAT|AI (Att): 6 6 6 6 6 6 6 5 5 4 4 2 2 1 1 → 11 hits (4+)",
+		"COMBAT|Att fires Rifle at Def — 11 hits",
+		"COMBAT|Def saves on 4+",
+		"COMBAT|AI (Def) defends: 6 5 5 5 4 3 3 3 2 1 1 → 5 blocks (4+)",
+		"COMBAT|Def takes 5 wounds (0/5)",
+		"COMBAT|Def destroyed",
+	],
+}
+
+
 @warning_ignore('unused_parameter')
-func test_an_advance_that_left_every_model_in_place_is_not_moved_on_either_side(timeout := 300000,
+func test_an_advance_that_left_every_model_in_place_fires_as_stationary(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
 	for seed in [3, 4, 5]:
-		var table := await _advance(false, false, seed)
-		var core := await _advance(false, true, seed)
-		assert_int(int(table["paths"])).override_failure_message("the fixture must plan a zero move: %s" % str(table)).is_equal(0)
-		assert_bool(bool(table["moved"])).override_failure_message("seed %d: the planner calls a zero Advance moved" % seed).is_false()
-		assert_bool(_said(table, "did not Hold")).override_failure_message("seed %d: a unit that stood still did not Hold: %s" % [seed, str(table["lines"])]).is_false()
-		assert_array(table["lines"]).override_failure_message("seed %d: table and core volley lines differ" % seed).is_equal(core["lines"])
+		var core := await _advance(false, seed)
+		assert_int(int(core["paths"])).override_failure_message("the fixture must plan a zero move: %s" % str(core)).is_equal(0)
+		assert_bool(bool(core["moved"])).override_failure_message("seed %d: the planner calls a zero Advance moved" % seed).is_false()
+		assert_bool(_said(core, "did not Hold")).override_failure_message("seed %d: a unit that stood still did not Hold: %s" % [seed, str(core["lines"])]).is_false()
+		assert_array(core["lines"]).override_failure_message("seed %d: stationary volley differs from the frozen log" % seed).is_equal(VOLLEY_LINES[seed])
 		assert_bool(_said(core, "Att fires Rifle at Def")).override_failure_message("seed %d: the core's volley fired: %s" % [seed, str(core["lines"])]).is_true()
-	var walked := await _advance(true, false, 3)
+	var walked := await _advance(true, 3)
 	assert_bool(bool(walked["moved"])).override_failure_message("control: an Advance that walked is moved").is_true()
 	assert_int(int(walked["paths"])).is_greater(0)
 	assert_bool(_said(walked, "did not Hold")).override_failure_message("control: a moved Indirect unit says it did not Hold").is_true()
