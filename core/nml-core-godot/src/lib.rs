@@ -833,6 +833,14 @@ impl NmlCore {
     }
 
     #[func]
+    fn coordinate_reservation(&self, offered: PackedInt64Array, chosen: i64, ai: bool) -> VarDictionary {
+        let Some(r) = nml_core::round::coordinate_reservation(offered.as_slice(), chosen, ai) else {
+            return VarDictionary::new();
+        };
+        vdict! { "via_coordinate" => r.via_coordinate, "hold" => r.hold, "forced" => r.forced }
+    }
+
+    #[func]
     fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
         GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
