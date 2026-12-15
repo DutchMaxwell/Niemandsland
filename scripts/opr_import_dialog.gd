@@ -263,6 +263,10 @@ func _link_button(text: String, colour: Color) -> Button:
 	return b
 
 
+func _points_label(points: int, known: bool) -> String:
+	return "%d PTS" % points if known else "PTS UNKNOWN"
+
+
 ## RECENT LISTS (sheet 04): the stored lists as rows - name, the system's short tag (gold on the table's system), the
 ## points in mono and Load, which puts the stored link into the field and loads it fresh. No list, no section.
 func _fill_recent() -> void:
@@ -288,7 +292,7 @@ func _fill_recent() -> void:
 		var tag := _tag(GameSystem.short(system) if GameSystem.is_known(system) else system,
 			HouseStyle.GOLD if system == table_system else HouseStyle.MUTED)
 		row.add_child(tag)
-		row.add_child(_mono("%d PTS" % int(entry.points), HouseStyle.MUTED))
+		row.add_child(_mono(_points_label(entry.points, entry.get("points_known", true)), HouseStyle.MUTED))
 		var load_button := HouseStyle.button("Load", HouseStyle.BUTTON, 36)
 		load_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 		load_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -406,7 +410,8 @@ func _update_preview() -> void:
 	var air := Control.new()
 	air.custom_minimum_size.y = PREVIEW_GAP
 	_preview_rows.add_child(air)
-	var facts := "%d PTS · %d UNITS" % [_preview_army.points, _preview_army.units.size()]
+	var facts := _points_label(_preview_army.points, _preview_army.points_known)
+	facts += " · %d UNITS" % _preview_army.units.size()
 	if _preview_army.model_count > 0:
 		facts += " · %d MODELS" % _preview_army.model_count
 	_preview_rows.add_child(_mono(facts, HouseStyle.MUTED))
@@ -478,7 +483,7 @@ func _on_import() -> void:
 	# the dialog would otherwise stay on screen over the loading overlay the whole time.
 	var ai_controlled: bool = ai_check != null and ai_check.button_pressed
 	RecentArmyLists.remember({"link": share_link_input.text, "name": army.name, "system": army.game_system_abbrev,
-		"points": army.points if army.points > 0 else army.get_total_points()}, recent_path)
+		"points": army.points, "points_known": army.points_known}, recent_path)
 	hide()
 	_reset_dialog()
 	army_imported.emit(army, player_id, ai_controlled)
