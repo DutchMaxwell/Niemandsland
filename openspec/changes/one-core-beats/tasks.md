@@ -63,6 +63,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `CAST_BEAT_PRIMITIVES` / `cast_chain_clear` / `beat_primitive` deleted, proof in `cast_door_test.gd` and
   `core_surprise_door_test.gd`); the charge half (DOOR-2a): a charge the core takes (`takes_ai_charge`, `charge_door`) leaves
   its Surprise burst and beats to `run_ai_charge` (sent unpaid), proof in `core_surprise_door_test.gd`.
+- [x] 3.6 refactor(beats): prove the standing Dangerous Terrain count against the live sampler.
+  Keep the existing caller in play. Cover a joined unit, remaining wounds and legacy epochs.
 
 ## 4. ai-refusal
 
@@ -150,6 +152,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   Ambush arrivals; rules epoch 136 (`EPOCH_136_ROUND_START_ORDER`, `io.rs` derives a same-round arrival as swept).
 - [x] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat ran on that path): it runs
   the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).
+- [x] 11.5 refactor(round): get the round-start Shaken recovery rule and target together from the core.
+  Preserve joined majorities, the live book's alias order and the owner's tray.
 
 ## 12. Census bookings, 13.12.
 

@@ -1,6 +1,6 @@
 //! MV-4a (one-core-move): the table's move metadata on `Landing::notes`, one fixture per field, and the door's own
 //! legality read of a solved move (`mv::legal::move_illegal`). Each expected number is the table's own reading of the
-//! same move (`SoloController._execute_move`, `_dangerous_count`, `through_toll_verdict`, `_danger_detour`), named in
+//! same move (`Move::execute_from`, `Move::danger_notes`, `Move::stall_toll`, `Move::danger_detour`), named in
 //! the test that asserts it. Metadata only: no recorded act reads it (ADR 0002).
 use super::*;
 use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_92_MELEE_CAUSES};
@@ -65,7 +65,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         (land, dice)
     }
 
-    /// `_cut_fliers_to_rest_legal`: a lone flier whose 12" end lies inside the container is cut back to its first
+    /// `mv::gate::rest_legal_cut`: a lone flier whose 12" end lies inside the container is cut back to its first
     /// rest-legal spot - the table counts 1 and logs "1 model stop short of a container or wall (Flying: ...)". Flying
     /// tests no Dangerous ground (p.13), and the end it lands on is legal.
     #[test]
@@ -79,7 +79,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         assert_eq!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH), vec![]);
     }
 
-    /// AIG-L6b `_retrace_wall_true`: an Advance that cannot pay the climb halts at the ledge and is pulled back along its
+    /// AIG-L6b the wall clamp in `Move::execute_from`: an Advance that cannot pay the climb halts at the ledge and is pulled back along its
     /// route to the first spot its 1" base may rest on (x = 1.92") - the table counts it as `container_cut` 1.
     #[test]
     fn a_model_pulled_back_off_a_container_is_counted_once() {
@@ -92,7 +92,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         assert_eq!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH), vec![]);
     }
 
-    /// #3090 `_danger_detour` A: the right-hand model's route clips a patch mid-route; a goal shift of +k (the table's
+    /// #3090 `Move::danger_detour` A: the right-hand model's route clips a patch mid-route; a goal shift of +k (the table's
     /// side vector (-dz, dx): toward -x on this +z move, the way `a_line_sidesteps_a_dangerous_patch_mid_route` measures
     /// the centroid) clears it. The table logs "sidesteps Dangerous ground (k\" right)" on the full 12" band, no test.
     #[test]
@@ -108,7 +108,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         assert_eq!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH), vec![]);
     }
 
-    /// #3090 `_danger_detour` C: ten models, no shift clears the patch; the expected toll (10 wounds / 6 = 1.67) outweighs
+    /// #3090 `Move::danger_detour` C: ten models, no shift clears the patch; the expected toll (10 wounds / 6 = 1.67) outweighs
     /// the distance given up, so the table logs "stops short of Dangerous ground (r\" of 12.0\", expected toll 1.7 wounds)".
     #[test]
     fn a_stop_short_names_its_reach_and_toll() {
@@ -119,7 +119,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         assert_eq!(land.notes.dangerous_models, 0);
     }
 
-    /// `_dangerous_count` from rules 3.6: an 8" Rush through a ruin flags every mover for the ruin alone, so the table
+    /// `Move::danger_notes` from rules 3.6: an 8" Rush through a ruin flags every mover for the ruin alone, so the table
     /// counts 4 models, rolls the unit's 4 wounds left (`dangerous_dice_for`) and names the Unstable cause
     /// (`last_dangerous_unstable_unit`). The same number the core's own test rolls. Epoch 92 reads the walked route.
     #[test]

@@ -63,7 +63,6 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 	t._real_net = t.main.network_manager
 	t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	t.main.opr_army_manager.current_round = 1
-	CoreActivation._env = 1
 	match seat:
 		"H":
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
@@ -387,7 +386,6 @@ func teardown() -> void:
 	if main.battle_log.entry_added.is_connected(_tap):
 		main.battle_log.entry_added.disconnect(_tap)
 	CoreActivation.reset_all(main)
-	CoreActivation._env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []

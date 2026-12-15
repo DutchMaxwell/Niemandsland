@@ -11,8 +11,8 @@ use crate::spell::cast_success_chance;
     // this unit's position (the spell's range and line of sight are measured
     // THERE, with the rule's casting bonus), as long as this unit isn't
     // Shaken." Table: the engine's spell_candidates origin walk
-    // (solo_controller.gd:4405-4414) and PR 1's mirror-SIM twin + record
-    // (battle_sim.gd `_cast_origins`, the cast act's `origin` key, #826).
+    // and PR 1's mirror-SIM twin + record
+    // (now `sim::cast_origins`, the cast act's `origin` key, #826).
     // Core seam: the cast candidate's origin (sim.rs pick_cast/
     // best_spell_target) and the +1 that rides it, behind the frozen
     // EPOCH_8_PLANNER_MENU. The epoch literals here are 8/7, never
@@ -161,7 +161,7 @@ use crate::spell::cast_success_chance;
     }
 
     /// The cast-attempt event names the conduit origin the way the table does
-    /// (battle_sim.gd `_cast_phase`): `origin.unit` = the roster key, `position`
+    /// (`sim::cast_phase`): `origin.unit` = the roster key, `position`
     /// = the unit centre as [x,y,z] (castparity step 4, decision D2).
     #[test]
     fn the_attempt_event_records_the_conduit_origin() {
@@ -203,8 +203,8 @@ use crate::spell::cast_success_chance;
         let ctx = ctx_of(&statics[2], &st, 2);
         let ev = spell_damage_ev_of(&bolt(), &ctx, crate::acts::CURRENT_RULES_EPOCH);
         // The expectation path walks all THREE D3 faces at weight 1/3 each,
-        // so the landed EV is the chance times the spell's EV (battle_sim.gd
-        // _cast_phase's own note) — with the rule's +1 riding the origin.
+        // so the landed EV is the chance times the spell's EV (the original
+        // cast phase's own note, see `sim::cast_phase`) — with the rule's +1 riding the origin.
         let riden = cast_success_chance(1, 0) * ev;
         let flat = cast_success_chance(0, 0) * ev;
         assert!((damage(&next) - riden).abs() < 1e-9,
@@ -260,7 +260,7 @@ use crate::spell::cast_success_chance;
     }
 
     /// The Shaken gate binds the CONDUIT (the rule's own "isn't Shaken"
-    /// line, PR 1's read at battle_sim.gd `_cast_origins`).
+    /// line, PR 1's read in `sim::cast_origins`).
     #[test]
     fn a_shaken_conduit_is_never_an_origin() {
         let (mut st, statics) = conduit_line(20.0, Some((12.0, true)), None, 8);

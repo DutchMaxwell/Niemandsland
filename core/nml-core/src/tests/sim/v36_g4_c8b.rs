@@ -1,6 +1,6 @@
 //! Rules 3.6 row G4-C8b: the defender's PILE-IN. Once the charger has stood (charge move and snap), every
 //! defender model without base contact moves up to 3" toward contact before any die is rolled — the table's
-//! `SoloController.pile_in` (main.gd `_solo_resolve_ai_charge`, ahead of Counter, Impact and the strikes).
+//! `SoloController.pile_in` (`MoveRules::pile_in_state` in `sim::resolve_with`, ahead of Counter, Impact and the strikes).
 //! From `EPOCH_73_V36`; below it the defender stays where the charge left it. The fixtures run the real
 //! charge on a board (`resolve_stochastic_tray_on_board` with the movement seam), never a hand-set flag.
 

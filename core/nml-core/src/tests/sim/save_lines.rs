@@ -22,7 +22,7 @@ use crate::logline::Category;
 
     /// Per supplied volley: the threshold line before the save dice (stamp 1, main.gd:9823), then at the
     /// landing's stamp (2, before the morale die) the wounds that landed and the models lost, in
-    /// `_solo_apply_wounds`'s order (main.gd:16582-16600). RED: drop a plural `s` and a case fails.
+    /// the table's order (`sim::land_chain_report_said`). RED: drop a plural `s` and a case fails.
     #[test]
     fn a_supplied_volley_says_the_tables_save_and_casualty_lines() {
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };

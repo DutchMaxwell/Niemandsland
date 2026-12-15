@@ -192,7 +192,7 @@ use super::*;
     /// Consumption, melee leg -- `strike_phase` called directly on the
     /// four-unit line with the charger in contact: the BACKFIRE stamp on the
     /// target hands the attacker AP(+1), so the melee saves run at 3+
-    /// (main.gd:6017's `_solo_reckless_ap` fold).
+    /// (the Reckless AP fold in `sim::strike_phase_closest`).
     #[test]
     fn the_backfire_stamp_hands_the_enemy_ap_in_melee() {
         let (mut st, mut statics) = rp_line(7, &[]);

@@ -24,7 +24,7 @@
 //!     655 solving calls the solver never reaches a legal configuration at all,
 //!     so it runs the full budget and the best-of rule can still adopt the very
 //!     last pass.
-//!   * `_project_separate` swept backwards — 290 sweep lists and 255 final
+//!   * `mv::form::project_separate` swept backwards — 290 sweep lists and 255 final
 //!     position sets diverge. Gauss-Seidel is the algorithm, not an artefact:
 //!     the pair loop reads the positions its earlier pairs already pushed.
 //!   * the p.11 cap moved by ONE plan cell — +1" leaves 219 calls wrong (147
@@ -303,9 +303,9 @@ fn the_forbid_set_is_the_solvers_own_and_a_charge_ignores_it() {
     assert_eq!(charge.best, pos);
 }
 
-/// `_wall_zone_blocked` is `step_blocked` MINUS the avoid-cell tests: a model
+/// `mv::form::wall_zone_blocked` is `step_blocked` MINUS the avoid-cell tests: a model
 /// may legally REST in Difficult, so only walls and spacing discs veto a
-/// projection (movement_planner.gd:1560-1571).
+/// projection.
 #[test]
 fn a_projection_step_is_gated_by_walls_and_zones_only() {
     let walls: Vec<Wall> = vec![[[11.0, 0.0], [11.0, 20.0]]];

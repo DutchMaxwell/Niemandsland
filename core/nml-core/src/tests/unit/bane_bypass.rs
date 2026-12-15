@@ -3,7 +3,7 @@ use super::*;
     /// Audit 2026-09-13 §2.3 — Bane-primitive aliases (Bestial, Mischievous,
     /// Scrapper, Vicious) carry `reroll_save_sixes` but NOT `bypass_regen`;
     /// the book gives the regen bypass only to the printed Bane. The resolver
-    /// regen split (dice.rs `_solo_ignores_regen`'s twin) reads the alias
+    /// regen split (before the fix in `dice::resolve_volley_with_pick_label`) reads the alias
     /// stamp's `bane` flag today, so a Bestial carrier's wounds skip the
     /// defender's Regeneration dice entirely.
     ///
@@ -80,7 +80,7 @@ use super::*;
     /// weapon profile builder stamped only `bane`, so a Bane weapon rolled the
     /// defender's regen dice at every epoch (the m3_oracle_v2 replay gate
     /// test_rows.py: `my_melee_in` 2.43 vs 2.92 recorded). The table never
-    /// split it: main.gd `_solo_ignores_regen` reads the weapon's own "Bane".
+    /// split it: its Regeneration bypass reads the weapon's own "Bane".
     #[test]
     fn a_weapon_printed_bane_bypasses_regeneration_at_every_epoch() {
         let att = Ctx { quality: 2, models: 1, ..Default::default() };

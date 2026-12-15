@@ -42,12 +42,10 @@ func before_test() -> void:
 	_main._autosave_controller.set_lesson_paused(true)
 	SoloHarness.controller(_main)
 	_main.solo_controller.game_rounds = ROUNDS
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	OS.unset_environment("NML_ONE_CORE_HOTSEAT")
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
@@ -69,7 +67,6 @@ func _clear_units() -> void:
 ## A clean table for `seed`: fresh units, round 1, the same RNG seeds, no leftover turn, mission or session state.
 func _reset(seed: int) -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1
 	OS.set_environment("NML_ONE_CORE_HOTSEAT", "0")   # the retired switch, set: a hot-seat table must stay the core's
 	_sessions = 0
 	_volleys = 0

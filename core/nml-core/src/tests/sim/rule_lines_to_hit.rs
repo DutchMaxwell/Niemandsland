@@ -77,7 +77,7 @@ use crate::unit::ShotModNote;
         assert!(lines.iter().all(|l| !l.starts_with("Def takes")), "Takedown wounds must not emit a takes-wounds line: {lines:?}");
     }
 
-    /// The table's `_solo_unstoppable_fold` says its fold once per weapon with the same three shapes: a minus from another source swallowed, the
+    /// Unstoppable in `dice::resolve_volley_with_pick_label` says its fold once per weapon with the same three shapes: a minus from another source swallowed, the
     /// shooter's own minus kept, both at once. A weapon's own Unstoppable used to stay silent in the core (the mark and aura say their own lines).
     #[test]
     fn a_weapons_own_unstoppable_names_its_fold_in_the_tables_three_shapes() {

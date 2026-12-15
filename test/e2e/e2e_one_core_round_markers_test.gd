@@ -15,12 +15,9 @@ const SIDE := {"models": 1, "quality": 4, "defense": 4, "tough": 1, "x_in": 0.0,
 var _runner: GdUnitSceneRunner
 var _main: Node = null
 var _root_before: Array = []
-var _saved_env := -1
 
 
 func before_test() -> void:
-	_saved_env = CoreActivation._env
-	CoreActivation._env = 1
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -40,7 +37,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = _saved_env
 	SoloController.mission_reset("end", {})
 	if is_instance_valid(_main):
 		RoundHarness.reset_round_state(_main)

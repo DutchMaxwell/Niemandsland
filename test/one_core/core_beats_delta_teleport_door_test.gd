@@ -50,13 +50,11 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
 
 func after_test() -> void:
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	CoreActivation.legacy.clear()
@@ -110,7 +108,6 @@ func _run_utility(rule: String, sys: String, faction: String, foe_models: int, s
 	Harness._free_units(_main, units)
 	SoloHarness.clear_spell_mods(_main)
 	_main.solo_controller._peeked_unit = null
-	CoreActivation._env = 1
 	await _main.get_tree().process_frame
 	return out
 
@@ -210,7 +207,6 @@ func _run_teleport(rule: String, sys: String, faction: String, seed_n: int) -> D
 	_main.solo_controller.terrain_type_at = prev_terrain
 	Harness._free_units(_main, units)
 	_main.solo_controller._peeked_unit = null
-	CoreActivation._env = 1
 	await _main.get_tree().process_frame
 	return out
 
@@ -271,7 +267,6 @@ func test_repeat_round_teleport_restamps_activation_serial_and_target_when_prior
 	# Multi-round regression: on round 2+, `teleport_used_this_activation` is still true at `CoreActivation.capture`
 	# (cleared only later by `_solo_plan_teleport`). The core must still report `delta.teleport_used = true` so
 	# `_land_teleport` updates `teleport_used_this_activation`, `teleport_activation`, and `teleport_to`.
-	CoreActivation._env = 1
 	var prev_terrain: Callable = _main.solo_controller.terrain_type_at
 	_main.solo_controller.terrain_type_at = func(p: Vector3) -> int:
 		return TerrainRules.TerrainType.RUINS if (p.x >= -6.0 * IN2M and p.x <= 0.0) else TerrainRules.TerrainType.NONE

@@ -194,7 +194,7 @@ pub struct NmlCore {
     dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
-fn movement_registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
+fn registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
     nml_core::rules::Entry {
         primitive: entry.get("primitive").and_then(|v| {
             v.try_to::<GString>().ok().map(|s| s.to_string())
@@ -1798,6 +1798,25 @@ impl NmlCore {
             rules_epoch.max(0) as u32)
     }
 
+    /// Read the live book entries, including the table's faction aliases and edition.
+    #[func]
+    fn round_start_recovery(&self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let (host, heroes) = plain::rules_unit(&view);
+        let entry = |key: &str| {
+            registry_entry(&view.get(key).unwrap_or_default().try_to::<VarDictionary>().unwrap_or_default())
+        };
+        let aliases: Vec<_> = plain::any_array(&view.get("aliases").unwrap_or_default()).iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok())
+            .map(|row| (plain::text(&row.get("name").unwrap_or_default()), registry_entry(&row)))
+            .collect();
+        let empty = plain::flag(&view.get("book_empty").unwrap_or_default());
+        match nml_core::unit::table_round_recovery(&host, &heroes, rules_epoch.max(0) as u32, empty,
+            &entry("battleborn"), &entry("steadfast"), &aliases) {
+            Some((name, target)) => vdict! { "rule" => name.as_str(), "target" => target },
+            None => VarDictionary::new(),
+        }
+    }
+
     /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
     #[func]
     fn movement_rule_names(&self, rules: PackedStringArray) -> PackedStringArray {
@@ -1909,6 +1928,36 @@ impl NmlCore {
             let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
             i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
         })
+    }
+
+    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node.
+    #[func]
+    fn standing_dangerous(
+        &self, rows: PackedFloat64Array, flags: VarDictionary, rules_epoch: i64, type_at: Callable,
+    ) -> VarDictionary {
+        use nml_core::dangerous::{standing_dangerous, StandingModel, StandingStatus};
+        let (models, tail) = rows.as_slice().as_chunks::<7>();
+        if !tail.is_empty() {
+            return VarDictionary::new();
+        }
+        let members = models.iter().map(|m| StandingModel {
+            base: (m[6] != 0.0).then_some(([m[0] as f32, m[1] as f32, m[2] as f32], m[3])),
+            tough: m[4] as i64,
+            wounds: m[5] as i64,
+        });
+        let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let status = StandingStatus {
+            aircraft: flag("aircraft"), flying: flag("flying"), reserve: flag("reserve"),
+            embarked: flag("embarked"), debuff: flag("debuff"),
+        };
+        let (models, dice) = standing_dangerous(members, status, u32::try_from(rules_epoch).unwrap_or(0), |p| {
+            if !type_at.is_valid() {
+                return nml_core::terrain::NONE;
+            }
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        });
+        vdict! { "models" => models, "dice" => dice }
     }
 
     /// Epoch-aware Grounded Speed terrain check (`terrain::grounded_in_terrain_at_epoch`): below `EPOCH_76_MOVE_FIXES`
@@ -2250,7 +2299,7 @@ impl NmlCore {
             delta: [delta.x, delta.y, delta.z], consumed: unpack(consumed), applied: unpack(applied),
         };
         let rows = names.as_slice().iter().zip(entries.iter_shared()).map(|(name, entry)| {
-            (name.to_string(), movement_registry_entry(&entry))
+            (name.to_string(), registry_entry(&entry))
         });
         let grounded = |within| {
             let sample = terrain.get("terrain_at")?.try_to::<Callable>().ok()?;
@@ -2275,7 +2324,7 @@ impl NmlCore {
     fn permanent_move_band_key(
         &self, base_name: GString, entry: VarDictionary, applied_keys: PackedStringArray,
     ) -> Variant {
-        let parsed = movement_registry_entry(&entry);
+        let parsed = registry_entry(&entry);
         let applied: Vec<String> = applied_keys.as_slice().iter().map(|s| s.to_string()).collect();
         nml_core::unit::permanent_move_band_key(&base_name.to_string(), &parsed, &applied)
             .map_or_else(Variant::nil, |k| GString::from(k.as_str()).to_variant())
@@ -3585,6 +3634,12 @@ impl NmlCore {
             ..Default::default()
         };
         nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
+    }
+
+    /// Reanimation preflight on the live host and its attached heroes, before capture.
+    #[func]
+    fn reanimation_start_candidate(&self, lines: VarArray, book_empty: bool, mapped: bool) -> bool {
+        nml_core::activation::reanimation_start_candidate(&rule_strings(&lines), book_empty, mapped)
     }
 
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).

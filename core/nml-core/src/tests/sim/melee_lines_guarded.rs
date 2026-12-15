@@ -15,8 +15,8 @@ use crate::unit::CondAp;
         tray.all_lines().into_iter().map(|l| l.text).collect()
     }
 
-    /// A defender with a Guarded-family rule says the +1 Defense a charge from over 6" gives it, once, before the strikes (the table's
-    /// `_solo_melee_strike_phase`); a strike-back (the defender charged nobody) pays and says nothing. RED: the strike says no such line.
+    /// A defender with a Guarded-family rule says the +1 Defense a charge from over 6" gives it, once, before the strikes (see
+    /// `sim::strike_phase_closest`); a strike-back (the defender charged nobody) pays and says nothing. RED: the strike says no such line.
     #[test]
     fn a_guarded_defender_names_the_charge_bonus() {
         let sturdy = |s: &mut [UnitStatic]| {

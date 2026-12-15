@@ -59,7 +59,7 @@ use super::*;
     }
 
     /// The debuffed enemy's OWN shooting context, folded live off the state —
-    /// the read `dice.rs` adds `att.hit_mod` from (`_solo_hit_mod_info`'s
+    /// the read `dice.rs` adds `att.hit_mod` from (the table hit modifier's
     /// core twin). ctx_live indexes `state.roster.profile[i]` into the
     /// statics slice, so the WHOLE fixture's slice rides, not a one-unit one.
     fn attacker_ctx(st: &crate::state::State, statics: &[UnitStatic], i: usize, epoch: u32) -> Ctx {

@@ -67,7 +67,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	_a = _human("Rifles", 10, 0.0, 901)
 	_b = _human("Scouts", 3, -14.0, 951)
 	_foe = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 5, "x_in": 12.0}),
@@ -85,7 +84,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	_main.network_manager = _real_net
 	_main.object_manager._network_manager = _real_om_net
 	_main.radial_menu_controller.network_manager = _real_radial_net

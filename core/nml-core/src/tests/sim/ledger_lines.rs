@@ -27,7 +27,7 @@ use super::volley_landings::volley_line;
     }
 
     /// Ledger 4 (16 cells: Guarded, Sturdy, Versatile Defense): the table says the over-9" Defense line right after the Defense parts and
-    /// BEFORE the announce (`_solo_resolve_ai_volley`); the fold said it after. RED on main: the line stood behind "Att fires at Def".
+    /// BEFORE the announce (`dice::say_guarded`); the fold said it after. RED on main: the line stood behind "Att fires at Def".
     #[test]
     fn the_over_nine_defense_line_stands_before_the_announce() {
         for name in ["Guarded", "Sturdy", "Versatile Defense"] {

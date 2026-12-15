@@ -6,9 +6,9 @@ use super::*;
     // unmodified roll of 1 that enemies roll when blocking hits from this
     // model's weapons in melee, this model may roll +1 attack with that
     // weapon. This rule doesn't apply to newly generated attacks."
-    // Table: `_solo_last_save_ones` main.gd:5969, the count at :6505-6509,
-    // the trigger in the strike loop at :6162-6189 (no-recursion reset at
-    // :6184). Core seam: the melee fold's own save batches (dice.rs).
+    // Table: the save-ones count (now `dice::fresh_save_ones`),
+    // the trigger in the strike loop (no-recursion reset
+    // after the extra attacks). Core seam: the melee fold's own save batches (`dice::resolve_melee_leg_wipe`).
     // One RED/GREEN test through the REAL registry, plus one epoch test.
     // The epoch literals here are 7/6, never `CURRENT_RULES_EPOCH`, so a
     // wave-5 bump cannot re-date what these assertions mean.

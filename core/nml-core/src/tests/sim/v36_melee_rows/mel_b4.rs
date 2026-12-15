@@ -1,6 +1,6 @@
 //! FAB-B4 tests (rules 3.6, lane melee): from `EPOCH_73_V36` a defender whose every melee weapon is a
 //! SPENT Limited weapon counts as "no melee" — it neither strikes back nor is made Fatigued, the table's
-//! `_solo_strike_back_block` "spent" read. Below the gate the old behaviour stands.
+//! "spent" strike-back read in `sim::tray_charge_closest`. Below the gate the old behaviour stands.
 use super::super::*;
 use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 

@@ -1,6 +1,6 @@
 use super::*;
 
-    // A2 (`EPOCH_72_PLAYTEST_RULES`, the table's #1912 in `_solo_shooting_morale`): at the end of an
+    // A2 (`EPOCH_72_PLAYTEST_RULES`, the table's #1912 in `sim::shooting_morale_trigger`): at the end of an
     // activation in which a unit takes WOUNDS that leave it at half or less of its starting size it
     // tests morale (GF v3.5.1 p.10) — not only when a model fell. Below 72 the old trigger replays.
 

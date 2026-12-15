@@ -4,10 +4,10 @@
 //! comparison over all 16 games with `cargo run --release --bin mvtheta -- <paths>`.
 //!
 //! WHAT IS JUDGED. `MoveRecorder.trace_model` (move_recorder.gd:198) records the
-//! polyline `_theta_star_b` returned, so every trace entry is a search whose
+//! polyline `mv::theta::theta_star_b` returned, so every trace entry is a search whose
 //! ANSWER is known. Its INPUTS are rebuilt by `mv::replay`, which marks the
 //! entries trace v1 cannot pin down (the body discs of a model that
-//! `_pull_into_placed` may have moved) — those are counted, never guessed at.
+//! `mv::flow::pull_into_placed` may have moved) — those are counted, never guessed at.
 //! Positions are f32 on both sides, so the comparison is exact equality.
 //!
 //! WHAT THE RED PROOFS FOUND (16 games, trace v2: 11 758 searches, 9 905 pop
@@ -16,7 +16,7 @@
 //!   * `fast_planner_guard` 640 instead of 320 — 239 paths and 4 972 pop
 //!     records diverge. The truncation is the contract.
 //!   * a strict open-list compare — only 2 PATHS move, but 1 119 POP RECORDS
-//!     do. The EPS rule plus `_cell_before` decides which node is expanded far
+//!     do. The EPS rule plus `mv::theta::cell_before` decides which node is expanded far
 //!     more often than it decides the answer; without the node-level gate the
 //!     rule looks inert.
 //!   * swapping THETA_DIAG entries — 0 paths AND 0 pop records move, over four
@@ -193,7 +193,7 @@ fn red_a_the_open_list_eps_rule_breaks_an_exact_tie_by_cell_order() {
     let fine = CellSet::default();
     let o = tie_opts(&zones, &fine);
     // Two expansions: the second pop chooses between (1,0) and (0,1), which now
-    // carry an EXACTLY equal f. The shipped rule takes the `_cell_before`
+    // carry an EXACTLY equal f. The shipped rule takes the `mv::theta::cell_before`
     // smaller one — (0,1) — even though (1,0) was found first; a strict
     // `f < best_f` keeps (1,0).
     let cfg = ThetaCfg::of(true, 2);

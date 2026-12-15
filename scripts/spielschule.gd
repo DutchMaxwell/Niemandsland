@@ -36,9 +36,15 @@ const OPENING_VIEWS := {
 
 ## Keep the opening camera on the action. Each tag fits or stays beyond the shot.
 static func frame_tray_labels(chapter_id: String, trays: Dictionary) -> void:
+	const RIM_X := OPRArmyManager.TRAY_SIZE_INCHES * OPRArmyManager.INCHES_TO_METERS * 0.5 - 0.04
+	if chapter_id == "S-03" and trays.has(1):
+		# The practice army has just one tray. Its name already fits the deployment view.
+		var scout := (trays[1] as Node3D).get_node("AmbushScoutLabel_Scout") as Label3D
+		scout.position.x = RIM_X
+		scout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		return
 	if not trays.has(1) or not trays.has(2):
 		return
-	const RIM_X := OPRArmyManager.TRAY_SIZE_INCHES * OPRArmyManager.INCHES_TO_METERS * 0.5 - 0.04
 	for pid in [1, 2]:
 		var tray: Node3D = trays[pid]
 		var inward := 1.0 if pid == 1 else -1.0
