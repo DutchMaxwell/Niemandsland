@@ -17616,15 +17616,19 @@ func _on_units_dropped(moves: Array) -> void:
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
+	var inches := PackedFloat64Array()
+	var placement := false
 	for mv in moves:
-		if CoreActivation.take_push_drop(self, mv):   # step 29e-1: the push spot is the drop, not a move of that unit
-			return
-		if CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)):
-			return   # step 29e-2a: placing the rest after a push is no move of that unit
-	for mv in moves:
-		if float((mv as Dictionary).get("inches", 0.0)) <= 0.1:
-			continue
-		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		# A push consumes its answer. Stop at the first push, replacement or fall.
+		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)):
+			placement = true
+			break
+		inches.append(float((mv as Dictionary).get("inches", 0.0)))
+	var stamps: Dictionary = CoreActivation.rules_core().human_drop_stamps(inches, placement)
+	if stamps["placement"]:
+		return
+	for index in stamps["indices"]:
+		var unit := UnitUtils.get_game_unit((moves[index] as Dictionary).get("node") as Node3D)
 		if unit != null:
 			_sync_unit_property(unit, "moved_round", opr_army_manager.current_round)   # MP: the other table's AI shoots at a unit that moved
 			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.

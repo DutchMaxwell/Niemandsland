@@ -110,6 +110,8 @@ file).
 - [x] 2.6 MV-9c (B2): the GDScript corridor probe is deleted: `_charge_path_probe_impl` and the two functions only it calls,
   `charge_snap_fits_unit_budget` and `charge_snap_failed_clauses`; their unit cases in
   `test/solo_charge_corridor_gate_test.gd` go with them. Flips row (e).
+- [x] 2.7 refactor(movement): ask the core which human drops set both round stamps. Preserve the
+  click tolerance, whole-batch placement handling, peer updates and crossing callbacks.
 
 ## 3. The decision
 
