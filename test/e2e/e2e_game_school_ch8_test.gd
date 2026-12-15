@@ -267,3 +267,43 @@ func test_landmarks_frame_both_forests_without_changing_the_rules_terrain(timeou
 	var terrain := AiActRecorder.terrain_line_of(overlay)
 	overlay.update_placed_objects([], overlay.table_size_feet, overlay.grid_rotation_degrees)
 	assert_dict(AiActRecorder.terrain_line_of(overlay)).is_equal(terrain)
+
+
+func test_advance_card_leaves_the_squad_and_forest_drag_clear(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	Flow.set_mode(_main, ObjectManager.MovementCap.ADVANCE)
+	await get_tree().create_timer(0.6).timeout
+	var card: Rect2 = _main.unit_dock.presented_rect()
+	assert_bool(card.has_area()).is_true()
+	var camera := _main.get_viewport().get_camera_3d()
+	for model in _alive_nodes(alpha):
+		var start := camera.unproject_position(model.global_position)
+		var end := camera.unproject_position(model.global_position + Vector3.FORWARD * 6.0 * INCH)
+		var path := Rect2(start, end - start).abs().grow(8.0)
+		assert_bool(card.intersects(path)).override_failure_message(
+			"Alpha's card covers the drag from %s to %s" % [start, end]).is_false()
+
+	_main.hamburger_button.pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	assert_bool(_main.left_panel_scroll.visible).is_true()
+	assert_bool(_main.unit_dock.presented_rect().intersects(_main.left_panel_scroll.get_global_rect())).is_false()
+	_main.hamburger_button.pressed.emit()
+	await _main.left_panel_scroll.visibility_changed
+	assert_bool(card.is_equal_approx(_main.unit_dock.presented_rect())).is_true()
+
+
+func test_loading_a_regular_save_in_the_same_scene_centres_cards_again(timeout := 60000) -> void:
+	const SAVE := "user://test_s08_card_position.nml"
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(_main, SAVE)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	assert_bool(SoloHarness.autosave(_main)._lesson_paused).is_false()
+	var unit: GameUnit = _main.opr_army_manager.get_game_units_for_player(1).front()
+	Flow.select(_main, unit)
+	await get_tree().create_timer(0.6).timeout
+	var card: Rect2 = _main.unit_dock.presented_rect()
+	assert_bool(card.has_area()).is_true()
+	assert_float(card.get_center().x).is_equal_approx(_main.get_viewport().get_visible_rect().get_center().x, 1.0)
