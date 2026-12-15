@@ -35,6 +35,7 @@ var _opponent_line: HBoxContainer   # "Need an opponent? … AI Opponent ›" (o
 
 ## Parsed army (preview)
 var _preview_army: OPRApiClient.OPRArmy = null
+var _preview_link := ""
 
 ## API Client for parsing
 var api_client: OPRApiClient
@@ -87,6 +88,8 @@ func _setup_ui() -> void:
 	vbox.add_child(link_section)
 	link_section.add_child(_eyebrow("Army Forge share link or list ID"))
 	share_link_input = LineEdit.new()
+	# A focused LineEdit consumes Enter before the sheet gets unhandled keys.
+	share_link_input.gui_input.connect(_import_key)
 	share_link_input.placeholder_text = "Paste a share link or list ID here..."
 	share_link_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	share_link_input.custom_minimum_size.y = HouseStyle.MENU_H_FIELD
@@ -328,6 +331,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if visible and event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		_on_cancel()
 		get_viewport().set_input_as_handled()
+	else:
+		_import_key(event)
+
+
+func _import_key(event: InputEvent) -> void:
+	if not visible or event is not InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode not in [KEY_ENTER, KEY_KP_ENTER] or event.get_modifiers_mask() != 0:
+		return
+	get_viewport().set_input_as_handled()
+	if fetch_btn.disabled:
+		return
+	if not import_btn.disabled and share_link_input.text.strip_edges() == _preview_link:
+		_on_import()
+	elif share_link_input.has_focus():
+		_on_fetch_from_link()
 
 
 func _on_paste_link() -> void:
@@ -337,7 +356,8 @@ func _on_paste_link() -> void:
 
 
 func _on_fetch_from_link() -> void:
-	var link = share_link_input.text.strip_edges()
+	# Keep the requested text. The field can change while the preview is loading.
+	var link := share_link_input.text.strip_edges()
 	if link.is_empty():
 		_set_status("No link entered", HouseStyle.TONE_WARN)
 		return
@@ -352,6 +372,7 @@ func _on_fetch_from_link() -> void:
 	_preview_army = await api_client.import_from_share_link(link)
 	fetch_btn.disabled = false
 	if _preview_army and _preview_army.units.size() > 0:
+		_preview_link = link
 		_set_status("Loaded!", HouseStyle.TONE_OK)
 		_show_loaded()
 		_update_preview()
@@ -492,6 +513,7 @@ func _on_cancel() -> void:
 
 func _reset_dialog() -> void:
 	_preview_army = null
+	_preview_link = ""
 	share_link_input.text = ""
 	link_status_label.text = ""
 	_update_preview()
