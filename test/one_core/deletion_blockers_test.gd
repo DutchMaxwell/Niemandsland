@@ -208,6 +208,13 @@ func test_no_table_code_picks_the_main_stage_units() -> void:
 			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
 
 
+func test_activation_end_leaves_the_room_check_to_announce() -> void:
+	var body := _span(_source(MAIN), "func core_activation_ended(")
+	assert_bool(body.contains("CoreActivation.announce(")).is_true()
+	assert_bool(body.contains("CoreActivation.applies")).override_failure_message(
+		"activation End repeats the room check already made by announce").is_false()
+
+
 ## Startup already requires the rules core. Table state, handles and board records can still be invalid.
 func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
 	var source := _source(MAIN)
