@@ -2,7 +2,7 @@ class_name ArrivalCard
 extends PanelContainer
 ## The small card at the left edge of a new table: FIRST STEPS, "Your table is ready." and three numbered lines.
 ## The first line that is not done is the current one (ink text, gold ring and number); done lines have the ring
-## filled in accent with a dark tick; lines after the current one are muted. Every line can be pressed at any time.
+## filled in accent with a dark tick; lines after the current one are muted. Lines with an action stay clickable even when done.
 ## It knows nothing about the game: TableArrival sets the lines and the progress and answers the two signals.
 
 signal line_pressed(index: int)
@@ -70,6 +70,11 @@ func set_lines(texts: Array) -> void:
 		_body.add_child(line)
 		_lines.append(line)
 	set_flags(_flags)
+
+
+func set_line_enabled(index: int, enabled: bool) -> void:
+	_lines[index].disabled = not enabled
+	_lines[index].focus_mode = FOCUS_ALL if enabled else FOCUS_NONE
 
 
 ## The first `count` lines are done.

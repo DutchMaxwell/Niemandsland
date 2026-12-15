@@ -182,6 +182,7 @@
         "scripts/hud/arrival_card.gd:_text": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:set_done": "HUD arrival card: marks a step done (no production caller)",
         "scripts/hud/arrival_card.gd:set_flags": "HUD arrival card: shows the current step, decides nothing",
+        "scripts/hud/arrival_card.gd:set_line_enabled": "HUD arrival card: displays whether a line accepts input, decides nothing",
         "scripts/hud/arrival_card.gd:set_lines": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:state": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/table_arrival.gd:_deploying": "HUD arrival card: shows the current step, decides nothing",

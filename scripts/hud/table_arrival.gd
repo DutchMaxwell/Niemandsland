@@ -122,6 +122,7 @@ func _show_arrival() -> void:
 				_arrival.visible = not menu.visible)
 		_arrival.visible = not menu.visible
 	_main.opr_army_manager.army_spawned.connect(func(_army: Variant, _models: Variant) -> void: _progress())
+	_main.opr_army_manager.armies_cleared.connect(_progress)
 	_main.network_manager.player_connected.connect(func(_peer: int) -> void: _progress())
 	_progress()
 
@@ -144,10 +145,13 @@ func _progress() -> void:
 		return
 	var seats: Array = _main.opr_army_manager.armies.keys()
 	var second: bool = seats.size() >= 2
+	var status_only := false
 	if _online():
 		second = not _main.network_manager.connected_peers.is_empty()
 	elif PendingOpponent.who == "solo":
 		second = seats.any(_is_ai)
+		status_only = second   # Solo only retries a missing list. Local import and online invites can reopen.
+	_arrival.set_line_enabled(1, not status_only)
 	_arrival.set_flags([not seats.all(_is_ai), second])
 
 

@@ -172,14 +172,23 @@ func test_solo_names_nachtmahr_and_its_army_ticks_line_2() -> void:
 		fail("no arrival card")
 		return
 	assert_str(_line_text(card, 1)).is_equal("NACHTMAHR brings Alien Hives")
+	var opponent := card.find_child("Line2", true, false) as Button
+	assert_bool(opponent.disabled).is_false()   # a missing list can be retried
 	_main.solo_ai_slots[2] = true
 	_main.opr_army_manager.armies[2] = OPRApiClient.OPRArmy.new()
 	_main.opr_army_manager.army_spawned.emit(_main.opr_army_manager.armies[2], [] as Array[Node3D])
 	assert_array([card.call("state", 0), card.call("state", 1)]).is_equal([&"now", &"done"])
-	(card.find_child("Line2", true, false) as Button).pressed.emit()   # the army stands: nothing to load again
+	assert_bool(opponent.disabled).is_true()
+	assert_int(opponent.focus_mode).is_equal(Control.FOCUS_NONE)
+	assert_bool((card.find_child("Line1", true, false) as Button).disabled).is_false()
 	(card.find_child("Line1", true, false) as Button).pressed.emit()
 	assert_int(_main.opr_import_dialog.player_option.get_selected_id()).is_equal(1)
 	assert_object(_main.find_child("AiOpponentLayer", true, false)).is_null()
+	_main.opr_army_manager.armies.clear()
+	_main.opr_army_manager.armies_cleared.emit()
+	assert_str(String(card.call("state", 1))).is_equal("next")
+	assert_bool(opponent.disabled).is_false()
+	assert_int(opponent.focus_mode).is_equal(Control.FOCUS_ALL)
 
 
 func test_two_players_bring_the_second_army_on_player_2() -> void:
@@ -188,6 +197,11 @@ func test_two_players_bring_the_second_army_on_player_2() -> void:
 		fail("no arrival card")
 		return
 	assert_str(_line_text(card, 1)).is_equal("Bring the second army")
+	for seat in [1, 2]:
+		_main.opr_army_manager.armies[seat] = OPRApiClient.OPRArmy.new()
+	_main.opr_army_manager.army_spawned.emit(_main.opr_army_manager.armies[2], [] as Array[Node3D])
+	assert_str(String(card.call("state", 1))).is_equal("done")
+	assert_bool((card.find_child("Line2", true, false) as Button).disabled).is_false()
 	(card.find_child("Line2", true, false) as Button).pressed.emit()
 	await _runner.simulate_frames(2)
 	assert_bool(_main.opr_import_dialog.visible).is_true()
