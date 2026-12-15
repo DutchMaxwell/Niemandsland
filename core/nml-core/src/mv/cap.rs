@@ -1,6 +1,6 @@
-//! NML-1073 M4-5 — `MovementPlanner._cap_difficult_polylines`
-//! (movement_planner.gd:842), `trail_crosses_difficult_cells` (:864) and
-//! `_difficult_at_point` (:879), a LITERAL transcription.
+//! NML-1073 M4-5 — `cap_difficult_polylines`,
+//! `trail_crosses_difficult_cells` and
+//! `difficult_at_point`, a LITERAL transcription.
 //!
 //! GF/AoF v3.5.1 p.11: a model that moves IN or THROUGH difficult terrain may
 //! not move more than 6" in total. NML-230 Breach B enforces it PER GENERATED
@@ -32,7 +32,7 @@ pub fn terrain_at(grid: &Grid, p: V2) -> i64 {
     *grid.get(&cell_of(p, CELL_IN)).unwrap_or(&T_NONE)
 }
 
-/// `MovementPlanner._difficult_at_point` — movement_planner.gd:879. The
+/// `difficult_at_point`. The
 /// quantised-grid form of `TerrainRules.base_in_terrain`: the centre plus eight
 /// compass samples at the base radius.
 pub fn difficult_at_point(p: V2, grid: &Grid, radius_in: f64) -> bool {
@@ -84,7 +84,7 @@ pub struct CapReport {
     pub over_but_clear: usize,
 }
 
-/// `MovementPlanner._cap_difficult_polylines` — movement_planner.gd:842.
+/// `cap_difficult_polylines`.
 /// Mutates `trails` and `solved` in place.
 pub fn cap_difficult_polylines(
     trails: &mut [Vec<V2>],
