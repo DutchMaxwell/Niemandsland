@@ -1,4 +1,4 @@
-//! Epoch 82 (`EPOCH_82_IGNORE_BY_NAME`, table twin `_solo_ignore_wounds`): a bypass (Bane, Rending, Unstoppable, ...) skips only the
+//! Epoch 82 (`EPOCH_82_IGNORE_BY_NAME`, `dice::ignore_batch`): a bypass (Bane, Rending, Unstoppable, ...) skips only the
 //! roll of the group named Regeneration. A unit whose ignore rule has another name (Self-Repair, Plaguebound, Resistance, ...) still
 //! rolls the bypassed wounds. RED at epoch 81 (the folded roll, skipped whole), GREEN at 82.
 

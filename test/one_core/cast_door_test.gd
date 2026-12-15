@@ -84,7 +84,6 @@ func before_test() -> void:
 	_rec.force_for_tests = true
 	_main.add_child(_rec)
 	_main.combat_stage = _rec
-	CoreActivation._env = 1
 	CoreActivation.cast_probe_refusals = 0
 	CoreActivation.cast_probe_reasons.clear()
 
@@ -95,7 +94,6 @@ func after_test() -> void:
 	AiActRecorder._checked = false
 	AiActRecorder._header_written = false
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

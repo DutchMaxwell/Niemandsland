@@ -1,5 +1,5 @@
-//! GATE G3 (NML-1073 M4-3) — `string_pull`, `_walk_offset` and
-//! `_furthest_clear` against the recorded corpus.
+//! GATE G3 (NML-1073 M4-3) — `string_pull`, `mv::pull::walk_offset` and
+//! `mv::pull::furthest_clear` against the recorded corpus.
 //!
 //! Each stage is replayed on ITS OWN recorded input — the pull on the recorded
 //! Theta* path, the walk on the recorded taut path — so an M4-2 regression can
@@ -164,8 +164,8 @@ fn string_pull_collapses_a_clear_zigzag_to_its_endpoints() {
 #[test]
 fn string_pull_keeps_the_unchecked_first_leg_even_when_it_is_blocked() {
     // The scan's `farthest` DEFAULTS to `anchor + 1` and that leg is never
-    // visibility-tested (movement_planner.gd:1470), so a taut path can carry a
-    // leg `_cspace_blocked` rejects — which is why `_walk_offset` needs its
+    // visibility-tested, so a taut path can carry a
+    // leg `mv::cost::cspace_blocked` rejects — which is why `mv::pull::walk_offset` needs its
     // blocked branch at all.
     let walls: Vec<Wall> = Vec::new();
     let grid = Grid::default();

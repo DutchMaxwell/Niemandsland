@@ -55,7 +55,6 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
@@ -63,7 +62,6 @@ func before_test() -> void:
 func after_test() -> void:
 	SlicePin.release()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

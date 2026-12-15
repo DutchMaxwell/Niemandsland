@@ -40,13 +40,11 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	_enforce_before = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	AiShotRecorder.close()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.enforce_movement_limit = _enforce_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

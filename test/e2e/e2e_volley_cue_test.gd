@@ -30,7 +30,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.current_preset = _preset_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -62,7 +61,6 @@ func _door_volley(shooters: GameUnit) -> void:
 	_main.solo_controller.ai_slot = 1
 	_main.solo_controller.human_slot = 2
 	_main.opr_army_manager.current_round = 1
-	CoreActivation._env = 1
 	var runs := CoreActivation.ai_runs
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
 	await _main._run_ai_shooting(ActIntent.blank_report(shooters))
@@ -76,7 +74,6 @@ func _door_volley(shooters: GameUnit) -> void:
 ## The player's own volley through the core door: the activation is opened first (the Fire! button's path), then the
 ## door shoots; false from the door would mean the table is left to resolve it.
 func _door_fire(attacker: GameUnit, target: GameUnit) -> bool:
-	CoreActivation._env = 1
 	assert_bool(CoreActivation.open_session(_main, attacker)).override_failure_message("no activation session for the attacker").is_true()
 	var took: bool = await CoreActivation.human_shoot(_main, attacker, target)
 	assert_bool(took).override_failure_message("the core door did not take the volley (the table would resolve it)").is_true()

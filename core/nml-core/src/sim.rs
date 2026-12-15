@@ -12917,7 +12917,7 @@ fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wna
 fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: usize, name: String, n: i64, seams: Seams, (tray, shot): (&mut Tray, &mut ShootResult)) {
     shot.log.push(format!("Dangerous terrain: {name} takes one test for the whole unit ({n} dice)"));
     tray.owner_next(Some(winner));
-    tray.name_next("dangerous"); // the table's kind (main.gd `_run_ai_dangerous`): its dice line counts the 1s
+    tray.name_next("dangerous"); // the table's kind (`roll_consolidate_dangerous`): its dice line counts the 1s
     let faces = tray.roll(n as usize);
     let w = dangerous_wounds(&faces);
     shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
@@ -13855,7 +13855,7 @@ fn resolve_with(
         if let Some((tray, shot)) = dice.as_mut() {
             let n = dangerous_dice(statics, state, &next, si, seams, landing.as_ref(), cover, shot, false);
             if n > 0 {
-                tray.name_next("dangerous"); // the table's kind (main.gd `_run_ai_dangerous`): its dice line counts the 1s
+                tray.name_next("dangerous"); // the table's kind (`resolve_with`): its dice line counts the 1s
                 let faces = tray.roll(n as usize);
                 let w = dangerous_wounds(&faces);
                 shot.rolls.push(crate::dice::Roll {

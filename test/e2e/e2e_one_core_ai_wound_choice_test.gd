@@ -34,7 +34,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main, false)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)   # the human's saves roll without the "Incoming fire" card (it is not what we test)
-	CoreActivation._env = 1         # the flag ON, whatever the environment says
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 	_prompts = 0
@@ -60,7 +59,6 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	CoreActivation._choice_on = {}
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

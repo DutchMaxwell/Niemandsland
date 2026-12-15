@@ -25,13 +25,11 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	_main.solo_ai_slots = {}
-	CoreActivation._env = 1   # the flag ON for every case; the default case resets it itself
 
 
 func after_test() -> void:
 	SlicePin.release()
 	CoreActivation.reset_all(_main)   # the session store is static: no case leaks an open activation into the next
-	CoreActivation._env = -1
 	_end_session()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -71,44 +69,6 @@ func _unit(pid: int, uname: String, unit_rules: Array = [], weapon_rules: Array 
 	u.source_data = src
 	_main.opr_army_manager.game_units[u.unit_id] = u
 	return u
-
-
-## Check that the retired environment setting cannot disable the core.
-func _enabled_with_env(raw: String) -> bool:
-	var saved := OS.get_environment("NML_ONE_CORE_ACTIVATION")
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", raw)
-	CoreActivation._env = -1
-	var on := CoreActivation.enabled()
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", saved)
-	CoreActivation._env = -1
-	return on
-
-
-func test_enabled_is_true_by_default() -> void:
-	assert_bool(_enabled_with_env("")).override_failure_message("the one-core flag must be ON when the variable is unset").is_true()
-
-
-## Code Red (maintainer 10.12.2026): the kill switch is retired. Set to "0" or "off" it changes nothing - the rules core
-## still takes a table with an AI seat - and the game says so once, not on every read.
-func test_the_retired_kill_switch_keeps_the_core_path() -> void:
-	CoreActivation.retired_switch_notes = 0
-	assert_bool(_enabled_with_env("0")).override_failure_message("NML_ONE_CORE_ACTIVATION=0 must not turn the core off").is_true()
-	assert_bool(_enabled_with_env("off")).is_true()
-	assert_int(CoreActivation.retired_switch_notes).override_failure_message("the ignored switch is said once").is_equal(1)
-	var gu := _unit(1, "Rifles")
-	_main.solo_ai_slots = {2: true}
-	var saved := OS.get_environment("NML_ONE_CORE_ACTIVATION")
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
-	CoreActivation._env = -1
-	var applies := CoreActivation.applies(_main)
-	var lifecycle := CoreActivation.is_lifecycle_unit(_main, gu)
-	OS.set_environment("NML_ONE_CORE_ACTIVATION", saved)
-	assert_bool(applies).override_failure_message("the core still takes the AI table").is_true()
-	assert_bool(lifecycle).override_failure_message("the unit still activates through the core").is_true()
-
-
-func test_an_explicit_one_keeps_the_flag_on() -> void:
-	assert_bool(_enabled_with_env("1")).is_true()
 
 
 func test_a_human_unit_at_an_ai_table_uses_the_activation_lifecycle() -> void:

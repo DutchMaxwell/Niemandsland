@@ -355,7 +355,7 @@ fn a_unit_in_the_disc_rectangles_corner_is_out_of_its_zone_shape() {
     assert_eq!(judge(&[rect_only], &[2])[0].out_of_zone, 0, "inside the bounding rectangle");
 }
 
-/// The finish walks a unit that left the disc back inside it as a whole (the table's `_deploy_zone_reshift` shape leg):
+/// The finish walks a unit that left the disc back inside it as a whole (the table's shape leg, now `deployment::shapes_hold` in `deployment::resolve_deploy_overlaps_fixed`):
 /// after the finish every base is inside the disc. Without the shape the finish leaves it in the corner.
 #[test]
 fn the_finish_walks_a_unit_back_inside_its_zone_shape() {

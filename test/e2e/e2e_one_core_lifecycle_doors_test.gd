@@ -26,13 +26,11 @@ func before_test() -> void:
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	RulesRegistry.reset_cache()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

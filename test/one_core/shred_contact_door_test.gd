@@ -96,7 +96,6 @@ func _volley(rules: Array, x_in: float, seed_n: int, core: bool) -> Dictionary:
 
 func _run(rules: Array, x_in: float) -> Dictionary:
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1   # the door ON: `arm` set the table half's kill switch
 	var core_runs := 0
 	var core_refusals := 0
 	var door_lines := 0

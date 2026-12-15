@@ -38,7 +38,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -64,7 +63,6 @@ func test_a_melee_strike_that_hits_bursts_at_the_struck_models_and_cleans_up(tim
 	var striker := _brawlers()
 	var foe := E2EBoot.make_unit(_main, 2, "Grunts", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)])
 	_main.opr_army_manager.game_units[foe.unit_id] = foe
-	CoreActivation._env = 1
 	CoreActivation.open_session(_main, striker)   # the Charge button opens the activation
 	_main.seed_tray_rng(7)
 	await SoloHarness.human_charge(_main, striker, foe, true)
@@ -85,7 +83,6 @@ func test_an_ai_melee_strike_that_hits_bursts_at_the_struck_models(timeout := 24
 	_main.opr_army_manager.game_units[foe.unit_id] = foe
 	SoloHarness.auto_saves(_main)   # the charged player's saves roll without the dialog
 	SoloHarness.fast(_main)
-	CoreActivation._env = 1
 	_main.seed_tray_rng(7)
 	assert_bool(await SoloHarness.ai_charge(_main, striker, {"target": foe})).is_true()
 	# One striker, one weapon, an unarmed foe: exactly one save throw, so exactly one hit strip. It shows one cue per
