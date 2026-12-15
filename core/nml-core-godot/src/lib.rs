@@ -439,6 +439,13 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// Marker and carried-objective requests for one joined hero.
+    #[func]
+    fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {
+        let change = nml_core::sim::joined_shaken(host, hero);
+        vdict! { "toggle" => change.toggle, "drop_carried" => change.drop_carried }
+    }
+
     /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
     #[func]
     fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {

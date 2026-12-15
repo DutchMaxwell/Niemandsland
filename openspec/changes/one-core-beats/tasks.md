@@ -168,3 +168,5 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 - [x] 13.1 refactor(beats): ask the core's idle Hold predicate before clearing Shaken on clear ground.
   Preserve the existing Dangerous test and mandatory Aircraft flight. No extra activation or die.
+- [x] 13.2 refactor(morale): ask the core which joined heroes change their Shaken marker and
+  drop a carried objective. Keep the table's member order, marker broadcast and replay epochs.
