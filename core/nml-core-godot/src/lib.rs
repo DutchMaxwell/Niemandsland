@@ -3200,7 +3200,7 @@ impl NmlCore {
         let Some(unit) = nml_core::deployment::rule_unit_creation(
             &origin, alive, size, accepted, positions.len(), round, rules_epoch.max(0) as u32,
         ) else { return VarDictionary::new() };
-        vdict! { "positions" => positions, "origin" => unit.origin, "origin_round" => unit.round,
+        vdict! { "positions" => &positions, "origin" => unit.origin, "origin_round" => unit.round,
             "activated" => unit.activated, "arrived" => unit.arrived }
     }
 
