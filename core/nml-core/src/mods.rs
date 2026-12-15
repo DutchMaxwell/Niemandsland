@@ -6,9 +6,9 @@
 //! imagination writes it and reads it nowhere — battle_sim.gd:1529 says so
 //! ("not wired to a consumer yet") — so the twin must stay blind there or it
 //! stops mirroring. This ledger is the DICE path's own bookkeeping, the one
-//! `main.gd` actually reads back at a roll (`_solo_spell_hit_mod` :3789,
-//! `_solo_spell_hit_mod_vs` :3800, the casting sum :3294, the morale sum
-//! :8288), and it is written and read on the TRAY path only.
+//! the table actually reads back at a roll (`mods::sum` for the unit's own
+//! hit modifier and the modifier against the target, the casting sum and
+//! the morale sum), and it is written and read on the TRAY path only.
 
 use std::rc::Rc;
 
@@ -79,7 +79,7 @@ pub struct LiveMod {
 /// role this port has no seam for yet is absent for the same reason its
 /// field is. `Defense` is the GDScript's own "defense" role
 /// (ai_spell.gd:352) — its record knob `def_mod` is a "+/-X to defense rolls"
-/// ROLL bonus, so `_solo_defense_vs` folds it `base - bonus` (main.gd:5510).
+/// ROLL bonus, so the Defense target folds it as `base - bonus`.
 /// `Ap` is the attacker-side family of "attacker_own" for the flat AP knob
 /// Piercing Debuff carries ("loses AP(+1) when attacking"). `Speed` is the
 /// GDScript's own "speed" role (the Great Musician port, epoch 12).
@@ -264,7 +264,7 @@ pub fn keep_regen(r: &LiveMod, wounded: bool) -> bool {
     is_regen_grant(r) && !wounded
 }
 
-/// The net of one role over `_solo_mods_of_chain` (main.gd:3812) — the unit's
+/// The net of one role over the joined chain (`mods::sum`) — the unit's
 /// OWN records plus its host's, because a joined hero shares the unit's tokens.
 pub fn sum(state: &State, i: usize, role: Role, melee: bool, f: impl Fn(&LiveMod) -> i64) -> i64 {
     let mut total = 0;

@@ -1,18 +1,6 @@
 extends RefCounted
-## P4.0-10 — golden witness for the table's combat families on the OLD table path.
-##
-## WHY THIS EXISTS. The plan deletes table code family by family (decision D1: no field window, golden fixtures
-## before each deletion). This harness captures what the table does TODAY for a small scenario grid — the volley
-## family (plain, AP, Blast, cover, Deadly), the melee family (plain, AP, Impact, Furious, Counter) and the morale
-## family (pass, Shaken, Rout, a spent once-buff) — and stores the final unit state plus every battle-log line the
-## exchange wrote, together with the provenance that makes the recording meaningful (rules epoch, git sha, registry
-## sha256). `compare()` runs the same grid again and names every difference, so a deletion that changes the table's
-## result before its replacement is in place turns the companion suite red.
-##
-## It runs the TABLE path only: the caller clears NML_ONE_CORE_ACTIVATION, and nothing here opens a core session;
-## the melee goes through main._run_ai_melee and the morale test
-## through main._solo_morale_test exactly as the game drives them. No gameplay code is touched — this file and its
-## CLI/ suite are test/tool code.
+## Compare seeded core runs with the committed table records. Melee uses the charge doors,
+## morale uses MoraleHarness, and cases whose old runner was deleted stay frozen in the fixtures.
 ##
 ## The grid is deliberately small and seeded: 4-5 scenarios x 4 seeds per family. Determinism comes from
 ## main.seed_tray_rng() (the same seam the parity gate uses) and from `_solo_batch` (instant dice, zero pacing holds).
@@ -502,18 +490,13 @@ static func _with(base: Dictionary, patch: Dictionary) -> Dictionary:
 	return out.merged(patch, true)
 
 
-## Puts a freshly booted main.tscn into the state the grid needs and proves the OLD table path is active: the
-## environment kill switch is retired (it no longer turns the core off), so the old path is pinned through the tests'
-## seam `CoreActivation._env` until the drops delete it. False = the one-core flag is on; the caller must not record then.
-static func configure(main: Node, door := false) -> bool:
-	CoreActivation._env = 1 if door else 0
-	if CoreActivation.enabled() != door:
-		return false
+## The grid needs an AI seat and live core activations before it can record a case.
+static func configure(main: Node) -> bool:
 	SoloHarness.start(main, [2])
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	main.opr_army_manager.current_round = 1
 	SoloHarness.instant(main)
-	return true
+	return CoreActivation.applies(main)
 
 
 ## Runs one family's whole grid on `main` (already booted, PLAYING, solo_controller ready) and returns the fixture
@@ -984,7 +967,7 @@ static func _door_charge(main: Node, att: GameUnit, dfn: GameUnit, sc: Dictionar
 ## then the human charge door resolves it as an Auto charge. False from the door (the charge is held) leaves the case unresolved.
 static func _door_human_charge(main: Node, att: GameUnit, dfn: GameUnit) -> void:
 	var env: int = CoreActivation._env
-	CoreActivation._env = 1   # the witness suites run with the kill switch on, where this door holds the charge instead
+	CoreActivation._env = 1
 	CoreActivation.reset_all(main)
 	CoreActivation.open_session(main, att)
 	CoreActivation.place(main, att, 3, {})

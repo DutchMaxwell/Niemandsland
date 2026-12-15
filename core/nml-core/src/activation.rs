@@ -1347,7 +1347,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
 /// `[Begin, Start, Faces..]`: the activation start alone, so a door can resolve it before it captures the action's board. Only
 /// Reanimation (`sim::tray_reanimation`) runs, on a fed tray: `NeedRoll` kind "reanimation" (count = pool), or `Done` with the
 /// start's end state (`restored_of` lists what it restored). Surprise Attack, the latch clears and `Paid` belong to the action.
-/// A Shaken carrier says why it stays idle, in the table's order (`_solo_try_reanimation`): the joined-model and Aura-bearer
+/// A Shaken carrier says why it stays idle, in the table's order (`sim::tray_reanimation`): the joined-model and Aura-bearer
 /// bars first, each with its line only when something is missing, else the Shaken line, also at full strength.
 /// Its one choice is the owner's spend of the successes, `reanimation:<unit>` (`sim::tray_reanimation`), and no action carries it.
 fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input]) -> ActStep {
@@ -1525,7 +1525,7 @@ pub struct UnitDelta {
     pub buffs_gained: Vec<String>,
     /// Landing lane: the melee-scoped Marks (once, attackers-side, scope `melee`: Rapid Charge, Piercing Fighting, Precision Fighting) this unit holds at the end and
     /// did not hold at the start, as (record name, scope, granted rule). The table keeps such a record on the marked unit after a volley for a later charger; the door
-    /// never ran the table's `_solo_apply_vs_marks`, so `land_delta` records them (silently: the core said the pick and the record's lines).
+    /// never ran the table's mark pass (now `sim::tray_vs_marks`), so `land_delta` records them (silently: the core said the pick and the record's lines).
     pub marks_left: Vec<(String, String, String)>,
     /// Pre-attack beat buff / debuff records this activation placed (`record_buff`, `push_precision_target`) and left standing
     /// on this unit at the end of the activation. The door lands them by count difference (`CoreActivation._land_beat_buffs`).
@@ -2256,7 +2256,7 @@ mod tests {
         assert_eq!(end(run(Some(&format!("slot:{spared},slot:{spared}")))), want, "{id}: the owner's answer piles them on the spared model");
     }
 
-    /// The core names the Utility Buff family on the step path in the table's words (`_solo_apply_utility_buffs`): the pick line
+    /// The core names the Utility Buff family on the step path in the table's words (`sim::tray_utility_buff`): the pick line
     /// and the Precision Debuff's own line, so a taken activation needs no table beat to log the rule. RED: drop the `say` -> no
     /// "Precision Debuff:" line on the step path.
     #[test]

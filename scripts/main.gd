@@ -15179,6 +15179,7 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		unit_dock.set_lesson_margin(null)
 		_scenario_mode = false
 		movement_range_controller.lesson_labels = false
 		performance_label.show()
@@ -16276,6 +16277,7 @@ func _start_lesson(_object_count: int) -> void:
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
 	var lesson_ai_mode := SpielschuleLessons.ai_mode(_scenario_chapter)
 	if lesson_ai_mode != "none":
+		unit_dock.set_lesson_margin(left_panel_scroll, _scenario_chapter == "S-09")
 		_ensure_solo_controller()
 		if solo_controller != null:
 			solo_controller.lesson_hold = lesson_ai_mode == "hold"

@@ -50,6 +50,8 @@ var _refit_gen: int = 0                # invalidates in-flight deferred height r
 var _strip_h: float = float(STRIP_H)   # current strip band height — hugs the tallest card vertically
 var _presented: CardVisual = null      # the presented card is a CardVisual (feel) holding CardFace content
 var _presented_unit: GameUnit = null
+var _lesson_menu: Control
+var _above_objectives := false
 var _refresh_timer: Timer = null
 
 func _ready() -> void:
@@ -211,10 +213,25 @@ func _tab_target_y(open: bool) -> float:
 	return (_strip_target_y(true) - TAB_H) if open else (vp.y - TAB_H)
 
 
+## Battle lessons start the squad below centre. Use the free left edge until the menu needs it.
+func set_lesson_margin(menu: Control, above_objectives := false) -> void:
+	if _lesson_menu != null:
+		_lesson_menu.visibility_changed.disconnect(_layout)
+	_lesson_menu = menu
+	_above_objectives = above_objectives
+	if menu != null:
+		menu.visibility_changed.connect(_layout)
+	_layout()
+
+
 func _presented_rest_pos() -> Vector2:
 	var vp := get_viewport_rect().size
 	var h: float = _presented.size.y if _presented != null else float(PCARD_H)
-	return Vector2(vp.x / 2.0 - PCARD_W / 2.0, vp.y - h - TAB_H - GAP_ABOVE_TAB)
+	var bottom := vp.y - h - TAB_H - GAP_ABOVE_TAB
+	if _lesson_menu != null and not _lesson_menu.visible:
+		# In the objectives lesson, Alpha holds the lower left while Bravo moves.
+		return Vector2(STRIP_SIDE_MARGIN, 72.0 if _above_objectives else bottom)
+	return Vector2((vp.x - PCARD_W) * 0.5, bottom)
 
 
 # === Strip show/hide ===
