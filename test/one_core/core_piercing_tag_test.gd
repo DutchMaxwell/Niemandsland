@@ -70,7 +70,7 @@ func _free(units: Array) -> void:
 ## One volley (10 Rifles at 5 models 12" away; both plain, the target carries a profile) on tray seed `s`, the target's pool
 ## `markers` of `source`. `door` "ai" = `_run_ai_shooting` (seat 2 shoots seat 1), "human" = `_run_human_attack` (seat 1
 ## shoots seat 2). `core_run`: the door goes to the core. Returns what the comparison reads.
-func _volley(door: String, s: int, markers: int, source: String, core_run: bool) -> Dictionary:
+func _volley(door: String, s: int, markers: int, source: String) -> Dictionary:
 	var ai := door == "ai"
 	_main.solo_ai_slots = {2: true} if not ai else {1: true, 2: true}
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2 if ai else 1, "name": "Att", "models": 10, "x_in": 0.0}), RIFLE)
@@ -89,16 +89,14 @@ func _volley(door: String, s: int, markers: int, source: String, core_run: bool)
 	var runs := CoreActivation.ai_runs
 	var h := 0
 	if ai:
-		h = CoreActivation.capture(_main) if core_run else 0
+		h = CoreActivation.capture(_main)
 		_main._solo_core_ai_h = h
 		await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
 		_main._solo_core_ai_h = 0
 		if h != 0:
 			(_main.solo_controller as SoloController)._core_node_ready().release(h)
 	else:
-		CoreActivation._env = 1 if core_run else 0
-		if core_run:
-			assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 		await _main._run_human_attack(att, foe, false)
 		CoreActivation.close_session(_main, att.unit_id)
 		CoreActivation._env = 1
@@ -125,7 +123,7 @@ func _sweep(door: String, markers: int, source: String, want_pool: int, want_spe
 	if not want_alive.is_empty() and seeds > want_alive.size():
 		bad.append("%d seeds exceed the %d pinned values" % [seeds, want_alive.size()])
 	for s in seeds:
-		var core := await _volley(door, s, markers, source, true)
+		var core := await _volley(door, s, markers, source)
 		hurt += 5 - (core["survivors"] as Array).size()
 		if not core["core"]:
 			bad.append("seed %d: the core door did not take the volley" % s)

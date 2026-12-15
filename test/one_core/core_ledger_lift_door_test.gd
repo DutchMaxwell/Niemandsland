@@ -90,8 +90,7 @@ func _digest(units: Array) -> Dictionary:
 
 
 ## One real AI activation of "Att" (the bearer) against "Def", door ON or OFF; `swap` flips one recorded die on the door side (the control).
-func _activation(sys: String, faction: String, rule: String, seed: int, gap_x: float, door: bool) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _activation(sys: String, faction: String, rule: String, seed: int, gap_x: float) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction, "rules": [rule]}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -gap_x}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -122,7 +121,7 @@ func _compare(sys: String, faction: String, rule: String, gap_x: float, needle: 
 	var named_counts: Array = []
 	var rolls_counts: Array = []
 	for s in SEEDS:
-		var on := await _activation(sys, faction, rule, s, gap_x, true)
+		var on := await _activation(sys, faction, rule, s, gap_x)
 		var l_on: Array = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains(needle))
 		named += 0 if l_on.is_empty() else 1
 		taken += 1 if bool(on["takes"]) else 0
