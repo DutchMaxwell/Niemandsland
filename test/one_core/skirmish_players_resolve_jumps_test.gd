@@ -26,7 +26,6 @@ func before_test() -> void:
 func after_test() -> void:
 	_main.battle_log.entry_added.disconnect(_tap)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -66,7 +65,6 @@ func test_a_refused_unit_says_at_its_start_that_the_players_resolve_jumps(
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.lesson_paused(_main)
-	CoreActivation._env = 1
 	var refused := _unit("gff", [])
 	refused.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
 	assert_bool(await _main.core_activation_start(refused)).override_failure_message("no Start (refused)").is_true()

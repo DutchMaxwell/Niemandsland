@@ -61,12 +61,10 @@ func before_test() -> void:
 	_rec.force_for_tests = true
 	_main.add_child(_rec)
 	_main.combat_stage = _rec
-	CoreActivation._env = 1
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

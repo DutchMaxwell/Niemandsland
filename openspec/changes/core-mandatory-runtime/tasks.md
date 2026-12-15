@@ -37,5 +37,5 @@ parity witnesses of `docs/one_core/PARITY_RULING.md` (D-PAR1) unchanged.
   The sweep found one redundant check in `core_activation_ended()`, removed in #4754 because `announce()` checks
   the same condition before sending. The remaining checks cover live cases such as Manual play, where `applies()`
   can be false even with `enabled()` true.
-- [ ] 3.3 The seam `CoreActivation._env`, the environment read and the `docs/one_core/SWITCHES.md` row are deleted once
+- [x] 3.3 The seam `CoreActivation._env`, the environment read and the `docs/one_core/SWITCHES.md` row are deleted once
   no suite pins the old flow. Depends on 3.2.

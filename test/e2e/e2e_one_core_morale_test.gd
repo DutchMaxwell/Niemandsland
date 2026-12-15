@@ -36,7 +36,6 @@ func after_test() -> void:
 	_end_session()
 	AiActRecorder.rules_epoch = _epoch0
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -98,7 +97,6 @@ func _run_seat(seat: String) -> Dictionary:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 	if seat == "solo":
 		SoloHarness.start(_main, [2], 1)
 	elif seat == "hotseat":
@@ -143,7 +141,6 @@ func test_golden_morale_fixture_matches_through_core(timeout := 120000) -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 	var want := Harness.load_fixture(Harness.fixture_path(Harness.MORALE_FAMILY))
 	assert_bool(want.is_empty()).is_false()
 	var got: Dictionary = await Harness.capture(_main, Harness.MORALE_FAMILY)

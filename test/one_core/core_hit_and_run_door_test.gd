@@ -42,7 +42,6 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
@@ -54,7 +53,6 @@ func after_test() -> void:
 	if FileAccess.file_exists(WITHOUT):
 		DirAccess.remove_absolute(WITHOUT)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

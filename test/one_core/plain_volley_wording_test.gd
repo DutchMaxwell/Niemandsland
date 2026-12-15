@@ -37,7 +37,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -52,7 +51,6 @@ func _door_toast(sc: Dictionary, seed_value: int) -> String:
 	_main.solo_ai_slots = {1: true, 2: true}   # both seats AI: the saves roll without a prompt
 	_main.solo_controller.ai_slot = int(sc["attacker"]["player"])
 	_main.solo_controller.human_slot = int(sc["defender"]["player"])
-	CoreActivation._env = 1
 	var runs := CoreActivation.ai_runs
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
 	await _main._run_ai_shooting(ActIntent.blank_report(att))

@@ -94,7 +94,7 @@ fn great_banner_helps_a_shooting_test_at_epoch_73() {
 
 // ------------------- Epoch 81: a Shaken unit's auto-failed test spends no once morale buff -----
 
-/// One morale test on the Shaken target "b" carrying a once morale buff (the table's `_solo_morale_test` throws no die for it and
+/// One morale test on the Shaken target "b" carrying a once morale buff (the table's test, like `sim::tray_morale_step`, throws no die for it and
 /// spends nothing, #2804), at `epoch`, with the buff's name `named` ("Great Banner" has its own cause rule).
 fn shaken_run(epoch: u32, cause: Option<&str>) -> (crate::state::State, ShootResult) {
     let (mut st, statics) = great_banner_line();
