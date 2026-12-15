@@ -92,8 +92,7 @@ func _digest(units: Array) -> Dictionary:
 	return out
 
 
-func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float, door: bool) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction, "rules": [rule]}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -gap_x}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -132,7 +131,7 @@ func test_the_lifted_beat_names_resolve_alike_through_the_door() -> void:
 		for pi in PLACEMENTS.size():
 			var placement: Array = PLACEMENTS[pi]
 			for s in SEEDS:
-				var on := await _probe(row[1], row[2], row[0], s, placement[0], ["Caster(2)"], placement[1], true)
+				var on := await _probe(row[1], row[2], row[0], s, placement[0], ["Caster(2)"], placement[1])
 				ran += int(on["ran"])
 				var named := (on["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains(row[0])).size()
 				var rolls := _sig(on["rolls"]).size()

@@ -107,8 +107,7 @@ func _digest(units: Array) -> Dictionary:
 	return out
 
 
-func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float, door: bool) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction, "rules": [rule]}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -gap_x}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -167,7 +166,7 @@ func test_the_core_places_and_spends_the_beat_record_itself() -> void:
 		var unequal: Array = []
 		for placement in PLACEMENTS:
 			for s in SEEDS:
-				var on := await _probe(row[1], row[2], row[0], s, placement[0], ["Caster(2)"], placement[1], true)
+				var on := await _probe(row[1], row[2], row[0], s, placement[0], ["Caster(2)"], placement[1])
 				ran += int(on["ran"])
 				if not bool(on["takes"]):
 					unequal.append("seed %d at %s: the slice refuses the bearer" % [s, placement])
@@ -184,7 +183,7 @@ func test_the_core_places_and_spends_the_beat_record_itself() -> void:
 ## The shadow (`NML_CORE_SHADOW=1`) captures the same moment a second time through `CoreActivation.capture`: its board must not replace the AI activation's snapshot.
 func test_the_landing_holds_with_the_shadow_capture_on() -> void:
 	CoreShadow._env = 1
-	var on := await _probe("gf", "custodian_brothers", "Shred Mark", 0, 7.0, ["Caster(2)"], 3.0, true)
+	var on := await _probe("gf", "custodian_brothers", "Shred Mark", 0, 7.0, ["Caster(2)"], 3.0)
 	assert_int(int(on["ran"])).is_equal(1)
 	assert_dict(_mods(on)).is_equal(WANT_MODS)
 	assert_int(_active(on, "Shred Mark").size()).is_equal(1)
