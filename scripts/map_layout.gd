@@ -734,6 +734,7 @@ func set_game_system(id: String, locked_reason: String) -> void:
 	if _system_option == null:
 		return
 	_system_option.select(maxi(0, GameSystem.IDS.find(id)))
+	_update_recommendations()
 	_system_option.disabled = not locked_reason.is_empty()
 	_system_option.tooltip_text = locked_reason if not locked_reason.is_empty() else "The game system of this table: it sets the terrain, boards and army lists on offer. A change never removes pieces already placed."
 
@@ -1710,9 +1711,16 @@ func _update_recommendations_with_values(total_pieces: int, coverage_pct: float,
 	var check_mark = "✓"
 	var cross_mark = "✗"
 
-	recommendations_label.text = """OPR Terrain Guidelines:
+	# Grimdark Future and Age of Fantasy Core Rules v3.6.1, p. 1, The Battlefield.
+	var minimum := ""
+	if _system_option != null and GameSystem.IDS[_system_option.selected] in ["gf", "aof"]:
+		minimum = "6 × 4 ft minimum: 15 pieces"
 
+	recommendations_label.text = """Generator target by table size:
 %s %d-%d terrain pieces (have: %d)
+
+OPR Terrain Guidelines:
+%s
 %s At least 25%% table coverage (%.1f%%)
 %s 50%% should block LOS (%.0f%%)
 %s 33%% should provide cover (%.0f%%)
@@ -1725,6 +1733,7 @@ Extended Guidelines:
 
 Tip: Connected cells = 1 piece""" % [
 		check_mark if pieces_ok else cross_mark, goal.x, goal.y, total_pieces,
+		minimum,
 		check_mark if coverage_ok else cross_mark, coverage_pct,
 		check_mark if blocking_ok else cross_mark, blocking_pct,
 		check_mark if cover_ok else cross_mark, cover_pct,

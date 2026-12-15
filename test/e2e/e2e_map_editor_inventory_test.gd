@@ -189,11 +189,24 @@ func test_auto_generate_makes_pieces() -> void:
 	assert_int(_ed.placed_pieces.size()).is_greater(0)
 
 
-func test_stats_and_guideline_texts_keep_their_headings() -> void:
-	assert_str(_ed.recommendations_label.text).starts_with("OPR Terrain Guidelines:")
-	assert_str(_ed.recommendations_label.text).contains("Extended Guidelines:")
-	assert_str(_ed.recommendations_label.text).contains("terrain pieces (have: ")
-	assert_str(_ed.stats_label.text).is_not_empty()
+func test_generator_target_scales_but_the_rulebook_minimum_names_the_standard_table() -> void:
+	_ed.set_game_system("gf", "")
+	for width: int in [6, 4]:
+		_ed.set_table_size(Vector2(width, 4))
+		var target := "15-20" if width == 6 else "10-13"
+		var text: String = _ed.recommendations_label.text
+		assert_str(text).starts_with("Generator target by table size:\n✗ %s terrain pieces (have: 0)" % target)
+		assert_str(text).contains("OPR Terrain Guidelines:\n6 × 4 ft minimum: 15 pieces")
+		assert_str(text).contains("Extended Guidelines:")
+		assert_str(_ed.stats_label.text).contains("goal: " + target)
+
+
+func test_firefight_does_not_inherit_the_standard_battle_minimum() -> void:
+	_ed.set_table_size(Vector2(4, 4))
+	_ed.set_game_system("gff", "")
+	assert_str(_ed.recommendations_label.text).not_contains("6 × 4 ft minimum")
+	_ed.set_game_system("gf", "")
+	assert_str(_ed.recommendations_label.text).contains("6 × 4 ft minimum: 15 pieces")
 
 
 # ===== objectives tab =====
