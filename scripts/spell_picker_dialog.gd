@@ -8,9 +8,11 @@ const EFFECT_W := PromptCard.WIDTH - 2 * HouseStyle.PAD_PANEL - 12   # the list'
 
 
 ## entries: [{entry: Dictionary (registry), text: String (live effect), enabled: bool}]
-func pick(caster_name: String, tokens: int, entries: Array) -> Dictionary:
+func pick(caster_name: String, tokens: int, entries: Array, keep_centre_clear := false) -> Dictionary:
 	var card := PromptCard.new("%s — cast a spell (%d token%s)" % [caster_name, tokens, "" if tokens == 1 else "s"],
 		"", "", "Cancel")
+	if keep_centre_clear:
+		card.beside_centre_card()
 	card.cancel_value = {}
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, mini(84 * entries.size(), 340))

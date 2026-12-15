@@ -9109,7 +9109,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 			"enabled": member.casts_current >= int(e.get("threshold", 1))})
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
-	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries)
+	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
+	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
 	if entry.is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
