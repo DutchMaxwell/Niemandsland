@@ -1,17 +1,17 @@
-//! `SoloController._finalize_placement` solo_controller.gd:6371 — PASSES 1 AND
-//! 2: the per-axis BOUNDS clamp (:6383-6390) and the base-OVERLAP push
-//! (`_resolve_overlaps_world` :6716, itself `SeparationResolver.resolve_overlaps`
-//! separation_resolver.gd:98 run per model), both spending the per-model
-//! displacement budget `_gate_disp_caps_m` :6343 hands in.
+//! `finalize_placement` — PASSES 1 AND
+//! 2: the per-axis BOUNDS clamp and the base-OVERLAP push
+//! (`overlap_pass`, itself `resolve_overlaps`
+//! run per model), both spending the per-model
+//! displacement budget `step::Move::gate_caps` hands in.
 //!
 //! S5b adds PASS 3 in between, in the table's own order: the projection out of
-//! forbidden rest ground (:6402-6412, `_project_out_forbidden_world` :6807),
+//! forbidden rest ground (`project_out_forbidden`),
 //! spending the same budget. S5c adds PASS 4, the straggler coherency pull
-//! (`_pull_stragglers_coherent_world` :6563), and S5c-2 closes the chain with
-//! `_clamp_gate_walls` (:6477), the anti-tunnel revert the table runs on EVERY
-//! return path of `_finalize_placement`, the charge arm included (:6443), and
-//! with the pull's own CLOSING overlap push (:6636) — which is why
-//! `_resolve_overlaps_world` is a function here rather than an inline block.
+//! (`Pull::run`), and S5c-2 closes the chain with
+//! `clamp_gate_walls`, the anti-tunnel revert the table runs on EVERY
+//! return path of `finalize_placement`, the charge arm included, and
+//! with the pull's own CLOSING overlap push — which is why
+//! `overlap_pass` is a function here rather than an inline block.
 //!
 //! Whole-unit shortening follows pass 4 at EPOCH_6_TABLE_RULES, before the
 //! wall clamp. GateFlags carries the original world positions and replay epoch.
@@ -67,7 +67,7 @@ fn half_extents_f32(board_in: [f64; 2]) -> [f32; 2] {
     [(board_in[0] as f32 * IN2M_F32) * 0.5, (board_in[1] as f32 * IN2M_F32) * 0.5]
 }
 
-/// `_plan_move` :6247 — a world point (x, z) into the planner's inch frame,
+/// `from_world_f32` — a world point (x, z) into the planner's inch frame,
 /// `(Vector2(p.x, p.z) + off) / INCHES_TO_METERS`: a float32 add, THEN a
 /// float32 divide. Dividing first, or doing either in f64 and casting at the
 /// end, lands a float32 ULP off on a third of the recorded positions.
@@ -76,7 +76,7 @@ pub fn from_world_f32(w: [f32; 2], board_in: [f64; 2]) -> [f32; 2] {
     [(w[0] + off[0]) / IN2M_F32, (w[1] + off[1]) / IN2M_F32]
 }
 
-/// `_plan_move` :6378 — the planner's inch point back into world metres,
+/// `to_world_f32` — the planner's inch point back into world metres,
 /// `(pi * INCHES_TO_METERS) - off`: a float32 multiply, THEN a float32 subtract.
 pub fn to_world_f32(p: [f32; 2], board_in: [f64; 2]) -> [f32; 2] {
     let off = half_extents_f32(board_in);
@@ -84,7 +84,7 @@ pub fn to_world_f32(p: [f32; 2], board_in: [f64; 2]) -> [f32; 2] {
 }
 
 /// One base as the TABLE sees it: centre in float32 WORLD METRES (x, z) —
-/// the `Vector3` every gate pass of `_finalize_placement` reads and writes —
+/// the `Vector3` every gate pass of `finalize_placement` reads and writes —
 /// and the radius as `model_base_radius_m` hands it over (a GDScript float).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WorldDisc {
@@ -169,9 +169,9 @@ const COH_LINK_IN: f64 = 1.0;
 /// `SeparationChecker.BASE_CONTACT_EPSILON_INCHES` separation_checker.gd:77 —
 /// x4 is `gate_chord_crosses_base`'s slack (:6537).
 const BASE_CONTACT_EPS_IN: f64 = 0.05;
-/// `_clamp_gate_walls` :6487 — under half a millimetre is not a displacement.
+/// `clamp_gate_walls` — under half a millimetre is not a displacement.
 const WALL_CLAMP_SKIP_IN: f64 = 0.0005 / IN2M;
-/// `_clamp_gate_walls` :6497 — 1 mm of slack past the base radius.
+/// `clamp_gate_walls` — 1 mm of slack past the base radius.
 const WALL_CLAMP_SLACK_IN: f64 = 0.001 / IN2M;
 /// `SoloController.COH_REPAIR_PASSES` :6555 — pass 4's sweep bound.
 const COH_REPAIR_PASSES: usize = 12;
@@ -182,7 +182,7 @@ const COH_REPAIR_PASSES: usize = 12;
 pub struct GateReport {
     /// Per model, the gate's own displacement (planned -> final) in inches.
     pub disp_in: Vec<f64>,
-    /// `_gate_clamped_models` :6363 — this model's push hit its band cap.
+    /// `GateReport::capped` — this model's push hit its band cap.
     pub capped: Vec<bool>,
     /// The largest correction pass 1 applied (`clamped_by_m` :6386), inches.
     pub bounds_in: f64,
@@ -190,12 +190,12 @@ pub struct GateReport {
     pub pulled: Vec<bool>,
     /// The coherency the gate leaves behind (`_config_coherent_world` :6832).
     pub coherent: bool,
-    /// `_clamp_gate_walls` reverted this model to its route-true endpoint.
+    /// `clamp_gate_walls` reverted this model to its route-true endpoint.
     pub reverted: Vec<bool>,
 }
 
-/// The two unit-level exemptions `_clamp_gate_walls` reads before it reverts
-/// anything (:6392-6393, handed down from `_finalize_placement`).
+/// The two unit-level exemptions `clamp_gate_walls` reads before it reverts
+/// anything (handed down from `finalize_placement`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GateFlags<'a> {
     /// Optional chain limit for the boxed candidate comparison; zero keeps the existing ladder.
@@ -203,8 +203,8 @@ pub struct GateFlags<'a> {
     /// Some selects the charge arm; target centres/radii use the table contact test.
     pub charge_targets: Option<&'a [(geom::V3, f64)]>,
     /// The ACTING unit's coherency chain: 6 inches for a skirmish system,
-    /// otherwise 9. The table reads it on both arms of `_finalize_placement`
-    /// (:6491 charge, :6503 plain); zero keeps the 9 inch default.
+    /// otherwise 9. The table reads it on both arms of `finalize_placement`
+    /// (charge, plain); zero keeps the 9 inch default.
     pub chain_in: f64,
     /// Exact world endpoints after trimming. Empty keeps the inch-input seam.
     pub planned_world: &'a [geom::V3],
@@ -364,7 +364,7 @@ pub(crate) fn overlaps_block(c: [f64; 2], r_in: f64, t: &Terrain) -> bool {
     !on_roof && rest_forbidden(c, r_in - WALL_REST_CLEARANCE_IN - OVERLAP_EPS_IN, t)
 }
 
-/// AIG-L6b (`EPOCH_73_V36`, table twin `_rest_legal_cut`): walk a route back from its end to the first point a base of
+/// AIG-L6b (`EPOCH_73_V36`, `rest_legal_cut`): walk a route back from its end to the first point a base of
 /// `r_in` may rest on - 1 cm steps (the projection's own ring), then four bisections that keep the legal side
 /// (~0.6 mm). The route cut there, or `None` when no point of it is rest-legal.
 pub(crate) fn rest_legal_cut(route: &[V2], r_in: f64, t: &Terrain) -> Option<Vec<V2>> {
@@ -387,7 +387,7 @@ pub(crate) fn rest_legal_cut(route: &[V2], r_in: f64, t: &Terrain) -> Option<Vec
     None
 }
 
-/// `SoloController._project_out_forbidden_world` :6807 — the shortest hop to a
+/// `project_out_forbidden` — the shortest hop to a
 /// spot whose WHOLE base is clear: 1 cm rings out to 20 cm, sixteen compass
 /// directions each, nearest ring first and, inside one ring, the world-frame
 /// `x`-then-`z` order (`to_inch` is monotone on both axes, so the inch frame
@@ -450,13 +450,13 @@ fn edge_w(a: &WorldDisc, b: &WorldDisc) -> f64 {
         [b.c[0], 0.0, b.c[1]], b.r_m, b.shape) / IN2M
 }
 
-/// `_config_overspread_world` :6650 — the widest EDGE-to-edge spread exceeds
+/// `overspread` — the widest EDGE-to-edge spread exceeds
 /// the chain cap (p.7).
 fn overspread(cfg: &[Disc], max_chain: f64) -> bool {
     (0..cfg.len()).any(|i| (i + 1..cfg.len()).any(|j| edge(&cfg[i], &cfg[j]) > max_chain))
 }
 
-/// `_largest_link_component_world` :6604 — the indices of the largest 1"-link
+/// `largest_component` — the indices of the largest 1"-link
 /// component, in the table's own BFS discovery order (LIFO queue, ascending
 /// neighbour scan). The order is load-bearing: pass 4's nearest-neighbour
 /// search keeps the FIRST winner on a tie, so it reads this order.
@@ -509,12 +509,12 @@ pub(crate) fn coherent_placement(planned: &[V2], radii_in: &[f64], flags: GateFl
     config_coherent(&cfg, chain)
 }
 
-/// `_cap_gate_disp` :6360 — truncate one gate correction to the model's
+/// `cap_disp` — truncate one gate correction to the model's
 /// band-slack circle around its RAW planned endpoint, marking it when it bit.
 fn cap_disp(cand: [f64; 2], goal: [f64; 2], cap: f64, i: usize, rep: &mut GateReport,
             board: [f64; 2], rules_epoch: u32) -> [f64; 2] {
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        // `_cap_gate_disp` reads Vector2 world offsets. An inch-space cap
+        // `cap_disp` reads Vector2 world offsets. An inch-space cap
         // can move a point by one world ULP and change a shortening probe.
         let (at, origin) = (world_pt(cand, board), world_pt(goal, board));
         let off = [at[0] - origin[0], at[1] - origin[1]];
@@ -538,7 +538,7 @@ fn cap_disp(cand: [f64; 2], goal: [f64; 2], cap: f64, i: usize, rep: &mut GateRe
     [goal[0] + off[0] / l * cap, goal[1] + off[1] / l * cap]
 }
 
-/// `_resolve_overlaps_world` :6795 — the slack-aware Gauss-Seidel push, its own
+/// `overlap_pass` — the slack-aware Gauss-Seidel push, its own
 /// function because the table runs it TWICE: once as pass 2 and once more to
 /// clear whatever pass 4's inward pulls stacked (:6636).
 ///
@@ -554,7 +554,7 @@ fn cap_disp(cand: [f64; 2], goal: [f64; 2], cap: f64, i: usize, rep: &mut GateRe
 /// `w / IN2M + board / 2`, which `from_disc` inverts bit for bit, so every
 /// later world read sees this very point; narrowed ONCE at the output it is
 /// the nearest f32 inch, which lands on the table's point whenever the
-/// f32-inch grid holds one. (The `_plan_move` :6247 read, two float32
+/// f32-inch grid holds one. (The `from_world_f32` read, two float32
 /// roundings, lost the world point on every second moved model and the
 /// output on one in seven that had a preimage — a 200,000-point probe.)
 /// Returns the world config the passes ended on.
@@ -565,7 +565,7 @@ fn overlap_pass(cfg: &mut [Disc], goal: &[[f64; 2]], caps_in: &[f64], capped: bo
     let mut w = world(cfg, radii_m, board_in);
     let ext = world(external, &[], board_in);
     // `planned_world` (:6824, never rewritten) and `disp_caps_m` as
-    // `_gate_disp_caps_m` :6431 hands them over: the inch value times
+    // `overlap_pass` converts `step::Move::gate_caps` to metres: the inch value times
     // INCHES_TO_METERS, a GDScript float. `rem` :6815 is that float minus a
     // float32 `distance_to`.
     let goal_w: Vec<[f32; 2]> = goal.iter().map(|g| world_pt(*g, board_in)).collect();
@@ -609,7 +609,7 @@ fn overlap_pass(cfg: &mut [Disc], goal: &[[f64; 2]], caps_in: &[f64], capped: bo
             if resolve_overlaps(&mut s, &obs) {
                 moved = true;
                 if capped {
-                    // `_cap_gate_disp` on the shape (:6836-6839): a float32
+                    // The inline `cap_disp` calculation on the shape: a float32
                     // `off`, its float32 length widened against the f64 cap,
                     // then `normalized() * float(cap)` — two float32 divides,
                     // the cap narrowed, two multiplies, two adds.
@@ -728,7 +728,7 @@ impl Pull<'_> {
         true
     }
 
-    /// `_pull_stragglers_coherent_world` :6563 — PASS 4, the MINIMAL coherency
+    /// `Pull::run` — PASS 4, the MINIMAL coherency
     /// repair. Each model outside the unit's largest 1"-link component steps
     /// toward its nearest in-component neighbour, at most one link per sweep and
     /// stopping AT the 1" link so the step never manufactures the overlap it is
@@ -795,7 +795,7 @@ impl Pull<'_> {
                         (sum_world[1] / n as f32) as f64 / IN2M + self.board_in[1] * 0.5,
                     ];
                 }
-                // `_furthest_from_world` :6672 keeps the FIRST strict maximum.
+                // The `far` fold in `Pull::run` keeps the FIRST strict maximum.
                 let distance = |i: usize| if table_rules {
                     dist_f32(world_pt(cfg[i].c, self.board_in), world_pt(c, self.board_in)) as f64
                 } else { dist(cfg[i].c, c) };
@@ -812,7 +812,7 @@ impl Pull<'_> {
     }
 }
 
-/// `_clamp_gate_walls` :6477 — the LAST word on every return path of the table's
+/// `clamp_gate_walls` — the LAST word on every return path of the table's
 /// gate, the charge arm included (:6443). No gate step may TUNNEL: a model whose
 /// gate displacement (RAW planned -> final) grazes a ruin/container wall inside
 /// its own base radius, or cuts THROUGH an external base
@@ -856,9 +856,9 @@ fn clamp_gate_walls(cfg: &mut [Disc], goal: &[[f64; 2]], external: &[Disc], flag
     }
 }
 
-/// `_finalize_placement` :6371, passes 1 to 4 plus the wall clamp, over ONE unit's planned
-/// endpoints. `external` is `_external_obstacle_shapes` :6676 — every OTHER
-/// on-table unit's alive-model base. `caps_in` is `_gate_disp_caps_m`'s output;
+/// `finalize_placement`, passes 1 to 4 plus the wall clamp, over ONE unit's planned
+/// endpoints. `external` is the result of `step::Move::external_discs` — every OTHER
+/// on-table unit's alive-model base. `caps_in` is `step::Move::gate_caps`'s output;
 /// a length other than `planned`'s means UNCAPPED, the same guard the GDScript
 /// reads at :6398 (a charge passes none). `terrain` switches pass 3 on; `None`
 /// is the board the recorder never wrote a terrain line for. `flags` carries the
@@ -1036,7 +1036,7 @@ mod shape_tests {
     }
 }
 
-/// `_config_overlap_free`: no moving base overlaps another moving base or an external one (#183 charge probe).
+/// `overlap_free`: no moving base overlaps another moving base or an external one (#183 charge probe).
 pub fn overlap_free(cfg: &[Disc], external: &[Disc]) -> bool {
     (0..cfg.len()).all(|i| (i + 1..cfg.len()).all(|j| edge(&cfg[i], &cfg[j]) >= -RESOLVE_EPS_IN)
         && external.iter().all(|o| edge(&cfg[i], o) >= -RESOLVE_EPS_IN))
@@ -1052,7 +1052,7 @@ fn config_legal(cfg: &[Disc], external: &[Disc], terrain: Option<&Terrain>, chai
         })
 }
 
-/// `_blend_world`: lerpf promotes coordinates to f64, then constructing the
+/// `blend_from_start`: lerpf promotes coordinates to f64, then constructing the
 /// Vector3 rounds each result to f32. Preserve that rounding before testing it.
 fn blend_from_start(start_world: &[geom::V3], cfg: &[Disc], factor: f64,
                     board_in: [f64; 2]) -> Vec<Disc> {
@@ -1098,7 +1098,7 @@ fn settle_regroup(cfg: &mut [Disc], start_world: &[geom::V3], external: &[Disc],
     }
 }
 
-/// `_shorten_world_to_legal`: the largest tested legal whole-unit blend toward
+/// `shorten_to_legal`: the largest tested legal whole-unit blend toward
 /// the original start. The table assumes t=0 is legal and retains that fallback
 /// even for an invalid start; it does not search a different direction here.
 fn shorten_to_legal(start_world: &[geom::V3], cfg: &[Disc], external: &[Disc],
@@ -1269,7 +1269,7 @@ mod endpoint_localisation {
                     shapes.push(shape_of(m));
                 }
             }
-            // `_external_obstacle_shapes` :6676 — every other on-table unit.
+            // The fixture counterpart of `step::Move::external_discs` — every other on-table unit.
             let mut ext = Vec::new();
             for u in &units {
                 if movers.iter().any(|m| m["id"] == u["id"])
@@ -1431,8 +1431,8 @@ mod skirmish_chain {
 /// The table's frame operations, pinned on values the reference table itself
 /// printed. Every recorded case carries the acting unit's models in BOTH
 /// frames: `units[].positions` are the node positions (world metres) that
-/// `_plan_move` :6247 turned into the planner input `formation_call.model_pos`
-/// (inches), and `endpoint_localisation`'s `gate.in` is :6378's world output of
+/// `from_world_f32` turned into the planner input `formation_call.model_pos`
+/// (inches), and `endpoint_localisation`'s `gate.in` is `to_world_f32`'s world output of
 /// the recorded `formation_call.planned` for every model the distance-truth
 /// trim (:4901) left alone. Both must agree BIT FOR BIT: the frame is the
 /// table's arithmetic, not an approximation of it. An f64 conversion cast at
