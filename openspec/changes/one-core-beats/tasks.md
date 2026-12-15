@@ -67,6 +67,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   its Surprise burst and beats to `run_ai_charge` (sent unpaid), proof in `core_surprise_door_test.gd`.
 - [x] 3.6 refactor(beats): prove the standing Dangerous Terrain count against the live sampler.
   Keep the existing caller in play. Cover a joined unit, remaining wounds and legacy epochs.
+- [x] 3.7 refactor(beats): take the standing model and dice counts from the core on an unmoved activation.
+  Preserve joined wounds, exemptions and legacy epochs. Leave the charge estimate and payment unchanged.
 
 ## 4. ai-refusal
 

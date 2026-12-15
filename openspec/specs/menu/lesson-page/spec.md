@@ -64,14 +64,19 @@ a lesson" (22 px) and "Everything stays replayable" (15 px muted), then the trac
 - **THEN** that lesson's scenario starts, whatever the progress of the others
 
 ### Requirement: What a lesson card shows
-A card SHALL show its position in the list ("01" ... "11", mono 14 px; a drawn tick in the OK colour when done), the
-title as written in the lesson data (19 px, weight 500), the one-line goal (15 px muted; classic lessons have none)
-and a state line: "Done · replay", or "Next lesson" in gold on the one next lesson (that card with the gold rim and
-the lighter fill), or nothing.
+A card SHALL show its position ("01" to "11", mono 14 px), lesson title (19 px, weight 500)
+and one-line goal (15 px muted, omitted for Classic). The next lesson SHALL have a gold rim
+and lighter fill. The state line SHALL show "Done · replay" with an OK-colour tick for completed
+lessons, "Skipped · replay" for skips, gold "Next lesson" for the next untouched lesson and
+nothing otherwise. Skips SHALL earn neither a tick nor completion credit.
 
 #### Scenario: A done lesson
 - **WHEN** a lesson is done
 - **THEN** its card shows the tick and "Done · replay"
+
+#### Scenario: Replay a skipped lesson
+- **WHEN** the player opens a skipped lesson and completes it without skipping
+- **THEN** its card changes from "Skipped · replay" to "Done · replay" and the completed total increases by one
 
 ### Requirement: Unavailable lessons and the finale
 A lesson without a bundled scenario SHALL be disabled with the tag "Coming soon". The last Trial by Fire card SHALL
