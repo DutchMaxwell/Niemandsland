@@ -3232,6 +3232,25 @@ impl NmlCore {
         plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
     }
 
+    #[func]
+    fn secret_pick(&self, relic: i64, index: i64) -> GString {
+        GString::from(nml_core::mission::secret_pick(relic, index))
+    }
+
+    /// One sparse update per assigned objective, in marker order.
+    #[func]
+    fn secret_setup(&self, count: i64, defaults: PackedStringArray, relic: i64, trap: i64) -> VarArray {
+        let kinds: Vec<String> = defaults.as_slice().iter().map(|k| k.to_string()).collect();
+        nml_core::mission::secret_setup(count.max(0) as usize, &kinds, relic, trap).into_iter().map(|(kind, reset)| {
+            let mut patch = vdict! { "secret" => kind };
+            if reset {
+                patch.set("carry", true);
+                patch.set("carried_by", "");
+            }
+            patch.to_variant()
+        }).collect()
+    }
+
     /// GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement,
     /// `objectives::marker_positions_on`: `style_json` the deployment style, `board_json` the generated board's
     /// `{tiers, solid_cells}` (`{}` = none), so a marker never stands in a solid cell. Pure data.

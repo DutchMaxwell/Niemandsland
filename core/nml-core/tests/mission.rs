@@ -300,6 +300,18 @@ fn mobile_flags_round_trip_and_stay_out_of_older_records() {
 }
 
 #[test]
+fn secret_objectives_refuse_a_duplicate_and_keep_defaults_until_both_are_picked() {
+    use nml_core::mission::{secret_pick, secret_setup};
+    let defaults = ["trap".into(), "relic".into()];
+    assert_eq!(secret_pick(-1, 0), "relic");
+    assert_eq!(secret_pick(0, 0), "duplicate");
+    assert_eq!(secret_pick(0, 2), "trap");
+    assert_eq!(secret_setup(3, &defaults, 0, -1), [("trap", false), ("relic", true)]);
+    assert_eq!(secret_setup(1, &defaults, -1, -1), [("trap", false)]);
+    assert_eq!(secret_setup(3, &defaults, 0, 2), [("relic", true), ("", false), ("trap", false)]);
+}
+
+#[test]
 fn secret_flags_round_trip_and_stay_out_of_older_records() {
     let mut st = vip_state(1, 0.0);
     st.markers_meta[0].secret = Some(String::new());
