@@ -746,6 +746,12 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
     dealt
 }
 
+/// A wound can be assigned even when the model ignores all its damage.
+fn deadly_assignment_line(dx: i64, forced: i64) -> String {
+    let action = if forced == 1 { "wound goes" } else { "wounds go" };
+    format!("Deadly({dx}): {forced} {action} to the already-wounded Tough model first ({CITE})")
+}
+
 /// One Deadly group on `ti`: the owner's picks when the group has an allocation open, else the automatic landing.
 fn land_deadly_group(state: &mut State, ti: usize, unsaved: i64, x: i64, seams: Seams, alloc: &mut Option<AllocPicks>, forced_n: &mut i64) -> i64 {
     match alloc.as_mut() {
@@ -1009,7 +1015,7 @@ pub fn land_deadly_wounds(state: &mut State, ti: usize, unsaved: i64, deadly_x: 
     land_deadly_counted(state, ti, unsaved, deadly_x, seams, &mut 0)
 }
 
-/// `land_deadly_wounds`, plus the picks that FINISHED an already-wounded Tough model (the table's `deadly_pick` "forced"
+/// `land_deadly_wounds`, plus the picks assigned to an already-wounded Tough model (the table's `deadly_pick` "forced"
 /// flag, counted into `forced_n`): the volley line names them.
 fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64, seams: Seams, forced_n: &mut i64) -> i64 {
     let ignored = deadly_x <= 0; // an all-ignored wound (dice.rs `push_deadly_groups`): the pick happens, nothing lands
@@ -8685,7 +8691,7 @@ fn strike_phase_closest(
             let line = |text: String| LogLine { rule: "deadly", category: Category::Combat, side, text, detail: None };
             say_at_mark(tray, &mut at, line(format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {wdealt} wound{} dealt ({weapon})", s(wdealt))));
             if forced > 0 {
-                say_at_mark(tray, &mut at, line(format!("Deadly({dx}): {forced} wound{} finish the already-wounded Tough model first ({CITE})", s(forced))));
+                say_at_mark(tray, &mut at, line(deadly_assignment_line(dx, forced)));
             }
             if inline_on {
                 let lost: Vec<i64> = lens0.iter().zip(model_counts(next, &members)).map(|(&a, b)| a as i64 - b as i64).collect();
@@ -11280,7 +11286,7 @@ fn tray_spell_damage(
         if dealt > 0 {
             say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt)));
             if forced > 0 {
-                say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {forced} wound{} finish the already-wounded Tough model first ({CITE})", s(forced)));
+                say_rule(tray, "deadly", caster_side, || deadly_assignment_line(dx, forced));
             }
         }
     }
@@ -15027,8 +15033,7 @@ fn resolve_with(
                                     say_at_mark(tray, &mut at, line(format!(
                                         "Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt))));
                                     if forced > 0 {
-                                        say_at_mark(tray, &mut at, line(format!(
-                                            "Deadly({dx}): {forced} wound{} finish the already-wounded Tough model first ({CITE})", s(forced))));
+                                        say_at_mark(tray, &mut at, line(deadly_assignment_line(dx, forced)));
                                     }
                                     if inline_lines {
                                         let lost: Vec<i64> = lens0.iter().zip(model_counts(&next, &ia.members)).map(|(&a, b)| a as i64 - b as i64).collect();
