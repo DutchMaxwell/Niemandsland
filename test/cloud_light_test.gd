@@ -50,3 +50,29 @@ func test_the_cloud_light_projects_a_soft_mask_through_its_shadow_pass() -> void
 			lit += 1 if mask.get_pixel(x, y).r > 0.5 else 0
 	var samples := (mask.get_height() / 8) * (mask.get_width() / 8)
 	assert_float(float(lit) / samples).is_between(0.25, 0.75)   # sun gaps and cloud shadow, neither dominates
+
+
+class SchoolTable extends Node:
+	var _scenario_mode := false
+
+
+func test_only_game_school_sunset_removes_the_projector_and_restores_it_on_exit() -> void:
+	var table: SchoolTable = auto_free(SchoolTable.new())
+	var world: Node = auto_free(WorldScript.new())
+	add_child(world)
+	var spot: SpotLight3D = auto_free(WorldScript.make_cloud_light())
+	var mask := spot.light_projector
+	world.set("_main", table)
+	world.set("_clouds", spot)
+	world._update_clouds("Sunset")
+	assert_object(spot.light_projector).is_same(mask)
+	table._scenario_mode = true
+	world._update_clouds("Sunset")
+	assert_object(spot.light_projector).is_null()
+	world._update_clouds("Day")
+	assert_object(spot.light_projector).is_same(mask)
+	world._update_clouds("Sunset")
+	assert_object(spot.light_projector).is_null()
+	table._scenario_mode = false
+	world._update_clouds("Sunset")
+	assert_object(spot.light_projector).is_same(mask)

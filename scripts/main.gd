@@ -2664,7 +2664,7 @@ func _solo_end_round() -> void:
 ## Returns the post-seize handle (> 0) for `_solo_core_round_begin` when `solo_controller` is present, -1 when a
 ## controller-less round end succeeded (its one-shot handle is already released), or 0 on refusal.
 func _solo_core_round_end() -> int:
-	if not ClassDB.class_exists("NmlCore") or terrain_overlay == null or opr_army_manager == null:
+	if terrain_overlay == null or opr_army_manager == null:
 		return 0
 	if solo_controller == null:
 		var was_finished := _solo_game_finished
@@ -6633,21 +6633,6 @@ func _broadcast_restored_position(model: ModelInstance) -> void:
 	network_manager.broadcast_move(node.get_meta("network_id"), node.global_position)
 
 
-## H-7: a living bearer of an unspent Storm Attack entry (primitive; Storm of Change / Lust / Plague / War) in `unit`'s chain.
-func _solo_has_storm(unit: GameUnit) -> bool:
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		chain = chain + unit.get_attached_heroes()
-	for b in chain:
-		var bu := b as GameUnit
-		if bu == null or bu.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(bu, "Storm Attack"):
-			if not bool(bu.unit_properties.get("storm_used_%s" % str((e as Dictionary)["name"]).to_snake_case(), false)):
-				return true
-	return false
-
-
 ## The attack-die rule a striker benefits from ("" when none): the wave-4 MELEE-ONLY Unpredictable
 ## Fighter (Mummified) or the generic army-book Unpredictable ("when attacking" — shooting and melee,
 ## registry-gated the wave-5 way). Exact-match so neither rule fires the other, and never both.
@@ -6702,17 +6687,6 @@ func _solo_vengeance_on_destroyed(dead: GameUnit, destroyer: GameUnit) -> void:
 		_log_rule_event(BattleLog.Category.COMBAT,
 			"%s: %s falls — %d Vengeance marker%s on %s (its enemies get +1 to hit per marker)" % [
 			rule_name, dead.get_name(), markers, ("" if markers == 1 else "s"), destroyer.get_name()], true)
-
-
-## Battle-log line naming an applied to-hit modifier and the resulting threshold (transparency: the tray
-## shows the modified target, this line explains WHY). Silent when the net modifier is zero.
-func _solo_log_hit_mod(info: Dictionary, target: GameUnit, to_hit: int) -> void:
-	if battle_log == null or not BattleLog.hit_mod_worth_logging(
-			int(info.get("mod", 0)), str(info.get("note", ""))):
-		return
-	battle_log.log_event(BattleLog.Category.COMBAT, "To-hit vs %s: %s → hits on %d+" % [
-		target.get_name(), str(info.get("note", "")), to_hit], true)
-	_solo_rule_float(target, str(info.get("note", "")))
 
 
 ## Transparency stage 2: float one rule text over a unit's table position (cascades in
@@ -14253,7 +14227,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 ## Host, second player seated: is the one-time "play with rules automation?" question due? Never on a local
 ## table, with an AI seat ticked (automation is locked on there), once Automatic is on, or twice in a room.
 func _rules_start_question_due() -> bool:
-	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() and CoreActivation.engine_offered() \
+	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() \
 		and network_manager != null and network_manager.is_multiplayer_active() and opr_army_manager != null \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
 
@@ -15239,6 +15213,7 @@ func _on_load_completed(object_count: int) -> void:
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
@@ -15589,6 +15564,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	save_manager._deserialize_game_state(state.get("game_state", {}))
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	_sync_loaded_zone_check()
 
 	# Restore marker visualizations (fatigue, shaken, wounds) + AoF:R regiment trays.
 	save_manager._restore_hero_attachments_after_load()
@@ -16277,6 +16253,9 @@ func _start_tutorial() -> void:
 ## Start state checks only after the bundled table has fully loaded.
 func _start_lesson(_object_count: int) -> void:
 	_lesson_game_over_logged = false
+	if _scenario_mode and Spielschule.OPENING_VIEWS.has(_scenario_chapter):
+		var view: Vector2 = Spielschule.OPENING_VIEWS[_scenario_chapter]
+		camera_pivot.frame_view(Vector3(0, 0, view.x), view.y)
 	var facts := LessonFacts.new()
 	facts.setup({"camera_pivot": camera_pivot, "object_manager": object_manager,
 		"army_manager": opr_army_manager, "table": table,
@@ -16284,9 +16263,14 @@ func _start_lesson(_object_count: int) -> void:
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
 		"range_rings": range_ring_controller})
 	if _scenario_mode:
+		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
 		# D4: a lesson always plays the gentlest ladder grade, in memory only — the player's saved
 		# grade (SoloGrade.save) is deliberately never written from a lesson.
 		_solo_interactive_grade = "daemmerung"
+		# The assisted game opens after deployment. Keep the zones available from the menu.
+		if _scenario_chapter == "S-10" and not opr_army_manager.is_deployment_phase():
+			_on_deployment_zones_visibility_toggled(false)
+			deployment_zone_check.set_pressed_no_signal(false)
 	# D3 lesson puppet: only a "hold"/"live" chapter may own a controller — a "none" lesson must never
 	# summon one, because the controller's existence alone arms the alternation pump (see
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
@@ -16649,17 +16633,7 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	var offered := CoreActivation.engine_offered()
-	if not offered:   # M-3: no core, no NACHTMAHR seat - say why instead of the tick (a seat a save or peer brought stays tickable off)
-		var why := Label.new()
-		why.text = CoreLoadNotice.ENGINE_OFF_LINE
-		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		why.theme_type_variation = HouseStyle.CAPTION
-		why.custom_minimum_size.x = 220.0   # a wrapping Label measures width 0 in a container without a floor
-		solo_panel_box.add_child(why)
 	for pid in pids:
-		if not offered and not solo_ai_slots.has(int(pid)):
-			continue
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]
@@ -16900,6 +16874,12 @@ func _init_deployment_zones_ui() -> void:
 	deployment_flip_check.toggled.connect(_on_deployment_flip_toggled)
 	deployment_panel.add_child(deployment_flip_check)
 	GameMenu.section(deployment_panel)
+
+
+## File loads and full peer restores set visibility on the overlay. Mirror it without a local toggle.
+func _sync_loaded_zone_check() -> void:
+	if deployment_zone_check and terrain_overlay:
+		deployment_zone_check.set_pressed_no_signal(terrain_overlay.deployment_zones_visible)
 
 
 ## Handle deployment zone visibility toggle
@@ -17656,12 +17636,9 @@ static func board_kit_state(holder: Node, kit_theme: String) -> Dictionary:
 
 
 ## GEN-4, the release door: lays the generated board `record` (`GeneratedBoard.resolve`) on the table. Refused with a
-## toast off a 4 x 4 ft table, without the core or with models on the table; a board already standing is replaced.
+## toast off a 4 x 4 ft table or with models on the table; a board already standing is replaced.
 func apply_generated_board(record: Dictionary) -> bool:
 	if not record.has("seed") or not record.has("theme"):
-		return false
-	if not ClassDB.class_exists("NmlCore"):
-		_show_toast("Generated boards need the game's rules core")
 		return false
 	if table.table_size != Vector2(4, 4):
 		_show_toast("A generated board needs a 4 x 4 ft table")
@@ -17776,7 +17753,7 @@ func answer_new_board(accept: bool, record: Dictionary, from_peer: int) -> void:
 ## GEN-10: a load or a join lays the board its table block carries, or takes a standing board away ({}). Without
 ## the models check: a load's models arrive after its table. GEN-11: a board this build makes differently is refused.
 func restore_generated_board(record: Dictionary) -> void:
-	if not record.has("seed") or not ClassDB.class_exists("NmlCore"):
+	if not record.has("seed"):
 		if _board_look != null and is_instance_valid(_board_look):
 			_board_look.queue_free()
 		_board_look = null
