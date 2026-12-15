@@ -1653,14 +1653,14 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		if kind_step == "done":
 			if int(r.get("handle", 0)) != 0:
 				core.release(int(r["handle"]))
-			for line in r.get("lines", []):
+			if r["shaken_skip"]:
+				unit.unit_properties["reanimated_round"] = cur_round
+			# A fallen aura is the start's only line. Report it once across retries.
+			var repeated := bool(r["aura_ended"]) and bool(unit.unit_properties.get("reanimation_aura_ended", false))
+			if r["aura_ended"]:
+				unit.unit_properties["reanimation_aura_ended"] = true
+			for line in [] if repeated else r.get("lines", []):
 				var txt := str((line as Dictionary).get("text", ""))
-				if txt.contains("does not reanimate — Shaken"):
-					unit.unit_properties["reanimated_round"] = cur_round
-				elif txt.contains("Aura bearer has fallen"):
-					if bool(unit.unit_properties.get("reanimation_aura_ended", false)):
-						continue
-					unit.unit_properties["reanimation_aura_ended"] = true
 				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
 					txt, ai, str((line as Dictionary).get("detail", "")))
 			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)

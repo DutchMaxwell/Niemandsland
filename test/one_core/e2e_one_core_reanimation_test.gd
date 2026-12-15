@@ -706,3 +706,44 @@ func test_land_reanimation_lands_the_named_casualty(timeout := 60000) -> void:
 	assert_bool((u.models[1] as ModelInstance).is_alive).override_failure_message("the unnamed Plasma must stay down").is_false()
 	assert_bool((u.models[3] as ModelInstance).is_alive).override_failure_message("the unnamed Rifle must stay down").is_false()
 	await E2EBoot.settle(get_tree())
+
+
+func _start_answer(u: GameUnit) -> Dictionary:
+	var h := CoreActivation.capture(_main)
+	var core := DangerousHarness.core_node(_main)
+	var r: Dictionary = core.step_activation(h, u.unit_id, [{"t": "begin"}, {"t": "start"}], false)
+	core.release(h)
+		core.release(int(r.handle))
+	assert_str(r.step).is_equal("done")
+	return r
+
+
+func test_a_shaken_start_blocks_only_this_round_even_after_recovery() -> void:
+	var u: GameUnit = _make_reanim_unit({"dead": 1, "shaken": true}).unit
+	var answer := _start_answer(u)
+	assert_bool(answer.get("shaken_skip", false)).is_true()
+	assert_bool(answer.get("aura_ended", true)).is_false()
+	_seed_faces([6])
+	await CoreActivation.run_start(_main, u)
+	assert_int(u.unit_properties.get("reanimated_round", -1)).is_equal(2)
+	u.is_shaken = false
+	assert_bool((await CoreActivation.run_start(_main, u)).acted).is_false()
+	assert_int(u.get_alive_models().size()).is_equal(3)
+	_main.opr_army_manager.current_round = 3
+	assert_bool((await CoreActivation.run_start(_main, u)).acted).is_true()
+	assert_int(u.get_alive_models().size()).is_equal(4)
+	assert_int(u.unit_properties.get("reanimated_round", -1)).is_equal(3)
+
+
+func test_the_fallen_aura_notice_is_once_only_and_precedes_shaken() -> void:
+	var u: GameUnit = _make_reanim_unit({"dead": 1, "hero_rules": ["Hero", "Reanimation Aura"], "hero_wounds": 0}).unit
+	for shaken in [false, true]:
+		u.is_shaken = shaken
+		var answer := _start_answer(u)
+		assert_bool(answer.get("aura_ended", false)).is_true()
+		assert_bool(answer.get("shaken_skip", true)).is_false()
+		await CoreActivation.run_start(_main, u)
+		assert_bool(u.unit_properties.get("reanimation_aura_ended", false)).is_true()
+		assert_bool(u.unit_properties.has("reanimated_round")).is_false()
+	var notices: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return "Aura bearer has fallen" in e.text)
+	assert_int(notices.size()).is_equal(1)
