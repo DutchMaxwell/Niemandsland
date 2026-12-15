@@ -4944,20 +4944,31 @@ fn tray_hit_and_run(
 pub struct HitAndRunAnswer {
     pub moved: bool,
     pub mixed: bool,
+    pub refusal: Option<&'static str>,
     pub rule: String,
     pub move_in: f32,
     /// (unit index, end positions in alive order) for each unit the step moved.
     pub units: Vec<(usize, Vec<[f64; 3]>)>,
 }
 
-pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> Option<HitAndRunAnswer> {
+// Harassing and the two Hit & Run halves say "after shooting" or "being in melee". An all-miss volley counts.
+fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32) -> Option<&'static str> {
+    let carries = us.hit_and_run_active || if after_shoot { us.hit_and_run_shooter_active } else { us.hit_and_run_fighter_active };
+    if attacked || !carries || !rule_on(epoch, crate::acts::PENDING_EPOCH_HIT_AND_RUN_ATTACK) {
+        return None;
+    }
+    Some(if after_shoot { "no weapon fired" } else { "no melee" })
+}
+
+pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
     if si >= state.units() {
         return None;
     }
     let us = &statics[state.roster.profile[si]];
     let mixed = hit_and_run_mixed(statics, state, si, after_shoot, seams.rules_epoch);
     let mut next = state.clone();
-    let moved = tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot);
+    let refusal = missing_attack(us, after_shoot, attacked, seams.rules_epoch);
+    let moved = refusal.is_none() && tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot);
     let (rule, move_in) = if us.hit_and_run_rule.is_empty() {
         ("Hit & Run".to_string(), HIT_AND_RUN_MOVE_IN)
     } else {
@@ -4971,7 +4982,7 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
             }
         }
     }
-    Some(HitAndRunAnswer { moved, mixed, rule, move_in, units })
+    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units })
 }
 
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
@@ -14926,6 +14937,8 @@ fn resolve_with(
                                 &spread.iter().map(|&(_, m)| m).collect::<Vec<i64>>(),
                                 tray,
                             );
+                            // Only the ordinary volley (including split groups), never a cast or a move-through attack.
+                            shot.volley_fired |= r.volley_fired;
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.
@@ -15441,24 +15454,27 @@ fn resolve_with(
         }
     }
 
-    // --- HIT & RUN (main.gd:1075-1089), the once-per-round post-attack free
-    // move, tray path only. `hnr_attacked` mirrors main.gd's own local var
-    // exactly: computed from the DECIDED action, before it is known whether
-    // the melee actually connected — a declared CHARGE that fell short of
-    // MELEE_ENGAGE_IN still counts (main.gd never resets `report["action"]`
-    // on the early-return "falls short" branches of the former melee resolver), so this
-    // port fires on `kind == CHARGE` alone, not on a landed fight. See
-    // `tray_hit_and_run`.
+    // Hit & Run: older records step even when a declared charge fell short or a named target drew no fire.
     if dice.is_some() {
-        // BLOCK C1 — `after_shoot` is the table's own shoot leg (main.gd:
-        // 1083-1089): the SAME two terms that build `hnr_attacked`, with the
-        // melee leg (kind == CHARGE) leaving it false. No third condition.
         let shot_leg = !shoot_key.is_empty()
             && (kind == HOLD || kind == ADVANCE || (kind == RUSH && quick_shot_active));
         let hnr_attacked = shot_leg || kind == CHARGE;
         // Step 20: a human bearer's step is the player's drag (`Input::Intent { no_step }`): the core takes none.
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
-        if hnr_attacked && tray_hit_and_run(statics, &mut next, si, seams, cover, shot_leg) {
+        let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
+        let refusal = missing_attack(&statics[pi_s], shot_leg, fired || fought.is_some(), seams.rules_epoch);
+        if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[si] > 0) {
+            let us = &statics[pi_s];
+            let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
+            let text = format!("{rule}: {} stays put - {why}", us.name);
+            if let Some((tray, shot)) = dice.as_mut() {
+                shot.log.push(text.clone());
+                // The table's post-shoot call also covers activations that never reached this resolver.
+                if !shot_leg {
+                    tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
+                }
+            }
+        } else if hnr_attacked && tray_hit_and_run(statics, &mut next, si, seams, cover, shot_leg) {
             // The table's own battle-log line, main.gd:1089 — the rules-must-
             // log twin of `record_decision`'s "hit-and-run" entry. Wave 4
             // (rules-wave4-boostbases): a Boost carrier names its own spelling

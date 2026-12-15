@@ -2008,6 +2008,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var r: Dictionary = await drive(main, h, unit, t, true, Callable(), false, beat if shows or dice > 0 else Callable(), cx)
 	_beat_actor = null
 	if str(r["step"]) == "done":
+		if r.has("volley_fired"):
+			report["volley_fired"] = r["volley_fired"]
 		if st["first"] and dice > 0:
 			_dangerous_mismatch(unit, dice, "it threw no die")
 		ai_runs += 1
@@ -4329,18 +4331,21 @@ static func regroup(main, gu: GameUnit, fell: ModelInstance) -> bool:
 ## UX-19 mixed refusal, the once-per-round stamp and the move are the core's (`sim.rs` `tray_hit_and_run`). The step's
 ## positions land with the table's own writer; the refusal line goes to `SoloController.last_hit_and_run_note`. True = the
 ## unit stepped. `after_shoot` = the trigger leg (true after a volley, false after melee).
-static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool) -> bool:
+static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, attacked := true) -> bool:
 	sc.last_hit_and_run_note = ""
 	var h := capture_sc(sc)
 	if h == 0:
 		return false
 	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.hit_and_run(h, gu.unit_id, after_shoot)
+	var r: Dictionary = core.hit_and_run(h, gu.unit_id, after_shoot, attacked)
 	core.release(h)
 	if not bool(r.get("ok", false)):
 		push_error("hit_and_run: the core refused %s: %s" % [gu.get_name(), r.get("reason", "")])
 		return false
-	if bool(r.get("mixed", false)):
+	if r.has("refusal"):
+		var rule := sc._hit_and_run_pick(gu, after_shoot)
+		sc.last_hit_and_run_note = "%s: %s stays put - %s" % [rule if not rule.is_empty() else r["rule"], gu.get_name(), r["refusal"]]
+	elif bool(r.get("mixed", false)):
 		sc.last_hit_and_run_note = "Hit & Run: %s stays put - not every model in the unit has the rule" % gu.get_name()
 	if not bool(r.get("moved", false)):
 		return false
