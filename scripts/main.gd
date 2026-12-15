@@ -8792,6 +8792,16 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	# one-core-beats DOOR-2b: the Utility Buff family and Precision Tag are the core's (its Fire resolves the pre-attack slot);
 	# no table beat at the attack door.
 	_solo_target_mode = {"unit": unit, "melee": melee}
+	if melee:
+		# The targeting cleanup owns this banner, including a cancelled pick.
+		var hint := _make_status_banner("FightTargetHint",
+			"Click an enemy to fight  ·  Esc or right-click cancels", STATUS_LANE_BANNER)
+		var lesson_card := get_node_or_null("UI/LessonCard") as LessonCard
+		if lesson_card != null and lesson_card.is_visible_in_tree():
+			hint.position.y = lesson_card.get_rect().end.y + HouseStyle.GAP_ROW
+		elif is_instance_valid(battle_log_panel) and battle_log_panel.is_open():
+			hint.position.y = battle_log_panel.get_global_rect().end.y + HouseStyle.GAP_ROW
+		_solo_target_mode["auto_hint"] = hint
 	if not melee and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
 		var weapons: Array = _solo_all_weapons(unit)
 		var rng_in: int = AiArchetype.max_range_inches(weapons) + CoreActivation.range_bonus_in(solo_controller, unit)   # Royal Legion +4"

@@ -362,3 +362,27 @@ func test_coordinate_offer_esc_after_a_re_toggle_books_one_reply(timeout := 1200
 		.is_equal(before + 1)
 	_main._solo_ai_busy = false
 	await E2EBoot.settle(get_tree())
+
+
+func test_fight_prompts_for_an_enemy_with_the_log_closed_and_clears_on_escape() -> void:
+	_main.battle_log_panel.set_open(false)
+	await _open_window(true)
+	assert_bool(_main._solo_target_mode.get("melee", false)).is_true()
+	var hint := _main.get_node_or_null("UI/FightTargetHint") as Label
+	assert_object(hint).override_failure_message("Fight must give a visible instruction outside the log").is_not_null()
+	if hint != null:
+		assert_bool(hint.is_visible_in_tree()).is_true()
+		assert_str(hint.text).contains("enemy").contains("Esc").contains("right-click")
+		assert_int(hint.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+		var miss := InputEventMouseButton.new()
+		miss.pressed = true
+		miss.button_index = MOUSE_BUTTON_LEFT
+		miss.position = Vector2(5, 5)
+		await _main._solo_targeting_input(miss)
+		assert_bool(hint.is_visible_in_tree()).is_true()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	await _main._solo_targeting_input(esc)
+	await _runner.simulate_frames(2)
+	assert_object(_main.get_node_or_null("UI/FightTargetHint")).is_null()
