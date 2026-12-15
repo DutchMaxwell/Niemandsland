@@ -118,7 +118,8 @@ func test_faded_result_releases_the_continue_click_and_next_phase_reopens() -> v
 	st.collect("One hit")
 	await st.phase("To hit")
 	await Boot.settle(get_tree())
-	# The lesson's Continue button lies under the middle of the result card.
+	assert_float(st._panel.position.y).is_equal(CombatStage.DEFAULT_TOP)
+	# Put Continue under the middle of the result card.
 	var point := st._panel.get_global_rect().get_center()
 	button.position = point - button.size * 0.5
 	var vp := get_viewport()
@@ -138,3 +139,27 @@ func test_faded_result_releases_the_continue_click_and_next_phase_reopens() -> v
 	await st.phase("To hit")
 	assert_bool(st._panel.is_visible_in_tree()).is_true()
 	assert_float(st._panel.modulate.a).is_equal(1.0)
+
+
+func test_lesson_results_keep_a_moved_position_until_return_to_regular_play() -> void:
+	const Boot := preload("res://test/e2e/e2e_boot.gd")
+	var stage := _stage(0.0)
+	stage.set_lesson_layout(true)
+	stage.activation_begin("Volley")
+	stage.collect("Two hits")
+	await stage.phase("To hit")
+	await Boot.settle(get_tree())
+	var moved := Vector2(32, 132)
+	stage._panel.position = moved
+	stage.collect("One block")
+	await stage.phase("Defence")
+	await Boot.settle(get_tree())
+	assert_vector(stage._panel.position).is_equal(moved)
+	stage.set_lesson_layout(false)
+	stage.activation_begin("Next volley")
+	stage.collect("One hit")
+	await stage.phase("To hit")
+	await Boot.settle(get_tree())
+	assert_float(stage._panel.position.y).is_equal(CombatStage.DEFAULT_TOP)
+	assert_float(stage._panel.get_global_rect().get_center().x).is_equal_approx(
+		get_viewport().get_visible_rect().get_center().x, 1.0)
