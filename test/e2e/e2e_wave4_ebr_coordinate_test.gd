@@ -77,6 +77,49 @@ func _mods_on(u: GameUnit) -> Array:
 	return _main._solo_spell_mods.get(u.get_instance_id(), [])
 
 
+## Compare the same eligible pool and base-edge gaps before either the human offer or the AI ranking.
+func _compare_coordinate(sc: SoloController, bearer: GameUnit, expected: Array, reason: String) -> void:
+	var core := CoreActivation.rules_core()
+	var pool := sc.eligible_units_for(int(bearer.unit_properties["player_id"]))
+	var gaps := PackedFloat64Array()
+	for unit: GameUnit in pool:
+		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
+	var alive := not bearer.is_destroyed()
+	var via := bearer.was_activated_via_coordinate()
+	var indices: PackedInt64Array = core.coordinate_receivers(alive, pool.find(bearer),
+			SoloController.coordinate_range_of(bearer), gaps)
+	var actual: Array = []
+	for index in indices:
+		actual.append(pool[index])
+	var live := sc.coordinate_candidates(bearer)
+	assert_array(actual).is_equal(expected)
+	assert_array(actual).is_equal(live)
+	assert_str(core.coordinate_refusal(alive, via, actual.size())).is_equal(reason)
+	assert_str(SoloController.coordinate_refusal(alive, via, live.size())).is_equal(reason)
+
+
+func test_coordinate_core_matches_offer_order_tie_and_chain_refusal() -> void:
+	var sc: SoloController = _main.solo_controller
+	var bearer := _reg(E2EBoot.make_unit(_main, 2, "Officer", [_at(0.0)]), ["Coordinate"])
+	var first := _reg(E2EBoot.make_unit(_main, 2, "Zulu", [_at(8.0)]), [])
+	var second := _reg(E2EBoot.make_unit(_main, 2, "Alpha", [_at(-8.0)]), [])
+	_reg(E2EBoot.make_unit(_main, 2, "Distant", [_at(24.0)]), [])
+	_compare_coordinate(sc, bearer, [first, second], "")
+	bearer.activate(1)
+	assert_float(sc.activation_payoff(first)).is_equal(sc.activation_payoff(second))
+	assert_bool(sc.coordinate_candidate(bearer) == first).is_true()
+	bearer.mark_activated_via_coordinate()
+	_compare_coordinate(sc, bearer, [first, second], "chain")
+	first.activate(1)
+	second.unit_properties["ambush_reserve"] = true
+	_compare_coordinate(sc, bearer, [], "chain")
+	bearer.reset_activation()
+	_compare_coordinate(sc, bearer, [], "none")
+	bearer.mark_activated_via_coordinate()
+	bearer.models[0].is_alive = false
+	_compare_coordinate(sc, bearer, [], "dead")
+
+
 # === 1. Extended Buff Range ======================================================================
 
 ## NACHTMAHR's hand-off: the bearer ends its activation, names a friend within 12", and that friend

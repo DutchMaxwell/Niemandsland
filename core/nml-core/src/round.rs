@@ -206,6 +206,29 @@ pub fn replied_this_round(mark: ReplyMark, round: i64) -> bool {
     }
 }
 
+/// GF Human Defense Force 3.6.1, Coordinate. The input is the friendly activation pool
+/// in army order, measured from the bearer by the table's melee gap query. Preserve that
+/// order for the human offer and for equal AI scores. A spent bearer is outside the pool.
+pub fn coordinate_receivers(alive: bool, bearer: Option<usize>, reach: f64, gaps: &[f64]) -> Vec<usize> {
+    if !alive {
+        return Vec::new();
+    }
+    gaps.iter()
+        .enumerate()
+        .filter_map(|(i, &gap)| (Some(i) != bearer && gap <= reach).then_some(i))
+        .collect()
+}
+
+/// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
+pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
+    match (alive, via_coordinate, candidates) {
+        (false, _, _) => "dead",
+        (_, true, _) => "chain",
+        (_, _, ..=0) => "none",
+        _ => "",
+    }
+}
+
 /// The next round's opener (GF / AoF Advanced Rulebook v3.6.0, "Playing the Game": "On each new round the player that
 /// finished activating first on the last round gets the first turn"): `finished_first` (side 1 or 2), unless it has no
 /// unit on the table and the other side has one. `has_first` / `has_other` count units ON the table only: a unit still in
@@ -361,6 +384,21 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinate_keeps_eligible_order_and_checks_the_bearer_first() {
+        use super::{coordinate_receivers, coordinate_refusal};
+        let gaps = [12.0, 0.0, 12.000_001, 4.0, f64::INFINITY, 4.0];
+        assert_eq!(coordinate_receivers(true, Some(1), 12.0, &gaps), [0, 3, 5]);
+        assert_eq!(coordinate_receivers(true, None, 4.0, &gaps), [1, 3, 5]);
+        assert!(coordinate_receivers(false, None, 12.0, &gaps).is_empty());
+        assert!(coordinate_receivers(true, None, 12.0, &[]).is_empty());
+        assert_eq!(coordinate_refusal(false, true, 0), "dead");
+        assert_eq!(coordinate_refusal(true, true, 0), "chain");
+        assert_eq!(coordinate_refusal(true, true, 2), "chain");
+        assert_eq!(coordinate_refusal(true, false, 0), "none");
+        assert_eq!(coordinate_refusal(true, false, 1), "");
+    }
+
     use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, opening_growth_after_arrivals, RoundWords};
     use crate::state::{Objective, State};
     use crate::unit::UnitStatic;

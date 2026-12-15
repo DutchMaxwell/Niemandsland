@@ -758,6 +758,18 @@ impl NmlCore {
         st.can_activate_table(u, player, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// Indices into the friendly activation pool. A bearer index of -1 means it has already left the pool.
+    #[func]
+    fn coordinate_receivers(&self, alive: bool, bearer: i64, reach: f64, gaps: PackedFloat64Array) -> PackedInt64Array {
+        nml_core::round::coordinate_receivers(alive, usize::try_from(bearer).ok(), reach, gaps.as_slice())
+            .into_iter().map(|i| i as i64).collect()
+    }
+
+    #[func]
+    fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
+        GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
+    }
+
     /// One owner's on-table units in army order. Rows are activated, alive, host alive (-1 if unattached).
     /// Refuse the whole set if an old record and the table disagree about a lone hero.
     #[func]
