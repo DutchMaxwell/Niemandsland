@@ -273,3 +273,31 @@ func test_aircraft_trails_match_the_table_over_a_blocker_and_at_the_edge() -> vo
 	assert_array(peer.batches[0]).is_equal(batch)
 	assert_float(trails[3].x).is_equal_approx(half.x - 0.02, 0.000001)
 	assert_vector(blocker.models[0].node.global_position).is_equal(Vector3.ZERO)
+
+
+class FlightProbe:
+	var asked: Array = []
+
+	func aircraft_trails(starts, heading, budget, half) -> PackedVector3Array:
+		asked.append([starts, heading, budget, half])
+		# Deliberately shorter than the table clamp, with one endpoint per model.
+		var delta := Vector3(0.32, 0, 0.24)
+		return PackedVector3Array([starts[0], starts[0] + delta, starts[1], starts[1] + delta])
+
+
+func test_aircraft_lands_and_draws_the_core_trails_for_the_chosen_heading() -> void:
+	var starts := PackedVector3Array([Vector3(-0.2, 0.1, -0.15), Vector3(0.1, 0.3, 0.05)])
+	var air := _unit(2, Array(starts), ["Aircraft"], "Wing")
+	var blocker := _unit(1, [Vector3.ZERO], [], "Blocker")
+	var sc := _controller([air, blocker])
+	var heading := Vector2(0.8, 0.6)
+	var real := AiEv.core
+	var probe := FlightProbe.new()
+	AiEv.core = probe
+	sc._aircraft_move(air, heading, 30.0)
+	AiEv.core = real
+	assert_array(probe.asked).is_equal([[starts, heading, 30.0, Vector2(4, 4) * 0.3048 * 0.5]])
+	for i in starts.size():
+		var end := starts[i] + Vector3(0.32, 0, 0.24)
+		assert_vector(air.models[i].node.global_position).is_equal(end)
+		assert_array(sc.last_move_paths[i].path).is_equal([starts[i], end])
