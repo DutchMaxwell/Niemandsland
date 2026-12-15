@@ -542,6 +542,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn teleport_cap_in(&self, rule: GString, rush: bool) -> f64 {
+        nml_core::unit::teleport_cap_in(&rule.to_string(), rush)
+    }
+
+    /// A live probe in world XZ metres, before spacing, terrain and scoring.
+    #[func]
+    fn teleport_candidate_in_range(&self, cap_in: f64, from: Vector2, point: Vector2) -> bool {
+        nml_core::sim::teleport_candidate_in_range(cap_in, [from.x, 0.0, from.y], [point.x, 0.0, point.y])
+    }
+
+    #[func]
     fn printed_movement(&mut self, system: GString, names: PackedStringArray) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));

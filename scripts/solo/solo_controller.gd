@@ -8773,7 +8773,7 @@ const TELEPORT_EV_MARGIN := 0.5   # the fixed "may" margin: take the reposition 
 #                                   best scored landing beats staying by at least this much
 
 static func teleport_cap_in(rule: String, rush: bool) -> float:
-	return 6.0 if rule != "Teleport" or rush else 3.0
+	return CoreActivation.rules_core().teleport_cap_in(rule, rush)
 
 ## The bearer's rule NAME (the #782 read): the base name first, then a Teleport-primitive DATA
 ## alias (Ethereal). "" = the unit carries no teleport family name and never repositions.
@@ -8814,7 +8814,8 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 		return {"rule": "", "used": false, "why": "no Teleport/Ethereal name on the unit"}
 	if bool(unit.unit_properties.get("teleport_used_this_activation", false)):
 		return {"rule": rule, "used": false, "why": "latch set — once per activation"}
-	var cap_m := teleport_cap_in(rule, rush) * INCHES_TO_METERS
+	var cap_in := teleport_cap_in(rule, rush)
+	var cap_m := cap_in * INCHES_TO_METERS
 	var centre := unit_centre(unit)
 	var from := Vector2(centre.x, centre.z)
 	var yy := centre.y
@@ -8857,7 +8858,7 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var best := {}
 	for pt: Vector2 in teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
 			thr, thr != Vector2.INF, cover_at):
-		if pt == from or not bool(legal_at.call(pt)):
+		if not CoreActivation.rules_core().teleport_candidate_in_range(cap_in, from, pt) or not bool(legal_at.call(pt)):
 			continue
 		var e: Dictionary = ev_at.call(pt)
 		if float(e["ev"]) + float(e["loc"]) > best_score:
