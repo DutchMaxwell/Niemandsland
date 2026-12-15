@@ -65,6 +65,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `CAST_BEAT_PRIMITIVES` / `cast_chain_clear` / `beat_primitive` deleted, proof in `cast_door_test.gd` and
   `core_surprise_door_test.gd`); the charge half (DOOR-2a): a charge the core takes (`takes_ai_charge`, `charge_door`) leaves
   its Surprise burst and beats to `run_ai_charge` (sent unpaid), proof in `core_surprise_door_test.gd`.
+- [x] 3.5a refactor(round): share the live Second Wind carrier and round cap checks in the core. Keep the table ranking and first tie (e2e_unread_params_test).
 - [x] 3.6 refactor(beats): prove the standing Dangerous Terrain count against the live sampler.
   Keep the existing caller in play. Cover a joined unit, remaining wounds and legacy epochs.
 - [x] 3.7 refactor(beats): take the standing model and dice counts from the core on an unmoved activation.

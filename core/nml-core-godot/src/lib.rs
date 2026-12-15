@@ -989,6 +989,22 @@ impl NmlCore {
         nml_core::round::replied_this_round(saved, round)
     }
 
+    /// One row per unit in army order. An empty tail means no matching rule.
+    #[func]
+    fn second_wind_pool(&self, rows: VarArray, uses: i64) -> VarDictionary {
+        let mut pool = nml_core::sim::SecondWindPool::default();
+        let mut eligible = PackedInt64Array::new();
+        for (i, row) in rows.iter_shared().enumerate() {
+            let Ok(v) = row.try_to::<PackedInt64Array>() else { return actcall::not_ok("carrier row"); };
+            let &[alive, reserve, attached, activated, used, ref fractions @ ..] = v.as_slice()
+                else { return actcall::not_ok("carrier facts"); };
+            if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
+                eligible.push(i as i64);
+            }
+        }
+        vdict! { "ok" => true, "eligible" => &eligible, "open" => pool.open(uses) }
+    }
+
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
     /// unless it has no unit on the table and the other side has one.
     #[func]
