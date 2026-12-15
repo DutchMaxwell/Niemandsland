@@ -2798,9 +2798,9 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	return int(r.get("opener", 0))
 
 
-## Trap: D6+1 hits on the seizing unit, resolved through the rules core (`NmlCore.step_effect_hits`).
+## The core supplies the Trap profile for the unit seizing the secret marker.
 func _solo_secret_trap_hits(victim: GameUnit) -> void:
-	await CoreActivation.run_effect_hits(self, victim, {"name": "Trap", "hits_dice": "d6+1", "ap": 0, "melee_defense": true})
+	await CoreActivation.run_effect_hits(self, victim, {"source": "trap"})
 
 
 ## D12a: the defender assigns trap and relic when the roles are known. The human's two clicks are
