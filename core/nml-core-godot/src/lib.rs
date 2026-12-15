@@ -3781,6 +3781,14 @@ impl NmlCore {
         nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
     }
 
+    /// Indices of the original drop rows to stamp, before resolving crossings.
+    #[func]
+    fn human_drop_stamps(&self, inches: PackedFloat64Array, placement: bool) -> VarDictionary {
+        let rows = nml_core::sim::human_drop_stamps(inches.as_slice(), placement);
+        let indices = PackedInt64Array::from(rows.as_deref().unwrap_or_default());
+        vdict! { "placement" => rows.is_none(), "indices" => &indices }
+    }
+
     /// Whether a human drag qualifies for move-through Strafing (`sim::human_strafe_drop_open`: `EPOCH_73_V36`, non-AI, > 0.1").
     #[func]
     fn human_strafe_drop_open(&self, rules_epoch: i64, inches: f64, is_ai: bool) -> bool {

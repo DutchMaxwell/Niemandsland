@@ -9771,6 +9771,20 @@ fn lone_hero_of(state: &State, ti: usize, seams: Seams) -> Option<usize> {
     }
 }
 
+/// GF v3.6.1 p.1, Activation and Movement. A player's own drag sets both
+/// movement stamps, as in `stamp_moved`. A push or placement consumes the
+/// whole drop (None). An ordinary drop still reaches crossing resolution
+/// even if every model is inside the table's 0.1-inch click tolerance.
+pub fn human_drop_stamps(inches: &[f64], placement: bool) -> Option<Vec<i64>> {
+    if placement { return None; }
+    let mut rows = Vec::new();
+    for (i, &distance) in inches.iter().enumerate() {
+        if distance <= HUMAN_STRAFE_MIN_MOVE_IN { continue; }
+        rows.push(i as i64);
+    }
+    Some(rows)
+}
+
 /// The table's executed-move stamp (`_solo_animate_move`): the host's `moved_round`, and from `EPOCH_94_PARITY_BATCH` the living
 /// joined heroes' too (their models are in the move paths, the stamp goes to the unit of each model).
 pub(crate) fn stamp_moved(state: &mut State, si: usize, hero_attach: bool, rules_epoch: u32) {
@@ -16318,6 +16332,14 @@ mod cast_fold_tests {
         assert!(boards_with_tough_block > 20, "property test must exercise Tough blocking ({boards_with_tough_block})");
         assert!(boards_with_hero_block > 20, "property test must exercise Hero-last blocking ({boards_with_hero_block})");
         assert!(boards_with_tied_tough > 20, "property test must exercise multi-wounded Tough boards ({boards_with_tied_tough})");
+    }
+
+    #[test]
+    fn human_drop_stamps_keep_the_batch_order_and_exclude_placements() {
+        let distances = [4.0, 0.1, 0.100000001, 0.0, 1.0];
+        assert_eq!(human_drop_stamps(&distances, false), Some(vec![0, 2, 4]));
+        assert_eq!(human_drop_stamps(&distances, true), None);
+        assert_eq!(human_drop_stamps(&[0.1], false), Some(vec![]));
     }
 
     #[test]
