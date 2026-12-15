@@ -132,3 +132,28 @@ func test_the_direct_chooser_has_no_opponent_row() -> void:
 	var dialog := _dialog(false)
 	assert_object(dialog.find_child("OpponentRow", true, false)).is_null()
 	assert_object(dialog.opponent).is_null()
+
+
+func test_waiting_for_solo_is_visible_and_resolves_even_on_the_layout_page() -> void:
+	var dialog := _dialog(true)
+	dialog.opponent.apply_pick({"who": "solo"})
+	dialog.opponent.loading = true
+	assert_str(dialog._opponent_name.text).contains("Loading Solo")
+	assert_dict(dialog.opponent.choice()).is_equal({"who": "local", "label": "Two players, one screen"})
+	(dialog.find_child("LayoutRow", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	var labels := dialog._step04.find_children("*", "Label", true, false)
+	assert_int(labels.filter(func(l: Label) -> bool: return l.text.contains("Loading Solo")).size()).is_equal(2)
+	dialog.opponent.set_manifest(MANIFEST)
+	assert_int(labels.filter(func(l: Label) -> bool: return l.text == "NACHTMAHR · Alien Hives · 3000").size()).is_equal(2)
+	assert_str(dialog._opponent_name.text).is_equal("NACHTMAHR · Alien Hives · 3000")
+
+
+func test_explicit_choices_stay_visible_during_and_after_loading(who: String, test_parameters := [["local"], ["online"]]) -> void:
+	var dialog := _dialog(true)
+	dialog.opponent.loading = true
+	dialog.opponent.choose_who(who)
+	var expected := "Online room" if who == "online" else "Two players, one screen"
+	assert_str(dialog._opponent_name.text).is_equal(expected)
+	dialog.opponent.set_manifest(MANIFEST)
+	assert_str(dialog._opponent_name.text).is_equal(expected)

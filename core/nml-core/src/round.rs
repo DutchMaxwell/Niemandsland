@@ -244,6 +244,19 @@ pub fn first_turn(finished_first: i64, has_first: bool, has_other: bool) -> i64 
     if has_first || has_other { round_opener(finished_first, has_first, has_other) } else { 0 }
 }
 
+/// GF v3.6.1 p.2 Hero and Battle Brothers, Battleborn. A Shaken joined unit rolls on the host alone.
+pub fn battleborn_host(shaken: bool, attached: bool) -> bool {
+    shaken && !attached
+}
+
+/// Battleborn rolls one die at round start (4+ in Battle Brothers, the printed target for aliases).
+/// The owner's tray supplies it. A missing reply cannot recover the unit or draw a replacement here.
+pub fn battleborn_recovered(faces: &[i64], target: i64) -> bool {
+    faces.first().is_some_and(|&face| {
+        crate::dice::faces_to_hits(&[face.clamp(0, 255) as u8], target.clamp(0, 255) as u8) == 1
+    })
+}
+
 /// The beats at the start of every round after the first, in the order the table runs them (the round-1 opening is its
 /// own path). The book fixes one step of it: Reinforcement places its copy "at the beginning of the next round after
 /// Ambushers have been deployed" (army book, Reinforcement, 3.5.3). The rest happen "at the beginning of each round"
@@ -405,6 +418,16 @@ mod tests {
     use crate::IN2M;
     use serde_json::json;
     use std::rc::Rc;
+
+    #[test]
+    fn battleborn_one_host_and_one_supplied_die() {
+        assert!(super::battleborn_host(true, false));
+        assert!(!super::battleborn_host(true, true));
+        assert!(!super::battleborn_host(false, false));
+        assert!(!super::battleborn_recovered(&[], 4));
+        assert!(!super::battleborn_recovered(&[4, 6], 5));
+        assert!(super::battleborn_recovered(&[5, 6], 5));
+    }
 
     /// `four_unit_line` as a round-VP game at 2 - 3 VP: side 1 = a (0") and ah (2"), side 2 = bh (9") and b (12"),
     /// every base 1" in radius. Objective 1 at -3" (a's base edge 2" off, side 2 at least 11"); objective 2 at
