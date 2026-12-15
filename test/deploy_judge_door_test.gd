@@ -97,7 +97,10 @@ func test_scout_band_checks_the_last_base_up_to_the_edge(timeout := 120000) -> v
 	var scouts := _t.unit("gf", 1, "Scouts", 2, 1, 0.0, -6.0, {}, ["Scout"])
 	var last := scouts.models.back() as ModelInstance
 	var radius := SoloController.model_base_radius_m(last)
-	for far in [21.0, 21.01, 21.049]:
+	var readings := {21.0: "", 21.001: ">21.00", 21.01: "21.01", 21.049: "21.05", 21.12: "21.1", 22.0: "22"}
+	for far in readings:
 		last.node.global_position.z = (far - 24.0) * INCH - radius
 		var why: String = _t.main.table_deploy_break(scouts)
 		assert_bool(why.is_empty()).override_failure_message("Far rim at %s inches: %s" % [far, why]).is_equal(far == 21.0)
+		if far > 21.0:
+			assert_str(why).starts_with("stands %s\" from P1" % readings[far])
