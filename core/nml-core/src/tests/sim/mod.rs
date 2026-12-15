@@ -1082,7 +1082,7 @@
     /// x in [3", 6"), z in [-3", 3") —
     /// a 3"-thick difficult block sitting squarely on the straight line from the
     /// unit to its destination, and NOT on the rigid landing spot, which is what
-    /// makes `_targets_in_difficult` (:5159) answer "route around it".
+    /// makes `targets_in` with `terrain::is_difficult` answer "route around it".
     fn forest_bar_board() -> crate::terrain::Terrain {
         // `type_at` indexes cells as `floor(inches / 3 + 15)` on this 72" x 48"
         // grid, so cell 16 is x in [3", 6") and cells 14/15 are z in [-3", 3").
@@ -1694,7 +1694,7 @@
             let model = sight::sight_matrix(&st, &terrain);
             assert!(model[2] && model[2 * n], "one model on each side has a clear lane");
 
-            // Knob OFF — `los_pairs` is the centre probe. `_los_clear` refuses and
+            // Knob OFF — `los_pairs` is the centre probe. `State::los_clear` refuses and
             // the resolve leaves the target untouched: bit-identical to a HOLD.
             let mut dark = st.clone();
             dark.los_pairs = Some(Rc::new(coarse));

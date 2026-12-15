@@ -72,7 +72,7 @@ use super::*;
 
     /// S1 shadow soak (giants missing a Dangerous test): rules 3.6 Unstable ruins on the PLACED path. Unit "a"'s model A walks
     /// through a ruin bar (the `dangerous_bar_board` cells as RUINS); a walked move over 6" takes the unit's test, one of 6"
-    /// or less does not, as the move solver's `crosses_dangerous` and the table's `_dangerous_trail_flags` read it
+    /// or less does not, as the move solver's `crosses_dangerous` and the table's trail flags (`placed_landing`) read it
     /// (RED: `placed_landing` without the Unstable clause -> no test on the long walk).
     #[test]
     fn a_placed_move_over_six_inches_through_a_ruin_takes_the_dangerous_test() {

@@ -92,7 +92,7 @@ use super::*;
     }
 
     /// H-5a (Plan H): the heal reaches the table. A supplied tray (the door's) keeps one landing on the patient's capture slot with
-    /// its healed wounds (above its own count = a heal) and the table's `_solo_apply_mend` line; the die and the state stay as before.
+    /// its healed wounds (above its own count = a heal) and the table's heal line (`sim::tray_mend`); the die and the state stay as before.
     /// RED: without the landing / the line in `tray_mend` the door's table keeps the patient wounded and the line is missing.
     #[test]
     fn a_supplied_tray_lands_the_heal_and_says_the_tables_mend_line() {

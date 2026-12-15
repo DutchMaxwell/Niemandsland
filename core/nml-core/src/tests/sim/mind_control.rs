@@ -186,7 +186,7 @@ use super::*;
         );
     }
 
-    /// H-8 (Plan H): a supplied tray (the door's) says the table's `_solo_apply_mind_control` lines: the forced test's outcome and
+    /// H-8 (Plan H): a supplied tray (the door's) says the table's lines (`sim::tray_mind_control`): the forced test's outcome and
     /// the shift (a pass says only the outcome). RED: without the sim.rs hunk neither line is said.
     #[test]
     fn a_supplied_tray_says_the_tables_mind_control_lines() {

@@ -7,7 +7,7 @@ use super::*;
     // wounds from a Deadly(3) weapon. The book (GF v3.5.1 p.14, `gf/_common.json`)
     // assigns each wound to one model, multiplies THERE, and the surplus does
     // not carry over; the table plays it that way
-    // (`SoloController.apply_deadly_wounds`, solo_controller.gd:8333-8352):
+    // (`sim::land_deadly_wounds`):
     // 3 absorbed on the first model, 1 on the next — TWO models die, ONE
     // survives, still holding its objective. The core multiplied at the POOL
     // level (dice.rs save_batch `unsaved * mult` against the unit's printed

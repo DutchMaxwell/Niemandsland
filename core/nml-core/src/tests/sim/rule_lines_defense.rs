@@ -22,7 +22,7 @@ use super::volley_landings::volley_line;
     }
 
     /// The Ranged Shrouding family names its range cut once per volley, before the first die, whether or not a weapon was shortened
-    /// (the table's `_solo_resolve_ai_volley`). RED: drop the say. The target's own name, the clamp pair as the entry prints it.
+    /// (`dice::resolve_volley_with_pick_label`). RED: drop the say. The target's own name, the clamp pair as the entry prints it.
     #[test]
     fn a_shrouded_target_names_the_range_cut_once() {
         let shroud = |_: &mut State, s: &mut [UnitStatic]| {
