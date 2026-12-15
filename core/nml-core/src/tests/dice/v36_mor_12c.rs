@@ -5,8 +5,8 @@ use crate::acts::read_act_header;
 use crate::rules::Registries;
 use crate::unit::UnitStatic;
 
-// Row MOR-12c: the Rust core strikes with the Sergeant bearer's AP share, the
-// way the table (`main._solo_resolve_saves`) and the GDScript EV
+// Row MOR-12c: the Rust core (`sergeant_hits`) strikes with the Sergeant bearer's AP share, the
+// way the table and the GDScript EV
 // (`AiEv.stamp_sergeant` / `profile_ev`) already do from rules 3.6. The share
 // is the first profile's own attacks over the live alive count (min 1), and
 // that fraction of the plain hits saves as its own batch at AP(+ap_bonus).

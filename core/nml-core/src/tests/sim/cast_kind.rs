@@ -2,10 +2,10 @@ use super::*;
 
     // --- D-MAGIC telemetry (analysis/CAST_FORK_2026-09-16.md Finding 2) ---
     //
-    // `selfplay._spells_by_kind_tally` (selfplay.py:1440) and its GDScript
-    // twin (core_selfplay.gd:74-81) count `state["cast_events"]` entries'
+    // `selfplay._spells_by_kind_tally` in selfplay.py and its original GDScript
+    // twin count `state["cast_events"]` entries'
     // "kind" from the pre-apply mark. The core pushes ONE attempt event per
-    // cast (the table's `_cast_phase` shape, castparity step 4) carrying the
+    // cast (the table shape in `sim::cast_phase`, castparity step 4) carrying the
     // spell's own `effect_kind` ("damage" | "buff" | "debuff" | "utility"), the
     // same strings the GDScript table's `by_kind` keys carry (unknown kinds are
     // skipped by both counters); the rules-must-log lines carry no kind, so a
@@ -163,7 +163,7 @@ use super::*;
         assert!(run(true).cast_events.is_empty(), "offered casts: no expectation cast");
     }
 
-    /// The table's event shape, key for key (battle_sim.gd `_cast_phase`): a
+    /// The table's event shape, key for key (`sim::cast_phase`): a
     /// plain cast (no conduit, no boost, no interference) pushes exactly ONE
     /// entry, the attempt, and log lines carry no `kind` for the tally to count.
     #[test]

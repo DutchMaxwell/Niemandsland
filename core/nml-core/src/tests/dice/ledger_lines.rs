@@ -20,7 +20,7 @@ fn asked_kinds(run: impl Fn(&mut Tray) -> ShootResult, seed: i64) -> Vec<&'stati
     }
 }
 
-/// The table asks its Regeneration-family dice as `regeneration` (`_solo_roll_ignore_group`: `_owner_roll(.., "regeneration", ..)`), and so does
+/// The table asks its Regeneration-family dice as `regeneration` (`roll_ignore_group`: `_owner_roll(.., "regeneration", ..)`), and so does
 /// the door's step now; it said `attack`, which the door's own volley beats read as a hit roll (a tracer, the shot counter) and the ledger read
 /// as 101 label-only differences. The roll RECORD keeps `attack`, the replay gates' kind (they compare recordings that call it so). RED on main:
 /// the step asked `attack` for the ignore die.
@@ -81,7 +81,7 @@ fn said(lines: &[String], text: &str) -> usize {
     lines.iter().filter(|l| l.as_str() == text).count()
 }
 
-/// Ledger 3 (20 cells): the table names the UNIT-level rule that cuts through Regeneration (`_solo_ignores_regen`'s unit arms, after the
+/// Ledger 3 (20 cells): the table names the UNIT-level rule that cuts through Regeneration (`say_regen_bypass`'s unit arms, after the
 /// weapon's own rules): Bane when Shooting, Anti-Regen / Unstoppable when Shooting (the Lacerate primitive) by their name, a unit-level
 /// Rending as `Rending (granted)`; once per weapon with hits, only when the target has a Regeneration roll to skip. RED on main: silence.
 #[test]
