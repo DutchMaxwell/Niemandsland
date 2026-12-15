@@ -850,6 +850,22 @@ impl NmlCore {
             held, ride_held.try_to::<bool>().ok(), ai)
     }
 
+    /// Ask for the same board facts lazily. Gap and sight providers can call this core
+    /// again, so keep no borrow of the instance while sampling them.
+    #[func(gd_self)]
+    fn post_move_fire(
+        _this: Gd<Self>, kind: i64, shoot: bool, quick: bool, reach: f64, player: bool,
+        gap: Callable, sight: Callable, waiver: Callable, granted: Callable, cumbersome: Callable,
+    ) -> VarDictionary {
+        use nml_core::sim::PostMoveFire::*;
+        let answer = nml_core::sim::post_move_fire(kind, shoot, quick, reach, player,
+            || gap.call(&[]).try_to::<f64>().unwrap_or(f64::INFINITY),
+            || plain::flag(&sight.call(&[])), || plain::flag(&waiver.call(&[])),
+            || plain::flag(&granted.call(&[])), || plain::flag(&cumbersome.call(&[])));
+        vdict! { "direct" => matches!(answer, Direct | QuickShot), "quick" => answer == QuickShot,
+            "retry" => matches!(answer, Retarget | Explain), "pick" => answer == Retarget }
+    }
+
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
     /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
     /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",
