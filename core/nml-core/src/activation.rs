@@ -1344,6 +1344,16 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
 }
 
+/// GF Robot Legions v3.6.1, Reanimation and Reanimation Aura. A name anywhere
+/// in the chain can request Start, including a fallen aura bearer whose expiry
+/// needs reporting. Only start_alone and sim::reanimation_gate authorize a roll.
+pub fn reanimation_start_candidate(lines: &[String], book_empty: bool, mapped: bool) -> bool {
+    (book_empty || mapped) && lines.iter().any(|line| {
+        // Match the live table's strip_edges and optional qualifier exactly.
+        matches!(crate::rules::movement_rule_base_name(line), "Reanimation" | "Reanimation Aura")
+    })
+}
+
 /// `[Begin, Start, Faces..]`: the activation start alone, so a door can resolve it before it captures the action's board. Only
 /// Reanimation (`sim::tray_reanimation`) runs, on a fed tray: `NeedRoll` kind "reanimation" (count = pool), or `Done` with the
 /// start's end state (`restored_of` lists what it restored). Surprise Attack, the latch clears and `Paid` belong to the action.

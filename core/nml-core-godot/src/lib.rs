@@ -3648,6 +3648,12 @@ impl NmlCore {
         nml_core::unit::musician_move_bonus_in(&rule_names(&rules), book_empty, &entry)
     }
 
+    /// Reanimation preflight on the live host and its attached heroes, before capture.
+    #[func]
+    fn reanimation_start_candidate(&self, lines: VarArray, book_empty: bool, mapped: bool) -> bool {
+        nml_core::activation::reanimation_start_candidate(&rule_strings(&lines), book_empty, mapped)
+    }
+
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
     #[func]
     fn combat_battleborn_recover_target(&self) -> i64 {
