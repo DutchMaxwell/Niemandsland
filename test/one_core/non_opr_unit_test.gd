@@ -170,9 +170,11 @@ func test_is_plain_needs_the_opr_profile() -> void:
 func test_is_plain_target_needs_a_statline_not_a_profile() -> void:
 	SlicePin.narrow()   # C-19: the case is about a unit the narrow slice refuses
 	var bare := _unit(2, "Bare", 0.0, 2, false)
-	for row in [[4, 4, true], [2, 6, true], [0, 4, false], [4, 0, false], [1, 4, false], [4, 7, false]]:
+	for row in [[4, 4, true], [2, 6, true], [6, 2, true], [0, 4, false], [4, 0, false],
+			[1, 4, false], [4, 7, false], [7, 4, false], [4, 1, false]]:
 		bare.unit_properties["quality"] = row[0]
 		bare.unit_properties["defense"] = row[1]
+		assert_bool(CoreActivation.is_plain_target_human(bare)).is_equal(row[2])
 		assert_bool(CoreActivation.is_plain_target(bare)).override_failure_message("quality %d defense %d" % [row[0], row[1]]) \
 			.is_equal(row[2])
 	bare.unit_properties["quality"] = 4
@@ -180,6 +182,28 @@ func test_is_plain_target_needs_a_statline_not_a_profile() -> void:
 	bare.unit_properties["special_rules"] = ["Fast"]
 	assert_bool(CoreActivation.is_plain_target(bare)).override_failure_message("a unit rule makes a target not plain").is_false()
 	_free([bare])
+
+
+func test_post_loss_guard_counts_the_joined_hero_only_from_epoch_73() -> void:
+	var epoch := AiActRecorder.rules_epoch
+	var host := _unit(2, "Host", 0.0, 1, true)
+	var hero := _unit(2, "Hero", 1.5, 1, true)
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	hero.unit_properties["special_rules"] = ["Hero"]
+	host.models[0].is_alive = false
+	AiActRecorder.rules_epoch = 72
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_true()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_false()
+	hero.models[0].is_alive = false
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_true()
+	host.models[0].is_alive = true
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_false()
+	AiActRecorder.rules_epoch = epoch
+	host.unit_properties.erase("attached_heroes")
+	hero.unit_properties.erase("attached_to")
+	_free([host, hero])
 
 
 ## (4) The AI door's predicate answers before any core call: a non-OPR ATTACKER is false (the table shoots), and no core

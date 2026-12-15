@@ -1179,6 +1179,16 @@ impl NmlCore {
         roundcall::wound_morale_step_of(&s.cap.state, nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
+    /// Same latch field as a completed burst, available even when capture fails.
+    #[func]
+    fn surprise_hold_delta(&self, alive: i64, carries: bool, spent: bool) -> VarDictionary {
+        if nml_core::effect::surprise_hold_spends(alive, carries, spent) {
+            vdict! { "surprise_attack_used" => true }
+        } else {
+            VarDictionary::new()
+        }
+    }
+
     /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the
     /// caller asks (`wound_alloc:<bearer>:<target>:surprise`, `hero_morale:<target>`), `answers` = {id: option} so far.
     /// Done carries `handle` (the state after the burst) and `latched` (the bearers whose once-per-game latch it set).
@@ -1917,6 +1927,16 @@ impl NmlCore {
             rules_epoch.max(0) as u32)
     }
 
+    #[func]
+    fn battleborn_host(&self, shaken: bool, attached: bool) -> bool {
+        nml_core::round::battleborn_host(shaken, attached)
+    }
+
+    #[func]
+    fn battleborn_recovered(&self, faces: PackedInt64Array, target: i64) -> bool {
+        nml_core::round::battleborn_recovered(faces.as_slice(), target)
+    }
+
     /// Read the live book entries, including the table's faction aliases and edition.
     #[func]
     fn round_start_recovery(&self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
@@ -1995,6 +2015,17 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    #[func]
+    fn has_statline(&self, quality: i64, defense: i64) -> bool {
+        nml_core::activation::has_statline(quality, defense)
+    }
+
+    #[func]
+    fn activation_unit_gone(&self, view: VarDictionary, rules_epoch: i64) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::activation::activation_unit_gone(host.alive, heroes.iter().map(|h| h.alive), rules_epoch.max(0) as u32)
     }
 
     /// The core's blocking decision for one sight line (`sight::blocker_units`, the walk `blockers_of_at` runs before

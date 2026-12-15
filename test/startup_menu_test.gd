@@ -86,7 +86,12 @@ func test_enter_in_the_host_name_field_prepares_the_table() -> void:
 	var hub: OnlineHub = _menu.view.page_open
 	hub.name_field.text_submitted.emit(hub.name_field.text)
 	assert_object(_menu._table_setup).is_not_null()
-	_menu._table_setup._on_close()   # "Back to main menu" of the setup returns to the hub's Prepare table
+	var dialog: TableSizeDialog = _menu._table_setup
+	dialog.opponent.choose_who("local")
+	assert_str(dialog._back.text).is_equal("←  Back to Play online")
+	assert_str((dialog.find_child("BackWide", true, false) as Button).text).is_equal("Back to Play online")
+	assert_str((dialog._wide_only[0] as Label).text.strip_edges()).is_equal("PLAY ONLINE  /  PREPARE YOUR TABLE")
+	dialog._on_close()
 	assert_bool(hub.prepare_button.has_focus()).is_true()
 
 
@@ -141,7 +146,7 @@ func test_menu_never_creates_game_or_atmosphere_controllers() -> void:
 ## Step 44: from the menu the settings sheet is modal with the scrim (red on main: no scrim, clicks pass through to the
 ## menu behind it). The table keeps it see-through (e2e_settings_inventory_test).
 func test_settings_from_the_menu_are_modal_with_the_scrim() -> void:
-	_menu._on_settings_pressed()
+	await assert_error(func() -> void: _menu._on_settings_pressed()).is_success()
 	var root := _menu._settings.get_child(0) as Control
 	assert_bool((root.get_node("Scrim") as ColorRect).visible).override_failure_message("no scrim in the menu").is_true()
 	assert_int(root.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
@@ -156,6 +161,9 @@ func test_rebuild_keeps_main_actions_usable() -> void:
 func test_new_table_configuration_can_cancel_without_leaving_menu() -> void:
 	_menu.start_battle_btn.pressed.emit()
 	assert_object(_menu._table_setup).is_not_null()
+	_menu._table_setup.opponent.choose_who("online")
+	assert_str(_menu._table_setup._back.text).is_equal("←  Back to main menu")
+	assert_str((_menu._table_setup.find_child("BackWide", true, false) as Button).text).is_equal("Back to main menu")
 	assert_bool(_menu._transitioning).is_false()
 	assert_bool(_menu.view.visible).is_false()
 	_menu._table_setup._on_close()

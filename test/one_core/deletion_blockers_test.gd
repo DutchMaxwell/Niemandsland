@@ -952,7 +952,7 @@ func test_the_table_charge_gate_clauses_are_gone() -> void:
 # ---- planner family: the combat rule numbers (AiCombatMath) are the core's ------------------------------------------
 
 ## The range gates, Thrust AP, Battleborn recovery, Shrouding, Banner and Musician numbers and the AI estimate's
-## Impact / Reliable / Deadly helpers are read through the typed `NmlCore.combat_*` doors; scripts/solo/ai_combat_math.gd
+## Impact / Reliable / Deadly helpers are read through the typed `NmlCore` doors; scripts/solo/ai_combat_math.gd
 ## is gone. RED: restore the file, or let a script name AiCombatMath again.
 func test_the_table_combat_math_file_is_gone() -> void:
 	assert_bool(FileAccess.file_exists("res://scripts/solo/ai_combat_math.gd")) \
@@ -962,7 +962,8 @@ func test_the_table_combat_math_file_is_gone() -> void:
 		assert_bool(_source(path).contains("AiCombatMath.")) \
 			.override_failure_message("%s still reads AiCombatMath" % path).is_false()
 	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_battleborn_recovery(")) \
-		.contains("rules_core().combat_faces_to_hits(")
+		.contains("rules_core().battleborn_host(") \
+		.contains("rules_core().battleborn_recovered(")
 	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_versatile_over(")) \
 		.contains("rules_core().combat_charge_gate_in(")
 

@@ -1138,9 +1138,7 @@ func _run_solo_ai_turn() -> void:
 ## G4-R3 X2 (EPOCH_73_V36, lead ruling 2): a charger whose host died in its own Dangerous test while a joined hero
 ## lives is NOT destroyed — the hero goes on as the unit. Below 73 the host's own models decide, as before.
 func _solo_activation_unit_gone(unit: GameUnit) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return SoloController.combined_alive(unit) <= 0
-	return unit.is_destroyed()
+	return CoreActivation.rules_core().activation_unit_gone(AiEv.rules_view(unit), AiActRecorder.rules_epoch)
 
 
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
@@ -10971,39 +10969,27 @@ func _solo_battleborn_recovery() -> void:
 		return
 	for u in opr_army_manager.get_all_game_units():
 		var gu := u as GameUnit
-		if gu == null or not gu.is_shaken:
-			continue
-		# A joined hero is part of its host's unit (p.14: one state), so the combined unit rolls ONE
-		# die — on the host; _solo_mirror_shaken then carries the result to the heroes. Rolling the
-		# hero too would split the pair whenever only one side passes (soak S1: host 1 / hero 0).
-		if gu.is_attached():
+		# One host roll, then mirror it. Separate rolls split a joined pair on a mixed result (S1).
+		if gu == null or not CoreActivation.rules_core().battleborn_host(gu.is_shaken, gu.is_attached()):
 			continue
 		var offer := _solo_round_start_recovery_rule(gu)
 		if offer.is_empty():
 			continue
 		var rule: String = offer["rule"]
 		var target: int = offer["target"]
+		var faces: Array
 		if _solo_is_ai_unit(gu):
-			var face: Array = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
-			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
-			if recovered and radial_menu_controller != null:
-				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
-				_solo_mirror_shaken(gu)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s %s" % [
-					rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
+			faces = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
 		else:
-			# Step 2.6b: the human side rolls too — on its OWN owner's tray (`_owner_roll`: our tray
-			# locally, the remote owner's online, a visible auto-roll when the seat is empty) and logs
-			# the same one result line as the AI.
-			var face: Array = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
-			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
-			if recovered and radial_menu_controller != null:
-				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
-				_solo_mirror_shaken(gu)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s %s" % [
-					rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
+			# The owner rolls locally or online, with the visible fallback for an empty seat.
+			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
+		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
+		if recovered and radial_menu_controller != null:
+			radial_menu_controller.card_toggle_shaken(gu)
+			_solo_mirror_shaken(gu)
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s %s" % [
+				rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
 
 
 ## Supply the live book rows and the same joined view as the other most-models checks.
@@ -15254,6 +15240,8 @@ func _on_save_completed(path: String) -> void:
 ## Load completed callback
 func _on_load_completed(object_count: int) -> void:
 	print("Game loaded: %d objects" % object_count)
+	if _solo_target_mode.has("cast_entry"):
+		_solo_end_targeting()   # The caster and every legal target belonged to the previous table.
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.

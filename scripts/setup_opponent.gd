@@ -16,7 +16,10 @@ const WHO_IDS := ["solo", "local", "online"]
 
 var who := "solo"           # "solo" | "local" | "online"
 var manifest: Dictionary = {}
-var loading := false
+var loading := false:
+	set(value):
+		loading = value
+		_settle()
 var faction := ""           # a manifest key
 var bracket := 0            # an index into the faction's lists
 var seat := 2               # the player NACHTMAHR plays: 2 (Red) or 1 (Blue)
@@ -63,7 +66,6 @@ func apply_pick(remembered: Dictionary) -> void:
 func set_manifest(m: Dictionary) -> void:
 	manifest = m
 	loading = false
-	_settle()
 
 
 func set_system(id: String) -> void:
@@ -117,6 +119,11 @@ func off_line() -> String:
 	if factions().is_empty():
 		return NO_LISTS_LINE % GameSystem.label(_system)
 	return ""
+
+
+## Only the implicit fallback is temporary. Create still works with two players while Solo loads.
+func summary() -> String:
+	return "Loading Solo… Local for now" if loading and _preferred == "solo" else label()
 
 
 func label() -> String:

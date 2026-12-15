@@ -36,6 +36,7 @@ var _copy: Button   # GEN-6: copies the generated board's code (way "board" only
 var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board" only)
 var _lines: VBoxContainer
 var _layout_row: Label
+var _opponent_value: Label
 var _again: Button
 var _edit: Button   # "Edit in the layout editor": not on a generated board, which is never laid out by hand
 var _mirror: CheckButton
@@ -301,6 +302,8 @@ func _build_rail(values: Array) -> void:
 			["OPPONENT", values[3]], ["LAYOUT", ""]]:
 		var value := _text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
 		summary.add_child(rail_line(row[0], value))
+		if row[0] == "OPPONENT":
+			_opponent_value = value
 		_layout_row = value
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)
 	create.name = "CreateTable"
@@ -317,6 +320,12 @@ func _on_code_pasted(text: String) -> void:
 	_note.text = why
 	if why.is_empty():
 		_paste.clear()
+
+
+## The setup may receive the list index while the player is choosing a layout.
+func set_opponent_summary(text: String) -> void:
+	_opponent_value.text = text
+	(_folded.back().find_child("FoldedValue", true, false) as Label).text = text
 
 
 func _refresh_rail() -> void:
@@ -537,6 +546,7 @@ static func folded_row(index: int, step_name: String, value: String, on_change: 
 	row.add_child(tick)
 	row.add_child(_text(step_name, 18, HouseStyle.font(400), HouseStyle.MUTED))
 	var shown := _text(value, 18, HouseStyle.font(400), HouseStyle.INK)   # gives way first, cut with an ellipsis (720p)
+	shown.name = "FoldedValue"
 	shown.size_flags_horizontal = SIZE_EXPAND_FILL
 	shown.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	shown.clip_text = true
