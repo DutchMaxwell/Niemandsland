@@ -61,7 +61,7 @@ func _offered(u: GameUnit) -> RadialMenu.RadialMenuItem:
 
 
 ## One-core release: the explicit activation is the default, and the Speed Feat spend is a door of an OPEN activation -
-## the player presses Activate on the card first (the kill switch NML_ONE_CORE_ACTIVATION=0 keeps the old click-only path).
+## the player presses Activate on the card first.
 func _start(u: GameUnit) -> void:
 	_main.unit_dock.present_unit(u)
 	await E2EBoot.settle(get_tree())
@@ -175,11 +175,6 @@ func test_the_single_model_wheel_says_it_can_be_undone_too() -> void:
 	u.unit_properties["faction_folder"] = "orcs"
 	_main.opr_army_manager.game_units[u.unit_id] = u
 	assert_str(await _wheel_tooltip(u)).override_failure_message("model wheel").ends_with(CAN_UNDO)
-
-
-func test_the_kill_switch_brings_the_old_sentence_back() -> void:
-	CoreActivation._env = 0   # NML_ONE_CORE_ACTIVATION=0
-	assert_str(await _wheel_tooltip(_bearer())).override_failure_message("with the flag off nothing can be undone").ends_with(CANNOT_UNDO)
 
 
 func test_a_hotseat_automatic_table_has_the_explicit_activation() -> void:

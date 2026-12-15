@@ -13,7 +13,6 @@ var _root_before: Array
 
 
 func before_test() -> void:
-	CoreActivation._env = 0   # the engine verbs are hidden from players (main.PLAYER_AUTO_VERBS_ENABLED = false): the Automodus rework must define their Activate door
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -30,7 +29,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
+	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -74,6 +73,7 @@ func test_advance_out_of_range_closes_in_and_fires(timeout := 60000) -> void:
 	var enemy := _shooter(2, "Foe", Vector3(14.0 * INCH, 0, 0), 12)
 	var target_start: Vector3 = enemy.models[0].node.global_position
 	enemy.is_activated = true   # stays put — Watchers is the AI's eligible reply, not Foe itself
+	await _main.core_activation_start(shooter)
 	await _main._run_player_intent(shooter, AiDecision.Action.ADVANCE, enemy)
 	await E2EBoot.settle(get_tree())
 	assert_float(_dist_in(shooter, target_start)).is_less_equal(12.0)
@@ -91,6 +91,7 @@ func test_advance_already_in_range_kites_back_and_still_fires(timeout := 60000) 
 	var enemy := _shooter(2, "Foe", Vector3(5.0 * INCH, 0, 0), 12)
 	var target_start: Vector3 = enemy.models[0].node.global_position
 	enemy.is_activated = true   # stays put — Watchers is the AI's eligible reply, not Foe itself
+	await _main.core_activation_start(shooter)
 	await _main._run_player_intent(shooter, AiDecision.Action.ADVANCE, enemy)
 	await E2EBoot.settle(get_tree())   # activation teardown; the awaited intent completed the glide
 	var dist := _dist_in(shooter, target_start)
@@ -111,6 +112,7 @@ func test_advance_with_blocked_los_completes_with_no_shot_note(timeout := 60000)
 	# the lane. Same trick as e2e_los_refusal_detail_test.gd ("OTHER units, friendly or enemy, block").
 	var wall := _shooter(2, "Wall", Vector3(13.0 * INCH, 0, 0), 12)
 	wall.is_activated = true
+	await _main.core_activation_start(shooter)
 	await _main._run_player_intent(shooter, AiDecision.Action.ADVANCE, enemy)
 	await E2EBoot.settle(get_tree())
 	var text := _log_text()

@@ -13,7 +13,6 @@ var _pump: Timer
 
 
 func before_test() -> void:
-	CoreActivation._env = 0   # the engine verbs are hidden from players (main.PLAYER_AUTO_VERBS_ENABLED = false): the Automodus rework must define their Activate door
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -26,7 +25,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
+	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -79,8 +78,7 @@ func _log_text() -> String:
 	return text
 
 
-## The suite pins the rules core OFF: the Auto charge still moves into reach, the melee itself is held (no table melee).
-func test_a_legal_charge_reaches_contact_and_the_switched_off_core_holds_the_melee(timeout := 60000) -> void:
+func test_a_legal_charge_reaches_contact_and_resolves_in_the_core(timeout := 60000) -> void:
 	var attacker := _armed(1, "Chargers", Vector3.ZERO)
 	var enemy := _armed(2, "Foe", Vector3(8.0 * INCH, 0, 0))
 	var attacker_start: Vector3 = attacker.models[0].node.global_position
@@ -92,6 +90,8 @@ func test_a_legal_charge_reaches_contact_and_the_switched_off_core_holds_the_mel
 	# something the automod itself does.
 	_armed(1, "Reserves", Vector3(50.0 * INCH, 0, 0))
 	_armed(2, "Watchers", Vector3(-50.0 * INCH, 0, 0))
+	_main.seed_tray_rng(1)
+	await _main.core_activation_start(attacker)
 	await _main._run_player_intent(attacker, AiDecision.Action.CHARGE, enemy)
 	await E2EBoot.settle(get_tree())
 	assert_float(MoveIntent.distance_inches(attacker.models[0].node.global_position, attacker_start)) \
@@ -103,17 +103,16 @@ func test_a_legal_charge_reaches_contact_and_the_switched_off_core_holds_the_mel
 		.is_less(start_gap)
 	var text := _log_text()
 	assert_str(text).contains("Auto:")
-	assert_str(text) \
-		.override_failure_message("no by-hand line after the charge (log: %s)" % text.strip_edges()) \
-		.contains("Chargers: resolve this melee by hand (the rules core is switched off)")
-	assert_bool(text.contains("Melee result")).override_failure_message("a table melee resolved the charge").is_false()
-	assert_bool(attacker.is_activated).override_failure_message("a held charge must not complete the activation").is_false()
+	assert_bool(CoreActivation.resolved_by_core(_main, attacker)).is_true()
+	assert_int(text.count("Melee result: ")).is_equal(1)
+	assert_bool(attacker.is_activated).is_true()
 
 
 func test_a_charge_out_of_band_is_refused_and_moves_nothing() -> void:
 	var attacker := _armed(1, "Chargers", Vector3.ZERO)
 	var enemy := _armed(2, "Foe", Vector3(30.0 * INCH, 0, 0))
 	var pos_before := attacker.models[0].node.global_position
+	await _main.core_activation_start(attacker)
 	await _main._run_player_intent(attacker, AiDecision.Action.CHARGE, enemy)
 	await E2EBoot.settle(get_tree())
 	var text := _log_text()

@@ -8,8 +8,7 @@ extends GdUnitTestSuite
 ##  (c) Cancel (the card's button): the models go back to the move ledger's own starts, `moved_round` as before the Start,
 ##      the unit is NOT activated, the other table gets the move, the turn, the trails' undo and the line (no activation
 ##      fact); after a die Cancel is gone and a late cancel changes nothing;
-##  (d) End without an action: the unit is Activated, the session is gone, one activation fact, the selector shows Off again;
-##  (e) flag off: the drag works unstarted and "Activate" ends in one press, as today.
+##  (d) End without an action: the unit is Activated, the session is gone, one activation fact, the selector shows Off again.
 ## Real: the main scene, NmlCore, the drag machine, the unit card. Constructed: plain units (10 rifles, 3 scouts, a foe of 5).
 
 const INCH := 0.0254
@@ -279,19 +278,3 @@ func test_end_without_an_action_activates_and_closes_the_session() -> void:
 	assert_int(_frames("sync_unit_activation").size()).override_failure_message("frames: %s" % [_net.sent.map(func(f: Dictionary) -> String: return str(f["m"]))]).is_equal(1)
 	assert_bool((_main._movement_cap_buttons[ObjectManager.MovementCap.OFF] as Button).visible).override_failure_message("Off still hidden").is_true()
 	assert_array(_card_buttons()).is_empty()
-
-
-## (e) Flag off: nothing of the lifecycle exists - an un-activated unit drags freely, no sentence, no session, and the
-## card's Activate ends the activation in one press with one activation fact, as today.
-func test_flag_off_plays_as_today() -> void:
-	CoreActivation._env = 0
-	var at := _poses(_a)
-	await _drag(_a, 4.0)
-	assert_array(_poses(_a)).override_failure_message("the drag was refused with the flag off").is_not_equal(at)
-	assert_int(_lines("Activate Rifles first.")).is_equal(0)
-	_net.sent.clear()
-	await _main.radial_menu_controller.card_start_activation(_a)
-	assert_bool(_a.is_activated).override_failure_message("Activate did not end in one press").is_true()
-	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
-	assert_int(_lines("Rifles begins its activation.")).is_equal(0)
-	assert_int(_frames("sync_unit_activation").size()).is_equal(1)
