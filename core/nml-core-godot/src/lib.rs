@@ -3320,6 +3320,21 @@ impl NmlCore {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
     }
 
+    /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
+    #[func]
+    fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {
+        let read = |key: &str| facts.get(key).and_then(|v| v.try_to::<bool>().ok());
+        let Some(alive) = read("anchor_alive") else { return VarDictionary::new() };
+        let accepted = read("accepted").unwrap_or(false);
+        let size = facts.get("profile_size").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0);
+        let origin = facts.get("origin").and_then(|v| v.try_to::<GString>().ok()).unwrap_or_default().to_string();
+        let Some(unit) = nml_core::deployment::rule_unit_creation(
+            &origin, alive, size, accepted, positions.len(), round, rules_epoch.max(0) as u32,
+        ) else { return VarDictionary::new() };
+        vdict! { "positions" => &positions, "origin" => unit.origin, "origin_round" => unit.round,
+            "activated" => unit.activated, "arrived" => unit.arrived }
+    }
+
     /// Whether a hand-placed formation is legal (`deployment::ghost_legal`, `PlacementGhost.validate`'s law). Fail closed:
     /// a malformed query answers false and sets `last_error()`.
     #[func]
