@@ -5572,8 +5572,9 @@ static func bounding_rule_names(unit: GameUnit) -> Array:
 	return out
 
 
-## Rules 3.6: the Bravery rule's two spellings (see `morale_bonus_of`).
-const BRAVERY_FAMILY: Array = ["Bravery Aura", "Bravery"]
+## Give the capture query its own staged book root in exports. It must not
+## reset the registries or roster cache of a core running an activation.
+static var _morale_core: Object = null
 
 
 ## Banner's morale-test bonus for a unit (wave 5): +1 when the unit or an attached hero carries Banner
@@ -5593,47 +5594,10 @@ static func morale_bonus_of(unit: GameUnit) -> int:
 ## FAB-C20: same walk, plus the Banner-family entry that supplied the winning bonus. The number stays
 ## the ONE truth; callers that need the entry's name read it here instead of re-walking the family.
 static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
-	var best := 0
-	var best_name := ""
-	var bravery := 0
-	var bravery_name := ""
-	var members: Array = [unit]
-	if unit != null and unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		if RulesRegistry.unit_rule_active(member, "Banner"):
-			var plain := int(RulesRegistry.unit_param(member, "Banner", "morale_bonus",
-				CoreActivation.rules_core().combat_banner_morale_bonus()))
-			if plain > best:
-				best = plain
-				best_name = "Banner"
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Banner"):
-			var ed := e as Dictionary
-			var rule_name := str(ed["name"])
-			if rule_name == "Banner":
-				continue
-			# MOR-09 Valiant (rules 3.6): "Valiant" needs a strict model majority; the 3.5 spellings
-			# (Hold the Line, Hive Bond) keep their printed shape and always count.
-			if rule_name == "Valiant" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-					and not valiant_majority:
-				continue
-			var entry_bonus := int((ed.get("params", {}) as Dictionary).get("morale_bonus", 0))
-			if rule_name in BRAVERY_FAMILY and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-				if entry_bonus > bravery:
-					bravery = entry_bonus
-					bravery_name = rule_name
-				continue
-			if entry_bonus > best:
-				best = entry_bonus
-				best_name = rule_name
-	var shown := best_name if not best_name.is_empty() else "Banner"
-	if bravery > 0:
-		shown = bravery_name if best == 0 else shown + " + " + bravery_name
-	return {"bonus": best + bravery + morale_rating_of(unit), "name": shown}
+	if _morale_core == null:
+		_morale_core = ClassDB.instantiate("NmlCore")
+		_morale_core.set_repo_root(CoreAssets.root())
+	return _morale_core.captured_morale(AiEv._facts_view(unit) if unit != null else {}, AiActRecorder.rules_epoch)
 
 
 ## MOR-09 Valiant — the Banner-family share that only counts beyond the distance gate. MAX, never a sum.
