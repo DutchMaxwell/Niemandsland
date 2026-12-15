@@ -38,6 +38,7 @@ func test_game_save_dialog_is_a_save_dialog_with_the_nml_filter_folder_and_name(
 	var d: FileDialog = _main.save_game_dialog
 	assert_bool(d.visible).is_true()
 	assert_int(d.file_mode).is_equal(FileDialog.FILE_MODE_SAVE_FILE)
+	assert_int(d.display_mode).is_equal(FileDialog.DISPLAY_LIST)
 	assert_bool(_filters_ok(d)).is_true()
 	assert_str(d.current_dir).is_equal(SaveManager.get_default_save_dir().replace("\\", "/").trim_suffix("/"))
 	assert_bool(d.current_file.begins_with("game_") and d.current_file.ends_with(".nml")).is_true()
