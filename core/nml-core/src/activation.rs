@@ -3320,7 +3320,7 @@ mod tests {
         let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![1, 1], vec![6]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("taken, got {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x4+|Foe", "spell_morale|1x4+|Foe"]);
-        assert!(lines.iter().any(|l| l.text.starts_with("Foe is at half its tough value (2/4) — morale test")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text.starts_with("Foe is at half its tough value or less (2/4) — morale test")), "{lines:?}");
         assert_eq!((state.wounds[2][0], state.shaken[2]), (2, false));
     }
 

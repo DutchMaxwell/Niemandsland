@@ -47,6 +47,20 @@ func test_defense_roll_line_agrees_with_its_roller() -> void:
 	assert_str(str(log_node.entries()[2]["text"])).is_equal("You: 4 1 → 1 hit (3+)")
 
 
+func test_regeneration_counts_ignored_wounds_with_and_without_faces() -> void:
+	var log_node: BattleLog = auto_free(BattleLog.new())
+	log_node.on_dice_rolled(2, 1, 6, "AI (Blue)", [2, 6], "regeneration")
+	log_node.on_dice_rolled(2, 0, 6, "You", [2, 4], "regeneration")
+	log_node.on_dice_rolled(3, 2, 5, "You", [5, 1, 6], "regeneration")
+	log_node.on_dice_rolled(2, 1, 6, "You", [], "regeneration")
+	log_node.on_dice_rolled(3, 2, 5, "AI (Blue)", [], "regeneration")
+	assert_str(log_node.entries()[0]["text"]).is_equal("AI (Blue): 6 2 → 1 wound ignored (6+)")
+	assert_str(log_node.entries()[1]["text"]).is_equal("You: 4 2 → 0 wounds ignored (6+)")
+	assert_str(log_node.entries()[2]["text"]).is_equal("You: 6 5 1 → 2 wounds ignored (5+)")
+	assert_str(log_node.entries()[3]["text"]).is_equal("You: 2 dice → 1 wound ignored (6+)")
+	assert_str(log_node.entries()[4]["text"]).is_equal("AI (Blue): 3 dice → 2 wounds ignored (5+)")
+
+
 func test_morale_roll_line_says_passed_or_failed() -> void:
 	# A morale test is pass-or-fail: its dice line never counts "hits". Hit and save lines stay as they were.
 	var log_node: BattleLog = auto_free(BattleLog.new())

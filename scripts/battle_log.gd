@@ -193,6 +193,12 @@ func on_dice_rolled(count: int, hits: int, target: int, player: String = "", fac
 	# `kind` "morale": the test is pass-or-fail, so its line says "passed"/"failed", never "hit(s)".
 	var defense := kind == "defense"
 	var noun := "block" if defense else "hit"
+	var plural := "" if hits == 1 else "s"
+	var result := "%d %s%s" % [hits, noun, plural]
+	if kind == "regeneration":
+		result = "%d wound%s ignored" % [hits, plural]
+	# A natural 6 always saves, so a save past 6 reads 6+.
+	var shown := mini(target, 6) if defense else target
 	# "You" is the solo human's roller label: it takes the plain verb ("You defend"), a named roller "defends".
 	var verb := " defend: " if player == "You" else " defends: "
 	var prefix := (player + (verb if defense else ": ")) if not player.is_empty() else ""
@@ -219,10 +225,7 @@ func on_dice_rolled(count: int, hits: int, target: int, player: String = "", fac
 			log_event(Category.COMBAT, "%s%s → %d wound%s (each 1)" % [prefix, faces_str, wounds,
 				"" if wounds == 1 else "s"])
 		elif target > 0:
-			var plural := "" if hits == 1 else "s"
-			# A natural 6 always saves (the "saves on 6 only" line above it), so a save past 6 reads 6+, never "7+" / "9+".
-			var shown := mini(target, 6) if defense else target
-			log_event(Category.COMBAT, "%s%s → %d %s%s (%d+)" % [prefix, faces_str, hits, noun, plural, shown])
+			log_event(Category.COMBAT, "%s%s → %s (%d+)" % [prefix, faces_str, result, shown])
 		elif prefix.is_empty():
 			log_event(Category.COMBAT, "%d dice: %s" % [count, faces_str])
 		else:
@@ -231,8 +234,7 @@ func on_dice_rolled(count: int, hits: int, target: int, player: String = "", fac
 	if target <= 0:
 		log_event(Category.COMBAT, "%s%d dice rolled" % [prefix, count])
 		return
-	var plural2 := "" if hits == 1 else "s"
-	log_event(Category.COMBAT, "%s%d dice → %d %s%s (%d+)" % [prefix, count, hits, noun, plural2, mini(target, 6) if defense else target])
+	log_event(Category.COMBAT, "%s%d dice → %s (%d+)" % [prefix, count, result, shown])
 
 
 ## `in_wounds` (NML-1091) switches the counter's UNIT: a unit whose whole strength is one Tough model
