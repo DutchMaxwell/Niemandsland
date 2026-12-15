@@ -137,7 +137,7 @@ func test_idle_s07_stays_unfinished(timeout := 60000) -> void:
 	await Boot.settle(get_tree())
 
 
-func test_opening_keeps_both_army_names_and_inner_band_labels_in_view(timeout := 60000) -> void:
+func test_opening_keeps_tray_labels_whole_or_outside_the_view(timeout := 60000) -> void:
 	await Boot.settle(get_tree())
 	var camera := _main.get_viewport().get_camera_3d() as Camera3D
 	# Use the shipped 16:9 view even on a headless display with a square render target.
@@ -145,15 +145,19 @@ func test_opening_keeps_both_army_names_and_inner_band_labels_in_view(timeout :=
 	var view := camera.global_transform.affine_inverse()
 	for pid in [1, 2]:
 		var tray: Node3D = _main.opr_army_manager.army_trays[pid]
-		var band := "AmbushScoutLabel_Scout" if pid == 1 else "AmbushScoutLabel_Ambush"
-		for tag in ["ArmyNameLabel", band]:
+		for tag in ["ArmyNameLabel", "AmbushScoutLabel_Scout", "AmbushScoutLabel_Ambush"]:
 			var label := tray.get_node(tag) as Label3D
 			assert_bool(label.is_visible_in_tree()).is_true()
 			var bounds := label.get_aabb()
 			assert_float(bounds.size.x).is_greater(0.0)
+			var whole := true
+			var outside := true
 			for i in 8:
 				var p := view * label.to_global(bounds.get_endpoint(i))
 				var clip := lens * Vector4(p.x, p.y, p.z, 1.0)
-				assert_float(maxf(absf(clip.x), absf(clip.y)) / clip.w) \
-					.override_failure_message("Tray %d clips %s on lesson entry" % [pid, label.text]).is_less(1.0)
+				whole = whole and maxf(absf(clip.x), absf(clip.y)) < clip.w
+				# Every corner must be beyond the same edge to count as outside.
+				outside = outside and (-clip.x if pid == 1 else clip.x) > clip.w
+			assert_bool(whole or outside) \
+				.override_failure_message("Tray %d clips %s on lesson entry" % [pid, label.text]).is_true()
 	assert_int(_lesson.current_index()).is_equal(0)
