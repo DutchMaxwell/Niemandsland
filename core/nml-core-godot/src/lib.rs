@@ -989,9 +989,14 @@ impl NmlCore {
         nml_core::round::replied_this_round(saved, round)
     }
 
+    #[func]
+    fn tracks_second_wind_start(&self, epoch: i64) -> bool {
+        nml_core::sim::tracks_second_wind_start(u32::try_from(epoch).unwrap_or(0))
+    }
+
     /// One row per unit in army order. An empty tail means no matching rule.
     #[func]
-    fn second_wind_pool(&self, rows: VarArray, uses: i64) -> VarDictionary {
+    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64) -> VarDictionary {
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
         for (i, row) in rows.iter_shared().enumerate() {
@@ -1002,7 +1007,8 @@ impl NmlCore {
                 eligible.push(i as i64);
             }
         }
-        vdict! { "ok" => true, "eligible" => &eligible, "open" => pool.open(uses) }
+        vdict! { "ok" => true, "eligible" => &eligible, "starting" => pool.starting,
+            "open" => pool.open(uses, (starting >= 0).then_some(starting)) }
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`

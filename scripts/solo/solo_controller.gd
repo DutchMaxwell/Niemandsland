@@ -9615,10 +9615,16 @@ func _second_wind_round_no() -> int:
 	return army_manager.current_round if army_manager != null else _current_round()
 
 
-func second_wind_candidate() -> GameUnit:
-	if army_manager == null:
-		return null
-	var units := army_manager.get_game_units_for_player(ai_slot)
+static func capture_second_wind_start(army: OPRArmyManager) -> void:
+	var starts := {}
+	for unit in army.get_all_game_units():
+		var slot := int(unit.unit_properties.get("player_id", 0))
+		if not starts.has(str(slot)):
+			starts[str(slot)] = _second_wind_pool(army.get_game_units_for_player(slot), 0, -1).starting
+	army.rule_state["second_wind_start"] = starts
+
+
+static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) -> Dictionary:
 	var rows: Array = []
 	for gu in units:
 		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
@@ -9626,8 +9632,16 @@ func second_wind_candidate() -> GameUnit:
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Second Wind"):
 			row.append(int(e.get("params", {}).get("army_cap_fraction", 0)))
 		rows.append(row)
+	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting)
+
+
+func second_wind_candidate() -> GameUnit:
+	if army_manager == null:
+		return null
+	var units := army_manager.get_game_units_for_player(ai_slot)
 	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
-	var pool: Dictionary = CoreActivation.rules_core().second_wind_pool(rows, uses)
+	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
+	var pool := _second_wind_pool(units, uses, starting)
 	# Rank even at the cap. Target selection records the decisions and may draw for ties.
 	var best: GameUnit = null
 	var best_v := -1.0

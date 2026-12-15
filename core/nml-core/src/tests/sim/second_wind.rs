@@ -201,6 +201,28 @@ use super::*;
     }
 
     #[test]
+    fn second_wind_replays_the_starting_count_only_from_147() {
+        let ledger = serde_json::from_str(r#"{"second_wind_start":4,"second_wind_uses":1,"second_wind_used":true}"#).unwrap();
+        for epoch in [146, 147] {
+            let (mut st, mut statics) = buff_line();
+            st.player.fill(0);
+            st.attached_to = Rc::new(vec![None; 4]);
+            st.activated.fill(true);
+            st.alive = vec![1, 1, 1, 0];
+            for s in &mut statics { s.second_wind_active = true; }
+            crate::io::fold_ledger(&mut st, 0, &ledger, epoch, 1, false, -1);
+            assert_eq!(st.second_wind_uses, i64::from(epoch == 147));
+            if epoch == 146 { spend_second_wind(&mut st, 0); }
+            let second = second_wind_candidate(&statics, &st, 0);
+            assert_eq!(second, if epoch == 146 { None } else { Some(1) });
+            if let Some(i) = second {
+                spend_second_wind(&mut st, i);
+                assert_eq!(second_wind_candidate(&statics, &st, 0), None);
+            }
+        }
+    }
+
+    #[test]
     fn second_wind_counts_spent_and_unactivated_carriers_but_never_offers_them() {
         let mut pool = SecondWindPool::default();
         assert!(!pool.offer(2, false, false, true, true, &[2, 3]));
@@ -208,5 +230,5 @@ use super::*;
         assert!(pool.offer(2, false, false, true, false, &[2]));
         assert!(!pool.offer(2, true, false, true, false, &[2]));
         assert!(!pool.offer(2, false, true, true, false, &[2]));
-        assert!(pool.open(0) && !pool.open(1));
+        assert!(pool.open(0, None) && !pool.open(1, None));
     }
