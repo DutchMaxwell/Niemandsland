@@ -32,7 +32,6 @@ func before_test() -> void:
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	_asks = 0
 	_main.battle_log.entry_added.connect(func(e: Dictionary) -> void:
@@ -52,7 +51,6 @@ func after_test() -> void:
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	_foe = null
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

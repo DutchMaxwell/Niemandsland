@@ -13,7 +13,7 @@
 //!   * `SPACING` — every 10th node of the spacing-ON recording
 //!     (`NML_SIM_SPACING=1`, the trainer's default going forward): 47 HOLD,
 //!     45 ADVANCE, 53 RUSH, 55 CHARGE, of which 43 movers are SHORTENED by the
-//!     `_spacing_fraction` clamp.
+//!     `sim::spacing_fraction` clamp.
 //!   * `MELEE` — EVERY charge node of the spacing-OFF recording that reached
 //!     contact (52 of 519), not a sample. Still a spacing-OFF slice, but no
 //!     longer because the clamp makes melee unreachable: NML-1073 S1 gives the
@@ -43,7 +43,7 @@
 //!
 //! GATE A: `score(state_after, player, incoming)` reproduces the recorded score
 //! on every node, where `incoming` is `reply_threat` computed in Rust for a RICH
-//! leaf and empty for a CHEAP one (`AiPlanner._policy_step` ai_planner.gd:508-510).
+//! leaf and empty for a CHEAP one (`Policy::policy_step`).
 //!
 //! GATE B: `resolve(state_before, action)` reproduces `state_after` field by
 //! field on EVERY node — HOLD, ADVANCE, RUSH and CHARGE. Nothing is silently

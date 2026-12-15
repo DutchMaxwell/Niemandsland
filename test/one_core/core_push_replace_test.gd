@@ -34,7 +34,6 @@ func after_test() -> void:
 	CoreActivation.finish_replace_pick(false)
 	CoreActivation.skip_push_pick()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -67,7 +66,6 @@ func _drag(n: Node3D, to: Vector3) -> void:
 func _push(place: Array) -> Array:
 	var gunner := _unit(1, "Gunner", 1, 2, {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 1, "rules": []})
 	var squad := _unit(2, "Squad", 4, 6, {})
-	CoreActivation._env = 1
 	assert_bool(await _main.core_activation_start(gunner)).override_failure_message("no Start").is_true()
 	var s: Dictionary = CoreActivation._sessions[gunner.unit_id]
 	var t: Array = (s["transcript"] as Array).duplicate()

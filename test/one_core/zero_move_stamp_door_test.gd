@@ -30,7 +30,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
 
@@ -40,7 +39,6 @@ func after_test() -> void:
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -50,7 +48,6 @@ func after_test() -> void:
 func _advance(epoch: int, hero: bool) -> Dictionary:
 	AiActRecorder.rules_epoch = epoch
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 5, "x_in": 0.0}, true), RIFLE)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 10, "x_in": 12.0, "defense": 2}, true), {})
 	if hero:

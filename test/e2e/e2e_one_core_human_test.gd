@@ -32,7 +32,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -46,7 +45,6 @@ func test_mid_activation_save_restores_the_activation_start(timeout := 120000) -
 	var foe: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Foe", "models": 2, "x_in": 12.0}), RIFLE)
 	for u in [att, foe]:
 		_main.opr_army_manager.game_units[(u as GameUnit).unit_id] = u
-	CoreActivation._env = 1
 	assert_bool(await _main.core_activation_start(att)).override_failure_message("fixture: no Start").is_true()
 	var start: Vector3 = (att.models[0] as ModelInstance).node.global_position
 	var path := "user://e2e_p407_mid_activation.nml"

@@ -58,6 +58,11 @@ static func instant(main: Node, on := true) -> void:
 	main._solo_batch = on
 
 
+## Show an action explanation through the same status label as a combat outcome.
+static func show_explanation(main: Node, text: String) -> void:
+	main._solo_show_explain(text)
+
+
 ## Shorter pacing holds and no move animation.
 static func fast(main: Node, on := true) -> void:
 	main._solo_fast = on

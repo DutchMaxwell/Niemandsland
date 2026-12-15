@@ -31,7 +31,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	SoloHarness.lesson_paused(_main)
-	CoreActivation._env = 1
 	CoreActivation.ai_charges = 0
 
 
@@ -39,7 +38,6 @@ func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
 	CoreActivation._charge_landing = false
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

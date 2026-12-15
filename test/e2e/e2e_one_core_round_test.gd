@@ -34,7 +34,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
 	SoloController.mission_vp = [0, 0]
@@ -147,7 +146,6 @@ func _round_end(s: int, how: String, fallback := "") -> Dictionary:
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append("%d|%s" % [int(e["category"]), str(e["text"])])
 	_main.battle_log.entry_added.connect(on_entry)
-	CoreActivation._env = 1
 	var h := 0
 	if how == "ref":
 		var st := BattleSim.capture(_main.opr_army_manager, _main.solo_controller.objectives_provider,
@@ -195,7 +193,6 @@ func _want_ai_opens(took_last: bool, human_has: bool, ai_has: bool) -> bool:
 
 
 func test_the_core_opener_equals_ai_opens_next_round(timeout := 240000) -> void:
-	CoreActivation._env = 1
 	var sc: SoloController = _main.solo_controller
 	for took_last in [true, false]:
 		for wiped in [0, 1, 2]:
@@ -221,7 +218,6 @@ func test_the_core_opener_equals_ai_opens_next_round(timeout := 240000) -> void:
 ## table names (the real order of _solo_end_round: advance the round, then read the pools) is the core's for both last
 ## activations. Layout 7 with the human side replaced by a truck that has acted and its squad aboard.
 func test_the_core_opener_equals_the_tables_when_a_sides_only_unit_is_embarked(timeout := 240000) -> void:
-	CoreActivation._env = 1
 	var sc: SoloController = _main.solo_controller
 	var army: OPRArmyManager = _main.opr_army_manager
 	for took_last in [true, false]:
@@ -265,7 +261,6 @@ func test_markers_and_an_empty_table_are_booked_by_the_core(timeout := 240000) -
 
 
 func test_a_unit_in_reserve_sends_the_round_begin_to_the_table(timeout := 240000) -> void:
-	CoreActivation._env = 1
 	_layout(7)
 	var held: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Held", "x_in": 200.0}), RIFLE)
 	held.unit_properties["ambush_reserve"] = true
@@ -281,7 +276,6 @@ func test_a_unit_in_reserve_sends_the_round_begin_to_the_table(timeout := 240000
 
 
 func test_round_begin_expires_round_spell_records_through_the_core(timeout := 240000) -> void:
-	CoreActivation._env = 1
 	_layout(7)
 	var u: GameUnit = _main.opr_army_manager.game_units.values()[0]
 	RoundSpellHelper.place_mixed_records(_main, u)

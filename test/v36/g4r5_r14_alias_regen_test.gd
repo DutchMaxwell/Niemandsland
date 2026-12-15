@@ -35,7 +35,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -96,7 +95,6 @@ func _volley(unit_rules: Array, weapon_rules: Array[String]) -> String:
 ## The epoch is the live one: the table's epoch-73 gates are the core's from its own epochs on.
 func _door_ai(report: Dictionary) -> void:
 	AiActRecorder.rules_epoch = _epoch_before
-	CoreActivation._env = 1
 	var runs := CoreActivation.ai_runs
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
 	await _main._run_ai_shooting(report)

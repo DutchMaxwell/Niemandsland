@@ -966,14 +966,11 @@ static func _door_charge(main: Node, att: GameUnit, dfn: GameUnit, sc: Dictionar
 ## The player's charge of a melee case: the activation is opened and the charge placed where the unit stands (the Charge button's path),
 ## then the human charge door resolves it as an Auto charge. False from the door (the charge is held) leaves the case unresolved.
 static func _door_human_charge(main: Node, att: GameUnit, dfn: GameUnit) -> void:
-	var env: int = CoreActivation._env
-	CoreActivation._env = 1
 	CoreActivation.reset_all(main)
 	CoreActivation.open_session(main, att)
 	CoreActivation.place(main, att, 3, {})
 	await SoloHarness.human_charge(main, att, dfn, true)
 	CoreActivation.reset_all(main)
-	CoreActivation._env = env
 
 
 ## One morale scenario x seed on one AI-owned unit: optionally lose models and/or place the one-use buff, seed the
