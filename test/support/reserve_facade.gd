@@ -104,3 +104,11 @@ static func local_arrivals(main: Node, round_number: int, opener: int, solo: boo
 
 static func set_arrival_objective(main: Node, objective: Vector2) -> void:
 	main.solo_controller._deploy_objectives = [objective]
+
+
+static func still_on_tray(main: Node, slot: int) -> Array:
+	return main._units_still_on_tray(slot)
+
+
+static func deployed_count(main: Node, slot: int) -> int:
+	return main._deployed_count(slot, main._table_rect())

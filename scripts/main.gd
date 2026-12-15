@@ -17127,15 +17127,12 @@ func _table_rect() -> Rect2:
 ## measured — casualties are parked on the tray by design, and a per-model test would flag every unit
 ## that ever lost one. A unit whose models have not spawned yet cannot be judged and counts as placed.
 func _unit_is_off_table(gu: GameUnit, trect: Rect2) -> bool:
-	var pts: Array = []
+	var pts := PackedVector2Array()
 	for m in gu.get_alive_models():
 		var node: Node3D = (m as ModelInstance).node
 		if node != null and is_instance_valid(node):
-			pts.append(node.global_position)
-	if pts.is_empty():
-		return false
-	var c: Vector3 = MoveIntent.anchor_of(pts)
-	return not trect.has_point(Vector2(c.x, c.z))
+			pts.append(Vector2(node.global_position.x, node.global_position.z))
+	return CoreActivation.rules_core().formation_off_table(pts, trect)
 
 
 ## Units of `slot` (-1 = every army on this table) that still stand on their tray — the deployment

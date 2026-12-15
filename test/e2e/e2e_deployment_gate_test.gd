@@ -83,6 +83,30 @@ func _is_deployment() -> bool:
 	return _main.opr_army_manager.is_deployment_phase()
 
 
+func test_trays_and_turn_counts_use_the_live_formation_centre() -> void:
+	var rect := preload("res://test/support/arrival_facade.gd").table_rect(_main)
+	var split := _register(1, "Split", Vector3(rect.end.x - 0.02, 0, 0), 3)
+	split.models[2].node.global_position = ON_TRAY
+	split.models[2].is_alive = false
+	_register(1, "Near", Vector3(rect.position.x, 0, rect.position.y), 1)
+	var far := _register(1, "Far", Vector3(rect.end.x, 0, 0), 1)
+	var back := _register(2, "Back", Vector3(0, 0, rect.end.y), 1)
+	var pending := _register(2, "Pending", ON_TRAY, 1)
+	var node := pending.models[0].node
+	pending.models[0].node = null
+	assert_array(ReserveFacade.still_on_tray(_main, 1)).is_equal([far])
+	assert_array(ReserveFacade.still_on_tray(_main, 2)).is_equal([back])
+	assert_int(ReserveFacade.deployed_count(_main, 1)).is_equal(2)
+	assert_int(ReserveFacade.deployed_count(_main, 2)).is_equal(1)
+	pending.models[0].node = node
+	node.global_position = ON_TABLE
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_log_text()).contains("Start refused")
+	assert_str(_log_text()).contains("Far")
+	assert_str(_log_text()).contains("Back")
+
+
 # ===== Door 1 — the Start / Ready button =====
 
 func test_start_button_refuses_while_a_unit_is_still_on_the_tray(timeout := 120000) -> void:

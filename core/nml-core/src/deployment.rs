@@ -5158,6 +5158,15 @@ pub fn deploy_order_break(scout: bool, waiting_non_scouts: u32, slot: u8, first_
     (mine > theirs + ahead && other_waiting).then_some(OrderBreak::OutOfTurn { mine, theirs })
 }
 
+/// GF 3.6.1 p. 1, Deployment. The table distinguishes a tray from a
+/// placed formation by its live centre. Rect2 includes only the low edges.
+/// Without a spawned living model there is no evidence to hold the start.
+pub fn formation_off_table(pts: &[[f32; 2]], origin: [f32; 2], size: [f32; 2]) -> bool {
+    if pts.is_empty() { return false; }
+    let centre = anchor_of(pts);
+    !(0..2).all(|i| centre[i] >= origin[i] && centre[i] < origin[i] + size[i])
+}
+
 /// One unit as the start gate sees it (`deploy_start_refusal`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GateUnit {
