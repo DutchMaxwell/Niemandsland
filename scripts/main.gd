@@ -2656,17 +2656,12 @@ func _solo_end_round() -> void:
 
 
 func _solo_start_round_and_open() -> void:
-	# ROUND-START sequence, AWAITED here so it completes BEFORE the new round's first activation (GF/AoF v3.5.1
-	# p.13): Battleborn Shaken-recovery, then Ambush reserve arrivals (AI) + the human's reserve deployment
-	# prompt. The former path ran these off the fire-and-forget round_advanced signal, CONCURRENTLY with the
-	# opener pump below (field-test round 6, finding 4: the AI could open while reserves were still off-table or
-	# the human ambush dialog was still open, and newly-arrived reserves were miscounted). Eligibility is read
-	# AFTER, so a just-arrived reserve is counted for this round's alternation.
+	# Live and resumed rounds both await recovery and placement (GF 3.6.1 p.2, Ambush).
+	# Asking earlier would miss new arrivals and let the AI act while the player is still choosing.
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# The rules core names the first turn AFTER the round-start arrivals landed (`first_turn`). A new round owes NO carried-over
-	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	# Only the new opener can owe an AI activation here. Discard any replies from the previous round.
 	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
 	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn",
 		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
@@ -2674,9 +2669,7 @@ func _solo_start_round_and_open() -> void:
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
-		# The AI opens this round with one activation; the pump's tail then drains an empty human side.
 		await _solo_pump()
-	# Otherwise the human opens — the pump waits for the human's own activation (the alternation resumes there).
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
