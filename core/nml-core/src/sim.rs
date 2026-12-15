@@ -5087,13 +5087,22 @@ impl SecondWindPool {
     }
 }
 
-fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> Option<usize> {
+/// GF v3.6.1 Dark Elf Raiders, Martial Prowess: "if all models in this unit have this rule".
+/// The host's models share its profile. Check every living joined hero at setup and again at use.
+pub fn second_wind_members(epoch: u32, mut heroes: impl Iterator<Item = (i64, bool)>) -> bool {
+    !rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS)
+        || heroes.all(|(alive, carries)| alive <= 0 || carries)
+}
+
+fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epoch: u32) -> Option<usize> {
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
     for i in 0..state.units() {
         if state.player[i] != player {
             continue;
         }
+        let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
+        if !second_wind_members(epoch, heroes) { continue; }
         let fraction = statics[state.roster.profile[i]].second_wind_active.then_some(SECOND_WIND_CAP_FRACTION);
         if !pool.offer(state.alive[i], false, state.attached_to[i].is_some(), state.activated[i],
             state.second_wind_used[i], fraction.as_slice()) { continue; }
@@ -15566,7 +15575,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // "arena-driver-unreachable" caveats.
     let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach, seams.rules_epoch));
     if !round_open {
-        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si]) {
+        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si], seams.rules_epoch) {
             spend_second_wind(&mut next, bi);
         }
     }

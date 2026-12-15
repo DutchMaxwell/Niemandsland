@@ -9622,10 +9622,15 @@ static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) 
 	for gu in units:
 		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
 			int(gu.is_activated), int(bool(gu.unit_properties.get("second_wind_used", false)))])
+		var heroes := gu.get_attached_heroes()
+		row.append(heroes.size())
+		for hero in heroes:
+			row.append(hero.get_alive_count())
+			row.append(RulesRegistry.unit_rules_of_primitive(hero, "Second Wind").size())
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Second Wind"):
 			row.append(int(e.get("params", {}).get("army_cap_fraction", 0)))
 		rows.append(row)
-	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting)
+	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch)
 
 
 func second_wind_candidate() -> GameUnit:
