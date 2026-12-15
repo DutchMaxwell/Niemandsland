@@ -1534,7 +1534,7 @@ fn stamp_blast_models(def: &mut Ctx, state: &State, ti: usize, seams: Seams) {
 }
 
 /// BLOCK B3 — the breath-weapon primitive on the tray path's pre-attack slot,
-/// right after Mend: `_solo_apply_breath_attack` main.gd:5262-5330. Book text
+/// right after Mend: `tray_breath_attack`. Book text
 /// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): "Once per
 /// activation, before attacking, roll one die. On a 2+ one enemy unit within 6\" in line of sight takes 1 hit with
 /// Blast(3) and AP(1)." The one hit's Blast(3) is the up-to-3 hits below.
@@ -1542,16 +1542,16 @@ fn stamp_blast_models(def: &mut Ctx, state: &State, ti: usize, seams: Seams) {
 /// own doc comment, :5263-5264) — the bearer check only asks whether ANY
 /// bearer is active, exactly like `tray_mend`'s.
 ///
-/// Range/LOS are read off the ACTING unit's OWN models only (main.gd:5279-
-/// 5286 — `_solo_nearest_model_gap_in(unit, hu, ...)`/`_solo_has_los(unit,
+/// Range/LOS are read off the ACTING unit's OWN models only (the historical
+/// base-gap check and `_solo_has_los(unit,
 /// hu)` name `unit`, not the bearer set Mend folds in): the base-EDGE gap
 /// (`edge_gap_in`, the "profile range gate" B11 truth) and the captured LOS
 /// matrix (`los_clear`, the same gate the shoot branch above reads). The
 /// target is the best-scoring living, UNattached enemy unit — `min(Blast,
 /// combined alive) * (1 - block chance)` at the target's Armor+Shielded
 /// Defense. Cover and the Guarded/over-9 family are OUT OF SCOPE by the
-/// table's own wording (main.gd:5390-5397 — `_solo_defense_vs` never calls
-/// `_solo_cover_defense`/`_solo_over9_defense_rule` here).
+/// table's own wording (`tray_breath_attack` uses `shielded_defense` and never calls
+/// the Cover or Guarded adjustments here).
 ///
 /// One trigger die at `BREATH_TRIGGER`; a target found is what earns the draw
 /// (no target, no die, matching Mend's no-patient rule) and a miss still lands
@@ -1618,7 +1618,7 @@ pub(crate) fn tray_breath_attack(
         faces,
         owner: statics[next.roster.profile[si]].name.clone(),
     });
-    // H-6 (Plan H): the table's own lines (`_solo_apply_breath_attack`) and the landing the step API hands the table.
+    // H-6 (Plan H): the table's own lines (`tray_breath_attack`) and the landing the step API hands the table.
     let name = statics[next.roster.profile[si]].name.clone();
     if crate::dice::faces_to_hits(&[f0], BREATH_TRIGGER as u8) == 0 {
         tray.say(|| LogLine { rule: "breath_attack", category: Category::Combat, side: pid, detail: None,
@@ -1646,7 +1646,7 @@ pub(crate) fn tray_breath_attack(
     }
 }
 
-/// `_solo_apply_storm_attack` main.gd:17226-17293, called at main.gd:1073
+/// `tray_storm_attack`, called
 /// after Utility Buff in the table's own pre-attack order. Official text:
 /// "Once per game, when this model is activated, before attacking, roll 3
 /// dice. For each 2+ one enemy unit within 12\" takes 3 hits with <keyword>."
@@ -1655,25 +1655,25 @@ pub(crate) fn tray_breath_attack(
 /// (`unit::StormFacet`); the once-per-game state is `State.storm_used` (the
 /// `limited_used` shape, recorded via `io::PlainLedger.storm_used`). Targets:
 /// alive, un-reserved, unattached enemies within the rule's own `range_in` of
-/// the ACTING unit's models (`_solo_nearest_model_gap_in` = the base-edge
+/// the ACTING unit's models (`geom::edge_gap_in` = the base-edge
 /// gap, no LOS — the table's own read); an empty pool does NOT spend the
-/// burst (main.gd:17257). Per success the best target (largest
+/// burst (`tray_storm_attack`). Per success the best target (largest
 /// `combined_alive`) takes the burst, repeatable; a destroyed target drops
 /// out. Wave-3 gate: a record stamped 5 never saw these rules in its
 /// recorder (`acts::EPOCH_6_TABLE_RULES`).
-/// `_solo_apply_crossing_attack` main.gd:17086-17130 (call site main.gd:1081,
+/// `tray_crossing_attack` (called in
 /// the pre-attack slot after Utility Buff/Storm): once per activation, when
 /// the executed move trails pass through enemy units, roll the rule's own
 /// rating against the NEAREST crossed enemy — each `wound_target`+ face is
 /// one direct wound (`land_wounds`, no save), exactly the table's
-/// `_solo_land_wounds(target, wounds, 0)`. The trails are the mover's own
+/// historical landing with target, wounds and 0 bypass wounds. The trails are the mover's own
 /// legs, `state` -> `next` per alive model (rigid translation or movement
 /// port alike), matched against alive enemy base discs the way
 /// `SoloController.trails_cross_unit_bases` (solo_controller.gd:8844-8863)
 /// does — pure segment-vs-disc geometry, no terrain input. Gate: the FROZEN
 /// `EPOCH_7_TABLE_RULES`; a record below 7 never rolls.
-/// `_solo_try_reanimation` main.gd:4710-4757 + `_solo_resolve_reanimation`
-/// main.gd:4758-4830 + the automatic v1 spend (solo_controller.gd:5862-5918),
+/// `reanimation_gate` + `tray_reanimation`
+/// + the automatic v1 spend in `tray_reanimation`,
 /// fired at the TOP of `resolve_with` — the table's own trigger point
 /// (main.gd:953-957: activation-trigger rules run BEFORE the action).
 /// WOUND CURRENCY (main.gd:4683-4691): a dead casualty is its full
@@ -1740,7 +1740,7 @@ pub(crate) fn tray_reanimation(
         c
     });
     // The owner's spend (the start's choice, `activation::start_alone`), asked only when it matters (two or more candidates and
-    // fewer successes than they take, `_solo_reanimation_choice_matters`): heals first, so every slot id still names its model,
+    // fewer successes than they take, the `spot_rule` branch in `tray_reanimation`): heals first, so every slot id still names its model,
     // then the revives in answer order; a revive with no legal spot leaves its successes to the automatic plan that follows.
     if spot_rule && gaps.len() + dead.len() >= 2 && left > 0 && left < pool {
         let id = format!("{REANIMATION_CHOICE}{}", next.key(si));
@@ -2041,7 +2041,7 @@ pub(crate) fn reanimation_gate(statics: &[UnitStatic], next: &State, si: usize, 
     (members, missing, bar)
 }
 
-/// REVIVE SPOT (`EPOCH_96_PARITY_BATCH`), the table's ring (`_solo_reanimation_spot` without the "where it fell" spot): per
+/// REVIVE SPOT (`EPOCH_96_PARITY_BATCH`), the table's ring (`revive_ring` without the "where it fell" spot): per
 /// anchor in chain order, the base gap 2 mm then 0.5 in + 2 mm (both inside the 1 in coherency), 16 headings each from +X toward
 /// +Z; the first legal spot wins, at the anchor's height. `None`: nowhere legal, the model is not restored. Draws no die.
 /// `book` (`EPOCH_114_REVIVE_COHERENCY`): coherency is plain distance, so `revive_line_blocked` no longer refuses a candidate;
@@ -2164,7 +2164,7 @@ fn surprise_strike(
     });
     let successes = crate::dice::faces_to_hits(&faces, spec.trigger as u8) as i64;
     shot.log.push(format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit", spec.dice));
-    // The table's own line (`_solo_apply_surprise_attack`), said on the step path.
+    // The table's own line (`surprise_strike`), said on the step path.
     tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
         text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({}))", spec.dice, spec.ap) });
     let ut = &statics[next.roster.profile[best]];
@@ -2173,7 +2173,7 @@ fn surprise_strike(
     let landed = shot.absorb(crate::dice::resolve_storm_hits_with_tray(successes, spec.ap, false, false, &def, &ut.name, tray));
     let before = chain_snapshot(next, best, tray);
     // D-PAR1: the target's owner places the burst's wounds when the transcript offers `wound_alloc:<bearer>:<target>:surprise`
-    // (the table's #172 prompt in `_solo_apply_wounds`); without that offer the core's casualty order lands them, as before.
+    // (the table's #172 prompt via `land_beat_alloc`); without that offer the core's casualty order lands them, as before.
     let id = format!("wound_alloc:{}:{}:surprise", next.key(b), next.key(best));
     let left = land_beat_alloc(next, best, &id, landed, seams, tray);
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
@@ -2321,9 +2321,9 @@ pub(crate) fn chain_snapshot(next: &State, ti: usize, tray: &Tray) -> Option<Cha
         .map(|u| (u, next.positions[u].clone(), next.wounds[u].clone())).collect())
 }
 
-/// One-core P3 steps 7/25/27, shared by the volley and the move-through attacks: at the landing's stamp `_solo_apply_wounds`'s
-/// lines (main.gd:16582-16600): the wounds that landed on the chain, then per member the models it lost (main.gd:18376-18395,
-/// :25123); then one landing per changed member, its loss line said here. A seeded tray (`None`) says and records nothing.
+/// One-core P3 steps 7/25/27, shared by the volley and the move-through attacks: at the landing's stamp `land_chain_report`'s
+/// lines (`land_chain_report_said`): the wounds that landed on the chain, then per member the models it lost (`chain_loss_lines`,
+/// at the same stamp); then one landing per changed member, its loss line said here. A seeded tray (`None`) says and records nothing.
 pub(crate) fn land_chain_report(statics: &[UnitStatic], next: &State, tray: &mut Tray, ti: usize, before: Option<ChainBefore>) {
     land_chain_report_inline(statics, next, tray, ti, before, 0);
 }
@@ -2361,7 +2361,7 @@ fn model_counts(next: &State, members: &[usize]) -> Vec<usize> {
 
 /// What the table's wound line counts when part of the event landed inline (a melee's Deadly / Takedown): `said[i]` the
 /// models member `i` of the chain already lost under the Deadly landing's own line, `pool` the pool wounds that got past the ignore rolls.
-/// The table says "takes N wounds" only when some reach the pool, and N then counts the inline wounds too (`_solo_apply_wounds`'s
+/// The table says "takes N wounds" only when some reach the pool, and N then counts the inline wounds too (the historical field
 /// `taken_before`, #2826); the casualty line after it names the pool's own.
 struct InlineSaid { said: Vec<i64>, pool: i64 }
 
@@ -2395,7 +2395,7 @@ fn land_chain_report_said(statics: &[UnitStatic], next: &State, tray: &mut Tray,
     for line in chain_loss_lines(statics, next, ti, &members, &lost) {
         tray.say_wounds(|| line);
     }
-    // The table's `_solo_hero_carries_on` (the end of `_solo_apply_wounds`): the host has no model left, so each living joined hero that
+    // The table's hero carry-over line (the end of `land_chain_report_said`): the host has no model left, so each living joined hero that
     // carries the unit's Shaken / Fatigue says so.
     if took > 0 && next.alive[ti] <= 0 {
         for &h in next.attached[ti].iter().filter(|&&h| next.alive[h] > 0 && (next.shaken[h] || next.fatigued[h])) {
@@ -2456,7 +2456,7 @@ pub(crate) fn tray_crossing_attack(
         shot.log.push(format!(
             "Crossing Attack: {owner} crosses {tname} — {wounds} of {n} dice wound"
         ));
-        // The step API shows the table's own sentence (`_solo_apply_crossing_attack`).
+        // The step API shows the table's own sentence (`tray_crossing_attack`).
         tray.say(|| LogLine { rule: "crossing_attack", category: Category::Combat, side: next.player[b], detail: None,
             text: format!("Crossing Attack: {crossing_models} model{} of {owner} cross {tname} — {wounds} of {n} dice wound (no save)",
                 if crossing_models == 1 { "" } else { "s" }) });
@@ -2531,8 +2531,8 @@ pub(crate) fn tray_strafing(
     shot.log.push(said.clone());
     tray.say(|| LogLine { rule: "strafing", category: Category::Combat, side: next.player[si], text: said, detail: None });   // the step API shows it
     // ONE shooting exchange, ONLY the Strafing profiles, through the shared
-    // volley resolver — main.gd:3007's `_solo_resolve_ai_volley(unit, target,
-    // shots, true)`: the activation's modifier distance, the
+    // volley resolver — `dice::resolve_volley_with_pick_label` (historical arguments `unit`, `target`,
+    // `shots`, `true`): the activation's modifier distance, the
     // defender's live context, the members at their own Quality.
     let d = volley_distance_in(next, si, target, seams);
     let ut = &statics[next.roster.profile[target]];
@@ -2540,7 +2540,7 @@ pub(crate) fn tray_strafing(
     stamp_blast_models(&mut def, next, target, seams);
     def.side = next.player[target]; // One-core P3 step 25: the save line's seat
     // D-STEALTH — the strafe volley reads the defender's live context the
-    // same way the table's `_solo_resolve_ai_volley` does (main.gd:3007), so
+    // same way the standard volley does (`stealth_alias_terrain_gate`), so
     // the def build carries the same terrain gate.
     stealth_alias_terrain_gate(statics, next, target, cover, &mut def);
     let (alive_before, wounds_before) = (morale_alive(next, target, seams), morale_wounds_left(next, target, seams));
@@ -2660,7 +2660,7 @@ pub(crate) fn tray_storm_attack(
             });
             let successes = crate::dice::faces_to_hits(&faces, spec.trigger as u8) as i64;
             shot.log.push(format!("{}: {} unleashes the storm — {} of {} dice hit (once per game)", spec.name, owner, successes, spec.dice));
-            // H-7 (Plan H): the table's own line (`_solo_apply_storm_attack`) and, per success, the landing the step API hands the table.
+            // H-7 (Plan H): the table's own line (`tray_storm_attack`) and, per success, the landing the step API hands the table.
             tray.say(|| LogLine { rule: "storm_attack", category: Category::Combat, side: next.player[b], detail: None,
                 text: format!("{}: {} unleashes the storm — {} of {} dice hit (once per game)", spec.name, owner, successes, spec.dice) });
             for _ in 0..successes {
@@ -2721,14 +2721,14 @@ pub const INCREASED_SHOOTING_RANGE_MARK_IN: f64 = 6.0;
 pub const REPOSITION_MOVE_IN: f32 = 9.0;
 
 /// BLOCK B2 — the movement half of the "Utility Buff" registry primitive:
-/// Re-Position Artillery, `_solo_apply_utility_buffs` main.gd:16499-16507,
-/// picked by `_solo_utility_target`/`_solo_utility_targets` main.gd:16295-
-/// 16296, :16317-16359. Official text: "Once per activation, pick one
+/// Re-Position Artillery, `tray_utility_buff`,
+/// picked by a single best-target search in
+/// `reposition_artillery_for` (first wins on a tie). Official text: "Once per activation, pick one
 /// friendly model within 6\" with Artillery, which may immediately move by
 /// up to 9\"."
 ///
-/// Runs right after Mend, in the same pre-attack slot `_solo_apply_utility_
-/// buffs` occupies on the table (main.gd:1062, after Mend + the unported
+/// Runs right after Mend, in the same pre-attack slot `tray_utility_buff`
+/// mirrors (historically after Mend + the then-unported
 /// Breath Attack). Per BEARER — the acting unit, then each attached hero in
 /// turn, the table's own `for m in members` loop (main.gd:16481-16483), not
 /// a combined bearer set like Mend's: when a bearer carries the rule, the
@@ -2747,7 +2747,7 @@ pub const REPOSITION_MOVE_IN: f32 = 9.0;
 /// `ctx_live` folds into the to-hit and morale targets of every later tray roll
 /// (block B2b). The enemy-side Marks (`vs_target`) are skipped here on purpose:
 /// they belong to the ATTACK seam, `tray_vs_marks`.
-/// `tray`: the step path's tray; it says the table's own lines (`_solo_apply_utility_buffs`: the pick, the 3.6 Speed Debuff
+/// `tray`: the step path's tray; it says the table's own lines (`tray_utility_buff`: the pick, the 3.6 Speed Debuff
 /// verdict, the no-target line and the Precision Debuff line), so the door needs no table beat to name the rule.
 pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, mut tray: Option<&mut Tray>) {
     if next.alive[si] <= 0 {
@@ -2920,7 +2920,7 @@ fn caster_member_of(statics: &[UnitStatic], state: &State, u: usize, seams: Seam
 }
 
 
-/// `main._solo_utility_targets` :16317-16359 — up to `max_targets` legal picks
+/// `utility_targets` — up to `max_targets` legal picks
 /// for one buff, best VALUE first (`alive_count + Tough`, :16358). Alive,
 /// non-reserve, never an ATTACHED unit (a joined hero is bought through its
 /// host), the kind's own filter, the printed range measured centre to centre
@@ -3136,7 +3136,7 @@ fn spend_exchange_wounded(
     }
 }
 
-/// `main._solo_apply_vs_marks` :16738-16771 — the ENEMY-side half of the
+/// `tray_vs_marks` — the ENEMY-side half of the
 /// Utility-Buff family (Unstoppable Mark). It does not run at the pre-attack
 /// slot: the pick IS the attack's committed target, so the table calls it at
 /// the attack seam itself (:3042 inside a volley group, :8035 in a charge —
@@ -3250,7 +3250,7 @@ fn tray_vs_marks(
             // pick names itself the one time the mark lands (the consumption
             // half logs at the dice folds). Trace-gated like every other
             // core-side seam line.
-            // Rules-must-log (Plan H): the table says the pick and the record's activation (`_solo_apply_vs_marks`, then the
+            // Rules-must-log (Plan H): the table says the pick and the record's activation (`tray_vs_marks`, then the
             // record's own `... is ACTIVE` line), both naming the MARKED unit, which holds the record there; the core keeps the
             // legacy attacker-side grant below EPOCH_71 for the Rapid Charge Mark and for every other Mark, so the lines carry the target.
             let (bearer_name, target_name) = (&statics[pb].name, &statics[next.roster.profile[ti]].name);
@@ -3266,7 +3266,7 @@ fn tray_vs_marks(
             }
             // #845 option (b) — the core half of the table fix (#870/#1204):
             // the Rapid Charge Mark is an ATTACKERS-side grant on the MARKED
-            // ENEMY (`_solo_apply_vs_marks` :19544 records the entry's own
+            // ENEMY (the historical mark placement records the entry's own
             // scope/beneficiary there), and `rapid_charge_mark_bonus_in`
             // reads exactly that record off the target. From
             // `EPOCH_71_RAPID_CHARGE_MARK` the Mark lands on the TARGET; below it
@@ -3337,7 +3337,7 @@ struct ControlMoraleSource<'a> {
     owner: &'a str,
     rule: &'a str,
     /// H-8: the test is rolled on the target's tray and its outcome said (Mind Control / Fatigue Debuff, the table's
-    /// `_solo_morale_test(tgt, _roller_label(tgt))`); false keeps the bearer-signed die (Spell Drain).
+    /// `_roller_label(tgt)` equivalent in `control_morale_passed`); false keeps the bearer-signed die (Spell Drain).
     on_target: bool,
 }
 
@@ -3362,7 +3362,7 @@ fn control_morale_passed(
     if next.shaken[ti] {
         say_rule(tray, "morale", next.player[ti], || format!("{} is already Shaken — automatically fails morale ({CITE})", us.name));
     }
-    // H-8 (Plan H): Mind Control's test is rolled on the TARGET's tray (`_solo_morale_test(tgt, _roller_label(tgt))`): the die's
+    // H-8 (Plan H): Mind Control's test is rolled on the TARGET's tray (`control_morale_passed`, equivalent to using `_roller_label(tgt)`): the die's
     // owner and the Fearless line name the target, and the outcome line follows (`tray_morale_for`'s). Labels and lines only.
     let (roller, roller_unit) = if source.on_target { (us.name.as_str(), Some(ti)) } else { (source.owner, None) };
     let (outcome, rolled) = crate::dice::resolve_morale_with_tray(
@@ -3371,7 +3371,7 @@ fn control_morale_passed(
     let shown = &statics[next.roster.profile[morale_root(next, ti, seams)]].name;
     if source.on_target { tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
         text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } }); }
-    // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (table `_solo_morale_test`, #2804).
+    // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (`control_morale_passed`, #2804).
     if !(next.shaken[ti] && rule_on(seams.rules_epoch, crate::acts::EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF)) {
         mods::spend_once_except(next, ti, &[mods::Role::Morale], false, |r| {
             rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && &*r.name == "Great Banner"
@@ -3388,14 +3388,14 @@ fn control_morale_passed(
     false
 }
 
-/// `main._solo_apply_mind_control` :16997-17037, called at main.gd:1070 in
+/// `tray_fatigue_debuff`, called in
 /// the table's own pre-attack order (right after Utility Buffs, before the
 /// Piercing Tag). Per BEARER — the acting unit, then each attached hero, the
-/// table's members loop (:16979-16983) — the ONE stamped Mind Control entry
+/// table's members loop (`tray_fatigue_debuff`) — the ONE stamped Mind Control entry
 /// ("Fatigue Debuff", `fatigue_debuff_of`) picks the best enemy within its
 /// range via the SAME `utility_targets` scoring the table's
-/// `_solo_utility_target(member, "enemy", ..)` makes, then rolls ONE die
-/// against the target's Quality on the real tray (:17012-17016).
+/// per-member "enemy" pick makes, then rolls ONE die
+/// against the target's Quality on the real tray (`control_morale_passed`).
 ///
 /// The DISPLACEMENT arm (an entry with no `effect` param) is its own tray
 /// function, `tray_mind_control` below. The `_solo_is_ai_unit` gate
@@ -3435,13 +3435,13 @@ pub(crate) fn tray_fatigue_debuff(
     }
 }
 
-/// H-8 (Plan H): the table's line after a Mind Control / Fatigue Debuff test (`_solo_apply_mind_control`).
+/// H-8 (Plan H): the table's line after a Mind Control / Fatigue Debuff test (`say_control_test`).
 fn say_control_test(side: i64, rule: &str, owner: &str, tname: &str, passed: bool, tray: &mut Tray) {
     tray.say(|| LogLine { rule: "mind_control", category: Category::Combat, side, detail: None,
         text: format!("{rule}: {owner} forces a morale test on {tname} — {}", if passed { "passed" } else { "FAILED" }) });
 }
 
-/// `main._solo_apply_mind_control` :17031-17038, the DISPLACEMENT arm of the
+/// `tray_mind_control`, the DISPLACEMENT arm of the
 /// same pre-attack slot the `tray_fatigue_debuff` stamp shares: a "Mind
 /// Control" entry with no `effect` param whose failed morale test moves the
 /// target up to `move_in` in a straight line. The direction is the table's
@@ -3502,7 +3502,7 @@ pub(crate) fn tray_mind_control(
             if len < 1e-3 { continue; }
             let dir = [away[0] / len, away[2] / len];
             let dist_in = clamp_move_to_board(terrain, &next.positions[ti], dir, spec.move_in as f32);
-            // H-8 (Plan H): the table's movement line (`_solo_apply_mind_control`), said for a zero move too, as the table does.
+            // H-8 (Plan H): the table's movement line (`tray_mind_control`), said for a zero move too, as the table does.
             tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
                 text: format!("{}: {tname} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
                     spec.name, dist_in.max(0.0)) });
@@ -3766,7 +3766,7 @@ pub(crate) fn tray_reckless_piercing(
     }
 }
 
-/// Wave 3 — `main._solo_apply_piercing_tag` main.gd:16999-17027, the marker
+/// Wave 3 — `tray_piercing_tag`, the marker
 /// family's PLACEMENT half, in the table's own once-per-activation
 /// before-attacking slot right after the Utility Buffs (main.gd:1071; Mind
 /// Control sits between them on the table). Per BEARER — the acting unit, then each attached hero, the table's
@@ -3775,7 +3775,7 @@ pub(crate) fn tray_reckless_piercing(
 /// `piercing_tag_used` flag :17015/:17021 — one flag for all three names, set
 /// only after a successful pick, so a bearer with no legal target may try
 /// again next activation): the TOUGHEST enemy within the entry's range and
-/// sight (`_solo_utility_target`, the `utility_targets` pick) takes
+/// sight (the single `utility_targets` pick) takes
 /// `maxi(rule_rating(raw), 1)` markers onto its `piercing_tag_markers` pool.
 /// The SPEND half is the volley seam's, `piercing_tag_spend`.
 ///
@@ -3906,9 +3906,9 @@ fn tray_piercing_tag(
     }
 }
 
-/// Wave 3 — `main._solo_spend_piercing_tag` main.gd:17030-17042: the next
+/// Wave 3 — `piercing_tag_spend`: the next
 /// volley at the marked target spends EVERY marker for +AP(markers) on THIS
-/// volley, AI and human volleys alike (main.gd:3123/:9857 — the melee seams
+/// volley, AI and human volleys alike (at the volley group — the melee seams
 /// never call it), once per group. The pool zeroes and the AP rides the
 /// attacker Ctxs (`Ctx::tag_ap_mod`), the same profile-AP merge dice.rs's
 /// volley fold gives Piercing Growth's marker delta. GATED
@@ -3986,8 +3986,8 @@ fn target_place_line(name: &str, owner: &str, statics: &[UnitStatic], next: &Sta
 }
 
 /// Wave 6 — the PRECISION MARKERS family's PLACEMENT half
-/// (`EPOCH_61_PRECISION_MARKERS`), the `_solo_apply_piercing_tag` twin for the
-/// to-hit markers. Spotter (main.gd:1127, END of activation): NEAREST enemy in
+/// (`EPOCH_61_PRECISION_MARKERS`), the `tray_piercing_tag` twin for the
+/// to-hit markers. Spotter (END of activation before epoch 73, pre-attack since then): NEAREST enemy in
 /// 30"/LOS, one tray roll, 4+ places a marker on `State::spot_markers`, once
 /// per activation (`State::spot_round`). Tag (TOUGHEST pick, 24"): `markers`
 /// (the rule string's rating, default 1) onto `State::tag_markers`, once per
@@ -4023,9 +4023,9 @@ fn tray_precision_markers(
             if b.bonus.is_empty() {
                 continue;
             }
-            // TWO table slots: the Spotter fires at the END of the activation
-            // (main.gd:1127, `spot == true`), Tag/Target in the pre-attack
-            // slot right after the Piercing Tag (main.gd:1089-1090, `spot ==
+            // TWO table slots: the Spotter historically fired at the END of the activation
+            // (pre-attack from epoch 73, `spot == true`), Tag/Target in the pre-attack
+            // slot right after the Piercing Tag (in `tray_precision_markers`, `spot ==
             // false`) — the tag's own activation's volley may spend it.
             if (b.place_roll > 0) != spot {
                 continue;
@@ -4064,7 +4064,7 @@ fn tray_precision_markers(
                     shot.log.push(format!(
                         "Precision Spotter: {} misses the mark on {} (needed {}+, {} di{})",
                         owner, tn, b.place_roll, dice, if dice == 1 { "e" } else { "ce" }));
-                    // The table's wording (`_solo_ai_spot`): "die" / "dies".
+                    // The table's wording (`tray_precision_markers`): "die" / "dies".
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
                         "Precision Spotter: {owner} misses the mark on {tn} (needed {}+, {dice} die{})", b.place_roll, if dice == 1 { "" } else { "s" }));
                     continue;
@@ -4075,7 +4075,7 @@ fn tray_precision_markers(
                 shot.log.push(format!(
                     "Precision Spotter: {} marks {} ({} marker{} — attackers may remove markers for +1 to hit each)",
                     owner, tn, placed, if placed == 1 { "" } else { "s" }));
-                // The table places one marker per hit and says each (`_solo_place_spot_marker`, the running count).
+                // GF DAO Union v3.6.1, Precision Spotter. Add one marker per hit in one update above, then report each running count.
                 for k in 1..=hits {
                     let n = before + b.markers * k;
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
@@ -4111,7 +4111,7 @@ fn tray_precision_markers(
                             owner, b.markers, if b.markers == 1 { "" } else { "s" }, tn, b.bonus)
                     };
                     shot.log.push(line.clone());
-                    // The table says the Target's placement from 73 only (`_solo_apply_precision_target`).
+                    // The table says the Target's placement from 73 only (the `v36` branch in `tray_precision_markers`).
                     if v36 {
                         say_rule(tray, "marker_place", next.player[bearer], || line);
                     }
@@ -4267,7 +4267,7 @@ fn precision_markers_spend(
         return (0, 0);
     }
     let pool = next.spot_markers[ti].max(0);
-    // The attacker's own count (`spot_markers:<shooter>:<target>`, 0..=pool, the table's offer `_solo_offer_spot_markers`); no answer
+    // The attacker's own count (`spot_markers:<shooter>:<target>`, 0..=pool, the offer via `tray.interference`); no answer
     // takes all of them, the AI's rule (an interference-shaped count choice on the step path).
     let id = format!("spot_markers:{}:{}", next.key(si), next.key(ti));
     let spot = if pool > 0 { tray.interference(&id, pool, next.key(si)).unwrap_or(pool) } else { 0 };
@@ -4277,7 +4277,7 @@ fn precision_markers_spend(
         log.push(format!(
             "Precision Spotter: {spot} marker{} removed — +{spot} to hit this volley{}",
             if spot == 1 { "" } else { "s" }, if left > 0 { format!(" ({left} remain{})", if left == 1 { "s" } else { "" }) } else { String::new() }));
-        // The table's line (`_solo_consume_spot_markers`, the AI takes them all): the same words on the tray.
+        // The table's line (`precision_markers_spend`, the AI takes them all): the same words on the tray.
         say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
     }
     let tag = next.tag_markers[ti].max(0);
@@ -4555,7 +4555,7 @@ pub const RETREATING_STRIKE_REACH_IN: f64 = 3.0;
 /// `_nearest_enemy_of`'s own slightly different not-yet-activated tie-break).
 ///
 /// S11 — HOW the fallback step lands, seam-gated: the table's fallback runs
-/// `_move_away` :4761 -> `_execute_move` :4784, the per-model solver — the
+/// `_move_away` -> `_door_move`, the per-model solver — the
 /// same chain S3 (`mv::step::plain_move`) already ports for ADVANCE/RUSH.
 /// Under `movement=table` the kiting goal is the table's own mirror (`centre
 /// + (centre - enemy centre)`, `_move_away` :4767, anchored on the
@@ -4567,9 +4567,9 @@ pub const RETREATING_STRIKE_REACH_IN: f64 = 3.0;
 /// `None` (the port declines) or `movement=rigid`/`--red-move-rigid`: the
 /// pre-S11 rigid translation below, byte-identical —
 /// `clamp_move_to_board`/`axis_scale` (#485's `forced_straight_move` port,
-/// reused rather than porting a second clamp shape for `_execute_move`'s own
+/// reused rather than porting a second clamp shape for the historical solver's own
 /// `_clamp_to_bounds`). Dangerous terrain is NOT rolled for this step even
-/// when it crosses some: the table's own `_execute_move` return value is
+/// when it crosses some: the table's own movement solver's return value is
 /// discarded uncalled at both call sites (:9694/:9698) — a faithful mirror of
 /// a table gap, not a new one.
 ///
@@ -4598,8 +4598,8 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
     best
 }
 
-/// Block C5 — Instinctive's closest-target gate (`_solo_instinctive_mod`
-/// main.gd:5774-5799, read by BOTH branches of `_solo_hit_mod_info`): the
+/// Block C5 — Instinctive's closest-target gate (`instinctive_applies`
+/// read by BOTH branches of the table's hit modifier calculation): the
 /// bonus stands exactly while the attacked unit IS the closest enemy —
 /// forfeited when ANY other living, non-reserve, non-attached enemy is
 /// closer than `distance(shooter, target) - 0.5` (the half-inch tie band,
@@ -4661,8 +4661,8 @@ fn instinctive_applies(state: &State, from: usize, ti: usize) -> bool {
     true
 }
 
-/// `main._solo_retreating_strike` main.gd:5849-5877, called at main.gd:1097
-/// INSIDE the post-MELEE Hit & Run success branch (:1095-1097): once per
+/// `tray_retreating_strike`, called
+/// INSIDE the post-MELEE Hit & Run success branch (after `tray_hit_and_run`): once per
 /// round per bearer (the acting unit, then each attached hero -- the
 /// table's `_solo_joined_chain` loop with the per-member
 /// `retreating_strike_round` stamp), the nearest enemy within the 3" MELEE
@@ -4721,7 +4721,7 @@ pub(crate) fn tray_retreating_strike(
         shot.log.push(format!(
             "{}: {} strikes while retreating -- {} dice -> {} wound(s) on {} (no save)",
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, def_owner));
-        // The table's words (`_solo_apply_retreating_strike`): an em dash, an arrow, `wound`/`wounds`.
+        // The table's words (`tray_retreating_strike`): an em dash, an arrow, `wound`/`wounds`.
         say_rule(tray, "retreating_strike", next.player[bearer], || format!(
             "{}: {} strikes while retreating — {} dice → {} wound{} on {} (no save)",
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, if w == 1 { "" } else { "s" }, def_owner));
@@ -5009,7 +5009,7 @@ fn spend_second_wind(next: &mut State, i: usize) {
     next.fatigued[i] = false;
 }
 
-/// `SoloController._execute_move` :5033-5047 (GF/AoF v3.5.1 p.12, "Bug 23") —
+/// `dangerous_dice` (GF/AoF v3.5.1 p.12, "Bug 23") —
 /// how many dice the move's dangerous-terrain test rolls.
 ///
 /// THE RULE, verbatim from the table. Flying ignores terrain effects while
@@ -5019,7 +5019,7 @@ fn spend_second_wind(next: &mut State, i: usize) {
 /// measured edge-aware on the base (`TerrainRules.base_in_terrain`). One test
 /// per affected model, and that test rolls the model's TOUGH value in dice
 /// (`maxi(1, wounds_max)`), summed — the count `report["dangerous_dice"]` :2228
-/// carries and `_run_ai_dangerous` draws.
+/// carries and the activation tray draws.
 ///
 /// THE CROSSING HALF IS ONLY EXACT WITH `movement="table"`, where D5-2's
 /// `Landing::dangerous` carries the solver's own per-model trails. A rigid move
@@ -5123,7 +5123,7 @@ pub(crate) fn dangerous_dice(
     // ONE test, and the test rolls one die per WOUND THE UNIT HAS LEFT (UX-21).
     // Below 73 only the affected models roll their Tough value. `models_only`: the
     // consolidation's own count, one die per affected model - the table hands
-    // `_run_ai_dangerous` that model count after a consolidation move (main.gd).
+    // `roll_consolidate_dangerous` that model count after a consolidation move (main.gd).
     if dice > 0 && !models_only && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         let mut chain = vec![si];
         if seams.hero_attach {
