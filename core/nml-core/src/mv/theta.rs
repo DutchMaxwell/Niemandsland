@@ -1,5 +1,5 @@
-//! NML-1073 M4-2 — `MovementPlanner.theta_star` / `_theta_star_b` /
-//! `_theta_reconstruct` / `_cell_before` (movement_planner.gd:1325-1452), a
+//! NML-1073 M4-2 — `theta_star` / `theta_star_b` /
+//! `theta_reconstruct` / `cell_before`, a
 //! LITERAL transcription.
 //!
 //! Everything the GDScript does load-bearingly is kept, deliberately, including
@@ -8,7 +8,7 @@
 //!   * THE OPEN LIST IS A PLAIN `Vec`, LINEARLY SCANNED for min-f
 //!     (movement_planner.gd:1377-1384). A `BinaryHeap` cannot reproduce it: the
 //!     scan's acceptance rule is `f < best_f - EPS` OR (`|f - best_f| <= EPS`
-//!     AND `_cell_before(c, open[best_i])`), i.e. near-ties are broken by the
+//!     AND `cell_before(c, open[best_i])`), i.e. near-ties are broken by the
 //!     WORLD-FRAME CELL ORDER against the current best, not by insertion order
 //!     and not by a total order over f alone. Change it and the paths move.
 //!   * `THETA_DIAG`'s ORDER (movement_planner.gd:72-73) decides which of two
@@ -44,7 +44,7 @@ pub fn board_extents(board_in: f64, board_y_in: f64) -> V2 {
     to_f32([board_in, if board_y_in > EPS { board_y_in } else { board_in }])
 }
 
-/// `MovementPlanner._cell_before` — movement_planner.gd:1321. The world-frame
+/// `cell_before`. The world-frame
 /// canonical cell order (smaller x, then y) that breaks every open-list near-tie.
 #[inline]
 pub fn cell_before(a: Cell, b: Cell) -> bool {
@@ -89,7 +89,7 @@ impl ThetaCfg {
     }
 }
 
-/// The `opts` dictionary `_theta_star_b` reads: the step/cost subset plus the
+/// The `opts` dictionary `theta_star_b` reads: the step/cost subset plus the
 /// one key that is the search's own — `opts["reach_closest"]`
 /// (movement_planner.gd:1374), set by the flow's charge branch (:1114).
 #[derive(Clone, Copy, Debug)]
@@ -108,7 +108,7 @@ impl<'a> ThetaOpts<'a> {
 /// search, byte for byte. Same convention as `arbitration::ArbBend`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ThetaBend {
-    /// RED (a): replace the open list's EPS rule + `_cell_before` tie-break with
+    /// RED (a): replace the open list's EPS rule + `cell_before` tie-break with
     /// a strict `f < best_f` (movement_planner.gd:1382).
     pub strict_open: bool,
     /// RED (b): swap two entries of `THETA_DIAG` (movement_planner.gd:72-73).
@@ -140,7 +140,7 @@ pub fn theta_star(
     theta_star_b(start, goal, walls, grid, board_extents(board_in, board_y_in), opts, cfg)
 }
 
-/// `MovementPlanner._theta_star_b` — movement_planner.gd:1341. The per-axis
+/// `theta_star_b`. The per-axis
 /// core: the extents travel as an argument because the flow rebuilds its option
 /// dictionaries per model and a board carried in `opts` would be dropped there.
 pub fn theta_star_b(
@@ -155,7 +155,7 @@ pub fn theta_star_b(
     theta_star_bent(start, goal, walls, grid, board, opts, cfg, ThetaBend::default())
 }
 
-/// `_theta_star_b` with the red-proof knobs. `ThetaBend::default()` is the
+/// `theta_star_b` with the red-proof knobs. `ThetaBend::default()` is the
 /// shipped search.
 pub fn theta_star_bent(
     start: V2,
@@ -286,7 +286,7 @@ fn theta_search(
     let reach_closest = opts.reach_closest || cfg.fast_planner;
     let mut best_reach: Cell = start_c;
     let mut best_reach_d: f64 = distance_to(start, goal);
-    // trace v2 only — `_pop_idx`, movement_planner.gd:1392.
+    // trace v2 only — `pop_idx` in `theta_search`.
     let mut pop_idx: HashMap<Cell, i64, CellBuild> = HashMap::default();
 
     let diag = bend.diag();
@@ -393,7 +393,7 @@ fn theta_search(
     vec![start, goal]
 }
 
-/// `MovementPlanner._theta_reconstruct` — movement_planner.gd:1446. Walks the
+/// `theta_reconstruct`. Walks the
 /// parent chain back to the start (the start is its OWN parent, which ends the
 /// walk) and maps every cell to the point the search stored for it.
 pub fn theta_reconstruct(
