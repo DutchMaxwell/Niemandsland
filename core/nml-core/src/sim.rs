@@ -7683,6 +7683,37 @@ pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, targe
     (indirect && waiver) || own_grant || target_grant
 }
 
+/// The shooting fields of the table's settled action intent.
+pub struct FireIntent {
+    pub kind: i64,
+    pub shoot: bool,
+    pub quick: bool,
+    pub reach: f64,
+    pub player: bool,
+}
+
+/// Permission at the settled position, before the volley chooses weapons or rolls.
+/// A player gets the reason for a lost target but never an automatic replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostMoveFire { Direct, QuickShot, Retarget, Explain, Skip }
+
+pub fn post_move_fire(
+    intent: FireIntent,
+    gap: impl FnOnce() -> f64, sight: impl FnOnce() -> bool, waiver: impl FnOnce() -> bool,
+    granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
+) -> PostMoveFire {
+    use PostMoveFire::*;
+    let FireIntent { kind, shoot, quick, reach, player } = intent;
+    let quick_rush = quick && kind == RUSH;
+    if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
+        return if quick_rush { QuickShot } else { Direct };
+    }
+    if reach > 0.0 && !(cumbersome() && kind != HOLD) && (matches!(kind, HOLD | ADVANCE) || quick_rush) {
+        return if player { Explain } else { Retarget };
+    }
+    Skip
+}
+
 /// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolleySilence { None, NoLivingBearers, NoSighted, NoAttacks }
@@ -15767,6 +15798,27 @@ mod d6a_tests {
         // RED for the whole rung: answering `alive` instead of `sighted` gives
         // the count this port drew before D6a, and it is a different number.
         assert_ne!(bearer_scaled_attacks(&rifle, 5, 5, 3, None), bearer_scaled_attacks(&rifle, 5, 5, 5, None));
+    }
+
+    #[test]
+    fn post_move_fire_is_permission_before_the_volley() {
+        use PostMoveFire::*;
+        let gate = |kind, shoot, quick, gap_in, sight, waiver, grant, cumbersome, player| {
+            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player };
+            post_move_fire(intent, || gap_in, || sight, || waiver, || grant, || cumbersome)
+        };
+        assert_eq!(gate(ADVANCE, true, false, 12.0, true, false, false, false, false), Direct);
+        assert_eq!(gate(HOLD, true, false, 11.0, false, true, false, true, false), Direct);
+        assert_eq!(gate(ADVANCE, true, false, 11.0, false, false, true, false, false), Direct);
+        assert_eq!(gate(ADVANCE, true, false, 11.0, false, false, false, false, false), Retarget);
+        assert_eq!(gate(HOLD, true, false, 12.1, true, false, false, false, true), Explain);
+        assert_eq!(gate(ADVANCE, false, false, 11.0, true, false, false, true, false), Skip);
+        assert_eq!(gate(RUSH, false, true, 11.0, true, false, false, false, true), QuickShot);
+        assert_eq!(gate(RUSH, false, false, 11.0, true, false, false, false, false), Skip);
+        assert_eq!(gate(CHARGE, false, false, 11.0, true, false, false, false, false), Skip);
+        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false };
+        assert_eq!(post_move_fire(unarmed, || panic!(), || panic!(),
+            || panic!(), || panic!(), || panic!()), Skip);
     }
 
     #[test]

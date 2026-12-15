@@ -2495,8 +2495,6 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var to_flank: bool = bool(intent.get("to_flank", false))
 	var enemy_dist_in: float = float(intent.get("enemy_dist_in", 0.0))
 	var shoot_range_in: float = float(intent.get("shoot_range_in", 0.0))
-	var do_shoot: bool = bool(intent.get("shoot", false))
-	var quick_shot: bool = bool(intent.get("quick_shot", false))
 	var source: String = str(intent.get("source", "ai"))
 	var goal_dist := MoveIntent.distance_inches(unit_centre(unit), goal)   # nothing has moved yet
 	var charge_from := charge_from_in(unit, target, enemy_dist_in) if action == AiDecision.Action.CHARGE else enemy_dist_in
@@ -2594,14 +2592,16 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	if bool(report["moved"]) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
 			and unit.has_special_rule("Artillery"):
 		_rule_note(report, "Artillery: moves like any unit under rules 3.6", true)
-	report["can_shoot"] = (do_shoot or (quick_shot and action == AiDecision.Action.RUSH)) \
-		and shoot_range_in > 0 and shoot_reach_gap_in(unit, target, d2) <= shoot_range_in \
-		and (_has_los(unit, target) or CoreActivation.indirect_waives(unit, action == AiDecision.Action.HOLD) \
-			or CoreActivation.indirect_granted(unit, target))   # GH #325 own token, wave 6 the target's Indirect Mark
+	# Pre-volley permission only. The core asks for sight and grants only when the settled gap allows a shot.
+	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(intent,
+		shoot_reach_gap_in.bind(unit, target, d2), _has_los.bind(unit, target),
+		CoreActivation.indirect_waives.bind(unit, action == AiDecision.Action.HOLD),
+		CoreActivation.indirect_granted.bind(unit, target), cumbersome_active.bind(unit))
+	report["can_shoot"] = fire.direct
 	if bool(report["can_shoot"]) and target != null:
 		_note_nearest_model_reach(report, unit, target, shoot_range_in)
 		_note_chain_reach(report, unit, target)
-	if bool(report["can_shoot"]) and quick_shot and action == AiDecision.Action.RUSH:
+	if fire.quick:
 		_rule_note(report, "Quick Shot: shoots after its Rush action", true)   # explains otherwise-impossible shots — travels
 	# POST-MOVE RETARGET (Bug 27/28): a HOLD/ADVANCE always MAY shoot (OPR) — so if the decided target is
 	# now out of range/LOS (or the objective-advance never set do_shoot), but the unit can still hit ANOTHER
@@ -2609,13 +2609,10 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	# too (army-book); a plain Rush and Charge (melee) are untouched. The move narration keeps its own
 	# target; report["shoot_target"] drives the volley. A PLAYER intent never retargets (Automodus
 	# "target only"): the player chose ONE target, so out of reach means "no shot" with its reason.
-	if not bool(report["can_shoot"]) and shoot_range_in > 0 \
-			and not (cumbersome_active(unit) and action != AiDecision.Action.HOLD) \
-			and (action == AiDecision.Action.HOLD or action == AiDecision.Action.ADVANCE \
-				or (quick_shot and action == AiDecision.Action.RUSH)):
+	if fire.retry:
 		# _run_ai_shooting split-fires — each weapon picks its OWN in-range+LOS target — so opening the
 		# can_shoot gate is enough; no need to thread a specific target through.
-		var retgt: GameUnit = null if source == "player" else best_shoot_target_now(unit, action == AiDecision.Action.HOLD)
+		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD) if fire.pick else null
 		if retgt != null:
 			report["can_shoot"] = true
 			_note_nearest_model_reach(report, unit, retgt, CoreActivation.reach_vs(self, float(shoot_range_in), retgt))
