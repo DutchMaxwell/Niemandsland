@@ -22,7 +22,7 @@ func before_test() -> void:
 	SoloHarness.start(_main, [2])
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
-	CoreActivation._env = 1   # the flag ON; the flag-off case resets it itself
+	CoreActivation._env = 1
 
 
 func after_test() -> void:
@@ -100,9 +100,9 @@ func test_stay_aboard_needs_the_start() -> void:
 	assert_int(_lines("Riders stays aboard")).is_equal(0)
 
 
-func test_with_the_flag_off_disembark_needs_no_start() -> void:
-	CoreActivation._env = 0
+func test_the_cargo_can_disembark_after_start() -> void:
 	var tc := _truck_and_cargo(true)
+	await _main.core_activation_start(tc[1])
 	await _act("disembark", {"disembark_unit": tc[1]})
 	assert_object(_main.opr_army_manager.transport_of(tc[1])).is_null()
 
@@ -163,9 +163,9 @@ func test_cast_spot_and_auto_without_a_start_are_refused() -> void:
 	assert_int(_lines("Activate Marshal first.")).is_equal(3)
 
 
-func test_with_the_flag_off_the_windows_open_without_a_start() -> void:
-	CoreActivation._env = 0
+func test_action_windows_open_after_start() -> void:
 	var u := _buffer()
+	await _main.core_activation_start(u)
 	await _main.solo_begin_cast(u)
 	await _main.solo_begin_spot(u)
 	_main._solo_end_targeting()
@@ -295,10 +295,10 @@ func test_the_rerank_doors_need_the_start() -> void:
 		.override_failure_message("a refusal line although a block re-ranked").is_equal(0)
 
 
-## Step 65b: flag off, both doors re-rank as today and say nothing.
-func test_with_the_flag_off_the_rerank_doors_work_as_today() -> void:
-	CoreActivation._env = 0
+## After Start the radial action and B both change the frontage without a refusal.
+func test_a_started_regiment_can_rerank_twice() -> void:
 	var tray := _regiment("Spears", 0.0)
+	await _main.core_activation_start((tray.get_meta("regiment") as Regiment).game_unit)
 	await _act("regiment_frontage", {"regiment_tray": tray})
 	_press_b([tray])
 	assert_int(tray.frontage).is_equal(3)

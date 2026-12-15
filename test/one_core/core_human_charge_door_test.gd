@@ -169,11 +169,8 @@ func test_r1_solo_manual_charge_runs_through_core() -> void:
 	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
-## R12 fail closed (OD-B1): with the rules core switched off a player's charge is not resolved by any table melee. One
-## "resolve this melee by hand" line, one `human_charge_held` count with the reason, no die, the charger not activated.
-## RED before this door: the table melee rolled, logged its result and completed the activation.
-func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
-	CoreActivation._env = 0
+## A charge before Start must spend no dice and leave the charger available.
+func test_r12_a_charge_before_start_is_refused_without_a_roll() -> void:
 	var att := _unit(1, "Charger", 5, 0.0, 2, 1)
 	var foe := _unit(2, "Defender", 5, 1.3, 1, 1)
 	var anchor := _unit(1, "Anchor", 1, -20.0, 1, 1)   # keeps the round open: a round end would clear the activation flag
@@ -182,13 +179,11 @@ func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
 	await SoloHarness.human_charge(_main, att, foe, true)
 	var text := _log_from(n)
 	var held: Dictionary = CoreActivation.legacy.get("human_charge_held", {})
-	assert_int(text.count("Charger: resolve this melee by hand (the rules core is switched off)")).override_failure_message(
-		"R12: the by-hand line is missing or doubled:\n" + text).is_equal(1)
-	assert_int(int(held.get("_all", 0))).override_failure_message("R12: held count: %s" % str(held)).is_equal(1)
-	assert_int(int(held.get("the rules core is switched off", 0))).override_failure_message("R12: held reason: %s" % str(held)).is_equal(1)
+	assert_int(text.count("Activate Charger first.")).override_failure_message(text).is_equal(1)
+	assert_dict(held).is_empty()
 	assert_int(text.count("Melee result") + text.count(" rolls ")).override_failure_message("R12: a table melee resolved the charge:\n" + text).is_equal(0)
 	assert_int(att.get_alive_count() + foe.get_alive_count()).override_failure_message("R12: a strike landed:\n" + text).is_equal(10)
-	assert_bool(att.is_activated).override_failure_message("R12: a held charge must not activate the charger").is_false()
+	assert_bool(att.is_activated).override_failure_message("R12: a refused charge must not activate the charger").is_false()
 	assert_int(_human_charges()).is_equal(0)
 	RosterSweep.free_units(_main, [att, foe, anchor])
 
