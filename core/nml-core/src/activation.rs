@@ -236,6 +236,20 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// GF 3.6.1 p.1, activation order. A stale picker reports the spent activation
+/// first. Only two-human automatic tables supply a turn token.
+pub fn targeting_refusal(activated: bool, owner: i64, on_turn: Option<i64>) -> &'static str {
+    if activated { "activated" }
+    else if on_turn.is_some_and(|side| side != owner) { "turn" }
+    else { "" }
+}
+
+/// Membership for two distinct units, before any shot or melee validation.
+/// A designated computer target has always bypassed the human seat filters.
+pub fn targeting_enemy(owner: i64, other: i64, ai: bool, automatic: bool, alive: i64, reserve: bool) -> bool {
+    ai || (automatic && owner != other && alive > 0 && !reserve)
+}
+
 /// A foreign save can lack either printed stat (zero). The table accepts only 2+ through 6+ for both.
 pub fn has_statline(quality: i64, defense: i64) -> bool {
     (2..=6).contains(&quality) && (2..=6).contains(&defense)
@@ -1042,7 +1056,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     if rush_blocks_shooting(kind) && shoot.is_some() {
-        return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
+        let quick_shot = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT)
+            && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
+        if !quick_shot {
+            return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
+        }
     }
     // CC-9b: route every `Choice` by id prefix (`takedown_model:`, `wound_alloc:`, `interference:`); any other prefix is
     // refused with a sentence. Within each kind the last entry per id wins; without one the core's automatic pick stands.
@@ -1817,6 +1835,20 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
 mod tests {
     use super::*;
     use Input::{Begin, Cancel, Faces};
+
+    #[test]
+    fn targeting_checks_spent_before_turn_and_keeps_the_ai_shortcut() {
+        assert_eq!(targeting_refusal(true, 2, Some(1)), "activated");
+        assert_eq!(targeting_refusal(false, 2, Some(1)), "turn");
+        assert_eq!(targeting_refusal(false, 2, Some(2)), "");
+        assert_eq!(targeting_refusal(false, 2, None), "");
+        assert!(targeting_enemy(1, 2, false, true, 1, false));
+        assert!(!targeting_enemy(1, 1, false, true, 1, false));
+        assert!(!targeting_enemy(1, 2, false, true, 0, false));
+        assert!(!targeting_enemy(1, 2, false, true, 1, true));
+        assert!(!targeting_enemy(1, 2, false, false, 1, false));
+        assert!(targeting_enemy(1, 1, true, false, 0, true));
+    }
 
     #[test]
     fn volley_guards_bound_both_stats_and_keep_a_living_hero_from_epoch_73() {
@@ -2626,6 +2658,45 @@ mod tests {
             other => panic!("expected the O3 refusal, got {other:?}"),
         }
     }
+
+    fn human_rush_shot(rule: &str, allowed: bool) {
+        let epoch = 149;
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        let printed = if rule.is_empty() { String::new() } else { format!("\"{rule}\"") };
+        let header = crate::read_act_header(&r#"{"kind":"header","knobs":{},"profiles":{
+            "a":{"unit_id":"a","name":"Runner","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,
+            "caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"lust_disciples",
+            "special_rules":[RULE],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},
+            "weapons":[{"name":"Rifle","range":24,"attacks":1,"count":1,"ap":0,"rules":[]}]}}}"#.replace("RULE", &printed)).unwrap();
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        statics[0] = UnitStatic::build_for(&mut reg, header.profiles.get("a").unwrap(), epoch);
+        assert_eq!(statics[0].quick_shot_active, allowed);
+        st.positions[0] = vec![[0.0; 3]];
+        let t = vec![Begin, placed(vec![[0.0, 0.0, -8.0 * INCHES_TO_METERS]]), intent(RUSH, Some("b"))];
+        // The human step binding enables moved shooting and asks the board for sight.
+        let run = |rules_epoch| finish_with(&statics, &st, Seams { rules_epoch, moved_shoot: true, sighting: true, ..seams() }, t.clone());
+        let refused = |step: ActStep| match step {
+            ActStep::Refused { index, reason } => assert_eq!((index, reason.as_str()), (2, "Runner rushed this activation - it cannot shoot.")),
+            other => panic!("expected Rush refusal, got {other:?}"),
+        };
+        refused(run(epoch - 1));
+        let step = run(epoch);
+        if !allowed {
+            return refused(step);
+        }
+        let ActStep::Done { state, lines, .. } = step else { panic!("{rule}: {step:?}") };
+        assert_eq!(state.alive[2], 2, "one hit on a supplied 6 and a failed save on 1");
+        assert_eq!(lines.iter().filter(|l| l.text == "Quick Shot: Runner shoots after its Rush action").count(), 1);
+    }
+
+    #[test]
+    fn human_rush_shot_native() { human_rush_shot("Quick Shot", true); }
+
+    #[test]
+    fn human_rush_shot_aura() { human_rush_shot("Quick Shot Aura", true); }
+
+    #[test]
+    fn human_rush_shot_plain() { human_rush_shot("", false); }
 
     /// Not moving is Hold: a Rush with no placement resolves as the Hold run, die for die.
     #[test]

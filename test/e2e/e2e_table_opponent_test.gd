@@ -70,6 +70,36 @@ func test_bring_nachtmahr_puts_its_list_into_the_chosen_seat() -> void:
 	assert_object(_main.find_child("TableOpponentLayer", false, false)).is_null()
 
 
+func test_opponent_replace_shows_only_the_lock_reason(playing: bool, test_parameters := [[true], [false]]) -> void:
+	var held := OPRApiClient.OPRArmy.new()
+	held.name = "Original"
+	held.player_id = 2
+	held.game_system_abbrev = "gf"
+	_main.opr_army_manager.armies[2] = held
+	_main.solo_ai_slots = {2: true}
+	if playing:
+		_main.opr_army_manager.start_game()
+	else:
+		preload("res://test/support/roll_off_facade.gd").new(_main).set_solo_fsm({"phase": "rolloff"})
+	var layer := await _open()
+	assert_object(layer).is_not_null()
+	if layer == null:
+		return
+	var page: SetupOpponentStep = layer.get("page")
+	(page.find_child("CreateTable", true, false) as Button).pressed.emit()
+	await _runner.simulate_frames(3)
+	var cards := get_tree().root.get_children().filter(func(node): return node is PromptCard)
+	assert_int(cards.size()).is_equal(1)
+	if cards.size() != 1:
+		return
+	cards[0].ok_button.pressed.emit()
+	await _runner.simulate_frames(4)
+	var reason := "Armies are locked once deployment starts. Start a new game to change armies."
+	assert_str(_messages()).is_equal(reason)
+	assert_object(_main.opr_army_manager.armies.get(2)).is_same(held)
+	assert_bool(_main.solo_ai_slots.has(2)).is_true()
+
+
 func test_two_players_open_the_import_on_player_2() -> void:
 	var layer := await _open()
 	if layer == null:

@@ -228,3 +228,48 @@ func test_aircraft_common_entries_select_the_real_flight_and_targeting_gates() -
 		assert_bool(bool(controller.last_report.get("aircraft", false))).is_true()
 		var finish: Vector3 = (air.models[0] as ModelInstance).node.global_position
 		assert_float(start.distance_to(finish) / IN2M).is_equal_approx(30.0, 0.1)
+
+
+class FlightPeer extends Node:
+	var batches: Array = []
+
+	func broadcast_move_batch(batch: Array) -> void:
+		batches.append(batch)
+
+
+func test_aircraft_trails_match_the_table_over_a_blocker_and_at_the_edge() -> void:
+	# GF 3.6.1 p.2 Aircraft. Supply the chosen heading, even in the defensive edge case.
+	var heading := Vector2(0.8, 0.6)
+	var half := Vector2(4, 4) * 0.3048 * 0.5
+	var starts := PackedVector3Array([Vector3(-0.2, 0.1, -0.15), Vector3(0.1, 0.3, 0.05)])
+	var air := _unit(2, Array(starts), ["Aircraft"], "Wing")
+	var blocker := _unit(1, [Vector3.ZERO], [], "Blocker")
+	var sc := _controller([air, blocker])
+	var peer: FlightPeer = auto_free(FlightPeer.new())
+	sc.network_manager = peer
+	for i in starts.size():
+		var node: Node3D = air.models[i].node
+		node.set_meta("network_id", i + 10)
+		node.rotation.y = 0.5
+	sc._aircraft_move(air, heading, 30.0)
+	var core := CoreActivation.rules_core()
+	assert_bool(core.has_method("aircraft_trails")).is_true()
+	if not core.has_method("aircraft_trails"):
+		return
+	var trails: PackedVector3Array = core.aircraft_trails(starts, heading, 30.0, half)
+	assert_int(trails.size()).is_equal(4)
+	assert_float(sc.last_move_budget_in).is_equal(30.0)
+	assert_int(sc.last_move_paths.size()).is_equal(2)
+	assert_int(peer.batches.size()).is_equal(1)
+	var batch: Array = []
+	for i in starts.size():
+		var node: Node3D = air.models[i].node
+		var end := trails[2 * i + 1]
+		assert_vector(trails[2 * i]).is_equal(starts[i])
+		assert_vector(end).is_equal(node.global_position)
+		assert_array(sc.last_move_paths[i].path).is_equal([starts[i], end])
+		assert_float(node.rotation.y).is_equal_approx(0.5, 0.000001)
+		batch.append_array([i + 10, end.x, end.y, end.z])
+	assert_array(peer.batches[0]).is_equal(batch)
+	assert_float(trails[3].x).is_equal_approx(half.x - 0.02, 0.000001)
+	assert_vector(blocker.models[0].node.global_position).is_equal(Vector3.ZERO)
