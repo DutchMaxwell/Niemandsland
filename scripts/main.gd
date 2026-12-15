@@ -2529,23 +2529,23 @@ func _solo_drop_carried(gu: GameUnit, reason: String) -> void:
 		var other := u as GameUnit
 		if other != null and int(other.unit_properties.get("player_id", 0)) != carrier_side:
 			opponents.append(other)
-	var human_places := solo_controller != null and carrier_side != solo_controller.human_slot \
-		and not _solo_batch and not _solo_both_ai
-	for i in range(SoloController.mission_markers.size()):
-		var mk: Dictionary = SoloController.mission_markers[i]
-		if bool(mk.get("carry", false)) and String(mk.get("carried_by", "")) == gu.unit_id:
-			mk["carried_by"] = ""
-			var reach_in := float(mk.get("drop_in", 1.0))   # D14.5: Rescue drops 6", the others 1"
-			terrain_overlay.set_objective_position(i, SoloController.drop_point(gu, opponents, reach_in))
-			terrain_overlay.set_objective_carried(i, false)
-			var entry := {"index": i, "name": gu.get_name(), "reason": reason,
-				"centre": (gu.models[0] as ModelInstance).node.global_position,
-				"radius": SoloController.model_base_radius_m(gu.models[0] as ModelInstance),
-				"placer": "P%d" % (3 - carrier_side), "reach": reach_in}
-			if human_places:
-				_solo_relic_drop_queue.append(entry)
-			else:
-				_solo_log_relic_drop(entry)
+	var human: Variant = solo_controller.human_slot if solo_controller != null else null
+	var plan: Dictionary = CoreActivation.rules_core().table_drops(SoloController.mission_markers,
+		gu.unit_id, carrier_side, human, _solo_batch, _solo_both_ai)
+	for drop in plan["markers"]:
+		var i := int(drop[0])
+		var reach_in := float(drop[1])
+		SoloController.mission_markers[i]["carried_by"] = ""
+		terrain_overlay.set_objective_position(i, SoloController.drop_point(gu, opponents, reach_in))
+		terrain_overlay.set_objective_carried(i, false)
+		var entry := {"index": i, "name": gu.get_name(), "reason": reason,
+			"centre": (gu.models[0] as ModelInstance).node.global_position,
+			"radius": SoloController.model_base_radius_m(gu.models[0] as ModelInstance),
+			"placer": "P%d" % plan["placer"], "reach": reach_in}
+		if plan["prompt"]:
+			_solo_relic_drop_queue.append(entry)
+		else:
+			_solo_log_relic_drop(entry)
 	_solo_sync_relic_map()
 	_solo_next_relic_drop_prompt()
 
