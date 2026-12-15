@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## Round-end core routing across all four seat types: solo, both-AI/arena, hotseat Automatic, and
 ## online Automatic (host + guest guard). Each seat routes plain-mission round end and round begin
-## through NmlCore, releases every handle (including on the final round), and matches the fallback
-## table path byte-for-byte on objective owners, VP, vp_memo, battle-log lines, opener, and network
+## through NmlCore, releases every handle (including on the final round), and checks fixed
+## expectations for objective owners, VP, vp_memo, battle-log lines, opener, and network
 ## broadcasts.
 ## Real: scenes/main.tscn, NmlCore, _solo_end_round, _solo_run_both_ai_game, _hotseat_end_round,
 ## terrain_overlay, battle_log. Constructed: minimal two-objective layouts and a transport stub for
@@ -135,14 +135,13 @@ func _count_lines(lines: Array, exact: String) -> int:
 	return n
 
 
-func _run_solo(round_no: int, core_on: bool) -> Dictionary:
+func _run_solo(round_no: int) -> Dictionary:
 	_end_session()
 	RoundHarness.clear_controller(_main)
 	_stage_board(round_no)
 	SoloHarness.start(_main, [2], 1)
 	_main.solo_controller.game_rounds = 4
 	RoundHarness.set_ai_took_last(_main, true)   # human opens next round: no AI pump
-	CoreActivation._env = 1 if core_on else 0
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append("%d|%s" % [int(e["category"]), str(e["text"])])
 	_main.battle_log.entry_added.connect(on_entry)
@@ -160,7 +159,7 @@ func _run_solo(round_no: int, core_on: bool) -> Dictionary:
 	}
 
 
-func _run_both_ai(round_no: int, core_on: bool) -> Dictionary:
+func _run_both_ai(round_no: int) -> Dictionary:
 	_end_session()
 	RoundHarness.clear_controller(_main)
 	_stage_board(round_no)
@@ -173,7 +172,6 @@ func _run_both_ai(round_no: int, core_on: bool) -> Dictionary:
 	if round_no < 4:
 		_main.solo_round_done = func(_done_round: int) -> void:
 			RoundHarness.set_game_finished(_main, true)
-	CoreActivation._env = 1 if core_on else 0
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append("%d|%s" % [int(e["category"]), str(e["text"])])
 	_main.battle_log.entry_added.connect(on_entry)
@@ -191,7 +189,7 @@ func _run_both_ai(round_no: int, core_on: bool) -> Dictionary:
 	}
 
 
-func _run_hotseat(round_no: int, core_on: bool, with_controller: bool) -> Dictionary:
+func _run_hotseat(round_no: int, with_controller: bool) -> Dictionary:
 	_end_session()
 	RoundHarness.clear_controller(_main)
 	var units := _stage_board(round_no)
@@ -202,7 +200,6 @@ func _run_hotseat(round_no: int, core_on: bool, with_controller: bool) -> Dictio
 	if with_controller:
 		SoloHarness.controller(_main)
 		_main.solo_controller.game_rounds = 4
-	CoreActivation._env = 1 if core_on else 0
 	await _main.hotseat_record_activation(1)   # P1 ends its last unit -> hands turn to P2
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append("%d|%s" % [int(e["category"]), str(e["text"])])
@@ -224,7 +221,7 @@ func _run_hotseat(round_no: int, core_on: bool, with_controller: bool) -> Dictio
 	}
 
 
-func _run_online(round_no: int, core_on: bool, host: bool, with_controller: bool) -> Dictionary:
+func _run_online(round_no: int, host: bool, with_controller: bool) -> Dictionary:
 	RoundHarness.clear_controller(_main)
 	var units := _stage_board(round_no)
 	var p2: GameUnit = units["p2"]
@@ -235,7 +232,6 @@ func _run_online(round_no: int, core_on: bool, host: bool, with_controller: bool
 	if with_controller:
 		SoloHarness.controller(_main)
 		_main.solo_controller.game_rounds = 4
-	CoreActivation._env = 1 if core_on else 0
 	await _main.hotseat_record_activation(1)   # P1 ends its last unit -> hands turn to P2
 	_net.sent.clear()
 	var lines: Array = []
@@ -263,35 +259,66 @@ func _run_online(round_no: int, core_on: bool, host: bool, with_controller: bool
 	return out
 
 
-func _assert_parity(label: String, core: Dictionary, table: Dictionary, keys: Array) -> void:
-	for k in keys:
-		assert_that(core[k]).override_failure_message("%s mismatch on %s:\n  core : %s\n  table: %s" % [
-			label, k, core[k], table[k]]).is_equal(table[k])
+## P1 alone seizes the first marker. The second is contested even without the locked arrival.
+## From [1, 2] that adds one point to P1, plus the majority bonus in the last round.
+func _assert_round(seat: String, round_no: int, got: Dictionary) -> void:
+	var last := round_no == 4
+	# Snapshot pin: log wording read from the rules core on main (docs/adr/0005-snapshot-pins.md).
+	var lines := [
+		"0|Objective 1 seized by P1",
+		"0|Objective 2 contested — goes neutral — P1Ambush arrived from Ambush this round and cannot seize or contest (GF 3.6)",
+		"0|Mission VP after round %d: P1 %d — P2 2" % [round_no, 3 if last else 2],
+	]
+	if last:
+		lines.append("0|=== GAME OVER — 4 rounds played ===")
+		match seat:
+			"solo":
+				lines.append_array(["0|Objectives — you: 1 · NACHTMAHR: 0 · neutral: 1",
+					"0|Mission VP (decides) — you: 3 · NACHTMAHR: 2", "0|You win — NACHTMAHR yields."])
+			"both_ai":
+				lines.append_array(["0|Objectives — P2: 0 · P1: 1 · neutral: 1",
+					"0|Mission VP (decides) — P2: 2 · P1: 3", "0|P1 wins"])
+			_:
+				lines.append_array(["0|Objectives — P1: 1 · P2: 0 · neutral: 1",
+					"0|Mission VP (decides) — P1: 3 · P2: 2", "0|P1 wins"])
+	else:
+		lines.append_array(["0|— Round 2 —", "0|Round 2 begins"])
+	# The arena callback stops the game after one round even when the mission continues.
+	var want := {"owners": [1, 0], "vp": [3 if last else 2, 2], "memo": {}, "lines": lines,
+		"round": 4 if last else 2, "finished": last or seat == "both_ai"}
+	if seat in ["hotseat", "online"]:
+		want["opener"] = 1
+		want["alternation"] = false
+	if seat == "online":
+		want["rpc_owners"] = [[0, 1], [1, 0]]
+		want["rpc_advance"] = [] if last else [[]]
+		want["rpc_turn"] = [] if last else [[1]]
+	for key in want:
+		assert_that(got[key]).override_failure_message("%s r%d %s: got %s, expected %s" % [
+			seat, round_no, key, got[key], want[key]]).is_equal(want[key])
 
 
-func test_solo_round_end_routes_through_core_and_matches_table(timeout := 120000) -> void:
+func test_solo_round_end_routes_through_core_and_matches_the_board(timeout := 120000) -> void:
 	for round_no in [1, 4]:
-		var table := await _run_solo(round_no, false)
-		var core := await _run_solo(round_no, true)
+		var core := await _run_solo(round_no)
 		assert_bool(bool(core["core_used"])).override_failure_message(
 			"solo round %d did not route through NmlCore" % round_no).is_true()
 		assert_int(int(core["handles"])).override_failure_message(
 			"solo round %d leaked core handle(s)" % round_no).is_equal(0)
-		_assert_parity("solo r%d" % round_no, core, table, ["owners", "vp", "memo", "lines", "round", "finished"])
+		_assert_round("solo", round_no, core)
 		if round_no == 1:
 			assert_int(_count_lines(core["lines"], "Round 2 begins")).is_equal(1)
 	await E2EBoot.settle(get_tree())
 
 
-func test_both_ai_round_end_routes_through_core_and_matches_table(timeout := 120000) -> void:
+func test_both_ai_round_end_routes_through_core_and_matches_the_board(timeout := 120000) -> void:
 	for round_no in [1, 4]:
-		var table := await _run_both_ai(round_no, false)
-		var core := await _run_both_ai(round_no, true)
+		var core := await _run_both_ai(round_no)
 		assert_bool(bool(core["core_used"])).override_failure_message(
 			"both-AI round %d bypassed NmlCore" % round_no).is_true()
 		assert_int(int(core["handles"])).override_failure_message(
 			"both-AI round %d leaked core handle(s)" % round_no).is_equal(0)
-		_assert_parity("both-AI r%d" % round_no, core, table, ["owners", "vp", "memo", "lines", "round", "finished"])
+		_assert_round("both_ai", round_no, core)
 		if round_no == 1:
 			assert_int(_count_lines(core["lines"], "Round 2 begins")).is_equal(1)
 		else:
@@ -299,10 +326,10 @@ func test_both_ai_round_end_routes_through_core_and_matches_table(timeout := 120
 	await E2EBoot.settle(get_tree())
 
 
-func test_hotseat_round_end_routes_through_core_and_matches_table(timeout := 120000) -> void:
+func test_hotseat_round_end_routes_through_core_and_matches_the_board(timeout := 120000) -> void:
 	# Zero prior attacks (solo_controller starts null): core round end still builds the geometry
 	# controller, seizes objectives, books VP, advances the round, and keeps AI alternation off.
-	var fresh := await _run_hotseat(1, true, false)
+	var fresh := await _run_hotseat(1, false)
 	assert_bool(bool(fresh["core_used"])).override_failure_message(
 		"hotseat round 1 without prior controller bypassed NmlCore").is_true()
 	assert_int(int(fresh["handles"])).override_failure_message(
@@ -316,20 +343,18 @@ func test_hotseat_round_end_routes_through_core_and_matches_table(timeout := 120
 	assert_int(_count_lines(fresh["lines"], "Round 2 begins")).is_equal(1)
 
 	for round_no in [1, 4]:
-		var table := await _run_hotseat(round_no, false, true)
-		var core := await _run_hotseat(round_no, true, true)
+		var core := await _run_hotseat(round_no, true)
 		assert_bool(bool(core["core_used"])).override_failure_message(
 			"hotseat round %d bypassed NmlCore" % round_no).is_true()
 		assert_int(int(core["handles"])).override_failure_message(
 			"hotseat round %d leaked core handle(s)" % round_no).is_equal(0)
-		_assert_parity("hotseat r%d" % round_no, core, table,
-			["owners", "vp", "memo", "lines", "round", "opener", "finished", "alternation"])
+		_assert_round("hotseat", round_no, core)
 	await E2EBoot.settle(get_tree())
 
 
 func test_online_automatic_host_round_end_routes_through_core_and_broadcasts(timeout := 120000) -> void:
 	# Host with no prior controller (zero attacks in round 1).
-	var fresh := await _run_online(1, true, true, false)
+	var fresh := await _run_online(1, true, false)
 	assert_bool(bool(fresh["core_used"])).override_failure_message(
 		"online Automatic host round 1 without prior controller bypassed NmlCore").is_true()
 	assert_int(int(fresh["handles"])).override_failure_message(
@@ -342,18 +367,15 @@ func test_online_automatic_host_round_end_routes_through_core_and_broadcasts(tim
 	assert_int(_count_lines(fresh["lines"], "Round 2 begins")).is_equal(1)
 
 	for round_no in [1, 4]:
-		var table := await _run_online(round_no, false, true, true)
-		var core := await _run_online(round_no, true, true, true)
+		var core := await _run_online(round_no, true, true)
 		assert_bool(bool(core["core_used"])).override_failure_message(
 			"online Automatic host round %d bypassed NmlCore" % round_no).is_true()
 		assert_int(int(core["handles"])).override_failure_message(
 			"online Automatic host round %d leaked core handle(s)" % round_no).is_equal(0)
-		_assert_parity("online host r%d" % round_no, core, table,
-			["owners", "vp", "memo", "lines", "round", "opener", "finished", "alternation",
-			"rpc_owners", "rpc_advance", "rpc_turn"])
+		_assert_round("online", round_no, core)
 
 	# Guest never advances or runs round end locally.
-	var guest := await _run_online(1, true, false, false)
+	var guest := await _run_online(1, false, false)
 	assert_bool(bool(guest["core_used"])).is_false()
 	assert_int(int(guest["round"])).is_equal(1)
 	assert_array(guest["rpc_owners"]).is_empty()
