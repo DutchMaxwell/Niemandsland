@@ -1911,6 +1911,36 @@ impl NmlCore {
         })
     }
 
+    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node.
+    #[func]
+    fn standing_dangerous(
+        &self, rows: PackedFloat64Array, flags: VarDictionary, rules_epoch: i64, type_at: Callable,
+    ) -> VarDictionary {
+        use nml_core::dangerous::{standing_dangerous, StandingModel, StandingStatus};
+        let (models, tail) = rows.as_slice().as_chunks::<7>();
+        if !tail.is_empty() {
+            return VarDictionary::new();
+        }
+        let members = models.iter().map(|m| StandingModel {
+            base: (m[6] != 0.0).then_some(([m[0] as f32, m[1] as f32, m[2] as f32], m[3])),
+            tough: m[4] as i64,
+            wounds: m[5] as i64,
+        });
+        let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let status = StandingStatus {
+            aircraft: flag("aircraft"), flying: flag("flying"), reserve: flag("reserve"),
+            embarked: flag("embarked"), debuff: flag("debuff"),
+        };
+        let (models, dice) = standing_dangerous(members, status, u32::try_from(rules_epoch).unwrap_or(0), |p| {
+            if !type_at.is_valid() {
+                return nml_core::terrain::NONE;
+            }
+            let t = type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]);
+            i32::try_from(t.try_to::<i64>().unwrap_or(0)).unwrap_or(0)
+        });
+        vdict! { "models" => models, "dice" => dice }
+    }
+
     /// Epoch-aware Grounded Speed terrain check (`terrain::grounded_in_terrain_at_epoch`): below `EPOCH_76_MOVE_FIXES`
     /// samples only the first `[x, y, z, r]` model with `fallback_radius_m`; from 76 evaluates strict majority across
     /// all models with their per-model radii widened by `within_in` inches via `type_at(Vector3) -> int`.
