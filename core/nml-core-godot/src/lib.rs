@@ -439,6 +439,12 @@ impl NmlCore {
         actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
+    /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
+    #[func]
+    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
+        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    }
+
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {
@@ -1799,6 +1805,16 @@ impl NmlCore {
     fn ev_rule_on_most(&self, view: VarDictionary, rule: GString) -> bool {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::table_rule_on(&host, &heroes, &rule.to_string(), nml_core::unit::TableQuantifier::Most, 0)
+    }
+
+    /// The live morale seed and its source for the joined unit in an AiEv facts view.
+    #[func]
+    fn captured_morale(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (host, heroes) = plain::rules_unit(&view);
+        let (bonus, name) = nml_core::unit::captured_morale(reg, &host, &heroes, rules_epoch.max(0) as u32);
+        vdict! { "bonus" => bonus, "name" => name.as_str() }
     }
 
     /// Row MOR-06: the most-models read for its names from `EPOCH_73_V36`, else every model (`unit::table_rule_on`,
