@@ -84,7 +84,7 @@ const _S04_STEPS := [
 const _S05_STEPS := [
 	{"id": "card", "text": "Right-click Alpha Squad and open its card: the Heavy Rifle shoots 18\".",
 		"pulse": ["alpha"],
-		"rule": "p.5", "all": [{"check": "flag", "args": {"key": "card_presented"}}]},
+		"rule": "p.5", "all": [{"check": "tag_flag", "args": {"tag": "alpha", "key": "card_presented", "value": true}}]},
 	{"id": "activate_alpha", "text": "Shooting is part of an activation: press Activate on Alpha Squad's card.",
 		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
