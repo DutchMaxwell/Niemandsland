@@ -10964,39 +10964,27 @@ func _solo_battleborn_recovery() -> void:
 		return
 	for u in opr_army_manager.get_all_game_units():
 		var gu := u as GameUnit
-		if gu == null or not gu.is_shaken:
-			continue
-		# A joined hero is part of its host's unit (p.14: one state), so the combined unit rolls ONE
-		# die — on the host; _solo_mirror_shaken then carries the result to the heroes. Rolling the
-		# hero too would split the pair whenever only one side passes (soak S1: host 1 / hero 0).
-		if gu.is_attached():
+		# One host roll, then mirror it. Separate rolls split a joined pair on a mixed result (S1).
+		if gu == null or not CoreActivation.rules_core().battleborn_host(gu.is_shaken, gu.is_attached()):
 			continue
 		var offer := _solo_round_start_recovery_rule(gu)
 		if offer.is_empty():
 			continue
 		var rule: String = offer["rule"]
 		var target: int = offer["target"]
+		var faces: Array
 		if _solo_is_ai_unit(gu):
-			var face: Array = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
-			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
-			if recovered and radial_menu_controller != null:
-				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
-				_solo_mirror_shaken(gu)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s %s" % [
-					rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
+			faces = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
 		else:
-			# Step 2.6b: the human side rolls too — on its OWN owner's tray (`_owner_roll`: our tray
-			# locally, the remote owner's online, a visible auto-roll when the seat is empty) and logs
-			# the same one result line as the AI.
-			var face: Array = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
-			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
-			if recovered and radial_menu_controller != null:
-				radial_menu_controller.card_toggle_shaken(gu)   # clears Shaken via the state+marker+MP seam
-				_solo_mirror_shaken(gu)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s %s" % [
-					rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
+			# The owner rolls locally or online, with the visible fallback for an empty seat.
+			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
+		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
+		if recovered and radial_menu_controller != null:
+			radial_menu_controller.card_toggle_shaken(gu)
+			_solo_mirror_shaken(gu)
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s %s" % [
+				rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
 
 
 ## Supply the live book rows and the same joined view as the other most-models checks.

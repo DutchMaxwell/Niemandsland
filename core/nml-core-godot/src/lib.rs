@@ -1917,6 +1917,16 @@ impl NmlCore {
             rules_epoch.max(0) as u32)
     }
 
+    #[func]
+    fn battleborn_host(&self, shaken: bool, attached: bool) -> bool {
+        nml_core::round::battleborn_host(shaken, attached)
+    }
+
+    #[func]
+    fn battleborn_recovered(&self, faces: PackedInt64Array, target: i64) -> bool {
+        nml_core::round::battleborn_recovered(faces.as_slice(), target)
+    }
+
     /// Read the live book entries, including the table's faction aliases and edition.
     #[func]
     fn round_start_recovery(&self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
