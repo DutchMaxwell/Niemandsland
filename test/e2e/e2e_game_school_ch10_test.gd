@@ -63,6 +63,22 @@ func test_assistance_is_clear_before_the_first_activation(timeout := 60000) -> v
 	assert_int(_lesson.current_index()).is_equal(0)
 
 
+func test_casualty_notice_clears_the_lesson_card(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var target: GameUnit = _main.opr_army_manager.get_game_units_for_player(1)[0]
+	var outcome := CoreActivation.volley_outcome(target, 2, 1, 1)
+	SoloHarness.show_explanation(_main, outcome)
+	await Boot.settle(get_tree())
+	var notice := _main.get_node("UI/SoloActionToast") as Label
+	assert_bool(card.is_visible_in_tree() and notice.is_visible_in_tree()).is_true()
+	assert_str(notice.text).is_equal(outcome)
+	assert_float(notice.get_global_rect().position.y).is_greater(card.get_global_rect().end.y)
+	card.hide()
+	SoloHarness.show_explanation(_main, outcome)
+	assert_float(notice.position.y).is_equal(float(_main.STATUS_LANE_TOAST))
+
+
 func test_finale_card_names_each_result_from_the_players_side(timeout := 60000) -> void:
 	var card := _main.get_node("UI/LessonCard") as LessonCard
 	for owner in [1, 2, 0]:
