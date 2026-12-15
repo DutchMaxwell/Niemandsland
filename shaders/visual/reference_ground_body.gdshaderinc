@@ -82,7 +82,7 @@ void fragment() {
 		SPECULAR = mix(0.24,0.65,ice);
 	}
 	if (volcanic_mode) {
-		ROUGHNESS = mix(0.98,0.78,volcanic_crust(ground_xz));
+		ROUGHNESS = 0.98;
 		SPECULAR = 0.18;
 	}
 #ifdef TABLE_TIER
