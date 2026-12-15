@@ -794,12 +794,31 @@ func test_host_move_carries_the_attached_hero() -> void:
 
 # === Auto-tail alternation state machine (goal 003 P2 — the maintainer's "how do I proceed?" gap) ===
 
+class TurnProbe:
+	var asked := []
+
+	func solo_turn(pending: int, human: int, ai: int) -> int:
+		asked.append([pending, human, ai])
+		return SoloController.AltStep.WAIT
+
+
+func test_a_withheld_reply_stays_withheld_by_the_solo_caller() -> void:
+	var real := AiEv.core
+	var probe := TurnProbe.new()
+	AiEv.core = probe
+	var step := SoloController.alternation_next(2, 0, 3)
+	AiEv.core = real
+	assert_array(probe.asked).is_equal([[2, 0, 3]])
+	assert_int(step).is_equal(SoloController.AltStep.WAIT)
+
+
 func test_alternation_next_replies_then_tails_then_ends() -> void:
 	var S := SoloController
 	assert_int(S.alternation_next(1, 3, 3)).is_equal(S.AltStep.REPLY)      # human just activated → one answer
 	assert_int(S.alternation_next(0, 3, 3)).is_equal(S.AltStep.WAIT)       # balanced → wait for the human
 	assert_int(S.alternation_next(0, 0, 3)).is_equal(S.AltStep.TAIL)       # human exhausted → AI plays on
 	assert_int(S.alternation_next(1, 0, 3)).is_equal(S.AltStep.REPLY)      # owed reply resolves before the tail
+	assert_int(S.alternation_next(1, 1, 0)).is_equal(S.AltStep.WAIT)       # no reply can be played
 	assert_int(S.alternation_next(0, 2, 0)).is_equal(S.AltStep.WAIT)       # AI exhausted → human finishes alone
 	assert_int(S.alternation_next(0, 0, 0)).is_equal(S.AltStep.END_ROUND)  # both done → round over
 	assert_int(S.alternation_next(3, 0, 0)).is_equal(S.AltStep.END_ROUND)  # stale replies never outlive the AI side

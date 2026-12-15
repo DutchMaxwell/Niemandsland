@@ -160,6 +160,10 @@ func test_the_round_waits_for_the_embarked_squad_and_closes_when_it_acts(timeout
 	await _human_activates(tc[0])
 	assert_int(_round()).override_failure_message("the round closed over a squad that was still aboard").is_equal(1)
 	assert_bool(tc[1].is_activated).is_false()
+	assert_int(_eligible(1)).is_zero()
+	var left: int = _main.solo_controller.units_left_for(1)
+	assert_int(left).is_equal(1)
+	assert_int(SoloController.alternation_next(1, left, _eligible(2))).is_equal(SoloController.AltStep.WAIT)
 	await _main.core_activation_start(tc[1])
 	_main.radial_menu_controller._stay_embarked(tc[1])
 	for _i in 100:
