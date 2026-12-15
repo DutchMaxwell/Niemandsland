@@ -138,6 +138,7 @@ signal dice_controls_changed(kind: StringName, value: int)
 signal human_attack_resolved(attacker: GameUnit, melee: bool)
 ## Lesson seam: a human cast has finished resolving (tokens spent, effects applied).
 signal human_cast_resolved(unit: GameUnit)
+signal opponent_list_failed
 
 var _dice_count: int = DEFAULT_DICE_COUNT
 var _dice_preset_buttons: Array[Button] = []
@@ -392,6 +393,7 @@ var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROU
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
 var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking its turn…" banner during the tail
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
+var opponent_list_missing := false   # the failure may precede the First Steps card
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
 var _solo_fast: bool = false                 # fast-forward: shrink pacing holds + skip move animation
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
@@ -15727,13 +15729,16 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot):
 		return   # Keep (maintainer 27.11.: replacing an army asks first)
 	var text: String = await _ai_lists.list_text(file)
-	if text.is_empty():
-		_solo_show_toast("AI list not found: %s (no bundle, no cache, no connection)" % file)
-		return
-	var army = await opr_army_manager.api_client._parse_tts_api_response(text)
+	var army = null if text.is_empty() else await opr_army_manager.api_client._parse_tts_api_response(text)
 	if army == null or army.units.is_empty():
-		_solo_show_toast("AI list failed to load (network needed for the army book?)")
+		if PendingOpponent.who == "solo" and file == PendingOpponent.file and slot == PendingOpponent.slot:
+			opponent_list_missing = true
+			opponent_list_failed.emit()
+			_solo_show_toast("Could not load %s. Retry in First Steps or open Opponent." % PendingOpponent.label.get_slice(" · ", 1))
+		else:
+			_solo_show_toast("Could not load the opponent’s army. Try again under Opponent.")
 		return
+	opponent_list_missing = false
 	army.player_id = slot
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
 	await _on_opr_army_imported(army, slot, true)
