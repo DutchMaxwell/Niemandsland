@@ -90,3 +90,23 @@ func test_each_unit_gets_its_own_line_and_a_wipe_out_stays_destroyed(timeout := 
 	assert_array(_lines("Right loses")).is_equal(["Right loses 2 models (2/4)"])
 	assert_array(_lines("Gone")).is_equal(["Gone destroyed"])
 	await E2EBoot.settle(get_tree())
+
+
+func test_parking_saved_casualties_is_silent_and_live_losses_still_log() -> void:
+	var tray := Node3D.new()
+	_main.add_child(tray)
+	_main.opr_army_manager.army_trays[2] = tray
+	var survivors := _unit(2, "Furies", 3)
+	var wiped := _unit(2, "Hounds", 1)
+	var generation: int = await _main.save_manager.begin_restore()
+	for unit: GameUnit in [survivors, wiped]:
+		var saved := unit.models[0] as ModelInstance
+		saved.is_alive = false
+		_main.opr_army_manager.set_loose_model_dead(saved.node, 2, true, unit.unit_id)
+	_main.save_manager.end_restore(generation)
+	assert_array(_lines("Furies loses")).is_empty()
+	assert_array(_lines("Hounds destroyed")).is_empty()
+	assert_int(_main.opr_army_manager.dead_slot_of(survivors.models[0].node)).is_greater_equal(0)
+	await _volley(survivors, 1)
+	assert_array(_lines("Furies loses")).is_equal(["Furies loses a model (1/3)"])
+	await E2EBoot.settle(get_tree())

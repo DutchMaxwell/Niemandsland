@@ -13336,10 +13336,15 @@ func _log_battle_activation(gu, _remote: bool) -> void:
 func _on_battle_log_dead(node, dead: bool) -> void:
 	if battle_log == null:
 		return
+	# Loading parks existing casualties on their trays. Keep destruction bookkeeping and
+	# signals intact, but only report new losses from live play.
+	var restoring_dead: bool = dead and save_manager != null and save_manager.is_restore_in_flight()
 	# Resolve the model's unit for a real line ("X loses a model (7/10)" / "X destroyed") instead of the
 	# old generic "a unit was wiped out" that fired for EVERY single model kill.
 	var gu: GameUnit = node.get_meta("game_unit", null) if (node != null and node.has_meta("game_unit")) else null
 	if gu == null:
+		if restoring_dead:
+			return
 		battle_log.log_event(BattleLog.Category.COMBAT if dead else BattleLog.Category.GENERAL,
 			"A model was killed" if dead else "A model returns")
 		return
@@ -13353,14 +13358,14 @@ func _on_battle_log_dead(node, dead: bool) -> void:
 			# A volley parks its casualties one by one with the whole unit already dead: write the line once.
 			if not bool(gu.get_meta("destroyed_line_written", false)):
 				gu.set_meta("destroyed_line_written", true)
-				if not _core_said_losses:
+				if not restoring_dead and not _core_said_losses:
 					battle_log.on_unit_destroyed(gu.get_name())
 			_solo_drop_carried(gu, "destroyed")
 			_solo_recycle_if_due(gu)
 		else:
 			gu.set_meta("destroyed_line_written", false)
-			if _core_said_losses:
-				pass   # the core already said this loss line
+			if restoring_dead or _core_said_losses:
+				return
 			elif _volley_losses != null:   # a volley is parking: the funnel writes ONE line when it is done
 				var held: Array = _volley_losses.get(gu, [0, 0, 0])
 				_volley_losses[gu] = [int(held[0]) + 1, alive, total]
