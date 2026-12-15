@@ -8116,6 +8116,7 @@ fn strike_phase_closest(
     }
     // Crossing Strike (GF Orc Marauders v3.6.1) only fires during a move through an enemy.
     // From EPOCH_73_V36, explain each omitted weapon in the melee log, including legacy Strafing profiles.
+    // AIG-G2 R3 names each such weapon once per strike phase for every living member. It never strikes in melee.
     if rule_on(seams.rules_epoch, EPOCH_73_V36) && tray.feed().is_some() {
         for (mi, _, _) in parts.iter() {
             let um = &statics[next.roster.profile[*mi]];
@@ -8127,6 +8128,7 @@ fn strike_phase_closest(
     }
     // GF Core Rules v3.6.1 p. 1, Melee. When reach limits participation, report how many
     // of each member's surviving models can strike.
+    // G4-C8a names "Who Can Strike" in `shot.log` only when `strikers < alive`. The tray gets the same count without the heading.
     let who_can_strike: Vec<(i64, String)> = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
         parts.iter().filter(|(mi, sc, _)| sc.strikers < next.alive[*mi]).map(|(mi, sc, _)| {
             let line = format!("{}: {} of {} models are within {}\" and strike", statics[next.roster.profile[*mi]].name,
@@ -8212,12 +8214,14 @@ fn strike_phase_closest(
     def.side = next.player[ti];
     // Report Armor, Shielded and growth bonuses before the strike, then explain any Sturdy
     // replacement (AoF Eternal Wardens v3.6.1, Armor, and AoF Dwarves v3.6.1, Enhanced Sturdy).
+    // Keep the opening order of the Defense lines. Armor comes first, then Shielded, growth and the Sturdy replacement.
     crate::dice::say_armor(tray, &def, &ut.name);
     crate::dice::say_shielded(tray, &def, &ut.name);
     crate::dice::say_growth_defense(tray, &def, &ut.name, &growth_defense_parts(statics, next, ti));
     crate::dice::say_sturdy_replaces(tray, &def);
     // GF Blessed Sisters v3.6.1, Guarded. Explain the bonus on a charge using the defender's
     // movement this round. Older replays use the charge distance instead.
+    // The next line gives +1 Defense on a qualifying charge. In distance-based replays the charge must exceed the gate.
     let gate = if def.guarded_charge_over_in > 0.0 { def.guarded_charge_over_in } else { crate::combat::LONG_RANGE_IN };
     if charging && def.guarded && def.guarded_gap_open(charge_from_in, gate) && !def.sturdy_boost_gates_guarded && (seams.tray_exact || def.guarded_charge_over_in > 0.0) {
         let saves = crate::combat::guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
@@ -8347,6 +8351,7 @@ fn strike_phase_closest(
     }
     // GF Core Rules v3.6.1 p. 1, Shaken and Fatigue. Announce a fatigued strike-back once
     // per affected member outside the Counter-only phase. A Shaken host includes its joined heroes.
+    // S1-02 names each Shaken member once before its first weapon. The Counter-only pre-phase stays silent.
     if rule_on(seams.rules_epoch, EPOCH_73_V36) && set != StrikeSet::CounterOnly {
         for (mi, _, _) in &parts {
             if next.shaken[si] || next.shaken[*mi] {
@@ -9659,6 +9664,7 @@ fn tray_charge_closest(
         let loser_with = melee_loser(next, si, ti, a, b, seams);
         // GF Core Rules v3.6.1 p. 1, Melee Results, and p. 2, Fear. Report the opposing
         // score as wounds taken. Split out Fear and label the remainder beyond attacks and Fear as self-inflicted.
+        // The result line includes the Regeneration note. Scourge notes are separate and follow the result on the tray.
         let tally = |struck: i64, taken: i64, fear: i64| {
             let mut extra = Vec::new();
             if fear > 0 { extra.push(format!("Fear: {fear}")); }
@@ -9671,6 +9677,7 @@ fn tray_charge_closest(
             None => "a draw — no morale test".into(),
         };
         // Mention only wounds cancelled during this melee (GF Core Rules v3.6.1 p. 2, Regeneration).
+        // MEL-10r requires a positive increase in `regen_ignored` since the melee began. Those wounds do not count.
         let cancelled = shot.regen_ignored - regen_ignored_before;
         let regen_note = if cancelled > 0 { format!(" ({cancelled} wound{} cancelled by Regeneration {} not count)", if cancelled == 1 { "" } else { "s" }, if cancelled == 1 { "does" } else { "do" }) } else { String::new() };
         let text = format!("Melee result: {sname} took {}, {tname} took {} — {verdict}{regen_note}",
@@ -9693,6 +9700,7 @@ fn tray_charge_closest(
         }
         // GF War Disciples v3.6.1, Scourge. After the result, explain each side's extra
         // wounds for scoring and whether they changed the loser, starting with the charger.
+        // The tray starts with the charger even though `shot.log` lists the defender first.
         for (n, unit) in [(scourge_on_charger, si), (scourge_on_defender, ti)] {
             if n > 0 {
                 let decides = loser_with == Some(unit) && loser_without != Some(unit);
