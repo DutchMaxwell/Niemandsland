@@ -219,6 +219,24 @@ pub fn coordinate_receivers(alive: bool, bearer: Option<usize>, reach: f64, gaps
         .collect()
 }
 
+pub struct CoordinateReservation {
+    pub via_coordinate: bool,
+    pub hold: i64,
+    pub forced: i64,
+}
+
+/// GF Human Defense Force v3.6.1, Coordinate. Reserve the actual pick from the offer,
+/// without another selection or die draw. Both seats stamp the receiver immediately.
+/// A human holds the reply until it acts. The AI forces its next activation within this beat.
+/// IDs are opaque and may be negative. Zero means no unit.
+pub fn coordinate_reservation(offered: &[i64], chosen: i64, ai: bool) -> Option<CoordinateReservation> {
+    if chosen == 0 || !offered.contains(&chosen) {
+        return None;
+    }
+    let (hold, forced) = if ai { (0, chosen) } else { (chosen, 0) };
+    Some(CoordinateReservation { via_coordinate: true, hold, forced })
+}
+
 /// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
 pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
     match (alive, via_coordinate, candidates) {
@@ -397,6 +415,20 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinate_reserves_only_the_chosen_receiver_and_stamps_both_paths() {
+        use super::coordinate_reservation;
+        for ai in [false, true] {
+            let r = coordinate_reservation(&[32, -5, 11], -5, ai).unwrap();
+            assert!(r.via_coordinate);
+            assert_eq!(r.hold, if ai { 0 } else { -5 });
+            assert_eq!(r.forced, if ai { -5 } else { 0 });
+            assert!(coordinate_reservation(&[32, 11], -5, ai).is_none());
+            assert!(coordinate_reservation(&[], -5, ai).is_none());
+            assert!(coordinate_reservation(&[0], 0, ai).is_none());
+        }
+    }
+
     #[test]
     fn coordinate_keeps_eligible_order_and_checks_the_bearer_first() {
         use super::{coordinate_receivers, coordinate_refusal};

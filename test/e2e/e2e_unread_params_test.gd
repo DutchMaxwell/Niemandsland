@@ -373,7 +373,7 @@ class SecondWindProbe extends RefCounted:
 	func weapon_profiles(weapons, kind, distance, epoch) -> Array:
 		return real.weapon_profiles(weapons, kind, distance, epoch)
 
-	func second_wind_pool(_rows, _uses, _starting) -> Dictionary:
+	func second_wind_pool(_rows, _uses, _starting, _epoch) -> Dictionary:
 		return {"eligible": PackedInt64Array(), "open": false}
 
 

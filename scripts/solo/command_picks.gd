@@ -42,14 +42,19 @@ static func _store(main, unit: GameUnit, rule: String, picks: Array) -> void:
 ## Why `owner_unit` may not pick now ("" = it may): not a command group / picking aura, not the deployment, or not this
 ## player's unit.
 static func refusal(main, owner_unit: GameUnit, rule := "") -> String:
-	if owner_unit == null or (rule.is_empty() and not BattleSim.carries_command(owner_unit)):
-		return "only an AoF: Skirmish command group picks the units its command reaches"
-	if not rule.is_empty() and not picking_auras(owner_unit).has(rule):
-		return "%s does not pick the units it reaches" % rule
-	if main == null or main.opr_army_manager == null or not main.opr_army_manager.is_deployment_phase():
-		return "command picks are chosen at deployment and stay for the battle"
-	if main._solo_is_ai_unit(owner_unit) or not main._solo_i_own_unit(owner_unit):
-		return "only %s's owner picks its command" % owner_unit.get_name()
+	var aura: Variant = null
+	if owner_unit != null and not rule.is_empty():
+		aura = picking_auras(owner_unit).has(rule)
+	var deploying: bool = main != null and main.opr_army_manager != null and main.opr_army_manager.is_deployment_phase()
+	var present := deploying and owner_unit != null
+	var why: String = CoreActivation.rules_core().command_pick_refusal(
+			owner_unit != null and rule.is_empty() and BattleSim.carries_command(owner_unit), aura, deploying,
+			present and main._solo_is_ai_unit(owner_unit), present and main._solo_i_own_unit(owner_unit))
+	match why:
+		"command": return "only an AoF: Skirmish command group picks the units its command reaches"
+		"aura": return "%s does not pick the units it reaches" % rule
+		"phase": return "command picks are chosen at deployment and stay for the battle"
+		"owner": return "only %s's owner picks its command" % owner_unit.get_name()
 	return ""
 
 
@@ -116,8 +121,10 @@ static func finish(main) -> void:
 static func take_click(main, clicked: GameUnit) -> bool:
 	if picking == null:
 		return false
-	if not refusal(main, picking).is_empty() or clicked == null or clicked == picking \
-			or int(clicked.unit_properties.get("player_id", 0)) != int(picking.unit_properties.get("player_id", 0)):
+	# Keep the default command guard here even for an armed aura.
+	var slot: Variant = int(clicked.unit_properties.get("player_id", 0)) if clicked != null else null
+	if not CoreActivation.rules_core().command_pick_click(refusal(main, picking).is_empty(),
+			int(picking.unit_properties.get("player_id", 0)), slot, clicked == picking):
 		finish(main)
 		return false
 	toggle(main, picking, clicked, picking_rule)

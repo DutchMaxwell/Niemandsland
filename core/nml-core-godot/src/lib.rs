@@ -833,6 +833,14 @@ impl NmlCore {
     }
 
     #[func]
+    fn coordinate_reservation(&self, offered: PackedInt64Array, chosen: i64, ai: bool) -> VarDictionary {
+        let Some(r) = nml_core::round::coordinate_reservation(offered.as_slice(), chosen, ai) else {
+            return VarDictionary::new();
+        };
+        vdict! { "via_coordinate" => r.via_coordinate, "hold" => r.hold, "forced" => r.forced }
+    }
+
+    #[func]
     fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
         GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
@@ -883,6 +891,29 @@ impl NmlCore {
     fn live_unit_eligible(&self, activated: bool, alive: i64, host_alive: i64, held: bool, ride_held: Variant, ai: bool) -> bool {
         nml_core::state::live_unit_eligible(activated, alive, (host_alive >= 0).then_some(host_alive),
             held, ride_held.try_to::<bool>().ok(), ai)
+    }
+
+    /// Ask for the same board facts lazily. Gap and sight providers can call this core
+    /// again, so keep no borrow of the instance while sampling them.
+    #[func(gd_self)]
+    fn post_move_fire(
+        _this: Gd<Self>, intent: VarDictionary,
+        gap: Callable, sight: Callable, waiver: Callable, granted: Callable, cumbersome: Callable,
+    ) -> VarDictionary {
+        use nml_core::sim::PostMoveFire::*;
+        let fields = nml_core::sim::FireIntent {
+            kind: plain::int(&intent.get("action").unwrap_or_default()),
+            shoot: plain::flag(&intent.get("shoot").unwrap_or_default()),
+            quick: plain::flag(&intent.get("quick_shot").unwrap_or_default()),
+            reach: plain::num(&intent.get("shoot_range_in").unwrap_or_default()),
+            player: plain::text(&intent.get("source").unwrap_or_default()) == "player",
+        };
+        let answer = nml_core::sim::post_move_fire(fields,
+            || gap.call(&[]).try_to::<f64>().unwrap_or(f64::INFINITY),
+            || plain::flag(&sight.call(&[])), || plain::flag(&waiver.call(&[])),
+            || plain::flag(&granted.call(&[])), || plain::flag(&cumbersome.call(&[])));
+        vdict! { "direct" => matches!(answer, Direct | QuickShot), "quick" => answer == QuickShot,
+            "retry" => matches!(answer, Retarget | Explain), "pick" => answer == Retarget }
     }
 
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
@@ -1093,15 +1124,21 @@ impl NmlCore {
         nml_core::sim::tracks_second_wind_start(u32::try_from(epoch).unwrap_or(0))
     }
 
-    /// One row per unit in army order. An empty tail means no matching rule.
+    /// Army order. After the five unit facts come the hero count, (alive, rule count) pairs and host fractions.
     #[func]
-    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64) -> VarDictionary {
+    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64) -> VarDictionary {
+        let epoch = u32::try_from(epoch).unwrap_or(0);
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
         for (i, row) in rows.iter_shared().enumerate() {
             let Ok(v) = row.try_to::<PackedInt64Array>() else { return actcall::not_ok("carrier row"); };
-            let &[alive, reserve, attached, activated, used, ref fractions @ ..] = v.as_slice()
+            let &[alive, reserve, attached, activated, used, count, ref tail @ ..] = v.as_slice()
                 else { return actcall::not_ok("carrier facts"); };
+            let Some((heroes, fractions)) = usize::try_from(count).ok().and_then(|n| n.checked_mul(2))
+                .and_then(|n| tail.split_at_checked(n)) else { return actcall::not_ok("joined heroes"); };
+            let (joined, _) = heroes.as_chunks::<2>();
+            let members = joined.iter().map(|&[alive, rules]| (alive, rules > 0));
+            if !nml_core::sim::second_wind_members(epoch, members) { continue; }
             if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
                 eligible.push(i as i64);
             }
@@ -1815,6 +1852,16 @@ impl NmlCore {
             Some((u.get(0)?.to_string(), labels.as_slice().iter().map(|l| l.to_string()).collect()))
         }).collect();
         nml_core::rules::command_limit(&system.to_string(), &units).err().map(|e| GString::from(e.as_str())).unwrap_or_default()
+    }
+
+    #[func]
+    fn command_pick_refusal(&self, command: bool, aura: Variant, deploying: bool, ai: bool, local: bool) -> GString {
+        GString::from(nml_core::rules::command_pick_refusal(command, aura.try_to::<bool>().ok(), deploying, ai, local))
+    }
+
+    #[func]
+    fn command_pick_click(&self, admitted: bool, owner: i64, clicked: Variant, same: bool) -> bool {
+        nml_core::rules::command_pick_click(admitted, owner, clicked.try_to::<i64>().ok(), same)
     }
 
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty
@@ -3091,6 +3138,12 @@ impl NmlCore {
         d
     }
 
+    #[func]
+    fn formation_off_table(&self, points: PackedVector2Array, table: Rect2) -> bool {
+        let pts: Vec<_> = points.as_slice().iter().map(|p| [p.x, p.y]).collect();
+        nml_core::deployment::formation_off_table(&pts, [table.position.x, table.position.y], [table.size.x, table.size.y])
+    }
+
     /// The start gate (`deployment::deploy_start_refusal`): which units still have to be placed before play may start.
     /// `rows_json`: `[[alive, attached, reserve, ambush, embarked, off_table], ...]` (bools, one row per unit). Returns
     /// the row indices that hold the start; empty = play may start.
@@ -3210,6 +3263,25 @@ impl NmlCore {
         plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
     }
 
+    #[func]
+    fn secret_pick(&self, relic: i64, index: i64) -> GString {
+        GString::from(nml_core::mission::secret_pick(relic, index))
+    }
+
+    /// One sparse update per assigned objective, in marker order.
+    #[func]
+    fn secret_setup(&self, count: i64, defaults: PackedStringArray, relic: i64, trap: i64) -> VarArray {
+        let kinds: Vec<String> = defaults.as_slice().iter().map(|k| k.to_string()).collect();
+        nml_core::mission::secret_setup(count.max(0) as usize, &kinds, relic, trap).into_iter().map(|(kind, reset)| {
+            let mut patch = vdict! { "secret" => kind };
+            if reset {
+                patch.set("carry", true);
+                patch.set("carried_by", "");
+            }
+            patch.to_variant()
+        }).collect()
+    }
+
     /// GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement,
     /// `objectives::marker_positions_on`: `style_json` the deployment style, `board_json` the generated board's
     /// `{tiers, solid_cells}` (`{}` = none), so a marker never stands in a solid cell. Pure data.
@@ -3254,6 +3326,21 @@ impl NmlCore {
     #[func]
     fn arrival_stamp(&self, origin: GString, origin_round: i64, rules_epoch: i64) -> i64 {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
+    }
+
+    /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
+    #[func]
+    fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {
+        let read = |key: &str| facts.get(key).and_then(|v| v.try_to::<bool>().ok());
+        let Some(alive) = read("anchor_alive") else { return VarDictionary::new() };
+        let accepted = read("accepted").unwrap_or(false);
+        let size = facts.get("profile_size").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0);
+        let origin = facts.get("origin").and_then(|v| v.try_to::<GString>().ok()).unwrap_or_default().to_string();
+        let Some(unit) = nml_core::deployment::rule_unit_creation(
+            &origin, alive, size, accepted, positions.len(), round, rules_epoch.max(0) as u32,
+        ) else { return VarDictionary::new() };
+        vdict! { "positions" => &positions, "origin" => unit.origin, "origin_round" => unit.round,
+            "activated" => unit.activated, "arrived" => unit.arrived }
     }
 
     /// Whether a hand-placed formation is legal (`deployment::ghost_legal`, `PlacementGhost.validate`'s law). Fail closed:
@@ -3519,11 +3606,35 @@ impl NmlCore {
         self.deploy_call("mission_reserve_judge", || deploycall::reserve_judge(&query_json.to_string(), centres.as_slice()))
     }
 
+    /// Accepted VIP point or nil on cancel, with the defender's default choice. Coordinates in inches.
+    #[func]
+    fn vip_setup(&self, defender: i64, start: Vector2, edge: i64, picked: Variant) -> VarDictionary {
+        let point = |p: Vector2| (p.x as f64, p.y as f64);
+        let setup = nml_core::mission::vip_setup(defender, point(start), edge, picked.try_to::<Vector2>().ok().map(point));
+        let pos = Vector2::new(setup.pos.0 as f32, setup.pos.1 as f32);
+        vdict! { "pos" => pos, "deploy_edge" => setup.deploy_edge, "owner" => setup.owner, "radius_in" => setup.radius_in }
+    }
+
     /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
     /// `deploy_edge`, up to 12", stopping 6" short of it (`mission::vip_walk_z`).
     #[func]
     fn vip_walk_z(&self, z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
         nml_core::vip_walk_z(z_in, deploy_edge, depth_in)
+    }
+
+    #[func]
+    fn table_drops(&self, markers: VarArray, carrier: GString, side: i64, human: Variant, batch: bool, both_ai: bool) -> VarDictionary {
+        let facts: Vec<_> = markers.iter_shared().map(|v| {
+            let m = v.try_to::<VarDictionary>().unwrap_or_default();
+            (m.get("carry").is_some_and(|x| plain::flag(&x)), m.get("carried_by").map(|x| plain::text(&x)).unwrap_or_default(),
+             m.get("drop_in").map(|x| plain::num(&x)))
+        }).collect();
+        let plan = nml_core::mission::table_drops(&facts, &carrier.to_string(), side, human.try_to::<i64>().ok(), batch, both_ai);
+        let mut drops = VarArray::new();
+        for (i, reach) in plan.markers {
+            drops.push(&varray![i as i64, reach].to_variant());
+        }
+        vdict! { "markers" => &drops, "placer" => plan.placer, "prompt" => plan.prompt }
     }
 
     /// D10b: whether a mission marker walks at this round start: mobile, not destroyed, with a deploy edge, held by the

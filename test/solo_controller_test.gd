@@ -3131,7 +3131,39 @@ func test_teleport_clearance_matches_live_zones_and_wall_provider_in_order() -> 
 		assert_array(expected).is_equal([true, charge, false, true, true, false, true])
 		assert_bool(core.has_method("teleport_clearance")).is_true()
 		if core.has_method("teleport_clearance"):
-			var discs := [{"c": Vector2.ZERO, "r": r, "target": charge},
-					{"c": points[0], "r": r, "reserve": true},
-					{"c": points[3], "r": r, "aircraft": true}, {"c": points[4], "r": r, "own": true}]
+			var discs := ctl._spacing_zones_world(mover, own, ground if charge else null, true)
+			assert_int(discs.size()).is_equal(4)
 			assert_array(core.teleport_clearance(points, own, ctl._rest_walls(), discs)).is_equal(expected)
+
+
+func test_teleport_only_scores_a_clear_landing_once() -> void:
+	var to := Vector3(3.0 * 0.0254, 0, 0)
+	for obstacle in ["wall", "clear", "ally", "aircraft"]:
+		var mover := _unit(2, [Vector3.ZERO])
+		mover.unit_properties.merge({"game_system": "gf", "faction_folder": "daemons_of_change",
+			"special_rules": ["Teleport"]}, true)
+		var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+		army.game_units = {"m": mover}
+		if obstacle in ["ally", "aircraft"]:
+			var ally := _unit(2, [to])
+			ally.unit_id = "ally"
+			if obstacle == "aircraft":
+				ally.unit_properties["special_rules"] = ["Aircraft"]
+			army.game_units["ally"] = ally
+		var ctl: SoloController = auto_free(SoloController.new())
+		add_child(ctl)
+		ctl.setup(army, null, null, 1, 2)
+		var x := to.x + ctl._deploy_footprint_radius(mover) + (0.0015 if obstacle == "wall" else 0.0021)
+		ctl.walls_provider = func() -> Array: return [[Vector2(x, -0.1), Vector2(x, 0.1)]]
+		var reads := []
+		ctl.terrain_type_at = func(at: Vector3) -> int:
+			if at.is_equal_approx(to):
+				reads.append(at)
+				return TerrainRules.TerrainType.FOREST
+			return TerrainRules.TerrainType.NONE
+		var decision := ctl.teleport_decision(mover, false)
+		var clear: bool = obstacle in ["clear", "aircraft"]
+		assert_bool(decision.used).override_failure_message(obstacle).is_equal(clear)
+		# One cover candidate and one terrain check. Only a clear point reaches the scorer.
+		assert_int(reads.size()).override_failure_message(obstacle).is_equal(3 if clear else 2)
+		assert_vector(mover.models[0].node.global_position).is_equal(Vector3.ZERO)
