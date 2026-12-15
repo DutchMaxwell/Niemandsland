@@ -144,10 +144,11 @@ func test_inventory_check_names_a_missing_line() -> void:
 	q["press_cancel"].call()
 
 
-func _load_four(slots: Array, automation: int) -> void:
+func _load_round(slots: Array, automation: int, round_no := 4, mission := "") -> void:
 	var state: Dictionary = _main.save_manager.serialize_game_state()
 	state.solo_ai_slots = slots
-	state.game_state.current_round = 4
+	state.game_state.current_round = round_no
+	state.game_state.solo_mission.id = mission
 	state.game_state.game_phase = OPRArmyManager.GamePhase.PLAYING
 	state.game_state[RulesAutomation.SAVE_KEY] = automation
 	var path := "user://round_action_%d.nml" % Time.get_ticks_usec()
@@ -158,7 +159,7 @@ func _load_four(slots: Array, automation: int) -> void:
 
 
 func test_loaded_solo_final_round_offers_the_summary_exactly_once(timeout := 60000) -> void:
-	await _load_four([2], RulesAutomation.Level.AUTOMATIC)
+	await _load_round([2], RulesAutomation.Level.AUTOMATIC)
 	var button: Button = _main.next_round_btn
 	var bar := _main.find_child("TopBar", true, false) as TopBar
 	var next: Button = bar.items()["next"]
@@ -186,13 +187,36 @@ func test_loaded_solo_final_round_offers_the_summary_exactly_once(timeout := 600
 	button.pressed.emit()   # a second press already queued before the button became disabled
 	await _runner.simulate_frames(2)
 	assert_dict(_asked("action")).is_empty()
-	await _load_four([2], RulesAutomation.Level.AUTOMATIC)
+	await _load_round([2], RulesAutomation.Level.AUTOMATIC)
 	assert_bool(button.disabled).is_false()
 	assert_str(button.text).is_equal("End Round 4")
 
 
 func test_a_table_without_an_ai_seat_keeps_its_round_action_when_nobody_has_to_act() -> void:
 	for mode in [RulesAutomation.Level.AUTOMATIC, RulesAutomation.Level.MANUAL]:
-		await _load_four([], mode)
+		await _load_round([], mode)
 		assert_bool(_main.next_round_btn.disabled).is_false()
 		assert_str(_main.next_round_btn.text).is_equal("Next Round → 5")
+
+
+func test_cold_ambush_load_ends_at_six_and_plays_on_after_four(timeout := 60000) -> void:
+	var button: Button = _main.next_round_btn
+	await _load_round([2], RulesAutomation.Level.AUTOMATIC, 6, "ambush")
+	assert_object(_main.solo_controller).is_null()
+	assert_str(button.text).is_equal("End Round 6")
+	assert_str(button.tooltip_text).contains("the game ends")
+	await _load_round([2], RulesAutomation.Level.AUTOMATIC, 4, "ambush")
+	assert_object(_main.solo_controller).is_null()
+	assert_str(button.text).is_equal("Next Round → 5")
+	assert_str(button.tooltip_text).not_contains("the game ends")
+	for side in [1, 2]:
+		var unit := E2EBoot.make_unit(_main, side, "Squad", [Vector3(0.1 * side, 0, 0)])
+		_main.opr_army_manager.game_units[unit.unit_id] = unit
+	button.pressed.emit()
+	await _runner.simulate_frames(2)
+	var q := _asked("action")
+	assert_array(_missing(q, "Next Round → 5", "Move on to Round 5?", "Next Round → 5")).is_empty()
+	q["press_ok"].call()
+	await _runner.simulate_frames(6)
+	assert_int(_main.opr_army_manager.current_round).is_equal(5)
+	assert_str(button.text).is_equal("Next Round → 6")

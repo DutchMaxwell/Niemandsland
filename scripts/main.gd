@@ -3819,11 +3819,11 @@ func _solo_mission_rounds(mission_id: String) -> int:
 	return int(MissionCatalog.get_mission(mission_id).get("rounds", SOLO_GAME_ROUNDS))
 
 
-## The live match length: the controller's value (catalog-driven), the const when none is set.
+## Use the live length when set. A cold load already knows the saved mission before controller setup.
 func _solo_total_rounds() -> int:
 	if solo_controller != null and solo_controller.game_rounds > 0:
 		return solo_controller.game_rounds
-	return SOLO_GAME_ROUNDS
+	return _solo_mission_rounds(_solo_mission_id)
 
 
 func _solo_apply_mission_if_chosen() -> void:
