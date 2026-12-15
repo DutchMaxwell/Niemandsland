@@ -114,7 +114,8 @@ func _spent(epoch: int) -> void:
 	await get_tree().process_frame
 	assert_float(absf(step - (0.0 if epoch == 151 else 3.0))).is_less(0.01)
 	assert_int(stamp).is_equal(-1 if epoch == 151 else 1)
-	assert_int(notes.count("Harassing: Att stays put - no weapon fired")).is_equal(1 if epoch == 151 else 0)
+	assert_int(notes.count("Harassing: Att stays put - no weapon fired")).override_failure_message(
+		str(notes)).is_equal(1 if epoch == 151 else 0)
 
 
 func _positions(gu: GameUnit) -> Array:

@@ -434,8 +434,8 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("ok", true);
     d.set("moved", a.moved);
     d.set("mixed", a.mixed);
-    if let Some(text) = a.refusal {
-        d.set("refusal", text.as_str());
+    if let Some(why) = a.refusal {
+        d.set("refusal", why);
     }
     d.set("rule", a.rule.as_str());
     d.set("move_in", a.move_in);

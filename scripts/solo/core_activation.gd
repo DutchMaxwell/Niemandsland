@@ -4343,7 +4343,8 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 		push_error("hit_and_run: the core refused %s: %s" % [gu.get_name(), r.get("reason", "")])
 		return false
 	if r.has("refusal"):
-		sc.last_hit_and_run_note = str(r["refusal"])
+		var rule := sc._hit_and_run_pick(gu, after_shoot)
+		sc.last_hit_and_run_note = "%s: %s stays put - %s" % [rule if not rule.is_empty() else r["rule"], gu.get_name(), r["refusal"]]
 	elif bool(r.get("mixed", false)):
 		sc.last_hit_and_run_note = "Hit & Run: %s stays put - not every model in the unit has the rule" % gu.get_name()
 	if not bool(r.get("moved", false)):

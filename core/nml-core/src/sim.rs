@@ -4935,7 +4935,7 @@ fn tray_hit_and_run(
 pub struct HitAndRunAnswer {
     pub moved: bool,
     pub mixed: bool,
-    pub refusal: Option<String>,
+    pub refusal: Option<&'static str>,
     pub rule: String,
     pub move_in: f32,
     /// (unit index, end positions in alive order) for each unit the step moved.
@@ -4943,14 +4943,12 @@ pub struct HitAndRunAnswer {
 }
 
 // Harassing and the two Hit & Run halves say "after shooting" or "being in melee". An all-miss volley counts.
-fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32) -> Option<String> {
+fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32) -> Option<&'static str> {
     let carries = us.hit_and_run_active || if after_shoot { us.hit_and_run_shooter_active } else { us.hit_and_run_fighter_active };
     if attacked || !carries || !rule_on(epoch, crate::acts::PENDING_EPOCH_HIT_AND_RUN_ATTACK) {
         return None;
     }
-    let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
-    let why = if after_shoot { "no weapon fired" } else { "no melee" };
-    Some(format!("{rule}: {} stays put - {why}", us.name))
+    Some(if after_shoot { "no weapon fired" } else { "no melee" })
 }
 
 pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
@@ -15416,7 +15414,10 @@ fn resolve_with(
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
         let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
         let refusal = missing_attack(&statics[pi_s], shot_leg, fired || fought.is_some(), seams.rules_epoch);
-        if let Some(text) = refusal.filter(|_| hnr_attacked && next.alive[si] > 0) {
+        if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[si] > 0) {
+            let us = &statics[pi_s];
+            let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
+            let text = format!("{rule}: {} stays put - {why}", us.name);
             if let Some((tray, shot)) = dice.as_mut() {
                 shot.log.push(text.clone());
                 // The table's post-shoot call also covers activations that never reached this resolver.
