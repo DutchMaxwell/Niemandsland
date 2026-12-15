@@ -24,14 +24,29 @@ const OPENING_VIEWS := {
 	"S-02": Vector2(-0.10, 1.65),  # Keep the whole surface for layout and deployment.
 	"S-03": Vector2(-0.10, 1.65),
 	"S-04": Vector2(-0.12, 1.32),
-	"S-05": Vector2(-0.26, 1.27),  # Include the target at the far rim.
-	"S-06": Vector2(-0.01, 0.53),
-	"S-07": Vector2(-0.09, 1.05),
-	"S-08": Vector2(-0.02, 0.93),
-	"S-SPELL": Vector2(-0.04, 0.70),
-	"S-09": Vector2(0.01, 1.00),
+	"S-05": Vector2(-0.26, 1.30),  # Include the target at the far rim.
+	"S-06": Vector2(-0.01, 0.80),
+	"S-07": Vector2(-0.09, 1.16),
+	"S-08": Vector2(-0.02, 1.12),
+	"S-SPELL": Vector2(-0.04, 0.90),
+	"S-09": Vector2(0.01, 1.09),
 	"S-10": Vector2(-0.14, 1.34),  # Both forces and all three objectives.
 }
+
+
+## Two-army lessons show only the inner part of each tray. Put the names and the two
+## nearest staging labels on that side, clear of the raised rim at the opening angle.
+static func frame_tray_labels(trays: Dictionary) -> void:
+	if not trays.has(1) or not trays.has(2):
+		return
+	const INNER_X := OPRArmyManager.TRAY_SIZE_INCHES * OPRArmyManager.INCHES_TO_METERS * 0.5 - 0.04
+	for pid in [1, 2]:
+		var tray: Node3D = trays[pid]
+		var band := "AmbushScoutLabel_Scout" if pid == 1 else "AmbushScoutLabel_Ambush"
+		for tag in ["ArmyNameLabel", band]:
+			var label := tray.get_node(tag) as Label3D
+			label.position.x = INNER_X if pid == 1 else -INNER_X
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if pid == 1 else HORIZONTAL_ALIGNMENT_LEFT
 
 
 ## The eleven curriculum chapters, in menu order (the spell lesson follows S-08, printed-rulebook
