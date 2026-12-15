@@ -32,6 +32,7 @@ var _note: Label
 var _file: FileDialog
 var _legend: HBoxContainer
 var _facts: Label
+var _theme_pieces := 0
 var _copy: Button   # GEN-6: copies the generated board's code (way "board" only)
 var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board" only)
 var _lines: VBoxContainer
@@ -84,9 +85,10 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	ways.add_theme_constant_override(&"separation", 12)
 	left.add_child(ways)
 	var theme_info := TableTheme.load_theme(SetupLayout.THEME_ID)
+	_theme_pieces = theme_info.pieces.size()
 	for way: Array in WAYS:
 		var caption: String = way[2] if way[0] != "theme" else "A ready-made table: %s, %d pieces." % [
-			theme_info.mood.to_lower(), theme_info.pieces.size()]
+			theme_info.mood.to_lower(), _theme_pieces]
 		ways.add_child(_way_card(way[0], way[1], caption, way[3]))
 	left.add_child(_tools())
 	left.add_child(_zones_and_objectives())
@@ -336,8 +338,11 @@ func _refresh_rail() -> void:
 	_facts.text = "%d PIECES · COVERAGE %.1f %%" % [facts.pieces, facts.coverage_pct]
 	_copy.visible = _layout.way == "board"
 	_paste.visible = _copy.visible
-	_legend.visible = _layout.way != "board"   # the board's own pieces are not editor pieces: no zero counts
-	if _layout.way == "board":
+	# The editor grid does not describe the pieces in a ready-made table or board.
+	_legend.visible = _layout.way not in ["board", "theme"]
+	if _layout.way == "theme":
+		_facts.text = "%d PIECES" % _theme_pieces
+	elif _layout.way == "board":
 		_facts.text = "BOARD " + GeneratedBoard.code(_layout.board)
 	if _layout.way in ["generated", "file"]:
 		for line: Dictionary in (facts.lines as Array).slice(0, 2):
