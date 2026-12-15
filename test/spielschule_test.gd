@@ -12,6 +12,18 @@ func test_registry_has_eleven_lessons() -> void:
 		"S-08", "S-SPELL", "S-09", "S-10"])
 
 
+## Preserve the original teaching distance even if that puts a tray outside the frame.
+func test_openings_stay_within_ten_percent_of_the_original_pullback() -> void:
+	const DISTANCES := {
+		"S-01": 0.46, "S-02": 1.65, "S-03": 1.65, "S-04": 1.32, "S-05": 1.27, "S-06": 0.53,
+		"S-07": 1.05, "S-08": 0.93, "S-SPELL": 0.70, "S-09": 1.00, "S-10": 1.34,
+	}
+	for id in DISTANCES:
+		var distance: float = Spielschule.OPENING_VIEWS[id].y
+		assert_float(distance).override_failure_message("%s pulled back to %.2f m" % [id, distance]) \
+			.is_less_equal(DISTANCES[id] * 1.10)
+
+
 func test_chapter_ids_are_fresh_and_never_a_w_or_t_track_id() -> void:
 	# The mission's HARD rule: fresh ids so progress can never migrate/collide with the old tutorial.
 	for id in Spielschule.ids():
