@@ -181,6 +181,23 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
     out
 }
 
+/// Saved reply state for one human unit. Older saves used flags instead of round numbers.
+pub enum ReplyMark {
+    Absent,
+    Legacy(bool),
+    Round(i64),
+}
+
+/// GF 3.6.1 p.1, alternating activations. Re-marking the same activation does not buy
+/// another answer. A remote round advance can leave the prior round's stamp in place.
+pub fn replied_this_round(mark: ReplyMark, round: i64) -> bool {
+    match mark {
+        ReplyMark::Absent => false,
+        ReplyMark::Legacy(replied) => replied,
+        ReplyMark::Round(saved) => saved == round,
+    }
+}
+
 /// The next round's opener (GF / AoF Advanced Rulebook v3.6.0, "Playing the Game": "On each new round the player that
 /// finished activating first on the last round gets the first turn"): `finished_first` (side 1 or 2), unless it has no
 /// unit on the table and the other side has one. `has_first` / `has_other` count units ON the table only: a unit still in
@@ -419,6 +436,16 @@ mod tests {
         assert_eq!(round_opener(1, false, true), 2, "a wiped side yields the first turn");
         assert_eq!(round_opener(2, false, true), 1);
         assert_eq!(round_opener(1, false, false), 1, "nobody left: the side that finished first stays named");
+    }
+
+    #[test]
+    fn a_reply_mark_only_covers_its_round_unless_it_is_a_legacy_flag() {
+        use super::{replied_this_round, ReplyMark};
+        assert!(replied_this_round(ReplyMark::Round(2), 2));
+        assert!(!replied_this_round(ReplyMark::Round(1), 2));
+        assert!(replied_this_round(ReplyMark::Legacy(true), 2));
+        assert!(!replied_this_round(ReplyMark::Legacy(false), 2));
+        assert!(!replied_this_round(ReplyMark::Absent, 2));
     }
 
     #[test]
