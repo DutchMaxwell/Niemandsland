@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## phase cards at the boundaries, HOLDS there (skippable, pausable), browses the running
 ## activation. Headless is inert unless forced (force_for_tests) — batch always inert.
 
+const Boot := preload("res://test/e2e/e2e_boot.gd")
 
 func _stage(hold: float = 0.05) -> CombatStage:
 	var st: CombatStage = auto_free(CombatStage.new())
@@ -107,7 +108,6 @@ func test_browse_walks_the_running_activation() -> void:
 
 
 func test_faded_result_releases_the_continue_click_and_next_phase_reopens() -> void:
-	const Boot := preload("res://test/e2e/e2e_boot.gd")
 	var st := _stage(0.0)
 	var button: Button = auto_free(Button.new())
 	button.text = "Continue"
@@ -142,7 +142,6 @@ func test_faded_result_releases_the_continue_click_and_next_phase_reopens() -> v
 
 
 func test_lesson_results_keep_a_moved_position_until_return_to_regular_play() -> void:
-	const Boot := preload("res://test/e2e/e2e_boot.gd")
 	var stage := _stage(0.0)
 	stage.set_lesson_layout(true)
 	stage.activation_begin("Volley")
