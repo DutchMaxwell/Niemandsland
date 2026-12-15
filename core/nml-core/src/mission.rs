@@ -433,6 +433,24 @@ pub fn apply_marker_move(state: &mut State, table_d_in: f64) {
     }
 }
 
+/// Smash & Grab (GF Advanced Rulebook v3.6.0 p.26): hide a trap and a relic on distinct markers.
+/// The Map Tool supplies a valid index. The defender chooses the relic first.
+pub fn secret_pick(relic: i64, index: i64) -> &'static str {
+    if relic < 0 { "relic" } else if index == relic { "duplicate" } else { "trap" }
+}
+
+/// A partial pick keeps the entire default assignment. Return only the prefix to update,
+/// with a flag to install a carryable relic and clear its carrier. Other carriers stay put.
+pub fn secret_setup(count: usize, defaults: &[String], relic: i64, trap: i64) -> Vec<(&str, bool)> {
+    if relic < 0 || trap < 0 {
+        return defaults.iter().take(count).map(|k| (k.as_str(), k == "relic")).collect();
+    }
+    (0..count).map(|i| {
+        let kind = if i == relic as usize { "relic" } else if i == trap as usize { "trap" } else { "" };
+        (kind, kind == "relic")
+    }).collect()
+}
+
 /// One secret marker turned up by `apply_reveal_step`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reveal {
