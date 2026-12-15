@@ -10,10 +10,10 @@ use crate::unit::capture_reads_for_epoch;
     /// `Morale(2)`), no Banner, Quality 4. The table folds the rating into the
     /// SAME number as the Banner bonus (`SoloController.morale_bonus_of` =
     /// Banner best-of over unit + attached heroes PLUS `morale_rating_of`'s
-    /// rating best-of, solo_controller.gd:5638, the rating walk :5642-5653)
-    /// and the morale test consumes that one number (main.gd:8586 ->
-    /// `_solo_morale_bonus`); the capture stamps it as ONE dict value
-    /// (battle_sim.gd:1598). The core's capture twin read the Banner half
+    /// rating best-of)
+    /// and the morale test consumes that one number (the combined value in
+    /// `morale_bonus`); the capture stamps it as ONE dict value
+    /// (`BattleSim.capture`). The core's capture twin read the Banner half
     /// only, so every core-driven Morale carrier tested X too low. The plain
     /// Quality 4+ target fails on a 3 by exactly 1; with the rating the
     /// target is 2+ and the same die passes.
