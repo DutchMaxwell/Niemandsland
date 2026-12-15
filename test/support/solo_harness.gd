@@ -666,3 +666,8 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
+
+
+## A temporary table message in the same lane as an action explanation.
+static func show_notice(main: Node, text: String) -> void:
+	main._show_toast(text)

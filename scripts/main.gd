@@ -439,6 +439,7 @@ var solo_activation_done: Callable = Callable()
 ## forget, and the loop runs on while the grab waits for its frame). Unset in the shipped game:
 ## is_valid() is false, nothing is awaited. Argument: the round that just ENDED.
 var solo_round_done: Callable = Callable()
+var _plain_toast: Label   # shares the status lane with the current action
 var _solo_toast: Label = null                # transient AI-action attribution/outcome toast
 var _solo_live_announce: Array = []          # the AI's announce rings/line currently on the board (leak sweep)
 var _solo_live_announce_human: Array = []    # a HUMAN's: its resolver runs detached, so no AI sweep may touch it
@@ -7842,6 +7843,8 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 ##
 ## `explain` marks the toast as an AI EXPLANATION (NML-955) — see _solo_show_explain.
 func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, explain: bool = false) -> void:
+	if is_instance_valid(_plain_toast):
+		_plain_toast.hide()   # its fade still frees just that label
 	if not is_instance_valid(_solo_toast):
 		_solo_toast = Label.new()
 		_solo_toast.name = "SoloActionToast"
@@ -11720,7 +11723,11 @@ func _redress_table_layout() -> void:
 
 ## Brief, non-blocking on-screen message that auto-fades (there was no toast system before).
 func _show_toast(text: String) -> void:
+	_solo_hide_toast(true)
+	if is_instance_valid(_plain_toast):
+		_plain_toast.hide()
 	var label := Label.new()
+	_plain_toast = label
 	label.text = text
 	_status_plate(label, STATUS_LANE_TOAST)
 	$UI.add_child(label)
