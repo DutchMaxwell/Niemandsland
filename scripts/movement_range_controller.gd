@@ -31,6 +31,7 @@ const LABEL_OUTLINE: int = 6
 
 # === Private variables ===
 
+var lesson_labels := false
 var _active: Dictionary = {}  # model_node (Node3D) -> true while its indicator is shown
 var _terrain_at := Callable() # the live overlay's type-at-point query, found once by node name
 
@@ -185,6 +186,26 @@ func toggle(model_nodes: Array) -> void:
 			clear(node)
 		else:
 			_build_indicator(node)
+	if lesson_labels:
+		_group_lesson_labels()
+
+
+## Keep every model's ring. Label each distinct reach once per squad, away
+## from the bottom edge and the open card in the movement lesson.
+func _group_lesson_labels() -> void:
+	var seen := {}
+	for model in _active:
+		var unit := _game_unit_of(model)
+		if unit == null:
+			continue
+		if not seen.has(unit):
+			seen[unit] = {}
+		for label in _active[model].get_children():
+			if label is Label3D:
+				label.visible = not seen[unit].has(label.text)
+				var radius := Vector2(label.position.x, label.position.z).length()
+				label.position = Vector3(0, label.position.y, -radius).rotated(Vector3.UP, PI / 6.0)
+				seen[unit][label.text] = true
 
 
 func is_active(model_node: Node3D) -> bool:
@@ -197,6 +218,8 @@ func clear(model_node: Node3D) -> void:
 		if is_instance_valid(root):
 			root.queue_free()
 		_active.erase(model_node)
+		if lesson_labels:
+			_group_lesson_labels()
 
 
 func clear_all() -> void:
