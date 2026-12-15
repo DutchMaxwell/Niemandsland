@@ -124,10 +124,10 @@ func test_printed_then_granted_growth_keeps_the_first_rating_and_both_aliases() 
 	assert_bool(rows[1].params.on_ignore_wound).is_true()
 	assert_array(_core.rules_primitive_rows(att.get_special_rules(), grants, "", read)).is_empty()
 	# Alien Hives 3.6.1, Piercing Growth gives AP(+1) per two tokens.
-	var bonus: Dictionary = _main._solo_growth_attack_bonus(att)
+	var bonus := Growth.attack_bonus(_main, att)
 	assert_array(bonus.ap_names).is_equal(["Piercing Growth"])
 	assert_int(bonus.ap).is_equal(1)
-	assert_int(_main._growth_facet_bonus(rows[0].params, "ap", 3)).is_equal(bonus.ap)
+	assert_int(Growth.facet_bonus(_main, rows[0].params, "ap", 3)).is_equal(bonus.ap)
 
 
 func test_two_growth_keys_cannot_receive_an_unattributed_kill() -> void:
