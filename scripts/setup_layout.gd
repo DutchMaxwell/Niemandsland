@@ -20,9 +20,6 @@ var note := ""   # one line under the way cards: why a layout was dropped
 var board := {}   # GEN-5: the generated board's record on way "board" (GeneratedBoard), else {}
 var system := ""   # the setup's game system (set_table)
 var biome := ""   # the table's biome: the setup's pick, or the system's own (GameSystem.board_biome)
-## GENCLICK: whether this install loaded the rules core, which draws every generated board; tests set it false.
-var core_loaded := ClassDB.class_exists("NmlCore")
-const NO_CORE := "A generated board needs the game's rules core, which did not load. Reinstall the game."
 const NO_DRAW := "No generated board could be drawn. Try again."
 
 
@@ -95,10 +92,6 @@ func choose(new_way: String) -> bool:
 	if new_way == "theme" and not TableTheme.load_theme(THEME_ID).fits(editor.table_size_feet):
 		return false
 	if new_way == "board":
-		if board_offered() and not core_loaded:
-			note = NO_CORE   # GENCLICK: the click says why instead of doing nothing
-			changed.emit()
-			return false
 		var fresh := GeneratedBoard.random(GameSystem.generated_boards(system)[0]) if board_offered() else {}
 		if fresh.is_empty():
 			note = NO_DRAW if board_offered() else note

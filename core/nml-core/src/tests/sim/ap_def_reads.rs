@@ -155,9 +155,10 @@ use super::*;
         assert_eq!(save_target_of(&second), 5, "the second exchange rolls at base");
     }
 
-    /// A spell token on Defense is named at the save with
-    /// the table's per-part line (`_solo_log_defense_parts`): a +1 ward and a -1 hex each by its own name, at the working Defense
-    /// before AP. RED before the fix: the save target moves (the tests above) but no line names the token.
+    /// The save used to change without naming the spell. For Defense 4+, the log
+    /// must name the fixture's +1 ward at 3+ or its -1 hex at 5+ before AP.
+    /// AP(1) then brings the warded save back to 4+ (GF Core Rules v3.6.1,
+    /// p. 1, Shooting, and p. 2, AP).
     #[test]
     fn a_defense_token_is_named_at_the_save() {
         let named = |n: &str, def_mod: i64, defense_mod: i64| mods::LiveMod { name: Rc::from(n), ..row(0, def_mod, defense_mod) };
