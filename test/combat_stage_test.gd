@@ -104,3 +104,37 @@ func test_browse_walks_the_running_activation() -> void:
 	assert_str(st._phase_label.text).contains("Declaration")
 	st.browse(1)   # back at the newest = live again
 	assert_int(st._view).is_equal(-1)
+
+
+func test_faded_result_releases_the_continue_click_and_next_phase_reopens() -> void:
+	const Boot := preload("res://test/e2e/e2e_boot.gd")
+	var st := _stage(0.0)
+	var button: Button = auto_free(Button.new())
+	button.text = "Continue"
+	add_child(button)
+	var clicks: Array[int] = []
+	button.pressed.connect(func() -> void: clicks.append(1))
+	st.activation_begin("X fires at Y")
+	st.collect("One hit")
+	await st.phase("To hit")
+	await Boot.settle(get_tree())
+	# The lesson's Continue button lies under the middle of the result card.
+	var point := st._panel.get_global_rect().get_center()
+	button.position = point - button.size * 0.5
+	var vp := get_viewport()
+	Boot.motion_canvas(vp, point)
+	var hovered := vp.gui_get_hovered_control()
+	assert_bool(hovered == st._panel or st._panel.is_ancestor_of(hovered)).is_true()
+
+	st.activation_end()
+	await st._fade.finished
+	Boot.motion_canvas(vp, point)
+	Boot.click_canvas(vp, point, true)
+	Boot.click_canvas(vp, point, false)
+	assert_int(clicks.size()).override_failure_message("The faded result swallowed Continue").is_equal(1)
+
+	st.activation_begin("Y fires at X")
+	st.collect("Two hits")
+	await st.phase("To hit")
+	assert_bool(st._panel.is_visible_in_tree()).is_true()
+	assert_float(st._panel.modulate.a).is_equal(1.0)
