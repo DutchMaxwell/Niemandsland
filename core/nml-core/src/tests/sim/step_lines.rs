@@ -33,8 +33,10 @@ fn a_moved_cumbersome_unit_names_the_rule_on_the_step_path() {
     assert!(lines.iter().all(|l| !l.contains("fires")), "no volley: {lines:?}");
 }
 
-/// A spell token on Defense (a +1 ward, a -1 hex) is named at the save with the table's per-part line (`_solo_log_defense_parts`).
-/// RED before: no line named the token, though the save target moved.
+/// The step log used to omit the spell even when it changed the save.
+/// Show the fixture's +1 ward once at 3+ or its -1 hex at 5+, and stay
+/// silent without a token. For the two effects see GF Goblin Reclaimers
+/// v3.6.1, Shroud Field, and GF Ratmen Clans v3.6.1, Tech-Sickness.
 #[test]
 fn a_defense_token_is_named_on_the_step_path() {
     let named = |n: &str, def_mod: i64, defense_mod: i64| mods::LiveMod {

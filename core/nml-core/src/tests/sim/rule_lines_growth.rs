@@ -26,8 +26,10 @@ use super::rule_lines_defense::rule_lines;
         assert!(frenzy.iter().any(|l| l == "Piercing Frenzy: Att adds AP(+1) from its growth markers"), "{frenzy:?}");
     }
 
-    /// Defensive Growth / Frenzy name their Defense bonus once, after the Shielded line and before the announce, with the Defense the target
-    /// then saves on (the table's `_solo_log_defense_parts`). RED: the line is missing.
+    /// Defensive Growth gives +1 Defense for every two tokens (GF Human
+    /// Inquisition v3.6.1). Defensive Frenzy gives +1 per token (AoF Daemons
+    /// of War v3.6.1). Log each earned bonus and the resulting save once after
+    /// Shielded and before the shot. One Growth token produces no line.
     #[test]
     fn a_defensive_growth_target_names_its_defense_bonus_before_the_announce() {
         let faces = || vec![vec![6, 1, 1, 1], vec![1]];
