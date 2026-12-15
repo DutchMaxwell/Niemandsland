@@ -542,6 +542,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn teleport_cap_in(&self, rule: GString, rush: bool) -> f64 {
+        nml_core::unit::teleport_cap_in(&rule.to_string(), rush)
+    }
+
+    /// A live probe in world XZ metres, before spacing, terrain and scoring.
+    #[func]
+    fn teleport_candidate_in_range(&self, cap_in: f64, from: Vector2, point: Vector2) -> bool {
+        nml_core::sim::teleport_candidate_in_range(cap_in, [from.x, 0.0, from.y], [point.x, 0.0, point.y])
+    }
+
+    #[func]
     fn printed_movement(&mut self, system: GString, names: PackedStringArray) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
@@ -756,6 +767,18 @@ impl NmlCore {
         let st = &slot.cap.state;
         let Some(u) = st.roster.index.get(&unit.to_string()).copied() else { return false };
         st.can_activate_table(u, player, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// Indices into the friendly activation pool. A bearer index of -1 means it has already left the pool.
+    #[func]
+    fn coordinate_receivers(&self, alive: bool, bearer: i64, reach: f64, gaps: PackedFloat64Array) -> PackedInt64Array {
+        nml_core::round::coordinate_receivers(alive, usize::try_from(bearer).ok(), reach, gaps.as_slice())
+            .into_iter().map(|i| i as i64).collect()
+    }
+
+    #[func]
+    fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
+        GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
 
     /// One owner's on-table units in army order. Rows are activated, alive, host alive (-1 if unattached).

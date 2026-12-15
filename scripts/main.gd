@@ -9198,6 +9198,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
 		CoreActivation.hold_human_cast(self, unit, {"targets": targets})
 		return
+	if CoreActivation.cast_pending(self, unit):
+		return
+	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
 	if targets.size() > 1:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
@@ -9249,6 +9252,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
 	await CoreActivation.human_cast(self, unit, cast)
+	CoreActivation.set_cast_pending(unit, false)
 	human_cast_resolved.emit(unit)
 
 
@@ -9292,6 +9296,8 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] \
 			and _solo_target_mode.get("auto_suggested") != null:
+		if CoreActivation.cast_pending(self, _solo_target_mode.get("unit")):
+			return true
 		await _solo_auto_click(_solo_target_mode["auto_suggested"])
 		return true
 	match SoloController.targeting_route(event):
@@ -9346,6 +9352,8 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 			var mb := event as InputEventMouseButton
 			var target := _solo_pick_unit_at(mb.position)
 			var attacker: GameUnit = _solo_target_mode.get("unit")
+			if CoreActivation.cast_pending(self, attacker):
+				return true   # keep the picker open for a fresh click on the post-cast board
 			# Spell wave F2: cast mode accepts any unit from the precomputed LEGAL set (friendly-side
 			# spells target OWN units — the attack-path AI-only filter below must not run).
 			# Spotter UX (maintainer 31.07.): spot mode owns the click — one pick, one roll.
@@ -9624,6 +9632,8 @@ func _solo_split_declare_second(target: GameUnit) -> void:
 ## real completion); the button Callable fires it without awaiting.
 func _solo_split_commit() -> void:
 	var attacker: GameUnit = _solo_target_mode.get("unit")
+	if CoreActivation.cast_pending(self, attacker):
+		return
 	var a: GameUnit = _solo_target_mode.get("split_first")
 	var b: GameUnit = _solo_target_mode.get("split_second")
 	var sb: Array = _solo_target_mode.get("split_b_names", [])
@@ -10193,6 +10203,8 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 ## up to two targets, per weapon group, declared before rolling). Melee never splits
 ## (Assault actions may not split fire). Fire-and-forget async — the input handler stays sync.
 func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool) -> void:
+	if CoreActivation.cast_pending(self, attacker):
+		return
 	var choice: Dictionary = {} if melee else await _solo_offer_split_fire(attacker, target)
 	await _solo_attack_after_split_choice(attacker, target, melee, choice)
 
