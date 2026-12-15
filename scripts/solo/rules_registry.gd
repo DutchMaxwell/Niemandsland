@@ -244,9 +244,13 @@ static func unit_rules_of_primitive(unit: GameUnit, primitive: String) -> Array:
 		return []
 	var system := system_of_unit(unit)
 	var faction := faction_of_unit(unit)
-	var grants: Dictionary = unit.unit_properties.get("item_grants", {})
+	# The binding accepts untyped arrays. Imported units may store Array[String] or typed grant lists.
+	var printed: Array = []
+	printed.assign(unit.get_special_rules())
+	var grants: Array = []
+	grants.assign((unit.unit_properties.get("item_grants", {}) as Dictionary).values())
 	var read := func(n: String) -> Dictionary: return lookup(system, faction, n)
-	return CoreActivation.rules_core().rules_primitive_rows(unit.get_special_rules(), grants.values(), primitive, read)
+	return CoreActivation.rules_core().rules_primitive_rows(printed, grants, primitive, read)
 
 
 ## The BOOK entry name a unit carries for `primitive` (e.g. "Versatile Expert"), primitive when none.
