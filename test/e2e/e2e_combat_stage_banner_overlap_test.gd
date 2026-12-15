@@ -44,3 +44,39 @@ func test_combat_stage_card_leaves_the_ai_banner_readable() -> void:
 		.is_false()
 	stage.skip()
 	await E2EBoot.settle(get_tree())
+
+
+func test_stage_keeps_the_open_battle_log_readable_until_dragged() -> void:
+	var log_panel: BattleLogPanel = _main.battle_log_panel
+	log_panel.set_open(true)
+	var stage: CombatStage = _main.combat_stage
+	stage.force_for_tests = true
+	stage.hold_s = 30.0
+	stage.activation_begin("Tripod Walker shoots")
+	stage.collect("Heavy Exo-Suit is the target")
+	stage.phase("Declaration")
+	await _runner.simulate_frames(6)
+	var card := stage._panel
+	assert_bool(log_panel.is_visible_in_tree() and card.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(log_panel.get_global_rect())).is_false()
+	assert_bool(card.get_viewport_rect().encloses(card.get_global_rect())).is_true()
+	log_panel.set_open(false)
+	await _runner.simulate_frames(3)
+	assert_float(card.position.y).is_equal(CombatStage.DEFAULT_TOP)
+	log_panel.set_open(true)
+	await _runner.simulate_frames(3)
+	assert_bool(card.get_global_rect().intersects(log_panel.get_global_rect())).is_false()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	stage._card_input(press)
+	stage._drag_start -= Vector2(30, 20)
+	stage._card_input(InputEventMouseMotion.new())
+	press.pressed = false
+	stage._card_input(press)
+	var moved := card.position
+	log_panel.set_open(false)
+	await _runner.simulate_frames(3)
+	assert_vector(card.position).is_equal(moved)
+	stage.skip()
+	await E2EBoot.settle(get_tree())
