@@ -29,6 +29,7 @@ var animate := false
 var menu_scale := false
 var cancel_value: Variant = false
 var _outcome: Array = []
+var _holder := CenterContainer.new()
 var _scrim: ColorRect
 var _title_label: Label
 var _text_label: Label
@@ -43,15 +44,14 @@ func _init(title_text: String, text: String = "", ok_text: String = "OK", cancel
 	shield.mouse_filter = Control.MOUSE_FILTER_STOP
 	shield.theme = HouseStyle.theme()
 	add_child(shield)
-	var centre := CenterContainer.new()
-	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shield.add_child(centre)
+	_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shield.add_child(_holder)
 	var card := PanelContainer.new()
 	card.name = "Card"
 	card.theme_type_variation = HouseStyle.PANEL_VARIANT
 	card.custom_minimum_size = Vector2(WIDTH, 0)
-	centre.add_child(card)
+	_holder.add_child(card)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION)
 	card.add_child(box)
@@ -76,6 +76,13 @@ func _init(title_text: String, text: String = "", ok_text: String = "OK", cancel
 	var close := header.get_node("CloseButton") as Button
 	close.visible = cancel_button != null
 	close.pressed.connect(func() -> void: _press(cancel_button))
+
+
+## Centre the prompt in the space to the right of a card of the same width.
+## The transparent shield still intercepts clicks over the whole table.
+func beside_centre_card() -> void:
+	_holder.anchor_left = 0.5
+	_holder.offset_left = WIDTH * 0.5
 
 
 func _ready() -> void:
