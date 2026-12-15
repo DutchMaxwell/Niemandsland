@@ -104,6 +104,48 @@ func test_import_army_emits_the_army_slot_and_ai_flag_then_hides_and_resets() ->
 	assert_bool(_dlg.ai_check.button_pressed).is_false()
 
 
+func _press_enter(code: Key, echo := false) -> void:
+	for down in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.pressed = down
+		key.echo = echo and down
+		get_viewport().push_input(key)
+
+
+func test_enter_in_the_link_field_imports_the_loaded_army_once() -> void:
+	_dlg.show()
+	await get_tree().process_frame
+	var army := _load_fake_army()
+	_dlg.set_player(2)
+	_dlg.ai_check.button_pressed = true
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER)
+	assert_array(_imported).is_equal([[army, 2, true]])
+	assert_bool(_dlg.visible).is_false()
+	assert_bool(_dlg.import_btn.disabled).is_true()
+
+
+func test_enter_respects_disabled_repeat_and_hidden_states() -> void:
+	_dlg.show()
+	await get_tree().process_frame
+	var army := _load_fake_army()
+	_dlg.import_btn.disabled = true
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER)
+	_dlg.import_btn.disabled = false
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER, true)
+	_dlg.share_link_input.release_focus()
+	_press_enter(KEY_ENTER, true)
+	_dlg.hide()
+	_press_enter(KEY_ENTER)
+	assert_array(_imported).is_empty()
+	_dlg.show()
+	_press_enter(KEY_KP_ENTER)
+	assert_array(_imported).is_equal([[army, 1, false]])
+
+
 func test_cancel_and_escape_hide_and_reset_without_importing() -> void:
 	_dlg.show()
 	_dlg.share_link_input.text = "abc"

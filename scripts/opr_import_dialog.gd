@@ -87,6 +87,8 @@ func _setup_ui() -> void:
 	vbox.add_child(link_section)
 	link_section.add_child(_eyebrow("Army Forge share link or list ID"))
 	share_link_input = LineEdit.new()
+	# A focused LineEdit consumes Enter before the sheet gets unhandled keys.
+	share_link_input.gui_input.connect(_import_key)
 	share_link_input.placeholder_text = "Paste a share link or list ID here..."
 	share_link_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	share_link_input.custom_minimum_size.y = HouseStyle.MENU_H_FIELD
@@ -328,6 +330,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if visible and event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		_on_cancel()
 		get_viewport().set_input_as_handled()
+	else:
+		_import_key(event)
+
+
+func _import_key(event: InputEvent) -> void:
+	if not visible or import_btn.disabled or event is not InputEventKey:
+		return
+	if event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER] and event.get_modifiers_mask() == 0:
+		get_viewport().set_input_as_handled()
+		_on_import()
 
 
 func _on_paste_link() -> void:
