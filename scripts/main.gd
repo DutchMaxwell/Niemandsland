@@ -3039,7 +3039,8 @@ func _finish_match_once() -> void:
 				_log_rule_event(BattleLog.Category.GENERAL, "Game over suppressed while the practice lesson is active.")
 			return
 	_solo_game_finished = true
-	_update_round_button()
+	if _solo_alternation_active():
+		_update_round_button()
 	_solo_show_game_summary()
 
 
@@ -12302,23 +12303,24 @@ static func next_round_confirm_body(current_round: int, final_round: bool) -> St
 
 
 ## Use the same match length as settlement even before a loaded table creates its controller.
-## A manual table without an AI seat can keep playing past the mission limit.
+## Only the solo button settles the match. Two-human tables keep their own advance controls.
 func _solo_final_round_active() -> bool:
-	return opr_army_manager != null and (_solo_alternation_active() or _solo_engine_automatic()) \
+	return opr_army_manager != null and _solo_alternation_active() \
 		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds()))
 
 
 func _round_action_finished() -> bool:
-	return _solo_game_finished and (_solo_alternation_active() or _solo_engine_automatic())
+	return _solo_game_finished and _solo_alternation_active()
 
 
-## The menu and top bar share a single action. An Automatic two-human table settles its own last round.
+## The menu and top bar share the same round action.
 func _update_round_button() -> void:
 	if next_round_btn and opr_army_manager:
 		var rnd := opr_army_manager.current_round
 		var final_round := _solo_final_round_active()
 		var finished := _round_action_finished()
-		var hotseat_waiting := _solo_engine_automatic() and (final_round or not _hotseat_round_spent())
+		# Step 2.6a: Automatic two-human tables wait only while a unit still has to act.
+		var hotseat_waiting := _solo_engine_automatic() and not _hotseat_round_spent()
 		next_round_btn.text = "Game over" if finished else next_round_button_label(rnd, final_round)
 		next_round_btn.disabled = finished or hotseat_waiting
 		if not next_round_btn.has_meta("_nml_default_tooltip"):
@@ -12346,7 +12348,7 @@ func set_rules_automation(level: int, who: String) -> bool:
 		return true
 	opr_army_manager.rules_automation = level
 	_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
-	_update_round_button()
+	_update_rules_chip()
 	if level == RulesAutomation.Level.AUTOMATIC and _solo_hotseat_automatic() \
 			and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
 		_solo_show_rule_cards(_solo_human_seats())
@@ -12595,7 +12597,7 @@ func _apply_rules_automatic_agreed() -> void:
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
-	_update_round_button()
+	_update_rules_chip()
 
 
 func _log_rules_line(text: String) -> void:
@@ -15425,7 +15427,7 @@ func _set_rules_manual_logged(who: String) -> bool:
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Rules automation: Manual (changed by %s)" % who)
-	_update_round_button()
+	_update_rules_chip()
 	return true
 
 

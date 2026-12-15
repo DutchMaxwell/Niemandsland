@@ -191,9 +191,8 @@ func test_loaded_solo_final_round_offers_the_summary_exactly_once(timeout := 600
 	assert_str(button.text).is_equal("End Round 4")
 
 
-func test_the_automatic_table_has_a_final_round_but_the_manual_table_can_play_on() -> void:
-	await _load_four([], RulesAutomation.Level.AUTOMATIC)
-	assert_str(_main.next_round_btn.text).is_equal("End Round 4")
-	await _load_four([], RulesAutomation.Level.MANUAL)
-	assert_str(_main.next_round_btn.text).is_equal("Next Round → 5")
-	assert_bool(_main.next_round_btn.disabled).is_false()
+func test_a_table_without_an_ai_seat_keeps_its_round_action_when_nobody_has_to_act() -> void:
+	for mode in [RulesAutomation.Level.AUTOMATIC, RulesAutomation.Level.MANUAL]:
+		await _load_four([], mode)
+		assert_bool(_main.next_round_btn.disabled).is_false()
+		assert_str(_main.next_round_btn.text).is_equal("Next Round → 5")
