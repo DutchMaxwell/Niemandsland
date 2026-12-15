@@ -485,8 +485,9 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		"total": unit.models.size(),
 		"activated": unit.is_activated,
 		# D23 stage 2: the "Activate" button — a live game, a unit that has not started its activation.
-		"can_activate": alive > 0 and not unit.is_activated and army_manager != null \
-			and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING and not CoreActivation.session_open(unit.unit_id),
+		"can_activate": alive > 0 and army_manager != null and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING \
+			and not CoreActivation.session_open(unit.unit_id) and radial_menu_controller != null \
+			and radial_menu_controller.card_can_start_activation(unit),
 		# One-core P3 step 36: an open activation shows "End activation", and "Cancel" until the first die.
 		"activation_open": CoreActivation.session_open(unit.unit_id),
 		"can_cancel": CoreActivation.can_cancel(unit.unit_id),
