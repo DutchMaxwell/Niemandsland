@@ -189,24 +189,42 @@ func test_auto_generate_makes_pieces() -> void:
 	assert_int(_ed.placed_pieces.size()).is_greater(0)
 
 
-func test_generator_target_scales_but_the_rulebook_minimum_names_the_standard_table() -> void:
-	_ed.set_game_system("gf", "")
-	for width: int in [6, 4]:
-		_ed.set_table_size(Vector2(width, 4))
-		var target := "15-20" if width == 6 else "10-13"
-		var text: String = _ed.recommendations_label.text
-		assert_str(text).starts_with("Generator target by table size:\n✗ %s terrain pieces (have: 0)" % target)
-		assert_str(text).contains("OPR Terrain Guidelines:\n6 × 4 ft minimum: 15 pieces")
-		assert_str(text).contains("Extended Guidelines:")
-		assert_str(_ed.stats_label.text).contains("goal: " + target)
-
-
-func test_firefight_does_not_inherit_the_standard_battle_minimum() -> void:
+func test_terrain_guidance_switches_with_the_system_even_on_a_smaller_table() -> void:
 	_ed.set_table_size(Vector2(4, 4))
+	for system: String in ["gf", "gff", "aof", "aofs", "aofr"]:
+		_ed.set_game_system(system, "")
+		var small := system in ["gff", "aofs"]
+		var minimum := 20 if small else (10 if system == "aofr" else 15)
+		var text: String = _ed.recommendations_label.text
+		assert_str(text).contains("4 × 4 ft" if small else "6 × 4 ft")
+		assert_str(text).contains("✗ %d+ terrain pieces (have: 0)" % minimum)
+		assert_str(text).contains('at least 24" apart')
+		assert_str(text).contains("At least 50% table coverage" if small else "At least 25% table coverage")
+		assert_str(text).contains('Max 6" gap' if system == "aofs" else 'Max 12" gap')
+		assert_str(text).not_contains("Balanced symmetry")
+		assert_str(text).not_contains("10-13")
+		assert_str(_ed.stats_label.text).contains("Terrain Pieces: 0")
+		assert_str(_ed.stats_label.text).not_contains("10-13")
+
+
+func test_auto_generate_meets_the_same_minimum_as_the_card() -> void:
+	for system: String in ["gf", "gff", "aof", "aofs", "aofr"]:
+		_ed.set_game_system(system, "")
+		_ed.set_table_size(Vector2(4, 4))
+		seed(7)
+		_by_text("Auto-Generate Layout").pressed.emit()
+		var minimum := 20 if system in ["gff", "aofs"] else (10 if system == "aofr" else 15)
+		assert_int(_ed.placed_pieces.size()).is_greater_equal(minimum)
+		assert_str(_ed.recommendations_label.text).contains("✓ %d+ terrain pieces" % minimum)
+
+
+func test_mirrored_firefight_pieces_count_as_separate_terrain() -> void:
 	_ed.set_game_system("gff", "")
-	assert_str(_ed.recommendations_label.text).not_contains("6 × 4 ft minimum")
-	_ed.set_game_system("gf", "")
-	assert_str(_ed.recommendations_label.text).contains("6 × 4 ft minimum: 15 pieces")
+	_ed.set_table_size(Vector2(4, 4))
+	(_by_text("Point Symmetry (Mirror)") as CheckBox).button_pressed = true
+	seed(7)
+	_by_text("Auto-Generate Layout").pressed.emit()
+	assert_str(_ed.recommendations_label.text).contains("✓ 20+ terrain pieces")
 
 
 # ===== objectives tab =====
