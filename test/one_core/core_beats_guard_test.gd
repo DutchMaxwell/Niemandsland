@@ -101,8 +101,7 @@ func _digest(units: Array) -> Dictionary:
 
 ## One whole AI activation (`_solo_activate_one_ai`) of a Mend bearer with a wounded Tough model, a target 7 in away. `target_rules` /
 ## `target_faction`: the target's rules. `target_ledger`: a target state (Vengeance markers make the core refuse the call, so the table pays the beat).
-func _activation(seed_n: int, door: bool, target_rules: Array = [], target_faction := "battle_brothers", beat := "Mend", x_in := 7.0, att_faction := "battle_brothers", target_ledger := {}) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _activation(seed_n: int, target_rules: Array = [], target_faction := "battle_brothers", beat := "Mend", x_in := 7.0, att_faction := "battle_brothers", target_ledger := {}) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -x_in, "rules": [beat], "faction_folder": att_faction}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -135,7 +134,7 @@ func _activation(seed_n: int, door: bool, target_rules: Array = [], target_facti
 func test_a_mend_bearer_the_core_takes_mends_once_and_lands_what_the_table_lands() -> void:
 	var mended := 0
 	for s in SEEDS:
-		var on := await _activation(s, true)
+		var on := await _activation(s)
 		assert_int(int(on["ran"])).override_failure_message("seed %d: the core did not take the activation" % s).is_equal(1)
 		assert_int(int(on["mend_dice"])).override_failure_message("seed %d: door on rolled the Mend die %d times (rolls %s)" % [s, on["mend_dice"], on["rolls"]]).is_equal(1)
 		mended += 1 if not (on["mend_lines"] as Array).is_empty() else 0
@@ -147,7 +146,7 @@ func test_a_mend_bearer_the_core_takes_mends_once_and_lands_what_the_table_lands
 ## battle-log line naming Mend and one `held_beats` count. RED: a table Mend call back in `_solo_pay_dangerous` -> a Mend die.
 func test_a_refused_call_holds_the_mend_with_one_line() -> void:
 	for s in SEEDS:
-		var on := await _activation(s, true, [], "battle_brothers", "Mend", 7.0, "battle_brothers", {"vengeance_markers": 1})
+		var on := await _activation(s, [], "battle_brothers", "Mend", 7.0, "battle_brothers", {"vengeance_markers": 1})
 		var held: Array = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Att: Mend is held - the rules core"))
 		assert_int(int(on["ran"])).override_failure_message("seed %d: the core took a volley at a denied target" % s).is_equal(0)
 		assert_int(int(on["mend_dice"])).override_failure_message("seed %d: the refused activation rolled Mend %d times" % [s, on["mend_dice"]]).is_equal(0)
@@ -161,7 +160,7 @@ func test_a_refused_call_holds_the_mend_with_one_line() -> void:
 func test_a_breath_bearer_the_core_takes_breathes_once_and_lands_what_the_table_lands() -> void:
 	var breathed := 0
 	for s in SEEDS:
-		var on := await _activation(s, true, [], "battle_brothers", "Breath Attack", 2.0, "alien_hives")
+		var on := await _activation(s, [], "battle_brothers", "Breath Attack", 2.0, "alien_hives")
 		assert_int(int(on["ran"])).override_failure_message("seed %d: the core did not take the activation" % s).is_equal(1)
 		assert_int(int(on["beat_dice"])).override_failure_message("seed %d: door on rolled %s (want %d)" % [s, on["rolls"], WANT_BEAT_DICE[s]]).is_equal(WANT_BEAT_DICE[s])
 		breathed += 1 if (on["lines"] as Array).any(func(l: String) -> bool: return l.contains("breathes on")) else 0
@@ -177,7 +176,7 @@ func test_a_storm_bearer_the_core_takes_storms_once_and_lands_what_the_table_lan
 	for facet in [["Storm of War", "daemons_of_war"], ["Storm of Lust", "daemons_of_lust"], ["Storm of Plague", "daemons_of_plague"],
 			["Storm of Change", "daemons_of_change"]]:
 		for s in 8:
-			var on := await _activation(s, true, [], "battle_brothers", facet[0], 4.0, facet[1])
+			var on := await _activation(s, [], "battle_brothers", facet[0], 4.0, facet[1])
 			var tag := "%s seed %d" % [facet[0], s]
 			assert_int(int(on["ran"])).override_failure_message("%s: the core did not take the activation" % tag).is_equal(1)
 			assert_array(on["latches"]).override_failure_message("%s: latch %s, want %s" % [tag, on["latches"], WANT_LATCHES[facet[0]]]).is_equal(WANT_LATCHES[facet[0]])
@@ -196,7 +195,7 @@ func test_a_mind_control_bearer_the_core_takes_forces_one_test_and_lands_what_th
 	for entry in [["Mind Control", "jackals"], ["Fatigue Debuff", "daemons_of_war"]]:
 		for s in 8:
 			var splits := CoreActivation.stamp_splits
-			var on := await _activation(s, true, [], "battle_brothers", entry[0], 7.0, entry[1])
+			var on := await _activation(s, [], "battle_brothers", entry[0], 7.0, entry[1])
 			assert_int(CoreActivation.stamp_splits - splits).override_failure_message("%s seed %d: the landing reported a stamp split" % [entry[0], s]).is_equal(0)
 			var tag := "%s seed %d" % [entry[0], s]
 			assert_int(int(on["ran"])).override_failure_message("%s: the core did not take the activation" % tag).is_equal(1)
@@ -205,9 +204,8 @@ func test_a_mind_control_bearer_the_core_takes_forces_one_test_and_lands_what_th
 	assert_int(failed).override_failure_message("no seed failed the forced test: the check proved nothing").is_equal(2)
 
 
-func _utility_probe(rule: String, faction: String, seed_n: int, door: bool, target_ledger := {}) -> Dictionary:
+func _utility_probe(rule: String, faction: String, seed_n: int, target_ledger := {}) -> Dictionary:
 	SoloHarness.clear_spell_mods(_main)
-	CoreActivation._env = 1 if door else 0
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": faction}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 3, "x_in": -6.0, "rules": [rule]}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
@@ -262,7 +260,7 @@ func test_courage_and_furious_buffs_run_through_the_core_without_held_beats() ->
 		var faction := str(row[1])
 		for s in 4:
 			var off: Dictionary = FROZEN_UTILITY[rule]
-			var on := await _utility_probe(rule, faction, s, true)
+			var on := await _utility_probe(rule, faction, s)
 			var tag := "%s seed %d" % [rule, s]
 			assert_int(int(on["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
 			assert_int(int(on["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
@@ -278,11 +276,10 @@ func test_courage_and_furious_buffs_run_through_the_core_without_held_beats() ->
 			assert_array(on["friend_sigs"]).override_failure_message("%s: landed record differs from door-off parity" % tag).is_equal(off["friend_sigs"])
 			assert_int((on["friend_sigs"] as Array).size()).is_equal(1)
 	# Refused call (target holds vengeance markers): _solo_pay_dangerous holds Courage Buff (OD-B1), no table record.
-	var ref_off := await _utility_probe("Courage Buff", "blessed_sisters", 0, false, {"vengeance_markers": 1})
-	var ref_on := await _utility_probe("Courage Buff", "blessed_sisters", 0, true, {"vengeance_markers": 1})
+	var ref_on := await _utility_probe("Courage Buff", "blessed_sisters", 0, {"vengeance_markers": 1})
 	assert_int(int(ref_on["ran"])).is_equal(0)
 	assert_int(int(ref_on["held_beats"])).override_failure_message("refused call must count held_beats == 1").is_equal(1)
-	assert_array(ref_on["friend_sigs"]).override_failure_message("door off %s" % [ref_off["friend_sigs"]]).is_empty()
+	assert_array(ref_on["friend_sigs"]).override_failure_message("a refused buff must leave no record").is_empty()
 
 
 ## Widened beats guard (one-core-beats 3.3): Piercing Tag and Piercing Spotter run solely in the rules core on a taken
@@ -355,8 +352,7 @@ func test_piercing_tag_and_spotter_run_through_the_core_without_held_beats() -> 
 	assert_bool(spot_hits > 0 and spot_misses > 0).override_failure_message("Piercing Spotter needs hit & miss seeds (%d/%d)" % [spot_hits, spot_misses]).is_true()
 
 
-func _teleport_probe(seed_n: int, door: bool) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _teleport_probe(seed_n: int) -> Dictionary:
 	var prev_terrain: Callable = _main.solo_controller.terrain_type_at
 	_main.solo_controller.terrain_type_at = func(p: Vector3) -> int:
 		return TerrainRules.TerrainType.RUINS if (p.x >= -6.0 * IN2M and p.x <= 0.0) else TerrainRules.TerrainType.NONE
@@ -389,9 +385,8 @@ func _teleport_probe(seed_n: int, door: bool) -> Dictionary:
 	return out
 
 
-func _reposition_artillery_probe(seed_n: int, door: bool) -> Dictionary:
+func _reposition_artillery_probe(seed_n: int) -> Dictionary:
 	_use_no_beat_deny_slice()
-	CoreActivation._env = 1 if door else 0
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 3, "x_in": -6.0, "rules": ["Re-Position Artillery"]}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
@@ -440,7 +435,7 @@ func _frozen(kind: String, s: int) -> Dictionary:
 func test_teleport_and_reposition_artillery_run_through_the_core_without_held_beats() -> void:
 	for s in 4:
 		var off: Dictionary = _frozen("teleport", s)
-		var on := await _teleport_probe(s, true)
+		var on := await _teleport_probe(s)
 		var tag := "Teleport seed %d" % s
 		assert_bool(bool(off["used"])).override_failure_message("%s: door-off fixture did not teleport" % tag).is_true()
 		assert_int(int(on["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
@@ -455,7 +450,7 @@ func test_teleport_and_reposition_artillery_run_through_the_core_without_held_be
 			assert_float(gap_in).override_failure_message("%s model %d: pos differs by %.4f in" % [tag, i, gap_in]).is_less_equal(0.01)
 	for s in 4:
 		var off: Dictionary = _frozen("reposition_artillery", s)
-		var on := await _reposition_artillery_probe(s, true)
+		var on := await _reposition_artillery_probe(s)
 		var tag := "Re-Position Artillery seed %d" % s
 		assert_float(float(off["arty_shift_in"])).override_failure_message("%s: door-off fixture did not move Arty" % tag).is_greater(6.0)
 		assert_int(int(on["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
@@ -511,8 +506,7 @@ func test_a_plain_rush_with_mend_runs_through_the_core_with_zero_held_beats() ->
 		assert_int(wounds_after).override_failure_message("%s: patient was not healed" % tag).is_greater(1)
 
 
-func _rush_dangerous_probe(seed_n: int, door: bool) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _rush_dangerous_probe(seed_n: int) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -16.0, "rules": []}, true),
 		{"name": "Blade", "range_in": 0, "attacks": 1, "count": 5, "rules": []})
@@ -548,12 +542,18 @@ func _rush_dangerous_probe(seed_n: int, door: bool) -> Dictionary:
 
 
 ## One-core-beats 3.5a: a plain Rush through Dangerous terrain resolves its Dangerous test and end-of-activation morale
-## in the rules core (dice once, end alive/shaken/RNG equal to door-off table parity across 8 seeds).
-func test_a_plain_rush_through_dangerous_resolves_in_the_core_with_table_parity() -> void:
+## in the rules core (one die per model across eight seeds).
+func test_a_plain_rush_through_dangerous_rolls_once_per_model() -> void:
 	var hurt := 0
 	for s in 8:
-		var off := await _rush_dangerous_probe(s, false)
-		var on := await _rush_dangerous_probe(s, true)
+		# Five one-wound models each roll once. All eight seeds leave a majority alive.
+		var tray := RandomNumberGenerator.new()
+		tray.seed = s
+		var expected_alive := 5
+		for i in 5:
+			expected_alive -= int(tray.randi_range(1, 6) == 1)
+		assert_int(expected_alive).is_greater(2)
+		var on := await _rush_dangerous_probe(s)
 		var tag := "Rush Dangerous seed %d" % s
 		assert_int(int(on["action"])).override_failure_message("%s: fixture must plan a RUSH" % tag).is_equal(AiDecision.Action.RUSH)
 		assert_int(int(on["ran"])).override_failure_message("%s: AI door did not take plain Rush through Dangerous" % tag).is_equal(1)
@@ -561,9 +561,9 @@ func test_a_plain_rush_through_dangerous_resolves_in_the_core_with_table_parity(
 		assert_int(int(on["mismatches"])).is_equal(0)
 		var dang_dice: int = (on["rolls"] as Array).filter(func(r: String) -> bool: return r == "5@6:AI (Att)").size()
 		assert_int(dang_dice).override_failure_message("%s: Dangerous dice rolled %d times (%s)" % [tag, dang_dice, on["rolls"]]).is_equal(1)
-		assert_int(int(on["alive"])).override_failure_message("%s: alive mismatch" % tag).is_equal(int(off["alive"]))
-		assert_bool(bool(on["shaken"])).override_failure_message("%s: end morale Shaken mismatch" % tag).is_equal(bool(off["shaken"]))
-		assert_str(str(on["rng"])).override_failure_message("%s: tray RNG mismatch" % tag).is_equal(str(off["rng"]))
+		assert_int(int(on["alive"])).override_failure_message("%s: alive mismatch" % tag).is_equal(expected_alive)
+		assert_bool(bool(on["shaken"])).override_failure_message("%s: end morale Shaken mismatch" % tag).is_false()
+		assert_str(str(on["rng"])).override_failure_message("%s: tray RNG mismatch" % tag).is_equal(str(tray.state))
 		hurt += 1 if int(on["alive"]) < 5 else 0
 	assert_int(hurt).override_failure_message("no seed took Dangerous wounds: check proved nothing").is_greater(0)
 
