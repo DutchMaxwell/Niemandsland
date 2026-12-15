@@ -254,7 +254,6 @@ static func arm(main: Node, dump_dir: String) -> void:
 	AiDiceRecorder._checked = false
 	AiDiceRecorder._stream = null
 	AiDiceRecorder._count = 0
-	CoreActivation._env = 0   # the table half: kill switch OFF; the core half calls the driver directly
 
 
 ## The lock directory one sweep process holds on its dice directory (`claim`).
