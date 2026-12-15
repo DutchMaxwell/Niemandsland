@@ -729,17 +729,20 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	var tr: GameUnit = army_manager.transport_of(unit)
 	var foe := _nearest_enemy_of(unit)
 	var toward: Vector3 = unit_centre(foe) if foe != null else Vector3.INF
-	var ok: bool = army_manager.set_unit_embarked(unit, null, false, toward)
+	# GF 3.6.1 p.2, Transport. Require a whole exit formation before unloading.
+	# The manager's fallback restores saved positions even when no formation fits.
+	var spots := army_manager.disembark_positions(tr, unit, toward)
+	var ok := not spots.is_empty() and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
 	record_decision({"kind": "mission", "unit": unit.get_name(),
 		"rule": "Official Solo rules p.58: units inside transports always disembark on their first activation (if possible); the exit is an Advance move action — the shot window stays open",
 		"candidates": [],
 		"chosen": ("disembarks from %s" % (tr.get_name() if tr != null else "transport")) if ok else "no room — stays inside",
 		"why": "cargo first-activation disembark" if ok else "no legal exit spot", "data": {}})
 	if not ok or foe == null:
-		return {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
+		return {"unit": unit, "target": null, "action": AiDecision.Action.HOLD, "disembarked": ok,
 			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
 			"dist_in": INF, "dangerous_models": 0}
-	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE,
+	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE, "disembarked": true,
 		"toward": AiDecision.Toward.ENEMY, "shoot": true, "can_shoot": true,
 		"dist_in": CoreActivation.melee_gap_in(unit, foe), "dangerous_models": 0}
 
