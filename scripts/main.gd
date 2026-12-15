@@ -818,6 +818,11 @@ func _ready() -> void:
 	# Bottom-edge unit-card dock (whole-army overview + quick selector + the presented focus card).
 	unit_dock = UnitDock.new()
 	$UI/HUD.add_child(unit_dock)
+	# A cold load restores the AI assignment before a solo controller exists.
+	unit_dock.solo_human_slot = func() -> int:
+		if solo_ai_slots.size() != 1:
+			return 0
+		return 2 if _solo_ai_slot() == 1 else 1
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
 	# Connect OPR import button
@@ -16856,6 +16861,8 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
 	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
+	if unit_dock != null:
+		unit_dock.rebuild()
 	_refresh_solo_panel.call_deferred()   # the grade picker follows the AI seat's row
 
 
