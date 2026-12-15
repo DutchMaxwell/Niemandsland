@@ -2077,7 +2077,7 @@ func _show_solo_ai_banner() -> void:
 	if is_instance_valid(_solo_ai_banner):
 		return
 	_solo_ai_banner = _make_status_banner("SoloAiBanner",
-		"NACHTMAHR is taking its turn…", STATUS_LANE_BANNER)
+		"NACHTMAHR is taking its turn…", 40 if _scenario_mode else STATUS_LANE_BANNER)
 
 
 func _hide_solo_ai_banner() -> void:
@@ -9123,7 +9123,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 			"enabled": member.casts_current >= int(e.get("threshold", 1))})
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
-	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries)
+	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
+	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
 	if entry.is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
@@ -10925,7 +10926,7 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 
 
 ## Round-start Shaken recovery — wave-4 Battleborn (army-book rule, Battle Brothers) and the quick-win
-## Steadfast, whose official texts are byte-identical: "If a unit where all models have this rule is
+## Steadfast, whose official texts are byte-identical: "If a unit where most models have this rule is
 ## Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken." At round start
 ## every Shaken unit with such a rule rolls one die on its OWNER's tray and recovers at the
 ## (registry-tuned) target, NOT spending its activation. Step 2.6b: the human side rolls too, through
@@ -10943,10 +10944,11 @@ func _solo_battleborn_recovery() -> void:
 		# hero too would split the pair whenever only one side passes (soak S1: host 1 / hero 0).
 		if gu.is_attached():
 			continue
-		var rule := _solo_round_start_recovery_rule(gu)
-		if rule.is_empty():
+		var offer := _solo_round_start_recovery_rule(gu)
+		if offer.is_empty():
 			continue
-		var target: int = int(RulesRegistry.unit_param(gu, rule, "recover_target", CoreActivation.rules_core().combat_battleborn_recover_target()))
+		var rule: String = offer["rule"]
+		var target: int = offer["target"]
 		if _solo_is_ai_unit(gu):
 			var face: Array = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
 			var recovered: bool = not face.is_empty() and CoreActivation.rules_core().combat_faces_to_hits(PackedInt64Array([int(face[0])]), target) == 1
@@ -10970,19 +10972,17 @@ func _solo_battleborn_recovery() -> void:
 					rule, gu.get_name(), ("recovers from Shaken (%d+)" % target if recovered else "stays Shaken")], true)
 
 
-## The round-start Shaken-recovery rule a unit benefits from ("" when none). Battleborn keeps its wave-4
-## plain-rule check; Steadfast is gated the wave-5 way (fires only where the unit's book fields it).
-## Coverage wave: DATA aliases (Honor Code, …) resolve through the generic primitive layer.
-func _solo_round_start_recovery_rule(gu: GameUnit) -> String:
-	if _solo_rule_on_most_models(gu, "Battleborn"):
-		return "Battleborn"
-	if _solo_rule_on_most_models(gu, "Steadfast") and RulesRegistry.unit_rule_active(gu, "Steadfast"):
-		return "Steadfast"
-	for e in RulesRegistry.unit_rules_of_primitive(gu, "Battleborn"):
-		var n := str((e as Dictionary)["name"])
-		if n != "Battleborn" and n != "Steadfast" and _solo_rule_on_most_models(gu, n):
-			return n
-	return ""
+## Supply the live book rows and the same joined view as the other most-models checks.
+## The core returns the rule and target together, or an empty offer.
+func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
+	var view := AiEv.rules_view(gu, _solo_takedown_solo.is_empty() or gu != _solo_takedown_solo.get("unit"))
+	var system := RulesRegistry.system_of_unit(gu)
+	var faction := RulesRegistry.faction_of_unit(gu)
+	view["book_empty"] = RulesRegistry.map_for(system).is_empty()
+	view["battleborn"] = RulesRegistry.lookup(system, faction, "Battleborn")
+	view["steadfast"] = RulesRegistry.lookup(system, faction, "Steadfast")
+	view["aliases"] = RulesRegistry.unit_rules_of_primitive(gu, "Battleborn")
+	return CoreActivation.rules_core().round_start_recovery(view, AiActRecorder.rules_epoch)
 
 
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
@@ -15193,6 +15193,7 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		combat_stage.set_lesson_layout(false)
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
@@ -16293,6 +16294,7 @@ func _start_lesson(_object_count: int) -> void:
 	# _ensure_solo_controller). lesson_hold is in-memory only and only means anything with an AI seat.
 	var lesson_ai_mode := SpielschuleLessons.ai_mode(_scenario_chapter)
 	if lesson_ai_mode != "none":
+		combat_stage.set_lesson_layout(true)
 		unit_dock.set_lesson_margin(left_panel_scroll, _scenario_chapter == "S-09")
 		_ensure_solo_controller()
 		if solo_controller != null:
