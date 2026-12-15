@@ -41,8 +41,6 @@ func _init() -> void:
 			"n": n = int(kv[1])
 			"offset": offset = int(kv[1])
 	print("[ACT-CORE] ClassDB.class_exists(\"NmlCore\") = %s" % str(ClassDB.class_exists("NmlCore")))
-	print("[ACT-CORE] BattleSim.core_enabled() = %s (NML_CORE=%s)"
-		% [str(BattleSim.core_enabled()), OS.get_environment("NML_CORE")])
 	if not ClassDB.class_exists("NmlCore"):
 		print("[ACT-CORE] the extension is not loaded — nothing to check")
 		quit(1)

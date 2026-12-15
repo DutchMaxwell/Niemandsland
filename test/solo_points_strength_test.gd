@@ -7,12 +7,10 @@ func after_test() -> void:
 	OS.unset_environment("NML_POINTS")
 	OS.unset_environment("NML_BRAIN_KNOBS")
 	auto_free(SoloController.new())._apply_aifix(null)
-	BattleSim._core_env = -1
 
 
 func _brain_wired_solo() -> SoloController:
 	var solo: SoloController = auto_free(SoloController.new())
-	BattleSim._core_env = 1
 	solo._core_node = auto_free(Node.new())
 	solo.shipped_brain_sha = "test"
 	assert_bool(solo.shipped_brain_ready()).is_true()

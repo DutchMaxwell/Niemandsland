@@ -43,7 +43,6 @@ func _init() -> void:
 ## The shipped planner_v0 header knobs. Shared with test/shipped_base_header_test.gd
 ## so the drift guard compares against the SAME reading the generator emits.
 static func shipped_knobs() -> Dictionary:
-	BattleSim._core_env = 1
 	var solo := SoloController.new()
 	var node := Node.new()
 	solo._core_node = node
