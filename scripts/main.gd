@@ -5015,7 +5015,9 @@ func _run_ai_shooting(report: Dictionary) -> void:
 			# Wave 5: an expended Limited weapon no longer shoots (core v3.5.1: once per game); a
 			# unit-level Shred grant marks every weapon profile (the weapon facet is already parsed).
 			if bool(prof.get("limited", false)) and solo_controller.is_limited_used(member, prof):
-				_solo_log_limited_spent(member, prof, limited_notices)
+				if battle_log != null and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+					var text := "Limited: %s's %s is used up — once per game" % [member.get_name(), str(prof.get("name", "?"))]
+					limited_notices[text] = true
 				continue
 			_solo_stamp_unit_shred(prof, member, base_range)
 			member_profiles.append(prof)
@@ -5040,6 +5042,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 				(prof as Dictionary)["ap"] = int((prof as Dictionary).get("ap", 0)) + growth_ap
 				(prof as Dictionary)["_growth_ap"] = {"name": growth_names, "bonus": growth_ap}
 	if shots.is_empty():
+		_solo_log_limited_spent(limited_notices)
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
 		return
@@ -5067,6 +5070,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 			order.append(tgt.unit_id)
 		(groups[tgt.unit_id]["shots"] as Array).append(shot)
 	if order.is_empty():
+		_solo_log_limited_spent(limited_notices)
 		# NML-1035: every weapon lost its target (out of range / no LOS) — without a
 		# line the whole activation is invisible (a HOLD with no tree target writes
 		# no movement line either).
@@ -5078,10 +5082,15 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	# rides along as the further groups, each its own target. P4.D-19: that one call also takes the activation's Dangerous test when
 	# the body left it to the core; a refused call pays it here, so the test still comes first.
 	var parts: Array = order.map(func(id) -> Dictionary: return groups[id])
+	# Prefer the core's notice: it also reaches the combat card and other seats.
+	# Keep local explanations only for spent weapons the volley did not report.
+	var reported := func(entry: Dictionary) -> void: limited_notices.erase(entry.get("text", ""))
 	if not limited_notices.is_empty():
-		report["limited_notices"] = limited_notices
+		battle_log.entry_added.connect(reported)
 	var resolved := await _solo_ai_core_call(unit, report, parts[0]["target"], parts[0]["shots"], parts.slice(1))
-	report.erase("limited_notices")
+	if is_instance_valid(battle_log) and battle_log.entry_added.is_connected(reported):
+		battle_log.entry_added.disconnect(reported)
+		_solo_log_limited_spent(limited_notices)
 	if resolved:
 		return
 	if _solo_activation_unit_gone(unit):   # the test just paid took the last model: no volley
@@ -5266,11 +5275,9 @@ func _solo_surprise_from_route_start(unit: GameUnit) -> void:
 
 
 ## Limited (once per game): a volley leaves out a weapon that already fired — the log names the book rule.
-func _solo_log_limited_spent(member: GameUnit, prof: Dictionary, notices: Dictionary) -> void:
-	if battle_log != null and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		var text := "Limited: %s's %s is used up — once per game" % [member.get_name(), str(prof.get("name", "?"))]
+func _solo_log_limited_spent(notices: Dictionary) -> void:
+	for text in notices:
 		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
-		notices[text] = true
 
 
 ## SHO-PAR-F6: one AI shot's eligibility — the member's models with range + sight to the target (and the

@@ -212,7 +212,19 @@ func test_a_piercing_spotter_bearer_may_shoot_its_pick(timeout := 120000) -> voi
 		.contains("Piercing Spotter: Spotters ")
 
 
+## Record the declaration's own lines. The early local targeting check runs before this card opens.
+class Declaration extends CombatStage:
+	var lines: Array[String] = []
+
+	func collect(line: String) -> void:
+		lines.append(line)
+
+
 func test_ai_volley_explains_each_spent_weapon_once() -> void:
+	var stage := Declaration.new()
+	stage.force_for_tests = true
+	_main.add_child(stage)
+	_main.combat_stage = stage
 	SoloHarness.start(_main, [1, 2], 1)
 	var tank := _armed(2, "Tank", 0.0, [{"name": "Missile", "limited": true},
 		{"name": "Rocket", "limited": true}, {"name": "Rifle"}])
@@ -223,7 +235,9 @@ func test_ai_volley_explains_each_spent_weapon_once() -> void:
 	var log := _log_text()
 	assert_str(log).contains("Tank fires at Foe")
 	for weapon in ["Missile", "Rocket"]:
-		assert_int(log.count("Limited: Tank's %s is used up — once per game" % weapon)).override_failure_message(log).is_equal(1)
+		var notice := "Limited: Tank's %s is used up — once per game" % weapon
+		assert_int(log.count(notice)).override_failure_message(log).is_equal(1)
+		assert_int(stage.lines.count(notice)).override_failure_message("Keep %s on the combat card" % weapon).is_equal(1)
 
 
 func test_ai_with_no_ready_gun_still_explains_the_spent_weapon() -> void:
