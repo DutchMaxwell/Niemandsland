@@ -3210,7 +3210,24 @@ fn shroud_unmoved(reg: &mut Registries, p: &Profile) -> bool {
 /// `AiActRecorder._melee_shroud_params` act_recorder.gd:276-295 — the named rule
 /// first, then the DATA aliases of the two Shrouding primitives, in that order.
 fn melee_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<[f64; 2]> {
-    if most_models_family_on(p, "Melee Shrouding", rules_epoch) {
+    let named = most_models_family_on(p, "Melee Shrouding", rules_epoch);
+    ordered_melee_shroud(reg, p, named, |name| rule_on_all_models(p, name))
+}
+
+/// Live capture counts living models. Keep the named majority separate from
+/// the existing all-member gate for aliases, including the melee half of Darkborn.
+pub fn captured_melee_shroud(
+    reg: &mut Registries, host: &TableMember, heroes: &[TableMember], epoch: u32,
+) -> Option<[f64; 2]> {
+    reg.set_rules_epoch(epoch);
+    let named = table_rule_on(host, heroes, "Melee Shrouding", TableQuantifier::Family, epoch);
+    ordered_melee_shroud(reg, &host.p, named, |name| table_on_all(host, heroes, name))
+}
+
+fn ordered_melee_shroud(
+    reg: &mut Registries, p: &Profile, named: bool, on_all: impl Fn(&str) -> bool,
+) -> Option<[f64; 2]> {
+    if named {
         let map = reg.rules_for(&p.game_system);
         let e = map.lookup(&p.faction_folder, "Melee Shrouding");
         return Some(match e {
@@ -3225,7 +3242,7 @@ fn melee_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> O
         for hit in rules_of_primitive(reg, p, prim) {
             if hit.name == "Melee Shrouding"
                 || hit.name == "Ranged Shrouding"
-                || !rule_on_all_models(p, &hit.name)
+                || !on_all(&hit.name)
             {
                 continue;
             }
