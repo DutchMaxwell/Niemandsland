@@ -1,6 +1,6 @@
 //! The damage-spell EV that rides the shooting volley while the cast sub-phase
-//! seam is OFF: `BattleSim.spell_ev_of` battle_sim.gd:766-773, `_spell_ev_from`
-//! :778-795 and `_spell_damage_ev_of` :802-809, over `AiSpell.spell_facets`
+//! seam is OFF: `spell_ev_of`, `spell_ev_from`
+//! and `spell_damage_ev_of`, over `AiSpell.spell_facets`
 //! (ai_spell.gd:130-167), `effective_ap` (:181-190) and `spell_damage_ev`
 //! (:205-235).
 //!
@@ -376,7 +376,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
     // A1 (`EPOCH_72_PLAYTEST_RULES`): only Bane / Disintegrate bypass; below 72 Lacerate's `bane` did too.
     if def.regeneration && !(f.ignores_regen || (f.bane && !def.playtest_rules)) {
         // Block B10 — the SPELL-wound leg reads the spell twin
-        // (`_solo_regen_pick`'s `from_spell` key, main.gd:6595): a whole-unit
+        // (the table's `from_spell` flag in `unit::table_regen_target`): a whole-unit
         // Resistance carrier ignores on `ignore_target_spell` (2+), every
         // other unit repeats `regen_target` (ctx_for always writes both).
         let keep = 1.0 - success_chance(def.regen_target_spell);
@@ -389,7 +389,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
     unsaved
 }
 
-/// `BattleSim._spell_damage_ev_of` battle_sim.gd:802-809.
+/// `spell_damage_ev_of` prices damage spells using hits, target count and weapon facets.
 pub fn spell_damage_ev_of(sp: &Spell, def: &Ctx, rules_epoch: u32) -> f64 {
     if sp.effect_kind != "damage" {
         return 0.0;
@@ -398,7 +398,7 @@ pub fn spell_damage_ev_of(sp: &Spell, def: &Ctx, rules_epoch: u32) -> f64 {
     spell_damage_ev(hits, def, &spell_facets(&sp.weapon_rules, rules_epoch))
 }
 
-/// `BattleSim._spell_ev_from` battle_sim.gd:778-795 — the best affordable
+/// `spell_ev_from` — the best affordable
 /// DAMAGE spell in range; returns (ev, cost). Ties keep the FIRST spell
 /// (strict `>`), which is why the book order of the list is rule data.
 pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
@@ -514,8 +514,8 @@ mod tests {
     use super::*;
 
     /// Block B10 — the SPELL-wound regeneration leg reads
-    /// `Ctx.regen_target_spell` (`_solo_regen_pick(from_spell=true)`,
-    /// main.gd:6595), not `regen_target`. A whole-unit Resistance carrier
+    /// `Ctx.regen_target_spell` (the counterpart of `from_spell=true` in
+    /// `unit::table_regen_target`), not `regen_target`. A whole-unit Resistance carrier
     /// (regen 6+ normal / 2+ vs spells) therefore takes far fewer unsaved
     /// SPELL wounds than a plain 6+ regeneration target. RED (read
     /// `regen_target` here instead): the carrier's unsaved climbs to the
@@ -597,7 +597,7 @@ mod tests {
         assert_eq!(plan_boost(1.0, 10, 2), 0, "a 2+ target has no step left");
     }
 
-    /// `BattleSim._spell_ev_from` battle_sim.gd:778-795 -- the best AFFORDABLE
+    /// `spell_ev_from` -- the best AFFORDABLE
     /// modelled DAMAGE spell in range (inclusive at `range_in`); an `unmodeled`
     /// entry never counts, so the 48" ghost stays out at 30" while 18.5" is past
     /// the 18" zap (a 19" bound would let it in).

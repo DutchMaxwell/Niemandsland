@@ -1,8 +1,8 @@
 //! NML-1142 — the FITTED eval, the half `score.rs` used to decline.
 //!
-//! Ported expression by expression from `AiMissionEval._score_encoder` /
-//! `_encoder_canon` / `_lin_relu` / `_encoder_forward` / `_encoder_selftest_ok`
-//! (ai_mission_eval.gd:140-315) and the blend at `score` (:344-354).
+//! Ported expression by expression from the original mission encoder into `Fitted::score_fit` /
+//! `Net::canon` / `lin_relu` / `Net::forward` / `Net::gate`
+//! and the blend at `score` (ai_mission_eval.gd:344-354).
 //!
 //! The net is an ENCODER net — the export of `netlab/fork_train.py`: it scores
 //! the RAW BOARD ROWS (`rows::RowEncoder::board_rows`, which this module REUSES
@@ -65,7 +65,7 @@ pub struct Net {
     pub mu: Vec<f64>,
     pub sd: Vec<f64>,
     /// Rule-vocabulary slot -> dense column pair. JSON object keyed by the slot
-    /// number as a string, which is how `_encoder_canon` looks it up (:239).
+    /// number as a string, as in the original encoder. `Net::canon` uses the decoded slot.
     pub slots: HashMap<i64, usize>,
     pub unit_w1: Vec<Vec<f64>>,
     pub unit_b1: Vec<f64>,
@@ -83,7 +83,7 @@ pub struct Net {
     pub selftest: Option<SelfTest>,
 }
 
-/// `AiMissionEval._lin_relu` ai_mission_eval.gd:248-256 — one dense layer, relu.
+/// `lin_relu` — one dense layer, relu.
 fn lin_relu(x: &[f64], w: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
     let mut out = Vec::with_capacity(b.len());
     for (j, bj) in b.iter().enumerate() {
@@ -128,7 +128,7 @@ impl Net {
         22 + 2 * self.slots.len()
     }
 
-    /// `_encoder_selftest_ok` ai_mission_eval.gd:297-315, plus the two shape
+    /// The encoder self-test in `Net::gate`, plus the two shape
     /// checks the GDScript gets for free by crashing.
     fn gate(&self) -> Result<(), String> {
         if let Some(v) = self.vocab_version {
@@ -203,7 +203,7 @@ impl Net {
         self.standardise(&vals)
     }
 
-    /// `AiMissionEval._encoder_canon` ai_mission_eval.gd:209-246 — ONE raw board
+    /// `Net::canon` — ONE raw board
     /// row into the trainer's canonical form: mine-flag perspective, a
     /// 180-degree rotation for player 2, the /30-style norms, and the sparse
     /// rule pairs densified through `slots`.
@@ -244,7 +244,7 @@ impl Net {
         row
     }
 
-    /// `AiMissionEval._encoder_forward` ai_mission_eval.gd:258-294 — three pooled
+    /// `Net::forward` — three pooled
     /// means (mine / theirs / objectives), their counts, the 30 standardised
     /// features, one relu head, sigmoid out.
     ///
@@ -347,7 +347,7 @@ impl Fitted {
         self.enc.borrow().unknown.iter().cloned().collect()
     }
 
-    /// `AiMissionEval._score_fit` ai_mission_eval.gd:428-443 on its ENCODER
+    /// `Fitted::score_fit` implements the mission fit's ENCODER
     /// branch. A FINISHED round is scored as the NEXT round's fresh start —
     /// that is the distribution the fit was trained on, and rollout leaves are
     /// exactly round ends.
@@ -374,7 +374,7 @@ impl Fitted {
     }
 }
 
-/// `_score_fit`'s first four lines (:429-433) — `None` when the state is scored
+/// The first four lines of the original fit (`next_round_view`) — `None` when the state is scored
 /// as it stands, `Some(view)` when a spent round is rolled forward.
 fn next_round_view(state: &State) -> Option<State> {
     if state.round >= state.rounds_total {

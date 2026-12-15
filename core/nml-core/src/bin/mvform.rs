@@ -21,7 +21,7 @@
 //!
 //! FLAGS (the red proofs; each must make the gate fail):
 //!   --solve-passes=N    SOLVE_PASSES (shipped: 24)
-//!   --reverse-pairs     sweep `_project_separate` backwards
+//!   --reverse-pairs     sweep `project_separate` backwards
 //!   --cap-delta=X       shift the p.11 cap by X inches (one plan cell = 1.0)
 //!   plus every M4-2/M4-3/M4-4 knob, passed through
 //!   --bench             per-call timing of the whole pipeline instead

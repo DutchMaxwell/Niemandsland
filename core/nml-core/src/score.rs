@@ -1,6 +1,6 @@
 //! The HAND mission score, ported line by line from
-//! `AiMissionEval.score/_score_hand/_objective_p/_presence`
-//! (scripts/solo/ai_mission_eval.gd:344-422 and :586-617) plus the two
+//! the original mission evaluation (`score`, `score_hand`, `objective_p`,
+//! `presence`) plus the two
 //! `BattleSim` helpers it calls: `control_gap_in` (:277-292) and
 //! `can_hold_marker` (:297-302).
 //!
@@ -158,7 +158,7 @@ impl RushCache {
     }
 }
 
-/// The activation count `_presence` (ai_mission_eval.gd:591-614) needs to put
+/// The activation count `presence` needs to put
 /// unit `i` inside marker `obj_pos`'s ring, or `None` for every case that
 /// function drops to zero before it ever reads the unit's wounds. Extracted
 /// VERBATIM out of `presence` — same order, same comparisons, same saturation —
@@ -228,7 +228,7 @@ fn unit_strength(state: &State, statics: &[UnitStatic], i: usize, by_points: boo
     }
 }
 
-/// `AiMissionEval._presence` ai_mission_eval.gd:591-617 — one unit's projected
+/// `presence` — one unit's projected
 /// hold strength at one marker, discounted per future activation still needed.
 pub fn presence(
     state: &State, statics: &[UnitStatic], i: usize, obj_pos: [f64; 3], threat: f64,
@@ -405,7 +405,7 @@ fn is_destroy_mission(state: &State) -> bool {
         .unwrap_or(false)
 }
 
-/// `AiMissionEval._score_hand` ai_mission_eval.gd:356-407.
+/// `score_hand` computes the hand-written mission score.
 pub fn score_hand(
     state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming,
 ) -> f64 {

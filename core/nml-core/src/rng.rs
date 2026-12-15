@@ -86,7 +86,7 @@ impl GodotRng {
     }
 
     /// What GDScript sees: `real_t` widened to a Variant float. Every comparison
-    /// in `_apply_expected_wounds` is made on this f64.
+    /// in `sim::apply_expected_wounds` is made on this f64.
     pub fn randf(&mut self) -> f64 {
         self.randf_f32() as f64
     }
@@ -98,7 +98,7 @@ impl GodotRng {
     ///
     /// DERIVED, not guessed (NML-1073 M3-5): the double overload (`randd`, three
     /// draws) and a single-rounded f64 form were both tried against the deployed
-    /// positions `tools/core_selfplay.gd:_deploy_zone` recorded for seed 27, and
+    /// positions the original self-play deployment recorded for seed 27, and
     /// both put a unit one f32 ULP off. Two f32 roundings reproduce all 59 models.
     pub fn randf_range(&mut self, from: f64, to: f64) -> f64 {
         let (a, b) = (from as f32, to as f32);
