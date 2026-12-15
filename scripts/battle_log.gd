@@ -202,6 +202,12 @@ func on_dice_rolled(count: int, hits: int, target: int, player: String = "", fac
 	# "You" is the solo human's roller label: it takes the plain verb ("You defend"), a named roller "defends".
 	var verb := " defend: " if player == "You" else " defends: "
 	var prefix := (player + (verb if defense else ": ")) if not player.is_empty() else ""
+	# Fearless is a single recovery die after a failed morale test.
+	if kind == "fearless" and target > 0:
+		var die := "1 die" if faces.is_empty() else str(int(faces[0]))
+		var verdict := "passed" if hits > 0 else "failed"
+		log_event(Category.COMBAT, "%s%s → Fearless %s (%d+)" % [prefix, die, verdict, target])
+		return
 	if not faces.is_empty():
 		var sorted_faces := faces.duplicate()
 		sorted_faces.sort()
