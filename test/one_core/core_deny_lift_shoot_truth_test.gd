@@ -86,3 +86,42 @@ func test_a_takedown_shooter_at_an_item_carrier_now_resolves_through_the_core(ti
 	assert_int(int(r["held"])).override_failure_message("the pair is still held:\n%s" % r["text"]).is_equal(0)
 	assert_str(str(r["text"])).override_failure_message("the core did not say the Takedown lines:\n%s" % r["text"]).contains("Takedown (Gun)")
 	RosterSweep.free_units(_main, [att, foe])
+
+
+func _joined_sniper() -> Array[GameUnit]:
+	var host := ParityTable._make_unit(_main, _side().merged({"player": 1, "name": "Guard", "models": 3, "x_in": 0.0}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+	var hero := ParityTable._make_unit(_main, _side().merged({"player": 1, "name": "Scout", "models": 1, "x_in": 2.0,
+		"rules": ["Hero"]}, true), {"name": "Sniper", "range_in": 36, "attacks": 1, "count": 1, "rules": ["Takedown"]})
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	var foe := ParityTable._make_unit(_main, _side().merged({"player": 2, "name": "Squad", "models": 5, "x_in": 12.0}, true), {})
+	return [host, hero, foe]
+
+
+func test_the_ai_fires_when_only_its_joined_hero_has_takedown() -> void:
+	var pair := _joined_sniper()
+	var result := await _activation(pair[0], pair[2], 1)
+	assert_int(result.held).is_equal(0)
+	assert_str(result.text).contains("Guard fires at Squad").contains("Takedown (Sniper)")
+	RosterSweep.free_units(_main, pair)
+
+
+func test_the_player_gets_the_host_pick_only_with_a_living_ranged_bearer() -> void:
+	_main.solo_ai_slots = {2: true}
+	var pair := _joined_sniper()
+	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": pair[2].unit_id}]
+	var key := "takedown_model:%s:%s" % [pair[0].unit_id, pair[2].unit_id]
+	assert_array(CoreActivation.pending_choices(_main, pair[0], intent)).contains([key])
+	var core := DangerousHarness.core_node(_main)
+	var h := CoreActivation.capture(_main)
+	var ask: Dictionary = core.step_activation(h, pair[0].unit_id, intent + [{"t": "choice", "id": key, "option": ""}], false)
+	core.release(h)
+	assert_str(ask.step).is_equal("need_choice")
+	assert_str(ask.get("owner", "")).is_equal(pair[0].unit_id)
+	var rifle: OPRApiClient.OPRWeapon = pair[1].source_data.weapons[0]
+	rifle.range_value = 0
+	assert_array(CoreActivation.pending_choices(_main, pair[0], intent)).not_contains([key])
+	rifle.range_value = 36
+	pair[1].models[0].is_alive = false
+	assert_array(CoreActivation.pending_choices(_main, pair[0], intent)).not_contains([key])
+	RosterSweep.free_units(_main, pair)

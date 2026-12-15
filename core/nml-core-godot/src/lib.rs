@@ -968,9 +968,16 @@ impl NmlCore {
         GString::from(roundcall::mission_winner_of(Some(st), &args))
     }
 
+    /// The round-begin reset for live table members, also before a handle is available.
+    #[func]
+    fn round_fatigue_resets(&self, flags: Dictionary<i64, bool>) -> PackedInt64Array {
+        nml_core::round::fatigue_resets(flags.iter_shared()).collect()
+    }
+
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
     /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..],
-    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "handle"}` (the next round's state, on a NEW handle),
+    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "fatigue_resets": [unit_id, ...],
+    /// "handle"}` (the next round's state, on a NEW handle),
     /// or `{"refused": reason}` for an unknown handle.
     #[func]
     fn round_begin(&mut self, h: i64, finished_first: i64) -> VarDictionary {
@@ -991,6 +998,22 @@ impl NmlCore {
             _ => ReplyMark::Absent,
         };
         nml_core::round::replied_this_round(saved, round)
+    }
+
+    /// One row per unit in army order. An empty tail means no matching rule.
+    #[func]
+    fn second_wind_pool(&self, rows: VarArray, uses: i64) -> VarDictionary {
+        let mut pool = nml_core::sim::SecondWindPool::default();
+        let mut eligible = PackedInt64Array::new();
+        for (i, row) in rows.iter_shared().enumerate() {
+            let Ok(v) = row.try_to::<PackedInt64Array>() else { return actcall::not_ok("carrier row"); };
+            let &[alive, reserve, attached, activated, used, ref fractions @ ..] = v.as_slice()
+                else { return actcall::not_ok("carrier facts"); };
+            if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
+                eligible.push(i as i64);
+            }
+        }
+        vdict! { "ok" => true, "eligible" => &eligible, "open" => pool.open(uses) }
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`

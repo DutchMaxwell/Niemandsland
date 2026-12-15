@@ -48,6 +48,21 @@ func test_the_round_end_seizes_with_the_arrival_reason_and_the_round_begin_names
 		_core.release(h)
 
 
+func test_round_begin_names_only_tired_units_in_roster_order() -> void:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {"z": _unit(1, 1.0, "z"), "b": _unit(2, 20.0, "b"), "a": _unit(2, -2.0, "a")}
+	army.game_units["z"].is_fatigued = true
+	army.game_units["a"].is_fatigued = true
+	var h: int = _core.capture_plain(BattleSim.state_to_plain(BattleSim.capture(army)))
+	assert_int(h).is_greater(0)
+	var first: Dictionary = _core.round_begin(h, 1)
+	var second: Dictionary = _core.round_begin(first["handle"], 1)
+	for handle in [h, first["handle"], second["handle"], _h]:
+		_core.release(handle)
+	assert_array(Array(first.get("fatigue_resets", []))).is_equal(["z", "a"])
+	assert_array(Array(second.get("fatigue_resets", ["missing"]))).is_empty()
+
+
 func test_a_malformed_words_dictionary_and_an_unknown_handle_are_refused() -> void:
 	assert_bool(_core.round_end(_h, {"labels": "P1 (Alpha)"}).has("refused")).is_true()
 	assert_bool(_core.round_end(_h, {"placed_by": {"s": 3}}).has("refused")).is_true()

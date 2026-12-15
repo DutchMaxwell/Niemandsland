@@ -4971,6 +4971,8 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// identical carrier/cap/pick logic to the ACTING side (`next.player[si]`)
 /// once NEITHER side has a unit left that can still activate.
 ///
+/// Historical gap at the time of the rollout port (since closed, see
+/// e2e_arena_second_wind_test.gd for both seats):
 /// KNOWN GAP, stated plainly: the table's OWN native both-AI arena driver
 /// (`_solo_run_both_ai_round`/`_solo_run_both_ai_game`, main.gd:1828-1922 —
 /// what generates this project's training corpus) never calls
@@ -4984,27 +4986,43 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
+/// GF Human Inquisition 3.6.1, Inquisitorial Agent. Preserve the existing
+/// live host count here. The book's initial roster and all-model tests
+/// need separate replay gates.
+#[derive(Default)]
+pub struct SecondWindPool { carriers: i64, fraction: i64 }
+
+impl SecondWindPool {
+    pub fn offer(&mut self, alive: i64, reserve: bool, attached: bool, activated: bool, used: bool, fractions: &[i64]) -> bool {
+        if alive <= 0 || reserve || attached || fractions.is_empty() { return false; }
+        self.carriers += 1;
+        // The largest named denominator wins, even on an already spent carrier.
+        for &d in fractions { self.fraction = self.fraction.max(d); }
+        activated && !used
+    }
+
+    pub fn open(&self, uses: i64) -> bool {
+        let d = if self.fraction > 0 { self.fraction } else { SECOND_WIND_CAP_FRACTION };
+        uses < self.carriers / d + i64::from(self.carriers % d != 0)
+    }
+}
+
 fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> Option<usize> {
-    let mut carriers = 0i64;
+    let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
     for i in 0..state.units() {
-        if state.player[i] != player || state.alive[i] <= 0 || state.attached_to[i].is_some() {
+        if state.player[i] != player {
             continue;
         }
-        if !statics[state.roster.profile[i]].second_wind_active {
-            continue;
-        }
-        carriers += 1;
-        if state.second_wind_used[i] || !state.activated[i] {
-            continue;
-        }
+        let fraction = statics[state.roster.profile[i]].second_wind_active.then_some(SECOND_WIND_CAP_FRACTION);
+        if !pool.offer(state.alive[i], false, state.attached_to[i].is_some(), state.activated[i],
+            state.second_wind_used[i], fraction.as_slice()) { continue; }
         if best.is_none_or(|(_, v)| state.alive[i] > v) {
             best = Some((i, state.alive[i]));
         }
     }
-    let cap = (carriers + SECOND_WIND_CAP_FRACTION - 1) / SECOND_WIND_CAP_FRACTION;
     let uses = if state.second_wind_round == state.round { state.second_wind_uses } else { 0 };
-    if uses >= cap {
+    if !pool.open(uses) {
         return None;
     }
     best.map(|(i, _)| i)
