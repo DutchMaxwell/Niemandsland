@@ -49,14 +49,22 @@ func _offline_client() -> OPRApiClient:
 	return client
 
 
-func test_bad_unit_row_rejects_the_whole_list_and_allows_retry() -> void:
+func test_null_unit_row_rejects_the_whole_list_and_allows_retry() -> void:
+	await _reject_bad_row_and_retry(null)
+
+
+func test_empty_unit_does_not_invent_an_extra_model() -> void:
+	await _reject_bad_row_and_retry({})
+
+
+func _reject_bad_row_and_retry(bad_row: Variant) -> void:
 	var client := _offline_client()
 	var failures: Array[String] = []
 	var loaded: Array = []
 	client.import_failed.connect(func(message: String): failures.append(message))
 	client.army_loaded.connect(func(army): loaded.append(army))
 	var valid := {"id": "squad", "name": "Squad", "size": 5}
-	var invalid := {"units": [valid, null]}
+	var invalid := {"units": [valid, bad_row]}
 	var army := await client.import_from_tts_json(JSON.stringify(invalid))
 	assert_object(army).is_null()
 	assert_int(failures.size()).is_equal(1)

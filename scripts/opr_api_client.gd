@@ -612,7 +612,7 @@ func _valid_unit_rows(rows: Variant) -> bool:
 		unit_list_error = "The army has an invalid unit list."
 	else:
 		for i in rows.size():
-			if not rows[i] is Dictionary:
+			if not rows[i] is Dictionary or rows[i].is_empty():
 				unit_list_error = "Invalid unit at row %d. Check the list in Army Forge and try again." % (i + 1)
 				break
 	if unit_list_error.is_empty():
