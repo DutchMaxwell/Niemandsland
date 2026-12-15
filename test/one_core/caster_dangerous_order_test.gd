@@ -35,7 +35,6 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1   # the door ON: `arm` set the table half's kill switch
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 

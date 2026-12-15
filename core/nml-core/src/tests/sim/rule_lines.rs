@@ -37,7 +37,7 @@ use super::volley_landings::volley_line;
         }
     }
 
-    /// Deadly(X): one line per weapon after its wounds landed (the table's `_solo_land_deadly_wounds`), with the weapon; the
+    /// Deadly(X): one line per weapon after its wounds landed (the volley landing in `sim::resolve_with`), with the weapon; the
     /// wounds it dealt are not also reported as "takes N wounds". Three unsaved wounds x3 on two Tough(3) models: two die, one is wasted.
     /// RED: drop the landing's `say_rule`, or let `land_chain_report` count the inline wounds.
     #[test]
@@ -66,7 +66,7 @@ use super::volley_landings::volley_line;
         assert!(lines.iter().any(|l| l == "Deadly(3): 1 wound finish the already-wounded Tough model first ({cite})"), "{lines:?}");
     }
 
-    /// The extra-attack form of the unmodified-6 family (Bloodborn et al.) says its dice after the roll (the table's `_solo_hits`).
+    /// The extra-attack form of the unmodified-6 family (Bloodborn et al.) says its dice after the roll (`dice::surge_attack_say`).
     #[test]
     fn a_bloodborn_volley_says_its_extra_attacks() {
         let lines = rule_lines(|_, s| { s[0].shoot[0].surge_attack = true; s[0].shoot[0].surge_attack_rule = "Bloodborn".into(); },

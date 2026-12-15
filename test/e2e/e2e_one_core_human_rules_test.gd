@@ -67,7 +67,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	_enforce_before = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
 	_att = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Rifles", "models": 10, "x_in": 0.0}),
@@ -89,7 +88,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.enforce_movement_limit = _enforce_before
 	_main.network_manager = _real_net
 	_main.object_manager._network_manager = _real_om_net

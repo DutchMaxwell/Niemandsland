@@ -208,7 +208,7 @@ use super::*;
         }
     }
 
-    /// G4-T8, the table's `_charge_capped_by_difficult` twin: forest under the TARGET's base only (grid
+    /// G4-T8, `gate::difficult_capped`: forest under the TARGET's base only (grid
     /// cell x 9..12"), the charger's own 8" leg open. From `EPOCH_73_V36` the cap gate probes to the
     /// contact point and lets the charge through; below 73 it still probes to the target's centre (in
     /// the forest) and caps it. The unit's static epoch is what the gate reads.

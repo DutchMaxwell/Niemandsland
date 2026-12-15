@@ -1,5 +1,5 @@
 //! Plan H: a vs-target Mark says the table's three lines on the core's own path (the pick, the record's activation, the spend), each naming the
-//! MARKED unit. The table says them in `_solo_apply_vs_marks`, `_solo_record_spell_mod` and `_solo_spend_records`; the core placed and spent the
+//! MARKED unit. The table says them at the pick (`sim::tray_vs_marks`), in `_solo_record_spell_mod` and in `_solo_spend_records`; the core placed and spent the
 //! Mark silently (a trace line only, for two of them), so the Mark carriers stayed refused at the door. Lines only: no die, no state moves.
 use super::surge_mark::surge_mark_line;
 use super::*;

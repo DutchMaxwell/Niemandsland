@@ -546,7 +546,7 @@ fn a_live_enhanced_sturdy_grant_raises_the_save_from_epoch_6() {
 }
 
 /// Grounded Reinforcement's terrain clause: the +1 folds ONLY when the
-/// majority-in-cover answer is yes (`_solo_majority_in_cover`, the live
+/// majority-in-cover answer is yes (`terrain::majority_in_cover`, the live
 /// `state.in_cover` here), and never below the epoch gate.
 #[test]
 fn a_live_grounded_reinforcement_grant_folds_only_in_cover_from_epoch_6() {

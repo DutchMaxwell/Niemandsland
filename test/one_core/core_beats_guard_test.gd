@@ -44,7 +44,6 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 	CoreActivation.legacy.clear()
@@ -291,7 +290,6 @@ func test_piercing_tag_and_spotter_run_through_the_core_without_held_beats() -> 
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
 		var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": 7.0, "rules": []}, true),
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
-		CoreActivation._env = 1
 		_main.solo_controller._peeked_unit = att
 		_main.seed_tray_rng(s)
 		var runs_before := CoreActivation.ai_runs
@@ -323,7 +321,6 @@ func test_piercing_tag_and_spotter_run_through_the_core_without_held_beats() -> 
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
 		var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": 7.0, "rules": []}, true),
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
-		CoreActivation._env = 1
 		_main.solo_controller._peeked_unit = att
 		_main.seed_tray_rng(s)
 		var runs_before := CoreActivation.ai_runs
@@ -471,7 +468,6 @@ func test_teleport_and_reposition_artillery_run_through_the_core_without_held_be
 ## Mend bearer resolves Mend in the rules core (table_beats == 0, Mend die once, Mend line once, patient healed).
 func test_a_plain_rush_with_mend_runs_through_the_core_with_zero_held_beats() -> void:
 	for s in 4:
-		CoreActivation._env = 1
 		var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
 		var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -16.0, "rules": ["Mend"]}, true),
 			{"name": "Blade", "range_in": 0, "attacks": 1, "count": 5, "rules": []})

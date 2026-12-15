@@ -91,8 +91,8 @@ use super::*;
     }
 
     /// A DECLARED charge that falls short of contact (`buff_line`'s "b" stays
-    /// 12" away, band 0) still fires Hit & Run: main.gd's own `hnr_attacked`
-    /// is computed from `report["action"] == CHARGE` BEFORE `_run_ai_melee`
+    /// 12" away, band 0) still fires Hit & Run: the original table's `hnr_attacked`
+    /// is computed from `report["action"] == CHARGE` BEFORE the melee resolver (see `sim::resolve_with`)
     /// runs, and never reset when the charge falls short — a table quirk,
     /// ported as found rather than silently tightened to "actually fought".
     #[test]

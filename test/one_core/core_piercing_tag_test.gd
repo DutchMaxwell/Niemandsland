@@ -44,7 +44,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
@@ -52,7 +51,6 @@ func before_test() -> void:
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -99,7 +97,6 @@ func _volley(door: String, s: int, markers: int, source: String) -> Dictionary:
 		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 		await _main._run_human_attack(att, foe, false)
 		CoreActivation.close_session(_main, att.unit_id)
-		CoreActivation._env = 1
 	_main.battle_log.entry_added.disconnect(tap)
 	var survivors: Array = foe.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	survivors.sort()

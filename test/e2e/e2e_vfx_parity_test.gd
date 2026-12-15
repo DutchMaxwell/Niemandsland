@@ -35,7 +35,6 @@ func before_test() -> void:
 func after_test() -> void:
 	randomize()   # the case seeds the global RNG: give later suites a fresh stream, not this one's leftover
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.current_preset = _preset_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -70,7 +69,6 @@ func _door_volley(shooters: GameUnit) -> void:
 	_main.solo_controller.ai_slot = 1
 	_main.solo_controller.human_slot = 2
 	_main.opr_army_manager.current_round = 1
-	CoreActivation._env = 1
 	var runs := CoreActivation.ai_runs
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
 	await _main._run_ai_shooting(ActIntent.blank_report(shooters))

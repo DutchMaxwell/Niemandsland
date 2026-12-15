@@ -67,7 +67,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	# The room as the agreement leaves it: Automatic, no AI seat, the host's token on seat 1; a guest peer sits on seat 2.
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.solo_ai_slots = {}
@@ -84,7 +83,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	if _main != null:
 		_main.network_manager = _real_net
 		_main.radial_menu_controller.network_manager = _real_net

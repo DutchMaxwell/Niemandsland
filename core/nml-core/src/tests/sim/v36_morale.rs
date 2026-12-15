@@ -657,7 +657,7 @@ mod mor_09b_band_owner {
     }
 }
 
-/// Lines audit: the mixed unit's Fearless count line (the table's `_solo_morale_test`, same words) is said on the tray the door writes, not
+/// Lines audit: the mixed unit's Fearless count line (`sim::tray_morale_step`, same words) is said on the tray the door writes, not
 /// only in `ShootResult.log`; a unit whose every model has the rule says nothing. RED on main: no tray line.
 #[test]
 fn the_door_tray_says_the_fearless_count() {

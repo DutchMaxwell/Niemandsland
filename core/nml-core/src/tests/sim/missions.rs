@@ -62,7 +62,7 @@ fn owned_markers() -> Vec<Marker> {
     ]
 }
 
-/// `AiPlanner._imagined_round_end` (ai_planner.gd:355-380) booking order:
+/// `rollout::imagined_round_end` booking order:
 /// seize, then destroy, then the round_vp ledger; end-scoring missions book
 /// no VP at all.
 fn book_round_end(

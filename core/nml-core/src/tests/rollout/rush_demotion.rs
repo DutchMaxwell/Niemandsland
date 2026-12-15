@@ -182,7 +182,7 @@ fn a_capped_rush_without_a_target_in_range_keeps_the_rush() {
 }
 
 
-/// Rules 3.6 (SHO-16, `EPOCH_80_ROLLOUT_CUMBERSOME`, table twin `_policy_candidates`): a Cumbersome unit's rollout
+/// Rules 3.6 (SHO-16, `EPOCH_80_ROLLOUT_CUMBERSOME`, `Policy::policy_candidates`): a Cumbersome unit's rollout
 /// menu is the hold row plus one plain Advance - no Rush, no Charge, no Advance that shoots. RED at 79.
 #[test]
 fn the_rollout_menu_of_a_cumbersome_unit_is_hold_or_a_plain_advance_from_epoch_80() {

@@ -406,8 +406,6 @@ class Run:
         self.xdg_dirs.append(xdg)
         env = os.environ.copy()
         env["XDG_DATA_HOME"] = str(xdg)
-        if self.one_core or self.dangerous_alloc:
-            env["NML_ONE_CORE_ACTIVATION"] = "1"
         cmd = shlex.split(self.args.godot) + [
             "--headless",
             "--path",
@@ -1448,7 +1446,7 @@ class Run:
         print(f"[mp2] auto verb: every model within {max(offsets) * 1000:.3f} mm of the guest's preview")
 
     def _one_core_scenario(self) -> None:
-        """One-core P3 step 54 (NML_ONE_CORE_ACTIVATION=1 on both peers, agreed Automatic room): each plain activation runs
+        """One-core P3 step 54 (agreed Automatic room): each plain activation runs
         through the production doors (Activate, a drag, End) and the other table's digest check is silent - also for the
         LAST activation of the round, whose fact ends the round on the host before its check arrives. Then a desync planted
         on the host is reported, the guest (who ran the activation) pushes only what differs, the re-check matches."""
@@ -1775,7 +1773,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-one-core",
         action="store_true",
-        help="Also run the one-core P3 step 54 scenario (NML_ONE_CORE_ACTIVATION=1 on both peers, agreed Automatic room).",
+        help="Also run the one-core P3 step 54 scenario (agreed Automatic room).",
     )
     parser.add_argument(
         "--plant-push-shift",

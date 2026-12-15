@@ -1,4 +1,4 @@
-//! MEL-07g tests (`EPOCH_75_TABLE_FIXES`, core twin of the table's `AiEv._parry_carrier_dice`): the AI's melee
+//! MEL-07g tests (`EPOCH_75_TABLE_FIXES`, the table's carrier cap in `combat::parry_cancels`): the AI's melee
 //! estimate counts the Parry dice the dice path rolls (`parry_dice_total`, MEL-07f): a Parry WEAPON brings X per
 //! model that carries it, capped at the living models, not X per living model. 74 and below keep the old estimate.
 use super::super::*;
