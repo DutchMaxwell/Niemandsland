@@ -157,6 +157,34 @@ func _press(label: String) -> void:
 	assert_bool(false).override_failure_message("no %s button on the card: %s" % [label, _card_buttons()]).is_true()
 
 
+func test_a_computer_card_cannot_spend_its_reply_with_activate() -> void:
+	await _present(_foe)
+	_press("Activated")   # the separate marker can still undo a spent flag
+	await E2EBoot.settle(get_tree())
+	assert_bool(_foe.is_activated).is_false()
+	await _present(_foe)
+	assert_array(_card_buttons()).is_empty()
+	# A stale card or shortcut must not fall through to the manual marker either.
+	await _main.radial_menu_controller.card_start_activation(_foe)
+	assert_bool(_foe.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(_foe.unit_id)).is_false()
+	await _present(_a)
+	assert_array(_card_buttons()).is_equal(["Activate"])
+	_press("Activate")
+	await E2EBoot.settle(get_tree())
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+
+
+func test_card_start_rechecks_the_current_computer_seat() -> void:
+	await _present(_a)
+	assert_array(_card_buttons()).is_equal(["Activate"])
+	_main.solo_ai_slots = {1: true}
+	_press("Activate")
+	await E2EBoot.settle(get_tree())
+	assert_bool(_a.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+
+
 ## (a) A unit that was not started cannot be dragged: nothing moves and the game says to activate it first, once (log and
 ## toast). After the card's Activate the same drag moves it and stamps it moved.
 func test_a_unit_that_was_not_started_moves_only_after_activate() -> void:

@@ -362,7 +362,8 @@ func _on_fetch_from_link() -> void:
 		import_btn.disabled = true
 	else:
 		_set_status("Error", HouseStyle.TONE_DANGER)
-		state_panel.show_error("Load failed", "Check the link and your internet connection.", "RETRY")
+		var detail := api_client.unit_list_error
+		state_panel.show_error("Load failed", "Check the link and your internet connection." if detail.is_empty() else detail, "RETRY")
 		import_btn.disabled = true
 
 
