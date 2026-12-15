@@ -936,9 +936,16 @@ impl NmlCore {
         GString::from(roundcall::mission_winner_of(Some(st), &args))
     }
 
+    /// The round-begin reset for live table members, also before a handle is available.
+    #[func]
+    fn round_fatigue_resets(&self, flags: Dictionary<i64, bool>) -> PackedInt64Array {
+        nml_core::round::fatigue_resets(flags.iter_shared()).collect()
+    }
+
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
     /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..],
-    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "handle"}` (the next round's state, on a NEW handle),
+    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "fatigue_resets": [unit_id, ...],
+    /// "handle"}` (the next round's state, on a NEW handle),
     /// or `{"refused": reason}` for an unknown handle.
     #[func]
     fn round_begin(&mut self, h: i64, finished_first: i64) -> VarDictionary {

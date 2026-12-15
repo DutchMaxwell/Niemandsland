@@ -11391,12 +11391,14 @@ func _solo_beacon_reads_of(gu: GameUnit) -> Dictionary:
 func _solo_reset_all_fatigue() -> void:
 	if opr_army_manager == null or radial_menu_controller == null:
 		return
-	var cleared := 0
+	var flags: Dictionary[int, bool] = {}
 	for u in opr_army_manager.get_all_game_units():
-		if u != null and u.is_fatigued:
-			radial_menu_controller.card_toggle_fatigued(u)
-			cleared += 1
-	if cleared > 0 and battle_log != null:
+		if u != null:
+			flags[u.get_instance_id()] = u.is_fatigued
+	var resets: PackedInt64Array = ClassDB.instantiate("NmlCore").call("round_fatigue_resets", flags)
+	for id in resets:
+		radial_menu_controller.card_toggle_fatigued(instance_from_id(id) as GameUnit)
+	if not resets.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
 
 
