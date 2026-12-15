@@ -3,6 +3,8 @@ class_name RadialMenuController
 ## Controller that manages the radial menu integration with the game.
 ## Handles context detection, menu opening, and action execution.
 
+## Record the activation in its own round. The existing unit_activated signal follows handover.
+signal activation_committed(game_unit: GameUnit)
 signal unit_activated(game_unit: GameUnit)
 signal unit_deactivated(game_unit: GameUnit)
 signal model_deleted(model_instance: ModelInstance)
@@ -578,8 +580,14 @@ func _toggle_activation(context: Dictionary) -> void:
 			return
 		# One-core P3 step 69b: EVERY door that ends a core unit's activation (the card's End, the "Activated" chip, the radial
 		# toggle) asks the core first - the walked path's Dangerous test; true = the core refused, the activation stays open.
-		if main_node != null and main_node.has_method("core_activation_end") and await main_node.call("core_activation_end", game_unit):
-			return
+		if main_node != null and main_node.has_method("core_activation_end"):
+			var was_shaken: bool = game_unit.is_shaken
+			if await main_node.call("core_activation_end", game_unit):
+				return
+			# Report the recovery only when ending the activation actually cleared the marker.
+			if was_shaken and not game_unit.is_shaken:
+				main_node._log_rule_event(BattleLog.Category.GENERAL,
+					"%s spends its activation idle — recovers from Shaken" % game_unit.get_name())
 		if main_node != null and main_node.has_method("table_warn_at_end"):
 			main_node.call("table_warn_at_end", game_unit)   # warn and allow (29.11.): End names a rule the unit broke
 		# The manual toggle is the catch-all activation door (free dragging has none) — the
@@ -587,6 +595,7 @@ func _toggle_activation(context: Dictionary) -> void:
 		await _solo_activation_rules(game_unit)
 		game_unit.activate(1)
 		ended = true
+		activation_committed.emit(game_unit)
 		if main_node != null and main_node.has_method("hotseat_record_activation"):
 			# 2.6b: awaiting the door lets a round end (and its round-start recovery roll) finish
 			# before the activation is closed out.
@@ -2826,6 +2835,7 @@ func _consume_transport_activation(unit: GameUnit, verb: String) -> void:
 		network_manager.broadcast_unit_activation(unit)
 	_transport_log("%s spends its activation to %s (any move action — %s)" % [
 		str(unit.unit_properties.get("name", "unit")), verb, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
+	activation_committed.emit(unit)
 	unit_activated.emit(unit)
 
 

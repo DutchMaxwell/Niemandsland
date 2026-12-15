@@ -4226,11 +4226,10 @@ func _solo_deploy_ui_drag(event: InputEvent) -> void:
 		_solo_deploy_panel_relayout()
 
 
-## The HUMAN's army tray side: true when it stands on the -Z half (the side pick's reference).
+## Front Line draws P1 on -Z and P2 on +Z until the colours are swapped.
 func _solo_human_zone_is_neg_z() -> bool:
-	if terrain_overlay != null and "deployment_colors_flipped" in terrain_overlay:
-		return not bool(terrain_overlay.deployment_colors_flipped)
-	return true
+	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
+	return (solo_controller.human_slot == 1) != flipped
 
 
 ## The roll-off winner's side pick. The table ALREADY draws both deployment zones in the player
@@ -4243,7 +4242,7 @@ func _solo_deploy_pick_side(swap: bool) -> void:
 	# state survives into the next game of a session, so the absolute shortcut
 	# (swap == ai_neg_z) sent the player into the exact zone he clicked away from.
 	# One pure resolver owns the mapping for the AI edge AND the drawn colours.
-	var side: Dictionary = SoloController.deploy_side_resolve(_solo_human_zone_is_neg_z(), swap)
+	var side: Dictionary = SoloController.deploy_side_resolve(_solo_human_zone_is_neg_z(), swap, solo_controller.human_slot)
 	if terrain_overlay != null and terrain_overlay.has_method("set_deployment_colors_flipped"):
 		terrain_overlay.set_deployment_colors_flipped(bool(side["flipped"]))
 	if battle_log != null:
@@ -13248,7 +13247,7 @@ func _setup_battle_log() -> void:
 		# NOTE: no remote_dice_rolled hook here — remote rolls reach _add_dice_log_entry (with the peer's
 		# display name) via _on_remote_dice_rolled, which feeds _log_battle_dice; a second hook double-logged.
 	if radial_menu_controller != null and radial_menu_controller.has_signal("unit_activated"):
-		radial_menu_controller.unit_activated.connect(func(gu) -> void: _log_battle_activation(gu, false))
+		radial_menu_controller.activation_committed.connect(func(gu) -> void: _log_battle_activation(gu, false))
 		# Solo P2 alternating activation: the human's radial activation triggers ONE AI answer (goal 003 P2).
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
 		radial_menu_controller.unit_activated.connect(func(gu) -> void: CoreActivation.close_session(self, gu.unit_id))   # one-core P3 step 36
@@ -15198,6 +15197,18 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 
 ## Open save dialog
 func _on_save_game() -> void:
+	# Match the file writer’s snapshot condition, including computer turns.
+	var box := save_game_dialog.get_vbox()
+	var warning := box.get_node_or_null("ActivationWarning") as Label
+	if warning == null:
+		warning = HouseStyle.label("Loading this save restarts the entire activation.\n" +
+			"All moves, attacks and spells from this activation will be undone.", HouseStyle.BODY)
+		warning.name = "ActivationWarning"
+		# A fixed break keeps the initial minimum height independent of the dialog's layout pass.
+		warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(warning)
+		box.move_child(warning, 0)
+	warning.visible = not save_manager.activation_start.is_empty()
 	# Set default directory
 	save_game_dialog.current_dir = SaveManager.get_default_save_dir()
 	save_game_dialog.current_file = "game_%s.nml" % Time.get_datetime_string_from_system().replace(":", "-")
@@ -17258,8 +17269,6 @@ func table_deploy_break(gu: GameUnit) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var neg_z := (slot == 1) != flipped
-	if not solo_ai_slots.is_empty() and solo_controller != null and slot == solo_controller.human_slot:
-		neg_z = _solo_human_zone_is_neg_z()
 	var scout := SoloController.unit_has_scout(gu)
 	var enemies: Array = []
 	var facts: Array = []   # per base: [scout, reserved, off_table] of its unit; the core keeps the bases the Scout gap counts
