@@ -103,3 +103,21 @@ func test_effect_labels_name_real_heights_not_categories() -> void:
 	# Dangerous is Open ground — it has no height to name, and NONE has no label at all.
 	assert_str(o._terrain_effect_label(T.DANGEROUS)).contains("Dangerous")
 	assert_str(o._terrain_effect_label(T.NONE)).is_empty()
+
+
+func test_deployment_preview_keeps_the_chosen_geometry_colours_and_visibility() -> void:
+	var o := _overlay()
+	o.set_deployment_colors_flipped(true)
+	o.set_deployment_zones(OverlayScript.DeploymentType.FRONT_LINE)
+	for show_zones in [false, true]:
+		o.set_deployment_zones_visible(show_zones)
+		o.set_deployment_preview(true)
+		assert_int(o.deployment_zone_meshes.size()).is_equal(2)
+		for mesh in o.deployment_zone_meshes:
+			assert_bool(mesh.visible).is_true()
+		o.set_deployment_preview(false)
+		assert_int(o.current_deployment_type).is_equal(OverlayScript.DeploymentType.FRONT_LINE)
+		assert_bool(o.deployment_colors_flipped).is_true()
+		assert_int(o.deployment_zone_meshes.size()).is_equal(2)
+		for mesh in o.deployment_zone_meshes:
+			assert_bool(mesh.visible).is_equal(show_zones)
