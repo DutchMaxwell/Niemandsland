@@ -236,6 +236,21 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// A foreign save can lack either printed stat (zero). The table accepts only 2+ through 6+ for both.
+pub fn has_statline(quality: i64, defense: i64) -> bool {
+    (2..=6).contains(&quality) && (2..=6).contains(&defense)
+}
+
+/// After losses, a surviving attached Hero keeps the unit in play (GF 3.6.1 p.2, Hero).
+/// Recordings before epoch 73 checked only the host.
+pub fn activation_unit_gone(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>, rules_epoch: u32) -> bool {
+    if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
+        crate::unit::combined_alive(host_alive, heroes_alive) <= 0
+    } else {
+        host_alive == 0
+    }
+}
+
 /// The Rush restriction alone. An activation supplies its effective kind, a Regroup its chosen gather.
 pub fn rush_blocks_shooting(kind: i64) -> bool {
     kind == RUSH
@@ -1784,6 +1799,20 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
 mod tests {
     use super::*;
     use Input::{Begin, Cancel, Faces};
+
+    #[test]
+    fn volley_guards_bound_both_stats_and_keep_a_living_hero_from_epoch_73() {
+        for value in [i64::MIN, 0, 1, 2, 4, 6, 7, i64::MAX] {
+            let legal = matches!(value, 2 | 4 | 6);
+            assert_eq!(has_statline(value, 6), legal);
+            assert_eq!(has_statline(2, value), legal);
+        }
+        assert!(activation_unit_gone(0, [0, 1], 72));
+        assert!(!activation_unit_gone(0, [0, 1], 73));
+        assert!(activation_unit_gone(0, [0, 0], 73));
+        assert!(!activation_unit_gone(1, [], 72));
+        assert!(!activation_unit_gone(1, [], 73));
+    }
 
     /// A `Placed` without walked paths.
     fn placed(at: Vec<[f64; 3]>) -> Input {

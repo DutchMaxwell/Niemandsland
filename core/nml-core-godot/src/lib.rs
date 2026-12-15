@@ -1923,6 +1923,17 @@ impl NmlCore {
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
     }
 
+    #[func]
+    fn has_statline(&self, quality: i64, defense: i64) -> bool {
+        nml_core::activation::has_statline(quality, defense)
+    }
+
+    #[func]
+    fn activation_unit_gone(&self, view: VarDictionary, rules_epoch: i64) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::activation::activation_unit_gone(host.alive, heroes.iter().map(|h| h.alive), rules_epoch.max(0) as u32)
+    }
+
     /// The core's blocking decision for one sight line (`sight::blocker_units`, the walk `blockers_of_at` runs before
     /// it shapes any cylinder): whose models stand between two units, and which keys are the endpoints' own
     /// see-through chains (`sight::sight_excluded`). `view` carries the table's live facts, read not decided: `keys`

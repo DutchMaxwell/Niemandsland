@@ -1138,9 +1138,7 @@ func _run_solo_ai_turn() -> void:
 ## G4-R3 X2 (EPOCH_73_V36, lead ruling 2): a charger whose host died in its own Dangerous test while a joined hero
 ## lives is NOT destroyed — the hero goes on as the unit. Below 73 the host's own models decide, as before.
 func _solo_activation_unit_gone(unit: GameUnit) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return SoloController.combined_alive(unit) <= 0
-	return unit.is_destroyed()
+	return CoreActivation.rules_core().activation_unit_gone(AiEv.rules_view(unit), AiActRecorder.rules_epoch)
 
 
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
