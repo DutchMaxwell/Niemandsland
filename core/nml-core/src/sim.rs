@@ -289,6 +289,12 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
     }
 }
 
+/// GF Core Rules v3.6.1 p. 1, Shaken. Recovery requires a full idle activation.
+/// An ordinary Hold with a shot is not idle. Aircraft resolve their mandatory flight separately.
+pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool) -> bool {
+    was_shaken && kind == HOLD && !shot
+}
+
 /// G4R4 C-LONEHERO-SHAKEN (`EPOCH_73_V36`): the Shaken a morale test reads. A lone joined hero (its host has no models
 /// left) is the host's unit and the table keeps the flag on that unit, so the dead host's Shaken is the hero's; every
 /// other unit reads its own flag, and below 73 every unit does.
@@ -15345,8 +15351,8 @@ fn resolve_with(
         }
     }
 
-    // --- shaken recovery (battle_sim.gd:648-650) ---
-    if was_shaken && kind == HOLD && shoot_key.is_empty() {
+    // --- Shaken recovery after an idle activation ---
+    if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty()) {
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {

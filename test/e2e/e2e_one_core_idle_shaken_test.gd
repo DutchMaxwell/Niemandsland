@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## (a Hold that tests, then recovers: the core takes the activation, `CoreActivation.ai_runs`) and the table rolls nothing
 ## itself (no double roll). The probe that opened this step: `step_activation` accepts the idle Shaken Hold, asks the Dangerous
 ## dice (one per model, 6+ is a 6, a 1 wounds) when the unit stands in the terrain and clears Shaken - as the table's idle
-## path does. A Shaken unit outside the terrain owes no test and recovers on the table, as before.
+## path does. A Shaken unit outside the terrain asks the core for recovery without running a full activation.
 ## Real: the main scene, NmlCore, the AI body (`_solo_activate_one_ai`), the tray. Constructed: plain units (ParityTable) and the
 ## golden harness's own painted Dangerous block under the idle unit; both seats AI.
 
@@ -42,7 +42,7 @@ func after_test() -> void:
 
 ## One seed: a Shaken AI unit "Att" of `models` (seat 2), standing in a painted Dangerous block when `dangerous`, and a spent
 ## foe; the AI body activates it.
-func _run(seed: int, models: int, dangerous: bool) -> Dictionary:
+func _run(seed: int, models: int, dangerous: bool, patch := {}) -> Dictionary:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": models, "x_in": -10.0}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": models, "rules": []})
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 3, "x_in": 8.0}, true),
@@ -54,10 +54,15 @@ func _run(seed: int, models: int, dangerous: bool) -> Dictionary:
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
 	_main.seed_tray_rng(seed)
+	var rng_before := str(_main._tray_rng.state)
+	if not patch.is_empty():
+		# Inject an inconsistent idle report between the controller and the scene.
+		var sc: SoloController = _main.solo_controller
+		sc.ai_unit_activated.connect(func(_u: GameUnit) -> void: sc.last_report.merge(patch, true), CONNECT_ONE_SHOT)
 	var runs := CoreActivation.ai_runs
 	await _main._solo_activate_one_ai()
 	_main.battle_log.entry_added.disconnect(tap)
-	var rec := {"final": Harness._final([att]), "rng": str(_main._tray_rng.state), "lines": lines,
+	var rec := {"rng_before": rng_before, "final": Harness._final([att]), "rng": str(_main._tray_rng.state), "lines": lines,
 		"core_runs": CoreActivation.ai_runs - runs}
 	if dangerous:
 		Harness._unpaint_cover(_main, painted)
@@ -96,15 +101,27 @@ func test_an_idle_shaken_unit_in_dangerous_terrain_takes_exactly_one_test_throug
 	assert_int(CoreActivation.ai_refusals).is_equal(0)
 
 
-## No terrain, no test: nothing for the core to do, the table recovers the unit as ever.
+## An idle Hold on clear ground recovers without rolling or starting another activation.
 @warning_ignore('unused_parameter')
-func test_an_idle_shaken_unit_outside_dangerous_terrain_recovers_without_a_core_call(timeout := 300000,
+func test_an_idle_shaken_unit_on_clear_ground_recovers_without_a_roll(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
 	var r := await _run(7, 5, false)
 	assert_int(int(r["core_runs"])).is_equal(0)
+	assert_str(r["rng"]).is_equal(r["rng_before"])
 	assert_int(_count(r["lines"], "Dangerous terrain test")).is_equal(0)
 	assert_int(_count(r["lines"], "recovers from Shaken")).is_equal(1)
 	assert_bool(r["final"][0]["shaken"]).is_false()
+
+
+## GF Core Rules v3.6.1 p. 1, Shaken. The idle flag alone cannot authorize recovery.
+@warning_ignore('unused_parameter')
+func test_an_action_or_shot_cannot_count_as_a_full_idle_activation(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	for patch in [{"action": AiDecision.Action.ADVANCE}, {"shoot": true}]:
+		var r := await _run(7, 5, false, patch)
+		assert_bool(r["final"][0]["shaken"]).override_failure_message("recovered despite %s" % str(patch)).is_true()
+		assert_int(_count(r["lines"], "recovers from Shaken")).is_equal(0)
+		assert_str(r["rng"]).is_equal(r["rng_before"])
 
 
 ## One d6 per model. Each one kills a one-wound model, with no morale die for a Shaken unit.

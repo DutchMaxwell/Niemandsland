@@ -1215,10 +1215,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		# correction reads like a broken game to the player watching the move.
 		for note in solo_controller.board_clamp_notes:
 			battle_log.log_event(BattleLog.Category.GENERAL, str(note), true)
-	# Shaken idle (OPR p.10): the unit spends its activation idle and recovers — clear via the radial seam
-	# (state + marker + MP broadcast) and skip movement narration / combat entirely. An AIRCRAFT's
-	# mandatory straight move still happened (GF v3.5.1: it flies even Shaken and still recovers) — show
-	# the flight, then the recovery.
+	# GF Core Rules v3.6.1 pp. 1–2. A Shaken unit recovers after a full idle activation.
+	# Show an Aircraft's mandatory flight before recovery. The radial updates markers and peers.
 	if bool(report.get("idle_shaken", false)):
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
@@ -1228,6 +1226,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			else:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
+				return unit
+		elif not bool(report.get("aircraft", false)):
+			# Clear ground needs only the verdict. A second activation could repeat start effects.
+			if not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken,
+					int(report.get("action", -1)), bool(report.get("shoot", false))):
 				return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
 			if battle_log != null:
