@@ -235,6 +235,7 @@ var _scenario_mode: bool = false              # Game School: a bundled lesson sc
 var _scenario_loader: ScenarioLoader = null   # holds the paused-autosave + captured-table lesson state
 var _scenario_chapter: String = ""
 var _lesson_game_over_logged := false
+var _lesson_pulses: LessonSquadPulses
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -15258,6 +15259,8 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		if is_instance_valid(_lesson_pulses):
+			_lesson_pulses.free()
 		combat_stage.set_lesson_layout(false)
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
@@ -16408,6 +16411,9 @@ func _start_lesson(_object_count: int) -> void:
 	runner.name = "LessonRunner"
 	add_child(runner)
 	runner.setup(_scenario_chapter, facts, progress)
+	if _scenario_mode:
+		_lesson_pulses = LessonSquadPulses.new()
+		_lesson_pulses.bind(runner, opr_army_manager)
 	var title := String(Spielschule.chapter(_scenario_chapter).get("title", ""))
 	var card := LessonCard.new()
 	card.name = "LessonCard"
