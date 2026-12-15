@@ -61,11 +61,12 @@ func test_bring_nachtmahr_puts_its_list_into_the_chosen_seat() -> void:
 	assert_bool(page.table_mode).is_true()
 	(page.find_child("CreateTable", true, false) as Button).pressed.emit()
 	for _i in 90:
-		if _main.opr_army_manager.armies.has(2):
+		if _messages().contains("ready (player 2)"):
 			break
 		await _runner.simulate_frames(10, 100)
 	assert_bool(_main.opr_army_manager.armies.has(2)).override_failure_message("no army in seat 2").is_true()
 	assert_bool(_main.solo_ai_slots.has(2)).is_true()
+	assert_str(_messages()).contains("ready (player 2)")
 	assert_object(_main.find_child("TableOpponentLayer", false, false)).is_null()
 
 
@@ -93,3 +94,32 @@ func test_esc_closes_and_changes_nothing() -> void:
 	await _runner.simulate_frames(2)
 	assert_object(_main.find_child("TableOpponentLayer", false, false)).is_null()
 	assert_bool(_main.opr_army_manager.armies.is_empty()).is_true()
+
+
+func _messages() -> String:
+	var messages := PackedStringArray()
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.is_visible_in_tree():
+			messages.append(child.text)
+	return "\n".join(messages)
+
+
+func test_refused_opponent_offers_another_list_and_never_reports_ready() -> void:
+	assert_bool(_main.set_table_system("gf", "P1")).is_true()
+	# The listed GF opponent has an AoF list in the local cache.
+	_main.opr_army_manager.api_client._common_rules_cache[4] = {"rules": [], "traits": []}
+	var wrong: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FIXTURE))
+	wrong["gameSystem"] = "aof"
+	FileAccess.open(CACHED, FileAccess.WRITE).store_string(JSON.stringify(wrong))
+	var layer := await _open()
+	if layer == null:
+		return
+	var page: SetupOpponentStep = layer.get("page")
+	(page.find_child("CreateTable", true, false) as Button).pressed.emit()
+	await _runner.simulate_frames(3)
+	assert_str(_messages()).contains("Import refused")
+	assert_str(_messages()).contains("Choose another list")
+	assert_str(_messages()).not_contains("ready (player 2)")
+	assert_bool(_main.opr_army_manager.armies.has(2)).is_false()
+	assert_bool(_main.solo_ai_slots.has(2)).is_false()
+	assert_array(_main.opr_army_manager.get_game_units_for_player(2)).is_empty()
