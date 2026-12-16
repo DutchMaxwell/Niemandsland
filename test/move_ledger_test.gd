@@ -450,3 +450,39 @@ func test_climb_blocks_never_blocks_outside_strict() -> void:
 	# holds — the battle log flags it as a warning at drop time instead (step 11).
 	var report := {"climb_in": 3.5, "max_step_in": 3.5}
 	assert_str(MoveLedger.climb_blocks(report, 100.0, false)).is_equal("")
+
+
+func _leg(ledger: MoveLedger, owner: int, unit: String, drop: int, model := 1) -> void:
+	ledger.note_commit(owner, unit, drop)
+	ledger.record(owner, unit, unit, model, _line([Vector2.ZERO, Vector2.RIGHT]), 1, drop)
+
+
+func test_travel_follows_the_unit_across_pickups_and_shared_drops() -> void:
+	var ledger := MoveLedger.new()
+	_leg(ledger, 1, "a", 1)
+	_leg(ledger, 2, "b", 2)
+	_leg(ledger, 1, "c", 3)
+	_leg(ledger, 1, "a", 3)
+	_leg(ledger, 1, "a", 3, 2)
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal_approx(2.0, 0.001)
+	assert_float(ledger.travel_inches(1, "a", 2)).is_equal_approx(1.0, 0.001)
+	ledger.remove_drop(1, "a", 3)
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal_approx(1.0, 0.001)
+	_leg(ledger, 1, "c", 4)
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal(0.0)
+	_leg(ledger, 1, "a", 5)
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal_approx(1.0, 0.001)
+	assert_float(ledger.travel_inches(2, "b", 1)).is_equal_approx(1.0, 0.001)
+
+
+func test_activation_ends_one_units_travel_and_round_advance_ends_everyones() -> void:
+	var ledger := MoveLedger.new()
+	_leg(ledger, 1, "a", 1)
+	_leg(ledger, 2, "b", 2)
+	ledger.note_activation_done("a")
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal(0.0)
+	assert_float(ledger.travel_inches(2, "b", 1)).is_equal_approx(1.0, 0.001)
+	_leg(ledger, 1, "a", 3)
+	ledger.note_round_advance()
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal(0.0)
+	assert_float(ledger.travel_inches(2, "b", 1)).is_equal(0.0)
