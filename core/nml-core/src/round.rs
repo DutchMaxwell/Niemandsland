@@ -423,6 +423,11 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
     if finished_first.is_some() {
         opener = round_opener(opener, has(opener), has(3 - opener));
     }
+    // GF v3.6.1 pp.1-2, Playing the Game and Ambush. Arrivals can change which side has
+    // a unit to activate. Defer the opener and its announcement, keeping the refresh above.
+    if state.dormant.contains(&true) {
+        return RoundBeginOut { opener: 0, lines: Vec::new(), fatigue_resets, expired_buffs };
+    }
     RoundBeginOut {
         opener,
         fatigue_resets,
@@ -644,6 +649,24 @@ mod tests {
         assert_eq!(begin_round(&statics, &mut st, Some(1)).opener, 2);
         st.alive = vec![1, 1, 1, 1];
         assert_eq!(begin_round(&statics, &mut st, Some(1)).opener, 1);
+    }
+
+    #[test]
+    fn a_held_reserve_defers_only_the_opener_and_its_announcement() {
+        let statics = [UnitStatic::default()];
+        for first in [1, 2] {
+            let mut st = board(2, 30.0, 0);
+            st.dormant[0] = true;
+            st.alive[0] = 0;
+            st.fatigued[1] = true;
+            let out = begin_round(&statics, &mut st, Some(first));
+            assert_eq!(out.opener, 0);
+            assert!(out.lines.is_empty());
+            assert_eq!(st.round, 3);
+            assert_eq!(out.fatigue_resets, [st.key(1)]);
+            assert_eq!(first_turn(first, true, true), first);
+            assert_eq!(first_turn(first, false, true), 3 - first);
+        }
     }
 
     #[test]
