@@ -1897,6 +1897,7 @@ mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
 mod retreating_strike;
+mod closest_base_reach;
     mod reply_speed;
     mod screened_melee;
 

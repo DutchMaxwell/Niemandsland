@@ -16,7 +16,7 @@ fn line() -> State {
 }
 
 fn closest(st: &State, range_in: f64) -> bool {
-    closest_valid_target(st, 0, 2, |e| valid_shot_target(st, 0, e, range_in))
+    closest_valid_target(st, 0, 2, Seams::default().rules_epoch, |e| valid_shot_target(st, 0, e, range_in))
 }
 
 #[test]
