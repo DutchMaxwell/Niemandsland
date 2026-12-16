@@ -10,12 +10,14 @@ var _roots: Array
 
 class Attempts extends "res://scripts/main.gd":
 	var tape := []
+	var parked_at_offer := []
 
 	func split(unit: GameUnit, anchor: ModelInstance) -> void:
 		await _solo_split_from_last_model(unit, anchor)
 
 	func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
 			reach_in: float, origin: String, pooled_casualty := false) -> bool:
+		parked_at_offer.append(anchor.node.get_meta("deleted", false))
 		tape.append([carrier.get_name(), raw, reach_in, origin, anchor.node.global_position, pooled_casualty])
 		return false   # declining the first entry must not hide a distinct second entry
 
@@ -107,6 +109,36 @@ func test_split_waits_for_last_casualty_and_uses_its_table_position_once() -> vo
 	var radius := SoloController.model_base_radius_m(last)
 	await _kill(carrier, last)
 	_assert_split_at(anchor, radius)
+
+
+func test_joined_split_uses_the_final_loss_once_before_parking() -> void:
+	var table: Attempts = auto_free(Attempts.new())
+	table.opr_army_manager = _main.opr_army_manager
+	var host := _carrier()
+	var hero := Boot.make_unit(_main, 2, "Hero", [Vector3(0.1, 0, 0)])
+	hero.unit_properties["special_rules"] = ["Hero"]
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	var casualties: Array[ModelInstance] = []
+	for model in host.models:
+		model.is_alive = false
+		casualties.append(model)
+	await SoloHarness.remove_dead(table, host, casualties, 2)
+	assert_array(table.tape).is_empty()
+	var last: ModelInstance = hero.models[0]
+	var position := last.node.global_position
+	last.is_alive = false
+	var final: Array[ModelInstance] = [last]
+	await SoloHarness.remove_dead(table, hero, final, 2)
+	assert_array(table.tape).is_equal([["Carrier", "Split(Hatchlings [3])", 6.0, "split", position, false]])
+	assert_array(table.parked_at_offer).is_equal([false])
+	assert_bool(last.node.get_meta("deleted", false)).is_true()
+	await SoloHarness.remove_dead(table, hero, final, 2)
+	assert_array(table.tape).has_size(1)
+	table.tape.clear()
+	var missing: Array[ModelInstance] = [ModelInstance.new()]
+	await SoloHarness.remove_dead(table, hero, missing, 2)
+	assert_array(table.tape).is_empty()
 
 
 func test_split_keeps_first_member_for_each_raw_entry_at_the_last_position() -> void:

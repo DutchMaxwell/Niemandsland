@@ -19571,12 +19571,16 @@ func _solo_remove_dead_models(unit: GameUnit, died_models: Array[ModelInstance],
 	if opens_volley:
 		_volley_losses = {}
 	for model in died_models:
-		var combined := _solo_combat_unit(unit)
-		if model == died_models.back() and _solo_combined_alive(combined) == 0:
-			if opens_volley:   # a Split placement can wait on a click: no line may stay held meanwhile
+		if model == died_models.back():
+			var combined := _solo_combat_unit(unit)
+			var present := is_instance_valid(model.node)
+			var loss: Dictionary = CoreActivation.rules_core().split_before_removal(
+				_solo_combined_alive(combined), present, present and model.node.get_meta("deleted", false))
+			if opens_volley and loss.destroyed:   # a Split placement can wait on a click: no line may stay held meanwhile
 				_solo_flush_volley_losses()
 				opens_volley = false
-			await _solo_split_from_last_model(combined, model)
+			if loss.check_split:
+				await _solo_split_from_last_model(combined, model)
 		if model.node != null and is_instance_valid(model.node):
 			opr_army_manager.set_loose_model_dead(model.node, pid, true, unit.unit_id)
 		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
