@@ -193,3 +193,19 @@ func test_player_pan_during_the_reply_takes_priority(timeout := 60000) -> void:
 	restore.call()
 	await get_tree().process_frame
 	assert_bool(pivot.global_position.is_equal_approx(chosen)).is_true()
+
+
+func test_table_warning_clears_the_lesson_even_after_the_card_grows(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var warning := "Destroyers stand too close to the enemy. Move them beyond the ring."
+	SoloHarness.show_notice(_main, warning)
+	var notice: Label
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == warning:
+			notice = child
+	assert_bool(is_instance_valid(notice) and notice.is_visible_in_tree()).is_true()
+	assert_float(notice.get_global_rect().position.y).is_greater(card.get_global_rect().end.y)
+	card.custom_minimum_size.y = card.size.y + 48.0
+	await Boot.settle(get_tree())
+	assert_float(notice.get_global_rect().position.y).is_greater(card.get_global_rect().end.y)
