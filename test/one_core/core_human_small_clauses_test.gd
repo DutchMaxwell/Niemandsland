@@ -157,3 +157,47 @@ func test_a_split_where_both_groups_are_empty_stays_with_the_table(timeout := 12
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("the session closed").is_true()
 	CoreActivation.close_session(_main, att.unit_id)
 	_free([att, a, b])
+
+
+## A human mortar behind a solid wall. No drag takes place, even when Advance is selected.
+func _blind_mortar(epoch: int, mode: int, fires: bool, moved := false) -> void:
+	var saved := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var att := _unit(1, "Mortar", 1, -10.0, [{"name": "Mortar", "range_in": 36, "attacks": 1, "count": 1, "rules": ["Indirect"]}])
+	var foe := _unit(2, "Hidden", 1, 10.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}])
+	var o = _main.terrain_overlay
+	for i in range(-5, 6):
+		o.grid_cells[o.world_to_cell(Vector3(i * 0.01, 0, 0))] = o.TerrainType.CONTAINER
+	_main.object_manager.set_movement_cap(mode)
+	_main.object_manager._add_to_selection((att.models[0] as ModelInstance).node)
+	assert_bool(CoreActivation.open_session(_main, att)).is_true()
+	assert_int(int(_main.object_manager._movement_cap)).override_failure_message("selector after activation").is_equal(mode)
+	if moved:
+		att.unit_properties["moved_round"] = _main.opr_army_manager.current_round
+		att.unit_properties["act_moved_round"] = _main.opr_army_manager.current_round
+	assert_bool(SoloHarness.centre_sight(_main, att, foe)).is_false()
+	assert_bool(SoloHarness.volley_indirect(_main, att, foe)).override_failure_message("drag preview").is_equal(fires)
+	assert_bool(CoreActivation.shoot_verdict(_main, att, foe).ok).override_failure_message("target choice").is_equal(fires)
+	var throws := [0]
+	var taken: bool = await CoreActivation.human_shoot(_main, att, foe, func(_k: String, _i: int) -> void: throws[0] += 1)
+	AiActRecorder.rules_epoch = saved
+	assert_bool(taken).is_true()
+	assert_bool(throws[0] > 0).override_failure_message("mortar dice").is_equal(fires)
+	CoreActivation.close_session(_main, att.unit_id)
+	_free([att, foe])
+
+
+func test_human_off_without_movement_fires_blind_at_157() -> void:
+	await _blind_mortar(157, ObjectManager.MovementCap.OFF, true)
+
+
+func test_human_zero_inch_advance_cannot_fire_blind_at_157() -> void:
+	await _blind_mortar(157, ObjectManager.MovementCap.ADVANCE, false)
+
+
+func test_human_off_after_moving_cannot_fire_blind_at_157() -> void:
+	await _blind_mortar(157, ObjectManager.MovementCap.OFF, false, true)
+
+
+func test_human_zero_inch_advance_still_fires_blind_at_156() -> void:
+	await _blind_mortar(156, ObjectManager.MovementCap.ADVANCE, true)

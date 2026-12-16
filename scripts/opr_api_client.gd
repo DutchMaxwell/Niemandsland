@@ -2148,10 +2148,30 @@ func _cached_book(book_id: String, system: String, faction: String) -> Dictionar
 ## scan and the count stamping; never forked.
 func _parse_named_unit(book: Dictionary, system: String, unit_name: String,
 		count: int) -> OPRUnit:
-	for definition in book.get("units", []):
-		if str(definition.get("name", "")) == unit_name and count > 0:
-			var profile := _parse_unit_from_list({"id": definition["id"]}, book, system)
-			profile.size = count
-			profile.game_system = system
-			return profile
-	return null
+	if count <= 0:
+		return null
+	var definition: Dictionary = _named_unit_definition(book, unit_name)
+	if definition.is_empty():
+		return null
+	var profile := _parse_unit_from_list({"id": definition["id"]}, book, system)
+	profile.size = count
+	profile.game_system = system
+	return profile
+
+
+## The book definition a Spawn/Split target names: the exact name first, then
+## its number variant (a trailing "s" added or dropped), because a book may name
+## the target in the plural while defining the unit in the singular (a skirmish
+## book's "Split(Lesser Change Horrors [1])" next to its "Lesser Change Horror").
+## The variant is tried only when no exact name matches, and it is logged.
+func _named_unit_definition(book: Dictionary, unit_name: String) -> Dictionary:
+	var variant: String = unit_name.left(-1) if unit_name.ends_with("s") \
+			else unit_name + "s"
+	for wanted in [unit_name, variant]:
+		for definition in book.get("units", []):
+			if definition is Dictionary and str(definition.get("name", "")) == wanted:
+				if wanted != unit_name:
+					print("OPRApiClient: named unit '%s' resolved to the book's '%s'" \
+							% [unit_name, wanted])
+				return definition
+	return {}

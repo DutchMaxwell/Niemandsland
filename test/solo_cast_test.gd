@@ -534,3 +534,94 @@ func test_a_two_target_spell_keeps_both_fresh_targets() -> void:
 	var report := solo.execute_intent({"unit": caster, "action": AiDecision.Action.HOLD}, {"rule_notes": []})
 	assert_str(report.casts[0].name).is_equal("Holy Rage")
 	assert_array(report.casts[0].targets).contains_exactly_in_any_order([a, b])
+
+
+
+
+func _payment_board(caster_x := 2) -> Array:
+	var caster := _unit(2, [Vector3.ZERO], "Mage", ["Caster(%d)" % caster_x])
+	caster.initialize_caster_points()
+	var helper := _unit(2, [Vector3(2.0 * IN2M, 0, 0)], "Acolyte", ["Caster(3)"])
+	helper.initialize_caster_points()
+	var witch := _unit(1, [Vector3(6.0 * IN2M, 0, 0)], "Witch", ["Caster(2)"])
+	witch.initialize_caster_points()
+	var enemy := _unit(1, [Vector3(8.0 * IN2M, 0, 0), Vector3(8.0 * IN2M, 0, 0.05),
+		Vector3(8.0 * IN2M, 0, 0.10)], "Spears")
+	return [caster, helper, witch, enemy]
+func _payment_request(plan: Dictionary, member: GameUnit, units: Array, before: Dictionary,
+		cost: int, threshold: int) -> Dictionary:
+	var sources := func(key: String) -> Array:
+		var out := []
+		for s in plan.get(key, []):
+			out.append([(s["unit"] as GameUnit).unit_id, int(s["tokens"])])
+		return out
+	return {"cost": cost, "spell": str(plan.get("name", "")), "caster": member.unit_id,
+		"threshold": threshold, "boost": int(plan.get("boost", 0)), "boost_sources": sources.call("boost_sources"),
+		"interference": int(plan.get("interference", 0)), "interference_sources": sources.call("interference_sources"),
+		"tokens": units.map(func(u: GameUnit) -> Array: return [u.unit_id, int(before.get(u.unit_id, 0))])}
+func _live_payment(plan: Dictionary, member: GameUnit) -> Array:
+	var n := int(plan.get("threshold", 0))
+	var out := [[member.unit_id, n]] if n > 0 else []
+	for key in ["boost_sources", "interference_sources"]:
+		for s in plan.get(key, []):
+			out.append([(s["unit"] as GameUnit).unit_id, int(s["tokens"])])
+	return out
+func test_caster_payment_matches_the_live_plan_in_order_and_keeps_pick_and_d3() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var before := {}
+	for u: GameUnit in units:
+		before[u.unit_id] = u.casts_current
+	var plan := solo._plan_member_cast(caster, caster)
+	assert_str(str(plan.get("name", ""))).is_equal("High Tempest")
+	assert_array(_live_payment(plan, caster)).is_equal([["Mage", 2], ["Acolyte", 2], ["Witch", 2]])
+	assert_int((units[1] as GameUnit).casts_current).is_equal(1)
+	var rec := _last_record(solo, "cast")
+	assert_int(int((rec.get("data", {}) as Dictionary).get("d3", 0))).is_equal(2)
+	var answer: Dictionary = AiEv.core.cast_payment(_payment_request(plan, caster, units, before, 2, 2))
+	assert_bool(bool(answer.get("ok", false))).override_failure_message(str(answer)).is_true()
+	assert_array(answer.get("debits", [])).is_equal([["Mage", 2], ["Acolyte", 2], ["Witch", 2]])
+	assert_str(str(_last_record(solo, "cast").get("chosen", ""))).is_equal("High Tempest")
+func test_caster_payment_keeps_a_caster_that_pays_threshold_and_own_boost() -> void:
+	var board := _payment_board(3)
+	var caster := board[0] as GameUnit
+	var units := [caster, board[3]]
+	var solo := _controller(units)
+	_seed_for_d3(solo, 1)
+	var plan := solo._plan_member_cast(caster, caster)
+	assert_str(str(plan.get("name", ""))).is_equal("High Tempest")
+	assert_array(_live_payment(plan, caster)).is_equal([["Mage", 2], ["Mage", 1]])
+	var answer: Dictionary = AiEv.core.cast_payment(
+		_payment_request(plan, caster, units, {"Mage": 3, "Spears": 0}, 2, 2))
+	assert_bool(bool(answer.get("ok", false))).override_failure_message(str(answer)).is_true()
+	assert_array(answer.get("debits", [])).is_equal([["Mage", 2], ["Mage", 1]])
+func test_caster_payment_refuses_over_budget_interference_and_a_free_attempt() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var plan := solo._plan_member_cast(caster, caster)
+	var req := _payment_request(plan, caster, units, {"Mage": 2, "Acolyte": 3, "Witch": 2, "Spears": 0}, 2, 2)
+	for pair in req.tokens:
+		if str(pair[0]) == "Witch":
+			pair[1] = 1
+	var over: Dictionary = AiEv.core.cast_payment(req)
+	assert_bool(bool(over.get("ok", true))).is_false()
+	assert_array(over.get("debits", [])).is_empty()
+	assert_str(str(over.get("why", ""))).contains("Witch holds 1 token(s) but High Tempest asks 2 of it")
+	var free_plan := plan.duplicate()
+	free_plan.merge({"boost": 0, "boost_sources": [], "interference": 0, "interference_sources": []}, true)
+	const PENDING_EPOCH_CAST_UNDERPAID := 160
+	var attempt := _payment_request(free_plan, caster, units, {"Mage": 2, "Spears": 0}, 2, 0)
+	attempt.rules_epoch = PENDING_EPOCH_CAST_UNDERPAID - 1
+	var earlier: Dictionary = AiEv.core.cast_payment(attempt)
+	assert_bool(bool(earlier.get("ok", false))).is_true()
+	assert_array(earlier.get("debits", [])).is_empty()
+	attempt.rules_epoch = PENDING_EPOCH_CAST_UNDERPAID
+	var free: Dictionary = AiEv.core.cast_payment(attempt)
+	assert_bool(bool(free.get("ok", true))).is_false()
+	assert_str(str(free.get("why", ""))).contains("High Tempest costs 2 token(s) but the plan asks 0")

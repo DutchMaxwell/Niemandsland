@@ -2632,7 +2632,7 @@ func _solo_relic_drop_timeout(gen: int) -> void:
 
 ## D10a: round start of a mission with a mobile (VIP) marker. While the DEFENDER controls it, it
 ## moves up to 12": a human defender clicks the point (the relic-drop click flow, 12" reach), the AI
-## and a skipped prompt take R10a (the rules core's `vip_walk_z`). The attacker holding it = no move.
+## and a skipped prompt take R10a (the rules core's `vip_walk`). The attacker holding it = no move.
 func _solo_mobile_marker_round_start() -> void:
 	if terrain_overlay == null or not SoloController.mission_roles.has("defender"):
 		return
@@ -2648,8 +2648,7 @@ func _solo_mobile_marker_round_start() -> void:
 				bool(mk.get("destroyed", false)), edge, int(owners[i]), attacker)):
 			continue   # the rules core names the markers that walk (mission::marker_walks)
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
-		var depth_in: float = table.table_size.y * 12.0
-		var to := Vector3(from.x, from.y, float(ClassDB.instantiate("NmlCore").call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
+		var to: Vector3 = CoreActivation.rules_core().vip_walk(from, edge, table.table_size * 12.0)
 		var entry := {"move": true, "index": i, "default": to, "centre": from, "radius": 0.0,
 			"placer": "P%d" % defender}
 		if human_moves:
@@ -2931,7 +2930,7 @@ func _solo_vip_setup() -> void:
 	var defender := int(SoloController.mission_roles.get("defender", 0))
 	if solo_controller != null and defender == solo_controller.human_slot and not _solo_batch \
 			and not _solo_both_ai and map_layout_editor != null:
-		# Maintainer choice B: the Map Tool shades both 6" edge bands, ONE click picks the spot.
+		# Maintainer choice B: the Map Tool shades all four 6" edge bands, ONE click picks the spot.
 		_solo_vip_pick = {"spot": null}
 		_on_map_layout_pressed()
 		map_layout_editor.begin_vip_pick()
@@ -2944,7 +2943,7 @@ func _solo_vip_setup() -> void:
 func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked)
+	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked, table.table_size * 12.0)
 	var pos: Vector2 = setup.pos
 	SoloController.mission_markers = SoloController.marker_metadata(spec)
 	for mk in SoloController.mission_markers:
@@ -2952,8 +2951,9 @@ func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	terrain_overlay.update_objectives([Vector3(pos.x, 0.0, pos.y) * SoloController.INCHES_TO_METERS], [setup.owner])
 	_solo_sync_relic_map()
 	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, setup.radius_in))
+	var gaps: Vector2 = table.table_size * 6.0 - pos.abs()
 	_log_rule_event(BattleLog.Category.GENERAL, MissionCatalog.vip_text("set") % [
-		_solo_player_label(setup.owner), table.table_size.y * 6.0 - absf(pos.y)], true)
+		_solo_player_label(setup.owner), minf(gaps.x, gaps.y)], true)
 
 
 ## The human defender's click: the spot is taken, the Map Tool closes, and the close handler applies it.
@@ -5196,7 +5196,10 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
 		return
-	if bool(report.get("moved", false)) and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
+	var held := not bool(report.get("moved", false))
+	var indirect_held := CoreActivation.indirect_hold(int(report.get("action", -1)), held)
+	var granted := CoreActivation.indirect_uses_declaration() and CoreActivation.indirect_granted(unit, null)
+	if not indirect_held and not granted and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
 			and not CoreActivation.indirect_waives(unit, false, true):
 		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
@@ -5207,7 +5210,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	for shot in shots:
 		var overlay: int = AiTargeting.weapon_overlay((shot["profile"] as Dictionary).get("rules", []))
 		var tgt: GameUnit = _solo_pick_overlay_target(shot["member"], overlay, float(shot["reach"]), shot["profile"] as Dictionary,
-			not bool(report.get("moved", false)))
+			held, indirect_held, granted)
 		if tgt == null:
 			continue
 		if unshootable.has(tgt.unit_id):
@@ -5436,12 +5439,12 @@ func _solo_log_limited_spent(notices: Dictionary) -> void:
 ## pairs they cleared), the bearer-gated attack report (NML-1025) and the living bearers. From EPOCH_73_V36
 ## the volley reads it ONCE per shot before the first die (all weapons fire together); before, per shot.
 func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Dictionary, target: GameUnit,
-		granted_indirect: bool, moved: bool = false) -> Dictionary:
+		granted_indirect: bool, indirect_held: bool = true) -> Dictionary:
 	var pairs: Array = []
 	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
 	var indirect := bool(profile.get("indirect", false))
 	# Skip gathering the chain's live profiles when the core cannot use the native waiver.
-	var waiver := CoreActivation.indirect_waives(member, not moved, true) if indirect else false
+	var waiver := CoreActivation.indirect_waives(member, indirect_held, true) if indirect else false
 	var waive_los := bool(CoreActivation.rules_core().profile_waives_sight(
 		indirect, waiver, granted_indirect, CoreActivation.indirect_granted(null, target)))
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
@@ -6157,7 +6160,7 @@ func _solo_refresh_caster_markers() -> void:
 ## target is valid when at least one of the shooting member's models has range + LOS to one of its
 ## models); attached heroes are never separate targets (they are part of their host unit). Null when
 ## nothing is valid.
-func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: float, profile: Dictionary = {}, held: bool = true) -> GameUnit:
+func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: float, profile: Dictionary, held: bool, indirect_held: bool, granted := false) -> GameUnit:
 	if opr_army_manager == null or solo_controller == null:
 		return null
 	var from := solo_controller.unit_centre(attacker)
@@ -6178,7 +6181,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# or shrouded unit next to it may not be.
 		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
-				and CoreActivation.indirect_waives(attacker, held, true)) or CoreActivation.indirect_granted(null, hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
+				and CoreActivation.indirect_waives(attacker, indirect_held, true)) or granted or CoreActivation.indirect_granted(null, hu)) <= 0:
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
 		var dist := MoveIntent.distance_inches(from, solo_controller.unit_centre(hu))
 		var holder: GameUnit = CoreActivation.chain_holder(hu)   # G4-T2: cover and Armor(X) read the member holding the models
@@ -9177,7 +9180,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 				"Auto: %s's charge falls short (%.1f\")" % [unit.get_name(), gap_in], true)
 		await _solo_complete_human_attack(unit)
 	elif bool(report.get("can_shoot", false)):
-		await _run_human_attack(unit, target, false, true)
+		await _run_human_attack(unit, target, false, true, verb)
 	# Automodus 1.8d/1.8f: a point move has no target, so the unit picks its shot now (after an Advance always,
 	# after a Rush with Quick Shot); the pick completes the activation.
 	elif point == null or not _solo_open_shot_pick(unit, verb):
@@ -9195,7 +9198,7 @@ func _solo_preview_for(unit: GameUnit, verb: int, target: GameUnit, point: Varia
 	var probe := func(report: Dictionary) -> Array:
 		var pairs: Array = []
 		if bool(report.get("can_shoot", false)):
-			_solo_volley_sighted(unit, target, pairs)
+			_solo_volley_sighted(unit, target, pairs, false, null, verb)
 		return pairs.map(func(p: Array) -> Dictionary: return {"from": p[0], "to": p[1]})
 	return solo_controller.preview_intent(intent, probe)
 
@@ -10124,8 +10127,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 		hold = hold or bool(shot.get("hold_lost", false))
 	if reach >= 0.0 and dist > reach:
 		return "out of range (%.1f\" edge to edge > %d\"%s)" % [dist, int(reach), (" — " + cut) if cut != "" else ""]
-	return "no model has line of sight" + (" (Indirect needs Hold: the unit moved this round)" if hold else "") \
-		+ _solo_los_refusal_detail(attacker, target)
+	var reason := " (Indirect needs a declared Hold)" if CoreActivation.indirect_uses_declaration() else " (Indirect needs Hold: the unit moved this round)"
+	return "no model has line of sight" + (reason if hold else "") + _solo_los_refusal_detail(attacker, target)
 
 
 ## #205 — WHO blocks (community: a rules-correct refusal read as a bug because nothing named
@@ -10361,7 +10364,8 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 		return _solo_combined_alive(attacker) if legal.has(hovered) else 0
 	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
 	return _solo_sighted_count(attacker, hovered, rng_in,
-		CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true))
+		_solo_volley_indirect(attacker, hovered, int(_solo_target_mode.get("auto_verb", -1))) \
+			if CoreActivation.indirect_uses_declaration() else CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true))
 
 
 ## Resolve the player's declared attack — the mirror of the AI flow: your groups (unit + heroes, own
@@ -10526,7 +10530,7 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 	return starts
 
 
-func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false) -> void:
+func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, declared := -1) -> void:
 	if attacker == null or target == null or dice_roller_control == null:
 		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
@@ -10538,7 +10542,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if melee:
 		handled = await CoreActivation.human_charge(self, attacker, target, auto)
 	else:
-		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto)
+		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto, declared)
 	var outcome: Dictionary = CoreActivation.rules_core().human_attack_outcome(
 		melee, handled, CoreActivation.last_target == target)
 	if outcome.hold_charge:
@@ -10712,16 +10716,19 @@ func drag_line_to(unit: GameUnit, enemy: GameUnit, cache: Dictionary) -> Variant
 ## line. `pairs_out` collects each counted model's [shooter_pos, target_pos] (the landing preview's lines).
 ## Step 2.3a (the drag lines' yes/no): `first_hit` and shared `blockers` pass through to _solo_sighted_count.
 func _solo_volley_sighted(attacker: GameUnit, target: GameUnit, pairs_out = null, first_hit := false,
-		blockers = null) -> int:
+		blockers = null, declared := -1) -> int:
 	return _solo_sighted_count(attacker, target, AiArchetype.max_range_inches(_solo_all_weapons(attacker)),
-		_solo_volley_indirect(attacker, target), pairs_out, first_hit, blockers)
+		_solo_volley_indirect(attacker, target, declared), pairs_out, first_hit, blockers)
 
 
 ## The volley's Indirect waiver (#182): an Indirect gun the unit may fire blind, or the target's
 ## Indirect Mark — the sight test goes, the range gate stays.
-func _solo_volley_indirect(attacker: GameUnit, target: GameUnit) -> bool:
-	return CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true) \
-		or CoreActivation.indirect_granted(null, target)   # wave 6 — the Indirect Mark's once-grant
+func _solo_volley_indirect(attacker: GameUnit, target: GameUnit, declared := -1) -> bool:
+	if declared < 0 and object_manager != null and CoreActivation.indirect_uses_declaration():
+		declared = CoreActivation.human_shot_mode(self, attacker)
+	var held := CoreActivation.indirect_hold(declared, _solo_unit_held(attacker))
+	return CoreActivation.indirect_waives(attacker, held, true) \
+		or CoreActivation.indirect_granted(attacker if CoreActivation.indirect_uses_declaration() else null, target)   # wave 6 — the Indirect Mark's once-grant
 
 
 ## Mark a unit (and its attached heroes — they fought too) Fatigued after its first melee this round
@@ -13095,7 +13102,7 @@ func _update_movement_cap_display() -> void:
 	_refresh_movement_cap_row()
 
 
-## One-core P3 step 31 (O1/O2, O18 (a)): one selected move-path unit that is not activated has no Off on its selector, and
+## Except for Indirect shooters who can declare Hold, one unactivated move-path unit has no Off on its selector, and
 ## an Off selector becomes Advance (a Rush or Charge picked after the Start stays). Every other selection, and the flag
 ## off: Off shown, nothing changed (today's row). Runs on every selection change, from the display update and from
 ## CoreActivation's open and close (the row cannot decide at build time: the AI seat exists only after _ready). The display
@@ -13107,7 +13114,7 @@ func _refresh_movement_cap_row(_selected: Array = []) -> void:
 	_refreshing_cap_row = true
 	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
 	var on_path: bool = units.size() == 1 and not (units[0] as GameUnit).is_activated \
-		and CoreActivation.on_move_path(self, units[0])
+		and CoreActivation.on_move_path(self, units[0]) and not CoreActivation.can_select_hold(units[0])
 	(off as Button).visible = not on_path
 	if on_path and object_manager._movement_cap == ObjectManager.MovementCap.OFF:
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
