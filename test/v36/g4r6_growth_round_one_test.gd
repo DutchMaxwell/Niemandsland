@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## ticked_again_at_the_hosts_activation`. Controls first (gdUnit drops cases declared after a failing one in a scene suite).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Growth := preload("res://test/support/growth_harness.gd")
 const INCH := 0.0254
 
 var _runner: GdUnitSceneRunner
@@ -151,7 +152,7 @@ func test_core_growth_matches_the_opening(epoch: int, test_parameters := [[72], 
 	assert_int(rules.size()).is_equal(1)
 	var carrier := {"alive": true}
 	var opening: Dictionary = core.growth_round_award(epoch, true, carrier, rules[0].params, 0)
-	_main._solo_ensure_playing_phase()
+	Growth.open_round_one(_main)
 	assert_int(_markers(unit, "growth_piercing_growth")).is_equal(int(opening.get("after", 0)))
 	assert_bool(opening.is_empty()).is_equal(epoch < 73)
 	# A Rapid Ambush carrier is still in reserve at the earlier beat.
@@ -180,6 +181,6 @@ func test_core_growth_tracks_the_joined_carrier() -> void:
 		flags.host_shaken = pair[0].is_shaken
 		var award: Dictionary = core.growth_round_award(row[0], false, flags, params, row[3])
 		assert_str(str(award.get("reason", ""))).is_equal(row[4])
-		_main._solo_growth_round_start()
+		Growth.sweep_round(_main)
 		assert_int(_markers(hero, key)).is_equal(int(award.get("after", row[3])))
 		assert_int(_markers(pair[0], key)).is_zero()
