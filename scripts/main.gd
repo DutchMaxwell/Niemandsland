@@ -3084,7 +3084,8 @@ func _solo_show_game_summary() -> void:
 	var verdict: String = win_a if human_won else (win_b if ai_won else "Draw")
 	var survivors := ""
 	if summary_owners.is_empty() and SoloController.mission_scoring == "end" and alive.has(ai_slot):
-		survivors = "Surviving models decide the result.\n  %s: %d\n  %s: %d" % [
+		survivors = "No objective markers were on the table. As a fallback, this table counts surviving models." \
+			+ " OPR missions always use markers.\n  %s: %d\n  %s: %d" % [
 			side_a_label if by_name else "You", alive[human_slot], side_b_label, alive[ai_slot]]
 	# The ledger IS the rule on a progressive mission, so the player has to see it next to the markers.
 	# Read it the way the referee reads it — guarded by size. A ledger shorter than the two seats is a
@@ -3115,7 +3116,7 @@ func _solo_show_game_summary() -> void:
 		(side_a_label.capitalize() if not by_name else side_a_label), vp_a, side_b_label, vp_b]) \
 		if scored_by_vp else ""
 	if not survivors.is_empty():
-		obj_block += survivors + "\n\n"
+		obj_block = survivors + "\n\n"
 	GameOverPanel.open(self, "%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
 		_maybe_prompt_for_evaluation_sharing)
 

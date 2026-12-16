@@ -72,7 +72,7 @@ func test_face_off_summary_has_rounds_objectives_and_verdict() -> void:
 	var want := ["%d rounds played." % _main.SOLO_GAME_ROUNDS, "Objectives held:", "You: 1", "NACHTMAHR: 1", "Neutral: 1"]
 	assert_array(_missing(want)).override_failure_message("summary lines missing: %s" % str(_missing(want))).is_empty()
 	assert_bool(_text().contains("Mission VP")).is_false()
-	assert_bool(_text().contains("Surviving models")).is_false()
+	assert_bool(_text().contains("this table counts surviving models")).is_false()
 	assert_str(_text().substr(_text().rfind("\n") + 1)).is_equal("Draw")
 
 
@@ -101,7 +101,9 @@ func test_no_markers_line_when_the_table_has_none(
 	for entry in _main.battle_log.entries():
 		log_lines.append(entry["text"])
 	for text: String in [_text(), "\n".join(log_lines)]:
-		assert_str(text).contains("Surviving models")
+		assert_str(text).contains("No objective markers were on the table.")
+		assert_str(text).contains("this table counts surviving models")
+		assert_str(text).contains("OPR missions always use markers")
 		assert_str(text).contains("You: %d" % ours)
 		assert_str(text).contains("NACHTMAHR: %d" % theirs)
 		assert_str(text).contains(verdict)
@@ -113,7 +115,7 @@ func test_no_markers_does_not_override_a_vp_mission() -> void:
 	SoloController.mission_vp = [4, 2]
 	await _show()
 	assert_str(_text()).contains("You win")
-	assert_bool(_text().contains("Surviving models")).is_false()
+	assert_bool(_text().contains("this table counts surviving models")).is_false()
 
 
 func test_ok_closes_the_summary_and_hands_over_to_the_sharing_prompt() -> void:
