@@ -3369,6 +3369,25 @@ impl NmlCore {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
     }
 
+    /// The two dictionaries belong to the same member as the model slot.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_offer(
+        &self, reserve: bool, entry: VarDictionary, slot: i64, raw: GString, round: i64,
+        spent: VarDictionary, offered: VarDictionary,
+    ) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let usage = |key: &str| (spent.contains_key(key), offered.get(key).map_or(-1, |v| plain::num(&v) as i64));
+        if let Some(plan) = nml_core::deployment::spawn_offer(
+            reserve, &registry_entry(&entry), slot, &raw.to_string(), round, usage,
+        ) {
+            out.set("key", plan.key.as_str());
+            out.set("eligible", plan.eligible);
+            out.set("reach", plan.reach);
+        }
+        out
+    }
+
     /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
     #[func]
     fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {
