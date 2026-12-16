@@ -1195,6 +1195,15 @@ impl NmlCore {
         nml_core::round::final_round(round, rounds_total)
     }
 
+    /// Empty when the owner may act. The host mirrors the correction to its peers.
+    #[func]
+    fn seat_refusal(&self, automatic: bool, on_turn: i64, owner: i64) -> VarDictionary {
+        let Some(r) = nml_core::round::seat_refusal(automatic, on_turn, owner) else {
+            return VarDictionary::new();
+        };
+        vdict! { "side" => r.side, "activated" => r.activated, "round" => r.round }
+    }
+
     /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
     #[func]
     fn hotseat_round(&self, rows: PackedInt64Array) -> VarDictionary {

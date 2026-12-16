@@ -357,6 +357,24 @@ pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
 }
 
+/// The side to name locally and the correction to send for an off-turn activation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SeatRefusal {
+    pub side: i64,
+    pub activated: bool,
+    pub round: i64,
+}
+
+/// GF Core Rules v3.6.1 p.1, Playing the Game. The automatic two-human table
+/// alternates by the turn token. Manual play and solo have no such veto.
+pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64) -> Option<SeatRefusal> {
+    (automatic && on_turn != owner).then_some(SeatRefusal {
+        side: on_turn,
+        activated: false,
+        round: 0,
+    })
+}
+
 /// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
 /// live table rows directly. No solo passenger supplement or host folding.
 /// Each row is owner, activated, living models, held in reserve.
@@ -684,6 +702,19 @@ mod tests {
         assert_eq!(solo_turn(0, 0, 2), Tail);
         assert_eq!(solo_turn(0, 1, 2), Wait);
         assert_eq!(solo_turn(1, 1, 2), Reply);
+    }
+
+    #[test]
+    fn only_the_other_seat_on_an_automatic_table_gets_a_correction() {
+        use super::{seat_refusal, SeatRefusal};
+        for side in [1, 2] {
+            assert_eq!(seat_refusal(false, side, 3 - side), None);
+            assert_eq!(seat_refusal(true, side, side), None);
+            assert_eq!(
+                seat_refusal(true, side, 3 - side),
+                Some(SeatRefusal { side, activated: false, round: 0 })
+            );
+        }
     }
 
     #[test]

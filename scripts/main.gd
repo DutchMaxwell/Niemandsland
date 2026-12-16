@@ -3234,11 +3234,12 @@ const HOTSEAT_TURN_MESSAGE := "It is P%d's turn"
 ## agreed online Automatic room (3.3a) alternate; Manual and solo-vs-AI tables are untouched (an AI
 ## seat keeps the SoloController alternation, step 2.4).
 func hotseat_turn_refusal(slot: int) -> String:
-	if not _solo_engine_automatic():
-		return ""
-	if slot == _hotseat_side_on_turn():
-		return ""
-	return HOTSEAT_TURN_MESSAGE % _hotseat_side_on_turn()
+	var refusal := _seat_refusal(slot)
+	return "" if refusal.is_empty() else HOTSEAT_TURN_MESSAGE % refusal.side
+
+
+func _seat_refusal(slot: int) -> Dictionary:
+	return CoreActivation.rules_core().seat_refusal(_solo_engine_automatic(), _hotseat_side_on_turn(), slot)
 
 
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
@@ -18692,23 +18693,21 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 		move_trails.on_activation_done(game_unit.unit_id)
 		if undo_manager != null:
 			undo_manager.expire_move_takebacks()   # #162: the game moved on
-	# 3.3a fix: on the host a REMOTE activation FACT for the side on turn advances the token and
-	# broadcasts it — the guest's own hotseat_record_activation early-returns by design, so without
-	# this the turn froze on the guest's activation. Only the on-turn owner advances (3.3c will reject
-	# out-of-turn facts); the local (own) activation already advanced in its own door.
-	if _online_turn_room() and _turn_is_host() and game_unit != null and game_unit.is_activated \
-			and unit_owner_slot(game_unit.unit_properties) == _hotseat_side_on_turn():
-		await hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))
-	elif _online_turn_room() and _turn_is_host() and game_unit != null and game_unit.is_activated \
-			and unit_owner_slot(game_unit.unit_properties) != _hotseat_side_on_turn():
+	# Only the host settles an incoming activation. Guests mirror its token and corrections.
+	if not _online_turn_room() or not _turn_is_host() or game_unit == null or not game_unit.is_activated:
+		return
+	var slot := unit_owner_slot(game_unit.unit_properties)
+	var refusal := _seat_refusal(slot)
+	if refusal.is_empty():
+		await hotseat_record_activation(slot)
+	else:
 		# 3.3c: the token is authoritative — an OUT-OF-TURN activation fact is refused. The token
 		# stays put, the offending unit is un-activated again on the acting machine, and the off-turn
 		# line shows on both screens. Effects the acting machine already resolved and mirrored (e.g.
 		# wounds) are NOT rolled back — that is plan 3.7 (owner-allocated wounds).
-		_log_rule_event(BattleLog.Category.GENERAL,
-			hotseat_turn_refusal(unit_owner_slot(game_unit.unit_properties)), true)
-		game_unit.is_activated = false
-		game_unit.activation_round = 0
+		_log_rule_event(BattleLog.Category.GENERAL, HOTSEAT_TURN_MESSAGE % refusal.side, true)
+		game_unit.is_activated = refusal.activated
+		game_unit.activation_round = refusal.round
 		if network_manager != null and network_manager.has_method("broadcast_unit_activation"):
 			network_manager.broadcast_unit_activation(game_unit)
 
