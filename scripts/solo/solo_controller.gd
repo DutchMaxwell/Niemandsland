@@ -729,19 +729,26 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	# GF 3.6.1 p.2, Transport. Require a whole exit formation before unloading.
 	# The manager's fallback restores saved positions even when no formation fits.
 	var spots := army_manager.solo_disembark_positions(tr, unit, toward)
-	var ok := not spots.is_empty() and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
+	var fits := not spots.is_empty()
+	var placed := fits and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
+	# The rules core reports the exit and its shot window (`NmlCore.passenger_action`; GF 3.6.1 pp.1-2, Solo p.60).
+	# Advance is the AI's move preference; range and sight stay with the volley checks.
+	var answer: Dictionary = CoreActivation.rules_core().passenger_action(fits, placed, foe != null,
+		AiDecision.Action.ADVANCE)
+	var ok := bool(answer.get("disembarked", false))
+	if ok != placed:
+		push_error("passenger_action: core exit %s disagrees with the placement %s for %s" % [ok, placed, unit.get_name()])
 	record_decision({"kind": "mission", "unit": unit.get_name(),
 		"rule": "Official Solo rules p.58: units inside transports always disembark on their first activation (if possible); the exit is an Advance move action — the shot window stays open",
 		"candidates": [],
 		"chosen": ("disembarks from %s" % (tr.get_name() if tr != null else "transport")) if ok else "no room — stays inside",
 		"why": "cargo first-activation disembark" if ok else "no legal exit spot", "data": {}})
-	if not ok or foe == null:
-		return {"unit": unit, "target": null, "action": AiDecision.Action.HOLD, "disembarked": ok,
-			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
-			"dist_in": INF, "dangerous_models": 0}
-	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE, "disembarked": true,
-		"toward": AiDecision.Toward.ENEMY, "shoot": true, "can_shoot": true,
-		"dist_in": CoreActivation.melee_gap_in(unit, foe), "dangerous_models": 0}
+	var action := int(answer.get("action", AiDecision.Action.HOLD))
+	var moved := action != AiDecision.Action.HOLD and foe != null
+	return {"unit": unit, "target": foe if moved else null, "action": action, "disembarked": ok,
+		"toward": AiDecision.Toward.ENEMY, "shoot": bool(answer.get("shoot", false)),
+		"can_shoot": bool(answer.get("can_shoot", false)),
+		"dist_in": CoreActivation.melee_gap_in(unit, foe) if moved else INF, "dangerous_models": 0}
 
 
 func eligible_ai_units() -> Array:

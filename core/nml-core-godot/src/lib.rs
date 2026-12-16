@@ -4078,6 +4078,16 @@ impl NmlCore {
         nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
     }
 
+    /// The copies of `requested` (table records built from `step_activation`'s `beat_buffs_left`) still to land on a
+    /// unit holding `held` (`mods::beat_buffs_to_land`), as indices into `requested`.
+    #[func]
+    fn beat_buffs_to_land(&self, requested: VarArray, held: VarArray, rules_epoch: i64) -> PackedInt64Array {
+        let req: Vec<_> = requested.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        let got: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::beat_buffs_to_land(&req, &got, rules_epoch.max(0) as u32)
+            .into_iter().map(|i| i as i64).collect()
+    }
+
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
     /// or a non-dictionary entry reads nothing.

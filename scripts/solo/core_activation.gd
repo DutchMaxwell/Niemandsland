@@ -3322,11 +3322,13 @@ static func _land_marks_left(main, gu: GameUnit, d: Dictionary) -> void:
 				"duration": "once", "no_live_grant": true, "quiet": true})
 
 
-## Pre-attack beat buff / debuff records the core placed and left standing (`beat_buffs_left`): landed by count difference
-## through the table's own `_solo_utility_record` / `_solo_record_spell_mod` writer, so while the table still runs the beat
-## (default mode), the difference is 0 and nothing double-lands.
+## Pre-attack beat buff / debuff records the core placed and left standing (`beat_buffs_left`): the core's comparison
+## (`NmlCore.beat_buffs_to_land`) names the copies still to land against the unit's held records, landed through the
+## table's own `_solo_utility_record` / `_solo_record_spell_mod` writer, so while the table still runs the beat (default
+## mode), the difference is 0 and nothing double-lands.
 static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
-	var left := {}   # sig -> [count, name, effect]
+	var wanted: Array = []
+	var rows: Array = []   # [effect, name] per requested record
 	for b in d.get("beat_buffs_left", []):
 		var bd := b as Dictionary
 		var name := str(bd.get("name", ""))
@@ -3334,18 +3336,13 @@ static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 		var rec: Dictionary = main._solo_spell_rec(name, effect)
 		if rec.is_empty():
 			continue
-		var sig := rec_sig(rec)
-		var prev: Array = left.get(sig, [0, name, effect])
-		left[sig] = [int(prev[0]) + 1, name, effect]
-	var mods: Array = main._solo_spell_mods.get(gu.get_instance_id(), [])
-	for sig in left:
-		var held: int = mods.filter(func(rd: Variant) -> bool: return rec_sig(rd as Dictionary) == sig).size()
-		var want: int = int(left[sig][0])
-		if held >= want or (held > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_95_PARITY_BATCH):
-			continue
-		var quiet: Dictionary = (left[sig][2] as Dictionary).merged({"quiet": true})   # the core said the ACTIVE line
-		for _i in want - held:
-			main._solo_record_spell_mod(gu, str(left[sig][1]), quiet)
+		wanted.append(rec)
+		rows.append([effect, name])
+	var held: Array = main._solo_spell_mods.get(gu.get_instance_id(), [])
+	for i in rules_core().beat_buffs_to_land(wanted, held, AiActRecorder.rules_epoch):
+		var row: Array = rows[int(i)]
+		var quiet: Dictionary = (row[0] as Dictionary).merged({"quiet": true})   # the core said the ACTIVE line
+		main._solo_record_spell_mod(gu, str(row[1]), quiet)
 
 
 ## Teleport / Ethereal: when the core executed the activation's reposition (`teleport_used`), write the three table stamps

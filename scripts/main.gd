@@ -5909,32 +5909,21 @@ func _solo_defensive_grants(records: Array) -> Dictionary:
 	return CoreActivation.rules_core().defensive_grants(records, AiActRecorder.rules_epoch)
 
 
-## F4/NML-006 — spend every once-record on ONE unit that matches `roles` (role- and scope-filtered
-## exactly like the reads). Reverts the NML-006 side effects (grant overlay off, props stamps
-## recomputed), removes the paired library token and logs each spend (rules-must-log).
+## F4/NML-006 — spend the once-records the rules core picks on ONE unit for `roles`
+## (`NmlCore.spend_once_ids`; GF 3.6.1 p.2 Caster and Limited, Regeneration): role and scope in
+## order, `keep_spell`, `only` and the epoch's defensive grants, as original record indices.
+## Reverts the NML-006 side effects (grant overlay off, props stamps recomputed), removes the
+## paired library token and logs each spend (rules-must-log).
 func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: String = "", attacking: bool = false, only: Array = []) -> void:
 	var key := uu.get_instance_id()
 	var records: Array = _solo_spell_mods.get(key, [])
 	if records.is_empty():
 		return
+	var ids: PackedInt64Array = CoreActivation.rules_core().spend_once_ids(
+		records, roles, melee, keep_spell, attacking, only, AiActRecorder.rules_epoch)
 	var spent: Array = []
-	for role in roles:
-		var matching := AiSpell.mods_for(records, str(role), melee)
-		if matching.is_empty():
-			continue
-		var grants := _solo_defensive_grants(matching)
-		for i in matching.size():
-			var rd = matching[i]
-			if keep_spell != "" and str((rd as Dictionary).get("spell", "")) == keep_spell:
-				continue
-			if not only.is_empty() and not only.has(rd):
-				continue   # one-core landing: only the records the table placed after the capture (CoreActivation.land_late_once)
-			if attacking and grants.attacked.has(i):
-				continue   # G4-T10: the bearer own attack does not use an attacked-only grant
-			if str((rd as Dictionary).get("duration", "")) == "once" and not spent.has(rd):
-				if grants.regen.has(i) and not bool((rd as Dictionary).get("used", false)):
-					continue
-				spent.append(rd)
+	for i in ids:
+		spent.append(records[int(i)])
 	_solo_spend_records(uu, spent)
 
 
