@@ -615,7 +615,13 @@ func test_caster_payment_refuses_over_budget_interference_and_a_free_attempt() -
 	assert_str(str(over.get("why", ""))).contains("Witch holds 1 token(s) but High Tempest asks 2 of it")
 	var free_plan := plan.duplicate()
 	free_plan.merge({"boost": 0, "boost_sources": [], "interference": 0, "interference_sources": []}, true)
-	var free: Dictionary = AiEv.core.cast_payment(
-		_payment_request(free_plan, caster, units, {"Mage": 2, "Spears": 0}, 2, 0))
+	const PENDING_EPOCH_CAST_UNDERPAID := 160
+	var attempt := _payment_request(free_plan, caster, units, {"Mage": 2, "Spears": 0}, 2, 0)
+	attempt.rules_epoch = PENDING_EPOCH_CAST_UNDERPAID - 1
+	var earlier: Dictionary = AiEv.core.cast_payment(attempt)
+	assert_bool(bool(earlier.get("ok", false))).is_true()
+	assert_array(earlier.get("debits", [])).is_empty()
+	attempt.rules_epoch = PENDING_EPOCH_CAST_UNDERPAID
+	var free: Dictionary = AiEv.core.cast_payment(attempt)
 	assert_bool(bool(free.get("ok", true))).is_false()
 	assert_str(str(free.get("why", ""))).contains("High Tempest costs 2 token(s) but the plan asks 0")

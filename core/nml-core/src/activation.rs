@@ -962,7 +962,7 @@ const CAST_KINDS: [&str; 4] = ["damage", "buff", "debuff", "utility"];
 /// CC-5a/9c: why one planned cast cannot be taken, `None` when it can. The caster and every target are units of the roster, the caster
 /// holds a spell of that EXACT name, the spell's kind is one the core resolves, and `open` (a foe's owner may still answer) requires
 /// an interference probe or answer (`interference:<seq>:<caster>:<slot>`) in the transcript plus valid pool payers.
-fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastInput, t: &[Input]) -> Option<String> {
+fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastInput, t: &[Input], rules_epoch: u32) -> Option<String> {
     let Some(&ci) = state.roster.index.get(c.caster.as_str()) else { return Some(format!("cast {}: {} is no unit of this game", c.seq, c.caster)) };
     let caster = &statics[state.roster.profile[ci]];
     let Some(spell) = caster.spells.iter().find(|s| s.name == c.spell) else { return Some(format!("cast {}: {} has no spell named {}", c.seq, caster.name, c.spell)) };
@@ -1000,9 +1000,9 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastI
     if let Some(k) = (!c.conduit.is_empty()).then_some(&c.conduit).into_iter().chain(&c.conduit_shaken).find(|k| !state.roster.index.contains_key(k.as_str())) {
         return Some(format!("cast {}: {k} is no unit of this game (a conduit for {})", c.seq, c.spell));
     }
-    // CC-5b: the spell's actual cost floors the caster's threshold; boost and interference pay in listed order.
+    // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, c.boost,
-        &c.boost_sources, c.interference, &c.interference_sources, |key| state.roster.index.get(key).map(|&i| left[i])) {
+        &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
         Ok(debits) => debits,
         Err(err) => return Some(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
             state.roster.index.get(key).map_or_else(|| key.to_string(), |&i| statics[state.roster.profile[i]].name.clone())))),
@@ -1034,9 +1034,9 @@ fn damage_break(c: &CastInput, spell: &crate::rules::Spell) -> Option<String> {
 }
 
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence).
-fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input]) -> Option<(usize, String)> {
+fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Option<(usize, String)> {
     let mut left = state.casts.clone();
-    t.iter().enumerate().find_map(|(i, x)| if let Input::Cast(c) = x { cast_break(statics, state, &mut left, c, t).map(|why| (i, why)) } else { None })
+    t.iter().enumerate().find_map(|(i, x)| if let Input::Cast(c) = x { cast_break(statics, state, &mut left, c, t, rules_epoch).map(|why| (i, why)) } else { None })
 }
 
 /// P4.0-5: the ids of the Takedown model-pick choice (`takedown_model:<shooter>:<target>`) start with this.
@@ -1134,7 +1134,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // CC-5a: the static checks come first, each break with its own sentence at its cast's index, before any resolver: so before the
     // Dangerous die and before any token is spent.
-    if let Some((index, reason)) = cast_check(statics, state, t) {
+    if let Some((index, reason)) = cast_check(statics, state, t, seams.rules_epoch) {
         return ActStep::Refused { index, reason };
     }
     if t.get(1) == Some(&Input::Start) {

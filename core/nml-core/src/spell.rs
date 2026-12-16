@@ -142,11 +142,11 @@ impl CastPaymentError {
 }
 
 /// GF 3.6.1 pp. 1–2 Caster(X): ordered debits (threshold, boost, interference; zero spends skipped) from the
-/// spell's actual `cost` floor and selected payers against `balance`; an archived overpay keeps its recorded spend.
+/// selected payers against `balance`. Earlier epochs keep the planned threshold even below the spell's cost.
 #[allow(clippy::too_many_arguments)] // ordered payer lists and balance are the contract; a struct hides them at each call site
 pub fn cast_payment(
     cost: i64, caster: &str, threshold: i64, boost: i64, boost_sources: &[(String, i64)],
-    interference: i64, interference_sources: &[(String, i64)], balance: impl Fn(&str) -> Option<i64>,
+    interference: i64, interference_sources: &[(String, i64)], rules_epoch: u32, balance: impl Fn(&str) -> Option<i64>,
 ) -> Result<Vec<(String, i64)>, CastPaymentError> {
     for (what, want, payers) in [("boost", boost, boost_sources), ("interference", interference, interference_sources)] {
         let given = payers.iter().try_fold(0i64, |acc, p| acc.checked_add(p.1));
@@ -173,7 +173,7 @@ pub fn cast_payment(
         left.insert(key.clone(), held - n);
         if n > 0 { debits.push((key, n)); }
     }
-    if threshold >= 0 && threshold < cost {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CAST_UNDERPAID) && threshold < cost {
         return Err(CastPaymentError::Underpaid { cost, asked: threshold });
     }
     Ok(debits)
