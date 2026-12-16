@@ -1209,6 +1209,11 @@ pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
 /// closest models' bases. Older recordings keep the model-centre measures.
 pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: models at different elevations (standing heights more than
+/// 1" apart) keep coherency within 3". The move gate and the activation's Regroup check read that link as the coherency
+/// report does. Older recordings keep the flat 1" link in both.
+pub const PENDING_EPOCH_ELEVATION_COHERENCY: u32 = 162;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

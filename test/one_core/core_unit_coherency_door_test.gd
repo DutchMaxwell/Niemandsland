@@ -6,6 +6,8 @@ extends GdUnitTestSuite
 
 const INCH := 0.0254
 const FrozenLinkTable := preload("res://test/one_core/frozen_link_table.gd")
+## The core's `PENDING_EPOCH_ELEVATION_COHERENCY` (acts.rs).
+const ELEVATION_EPOCH := 162
 
 
 func _model_at(unit: GameUnit, index: int, pos: Vector3, yaw := 0.0) -> ModelInstance:
@@ -137,3 +139,22 @@ func test_node_less_models_stay_isolated_as_the_old_guard_read_them() -> void:
 		else:
 			assert_bool(is_inf(float(issue.chain_distance))).is_true()
 			assert_array([issue.model_a, issue.model_b]).is_equal([mixed.models[0], mixed.models[2]])
+
+
+## The activation's Regroup door (`NmlCore.regroup_required`) on the checker's own base rows. GF/AoF v3.6.0 p.12: two
+## models 2" apart edge to edge, one standing 2" up on a ruin floor, are coherent from the elevation epoch; below it the
+## moving chain is judged in the table plane and the unit must Regroup. A 1" step is the same elevation.
+func test_the_regroup_door_reads_the_elevation_link_from_its_epoch() -> void:
+	var props := {"base_size_round": 0, "base_is_oval": false}
+	var rows := func(gap_in: float, up_in: float) -> String:
+		var bases := []
+		for model in _unit(props, [Vector3.ZERO, Vector3(gap_in * INCH, up_in * INCH, 0)]).models:
+			bases.append(CoherencyChecker._base_row(model))
+		return JSON.stringify({"bases": bases}, "", false, true)
+	var core: Object = CoreActivation.rules_core()
+	assert_bool(core.regroup_required(rows.call(2.0, 2.0), "gf", ELEVATION_EPOCH - 1, false)) \
+		.override_failure_message("below the epoch: the flat 1 in link").is_true()
+	assert_bool(core.regroup_required(rows.call(2.0, 2.0), "gf", ELEVATION_EPOCH, false)) \
+		.override_failure_message("from the epoch: 3 in across elevation").is_false()
+	assert_bool(core.regroup_required(rows.call(2.0, 1.0), "gf", ELEVATION_EPOCH, false)) \
+		.override_failure_message("a 1 in step is the same elevation").is_true()

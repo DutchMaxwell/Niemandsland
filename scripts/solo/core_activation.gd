@@ -47,8 +47,9 @@ static func solo_activation_start(sc: SoloController, unit: GameUnit, whole := t
 
 
 ## Must `unit` Regroup at activation start? The rules core's answer (`NmlCore.regroup_required`; GF Core 3.6.1 p.1
-## Movement, GF Advanced 3.6.0 p.7 Unit Coherency): the moving chain (own models plus a joined hero) in the table plane,
-## 1" links and the book's span (inches) at the live epoch, no slack; a rigid regiment never diverts. Packs the bases
+## Movement, GF Advanced 3.6.0 p.7 Unit Coherency): the moving chain (own models plus a joined hero), 1" links (3" across a
+## different elevation from the core's elevation epoch, p.12) and the book's span (inches) at the live epoch, no slack; a
+## rigid regiment never diverts. Packs the bases
 ## as the coherency report does (`CoherencyChecker._base_row`), decides nothing.
 static func regroup_required(sc: SoloController, unit: GameUnit) -> bool:
 	var bases := []
