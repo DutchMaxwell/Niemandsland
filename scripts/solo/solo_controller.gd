@@ -1291,7 +1291,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	if army_manager == null:
 		return null
 	var weapons := _unit_weapons(ai_unit)
-	var base_range: int = _gate_reach_in(ai_unit)
+	var base_range: int = CoreActivation.joined_reach_in(self, ai_unit)
 	if base_range <= 0:
 		return null
 	var indirect := CoreActivation.indirect_waives(ai_unit, held)
@@ -1764,7 +1764,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	var centre := unit_centre(unit)
 	var tcentre := unit_centre(target_unit)
 	var enemy_dist := MoveIntent.distance_inches(centre, tcentre)
-	var shoot_range := _gate_reach_in(unit)   # +Royal Legion (wave 4); the living chain's longest gun from 73
+	var shoot_range := CoreActivation.joined_reach_in(self, unit)   # +Royal Legion (wave 4); the living chain's longest gun from 73
 	# Targeting an Aircraft costs -12" of range (GF v3.5.1, system-scoped) and Ranged Shrouding another
 	# -6" floored at 6" — every range gate below measures against THIS target, so both fold into the
 	# working range once, here.
@@ -1806,7 +1806,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
 		elif shoot_range > 0:
 			shoot_range = int(CoreActivation.reach_vs(self,
-				float(_gate_reach_in(unit)) + vr_range_in, target_unit))
+				float(CoreActivation.joined_reach_in(self, unit)) + vr_range_in, target_unit))
 			if not vr_unlocks:
 				record_decision({"kind": "target", "unit": unit.get_name(),
 					"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
@@ -2578,12 +2578,10 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target)) if target != null else INF
 	report["dist_in"] = d2
 	report["charge_from_in"] = charge_from   # pre-move distance — the charge gates' measure (edge gap from 73)
-	report["moved"] = action != AiDecision.Action.HOLD   # Indirect's -1 to hit fires when shooting after moving
-	# Not moving is a Hold (the human drop floor; the core's `effective_kind` reads the placement, not the declaration): an Advance or
-	# Rush the planner clamped to nothing left every model in place, so the volley after it is a held one on the table too.
-	if bool(report["moved"]) and (action == AiDecision.Action.ADVANCE or action == AiDecision.Action.RUSH) \
-			and not chain_moved_since(unit, chain_before):
-		report["moved"] = false
+	# The rules core's movement report (GF 3.6.1 pp. 1-2): Hold never moved, an Advance or Rush moved only when a model of
+	# its chain shifted, every other action moved. It is a movement fact; Regroup and Aircraft write their own reports.
+	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
+		PackedVector3Array(chain_positions(unit))))
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
 	if bool(report["moved"]):
 		var widened := MovementRangeController.move_band_rule_names_for_props(unit.unit_properties)
@@ -2715,7 +2713,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 		var rushes := verb == AiDecision.Action.RUSH
 		return ActIntent.make(unit, verb, null, point, rush if rushes else advance, false, {"to_objective": true,
 			"source": "player", "why": "player intent: rushes to a point" if rushes else "player intent: advances to a point"})
-	var shoot_range_in := CoreActivation.reach_vs(self, float(_gate_reach_in(unit)), target)
+	var shoot_range_in := CoreActivation.reach_vs(self, float(CoreActivation.joined_reach_in(self, unit)), target)
 	var enemy_dist_in := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target))
 	var quick_shot := CoreActivation.quick_shot(unit, target)
 	var extra := {"shoot_range_in": shoot_range_in, "enemy_dist_in": enemy_dist_in, "quick_shot": quick_shot,
@@ -3278,24 +3276,6 @@ func _living_member_weapons(gm: GameUnit) -> Array:
 			continue
 		out.append(ow)
 	return out
-
-
-## G4R2 F-T-SLACK (EPOCH_73_V36): the reach the shooting gates read — the longest gun of the LIVING chain (host
-## plus joined heroes), the list the volley itself fires (main._solo_all_weapons). Below 73 the host's own list.
-## AIG-G2 R4 (EPOCH_73_V36): each member's gun carries that MEMBER's own range bonus (the pairing the volley fires),
-## so a joined hero's own Increased Shooting Range lifts the gate for his gun and never for the host's.
-func _gate_reach_in(unit: GameUnit) -> int:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return AiArchetype.max_range_inches(_unit_weapons(unit)) + CoreActivation.range_bonus_in(self, unit)
-	var best := 0
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for mem in members:
-		var own_in := AiArchetype.max_range_inches(_living_member_weapons(mem as GameUnit))
-		if own_in > 0:
-			best = maxi(best, own_in + CoreActivation.range_bonus_in(self, mem as GameUnit))
-	return best
 
 
 ## Rules-must-log (Hero): when ONLY a joined hero's gun puts `target` in reach — the unit's own guns stop short of
@@ -5106,24 +5086,10 @@ func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_cont
 	return _door_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)
 
 
-## Where the unit's models (host + joined heroes) stand now — the "before" of `chain_moved_since`.
+## Where the unit's living models (host + joined heroes, in table order) stand now, in metres: the before and
+## after of the rules core's movement report (`intent_moved`).
 func chain_positions(unit: GameUnit) -> Array:
 	return _positions_of(_moving_models(unit))
-
-
-## True when any model of the unit's chain stands somewhere else than in `before` (taken with `chain_positions`;
-## the move executor's own 0.0005 m "nothing moved" threshold). `_execute_move` publishes its route in
-## `last_move_paths` even when the placement gate then hands every model back to its start (a dense rank has no
-## legal end spot for the per-model flow), so "a route was published" does not mean "the unit moved": the
-## consolidation log reads this instead and says what really happened.
-func chain_moved_since(unit: GameUnit, before: Array) -> bool:
-	var now := _positions_of(_moving_models(unit))
-	if now.size() != before.size():
-		return true
-	for i in range(now.size()):
-		if ((now[i] as Vector3) - (before[i] as Vector3)).length() > 0.0005:
-			return true
-	return false
 
 
 # === AI coordination — friendly line-of-fire yielding (round 7, finding 6, FIRST SLICE) =============
