@@ -17475,10 +17475,18 @@ func table_deploy_break(gu: GameUnit) -> String:
 		"outside_zone":
 			return "stands outside its deployment zone — units deploy fully within it"
 		"past_edge":
+			# Preserve a visible breach even when the displayed distance rounds to the limit.
+			var far := float(why["far_in"])
+			var limit := float(why["limit_in"])
+			var distance := ("%.1f" % far).trim_suffix(".0")
+			if distance.to_float() <= limit:
+				distance = "%.2f" % far
+				if distance.to_float() <= limit:
+					distance = ">" + distance
 			if scout:
-				return "stands %.1f\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [
-					float(why["far_in"]), slot, int(float(why["limit_in"]) - 12.0)]
-			return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [float(why["far_in"]), slot]
+				return "stands %s\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [
+					distance, slot, int(limit - 12.0)]
+			return "stands %s\" from P%d's table edge — units deploy fully within 12\" of it" % [distance, slot]
 	return ""
 
 
