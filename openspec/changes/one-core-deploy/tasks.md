@@ -259,3 +259,5 @@ existing deployment parity suites green with zero script errors.
 - [x] 15.9 refactor(deploy): which recorded zone a side's Re-Deployment scans in is the core's pick
   (`deployment::redeploy_side_zone`: the first recorded non-Scout row of the side, else the supplied full table), and
   `SoloController.redeployment_pass` hands one optional rectangle per row over.
+- [x] 15.10 refactor(rules): let the core decide whether a printed rule applies on the table and in simulation.
+  Keep the fallback for a missing mechanics map.

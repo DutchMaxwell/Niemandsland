@@ -2,7 +2,7 @@
 
 Serial pull requests. Start after this change and the shared Martial Prowess eligibility check merge.
 
-- [ ] 1.1 Add the starting army count behind the epoch 147 gate. First fail the four-unit loss
+- [x] 1.1 Add the starting army count behind the epoch 147 gate. First fail the four-unit loss
   and reserve cases on main. Check the second and third uses across reload, the epoch 146 replay
   and the epoch 147 result. Compare seeded games with and without a qualifying army.
 - [ ] 1.2 After 1.1, check every model behind the epoch 150 gate. First fail the joined hero
