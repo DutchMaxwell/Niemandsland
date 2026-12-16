@@ -1214,7 +1214,7 @@ impl NmlCore {
 
     /// Army order. After the five unit facts come the hero count, (alive, rule count) pairs and host fractions.
     #[func]
-    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64) -> VarDictionary {
+    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64, selected: i64) -> VarDictionary {
         let epoch = u32::try_from(epoch).unwrap_or(0);
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
@@ -1231,8 +1231,12 @@ impl NmlCore {
                 eligible.push(i as i64);
             }
         }
+        let start = (starting >= 0).then_some(starting);
+        let reopen = pool.reopen(uses, start, eligible.as_slice(), selected).map(|d| {
+            vdict! { "uses" => d.uses, "used" => d.used, "activated" => d.activated, "fatigued" => d.fatigued }
+        }).unwrap_or_default();
         vdict! { "ok" => true, "eligible" => &eligible, "starting" => pool.starting,
-            "open" => pool.open(uses, (starting >= 0).then_some(starting)) }
+            "open" => pool.open(uses, start), "reopen" => &reopen }
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
