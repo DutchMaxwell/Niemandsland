@@ -4266,6 +4266,13 @@ impl NmlCore {
         nml_core::spell::cast_target(cast_base(&base_target), boost, interference)
     }
 
+    /// The price of a player's cast attempt (`spell::cast_price`): the caster's tokens left after paying `threshold`,
+    /// or -1 when it holds fewer (the attempt is refused before any die).
+    #[func]
+    fn spell_cast_price(&self, tokens: i64, threshold: i64) -> i64 {
+        nml_core::spell::cast_price(tokens, threshold).unwrap_or(-1)
+    }
+
     /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).
     #[func]
     fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: Variant) -> f64 {

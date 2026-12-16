@@ -6094,17 +6094,17 @@ func _solo_expire_spell_tokens(expired: Dictionary = {}, core_decided: bool = fa
 
 ## #29a: true when `slot` fields at least one living caster with tokens left anywhere on the table -
 ## only then is "nobody may interfere" worth a log line (armies without casters stay quiet).
-func _solo_side_has_caster_tokens(slot: int) -> bool:
+func _solo_side_has_caster_tokens(slot: int, priced := {}) -> bool:
 	if opr_army_manager == null:
 		return false
 	for u in opr_army_manager.get_game_units_for_player(slot):
 		var unit := u as GameUnit
-		if unit and unit.is_caster() and unit.casts_current > 0 and unit.get_alive_count() > 0:
+		if unit and unit.is_caster() and int(priced.get(unit.get_instance_id(), unit.casts_current)) > 0 and unit.get_alive_count() > 0:
 			return true
 		if unit:
 			for h in unit.get_attached_heroes():
 				var hero := h as GameUnit
-				if hero and hero.is_caster() and hero.casts_current > 0 and hero.get_alive_count() > 0:
+				if hero and hero.is_caster() and int(priced.get(hero.get_instance_id(), hero.casts_current)) > 0 and hero.get_alive_count() > 0:
 					return true
 	return false
 
@@ -9280,7 +9280,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	for sp in spells:
 		var e := sp as Dictionary
 		entries.append({"entry": e, "text": str(live_text.get(str(e.get("name", "")), "")),
-			"enabled": member.casts_current >= int(e.get("threshold", 1))})
+			"enabled": int(AiEv.core.spell_cast_price(member.casts_current, int(e.get("threshold", 1)))) >= 0})   # the core prices it
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
@@ -9352,7 +9352,7 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
-	if member.casts_current < threshold:
+	if int(AiEv.core.spell_cast_price(member.casts_current, threshold)) < 0:   # GF v3.6.1 p.2 Caster: the core prices the attempt
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
 		return
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
@@ -9373,11 +9373,11 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var cond: Dictionary = solo_controller.caster_conduit(member)
 	cast["conduit"] = cond.get("unit")
 	cast["conduit_shaken"] = cond.get("shaken", [])
-	member.casts_current -= threshold   # the boost pool counts what is left after the attempt; restored synchronously before any await
 	_solo_log_shaken_lenders(own_slot)
-	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null)
-	var own_has_left := _solo_side_has_caster_tokens(own_slot)
-	member.casts_current += threshold
+	# The caster lends only what the attempt leaves (the core's price); its own count is never touched here.
+	var priced := {member.get_instance_id(): int(AiEv.core.spell_cast_price(member.casts_current, threshold))}
+	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null, priced)
+	var own_has_left := _solo_side_has_caster_tokens(own_slot, priced)
 	var pool := 0
 	for h in helpers:
 		pool += int((h as Dictionary)["tokens"])
