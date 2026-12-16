@@ -837,12 +837,69 @@ func test_core_dangerous_and_wound_morale_bindings_and_handle_hygiene(timeout :=
 	assert_int(int(r0["count"])).is_equal(3)
 	assert_int(int(r0["target"])).is_equal(6)
 	assert_int((r0["lines"] as Array).size()).is_equal(2)
+	assert_array(r0.get("spend_roles", [])).is_empty()
+	assert_str(str(r0.get("keep_spell", ""))).is_equal("")
 	var r1: Dictionary = core.call("step_dangerous", h, u.unit_id, {"dice": 3, "wreck": true, "cite": "GF 3.6"}, [[1, 4, 5]], "")
 	assert_str(str(r1["step"])).is_equal("done")
 	assert_int(int(r1["wounds_landed"])).is_equal(1)
+	var r2: Dictionary = core.call("step_dangerous", h, u.unit_id, {"dice": 3, "check_morale": true}, [[1, 1, 5]], "")
+	assert_str(str(r2["step"])).is_equal("need_roll")
+	assert_str(str(r2["kind"])).is_equal("morale")
+	assert_array(r2.get("spend_roles", [])).is_equal(["morale"])
+	assert_str(str(r2.get("keep_spell", ""))).is_equal("Great Banner")
 	core.release(int(r1.get("handle", 0)))
 	core.release(h)
 	assert_int(int(core.live_handles())).is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
+## U61 witness at the real dangerous caller: the morale face's spend decision comes from the core; the
+## dangerous face spends nothing, the empty owner roll still spends after the roll as today, a named
+## cause keeps Great Banner, the prompt order is dangerous then morale, and the hold names empty_roll.
+func test_morale_spend_decision_comes_from_the_core_at_the_roll_request(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		return
+	_reset_board([], _epoch0)
+	_online_host({GUEST_PEER: 2})
+	CoreActivation._choice_on["wound_alloc"] = false
+	var u := _make_unit(2, "BannerSquad", 4, 0.0, {}, RIFLE)
+	MoraleHarness.set_spell_mods(_main, u, [
+		{"spell": "Great Banner", "duration": "once", "scope": "", "morale_mod": 1},
+		{"spell": "Hex", "duration": "once", "scope": "", "morale_mod": -1},
+	])
+	var names := func() -> Array:
+		return SoloHarness.spell_mods_of(_main, u).map(func(r: Variant) -> String: return str((r as Dictionary).get("spell", "")))
+	var done := [false]
+	(func() -> void:
+		await DangerousHarness.run_dangerous(_main, u, 4, {"check_morale": true})
+		done[0] = true).call()
+	await _until(func() -> bool: return _requests().size() >= 1 or done[0])
+	assert_int(_requests().size()).override_failure_message("the dangerous face must ask for its roll: %s" % str(_requests())).is_equal(1)
+	var first: Dictionary = _requests()[0]["p"]
+	assert_str(str(first.get("kind", ""))).is_equal("dangerous")
+	assert_int(int(first.get("count", 0))).is_equal(4)
+	assert_int(int(first.get("target", 0))).is_equal(6)
+	assert_array(names.call()).override_failure_message("the dangerous face must not spend a morale grant").is_equal(["Great Banner", "Hex"])
+	SoloHarness.owner_roll_result(_main, int(first["req"]), [1, 1, 5, 6])
+	await _until(func() -> bool: return _requests().size() >= 2 or done[0])
+	assert_int(_requests().size()).override_failure_message("the morale face after the dangerous wounds must ask for its roll: %s" % str(_requests())).is_equal(2)
+	var second: Dictionary = _requests()[1]["p"]
+	assert_str(str(second.get("kind", ""))).is_equal("morale")
+	assert_int(int(second.get("count", 0))).is_equal(1)
+	assert_int(int(second.get("target", 0))).is_equal(5)
+	assert_array(names.call()).override_failure_message("the morale face must not spend before its owner answers").is_equal(["Great Banner", "Hex"])
+	var held_before := _held("held_dangerous", "empty_roll")
+	SoloHarness.owner_roll_result(_main, int(second["req"]), [])
+	await _until(func() -> bool: return done[0])
+	assert_bool(done[0]).override_failure_message("the empty morale roll must still settle and hold").is_true()
+	assert_array(names.call()).override_failure_message("an empty owner roll keeps the current consumption timing and Great Banner").is_equal(["Great Banner"])
+	var lines := _log_lines()
+	assert_int(lines.filter(func(l: Variant) -> bool: return str(l).contains("\"Hex\" on BannerSquad is consumed (applies once)")).size()) \
+		.override_failure_message("the spent Hex line is missing: %s" % [lines]).is_equal(1)
+	assert_bool(lines.any(func(l: Variant) -> bool: return str(l).contains("\"Great Banner\" on BannerSquad is consumed"))).is_false()
+	assert_int(_held("held_dangerous", "empty_roll") - held_before).is_equal(1)
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+	_end_session()
 	await E2EBoot.settle(get_tree())
 
 

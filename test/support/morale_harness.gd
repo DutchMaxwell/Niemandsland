@@ -73,8 +73,7 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 			["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"] if kind == "no_retreat"
 			else ["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
 		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"what": str(meta[1]), "label": owner})
-		if kind == "morale":
-			main._solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
+		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
 		if faces.is_empty():
 			core.release(h)
 			if kind == "morale":

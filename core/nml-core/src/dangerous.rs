@@ -3,7 +3,7 @@
 
 use crate::{
     acts::{rule_on, EPOCH_73_V36}, dice::{Roll, ShootResult}, io::Seams, landing::Landing,
-    logline::{Category, LogLine}, round::{step_morale, MoraleArgs, MoraleStep},
+    logline::{Category, LogLine}, round::{morale_face_spend, step_morale, MoraleArgs, MoraleStep},
     sim::{
         self, chain_snapshot, dangerous_dice, dangerous_wounds, hero_morale_available, land_chain_report,
         land_pool_picked, land_pool_wounds, morale_alive, morale_wounds_left, open_alloc_id,
@@ -65,7 +65,7 @@ pub struct DangerousArgs {
 
 #[derive(Debug)]
 pub enum DangerousStep {
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, lines: Vec<LogLine>, landings: Vec<Landing> },
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: &'static [&'static str], keep_spell: &'static str, lines: Vec<LogLine>, landings: Vec<Landing> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, regen_spent: Option<Vec<(usize, usize)>>, morale: Option<MoraleRun>, skip_great_banner: bool },
     Refused(String),
@@ -192,8 +192,10 @@ pub fn step_dangerous(
         (next, shot, wounds, wounds_landed, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
     match step {
-        Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
-            DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines, landings },
+        Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } => {
+            let (spend_roles, keep_spell) = morale_face_spend(kind, skip_gb);
+            DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, spend_roles, keep_spell, lines, landings }
+        }
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
         Step::Done((state, _, wounds, wounds_landed, regen_spent, pending, hero_ask, morale, morale_pending), lines, landings) => {
             if let Some(Pending::Bad(b)) = pending { return DangerousStep::Refused(b); }
@@ -273,6 +275,25 @@ mod tests {
         Rc::make_mut(&mut st.attached)[0].clear();
         Rc::make_mut(&mut st.attached_to)[1] = None;
         (st, statics)
+    }
+
+    #[test]
+    fn dangerous_reports_the_face_spend_decision_on_the_retry() {
+        let (st, statics) = squad_state(4, 1, 4);
+        let t = Terrain::absent();
+        let args = DangerousArgs { dice: 4, check_morale: true, ..Default::default() };
+        match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &[], "") {
+            DangerousStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
+                assert_eq!((kind, spend_roles, keep_spell), ("dangerous", &[][..], ""))
+            }
+            other => panic!("expected dangerous NeedRoll, got {other:?}"),
+        }
+        match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &[vec![1, 1, 5, 6]], "") {
+            DangerousStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
+                assert_eq!((kind, spend_roles, keep_spell), ("morale", &["morale"][..], "Great Banner"))
+            }
+            other => panic!("expected morale NeedRoll on the retry, got {other:?}"),
+        }
     }
 
     #[test]
