@@ -15730,20 +15730,15 @@ fn refresh_los_pairs(next: &mut State, parent: &State, terrain: &Terrain, seams:
 }
 
 /// Standalone effect hits (Trap / non-attack hit pools, `one-core-effects`): optionally rolls the
-/// D6+1 hit count, resolves saves and wound-ignore rules through `dice::resolve_breath_attack_with_tray`
+/// hit count (2D3 for traps from 155), resolves saves and wound-ignore rules through `dice::resolve_breath_attack_with_tray`
 /// with live defense context (`ctx_live`), marks/spends a once-per-game Regeneration grant at
 /// `EPOCH_73_V36+` when wounds come in, opens `choice_id` (`wound_alloc:effect:<key>:0`) when offered,
 /// and lands wounds with `EPOCH_73_V36` hero-spill and full chain reporting.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn tray_effect_hits(
     statics: &[UnitStatic],
     next: &mut State,
     ti: usize,
-    name: &str,
-    hits_dice: &str,
-    fixed_hits: i64,
-    ap: i64,
-    melee_defense: bool,
+    args: &crate::effect::EffectHitsArgs,
     choice_id: &str,
     seams: Seams,
     tray: &mut Tray,
@@ -15753,22 +15748,23 @@ pub(crate) fn tray_effect_hits(
         return (shot, 0, false);
     }
     let ut = &statics[next.roster.profile[ti]];
-    let hits = if hits_dice == "d6+1" {
+    let (name, ap, melee_defense) = (&args.name, args.ap, args.melee_defense);
+    let hits = if args.mission_trap || args.hits_dice == "d6+1" {
         tray.owner_next(Some(ti));
         tray.name_next("effect_hits");
-        let f = tray.roll(1);
-        let h = f[0] as i64 + 1;
-        shot.rolls.push(crate::dice::Roll { kind: "effect_hits", count: 1, target: 1, faces: f, owner: ut.name.clone() });
+        let (faces, h) = crate::effect::roll_hits(tray, args.mission_trap.then_some(seams.rules_epoch));
+        let count = faces.len() as i64;
+        shot.rolls.push(crate::dice::Roll { kind: "effect_hits", count, target: 1, faces, owner: ut.name.clone() });
         tray.say(|| LogLine {
             rule: "trap",
             category: Category::Combat,
             side: next.player[ti],
-            text: format!("{name}: {} takes {h} hits", ut.name),
+            text: format!("{name}: {} takes {h} hits{}", ut.name, if count == 2 { " (2D3)" } else { "" }),
             detail: None,
         });
         h
     } else {
-        fixed_hits
+        args.hits
     };
     if hits <= 0 {
         return (shot, 0, false);

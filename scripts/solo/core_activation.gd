@@ -707,7 +707,7 @@ static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array
 	return [id]
 
 
-## one-core-effects: resolve standalone effect hits (e.g. secret Trap D6+1 hits) through `NmlCore.step_effect_hits`.
+## one-core-effects: resolve standalone effect hits (e.g. secret Trap hits) through `NmlCore.step_effect_hits`.
 ## Throws dice on the table tray (host tray for effect hit count, owning player for saves/regeneration), asks the
 ## human owner for `wound_alloc:effect:<unit>:0` via `_owner_choice` (local or remote peer with drop fallback),
 ## lands all casualties via `land_step`, and releases every core handle.
@@ -747,7 +747,8 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			var target := int(r.get("target", 1))
 			var faces: Array = []
 			if kind == "effect_hits":
-				faces = await main._solo_tray_roll(count, target, label, "attack", "%s: D6+1 hits on %s" % [name, victim.get_name()])
+				var dice := "2D3" if count == 2 else "D6+1"
+				faces = await main._solo_tray_roll(count, target, label, "attack", "%s: %s hits on %s" % [name, dice, victim.get_name()])
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})

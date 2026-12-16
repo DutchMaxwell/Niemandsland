@@ -470,6 +470,24 @@ fn reveal_trap_rolls_d6_plus_one_hits_on_the_tray_and_none_without_one() {
 }
 
 #[test]
+fn trap_seizure_uses_two_d3_from_155_and_consumes_the_marker_once() {
+    for epoch in [154, 155] {
+        let mut statics = plain_statics();
+        statics[0].rules_epoch = epoch;
+        let (mut st, mut owners) = reveal_board(Some("trap"), 1);
+        let mut tray = Tray::seeded(11);
+        let (_, rolls) = apply_reveal_step(&statics, &mut st, &mut owners, Some(&mut tray));
+        let faces = Tray::seeded(11).roll(if epoch == 154 { 1 } else { 2 });
+        assert_eq!(rolls[0].faces, faces);
+        let hits = if epoch == 154 { i64::from(faces[0]) + 1 }
+            else { faces.iter().map(|f| i64::from(f.div_ceil(2))).sum() };
+        assert_eq!(rolls[1].count, hits);
+        assert!(st.markers_meta[0].destroyed);
+        assert!(apply_reveal_step(&statics, &mut st, &mut owners, Some(&mut tray)).1.is_empty());
+    }
+}
+
+#[test]
 fn table_drops_keep_marker_order_and_give_only_the_opponent_a_prompt() {
     use crate::mission::table_drops;
     let markers = [(true, "a".into(), Some(6.0)), (false, "a".into(), None),
