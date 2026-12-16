@@ -1180,6 +1180,12 @@ impl NmlCore {
         nml_core::round::next_on_turn(just_acted, n(left_own), n(left_other))
     }
 
+    /// Next solo action, with the human total including unspent passengers.
+    #[func]
+    fn solo_turn(&self, pending: i64, human: i64, ai: i64) -> i64 {
+        nml_core::round::solo_turn(pending, human, ai) as i64
+    }
+
     /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
     /// Ambush arrivals. `promises` = `{unit key: due round}` for every carrier waiting for its copy (the table's
     /// `reinforcement_due_round`): each enters as the core's promise, a fresh full-strength copy parked off the table.

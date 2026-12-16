@@ -6971,13 +6971,7 @@ static func archetype_role_label(archetype: int) -> String:
 
 
 static func alternation_next(pending_replies: int, human_eligible: int, ai_eligible: int) -> AltStep:
-	if ai_eligible <= 0:
-		return AltStep.END_ROUND if human_eligible <= 0 else AltStep.WAIT
-	if pending_replies > 0:
-		return AltStep.REPLY
-	if human_eligible <= 0:
-		return AltStep.TAIL
-	return AltStep.WAIT
+	return int(CoreActivation.rules_core().solo_turn(pending_replies, human_eligible, ai_eligible)) as AltStep
 
 
 ## The owed-AI-reply count at the START of a fresh round (field-test finding 7). Pending replies are a
