@@ -301,3 +301,32 @@ func test_round_begin_expires_round_spell_records_through_the_core(timeout := 24
 	assert_int(RoundSpellHelper.run_core_round_begin(_main)).is_equal(0)
 	assert_array(RoundSpellHelper.spell_names_of(_main, u2)).is_equal(["Once Buff", "Precision Target"])
 	await E2EBoot.settle(get_tree())
+
+
+func test_reserves_defer_the_opener_but_not_expiry_for_all_seats(
+		mode: String, held: bool, test_parameters := [
+			["solo", true], ["solo", false], ["hotseat", true], ["hotseat", false],
+			["arena", true], ["arena", false]]) -> void:
+	if mode == "arena":
+		_main.set_both_ai(true)
+	elif mode == "hotseat":
+		_main.solo_ai_slots = {}
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_layout(7)
+	_main.opr_army_manager.current_round = 1
+	var unit: GameUnit = _main.opr_army_manager.game_units.values()[0]
+	var reserve: GameUnit = _main.opr_army_manager.game_units.values().back()
+	reserve.unit_properties["ambush_reserve"] = held
+	RoundSpellHelper.place_mixed_records(_main, unit)
+	var lines: Array = []
+	var watch := func(e: Dictionary) -> void:
+		if e.text == "Round 2 begins":
+			lines.append(e.text)
+	_main.battle_log.entry_added.connect(watch)
+	var opener := RoundSpellHelper.run_core_round_begin(_main, 2)
+	_main.battle_log.entry_added.disconnect(watch)
+	assert_int(opener).is_equal(0 if held else 2)
+	assert_int(lines.size()).is_equal(0 if held else 1)
+	assert_array(RoundSpellHelper.spell_names_of(_main, unit)).is_equal(["Once Buff", "Precision Target"])
+	assert_array(RoundSpellHelper.token_names_of(_main, unit)).is_equal(["Once Buff"])
+	await E2EBoot.settle(get_tree())

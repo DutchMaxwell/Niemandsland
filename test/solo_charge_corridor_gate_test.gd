@@ -12,6 +12,17 @@ func before_test() -> void:
 	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
+func after_test() -> void:
+	OS.unset_environment("NML_AIFIX")
+	OS.unset_environment("NML_EVAL_VARIANT")
+	AiPlanner.opener_by_finish = false
+	AiPlanner.no_end_threat = false
+	BattleSim.morale_by_probability = false
+	BattleSim.reply_v2 = false
+	BattleSim.reply_skip_activated = false
+	BattleSim.reply_hold_gate = false
+
+
 func _unit(pid: int, unit_name: String, positions: Array, base: Dictionary = {}) -> GameUnit:
 	var unit := GameUnit.new()
 	unit.unit_id = unit_name.to_lower().replace(" ", "_")
@@ -201,4 +212,119 @@ func test_rejected_charge_record_says_which_clause_refused() -> void:
 	assert_array(failed).is_not_empty()
 	for name in failed:
 		assert_array(["arc_over_band", "residual_over_engage", "residual_over_remaining"]).contains([name])
+
+
+## Stop at intent dispatch so the declaration comparison leaves the board untouched.
+class DeclProbe extends SoloController:
+	func execute_intent(intent: Dictionary, _report: Dictionary) -> Dictionary:
+		return intent
+
+
+func _probe_controller(units: Array, walls: Array = []) -> DeclProbe:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	for unit in units:
+		army.game_units[(unit as GameUnit).unit_id] = unit
+	army.current_round = 1
+	var solo: DeclProbe = auto_free(DeclProbe.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	if not walls.is_empty():
+		solo.walls_provider = func() -> Array: return walls
+	return solo
+
+
+func _probe_witness(kind: String) -> Array:
+	var attacker: GameUnit
+	var target: GameUnit
+	var walls: Array = []
+	match kind:
+		"tied":
+			attacker = _unit(2, "Charger", [Vector3(-0.01, 0, 0), Vector3(0.01, 0, 0)])
+			target = _unit(1, "Target", [Vector3(0, 0, 0.28)])
+		"missing":
+			attacker = _unit(2, "Charger", [Vector3.ZERO])
+			target = _unit(1, "Target", [Vector3(0.28, 0, 0)])
+			target.models[0].node = null
+		"coincident":
+			attacker = _unit(2, "Charger", [Vector3.ZERO])
+			target = _unit(1, "Target", [Vector3.ZERO])
+		"tiny":
+			attacker = _unit(2, "Charger", [Vector3.ZERO])
+			target = _unit(1, "Target", [Vector3(0.000005, 0, 0)])
+		"legal":
+			attacker = _unit(2, "Charger", [Vector3.ZERO])
+			target = _unit(1, "Target", [Vector3(0.28, 0, 0)])
+		"blocked":
+			attacker = _unit(2, "Charger", [Vector3.ZERO])
+			target = _unit(1, "Target", [Vector3(0.28, 0, 0)])
+			walls = FULL_HEIGHT_WALL
+	_arm(attacker, [{"name": "CCW", "range": 0, "attacks": 2}])
+	_arm(target, [{"name": "CCW", "range": 0, "attacks": 2}])
+	return [_probe_controller([attacker, target], walls), attacker, target]
+
+
+## GF 3.6.1 p.1 Movement 107–112, p.1 Difficult Terrain 143–145 and p.1 Melee 152–155.
+## The probe permission is the table's `gap != INF and dir != ZERO` over the nearest shape pair.
+func test_core_charge_needs_probe_matches_the_table_on_every_witness() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_object(core).override_failure_message("NmlCore extension is not loaded").is_not_null()
+	assert_bool(core.has_method("charge_needs_probe")) \
+		.override_failure_message("NmlCore.charge_needs_probe is missing").is_true()
+	if not core.has_method("charge_needs_probe"):
+		return
+	var epoch := AiActRecorder.rules_epoch
+	for row in [
+		["tied", true, true, "", AiDecision.Action.CHARGE, ""],
+		["missing", false, true, "band", AiDecision.Action.RUSH, "out of charge band"],
+		["coincident", false, true, "", AiDecision.Action.CHARGE, ""],
+		["tiny", false, true, "", AiDecision.Action.CHARGE, ""],
+		["legal", true, true, "", AiDecision.Action.CHARGE, ""],
+		["blocked", true, false, "corridor", AiDecision.Action.RUSH, "corridor cannot reach contact"],
+	]:
+		var kind: String = row[0]
+		var witness := _probe_witness(kind)
+		var solo: DeclProbe = witness[0]
+		var attacker: GameUnit = witness[1]
+		var target: GameUnit = witness[2]
+		var band := 12.0
+		var gap := CoreActivation.melee_gap_in(attacker, target)
+		var nearest := solo.nearest_charge_vector(attacker, target)
+		var live_probe: bool = float(nearest.get("gap", INF)) != INF \
+			and nearest.get("dir", Vector2.ZERO) != Vector2.ZERO
+		var live_core: Object = solo._core_node_ready()
+		var h := CoreActivation.capture_sc(solo)
+		assert_int(h).override_failure_message("%s capture failed" % kind).is_not_equal(0)
+		var live_gate := CoreActivation.charge_gate(solo, attacker, target, band, gap, h)
+		var core_probe: bool = live_core.charge_needs_probe(h, attacker.unit_id, target.unit_id)
+		var core_gate: Dictionary = live_core.charge_gate(h, attacker.unit_id, target.unit_id, band, gap,
+			solo.unit_centre(attacker), solo.unit_centre(target), core_probe, epoch)
+		live_core.release(h)
+		assert_bool(core_probe).override_failure_message("%s probe" % kind).is_equal(bool(row[1]))
+		assert_bool(core_probe).override_failure_message("%s live probe" % kind).is_equal(live_probe)
+		assert_bool(bool(core_gate.get("ok", false))) \
+			.override_failure_message("%s gate %s" % [kind, core_gate]).is_true()
+		assert_bool(bool(core_gate["reachable"])).override_failure_message("%s reachable" % kind) \
+			.is_equal(bool(row[2]))
+		assert_str(str(core_gate["clause"])).override_failure_message("%s clause" % kind).is_equal(str(row[3]))
+		assert_bool(bool(live_gate["reachable"])).override_failure_message("%s live reachable" % kind) \
+			.is_equal(bool(core_gate["reachable"]))
+		assert_str(str(live_gate["clause"])).override_failure_message("%s live clause" % kind) \
+			.is_equal(str(core_gate["clause"]))
+		assert_bool(bool(live_gate["probed"])).override_failure_message("%s live probed" % kind) \
+			.is_equal(bool(core_gate["probed"]))
+		var live_why := solo.charge_illegal_why(attacker, target, band)
+		if str(row[5]).is_empty():
+			assert_str(live_why).override_failure_message("%s why" % kind).is_empty()
+		else:
+			assert_str(live_why).override_failure_message("%s why" % kind).contains(str(row[5]))
+		var intent := solo._act(attacker)
+		assert_int(int(intent.get("action", -1))).override_failure_message("%s action" % kind) \
+			.is_equal(int(row[4]))
+		solo.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+		solo._planner_intent = {"unit": attacker, "round": solo._current_round(), "target": target,
+			"action": {"kind": AiDecision.Action.CHARGE}, "expectation": {"before": 0.4, "after": 0.5},
+			"why": "adopted charge"}
+		var adopted := solo._act(attacker)
+		assert_int(int(adopted.get("action", -1))).override_failure_message("%s adopted" % kind) \
+			.is_equal(int(row[4]))
 

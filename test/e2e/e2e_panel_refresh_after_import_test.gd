@@ -210,3 +210,58 @@ func test_a_repeat_delivery_leaves_one_live_model_even_with_the_same_network_id(
 	var model: Node3D = mgr.get_game_unit_by_id("Repeated").models[0].node
 	assert_bool(is_instance_valid(model)).is_true()
 	assert_object(_main.object_manager.find_by_network_id(2000001)).is_same(model)
+
+
+func _answer_tray_prompt(replace: bool, questions: Array) -> void:
+	for child in get_tree().root.get_children():
+		if child is PromptCard and not child.is_queued_for_deletion():
+			for label in child.find_children("*", "Label", true, false):
+				if "Player 2" in label.text:
+					questions.append(label.text)
+			(child.ok_button if replace else child.cancel_button).pressed.emit()
+			return
+
+
+func test_a_departed_guests_models_need_confirmation(replace: bool, test_parameters := [[false], [true]]) -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	await flow.receive(_main, "Departed", 2000001)
+	var old := mgr.get_game_unit_by_id("Departed")
+	var tray: Node3D = mgr.army_trays[2]
+	assert_object(mgr.armies[2]).is_null()
+	var questions: Array = []
+	_answer_tray_prompt.call_deferred(replace, questions)
+	var local := _list_for(2, "Local", 1, 2)
+	await flow.accept(_main, local)
+	await E2EBoot.settle(get_tree())
+	assert_array(questions).is_equal(["Player 2 already has 1 model. Replace it?"])
+	assert_array(mgr.get_game_units_for_player(2)).has_size(1)
+	if replace:
+		assert_object(mgr.armies[2]).is_same(local)
+		assert_bool(is_instance_valid(old.models[0].node)).is_false()
+		assert_int(mgr.get_game_unit(local.units[0]).models.size()).is_equal(2)
+	else:
+		assert_object(mgr.armies[2]).is_null()
+		assert_object(mgr.army_trays[2]).is_same(tray)
+		assert_object(mgr.get_game_unit_by_id("Departed")).is_same(old)
+		assert_bool(is_instance_valid(old.models[0].node)).is_true()
+
+
+func _receive_before_answering(questions: Array) -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	await flow.receive(_main, "New guest", 2000002)
+	_answer_tray_prompt(true, questions)
+
+
+func test_replace_cannot_remove_a_different_army_that_arrived_during_the_prompt() -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	await flow.receive(_main, "Departed", 2000001)
+	var questions: Array = []
+	_receive_before_answering.call_deferred(questions)
+	await flow.accept(_main, _list_for(2, "Local", 1, 2))
+	await E2EBoot.settle(get_tree())
+	assert_array(questions).has_size(1)
+	assert_array(mgr.get_game_units_for_player(2)).has_size(1)
+	assert_object(mgr.get_game_unit_by_id("New guest")).is_not_null()
+	assert_object(mgr.armies[2]).is_null()

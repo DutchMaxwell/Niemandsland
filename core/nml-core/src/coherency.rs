@@ -163,6 +163,12 @@ pub fn unit_report(bases: &[Base], max_chain_in: f64, slack_in: f64) -> Report {
     rep
 }
 
+/// GF Advanced 3.6.0 p.7, Unit Coherency. The activation checks the moving chain in
+/// the table plane before choosing an action. Rigid regiments keep their block move.
+pub fn regroup_required(bases: &[Base], system: &str, rules_epoch: u32, regiment: bool) -> bool {
+    !regiment && !unit_report(bases, crate::rules::book(system).chain_in_at(rules_epoch), 0.0).valid
+}
+
 #[cfg(test)]
 #[path = "tests/coherency_report.rs"]
 mod tests;

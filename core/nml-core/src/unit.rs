@@ -1879,6 +1879,64 @@ pub struct UnitStatic {
     pub unimplemented: Vec<Unimplemented>,
 }
 
+pub struct AuraSource {
+    pub aura: String,
+    pub picks: Vec<String>,
+    pub members: Vec<(bool, Vec<String>)>,
+}
+
+/// AoFS 3.6.1 Beastmen, Piercing Charge Aura. Project the live table without
+/// mutating imported rules. Keep indices so unmarked table values stay intact.
+pub fn live_aura_rules(
+    target: &str, granted: &[String], rules: &[String], sources: impl IntoIterator<Item = AuraSource>,
+) -> (Vec<String>, Vec<usize>) {
+    let mut lost = Vec::new();
+    for source in sources {
+        if !source.picks.iter().any(|id| id == target)
+            || source.members.iter().any(|(alive, names)| *alive && names.contains(&source.aura))
+        {
+            continue;
+        }
+        let base = source.aura.strip_suffix(" Aura").unwrap_or(&source.aura);
+        let mark = format!("{base}{}", crate::rules::AURA_GRANT_MARK);
+        if granted.contains(&mark) && !lost.contains(&mark) {
+            lost.push(mark);
+        }
+    }
+    let keep = (0..rules.len()).filter(|&i| !lost.contains(&rules[i])).collect();
+    (lost, keep)
+}
+
+/// Ordered recipients and the writes still needed for one skirmish aura.
+pub struct BattleAuraPicks {
+    pub picks: Vec<String>,
+    pub grant: String,
+    pub add: Vec<String>,
+}
+
+/// AoFS 3.6.1, Beastmen, Piercing Charge Aura and siblings: up to two friends
+/// before battle. Keep the owner's order, filling only vacancies by the same
+/// nearest/key convention as command picks. Reloading never stacks a grant.
+pub fn battle_aura_picks(
+    bearer: &str, aura: &str, mut picks: Vec<String>, player: i64, at: [f64; 2],
+    rows: &[(String, i64, bool, [f64; 2])], has: impl Fn(&str, &str) -> bool,
+) -> BattleAuraPicks {
+    let slots = 2usize.saturating_sub(picks.len());
+    if slots > 0 {
+        let rest: Vec<_> = rows.iter().filter(|o| o.0 != bearer && !picks.contains(&o.0)).cloned().collect();
+        picks.extend(crate::rules::default_command_picks_of(player, at, &rest).into_iter().take(slots));
+    }
+    let base = aura.strip_suffix(" Aura").unwrap_or(aura);
+    let grant = format!("{base}{}", crate::rules::AURA_GRANT_MARK);
+    let mut add = Vec::new();
+    for key in &picks {
+        if !add.contains(key) && !has(key, &grant) {
+            add.push(key.clone());
+        }
+    }
+    BattleAuraPicks { picks, grant, add }
+}
+
 /// `AiShooting._has_rule` ai_shooting.gd:222-226 — exact rule name or its
 /// parametrised form (`GameUnit.rule_name_matches`), never a bare prefix
 /// ("Shred in Melee", "Surge Mark", "Rending in Melee Aura" are not plain
@@ -2722,6 +2780,25 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
             &format!("Fortified Aura: {} picks -> {}", picks.len(), picks.join(", ")),
         );
     }
+}
+
+/// GF 3.6.1 Daemons of Change, Split. The host and joined Heroes are one
+/// destroyed unit. Keep the first active member and its reach for each
+/// distinct printed entry, in discovery order, even after a declined offer.
+pub fn split_entries(
+    members: impl IntoIterator<Item = (Vec<String>, crate::rules::Entry)>,
+) -> Vec<(usize, String, f64)> {
+    let mut entries = Vec::new();
+    for (index, (rules, entry)) in members.into_iter().enumerate() {
+        for raw in rules {
+            if crate::rules::movement_rule_base_name(&raw) == "Split"
+                && !entries.iter().any(|(_, key, _)| key == &raw)
+            {
+                entries.push((index, raw, entry.param_f("place_in", 0.0)));
+            }
+        }
+    }
+    entries
 }
 
 /// A printed rule needs an automating primitive in its own system and faction.
@@ -7639,6 +7716,24 @@ pub struct ActionGate {
     pub shoot: bool,
     /// The rule that cut the action ("Immobile", "Artillery", "Cumbersome"), "" when nothing did.
     pub rule: String,
+}
+
+/// Solo p. 60, before the planner. The table checks the unit's adjusted reach once,
+/// then visits ranged weapons and their printed rules in order. A later plan may replace Hold.
+pub fn solo_hold_instruction(weapons: &[Weapon], reach_in: i64, distance_in: f64, indirect_enabled: bool,
+    action: i64, shoot: bool) -> ActionGate {
+    if reach_in > 0 && distance_in <= reach_in as f64 {
+        for weapon in weapons.iter().filter(|w| w.range > 0.0) {
+            for label in &weapon.rules {
+                // Same strip_edges and parenthesised qualifier as GameUnit.rule_name_matches.
+                let rule = crate::rules::movement_rule_base_name(label);
+                if rule == "Relentless" || (rule == "Indirect" && indirect_enabled) {
+                    return ActionGate { action: crate::sim::HOLD, shoot: true, rule: rule.to_owned() };
+                }
+            }
+        }
+    }
+    ActionGate { action, shoot, rule: String::new() }
 }
 
 /// The action limits of GF / AoF 3.5.1 p.13 (Immobile, and Artillery below `EPOCH_73_V36`: "may only use Hold

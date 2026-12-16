@@ -51,6 +51,7 @@ class FakeTerrain extends Node:
 class FakeMain extends Node:
 	signal human_attack_resolved(attacker: GameUnit, melee: bool)
 	signal human_cast_resolved(unit: GameUnit)
+	signal lesson_round_scored(round_number: int, previous: Array, owners: Array)
 	var solo_controller: Node = null
 	var verdict := "Draw"
 	func _solo_lesson_verdict() -> String:
@@ -320,3 +321,46 @@ func test_battle_log_counts_the_strikers_tag() -> void:
 	log_node.entry_added.emit({"text": "Warriors strikes with CCW at Alpha Squad — 6 hits"})
 	var snap := facts.snapshot()
 	assert_int(snap.counters.get("strike:target", 0)).is_equal(1)
+
+
+func test_marker_result_belongs_to_the_scoring_round() -> void:
+	var main: FakeMain = auto_free(FakeMain.new())
+	var army: FakeArmy = auto_free(FakeArmy.new())
+	var table: FakeTerrain = auto_free(FakeTerrain.new())
+	add_child(table)
+	table.objs = [Vector3.ZERO]
+	var unit := _unit("special", [Vector3.ZERO])
+	army.units = [unit]
+	var facts := Facts.new()
+	facts.setup({"main": main, "army_manager": army, "terrain_overlay": table})
+	var args := {"tag": "special", "index": 0, "from": 0, "to": 1, "when": "opening", "inches": 3.0}
+	var step := {"all": [{"check": "marker_result", "args": args}]}
+	var base := facts.snapshot()
+	main.lesson_round_scored.emit(1, [1], [1])
+	assert_bool(LessonChecks.passes(step, facts.snapshot(), base)).is_false()
+	main.lesson_round_scored.emit(1, [0], [1])
+	var seized := facts.snapshot()
+	assert_bool(LessonChecks.passes(step, seized, base)).is_true()
+	assert_bool(LessonChecks.passes(step, seized, seized)).is_false()
+	unit.unit_properties.ambush_arrived_round = 2
+	args.when = "arrival"
+	args.to = 0
+	main.lesson_round_scored.emit(2, [0], [0])
+	var arrival := facts.snapshot()
+	assert_bool(LessonChecks.passes(step, arrival, seized)).is_true()
+	args.when = "later"
+	assert_bool(LessonChecks.passes(step, arrival, seized)).is_false()
+	args.to = 1
+	main.lesson_round_scored.emit(3, [0], [1])
+	assert_bool(LessonChecks.passes(step, facts.snapshot(), arrival)).is_true()
+	args.from = 2
+	args.to = 0
+	main.lesson_round_scored.emit(3, [2], [0])
+	assert_bool(LessonChecks.passes(step, facts.snapshot(), arrival)).is_true()
+	unit.models[0].node.global_position.x = 1.0
+	main.lesson_round_scored.emit(3, [2], [0])
+	unit.models[0].node.global_position.x = 0.0
+	assert_bool(LessonChecks.passes(step, facts.snapshot(), arrival)).is_false()
+	# Missing the next scoring opportunity cannot earn the same step two rounds later.
+	main.lesson_round_scored.emit(4, [2], [0])
+	assert_bool(LessonChecks.passes(step, facts.snapshot(), arrival)).is_false()

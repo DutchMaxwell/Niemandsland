@@ -1303,8 +1303,8 @@ func test_human_attack_completes_activation_unless_pretoggled() -> void:
 	# un-activated and the radial offered a second volley — the double-shoot exploit. Now any resolved
 	# attack consumes the activation; only a pre-toggled unit (AI already replied) is never
 	# double-counted.
-	assert_bool(SoloController.human_attack_completes_activation(false)).is_true()   # survivor OR wiped → complete
-	assert_bool(SoloController.human_attack_completes_activation(true)).is_false()   # pre-toggled → no double count
+	assert_bool(CoreActivation.rules_core().human_attack_completion(false, false, false).activate).is_true()   # survivor OR wiped → complete
+	assert_bool(CoreActivation.rules_core().human_attack_completion(true, false, false).activate).is_false()   # pre-toggled → no double count
 
 
 # === Field-test round 6, finding 6: terrain rest checks use the base OUTER EDGE, not the centre ===

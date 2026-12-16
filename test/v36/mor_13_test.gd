@@ -114,3 +114,73 @@ func test_caster_overrides_win_before_the_clamp_and_sight_check() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	assert_array(_pool_ids(table, 2)).is_empty()
 	assert_int(solo.caster_cast_target(table["caster"], true)).is_equal(4)
+
+
+func test_lending_indices_match_the_table_for_both_sides_and_sight_epochs() -> void:
+	var core: Object = AiEv.core
+	assert_bool(core.has_method("spell_lenders")).is_true()
+	if not core.has_method("spell_lenders"):
+		return
+	var table := _hidden_table()
+	var solo: SoloController = table.solo
+	var caster: GameUnit = table.caster
+	var hero := _unit(2, "hero", 4)
+	hero.casts_current = 1
+	EquipmentDistributor.attach_hero_to_unit(hero, caster)
+	var empty := _unit(2, "empty", 1)
+	empty.casts_current = 0
+	var cell := _unit(2, "cell", 10)
+	var shaken := _unit(2, "shaken", 8)
+	var dual := _unit(2, "dual", 18)
+	for u in [cell, shaken, dual]:
+		u.unit_properties.special_rules = ["Spell Accumulator(2)"]
+	dual.unit_properties.special_rules.append("Caster(2)")
+	shaken.is_shaken = true
+	dual.is_shaken = true
+	for u in [hero, empty, cell, shaken, dual]:
+		solo.army_manager.game_units[u.unit_id] = u
+	for epoch in [AiActRecorder.EPOCH_72_PLAYTEST_RULES, AiActRecorder.EPOCH_73_V36]:
+		AiActRecorder.rules_epoch = epoch
+		for side in [1, 2]:
+			var rows := []
+			var members := []
+			for host in solo.army_manager.get_game_units_for_player(side):
+				for u in [host] + host.get_attached_heroes():
+					var d := MoveIntent.distance_inches(solo.unit_centre(caster), solo.unit_centre(u))
+					members.append(u)
+					rows.append({"id": u.get_instance_id(), "tokens": u.casts_current, "d": d,
+						"live": true, "host_live": true, "held": false, "same": host == caster,
+						"caster": u.is_caster(), "battery": u.has_special_rule("Spell Accumulator"),
+						"blocked": u.is_shaken})
+			var hidden := func(_i: int) -> bool: return false
+			var indices: PackedInt64Array = core.spell_lenders(
+				rows, caster.get_instance_id(), 18.0, epoch, hidden)
+			var answer := []
+			for i in indices:
+				answer.append({"unit": members[i], "tokens": rows[i].tokens, "d": rows[i].d})
+			assert_array(answer).is_equal(solo._aura_casters(side, caster, caster))
+			if side == 2:
+				var ids := answer.map(func(r: Dictionary): return r.unit.unit_id)
+				assert_array(ids).is_equal(["hero"] if epoch == AiActRecorder.EPOCH_72_PLAYTEST_RULES \
+					else ["hero", "helper", "cell", "dual"])
+	caster.unit_properties.erase("attached_heroes")
+	hero.unit_properties.erase("attached_to")
+
+
+func test_nearest_first_draw_keeps_equal_distance_members_in_roster_order() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var table := _hidden_table()
+	var solo: SoloController = table.solo
+	var near := _unit(2, "near", 5)
+	near.casts_current = 1
+	var held := _unit(2, "held", 1)
+	held.unit_properties.ambush_reserve = true
+	var cell := _unit(2, "cell", 12.01)
+	cell.unit_properties.special_rules = ["Spell Accumulator(2)"]
+	for u in [_unit(2, "tie", -10), near, held, cell]:
+		solo.army_manager.game_units[u.unit_id] = u
+	var pool := solo._aura_casters(2, table.caster, table.caster)
+	var paid := SoloController._draw_aura_tokens(pool, 4)
+	var balance := func(row): return [row.unit.unit_id, row.tokens]
+	assert_array(pool.map(balance)).is_equal([["near", 1], ["helper", 2], ["tie", 2]])
+	assert_array(paid.map(balance)).is_equal([["near", 1], ["helper", 2], ["tie", 1]])

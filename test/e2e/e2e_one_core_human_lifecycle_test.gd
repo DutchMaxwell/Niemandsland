@@ -157,6 +157,47 @@ func _press(label: String) -> void:
 	assert_bool(false).override_failure_message("no %s button on the card: %s" % [label, _card_buttons()]).is_true()
 
 
+func test_finished_table_keeps_cards_but_closes_unused_orders() -> void:
+	var wheel: Node = _main.radial_menu_controller
+	await _present(_a)
+	assert_array(_card_buttons()).is_equal(["Activate"])
+	assert_bool(_main.solo_combat_available(_a)).is_true()
+	wheel.open_menu(Vector2(640, 360), [_a.models[0].node])
+	assert_bool(wheel.is_menu_open()).is_true()
+	RoundHarness.finish_match(_main)
+	await E2EBoot.settle(get_tree())
+	assert_bool(wheel.is_menu_open()).is_false()
+	assert_array(_card_buttons()).is_empty()
+	await _present(_b)
+	assert_object(_main.unit_dock.get_presented_unit()).is_same(_b)
+	assert_array(_card_buttons()).is_empty()
+	wheel.open_menu(Vector2(640, 360), [_b.models[0].node])
+	assert_bool(wheel.is_menu_open()).is_false()
+	assert_bool(_main.solo_combat_available(_b)).is_false()
+	await wheel.card_start_activation(_b)
+	assert_bool(CoreActivation.session_open(_b.unit_id)).is_false()
+	await _main.core_activation_start(_a)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+	await _main.solo_begin_targeting(_a, false)
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+
+
+func test_finished_table_refuses_a_late_shot_and_an_ai_reply() -> void:
+	await _main.core_activation_start(_a)
+	await _main.solo_begin_targeting(_a, false)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(_a)
+	RoundHarness.finish_match(_main)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	await SoloHarness.fire(_main, _a, _foe)
+	assert_bool(_a.is_activated).is_false()
+	assert_int(_foe.get_alive_count()).is_equal(5)
+	_foe.is_activated = false
+	var reply := await SoloHarness.activate_one_ai(_main)
+	assert_object(reply).is_null()
+	assert_bool(_foe.is_activated).is_false()
+
+
 func test_a_computer_card_cannot_spend_its_reply_with_activate() -> void:
 	await _present(_foe)
 	_press("Activated")   # the separate marker can still undo a spent flag
@@ -200,6 +241,36 @@ func test_a_unit_that_was_not_started_moves_only_after_activate() -> void:
 	assert_array(_poses(_a)).override_failure_message("the started unit did not move").is_not_equal(at)
 	assert_int(int(_a.unit_properties.get("moved_round", -1))).is_equal(1)
 	assert_int(_lines("Activate Rifles first.")).override_failure_message("a second refusal").is_equal(1)
+
+
+func _notice_visible(text: String) -> bool:
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == text and child.is_visible_in_tree():
+			return true
+	return false
+
+
+func test_activate_retires_its_own_advice_but_keeps_the_log() -> void:
+	await _drag(_a, 1.0)
+	await _present(_a)
+	assert_bool(_notice_visible("Activate Rifles first.")).is_true()
+	_press("Activate")
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+	assert_array(_card_buttons()).contains(["End activation"])
+	assert_bool(_notice_visible("Activate Rifles first.")).override_failure_message(
+		"The active unit still asks to be activated").is_false()
+	assert_int(_lines("Activate Rifles first.")).is_equal(1)
+
+
+func test_activate_preserves_newer_advice_for_another_unit() -> void:
+	await _drag(_a, 1.0)
+	await _drag(_b, 1.0)
+	await _present(_a)
+	_press("Activate")
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+	assert_bool(_notice_visible("Activate Scouts first.")).is_true()
 
 
 ## Live test 24.11. (LOG-SPAM): every click on a unit that was not started is a drag attempt, and each one wrote the same

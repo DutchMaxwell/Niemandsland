@@ -131,3 +131,15 @@ fn overlapping_bases_read_as_zero_gap() {
     };
     assert_eq!(gap_in(&a, &b), 0.0);
 }
+
+#[test]
+fn regroup_uses_the_starting_chain_and_the_recorded_books_span() {
+    let eight = line(10, 0.95);
+    assert!(!regroup_required(&eight, "gf", 98, false));
+    assert!(regroup_required(&eight, "aofs", 98, false));
+    assert!(regroup_required(&eight, "gff", 97, false));
+    assert!(!regroup_required(&eight, "gff", 98, false));
+    let split = [at(0.0, 0.0), at(1.005, 0.0)];
+    assert!(regroup_required(&split, "gf", 98, false));
+    assert!(!regroup_required(&split, "gf", 98, true));
+}

@@ -273,6 +273,19 @@ fn nearest_charge_vector(state: &State, from: &[Mover], to: &[Mover]) -> (f64, V
     ChargePose { state, positions: &[] }.nearest(from, to)
 }
 
+/// GF 3.6.1 p.1 Movement 107–112, Difficult Terrain 143–145 and Melee 152–155:
+/// a charge reaches base contact only when a charger base is within the band.
+/// The declaration gate's probe permission is the table's `gap != INF and
+/// dir != ZERO` over the nearest shape pair (`CoreActivation.charge_gate`):
+/// missing bases and coincident/tiny centres keep the degenerate fallback.
+pub fn charge_needs_probe(state: &State, si: usize, ti: usize) -> bool {
+    if si >= state.units() || ti >= state.units() {
+        return false;
+    }
+    let (gap, dir) = nearest_charge_vector(state, &movers_of(state, si), &movers_of(state, ti));
+    gap.is_finite() && dir != [0.0, 0.0]
+}
+
 /// The same footprint query serves charge aim and the final post-move snap.
 struct ChargePose<'a> {
     state: &'a State,
@@ -3744,3 +3757,6 @@ pub(crate) mod tests {
     }
 }
 
+#[cfg(test)]
+#[path = "../tests/charge_probe.rs"]
+mod charge_probe_tests;

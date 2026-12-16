@@ -176,3 +176,72 @@ func test_a_cast_target_outside_the_weapon_range_is_legal_and_the_line_agrees() 
 			"_solo_hover_sighted_count still answers with the caster's WEAPON range (12\") instead of " +
 			"reading the candidate set the cast gate built from the spell's 18\".") \
 		.is_greater(0)
+
+
+## Supply a settled placement inside execute_intent without asking the planner to walk a fraction
+## of a millimetre. The chain snapshots, movement report and screened target query are real.
+class LandingController extends SoloController:
+	var land: Callable
+
+	func _move_toward(_unit: GameUnit, _goal: Vector3, _inches: float, _contact: bool,
+			_charge_target: GameUnit = null) -> int:
+		land.call()
+		return 0
+
+	func _charge_move(_unit: GameUnit, _target: GameUnit, _band_in: float) -> int:
+		return 0
+
+
+func test_indirect_sight_reads_the_settled_movement_report() -> void:
+	_wall_between(_main.terrain_overlay)
+	var enemy := _armed_unit(1, "Hidden", Vector3(0.3, 0, 0), [])
+	var gun := _armed_unit(2, "Launcher", Vector3(-0.3, 0, 0), ["Indirect"])
+	var hero := _armed_unit(2, "Hero", Vector3(-0.34, 0, 0), [])
+	for u in [gun, hero, enemy]:
+		u.unit_properties.game_system = "gf"
+	gun.unit_properties.attached_heroes = [hero]
+	hero.unit_properties.attached_to = gun
+	var sc: LandingController = auto_free(LandingController.new())
+	add_child(sc)
+	sc.setup(_main.opr_army_manager, null, null, 1, 2)
+	sc.unit_los_checker = _main.solo_controller.unit_los_checker
+	var profile := {"indirect": true, "rules": ["Indirect"], "range_in": 36.0, "attacks": 2}
+	var core := CoreActivation.rules_core()
+	assert_bool(SoloHarness.volley_target(_main, gun, {"range_in": 36.0}, false) == null).is_true()
+	# Action, joined model height in metres, joined model lost, expected movement.
+	# Vector3 rounds 0.000500 slightly above the double-precision cutoff.
+	for row in [
+		[AiDecision.Action.HOLD, 0.0, false, false],
+		[AiDecision.Action.ADVANCE, 0.0, false, false],
+		[AiDecision.Action.RUSH, 0.0, false, false],
+		[AiDecision.Action.ADVANCE, 0.000499, false, false],
+		[AiDecision.Action.ADVANCE, 0.000500, false, true],
+		[AiDecision.Action.RUSH, 0.000501, false, true],
+		[AiDecision.Action.ADVANCE, 0.0, true, true],
+		[AiDecision.Action.CHARGE, 0.0, false, true],
+		[AiDecision.Action.ADVANCE, 0.000501, false, true],
+		[AiDecision.Action.RUSH, 0.000499, false, false],
+		[AiDecision.Action.RUSH, 0.0, true, true],
+	]:
+		var member := hero.models[0] as ModelInstance
+		member.is_alive = true
+		member.node.global_position.y = 0.0
+		sc.land = func() -> void:
+			member.node.global_position.y = row[1]
+			member.is_alive = not row[2]
+		var before := sc.chain_positions(gun)
+		var report := sc.execute_intent({"unit": gun, "action": row[0], "target": enemy,
+			"goal": sc.unit_centre(gun), "to_objective": true, "source": "ai",
+			"shoot": row[0] in [AiDecision.Action.HOLD, AiDecision.Action.ADVANCE], "shoot_range_in": 36.0}, ActIntent.blank_report(gun))
+		var moved: bool = report.moved
+		assert_bool(moved).is_equal(row[3])
+		# The earlier fire gate uses declared Hold. Probe the picker even when the gate is shut.
+		assert_bool(report.can_shoot).is_equal(row[0] == AiDecision.Action.HOLD)
+		var target := SoloHarness.volley_target(_main, gun, profile, moved)
+		assert_bool(target == (null if row[3] else enemy)).is_true()
+		var answer: bool = core.intent_moved(row[0], PackedVector3Array(before),
+			PackedVector3Array(sc.chain_positions(gun)))
+		assert_bool(answer).is_equal(moved)
+		assert_bool(SoloHarness.volley_target(_main, gun, profile, answer) == target).is_true()
+	hero.unit_properties.erase("attached_to")
+	gun.unit_properties.erase("attached_heroes")

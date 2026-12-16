@@ -14,7 +14,7 @@ extends Control
 ## - Display only: reads the round, the phase and whose turn it is; changes no rule, simulation or
 ##   network state. Round, phase and turn were shown nowhere on screen before.
 
-enum Turn { NONE, YOURS, OPPONENT }   # NONE = hotseat / multiplayer: nobody tracks turns there
+enum Turn { NONE, YOURS, OPPONENT, FINISHED }   # NONE = hotseat / multiplayer: nobody tracks turns there
 
 const MARGIN := 10   # from the screen edge, like the menu button
 const HANDOFF_PULSE_S := 0.45
@@ -210,6 +210,8 @@ func show_state(rnd: int, deploying: bool, turn: int, handoff: String = "") -> v
 	_state.tooltip_text = ""
 	if deploying or turn == Turn.NONE:
 		HouseStyle.set_chip(_state, "DEPLOYMENT" if deploying else "PLAYING", HouseStyle.CHIP)
+	elif turn == Turn.FINISHED:
+		HouseStyle.set_chip(_state, "GAME OVER", HouseStyle.CHIP)
 	elif turn == Turn.YOURS:
 		HouseStyle.set_chip(_state, "YOUR TURN", HouseStyle.CHIP_TURN)
 	else:
@@ -228,10 +230,12 @@ func show_link(state: int) -> void:
 			HouseStyle.set_chip(_link, "CONNECTION LOST", HouseStyle.CHIP_ENEMY)
 
 
-## Solo only: the AI's activation chain running = its turn, otherwise yours.
+## A finished solo table stays open for inspection after the result is dismissed.
 func _turn() -> int:
 	if (_main.get(&"solo_ai_slots") as Dictionary).is_empty():
 		return Turn.NONE
+	if bool(_main.get(&"_solo_game_finished")):
+		return Turn.FINISHED
 	return Turn.OPPONENT if bool(_main.get("_solo_ai_busy")) else Turn.YOURS
 
 

@@ -159,7 +159,7 @@ func test_finishing_the_tutorial_gives_the_table_its_autosave_back(timeout := 60
 class StubLoader extends Node:
 	var loaded_paths: Array = []
 
-	func load_game(path: String) -> Error:
+	func load_game(path: String, _prepare_models: Callable = Callable()) -> Error:
 		loaded_paths.append(path)
 		return OK
 
