@@ -268,3 +268,20 @@ fn spend_once_ids_mirror_the_tables_spend_loop() {
     assert_eq!(spend_once_ids(&grants, &grant_role, true, "", false, &[], 73), vec![0, 1, 3]);
     assert_eq!(spend_once_ids(&grants, &grant_role, true, "", true, &[], 72), vec![0, 1, 2, 3]);
 }
+
+#[test]
+fn late_once_ids_keep_occurrences_of_the_capture() {
+    let rec = |spell: &str, duration: &str| TableMod { spell: spell.into(), duration: duration.into(), ..Default::default() };
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    let records = [rec("Mark", "once"), rec("Ward", "once"), rec("Mark", "once"), rec("Aura", "round"), rec("Cast", "once")];
+    let sigs = s(&["m", "w", "m", "a", "c"]);
+    assert_eq!(late_once_ids(5, 5, &s(&["m", "w"]), &sigs, &records, &[]), vec![2, 4], "the second equal Mark came late");
+    assert_eq!(late_once_ids(5, 5, &s(&["w", "m"]), &sigs, &records, &[]), vec![2, 4], "the capture's order does not matter");
+    assert_eq!(late_once_ids(5, 5, &s(&["m", "m", "w", "c"]), &sigs, &records, &[]), Vec::<usize>::new(), "all known");
+    assert_eq!(late_once_ids(5, 5, &[], &sigs, &records, &[]), vec![0, 1, 2, 4], "an empty capture: every once record is late");
+    assert_eq!(late_once_ids(5, 5, &s(&["m"]), &sigs, &records, &s(&["Cast", "Mark"])), vec![1], "a cast's spell is never late");
+    assert_eq!(late_once_ids(5, 5, &s(&["c", "w"]), &sigs, &records, &s(&["Cast"])), vec![0, 2], "a skipped record still answers its known copy");
+    assert_eq!(late_once_ids(5, 5, &s(&["a"]), &sigs, &records, &[]), vec![0, 1, 2, 4], "a non-once record answers nothing");
+    assert_eq!(late_once_ids(6, 5, &[], &sigs, &records, &[]), Vec::<usize>::new(), "a stale capture says nothing");
+    assert_eq!(late_once_ids(0, 0, &[], &sigs, &records, &[]), Vec::<usize>::new(), "no handle says nothing");
+}
