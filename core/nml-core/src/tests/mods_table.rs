@@ -159,3 +159,14 @@ fn spell_record_keeps_range_alone_and_gates_once_regeneration_at_73() {
     assert_eq!(build(grant("Regeneration(5+)"), 73).unwrap().used, Some(true));
     assert_eq!(build(grant("Greater Regeneration"), 73).unwrap().used, None);
 }
+
+#[test]
+fn defensive_grants_keep_their_indices_and_only_once_records_at_73() {
+    let rows = [
+        ("Regeneration(5+)", "once"), ("Evasive", "once"), ("Regeneration", "round"),
+        ("Melee Evasion", "once"), ("Regeneration Aura", "once"), ("Regeneration", "once"),
+        ("Evasive", "game"), ("Melee Evasion Aura", "once"),
+    ].map(|(rule, duration)| (rule.to_owned(), duration.to_owned()));
+    assert_eq!(defensive_grants(&rows, 72), (vec![], vec![]));
+    assert_eq!(defensive_grants(&rows, 73), (vec![1, 3], vec![0, 5]));
+}

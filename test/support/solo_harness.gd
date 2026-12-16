@@ -698,3 +698,7 @@ static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 
 static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
 	return main._engine_enemy(attacker, target)
+
+
+static func mark_regen_grant_used(main: Node, unit: GameUnit) -> void:
+	main._solo_mark_regen_grant_used(unit)

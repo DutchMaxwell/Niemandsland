@@ -3765,6 +3765,19 @@ impl NmlCore {
         d
     }
 
+    /// Keep a slot for every record so the caller can update the original dictionaries.
+    #[func]
+    fn defensive_grants(&self, records: Variant, epoch: i64) -> VarDictionary {
+        let rows = plain::any_array(&records).iter_shared().map(|v| {
+            let d = v.try_to::<VarDictionary>().unwrap_or_default();
+            let text = |k: &str| d.get(k).map(|v| plain::text(&v)).unwrap_or_default();
+            (text("grants_rule"), text("duration"))
+        }).collect::<Vec<_>>();
+        let (attacked, regen) = nml_core::mods::defensive_grants(&rows, epoch.max(0) as u32);
+        let pack = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<PackedInt64Array>();
+        vdict! { "attacked" => &pack(attacked), "regen" => &pack(regen) }
+    }
+
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
     /// or a non-dictionary entry reads nothing.
