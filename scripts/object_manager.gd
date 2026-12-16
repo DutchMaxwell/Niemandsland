@@ -199,9 +199,10 @@ var _drag_probe_top_y: float = SURFACE_PROBE_TOP_Y
 ## (Casual, deployment, or a non-model drag). Resolved at drag start and re-resolved live if the
 ## action selector is switched mid-drag; the painted ARC hard-stops here.
 var _strict_cap_meters: float = 0.0
-## Negative outside a session. Zero remaining on an open move must never mean unlimited.
+## Negative without a tracked path. Zero remaining must never mean unlimited.
 var _walked_before_drag := -1.0
-var _session_cap := false
+var _path_cap := false
+var _free_play := false
 ## MOVE_GAPS D2 (maintainer, 12.11.): set once a dragged model's path touched Difficult terrain;
 ## the strict cap then stays at DIFFICULT_CAP_IN for the rest of this drag.
 var _drag_hit_difficult: bool = false
@@ -853,6 +854,7 @@ func set_movement_cap(mode: int) -> void:
 ## picked up pay for their own earlier trails. Difficult terrain still applies to the whole unit.
 func _pickup_budget() -> void:
 	_walked_before_drag = -1.0
+	_free_play = false
 	_drag_hit_difficult = false
 	var main := get_node_or_null("/root/Main")
 	var anchor := _cap_anchor_model_node()
@@ -861,6 +863,8 @@ func _pickup_budget() -> void:
 	var unit := _drag_unit_of(anchor)
 	var paths := CoreActivation.pickup_paths(main, unit)
 	if paths.is_empty():
+		_free_play = unit != null and move_trails != null and main.has_method("core_bands") \
+				and not CoreActivation.applies(main)
 		return
 	for node in paths:
 		if node == anchor or _drag_start_positions.has(node):
@@ -874,12 +878,37 @@ func _difficult_left() -> float:
 	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
 
 
+## Use the same model bands as the ruler. The least remaining distance, not
+## necessarily the slowest model or the anchor, limits a formation.
+func _free_play_budget() -> float:
+	var remaining := INF
+	var limit := 0.0
+	for node in _drag_start_positions:
+		var unit := _drag_unit_of(node)
+		if unit == null:
+			continue
+		var owner := int(unit.unit_properties.get("player_id", 0))
+		var spent: float = move_trails.ledger.travel_inches(owner, unit.unit_id, int(node.get_meta("network_id", 0)))
+		var band := _cap_band_inches(_human_bands(node))
+		if band - spent < remaining:
+			remaining = band - spent
+			_walked_before_drag = spent / METERS_TO_INCHES
+			limit = band / METERS_TO_INCHES
+	return limit
+
+
+func _prior_readout_inches() -> float:
+	return _walked_before_drag * METERS_TO_INCHES if _free_play and _path_cap else 0.0
+
+
 func _resolve_drag_caps() -> void:
 	_movement_cap_meters = _compute_movement_cap_meters()
 	_strict_cap_meters = _compute_strict_cap_meters()
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
-	_session_cap = _walked_before_drag >= 0.0 and full > 0.0
-	if not _session_cap:
+	if _free_play and full > 0.0:
+		full = _free_play_budget()
+	_path_cap = _walked_before_drag >= 0.0 and full > 0.0
+	if not _path_cap:
 		return
 	_movement_cap_meters = maxf(0.0, full - _walked_before_drag)
 	if _drag_hit_difficult:
@@ -1569,7 +1598,7 @@ func _stop_dragging() -> void:
 			var final_path := MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z))
 			var arc_inches := MoveLedger.length_inches(final_path)
 			if arc_inches > 0.1:  # Only emit if actually moved
-				distance_changed.emit(arc_inches, _drag_anchor_position, final_pos)
+				distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
 
 		# Battle-Log / replay seam: every object that actually moved, with exact from→to table positions
 		# (y flattened to the table plane). Read from _drag_start_positions BEFORE it is cleared below.
@@ -2735,10 +2764,9 @@ func _update_drag(screen_pos: Vector2) -> void:
 		if Input.is_key_pressed(KEY_SHIFT) and anchor is RegimentTray:
 			delta_xz = RegimentTray.project_drag_onto_facing(delta_xz, (anchor as RegimentTray).facing_dir())
 
-		# An open move spends its remaining allowance along the painted path in either mode.
-		# Only a soft drag outside an activation still uses the selected straight-line radius.
-		var arc_cap := _movement_cap_meters if _session_cap else _strict_cap_meters
-		if _session_cap and arc_cap == 0.0:
+		# A tracked move spends its remaining allowance along the painted path.
+		var arc_cap := _movement_cap_meters if _path_cap else _strict_cap_meters
+		if _path_cap and arc_cap == 0.0:
 			delta_xz = Vector3.ZERO
 		elif arc_cap <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
 			delta_xz = delta_xz.normalized() * _movement_cap_meters
@@ -2752,9 +2780,9 @@ func _update_drag(screen_pos: Vector2) -> void:
 			# Erase whatever the cursor walked back over (refunds budget), keeping the path sparse.
 			var committed := MoveLedger.retrace(_drag_path_points, desired, _retrace_tolerance_m())
 			head = desired
+			var from_pt: Vector2 = committed[committed.size() - 1] if not committed.is_empty() else desired
 			if arc_cap > 0.0:
 				var used_m := MoveLedger.length_meters(committed)
-				var from_pt: Vector2 = committed[committed.size() - 1] if not committed.is_empty() else desired
 				var remaining := arc_cap - used_m
 				if remaining <= 0.0:
 					# Already at/over the cap even after retrace — hold at the budget boundary.
@@ -2763,6 +2791,8 @@ func _update_drag(screen_pos: Vector2) -> void:
 				elif from_pt.distance_to(desired) > remaining:
 					# The brush runs dry mid-stroke: stop the head at the max-reach point.
 					head = from_pt + (desired - from_pt).normalized() * remaining
+			# Soft free play measures only the painted path, without terrain penalties.
+			if arc_cap > 0.0 and (not _free_play or _strict_cap_meters > 0.0):
 				# Charge climb against the same budget, keeping the impassable-step rule strict only.
 				var candidate := MoveLedger.with_final(committed, head)
 				var climb := _climb_report(candidate, _drag_anchor_object)
@@ -2850,16 +2880,17 @@ func _update_drag(screen_pos: Vector2) -> void:
 			var climb_path := MoveLedger.with_final(_drag_path_points, head)
 			climb_in = _climb_report(climb_path, _drag_anchor_object)["climb_in"]
 
-		# The drag line's readout is a MOVEMENT-travel measure — label it with the consumed
-		# arc (matches the trail stamp + HUD counter). Range/charge stays on the measure tool.
+		# Free play shows the whole move. The recorded stroke stays local to this pickup.
+		consumed_inches += _prior_readout_inches()
 		_update_drag_line(_drag_anchor_position, current_anchor_pos, consumed_inches, climb_in)
 
 		distance_changed.emit(consumed_inches, _drag_anchor_position, current_anchor_pos)
 
 		# Report consumed vs the cap + the "dry" flag so the HUD shows
 		# "X.X/Y.Y″" and a colour once the budget is spent.
-		if _strict_cap_meters > 0.0 or _session_cap:
-			var cap_in := (_movement_cap_meters if _session_cap else _strict_cap_meters) * METERS_TO_INCHES
+		if _strict_cap_meters > 0.0 or _path_cap:
+			var cap_in := (_movement_cap_meters if _path_cap else _strict_cap_meters) * METERS_TO_INCHES
+			cap_in += _prior_readout_inches()
 			var reason := climb_reason
 			if _drag_hit_difficult:
 				reason += ("; " if not reason.is_empty() else "") + DIFFICULT_CAP_REASON

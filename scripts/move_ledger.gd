@@ -62,8 +62,8 @@ const CLIMB_MAX_IN := 3.0
 ## stages (receipt/replay) can slice per round.
 var entries: Array[Dictionary] = []
 
-## Per-owner visible-trail activation tracking: owner (int) -> {"drop": int (drop_id),
-## "units": PackedStringArray (unit keys committed in the CURRENT activation)}.
+## Per owner, "units" maps each current unit to its trail entries. Keep the previous
+## set until this drop is complete because units in one drop arrive one at a time.
 var _active: Dictionary = {}
 
 
@@ -317,25 +317,35 @@ func record(owner: int, unit_key: String, unit_name: String, model_id: int,
 		"drop_id": drop_id,
 	}
 	entries.append(entry)
+	var units: Dictionary = _active.get(owner, {}).get("units", {})
+	if units.has(unit_key):
+		units[unit_key].append(entry)
 	return entry
 
 
+## Only the current trail counts. The historical ledger also contains earlier moves.
+func travel_inches(owner: int, unit_key: String, model_id: int) -> float:
+	var units: Dictionary = _active.get(owner, {}).get("units", {})
+	var total := 0.0
+	for entry in units.get(unit_key, []):
+		if entry["model"] == model_id:
+			total += float(entry["inches"])
+	return total
+
+
 ## Take-back (#162): erase every entry of ONE physical drop — the proof must reflect
-## reality, an undone move never happened. If that drop is the owner's still-open
-## activation, the unit leaves the active set too (its trail window closes with it).
+## reality. Earlier pickups in a continuing trail still count.
 func remove_drop(owner: int, unit_key: String, drop_id: int) -> void:
+	var units: Dictionary = _active.get(owner, {}).get("units", {})
+	var trail: Array = units.get(unit_key, [])
 	for i in range(entries.size() - 1, -1, -1):
 		var e := entries[i]
 		if int(e.get("owner", -1)) == owner and str(e.get("unit", "")) == unit_key \
 				and int(e.get("drop_id", -2)) == drop_id:
+			trail.erase(e)
 			entries.remove_at(i)
-	var cur: Dictionary = _active.get(owner, {})
-	if not cur.is_empty() and int(cur.get("drop", -1)) == drop_id:
-		var units: PackedStringArray = cur.get("units", PackedStringArray())
-		var idx := units.find(unit_key)
-		if idx >= 0:
-			units.remove_at(idx)
-			cur["units"] = units
+	if trail.is_empty():
+		units.erase(unit_key)
 
 
 ## All recorded entries for one unit (proof lookup / later receipt stages).
@@ -369,16 +379,15 @@ func round_starts_for_unit(unit_key: String, round_num: int) -> Dictionary:
 func note_commit(owner: int, unit_key: String, drop_id: int) -> PackedStringArray:
 	var fade := PackedStringArray()
 	var cur: Dictionary = _active.get(owner, {})
-	if not cur.is_empty() and int(cur.get("drop", -1)) == drop_id:
-		var units: PackedStringArray = cur.get("units", PackedStringArray())
-		if not units.has(unit_key):
-			units.append(unit_key)
-			cur["units"] = units
-		return fade
-	for k in cur.get("units", PackedStringArray()):
-		if k != unit_key:
-			fade.append(k)
-	_active[owner] = {"drop": drop_id, "units": PackedStringArray([unit_key])}
+	if cur.is_empty() or cur["drop"] != drop_id:
+		var previous: Dictionary = cur.get("units", {})
+		for k in previous:
+			if k != unit_key:
+				fade.append(k)
+		cur = {"drop": drop_id, "units": {}, "previous": previous}
+		_active[owner] = cur
+	if not cur["units"].has(unit_key):
+		cur["units"][unit_key] = cur["previous"].get(unit_key, [])
 	return fade
 
 
@@ -386,23 +395,14 @@ func note_commit(owner: int, unit_key: String, drop_id: int) -> PackedStringArra
 ## trail's caller-side fade follows. Removes the unit from every owner's active set so a
 ## later commit doesn't try to fade it again.
 func note_activation_done(unit_key: String) -> void:
-	for owner in _active:
-		var cur: Dictionary = _active[owner]
-		var units: PackedStringArray = cur.get("units", PackedStringArray())
-		var idx := units.find(unit_key)
-		if idx >= 0:
-			units.remove_at(idx)
-			cur["units"] = units
+	for cur in _active.values():
+		cur["units"].erase(unit_key)
+		cur["previous"].erase(unit_key)
 
 
 ## Round advance clears every activation (OPR bookkeeping) — all visible trails end.
 ## Ledger ENTRIES persist (round-tagged) for the later receipt/replay stages.
 func note_round_advance() -> void:
-	clear_active()
-
-
-## Reset the visible-trail activation tracking (round advance / manual clear-all).
-func clear_active() -> void:
 	_active.clear()
 
 

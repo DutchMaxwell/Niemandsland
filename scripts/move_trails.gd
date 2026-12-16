@@ -283,7 +283,6 @@ func undo_drop(owner: int, unit_key: String, drop_id: int) -> void:
 
 ## Remove every trail immediately (Shift+T) — visuals only; ledger entries persist.
 func clear_all() -> void:
-	ledger.clear_active()
 	for rec in _trails:
 		_kill_record_tweens(rec)
 		_release_ribbon(rec["mesh"] as MeshInstance3D)
