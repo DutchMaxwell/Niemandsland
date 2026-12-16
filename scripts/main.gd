@@ -10475,27 +10475,30 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	await begin_activation(attacker)   # D23: the resolving attack is the committed action
 	_solo_log_unmodeled_rules(attacker)
 	_solo_log_unmodeled_rules(target)
-	var core_melee := melee and await CoreActivation.human_charge(self, attacker, target, auto)
-	if core_melee and CoreActivation.last_target != target:
+	var handled: bool
+	if melee:
+		handled = await CoreActivation.human_charge(self, attacker, target, auto)
+	else:
+		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto)
+	var outcome: Dictionary = CoreActivation.rules_core().human_attack_outcome(
+		melee, handled, CoreActivation.last_target == target)
+	if outcome.hold_charge:
+		CoreActivation.hold_human_charge(self, attacker, target)
+	if not outcome.complete_and_close:
 		return
-	if melee and not core_melee:
-		CoreActivation.hold_human_charge(self, attacker, target)   # OD-B1: no table melee, the activation stays open
-		return
-	if not melee and not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
+	if outcome.free_roll:
 		CoreActivation.note_legacy(self, "human_shoot", attacker, [target])
 		var why: String = CoreActivation.auto_refused if not CoreActivation.auto_refused.is_empty() \
 			else _solo_free_roll_why(attacker, [target])   # an Auto move the core refused names the core's reason
 		CoreActivation.auto_refused = ""
 		_solo_human_free_roll(attacker, target, why)
-	elif not melee and CoreActivation.last_target != target:
-		return   # the core refused the shot (it notes the target of a shot it resolved): nothing was shot, the activation stays open
 	# X1 (test game 2, double-shoot exploit): a resolved attack IS the unit's activation — it completes
 	# for SURVIVORS and wiped units alike. The old rule auto-completed only wiped attackers (finding 5);
 	# a surviving shooter stayed un-activated and the radial happily offered a second volley. The card
 	# toggle path does the full job (GameUnit.activate marks host + heroes, marker, MP broadcast, log,
 	# alternation reply via unit_activated). A pre-toggled unit falls through to the normal pump so a
 	# mis-click fix never queues a second AI answer.
-	if not melee and attacker != null:
+	if outcome.shot and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
