@@ -240,6 +240,21 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// GF 3.6.1 p.1: one action per activation. Cancelling an ordinary target pick
+/// spends nothing. Declining the optional shot after a move still ends that action.
+pub struct HumanAttackCompletion {
+    pub activate: bool,
+    pub hold_fire: bool,
+    pub pump: bool,
+}
+
+pub fn human_attack_completion(spent: bool, cancelled: bool, optional_shot: bool) -> HumanAttackCompletion {
+    let hold_fire = cancelled && optional_shot;
+    // Even an already marked attacker may have died to strike-back, leaving only the AI to act.
+    let pump = !cancelled || hold_fire;
+    HumanAttackCompletion { activate: pump && !spent, hold_fire, pump }
+}
+
 /// GF 3.6.1 p.1, activation order. A stale picker reports the spent activation
 /// first. Only two-human automatic tables supply a turn token.
 pub fn targeting_refusal(activated: bool, owner: i64, on_turn: Option<i64>) -> &'static str {
@@ -639,7 +654,7 @@ fn jumps_on(state: &State, si: usize, seams: Seams) -> bool {
 /// dice, the inches it jumps down (a fall's height, step 17) and where it lands if it falls (`jump_foot`, ruling D13; the
 /// first jump's foot). Flying never jumps; empty below the Jumping epoch and in every book without drops.
 pub fn jump_dice_of(state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop) -> Vec<(usize, u32, f64, [f64; 3])> {
-    if !jumps_on(state, si, seams) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
+    if !jumps_on(state, si, seams) || aircraft_passage(state.aircraft[si], seams.rules_epoch) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
         return Vec::new();
     }
     state.positions[si].iter().zip(&drop.placed).enumerate().filter_map(|(i, (a, b))| {
@@ -691,11 +706,34 @@ fn difficult_caps(statics: &[UnitStatic], state: &State, si: usize, terrain: &Te
 
 /// Does `check_move` hold this drop to the 6" Difficult cap? The same paths and the same test, read without the
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
-pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain: &Terrain, drop: &Drop) -> bool {
+pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain: &Terrain, drop: &Drop, epoch: u32) -> bool {
+    if aircraft_passage(state.aircraft[si], epoch) { return false; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
     difficult_caps(statics, state, si, terrain, &paths)
+}
+
+/// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
+pub fn aircraft_passage(aircraft: bool, epoch: u32) -> bool {
+    aircraft && rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_PASSAGE)
+}
+
+const AIRCRAFT_ADVANCE_ONLY: &str = "Aircraft may only Advance.";
+
+// Project each pickup on the start-to-end line. A collinear reversal is not forward flight.
+fn straight_flight(path: &[[f64; 2]]) -> bool {
+    let (a, b) = (path[0], path[path.len() - 1]);
+    let (x, z) = (b[0] - a[0], b[1] - a[1]);
+    let (len, tol) = (x.hypot(z), PLAYER_DROP_SLACK_IN * INCHES_TO_METERS);
+    let mut furthest = 0.0_f64;
+    path.iter().all(|p| {
+        let (dx, dz) = (p[0] - a[0], p[1] - a[1]);
+        if len <= tol { return dx.hypot(dz) <= tol; }
+        let along = (dx * x + dz * z) / len;
+        furthest = furthest.max(along);
+        (dx * z - dz * x).abs() <= tol * len && along + tol >= furthest
+    })
 }
 
 /// Float noise of the distance check, in inches (the trail arrives as f32 world points).
@@ -730,9 +768,11 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         return Check::Refused { reason: "placement does not match the unit's models".to_string() };
     }
     let inch = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) / INCHES_TO_METERS;
-    // The climbs the AI's move pays (GF p.11), in the trail's world frame: none for Flying or below epoch 74.
+    let aircraft = aircraft_passage(state.aircraft[si], seams.rules_epoch);
+    let mut flight_error = (aircraft && drop.mode != ADVANCE).then_some(AIRCRAFT_ADVANCE_ONLY);
+    // The climbs the AI's move pays (GF p.11), in the trail's world frame.
     let flying = state.profile(si).special_rules.iter().any(|r| r == "Flying");
-    let ledges = crate::mv::step::world_ledges_of(terrain, flying, seams.rules_epoch);
+    let ledges = crate::mv::step::world_ledges_of(terrain, flying || aircraft, seams.rules_epoch);
     let (mut x, mut dropped, mut flown) = (0.0f64, 0.0f64, 0.0f64);
     let mut jump_lines: Vec<LogLine> = Vec::new();
     // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
@@ -750,6 +790,13 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
             return Check::Refused { reason: "trail does not match the placed model".to_string() };
         }
         let path = walked_path(a, b, trail);
+        if aircraft {
+            if path.len() > 2 && !straight_flight(&path) {
+                flight_error = Some("Aircraft must Advance in a straight line.");
+            }
+            x = x.max(inch(a, b));
+            continue;
+        }
         // L-RF1: nobody walks through or ends on a building (an intact house); Flying crosses it but may not end on it.
         let ends_inside = terrain.solid_at(b[0] / terrain.in2m(), b[1] / terrain.in2m());
         if ends_inside || (!flying && enters_solid(terrain, &path)) {
@@ -789,7 +836,11 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         x = x.max(drop_in + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in(&path, &ledges).0 });
         paths.push(path);
     }
-    let difficult = difficult_caps(statics, state, si, terrain, &paths);
+    if let Some(reason) = flight_error {
+        if enforce { return Check::Refused { reason: reason.into() }; }
+        jump_lines.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
+    }
+    let difficult = !aircraft && difficult_caps(statics, state, si, terrain, &paths);
     let a = allowance(statics, state, si, seams, terrain);
     let full = [a.advance, a.rush, a.charge][m];
     let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
@@ -1186,9 +1237,22 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     if kind == CHARGE {
         seams = Seams { movement: true, plain_only: false, charge_direct: true, ..seams };
     }
-    // Not HOLD: a mode was declared and the last placement moved (or does not match the models).
     let mut moved = Vec::new();
-    if let (true, Some((p, trails)), Some(pi), Some(si)) = (kind != HOLD, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
+    let aircraft = at.is_some_and(|i| aircraft_passage(state.aircraft[i], seams.rules_epoch));
+    if declared == CHARGE {
+        let target = charge.as_ref().and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams));
+        if aircraft || target.is_some_and(|i| aircraft_passage(state.aircraft[i], seams.rules_epoch)) {
+            return ActStep::Refused { index: at_intent, reason: "Aircraft cannot charge or be charged.".into() };
+        }
+    }
+    // A placed Advance can end where it began. Check its route even when effective_kind reports Hold.
+    let check_path = kind != HOLD || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
+    if let Some(si) = at.filter(|&i| aircraft && !casts_alone && !check_path && declared != ADVANCE && !state.shaken[i]) {
+        let reason = AIRCRAFT_ADVANCE_ONLY;
+        if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
+        moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
+    }
+    if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         #[allow(clippy::needless_update)] // the plan's literal form: step 78 adds `from` to `Drop`
         let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), ..Default::default() };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
@@ -1848,6 +1912,20 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
 mod tests {
     use super::*;
     use Input::{Begin, Cancel, Faces};
+
+    #[test]
+    fn human_attack_completion_keeps_cancellation_distinct_from_declining_a_shot() {
+        for spent in [false, true] {
+            let cancel = human_attack_completion(spent, true, false);
+            assert!(!cancel.activate && !cancel.hold_fire && !cancel.pump);
+            for (cancelled, optional) in [(false, false), (true, true)] {
+                let end = human_attack_completion(spent, cancelled, optional);
+                assert_eq!(end.activate, !spent);
+                assert_eq!(end.hold_fire, cancelled);
+                assert!(end.pump, "a strike-back can leave only the computer to act");
+            }
+        }
+    }
 
     #[test]
     fn targeting_checks_spent_before_turn_and_keeps_the_ai_shortcut() {
@@ -5203,6 +5281,87 @@ mod tests {
         assert_eq!(fly(&st, epoch - 1, 30.0), old);
         assert_eq!(fly(&st, epoch, 30.0), OK);
         assert_eq!(fly(&st, epoch, 31.0), refusal("Squad: a model moved 31.0\" - the Advance allowance is 30.0\"."));
+    }
+
+    #[test]
+    fn aircraft_passage_may_share_ground_but_not_leave_the_table() {
+        let (mut st, _) = squad_line();
+        st.aircraft[0] = true;
+        st.positions[0] = east(4.0);
+        st.positions[2] = east(4.0);
+        let t = container_board();
+        let illegal = |st: &State, epoch| crate::mv::legal::rest_illegal(st, &t, &[0], epoch);
+        let old = illegal(&st, 153);
+        assert!(old.iter().any(|i| i.kind == "overlap"));
+        assert!(old.iter().any(|i| i.kind == "forbidden_rest"));
+        assert!(illegal(&st, 154).is_empty());
+        st.positions[0] = east(38.0);
+        assert!(illegal(&st, 154).iter().any(|i| i.kind == "off_board"));
+    }
+
+    #[test]
+    fn aircraft_passage_requires_an_advance() {
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        for kind in [HOLD, RUSH] {
+            let inputs = [Begin, intent(kind, None)];
+            let ask = |rules_epoch| step_activation(&stats, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &inputs, true);
+            assert!(matches!(ask(153), ActStep::Done { .. }));
+            assert!(matches!(ask(154), ActStep::Refused { reason, .. } if reason.contains("Aircraft")));
+        }
+    }
+
+    #[test]
+    fn aircraft_passage_checks_the_joined_route() {
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
+            &Drop { mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
+        assert_eq!(go([2.0, 0.0], 154, true), OK);
+        let back = Input::Placed { at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
+        let steps = [Begin, back, intent(ADVANCE, None)];
+        let ask = |rules_epoch| step_activation(&stats, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &steps, true);
+        assert!(matches!(ask(153), ActStep::Done { .. }));
+        assert!(matches!(ask(154), ActStep::Refused { reason, .. } if reason.contains("Aircraft")));
+        for mid in [[2.0, 1.0], [5.0, 0.0]] {
+            assert_eq!(go(mid, 153, true), OK);
+            assert!(matches!(go(mid, 154, true), Check::Refused { reason } if reason.contains("Aircraft")));
+            assert!(matches!(go(mid, 154, false), Check::Ok { lines } if lines.iter().any(|l| l.text.contains("Aircraft"))));
+        }
+    }
+
+    #[test]
+    fn aircraft_passage_ignores_climbs_difficult_and_solid_landings() {
+        use crate::terrain::{CellParams, PlainTerrain, TierGrid};
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        let house = Terrain::build(&PlainTerrain {
+            tiers: Some(TierGrid { nx: 24, nz: 16, cell_in: 3.0, level_in: vec![0.0; 384], ladders: vec![], stairs: vec![] }),
+            solid_cells: vec![8 * 24 + 13],
+            cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS, grid_rotation_degrees: 0.0 },
+            ..Default::default()
+        });
+        for (t, d) in [(&house, 4.0), (&house, 8.0), (&container_board(), 36.0), (&forest_bar_board(), 8.0)] {
+            let go = |e| go_at(&st, &stats, t, e, ADVANCE, east(d)[0]);
+            assert!(matches!(go(153), Check::Refused { .. }), "fixture {d}");
+            assert_eq!(go(154), OK);
+        }
+    }
+
+    #[test]
+    fn aircraft_passage_ignores_dangerous_on_a_placed_move() {
+        use crate::terrain::{CellParams, PlainTerrain, DANGEROUS};
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        let t = Terrain::build(&PlainTerrain {
+            cells: vec![[16.0, 14.0, DANGEROUS as f64], [16.0, 15.0, DANGEROUS as f64]],
+            cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS, grid_rotation_degrees: 0.0 },
+            ..Default::default()
+        });
+        let ask = |rules_epoch| step_activation(&stats, &st, "a", &t, Seams { rules_epoch, ..seams() },
+            &[Begin, placed(east(4.0)), intent(ADVANCE, None)], true);
+        assert!(matches!(ask(153), ActStep::NeedRoll { kind: "dangerous", .. }));
+        assert!(matches!(ask(154), ActStep::Done { .. }));
     }
 
     /// Heightfield plan step 13. A 4 x 4 board of 3 in cells (x, z from -6 to 6 in): the columns at x >= 0 are a 3 in tier, a

@@ -58,6 +58,22 @@ fn the_table_reading_equals_the_core_reading_off_its_three_arms() {
 }
 
 #[test]
+fn joined_spell_stamps_fold_each_scoped_record_and_clear_channels_independently() {
+    let row = |a, b, r, scope| TableMod { advance_in: a, rush_in: b, range_in: r, ..rec(scope, false) };
+    let mut group = vec![
+        vec![row(2, 4, 6, ""), row(8, 8, 8, "melee")],
+        vec![row(-2, -3, -6, "shooting"), row(9, 9, 9, "charging")],
+    ];
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: Some((0, 1)), range: None });
+    group[1].clear();
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: Some((2, 4)), range: Some(6) });
+    group[1].push(row(-2, -4, -7, ""));
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: None, range: Some(-1) });
+    group[1].push(row(0, 0, 1, ""));
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: None, range: None });
+}
+
+#[test]
 fn defense_reads_def_mod_alone_and_speed_the_records_own_inches() {
     let mut r = rec("", false);
     assert!(!table_matches(&r, Role::Defense, false, false), "a table record without def_mod is no defense record");
@@ -158,4 +174,16 @@ fn spell_record_keeps_range_alone_and_gates_once_regeneration_at_73() {
     assert_eq!(build(grant("Regeneration(5+)"), 72).unwrap().used, None);
     assert_eq!(build(grant("Regeneration(5+)"), 73).unwrap().used, Some(true));
     assert_eq!(build(grant("Greater Regeneration"), 73).unwrap().used, None);
+}
+
+#[test]
+fn live_grant_targets_only_missing_members_in_order() {
+    let members = [(12, vec!["Fear(2)".into()]), (21, vec!["Fearless".into()]), (8, vec![])];
+    let mut r = TableMod { grants_rule: "Fear(1)".into(), ..Default::default() };
+    assert_eq!(live_grant_targets(&r, false, &members), Some(vec![21, 8]));
+    assert_eq!(live_grant_targets(&r, false, &members[..1]), Some(vec![]));
+    assert_eq!(live_grant_targets(&r, true, &members), None);
+    r.attackers = true;
+    assert_eq!(live_grant_targets(&r, false, &members), None);
+    assert_eq!(live_grant_targets(&TableMod::default(), false, &members), None);
 }
