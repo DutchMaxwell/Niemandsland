@@ -40,6 +40,7 @@ var _preview_link := ""
 
 ## API Client for parsing
 var api_client: OPRApiClient
+var _load_generation := 0
 ## The table's armies by seat (main sets it): an import into a held seat asks first. Null = no question.
 var army_manager: OPRArmyManager = null
 ## Where the recent lists are kept (tests hand in a temporary file).
@@ -366,15 +367,23 @@ func _on_paste_link() -> void:
 func _link_changed(text: String) -> void:
 	if _preview_army == null or text.strip_edges() == _preview_link:
 		return
+	_clear_preview()
+
+
+func _clear_preview() -> void:
 	_preview_army = null
 	_preview_link = ""
+	fetch_btn.disabled = false
 	import_btn.disabled = true
 	link_status_label.text = ""
 	_update_preview()
-	_show_empty_state()
+	if state_panel:
+		_show_empty_state()
 
 
 func _on_fetch_from_link() -> void:
+	if fetch_btn.disabled:
+		return
 	# Keep the requested text. The field can change while the preview is loading.
 	var link := share_link_input.text.strip_edges()
 	if link.is_empty():
@@ -389,13 +398,15 @@ func _on_fetch_from_link() -> void:
 	import_btn.disabled = true
 	fetch_btn.disabled = true
 
-	# Fetch from API
+	var generation := _load_generation
 	var result := await api_client.import_from_share_link(link)
-	fetch_btn.disabled = false
-	if link != share_link_input.text.strip_edges():
-		link_status_label.text = ""
-		_show_empty_state()
+	# Cancel already cleared the old load. Its reply must never reset a newer one.
+	var current := generation == _load_generation
+	if not current or link != share_link_input.text.strip_edges():
+		if current:
+			_clear_preview()
 		return
+	fetch_btn.disabled = false
 	_preview_army = result
 	if _preview_army and _preview_army.units.size() > 0:
 		_preview_link = link
@@ -547,16 +558,13 @@ func _on_cancel() -> void:
 
 
 func _reset_dialog() -> void:
-	_preview_army = null
-	_preview_link = ""
+	_load_generation += 1
+	if fetch_btn.disabled:
+		api_client.cancel_pending_import()
 	share_link_input.text = ""
-	link_status_label.text = ""
-	_update_preview()
-	import_btn.disabled = true
+	_clear_preview()
 	if ai_check:
 		ai_check.button_pressed = false
-	if state_panel:
-		_show_empty_state()
 
 
 ## Sets the pre-selected player for import.
