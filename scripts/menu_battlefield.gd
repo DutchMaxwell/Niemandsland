@@ -9,8 +9,43 @@ const BIOMES := ["urban_ruins", "alien_jungle", "grassland", "arid_desert", "fro
 const FORMATION := [Vector2(-0.043,0), Vector2(0,0.01), Vector2(0.043,0), Vector2(-0.0215,-0.043), Vector2(0.0215,-0.043)]
 ## Offline or a failed download: reveal the placeholders after this long rather than never.
 const TERRAIN_MODELS_WAIT_MS := 30000
-## The hero shot's light, matched to MenuDiorama.CAMERA_REST: a cool moon and key light from the front left
-## light every face, a warm fire spill at the Warriors' side gives the picture its second colour. Both are
+## The board is an object on a table: a 4 x 4 ft play surface that ends at its edge, on a dark carrier with a
+## thin frame, on a wooden table top that fades into the dark room.
+const BOARD_FEET := Vector2(4,4)
+const BOARD_M := 1.2192
+const FRAME_M := 0.012
+const CARRIER_HEIGHT_M := 0.03
+## The carrier's top lies this far under the play surface: the ground's relief dips up to 6 mm below zero and
+## must not sink into the carrier.
+const CARRIER_DROP_M := 0.008
+const FRAME_COLOR := Color(0.022,0.026,0.023)
+const WOOD_SIZE_M := 16.0
+const WOOD_COLOR := Color(0.16,0.10,0.065)
+## Render layer of the wooden table top: the moon skips it, so only the spill lights reach the wood and it
+## falls off into darkness around the board.
+const WOOD_LAYER := 2
+## Dice left on the wood by the board's near corner: edge length, then position (x, z) and yaw in degrees.
+const DIE_EDGE_M := 0.016
+const DICE := [Vector3(-0.80,0.33,20.0), Vector3(-0.835,0.285,-35.0), Vector3(-0.775,0.25,65.0)]
+## The terrain round the hero spot in the middle of the board: prefab and its anchor cell.
+const HERO_TERRAIN := [["ruine_9x9",Vector2i(11,9)], ["ruine_9x6",Vector2i(7,6)], ["wald_9x9",Vector2i(6,9)],
+	["wald_9x9",Vector2i(12,4)], ["wald_9x9",Vector2i(16,8)]]
+## More ruins and woods towards the corners, so that the table reads as a set-up game from above.
+const OUTER_TERRAIN := [["ruine_9x6",Vector2i(6,14)], ["wald_9x9",Vector2i(4,12)], ["ruine_9x9",Vector2i(15,5)],
+	["wald_9x9",Vector2i(16,14)]]
+## The two hero squads meet in the lit middle of the board.
+const HERO_UNITS := [
+	{"name":"Battle Brothers","faction":"battle_brothers","base":25,"center":Vector3(-0.005,0,0.135),"yaw":65.0},
+	{"name":"Warriors","faction":"robot_legions","base":32,"center":Vector3(0.170,0,0.115),"yaw":-110.0}]
+## The rest of both forces stands along the two table edges. The same two models as the hero squads: no further
+## download, and no further model to parse.
+const LINE_UNITS := [
+	{"name":"Battle Brothers","faction":"battle_brothers","base":25,"center":Vector3(-0.30,0,0.47),"yaw":150.0},
+	{"name":"Battle Brothers","faction":"battle_brothers","base":25,"center":Vector3(0.12,0,0.49),"yaw":170.0},
+	{"name":"Warriors","faction":"robot_legions","base":32,"center":Vector3(-0.38,0,-0.50),"yaw":-10.0},
+	{"name":"Warriors","faction":"robot_legions","base":32,"center":Vector3(0.42,0,-0.47),"yaw":-40.0}]
+## The light, matched to MenuDiorama.CAMERA_REST: a cool moon and key light from the front left light every
+## face, a warm fire spill at the Warriors' side makes the middle of the board the lit hero spot. Both are
 ## fill and spill: they cast no shadows at any quality tier.
 const MOON_COLOR := Color(0.50,0.80,0.92)
 const KEY_POSITION := Vector3(-0.20,0.25,0.35)
@@ -20,12 +55,19 @@ const FIRE_POSITION := Vector3(0.24,0.05,0.02)
 const FIRE_COLOR := Color(1.0,0.52,0.22)
 const FIRE_ENERGY := 0.7
 const FIRE_RANGE := 0.30
-## Depth of field (Medium and up): blur beyond the forces and a soft near edge keep the eye on the miniatures.
-const DOF_FAR_DISTANCE := 0.60
-const DOF_FAR_TRANSITION := 0.30
-const DOF_NEAR_DISTANCE := 0.20
-const DOF_NEAR_TRANSITION := 0.06
-const DOF_AMOUNT := 0.09
+## The lamp over the table: a wide, soft, warm-white pool that makes the board the lit object in the dark room,
+## brightest in the middle, and lets the wood around it fall off into darkness.
+const LAMP_POSITION := Vector3(-0.25,0.9,0.35)
+const LAMP_COLOR := Color(1.0,0.86,0.70)
+const LAMP_ENERGY := 1.4
+const LAMP_RANGE := 2.2
+## Depth of field (Medium and up), measured from the camera above the near corner: the board is sharp, the wood
+## in front of it and beyond it softens, which gives the miniature look.
+const DOF_FAR_DISTANCE := 3.9
+const DOF_FAR_TRANSITION := 1.6
+const DOF_NEAR_DISTANCE := 2.3
+const DOF_NEAR_TRANSITION := 0.6
+const DOF_AMOUNT := 0.06
 var terrain_overlay: Node3D
 var object_manager: ObjectManager
 var lighting_controller: Node
@@ -43,7 +85,7 @@ class MenuObjects extends ObjectManager:
 
 class MenuSurface extends Node3D:
 	signal table_resized(size_feet: Vector2)
-	var table_size := Vector2(4,4)
+	var table_size := BOARD_FEET
 	var _base := ShaderMaterial.new()
 
 	func get_base_top_material() -> ShaderMaterial:
@@ -69,7 +111,7 @@ func build(selected_biome: String, world_env: WorldEnvironment, sun: Directional
 	var surface := MeshInstance3D.new()
 	surface.name = "TableMesh"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(4,4)
+	plane.size = Vector2(BOARD_M,BOARD_M)
 	surface.mesh = plane
 	# The node owns the mesh; do not retain a resource in a cancelled coroutine.
 	plane = null
@@ -85,6 +127,7 @@ func build(selected_biome: String, world_env: WorldEnvironment, sun: Directional
 	terrain_overlay.defer_tree_model_parse = true
 	add_child(terrain_overlay)
 	_build_terrain()
+	_build_board_object()
 	progress.emit("Preparing terrain",0.15)
 	# Every await can resume after the player left the menu (Create during a cold-cache
 	# download): the scene is out of the tree until it is freed, so stop building quietly.
@@ -127,6 +170,7 @@ func build(selected_biome: String, world_env: WorldEnvironment, sun: Directional
 	_add_spill(Vector3(-0.03,0.045,-0.13),Color(1,0.42,0.16),0.12,0.27)
 	_add_spill(KEY_POSITION,MOON_COLOR,KEY_ENERGY,KEY_RANGE)
 	_add_spill(FIRE_POSITION,FIRE_COLOR,FIRE_ENERGY,FIRE_RANGE)
+	_add_spill(LAMP_POSITION,LAMP_COLOR,LAMP_ENERGY,LAMP_RANGE)
 	progress.emit("Ready",1.0)
 	finished.emit()
 
@@ -144,17 +188,79 @@ func _build_terrain() -> void:
 	# The biome's wall and tree theme now (the presentation's apply() sets the same one), so their models
 	# download while the miniatures and the biome sources load.
 	terrain_overlay.set_biome(biome)
-	for placement in [["ruine_9x9",Vector2i(11,9)], ["ruine_9x6",Vector2i(7,6)],
-		["wald_9x9",Vector2i(6,9)], ["wald_9x9",Vector2i(12,4)], ["wald_9x9",Vector2i(16,8)]]:
+	for placement in terrain_for_tier(GraphicsSettings.current_preset):
 		for cell in TerrainPrefabs.footprint_cells(placement[0],placement[1]):
 			cells[cell] = TerrainPrefabs.terrain_type(placement[0])
 		walls.append_array(TerrainPrefabs.wall_segments_for(placement[0],placement[1]))
 		objects.append_array(TerrainPrefabs.decoration_for(placement[0],placement[1],rng))
-	terrain_overlay.update_overlay(cells,Vector2(4,4),0)
-	terrain_overlay.update_wall_models(walls,Vector2(4,4),0)
-	terrain_overlay.update_placed_objects(objects,Vector2(4,4),0)
+	terrain_overlay.update_overlay(cells,BOARD_FEET,0)
+	terrain_overlay.update_wall_models(walls,BOARD_FEET,0)
+	terrain_overlay.update_placed_objects(objects,BOARD_FEET,0)
 	terrain_overlay.set_overlay_mode(1)
 	terrain_overlay.set_deployment_zones_visible(false)
+
+
+## The cheaper scene of the Low tier: the hero spot only, no outer terrain and no deployed lines.
+static func hero_spot_only(tier: int) -> bool:
+	return tier <= GraphicsSettings.QualityPreset.LOW
+
+
+## The squads on the board at a quality tier: Low keeps the two hero squads, Medium and up deploy both lines.
+static func units_for_tier(tier: int) -> Array:
+	return HERO_UNITS if hero_spot_only(tier) else HERO_UNITS+LINE_UNITS
+
+
+## The terrain on the board at a quality tier: Low keeps the pieces round the hero spot, Medium and up dress
+## the whole board.
+static func terrain_for_tier(tier: int) -> Array:
+	return HERO_TERRAIN if hero_spot_only(tier) else HERO_TERRAIN+OUTER_TERRAIN
+
+
+## The carrier under the play surface with its frame, the wooden table top around it and the dice on the wood.
+func _build_board_object() -> void:
+	var frame := StandardMaterial3D.new()
+	frame.albedo_color = FRAME_COLOR
+	frame.roughness = 0.86
+	var carrier := MeshInstance3D.new()
+	carrier.name = "BoardCarrier"
+	var box := BoxMesh.new()
+	box.size = Vector3(BOARD_M+2.0*FRAME_M,CARRIER_HEIGHT_M,BOARD_M+2.0*FRAME_M)
+	carrier.mesh = box
+	carrier.material_override = frame
+	# Under the play surface: the frame shows as a thin dark rim around the ground.
+	carrier.position.y = -0.5*CARRIER_HEIGHT_M-CARRIER_DROP_M
+	add_child(carrier)
+	var grain := FastNoiseLite.new()
+	grain.frequency = 0.02
+	var grain_texture := NoiseTexture2D.new()
+	grain_texture.noise = grain
+	grain_texture.seamless = true
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = WOOD_COLOR
+	wood.albedo_texture = grain_texture
+	wood.roughness = 0.9
+	# Matt: the lamp must not mirror as a bright patch in front of the board.
+	wood.metallic_specular = 0.1
+	# Stretch the noise along the planks: long streaks read as wood grain.
+	wood.uv1_scale = Vector3(WOOD_SIZE_M*0.25,WOOD_SIZE_M*6.0,1)
+	var table_top := MeshInstance3D.new()
+	table_top.name = "WoodenTable"
+	var top := PlaneMesh.new()
+	top.size = Vector2(WOOD_SIZE_M,WOOD_SIZE_M)
+	table_top.mesh = top
+	table_top.material_override = wood
+	table_top.position.y = -CARRIER_HEIGHT_M-CARRIER_DROP_M
+	table_top.layers = WOOD_LAYER
+	table_top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(table_top)
+	get_node("DirectionalLight3D").light_cull_mask &= ~WOOD_LAYER
+	var look := DiceLook.current()
+	for spot: Vector3 in DICE:
+		var die := DiceVisual.body_instance(DIE_EDGE_M,look)
+		die.position = Vector3(spot.x,table_top.position.y+0.5*DIE_EDGE_M,spot.y)
+		die.rotation.y = deg_to_rad(spot.z)
+		die.layers = WOOD_LAYER
+		add_child(die)
 
 
 func _build_units(table: Node3D) -> void:
@@ -164,9 +270,9 @@ func _build_units(table: Node3D) -> void:
 	add_child(factory)
 	factory.table = table
 	factory.object_manager = object_manager
-	for unit in [{"name":"Battle Brothers","faction":"battle_brothers","base":25,"center":Vector3(-0.005,0,0.135),"yaw":65.0},
-		{"name":"Warriors","faction":"robot_legions","base":32,"center":Vector3(0.170,0,0.115),"yaw":-110.0}]:
-		progress.emit("Preparing miniatures",0.25+float(model_count)*0.04)
+	var units := units_for_tier(GraphicsSettings.current_preset)
+	for unit in units:
+		progress.emit("Preparing miniatures",0.25+0.5*float(model_count)/float(units.size()*FORMATION.size()))
 		# The same manifest-backed delivery as army import; offline retains native fallback models.
 		await factory.model_library.ensure_models([{"faction":unit.faction,"unit_name":unit.name}])
 		if not is_inside_tree():
