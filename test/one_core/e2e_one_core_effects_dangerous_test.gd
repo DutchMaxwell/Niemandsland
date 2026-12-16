@@ -1007,3 +1007,56 @@ func test_dangerous_door_exits_are_held_by_hand(timeout := 120000) -> void:
 		_assert_held(u, reason, "the rules core refused" if reason == "refused" else "the roll came back empty", before)
 	_end_session()
 	await E2EBoot.settle(get_tree())
+
+
+const REGEN_GRANT := {"spell": "Regeneration Buff", "grants_rule": "Regeneration", "beneficiary": "",
+	"duration": "once", "scope": "", "used": false}
+
+
+## U62 — the core's standalone Dangerous answer reports the Regeneration grant receipt and the
+## caller marks the grant used only on a landed dangerous wound (not on zero, pre-73 or already-spent).
+func test_dangerous_core_reports_regen_grant_receipt() -> void:
+	# zero wounds: receipt false, grant untouched.
+	_reset_board([2], _epoch0)
+	var zero := _make_unit(2, "RegenZero", 4, 0.0, {}, RIFLE)
+	SoloHarness.set_spell_mods(_main, zero, [REGEN_GRANT.duplicate(true)])
+	_seed_faces([2, 3, 4, 6])
+	var rz := await DangerousHarness.run_dangerous(_main, zero, 4)
+	assert_bool(rz.has("spent_regen_grant")).override_failure_message(
+		"the Dangerous answer must carry the Regeneration grant receipt: %s" % [rz]).is_true()
+	assert_bool(bool(rz.get("spent_regen_grant", true))).is_false()
+	assert_bool(bool(SoloHarness.spell_mods_of(_main, zero)[0].get("used", true))).is_false()
+	assert_int(zero.get_alive_count()).is_equal(4)
+
+	# one landed wound: receipt true, grant marked used, one casualty.
+	_reset_board([2], _epoch0)
+	var one := _make_unit(2, "RegenOne", 4, 0.0, {}, RIFLE)
+	SoloHarness.set_spell_mods(_main, one, [REGEN_GRANT.duplicate(true)])
+	_seed_faces([1, 4, 5, 6])
+	var r1 := await DangerousHarness.run_dangerous(_main, one, 4)
+	assert_bool(r1.has("spent_regen_grant")).is_true()
+	assert_bool(bool(r1.get("spent_regen_grant", false))).is_true()
+	assert_bool(bool(SoloHarness.spell_mods_of(_main, one)[0].get("used", false))).is_true()
+	assert_int(one.get_alive_count()).is_equal(3)
+
+	# lethal: the last model dies, receipt true, grant marked used.
+	_reset_board([2], _epoch0)
+	var dead := _make_unit(2, "RegenLast", 1, 0.0, {}, RIFLE)
+	SoloHarness.set_spell_mods(_main, dead, [REGEN_GRANT.duplicate(true)])
+	_seed_faces([1])
+	var rd := await DangerousHarness.run_dangerous(_main, dead, 1)
+	assert_bool(rd.has("spent_regen_grant")).is_true()
+	assert_bool(bool(rd.get("spent_regen_grant", false))).is_true()
+	assert_bool(bool(SoloHarness.spell_mods_of(_main, dead)[0].get("used", false))).is_true()
+	assert_int(dead.get_alive_count()).is_equal(0)
+
+	# pre-73: one landed wound does not mark the grant used.
+	_reset_board([2], AiActRecorder.EPOCH_73_V36 - 1)
+	var old := _make_unit(2, "RegenOld", 4, 0.0, {}, RIFLE)
+	SoloHarness.set_spell_mods(_main, old, [REGEN_GRANT.duplicate(true)])
+	_seed_faces([1, 4, 5, 6])
+	var ro := await DangerousHarness.run_dangerous(_main, old, 4)
+	assert_bool(ro.has("spent_regen_grant")).is_true()
+	assert_bool(bool(ro.get("spent_regen_grant", true))).is_false()
+	assert_bool(bool(SoloHarness.spell_mods_of(_main, old)[0].get("used", true))).is_false()
+	assert_int(old.get_alive_count()).is_equal(3)
