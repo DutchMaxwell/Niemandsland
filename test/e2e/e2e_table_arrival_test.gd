@@ -128,7 +128,8 @@ func test_open_follows_the_restored_seats() -> void:
 		assert_int(_main.save_manager.save_game(saves[count])).is_equal(OK)
 
 	for count in [2, 1, 0]:
-		await _main._on_load_file_selected(saves[count])
+		_main.load_game_dialog.call_deferred("emit_signal", &"file_selected", saves[count])
+		await _main.save_manager.load_completed
 		DirAccess.remove_absolute(saves[count])
 		await _runner.simulate_frames(2)
 		assert_int(manager.game_units.size()).is_equal(count)
