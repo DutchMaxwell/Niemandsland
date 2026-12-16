@@ -10570,6 +10570,38 @@ fn casting_net_of(statics: &[UnitStatic], state: &State, ci: usize, seams: Seams
     net
 }
 
+/// One printed or granted rule in friendly roster order. The gap is the
+/// table's nearest base-edge measurement, including joined models.
+#[derive(Clone, Copy)]
+pub struct TableConduit {
+    pub caster: bool,
+    pub alive: i64,
+    pub reserve: bool,
+    pub gap_in: f64,
+    pub range_in: f64,
+    pub shaken: bool,
+    pub needs_steady: bool,
+    pub casting_mod: i64,
+}
+
+/// GF 3.6.1 p.2 Caster and High Elf Fleets, Spell Conduit. A committed cast
+/// uses the first qualifying source and logs earlier Shaken sources in order.
+/// Unlike the planner's cast_origins menu, the table uses the exact gap.
+pub fn table_conduit(rows: &[TableConduit]) -> (Option<(usize, i64)>, Vec<usize>) {
+    let mut skipped = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if row.caster || row.alive == 0 || row.reserve || row.gap_in > row.range_in {
+            continue;
+        }
+        if row.needs_steady && row.shaken {
+            skipped.push(i);
+            continue;
+        }
+        return (Some((i, row.casting_mod)), skipped);
+    }
+    (None, skipped)
+}
+
 /// Spell Conduit (design #824 §4 PR 2) — the conduit half of the
 /// cast-origin walk, `cast_origins`, the twin of PR 1's walk: every
 /// friendly ALIVE "Spell Conduit" bearer within the rule's OWN `range_in`
