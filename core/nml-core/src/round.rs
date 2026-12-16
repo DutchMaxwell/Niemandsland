@@ -308,6 +308,21 @@ pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
 }
 
+/// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
+/// live table rows directly. No solo passenger supplement or host folding.
+/// Each row is owner, activated, living models, held in reserve.
+pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
+    let mut left = [0; 2];
+    for &[owner, spent, alive, reserve] in rows {
+        if (1..=2).contains(&owner)
+            && crate::state::live_unit_eligible(spent != 0, alive, None, reserve != 0, None, false)
+        {
+            left[(owner - 1) as usize] += 1;
+        }
+    }
+    (left, next_on_turn(1, left[0], left[1]) == 0)
+}
+
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
 /// the Game": "Once the action has been used, their turn ends and the opposing player's turn starts. This continues until
 /// all units have activated"): the other side while it has a unit left to activate, else `just_acted` again (it keeps
@@ -319,6 +334,28 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
         just_acted
     } else {
         0
+    }
+}
+
+/// Stable values for SoloController.AltStep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i64)]
+pub enum SoloTurn {
+    Wait = 0,
+    Reply = 1,
+    Tail = 2,
+    EndRound = 3,
+}
+
+/// GF v3.6.1 p.1, Playing the Game. Alternate until both sides are spent.
+/// Unlike `next_on_turn`, solo can owe a reply before either side has acted
+/// (the AI opens). Pay it before the tail, but only with an eligible unit.
+pub fn solo_turn(pending: i64, human: i64, ai: i64) -> SoloTurn {
+    match (ai > 0, pending > 0, human > 0) {
+        (false, _, false) => SoloTurn::EndRound,
+        (true, true, _) => SoloTurn::Reply,
+        (true, false, false) => SoloTurn::Tail,
+        _ => SoloTurn::Wait,
     }
 }
 
@@ -554,6 +591,16 @@ mod tests {
     }
 
     #[test]
+    fn hotseat_counts_only_unspent_living_units_outside_reserve_on_the_two_seats() {
+        let mut rows = vec![[1, 0, 3, 1], [1, 1, 4, 0], [2, 0, 0, 0], [3, 0, 2, 0]];
+        assert_eq!(super::hotseat_round(&rows), ([0, 0], true));
+        rows.push([2, 0, 2, 0]);
+        assert_eq!(super::hotseat_round(&rows), ([0, 1], false));
+        rows.extend([[1, 0, 1, 0], [1, 0, 5, 0]]);
+        assert_eq!(super::hotseat_round(&rows), ([2, 1], false));
+    }
+
+    #[test]
     fn a_reply_mark_only_covers_its_round_unless_it_is_a_legacy_flag() {
         use super::{replied_this_round, ReplyMark};
         assert!(replied_this_round(ReplyMark::Round(2), 2));
@@ -561,6 +608,17 @@ mod tests {
         assert!(replied_this_round(ReplyMark::Legacy(true), 2));
         assert!(!replied_this_round(ReplyMark::Legacy(false), 2));
         assert!(!replied_this_round(ReplyMark::Absent, 2));
+    }
+
+    #[test]
+    fn solo_turn_only_pays_a_reply_with_an_eligible_unit() {
+        use super::{solo_turn, SoloTurn::{EndRound, Reply, Tail, Wait}};
+        assert_eq!(solo_turn(3, 0, 0), EndRound);
+        assert_eq!(solo_turn(1, 1, 0), Wait);
+        assert_eq!(solo_turn(1, 0, 2), Reply);
+        assert_eq!(solo_turn(0, 0, 2), Tail);
+        assert_eq!(solo_turn(0, 1, 2), Wait);
+        assert_eq!(solo_turn(1, 1, 2), Reply);
     }
 
     #[test]

@@ -3171,20 +3171,20 @@ func _hotseat_side_on_turn() -> int:
 	return _hotseat_turn.side_on_turn
 
 
-## The eligible-unit count per side (alive, unactivated, not in reserve) for TwoHumanTurn.
+func _hotseat_round() -> Dictionary:
+	var rows := PackedInt64Array()
+	if opr_army_manager != null:
+		for u in opr_army_manager.get_all_game_units():
+			if u != null:
+				rows.append(unit_owner_slot(u.unit_properties))
+				rows.append(int(u.is_activated))
+				rows.append(u.get_alive_count())
+				rows.append(int(SoloController.unit_in_reserve(u)))
+	return CoreActivation.rules_core().hotseat_round(rows)
+
+
 func _hotseat_eligible_counts() -> Dictionary:
-	var counts := {1: 0, 2: 0}
-	if opr_army_manager == null:
-		return counts
-	for u in opr_army_manager.get_all_game_units():
-		if u == null or u.is_activated or u.get_alive_count() <= 0:
-			continue
-		if SoloController.unit_in_reserve(u):
-			continue
-		var slot: int = unit_owner_slot(u.unit_properties)
-		if counts.has(slot):
-			counts[slot] += 1
-	return counts
+	return _hotseat_round().counts
 
 
 ## Plan 3.3a: an agreed online Automatic room (the engine runs, no AI seat). The token gate is LOCAL:
@@ -3222,8 +3222,7 @@ func _on_turn_state_received(slot: int) -> void:
 
 ## Step 2.6a: true when neither side has an eligible unit left, so the hotseat round closes by itself.
 func _hotseat_round_spent() -> bool:
-	var counts := _hotseat_eligible_counts()
-	return int(counts.get(1, 0)) <= 0 and int(counts.get(2, 0)) <= 0
+	return _hotseat_round().spent
 
 
 const HOTSEAT_TURN_MESSAGE := "It is P%d's turn"
