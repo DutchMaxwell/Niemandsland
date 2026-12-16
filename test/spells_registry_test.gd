@@ -88,12 +88,12 @@ func test_spell_lists_diverge_across_systems_for_the_same_faction() -> void:
 	# 82 books published for 2+ systems carry parameter-divergent spell lists). The first
 	# spell targets ONE enemy unit in Grimdark Future but UP TO TWO in GF: Firefight — same spell
 	# name, different mechanics, so a faction-only (system-less) lookup would resolve WRONG data.
-	# (Rules 3.6 re-export: Burn the Heretic of blessed_sisters is first in both lists, 1 target in gf, 2 in gff.)
+	# (Rules 3.6.1 re-export: Burn the Heretic of blessed_sisters is first in both lists and targets 1 in both.)
 	var gf_first: Dictionary = SpellsRegistry.spells_for("gf", "blessed_sisters")[0]
 	var gff_first: Dictionary = SpellsRegistry.spells_for("gff", "blessed_sisters")[0]
 	assert_str(str(gf_first.get("name", ""))).is_equal(str(gff_first.get("name", "")))
 	assert_int(int((gf_first.get("target", {}) as Dictionary).get("count", 0))).is_equal(1)
-	assert_int(int((gff_first.get("target", {}) as Dictionary).get("count", 0))).is_equal(2)
+	assert_int(int((gff_first.get("target", {}) as Dictionary).get("count", 0))).is_equal(1)
 
 
 func test_lists_are_book_ordered_with_mixed_thresholds() -> void:

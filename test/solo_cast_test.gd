@@ -5,8 +5,8 @@ extends GdUnitTestSuite
 ## illegal cast), the deterministic token economy (boost from OTHER friendly casters in 18" LoS;
 ## auto-interference by the defending AI in native both-AI mode), decision records, and a both-AI
 ## arena smoke where a Caster faction actually casts. Uses the REAL committed spell maps
-## (aofs / high_elves — the design-doc reference faction; the skirmish map keeps the 3.5 export, rules 3.6
-## re-exported only the gf and aof maps, so these pick-order pins keep their book).
+## (aofs / high_elves — the design-doc reference faction; all four 3.6.1 maps follow the books,
+## so these pick-order pins keep their book).
 
 const IN2M := 0.0254
 
@@ -63,14 +63,15 @@ func _seed_for_d3(solo: SoloController, want: int) -> void:
 	fail("no seed in 1..63 rolls a D3 of %d" % want)
 
 
-# === The official D3+X pick over the real committed list (aof/high_elves, book order:
-#     Eagle-Eyed Focus(1) · Arcane Blast(1) · Magical Surge(2) · High Tempest(2) ·
-#     Path to Glory(3) · Magic Arrows(3)) ===
+# === The official D3+X pick over the real committed list (aofs/high_elves, 3.6.1 book order:
+#     Path to Glory(1) · Arcane Blast(1) · Eagle-Eyed Focus(2) · High Tempest(2) ·
+#     Magical Surge(3) · Magic Arrows(3)) ===
 
 func test_official_d3x_pick_is_deterministic_and_legal() -> void:
-	# Caster(2) with 2 tokens, one enemy squad ~8" away: EEF/AB (enemy 18"), Magical Surge (friendly
-	# self) and High Tempest (enemy 9") are valid; the 3-token spells are NOT (tokens). The plan must
-	# take the FIRST valid spell of the D3+2 cycle — never an unaffordable or out-of-range one.
+	# Caster(2) with 2 tokens, one enemy squad ~8" away: Path to Glory (friendly self 12"), Arcane
+	# Blast and Eagle-Eyed Focus (enemy 18") and High Tempest (enemy 9") are valid; the 3-token spells
+	# are NOT (tokens). The plan must take the FIRST valid spell of the D3+2 cycle — never an
+	# unaffordable or out-of-range one.
 	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(2)", "Hero", "Tough(3)"])
 	caster.initialize_caster_points()   # casts_per_round = 2, casts_current = 2
 	var enemy := _unit(1, [Vector3(8.0 * IN2M, 0, 0)], "Spears")
@@ -79,8 +80,8 @@ func test_official_d3x_pick_is_deterministic_and_legal() -> void:
 	var plan := solo._plan_member_cast(caster, caster)
 	assert_bool(plan.is_empty()).is_false()
 	# Replicate the official cycle on the known list to derive the expected pick.
-	var names := ["Eagle-Eyed Focus", "Arcane Blast", "Magical Surge", "High Tempest",
-		"Path to Glory", "Magic Arrows"]
+	var names := ["Path to Glory", "Arcane Blast", "Eagle-Eyed Focus", "High Tempest",
+		"Magical Surge", "Magic Arrows"]
 	var valid := [true, true, true, true, false, false]   # 3-token spells unaffordable
 	var expected := ""
 	for idx in AiSpell.official_pick_order(6, d3, 2):
@@ -117,10 +118,10 @@ func test_same_seed_same_cast_plan() -> void:
 
 
 func test_no_valid_spell_holds_tokens() -> void:
-	# 1 token, the only enemy far out of every spell range: the 1-token enemy spells have no target,
-	# the friendly spells cost 2+ — official: "or else don't cast anything". Tokens stay, a
-	# cast_skip record explains why.
-	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(1)"])
+	# 1 token, a book with no friendly spell (3.6.1 aofs/dwarves: its 1-token spells are enemy-only,
+	# max range 18") and the only enemy 30" out: no valid spell — official: "or else don't cast
+	# anything". Tokens stay, a cast_skip record explains why.
+	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(1)"], "aofs", "dwarves")
 	caster.initialize_caster_points()
 	var enemy := _unit(1, [Vector3(30.0 * IN2M, 0, 0)], "FarSpears")
 	var solo := _controller([caster, enemy])
@@ -131,14 +132,14 @@ func test_no_valid_spell_holds_tokens() -> void:
 
 
 func test_an_unpriced_cast_still_happens_and_still_buys_its_coin_flip_token() -> void:
-	# The D5 audit case, on a real board: the only enemy sits 25" away — out of reach of every
-	# damage/debuff spell — so the cycle's only valid picks are the two friendly buffs, whose
-	# effects this EV chain cannot price (0.0). The cast must STILL happen (a 0.0 here means
-	# "not modelled", not "worthless") — and it must still buy the one token that lifts it off the
-	# 4+, which is exactly what the audit found it failing to do.
-	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(3)"])
+	# The D5 audit case, on a real board: the only enemy sits 30" away — out of reach of every
+	# enemy spell (max 24") — so the cycle's only valid picks are the two friendly buffs of 3.6.1
+	# aofs/chivalrous_kingdoms, whose effects this EV chain cannot price (0.0). The cast must STILL
+	# happen (a 0.0 here means "not modelled", not "worthless") — and it must still buy the one
+	# token that lifts it off the 4+, which is exactly what the audit found it failing to do.
+	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(3)"], "aofs", "chivalrous_kingdoms")
 	caster.initialize_caster_points()
-	var enemy := _unit(1, [Vector3(25.0 * IN2M, 0, 0)], "FarSpears")
+	var enemy := _unit(1, [Vector3(30.0 * IN2M, 0, 0)], "FarSpears")
 	var helper := _unit(2, [Vector3(2.0 * IN2M, 0, 0)], "Adept", ["Caster(2)"])
 	helper.initialize_caster_points()
 	var solo := _controller([caster, enemy, helper])
