@@ -435,3 +435,13 @@ func test_trap_155_requests_two_faces_even_when_the_generic_effect_uses_one() ->
 		assert_int(save.get("faces", 0)).is_equal(row[1])
 		assert_int(save.get("target", 0)).is_equal(4)
 	core.release(h)
+
+
+func test_trap_quantity_roll_shows_faces_and_only_the_trap_names_hits() -> void:
+	for row in [[143, [2, 1, 4, 6], "2", ""], [155, [1, 3, 1, 4, 6], "3 1", " (2D3)"]]:
+		var got := await _run_golden_case({"epoch": row[0], "faces": row[1]})
+		var lines: Array = got.lines
+		assert_int(got.alive).is_equal(4)
+		assert_int(lines.count("AI (Victim): " + str(row[2]))).is_equal(1)
+		assert_int(lines.count("Trap: Victim takes 3 hits" + str(row[3]))).is_equal(1)
+		assert_bool(lines.any(func(s: String) -> bool: return s.ends_with("(1+)"))).is_false()

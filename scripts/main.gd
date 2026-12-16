@@ -7252,8 +7252,10 @@ func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind
 ## One attributed roll in the real dice tray: set count + success target, roll, await, read the faces,
 ## then restore the player's previous tray settings.
 func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
-		purpose: String = "") -> Array:
-	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
+		purpose: String = "", quantity_only: bool = false) -> Array:
+	# A quantity roll has no success threshold on either player's tray. Keep the original target in the dice trace.
+	var display_target := DiceRules.TARGET_NONE if quantity_only else success_target
+	var prev := _solo_tray_begin(count, display_target, owner, roll_kind, purpose)
 	if _solo_batch:
 		var _inst: Array[int] = []
 		for _di in count:
