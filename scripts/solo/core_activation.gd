@@ -5663,13 +5663,12 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 						spent.append([row[1], row[2]])
 				if not spent.is_empty():
 					_land_buffs(main, member, {"buffs_spent": spent})
-		elif w > 0:
+		elif bool(r.get("spent_regen_grant", false)):
 			main._solo_mark_regen_grant_used(unit)
-		if w > 0:
-			if reg == null and unit.is_destroyed() and main.radial_menu_controller != null:
-				for hu in unit.get_attached_heroes():
-					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
-						main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
+		if w > 0 and reg == null and unit.is_destroyed() and main.radial_menu_controller != null:
+			for hu in unit.get_attached_heroes():
+				if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
+					main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
 	return r
 
 

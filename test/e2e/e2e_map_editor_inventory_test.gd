@@ -67,7 +67,7 @@ func _tab_button(title: String) -> Button:
 func test_every_control_of_the_editor_is_present() -> void:
 	var missing := _missing(["Save", "Load", "Clear terrain", "Close", "Ruins", "Forest", "Container",
 		"Dangerous", "Erase", "↶ Undo", "↷ Redo", "Point Symmetry (Mirror)", "Auto-Generate Layout",
-		"Deploy Objectives", "Show in Preview", "Symmetric (point-mirrored)", "Start Drawing", "Confirm"])
+		"Deploy Objectives", "Show in Preview", "Start Drawing", "Confirm"])
 	assert_array(missing).override_failure_message("controls missing from the editor: %s" % [missing]).is_empty()
 	assert_object(_ed.find_child("EditorTabs", true, false)).is_not_null()
 	assert_object(_ed.find_child("ModePlaceButton", true, false)).is_not_null()
@@ -272,6 +272,7 @@ func test_show_in_preview_checkbox_sets_the_flag() -> void:
 
 
 func test_custom_zone_start_confirm_clear_state_machine() -> void:
+	_ed.point_symmetry_enabled = true  # mirrored zones: one Confirm finishes both
 	_ed.deployment_type_option.item_selected.emit(2)
 	var start := _by_text("Start Drawing")
 	var confirm := _by_text("Confirm")

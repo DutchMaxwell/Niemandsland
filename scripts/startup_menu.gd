@@ -47,7 +47,7 @@ var _whats_new: WhatsNewDialog
 func _ready() -> void:
 	# Keep Godot's built-in dialog controls in the game's English UI language too.
 	TranslationServer.set_locale("en")
-	print("[Boot] Niemandsland %s build %s" % [ProjectSettings.get_setting("application/config/version","?"),ProjectSettings.get_setting("application/config/build_hash","local-dev")])
+	print("[Boot] Niemandsland %s build %s" % [ProjectSettings.get_setting("application/config/version","?"), build_hash("local-dev")])
 	# The rules core is mandatory: without it no route below is built - not even a save named on the command line.
 	if not CoreActivation.engine_offered():
 		_refuse_without_core()
@@ -758,14 +758,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 # ===== Static (testable) =====
 
-## Version string for the footer: the game version from the project config plus the rules version
-## the maps declare (major.minor). An unreadable map leaves today's text unchanged.
+## The build id stamped into the project config (CI) or left out for an unstamped build.
+static func build_hash(fallback := "") -> String:
+	return str(ProjectSettings.get_setting("application/config/build_hash", fallback))
+
+## Version string for the footer: the game version from the project config, the rules version
+## the maps declare (major.minor) and the build id when one is stamped. An unreadable map
+## leaves today's text unchanged; an unset or empty build id adds nothing.
 static func version_string() -> String:
-	var version := "v%s" % ProjectSettings.get_setting("application/config/version", "?")
+	var parts: Array[String] = ["v%s" % ProjectSettings.get_setting("application/config/version", "?")]
 	var rules := OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
-	if rules.is_empty():
-		return version
-	return "%s · rules %s" % [version, rules]
+	if not rules.is_empty():
+		parts.append("rules %s" % rules)
+	var build := build_hash()
+	if not build.is_empty():
+		parts.append("build %s" % build)
+	return " · ".join(parts)
 
 func _start_menu_music() -> void:
 	_music_player = AudioStreamPlayer.new()

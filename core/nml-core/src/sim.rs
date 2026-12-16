@@ -6711,7 +6711,7 @@ fn growth_on_ignore_wound(
     let Some(rule) = us.growth.iter().find(|g| g.on_ignore_wound) else {
         return;
     };
-    let (balance, gain) = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES)
+    let (balance, gain) = if rule_on(rules_epoch, crate::acts::EPOCH_145_GROWTH_BALANCES)
         && rule.name == "Regenerative Strength"
     {
         (&mut next.growth_regenerative_strength[si], ignored)
@@ -8638,7 +8638,7 @@ fn melee_parts(statics: &[UnitStatic], state: &State, i: usize, ti: usize, seams
         // so its attack share is subtracted and every other Growth Markers
         // rule keeps its own payout.
         let markers = state.growth_markers[mi];
-        let split = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES);
+        let split = rule_on(seams.rules_epoch, crate::acts::EPOCH_145_GROWTH_BALANCES);
         let wounds = if split { state.growth_regenerative_strength[mi] } else { markers };
         if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) && (markers > 0 || wounds > 0) {
             // The resolved Growth entries include item grants as well as printed rules.
