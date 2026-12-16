@@ -1,6 +1,6 @@
 class_name RecentArmyLists
 ## The army lists this player imported last (sheet 04, "Recent lists"; D5): newest first, five at most, one entry per
-## link - `{link, name, system, points}`. Kept in a local file only: never synced, never in a save, never sent.
+## link - `{link, name, system, points, points_known}`. Kept in a local file only: never synced, never in a save, never sent.
 
 const DEFAULT := "user://recent_lists.cfg"
 const MAX := 5
@@ -24,7 +24,7 @@ static func remember(entry: Dictionary, path := DEFAULT) -> void:
 		return
 	var lists := load_all(path).filter(func(e: Dictionary) -> bool: return str(e.link) != link)
 	lists.push_front({"link": link, "name": str(entry.get("name", "")), "system": str(entry.get("system", "")),
-		"points": int(entry.get("points", 0))})
+		"points": int(entry.get("points", 0)), "points_known": entry.get("points_known", true)})
 	var cfg := ConfigFile.new()
 	cfg.set_value("recent", "lists", lists.slice(0, MAX))
 	cfg.save(path)
