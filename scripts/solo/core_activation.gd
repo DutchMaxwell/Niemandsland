@@ -363,7 +363,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
 		maxi(sc.game_rounds, round_no), unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at,
-		int(sc.ai_slot) if viewer < 0 else viewer)
+		int(sc.ai_slot) if viewer < 0 else viewer, sc.los_env_key())
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
 		if head["terrain"] == null:
