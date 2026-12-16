@@ -5772,27 +5772,18 @@ func _solo_joined_chain(tu: GameUnit) -> Array:
 ## recorded in rec.granted_to, so revoking never strips a printed rule.
 const SOLO_SPELL_GRANT_SUFFIX := " (spell)"
 func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
-	var rule := str(rec.get("grants_rule", ""))
-	if rule.is_empty():
-		return
-	# #845 option (b): a record flagged `no_live_grant` (the vs-target Marks) is read
-	# target-aware by the attack seams and must NOT self-buff its holder's joined chain.
-	if bool(rec.get("no_live_grant", false)):
-		return
-	# S1-05: an attackers-side grant ("friendly units attacking it") is for whoever attacks the bearer —
-	# read target-aware (the bridge, AiSpell.granted_rules_of), never stamped onto the bearer itself.
-	if str(rec.get("beneficiary", "")) == "attackers":
-		return
-	var granted_to: Array = []
+	var members := {}
 	for u in _solo_joined_chain(tu):
-		var gu := u as GameUnit
-		if gu.has_special_rule(RulesRegistry.base_rule_name(rule)):
-			continue
-		var rules: Array = gu.unit_properties.get("special_rules", [])
-		rules.append(rule + SOLO_SPELL_GRANT_SUFFIX)
+		members[u.get_instance_id()] = u.get_special_rules()
+	var grant: Dictionary = CoreActivation.rules_core().spell_live_grant(rec, members)
+	if grant.is_empty():
+		return
+	rec["granted_to"] = grant.granted_to
+	for id in grant.granted_to:
+		var gu := instance_from_id(id) as GameUnit
+		var rules := gu.get_special_rules()
+		rules.append(grant.rule + SOLO_SPELL_GRANT_SUFFIX)
 		gu.unit_properties["special_rules"] = rules
-		granted_to.append(gu.get_instance_id())
-	rec["granted_to"] = granted_to
 
 
 ## NML-006 — undo one record's rule grant (consumption/expiry): removes the exact suffix-marked
@@ -5817,22 +5808,14 @@ func _solo_refresh_spell_stamps(tu: GameUnit) -> void:
 	var chain := _solo_joined_chain(tu)
 	var records: Array = []
 	for u in chain:
-		records.append_array(_solo_spell_mods.get((u as GameUnit).get_instance_id(), []))
-	var adv := 0
-	var rush := 0
-	var rng := 0
-	for rd in AiSpell.mods_for(records, "speed", false):
-		adv += int((rd as Dictionary).get("advance_in", 0))
-		rush += int((rd as Dictionary).get("rush_in", 0))
-	for rd in AiSpell.mods_for(records, "range", false):
-		rng += int((rd as Dictionary).get("range_in", 0))
+		records.append(_solo_spell_mods.get((u as GameUnit).get_instance_id(), []))
+	var stamps: Dictionary = CoreActivation.rules_core().spell_stamps(records)
 	for u in chain:
 		var gu := u as GameUnit
 		# NML-927: the stamps are read by BOTH clients (the peer draws its own charge reach and
 		# range rings off them), so every restamp is a wire delta — see _sync_unit_property.
-		_sync_unit_property(gu, "spell_move_mod",
-			null if (adv == 0 and rush == 0) else {"advance": adv, "rush": rush})
-		_sync_unit_property(gu, "spell_range_mod", null if rng == 0 else rng)
+		_sync_unit_property(gu, "spell_move_mod", stamps.movement.duplicate() if stamps.movement != null else null)
+		_sync_unit_property(gu, "spell_range_mod", stamps.range)
 
 
 ## F4 — "once" consumption (book wording: the modifier applies to ONE attack exchange): after a
@@ -19363,9 +19346,9 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 					continue
 				var key: String = plan.key
 				offered[key] = opr_army_manager.current_round
-				if await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn"):
-					spent[key] = true
-					placed = true
+				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
+				spent.merge(core.spawn_commit(key, inserted), true)
+				placed = placed or inserted
 	return placed
 
 

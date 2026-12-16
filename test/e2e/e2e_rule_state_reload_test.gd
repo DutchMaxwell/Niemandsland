@@ -71,6 +71,45 @@ func _reload(units: Array) -> Array:
 	return out
 
 
+func _check_joined_stamps(pair: Array, advance: int, rush: int, reach: int) -> void:
+	for member: GameUnit in pair:
+		var props := member.unit_properties
+		assert_bool(props.has("spell_move_mod")).is_equal(advance != 0 or rush != 0)
+		assert_bool(props.has("spell_range_mod")).is_equal(reach != 0)
+		var bands := MovementRangeController.move_bands_for_props(props)
+		assert_int(bands.advance).is_equal(6 + advance)
+		assert_int(bands.rush).is_equal(12 + rush)
+		assert_int(CoreActivation.boardless_range_bonus_in(member)).is_equal(reach)
+		assert_int(CoreActivation.range_bonus_in(SoloHarness.controller(_main), member)).is_equal(reach)
+
+
+func test_joined_spell_stamps_follow_both_members_across_reload_and_peer_replacement() -> void:
+	SoloHarness.start(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	var host := E2EBoot.make_unit(_main, 1, "Host", [Vector3.ZERO])
+	var hero := E2EBoot.make_unit(_main, 1, "Hero", [Vector3.RIGHT])
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	for unit in [host, hero]:
+		unit.unit_properties["game_system"] = "gf"
+		_main.opr_army_manager.game_units[unit.unit_id] = unit
+	SoloHarness.record_spell_mod(_main, host, "Shock Speed", {"modifier": {"advance_in": 2, "rush_in": 4}})
+	SoloHarness.record_spell_mod(_main, host, "Battle Rune", {"modifier": {"range_in": 6}})
+	_check_joined_stamps([host, hero], 2, 4, 6)
+	var slow := {"spell": "Slow", "advance_in": -2, "rush_in": -3, "range_in": -2}
+	_main.network_manager.remote_spell_mods_updated.emit(hero, [slow])
+	_check_joined_stamps([host, hero], 0, 1, 4)
+	var back := _reload([host, hero])
+	_check_joined_stamps(back, 0, 1, 4)
+	_main.network_manager.remote_spell_mods_updated.emit(back[1], [])
+	_check_joined_stamps(back, 2, 4, 6)
+	_main.network_manager.remote_spell_mods_updated.emit(back[1], [
+		{"spell": "Cancel", "advance_in": -2, "rush_in": -4, "range_in": -6},
+		{"spell": "Melee", "advance_in": 9, "range_in": 9, "scope": "melee"}])
+	_check_joined_stamps(back, 0, 0, 0)
+
+
 ## The arrival loop reads a paced AI list. After a load it must point at the new units, even
 ## when the controller did not exist before the load, and never keep the previous table's list.
 func test_loaded_ai_reserves_follow_the_saved_side_and_the_new_units() -> void:
@@ -307,6 +346,48 @@ func test_a_wire_adopted_spell_record_still_expires_after_a_reload(timeout := 12
 	assert_bool(((back[0] as GameUnit).unit_properties.get("special_rules", []) as Array).has("Poison (spell)")) \
 		.override_failure_message("a record that arrived over the wire is kept in RAM only: the peer that adopted it saves the granted rule but not the bookkeeping that removes it, so after a reload the buff never ends.") \
 		.is_false()
+
+
+func test_joined_grant_rebuilds_local_recipients_and_expires_only_the_addition() -> void:
+	var host := E2EBoot.make_unit(_main, 1, "Host", [Vector3.ZERO])
+	var hero := E2EBoot.make_unit(_main, 1, "Hero", [Vector3.RIGHT])
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var printed := [{"name": "Fear(2)"}]
+	host.unit_properties["special_rules"] = printed.duplicate(true)
+	hero.unit_properties["special_rules"] = ["Fearless"]
+	for unit in [host, hero]:
+		_main.opr_army_manager.game_units[unit.unit_id] = unit
+	SoloHarness.record_spell_mod(_main, host, "Dread", {"grants_rule": "Fear(1)"})
+	var wire := SoloHarness.spell_mods_of(_main, host)
+	assert_array(wire[0].granted_to).is_equal([hero.get_instance_id()])
+	assert_array(host.get_special_rules()).is_equal(printed)
+	assert_array(hero.get_special_rules()).is_equal(["Fearless", "Fear(1) (spell)"])
+	wire[0].erase("granted_to")
+	var back := _reload([host, hero])
+	var owner := back[0] as GameUnit
+	var joined := back[1] as GameUnit
+	assert_array(SoloHarness.spell_mods_of(_main, owner)[0].granted_to).is_equal([joined.get_instance_id()])
+	_main.network_manager.remote_spell_mods_updated.emit(owner, wire)
+	assert_array(SoloHarness.spell_mods_of(_main, owner)[0].granted_to).is_equal([joined.get_instance_id()])
+	assert_array(joined.get_special_rules()).is_equal(["Fearless", "Fear(1) (spell)"])
+	SoloHarness.expire_spell_tokens(_main)
+	assert_array(owner.get_special_rules()).is_equal(printed)
+	assert_array(joined.get_special_rules()).is_equal(["Fearless"])
+
+
+func test_target_aware_records_never_stamp_joined_members() -> void:
+	var host := E2EBoot.make_unit(_main, 1, "Host", [Vector3.ZERO])
+	var hero := E2EBoot.make_unit(_main, 1, "Hero", [Vector3.RIGHT])
+	host.unit_properties["attached_heroes"] = [hero]
+	SoloHarness.record_spell_mod(_main, host, "Head Bang", {"grants_rule": "Rending", "beneficiary": "attackers"})
+	SoloHarness.record_spell_mod(_main, host, "Mark", {"grants_rule": "Bane", "no_live_grant": true})
+	var records := SoloHarness.spell_mods_of(_main, host)
+	assert_array(records).has_size(2)
+	for record in records:
+		assert_bool(record.has("granted_to")).is_false()
+	assert_array(host.get_special_rules()).is_empty()
+	assert_array(hero.get_special_rules()).is_empty()
 
 
 func test_mechanical_spell_fields_and_token_only_placement() -> void:

@@ -3452,6 +3452,16 @@ impl NmlCore {
         out
     }
 
+    /// Apply this delta to the offering member's spent map after scene insertion.
+    #[func]
+    fn spawn_commit(&self, offer_key: GString, inserted: bool) -> VarDictionary {
+        let mut spent = VarDictionary::new();
+        if let Some(key) = nml_core::deployment::spawn_commit(&offer_key.to_string(), inserted) {
+            spent.set(key, true);
+        }
+        spent
+    }
+
     /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
     #[func]
     fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {
@@ -3791,6 +3801,17 @@ impl NmlCore {
 
     // ------------------------------------------------------------ spell records --
 
+    #[func]
+    fn spell_stamps(&self, members: VarArray) -> VarDictionary {
+        let rows: Vec<_> = members.iter_shared().map(|records| plain::table_mods(&records)).collect();
+        let stamps = nml_core::mods::spell_stamps(&rows);
+        let movement = stamps.movement.map_or_else(Variant::nil, |(advance, rush)| {
+            vdict! { "advance" => advance, "rush" => rush }.to_variant()
+        });
+        let range = stamps.range.map_or_else(Variant::nil, |inches| inches.to_variant());
+        vdict! { "movement" => &movement, "range" => &range }
+    }
+
     /// Common fields arrive normalized by SpellsRegistry. Preserve the table's insertion order.
     #[func]
     fn spell_record(&self, fields: VarDictionary, used: bool, no_live_grant: bool, rules_epoch: i64) -> VarDictionary {
@@ -3833,6 +3854,22 @@ impl NmlCore {
         out
     }
 
+    /// Member IDs and rule lines in joined order. Preserve an absent recipient list vs an empty one.
+    #[func]
+    fn spell_live_grant(&self, record: VarDictionary, members: VarDictionary) -> VarDictionary {
+        let r = plain::table_mod(&record);
+        let blocked = record.get("no_live_grant").is_some_and(|v| plain::flag(&v));
+        let rows: Vec<_> = members.iter_shared().map(|(id, rules)| {
+            (plain::int(&id), rule_names(&plain::any_array(&rules)))
+        }).collect();
+        let Some(ids) = nml_core::mods::live_grant_targets(&r, blocked, &rows) else {
+            return VarDictionary::new();
+        };
+        let mut granted_to = VarArray::new();
+        for id in ids { granted_to.push(&id.to_variant()); }
+        vdict! { "rule" => r.grants_rule.as_str(), "granted_to" => &granted_to }
+    }
+
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
     #[func]
     fn spell_bridge_flag(&self, grant: GString) -> GString {
@@ -3865,6 +3902,28 @@ impl NmlCore {
     }
 
     #[func]
+    fn table_conduit(&self, rows: VarArray) -> VarDictionary {
+        let facts: Vec<_> = rows.iter_shared().map(|row| {
+            let d = row.try_to::<VarDictionary>().unwrap_or_default();
+            let params = d.get("params").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
+            nml_core::sim::TableConduit {
+                caster: plain::flag(&d.get("caster").unwrap_or_default()),
+                alive: plain::int(&d.get("alive").unwrap_or_default()),
+                reserve: plain::flag(&d.get("reserve").unwrap_or_default()),
+                gap_in: d.get("gap_in").map(|v| plain::num(&v)).unwrap_or(f64::INFINITY),
+                range_in: params.get("range_in").map(|v| plain::num(&v)).unwrap_or(12.0),
+                shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
+                needs_steady: params.get("requires_not_shaken").map(|v| plain::flag(&v)).unwrap_or(true),
+                casting_mod: params.get("casting_mod").map(|v| plain::int(&v)).unwrap_or(1),
+            }
+        }).collect();
+        let (source, skipped) = nml_core::sim::table_conduit(&facts);
+        let (index, bonus) = source.map_or((-1, 0), |(i, bonus)| (i as i64, bonus));
+        let shaken: PackedInt64Array = skipped.into_iter().map(|i| i as i64).collect();
+        vdict! { "source" => index, "mod" => bonus, "shaken" => &shaken }
+    }
+
+    #[func]
     fn cast_sides(&self, owner: i64, solo: bool, human: i64, ai: i64, slots: PackedInt64Array) -> VarDictionary {
         let (own, opponents) = nml_core::spell::cast_sides(owner, solo.then_some((human, ai)), slots.as_slice());
         let mut foes = VarArray::new();
@@ -3880,6 +3939,25 @@ impl NmlCore {
         out.set("duration", value);
         out.set("once", value == "once");
         out
+    }
+
+    /// Pool indices into the supplied member walk. Only old sight checks call back into the table.
+    #[func]
+    fn spell_lenders(&self, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable) -> PackedInt64Array {
+        let rows: Vec<_> = members.iter_shared().map(|v| {
+            let r = v.try_to::<VarDictionary>().unwrap_or_default();
+            let flag = |k: &str| plain::flag(&r.get(k).unwrap_or_default());
+            nml_core::sim::SpellLender {
+                id: plain::int(&r.get("id").unwrap_or_default()),
+                tokens: plain::int(&r.get("tokens").unwrap_or_default()),
+                d: plain::num(&r.get("d").unwrap_or_default()),
+                host_live: flag("host_live"), held: flag("held"), live: flag("live"),
+                caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
+            }
+        }).collect();
+        nml_core::sim::spell_lenders(&rows, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
+            plain::flag(&sight.call(&[(i as i64).to_variant()]))
+        }).into_iter().map(|i| i as i64).collect()
     }
 
     /// Defaults for callers without a per-caster registry value.
