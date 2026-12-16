@@ -233,7 +233,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## from EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER.
 ## Piercing Frenzy and Regenerative Strength keep separate Growth balances from EPOCH_145_GROWTH_BALANCES.
 ## Surviving chargers pull back to a 1" gap where possible from EPOCH_146_POST_MELEE_SEPARATION.
-static var rules_epoch: int = 146
+## Martial Prowess keeps the starting army allowance from EPOCH_147_MARTIAL_PROWESS_START.
+static var rules_epoch: int = 147
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
