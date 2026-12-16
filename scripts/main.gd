@@ -3553,10 +3553,7 @@ func _hotseat_verb_refused(unit: GameUnit) -> bool:
 ## Step 2.T2b (Q7): whether an off-turn unit's DRAG must snap back — only during the PLAYING phase, so
 ## deployment stays free. Logs the line and toasts; true means the drag commits nothing.
 func hotseat_off_turn_drag(unit: GameUnit) -> bool:
-	if unit == null or opr_army_manager == null \
-			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
-		return false
-	if hotseat_turn_refusal(unit_owner_slot(unit.unit_properties)) == "" or CoreActivation.replacing(unit):
+	if unit == null or not bool(_drag_admission(unit, true)["off_turn"]):
 		return false
 	var text := "%s is not on turn — moved back" % unit.get_name()
 	hotseat_log_refusal(text)
@@ -3661,12 +3658,23 @@ func _reserve_activation_refused(gu: GameUnit) -> bool:
 
 ## Why a unit in reserve (or a hero joined to one) cannot act or be moved now, worded by the reserve kind; "" = not in reserve.
 func _reserve_refusal_text(gu: GameUnit) -> String:
+	return str(_drag_admission(gu, false)["reserve"]) if gu != null else ""
+
+
+## One drag's facts for the core's ordered guards (`activation::drag_admission`, GF 3.6.1 pp. 1-2: Playing the Game,
+## Activation, Ambush): the off-turn snap-back, the reserve wording and the unopened gate. The table keeps the toast,
+## the log line and the snap-back.
+func _drag_admission(gu: GameUnit, for_drag: bool) -> Dictionary:
 	var host := _solo_combat_unit(gu)
-	if not SoloController.unit_in_reserve(host):
-		return ""
-	if bool(host.unit_properties.get("mission_reserve", false)):
-		return "%s is a Mission Reserve — it arrives at the start of a round after a winning arrival roll" % gu.get_name()
-	return "%s is in Ambush reserve — it arrives at the start of a round, from the tray" % gu.get_name()
+	return CoreActivation.rules_core().drag_admission({
+		"playing": opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING,
+		"automatic": _solo_engine_automatic(), "on_turn": _hotseat_side_on_turn(), "owner": unit_owner_slot(gu.unit_properties),
+		"replacing": CoreActivation.replacing(gu), "finished": _solo_game_finished, "arrival": _arrival_pool_ids.has(host.unit_id),
+		"lifecycle": CoreActivation.is_lifecycle_unit(self, gu), "open_self": CoreActivation.session_open(gu.unit_id),
+		"open_host": CoreActivation.session_open(host.unit_id), "activated": gu.is_activated,
+		"enforce": GraphicsSettings.enforce_movement_limit, "for_drag": for_drag, "name": gu.get_name(),
+		"in_reserve": SoloController.unit_in_reserve(host), "mission_reserve": bool(host.unit_properties.get("mission_reserve", false)),
+	})
 
 
 ## unit_id -> true for the reserve units of the human arrival prompt standing now (`_solo_ambush_human_turn`, which every
@@ -3679,18 +3687,9 @@ var _arrival_pool_ids := {}
 ## Step 40b: `for_drag` (the drag machine's gate) lets a unit that already activated through while "Enforce Movement Limit"
 ## is off - the escape hatch of O1/O2; the doors keep the lock.
 func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
-	if _solo_game_finished:
-		return true
-	if CoreActivation.replacing(gu):
-		return false   # step 29e-2a: the owner places the rest after a push
-	if for_drag and _arrival_pool_ids.has(_solo_combat_unit(gu).unit_id):
-		return false   # the open arrival step: dragging a reserve unit from the tray is a deployment placement, not a move
-	if not CoreActivation.is_lifecycle_unit(self, gu) or CoreActivation.session_open(gu.unit_id) \
-			or CoreActivation.session_open(_solo_combat_unit(gu).unit_id):
-		return false
-	if for_drag and hotseat_turn_refusal(unit_owner_slot(gu.unit_properties)) != "":
-		return false   # step 2.T2b (Q7): the turn guard owns an off-turn drag; it snaps back on release
-	return not (for_drag and gu.is_activated and not GraphicsSettings.enforce_movement_limit)
+	if gu == null:
+		return _solo_game_finished
+	return bool(_drag_admission(gu, for_drag)["blocked"])
 
 
 ## Step 30: why `gu` did not move - another unit's open activation (the core's O5 sentence) or its own missing Start
