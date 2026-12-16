@@ -775,3 +775,19 @@ static func mark_regen_grant_used(main: Node, unit: GameUnit) -> void:
 static func volley_target(main: Node, unit: GameUnit, profile: Dictionary, moved: bool) -> GameUnit:
 	var overlay := AiTargeting.weapon_overlay(profile.get("rules", []))
 	return main._solo_pick_overlay_target(unit, overlay, profile.range_in, profile, not moved)
+
+
+static func spend_once_mods(
+	main: Node,
+	unit: GameUnit,
+	roles: Array,
+	melee: bool,
+	keep_spell := "",
+	attacking := false,
+	only: Array = []
+) -> void:
+	main._solo_spend_once_mods(unit, roles, melee, keep_spell, attacking, only)
+
+
+static func spend_once_kind(main: Node, member: GameUnit, roles: Array, keep_spell := "") -> void:
+	main._solo_spend_once_kind(member, roles, keep_spell)
