@@ -15355,6 +15355,10 @@ func _on_load_completed(object_count: int) -> void:
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
 	if unit_dock != null:
 		unit_dock.rebuild()
+	# A file replaces the table. Its units can reuse the previous table's IDs and round,
+	# so a discarded drag must not count as movement in a restarted activation.
+	if move_trails != null:
+		move_trails.ledger = MoveLedger.new()
 	# Restored game phase drives the trail chalk + the Start-Game/Ready UI (a mid-play save resumes in
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()
