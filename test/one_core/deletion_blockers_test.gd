@@ -188,6 +188,8 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
 	assert_bool(spot.contains("enemy_scouts")).override_failure_message(
 		"deploy_spot must pass enemy_scouts flags to NmlCore.deploy_place").is_true()
+	assert_bool(spot.contains("enemy_vanguards")).override_failure_message(
+		"deploy_spot must pass enemy_vanguards flags to NmlCore.deploy_place").is_true()
 	var bases := _span(src, "func bases_of_slot(")
 	for needle: String in ["non_scout_only", "non_vanguard_only"]:
 		assert_bool(bases.contains(needle)).override_failure_message(
