@@ -584,13 +584,6 @@ static func human_activation(main: Node, unit: GameUnit) -> void:
 	await main._on_solo_human_activated(unit)
 
 
-## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.
-static func hold_ai_reply(main: Node, on := true) -> void:
-	main._solo_ai_busy = on
-	if not on:
-		main._solo_pending_replies = 0
-
-
 ## Apply a chosen pass without pumping the next reply.
 static func settle_pass(main: Node, slot: int, unit: GameUnit) -> int:
 	main._solo_pass_turn(slot, unit)
@@ -601,6 +594,13 @@ static func settle_pass(main: Node, slot: int, unit: GameUnit) -> int:
 static func offer_ai_pass(main: Node, pending: int, advance: bool) -> int:
 	main._solo_pending_replies = pending
 	return main._solo_pending_replies if main._solo_ai_delayed_action_pass(advance) else -1
+
+
+## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.
+static func hold_ai_reply(main: Node, on := true) -> void:
+	main._solo_ai_busy = on
+	if not on:
+		main._solo_pending_replies = 0
 
 
 ## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
