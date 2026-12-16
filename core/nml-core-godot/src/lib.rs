@@ -2945,6 +2945,17 @@ impl NmlCore {
         d
     }
 
+    /// Indirect only. The table supplies the final declaration and its legacy movement read.
+    #[func]
+    fn indirect_hold(&self, declared: i64, effective_held: bool, rules_epoch: i64) -> bool {
+        nml_core::unit::indirect_hold(declared, rules_epoch as u32).unwrap_or(effective_held)
+    }
+
+    #[func]
+    fn indirect_uses_declaration(&self, rules_epoch: i64) -> bool {
+        nml_core::acts::rule_on(rules_epoch as u32, nml_core::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD)
+    }
+
     /// Solo Hold instruction on the ordered OPRWeapon objects, before any planner replacement.
     #[func]
     fn solo_hold_instruction(&self, weapons: Variant, reach_in: i64, distance_in: f64, indirect_enabled: bool,

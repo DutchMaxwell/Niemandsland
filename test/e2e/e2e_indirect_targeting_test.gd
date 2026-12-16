@@ -237,11 +237,18 @@ func test_indirect_sight_reads_the_settled_movement_report() -> void:
 		assert_bool(moved).is_equal(row[3])
 		# The earlier fire gate uses declared Hold. Probe the picker even when the gate is shut.
 		assert_bool(report.can_shoot).is_equal(row[0] == AiDecision.Action.HOLD)
-		var target := SoloHarness.volley_target(_main, gun, profile, moved)
-		assert_bool(target == (null if row[3] else enemy)).is_true()
 		var answer: bool = core.intent_moved(row[0], PackedVector3Array(before),
 			PackedVector3Array(sc.chain_positions(gun)))
 		assert_bool(answer).is_equal(moved)
-		assert_bool(SoloHarness.volley_target(_main, gun, profile, answer) == target).is_true()
+		var epoch := AiActRecorder.rules_epoch
+		AiActRecorder.rules_epoch = 157
+		var selected := SoloHarness.volley_target(_main, gun, profile, moved, row[0])
+		AiActRecorder.rules_epoch = 156
+		var target := SoloHarness.volley_target(_main, gun, profile, moved, row[0])
+		var repeated := SoloHarness.volley_target(_main, gun, profile, answer, row[0])
+		AiActRecorder.rules_epoch = epoch
+		assert_bool(selected == (enemy if row[0] == AiDecision.Action.HOLD else null)).is_true()
+		assert_bool(target == (null if row[3] else enemy)).is_true()
+		assert_bool(repeated == target).is_true()
 	hero.unit_properties.erase("attached_to")
 	gun.unit_properties.erase("attached_heroes")

@@ -1202,6 +1202,9 @@ pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
 /// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
 pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
 
+/// GF and AoF 3.6.1 p.2, Indirect. A stationary Advance or Rush is not a declared Hold.
+pub const PENDING_EPOCH_INDIRECT_DECLARED_HOLD: u32 = 157;
+
 /// GF and AoF Advanced v3.6.0 p.5: measure the post-flight volley between the closest bases.
 pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
 
