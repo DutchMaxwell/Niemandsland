@@ -114,6 +114,39 @@ fn step_morale_reads_lone_hero_shaken_when_host_is_dead_from_epoch_94() {
 }
 
 #[test]
+fn step_morale_reports_the_face_spend_decision() {
+    let mut st = crate::sim::tests::four_unit_line();
+    st.player = vec![1, 1, 2, 2];
+    st.alive[0] = 4;
+    let statics = static_of(4, 4, false, false);
+    match step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]) {
+        MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => assert_eq!((spend_roles, keep_spell), (&["morale"][..], "")),
+        other => panic!("expected morale NeedRoll, got {other:?}"),
+    }
+    let cause = MoraleArgs { cause: Some("Spell Drain".into()), ..Default::default() };
+    match step_morale(&statics, &st, "a", &cause, seams(), &[]) {
+        MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => {
+            assert_eq!((spend_roles, keep_spell), (&["morale"][..], "Great Banner"))
+        }
+        other => panic!("expected caused morale NeedRoll, got {other:?}"),
+    }
+    let fearless = static_of(5, 4, true, false);
+    match step_morale(&fearless, &st, "a", &MoraleArgs::default(), seams(), &[vec![1]]) {
+        MoraleStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
+            assert_eq!((kind, spend_roles, keep_spell), ("fearless", &[][..], ""))
+        }
+        other => panic!("expected fearless NeedRoll, got {other:?}"),
+    }
+    let no_retreat = static_of(5, 4, false, true);
+    match step_morale(&no_retreat, &st, "a", &MoraleArgs::default(), seams(), &[vec![1]]) {
+        MoraleStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
+            assert_eq!((kind, spend_roles, keep_spell), ("no_retreat", &[][..], ""))
+        }
+        other => panic!("expected no_retreat NeedRoll, got {other:?}"),
+    }
+}
+
+#[test]
 fn step_morale_drops_banner_and_great_banner_on_named_cause() {
     let mut st = crate::sim::tests::four_unit_line();
     st.player = vec![1, 1, 2, 2];
