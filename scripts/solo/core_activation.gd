@@ -2960,7 +2960,8 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
 ## (`apply_regiment_wounds`), as the table's own pool always did, so the counter, the rearmost models and the tray
-## stay one and a later pooled wound revives nobody. `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
+## stay one and a later pooled wound revives nobody. `NmlCore.regiment_split_wound` answers the landing's unique slots,
+## landed wounds, Split verdict and anchor; `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
 ## them; a model the core picked out of the back-row order keeps its own (`_regiment_picks`, `Regiment.picked`). The models
 ## the pool took are remembered in `done` for `land_delta`.
 static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
@@ -2968,30 +2969,30 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 	if not done.has(wkey):
 		done[wkey] = by_slot.map(func(m: ModelInstance) -> int: return m.wounds_current)
 	var core_w: Array = done[wkey]
-	var landed := 0
+	var rows: Array = []
 	for lm in entry["models"]:
 		var slot := int(lm["slot"])
 		if done.has("%s:%d" % [key, slot]) or slot < 0 or slot >= core_w.size():
 			continue
 		done["%s:%d" % [key, slot]] = null
-		var now := 0 if bool(lm["dead"]) else int(lm["wounds_left"])
-		landed += int(core_w[slot]) - now
-		core_w[slot] = now
-	if landed == 0:
-		return
+		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": int(lm["wounds_left"])})
 	var alive := gu.get_alive_models()
 	var pool_left := 0
 	for m in alive:
 		pool_left += (m as ModelInstance).wounds_current
-	var final_taken := int(reg.wounds_taken) + landed
+	var answer: Dictionary = rules_core().regiment_split_wound(
+		PackedInt64Array(core_w), rows, int(reg.wounds_taken), pool_left,
+		alive.size(), main._solo_combined_alive(gu), not main._solo_split_rules(gu).is_empty())
+	core_w = Array(answer["core_w"])
+	done[wkey] = core_w
+	if int(answer["landed"]) == 0:
+		return
 	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
-	var lethal := landed >= pool_left
-	if not alive.is_empty() and lethal and main._solo_combined_alive(gu) == alive.size() \
-			and not main._solo_split_rules(gu).is_empty():   # Split before the last model leaves (Split: "before removing the last model")
-		if alive.size() > 1:
-			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
-		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, lethal)
-	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
+	if bool(answer["check_split"]):
+		if int(answer["keep_wounds"]) >= 0:
+			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]))
+		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
+	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
