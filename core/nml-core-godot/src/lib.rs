@@ -4091,6 +4091,26 @@ impl NmlCore {
         out
     }
 
+    /// `_solo_spend_once_mods`'s pick as ORIGINAL record indices in spend order (`mods::spend_once_ids`).
+    /// A non-dictionary entry keeps its slot as a default record, so the indices stay the table's.
+    #[func]
+    #[allow(clippy::too_many_arguments)] // the GDScript loop's exact signature; splitting it would un-mirror the table
+    fn spend_once_ids(
+        &self, records: Variant, roles: Variant, melee: bool, keep_spell: GString, attacking: bool,
+        only: Variant, rules_epoch: i64,
+    ) -> PackedInt64Array {
+        let rows: Vec<nml_core::mods::TableMod> = plain::any_array(&records).iter_shared()
+            .map(|v| match v.try_to::<VarDictionary>() {
+                Ok(d) => plain::table_mod(&d),
+                Err(_) => nml_core::mods::TableMod::default(),
+            })
+            .collect();
+        let roles: Vec<String> = plain::any_array(&roles).iter_shared().map(|v| plain::text(&v)).collect();
+        nml_core::mods::spend_once_ids(&rows, &roles, melee, &keep_spell.to_string(), attacking,
+            &plain::table_mods(&only), rules_epoch.max(0) as u32)
+            .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
+    }
+
     /// Member IDs and rule lines in joined order. Preserve an absent recipient list vs an empty one.
     #[func]
     fn spell_live_grant(&self, record: VarDictionary, members: VarDictionary) -> VarDictionary {
