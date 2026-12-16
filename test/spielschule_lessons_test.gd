@@ -13,6 +13,19 @@ func test_first_camera_drag_starts_on_empty_ground() -> void:
 	assert_str(first.text).contains("empty ground")
 
 
+func test_movement_prompts_locate_the_controls_in_dice() -> void:
+	var modes := {"advance_alpha": "Advance", "rush_bravo": "Rush", "charge": "Charge",
+		"move_forest": "Advance", "left_marker": "Rush"}
+	for chapter in ["S-04", "S-06", "S-08", "S-09"]:
+		for step in SpielschuleLessons.steps_for(chapter):
+			if modes.has(step.id):
+				assert_str(step.text).contains("Dice")
+				assert_str(step.text).contains("Movement")
+				assert_str(step.text).contains(modes[step.id])
+				modes.erase(step.id)
+	assert_dict(modes).is_empty()
+
+
 func test_prompts_identify_both_squads_by_their_opening_sides() -> void:
 	for chapter in Spielschule.chapters():
 		var scenario = JSON.parse_string(FileAccess.get_file_as_string(chapter.scenario))

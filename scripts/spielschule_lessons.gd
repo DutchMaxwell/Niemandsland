@@ -56,7 +56,7 @@ const _S04_STEPS := [
 	{"id": "activate_alpha", "text": "Select Alpha Squad (starts on the left). Press Activate on its card before moving.",
 		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
-	{"id": "advance_alpha", "text": "Press Advance in the Movement row, then drag Alpha Squad (starts on the left) up to 6\".",
+	{"id": "advance_alpha", "text": "In Dice on the right, choose Advance under Movement. Drag Alpha Squad (starts on the left) up to 6\".",
 		"pulse": ["alpha"],
 		"rule": "p.7", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 1}},
@@ -70,7 +70,7 @@ const _S04_STEPS := [
 			{"check": "tag_flag", "args": {"key": "activated", "tag": "alpha", "value": true}}]},
 	{"id": "ai_turn", "text": "Now NACHTMAHR activates one unit — turns alternate, one unit each.",
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "activated", "tag": "target", "value": true}}]},
-	{"id": "rush_bravo", "text": "Activate Bravo Squad (starts on the right). Press Rush in the Movement row, drag it more than 6\" (up to 12\") and press End activation. A rushing unit may not shoot.",
+	{"id": "rush_bravo", "text": "Activate Bravo Squad (starts on the right). In Dice on the right, choose Rush under Movement. Drag it more than 6\" (up to 12\") and press End activation. A rushing unit may not shoot.",
 		"pulse": ["bravo"],
 		"rule": "", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 2}},
@@ -103,7 +103,7 @@ const _S06_STEPS := [
 	{"id": "activate_alpha", "text": "A charge is part of an activation: select Alpha Squad and press Activate on its card.",
 		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
-	{"id": "charge", "text": "Charge: press Charge in the Movement row, then drag Alpha Squad into base contact with the enemy squad (within 1\").",
+	{"id": "charge", "text": "In Dice on the right, choose Charge under Movement. Drag Alpha Squad into base contact with the enemy squad (within 1\").",
 		"pulse": ["alpha"],
 		"rule": "p.9", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 3}},
@@ -130,7 +130,7 @@ const _S08_STEPS := [
 	{"id": "activate_alpha", "text": "Moving is part of an activation: select Alpha Squad and press Activate on its card.",
 		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
-	{"id": "move_forest", "text": "Advance: press Advance in the Movement row, then drag Alpha Squad into the forest ahead. Forests are difficult terrain: no model moves more than 6\".",
+	{"id": "move_forest", "text": "In Dice on the right, choose Advance under Movement. Drag Alpha Squad into the forest ahead. Forests are difficult terrain: no model moves more than 6\".",
 		"pulse": ["alpha"],
 		"rule": "p.12", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 1}},
@@ -173,7 +173,7 @@ const _S07_STEPS := [
 
 
 const _S09_STEPS := [
-	{"id": "left_marker", "text": "Activate Alpha Squad (starts on the left). Press Rush in the Movement row, drag it within 3\" of the left marker and press End activation.",
+	{"id": "left_marker", "text": "Activate Alpha Squad (starts on the left). In Dice on the right, choose Rush under Movement. Drag it within 3\" of the left marker and press End activation.",
 		"pulse": ["alpha"],
 		"rule": "p.6", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 2}},
