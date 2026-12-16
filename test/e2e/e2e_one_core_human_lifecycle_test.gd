@@ -243,6 +243,36 @@ func test_a_unit_that_was_not_started_moves_only_after_activate() -> void:
 	assert_int(_lines("Activate Rifles first.")).override_failure_message("a second refusal").is_equal(1)
 
 
+func _notice_visible(text: String) -> bool:
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == text and child.is_visible_in_tree():
+			return true
+	return false
+
+
+func test_activate_retires_its_own_advice_but_keeps_the_log() -> void:
+	await _drag(_a, 1.0)
+	await _present(_a)
+	assert_bool(_notice_visible("Activate Rifles first.")).is_true()
+	_press("Activate")
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+	assert_array(_card_buttons()).contains(["End activation"])
+	assert_bool(_notice_visible("Activate Rifles first.")).override_failure_message(
+		"The active unit still asks to be activated").is_false()
+	assert_int(_lines("Activate Rifles first.")).is_equal(1)
+
+
+func test_activate_preserves_newer_advice_for_another_unit() -> void:
+	await _drag(_a, 1.0)
+	await _drag(_b, 1.0)
+	await _present(_a)
+	_press("Activate")
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+	assert_bool(_notice_visible("Activate Scouts first.")).is_true()
+
+
 ## Live test 24.11. (LOG-SPAM): every click on a unit that was not started is a drag attempt, and each one wrote the same
 ## "Activate <Unit> first." line (ten in a row in round 1). The toast answers every attempt; the log says it once a round.
 func test_repeated_clicks_on_a_unit_that_was_not_started_log_the_refusal_once() -> void:

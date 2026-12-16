@@ -3635,8 +3635,11 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
-	if _scenario_mode and _lesson_drag_unit == gu:
-		_solo_hide_toast()
+	if _drag_advice_unit == gu:
+		if _scenario_mode:
+			_solo_hide_toast()
+		elif is_instance_valid(_plain_toast):
+			_plain_toast.hide()   # Its existing fade still frees the label.
 	if start_acted:
 		CoreActivation.note_commit(self, gu, "start")
 	_log_rule_event(BattleLog.Category.GENERAL, "%s begins its activation." % gu.get_name())
@@ -3711,13 +3714,13 @@ func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
 		_drag_refusal_logged[text] = round_now
 	if _scenario_mode:
 		_solo_show_toast(text, 3.0)   # One notice below the lesson card, even on repeated clicks.
-		_lesson_drag_unit = gu
 	else:
 		_show_toast(text)
+	_drag_advice_unit = gu
 
 
 ## Only a successful activation of this unit can retire the current drag advice early.
-var _lesson_drag_unit: GameUnit
+var _drag_advice_unit: GameUnit
 
 
 ## core_drag_refused: refusal sentence -> the round its drag refusal was last logged in.
@@ -7932,8 +7935,8 @@ func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, expl
 		_status_plate(_solo_toast, STATUS_LANE_TOAST)
 		_solo_toast.gui_input.connect(_on_solo_toast_gui_input)
 		$UI.add_child(_solo_toast)
+	_drag_advice_unit = null   # A newer message must survive the activation.
 	if _scenario_mode:
-		_lesson_drag_unit = null   # A newer message must survive the activation.
 		_position_lesson_notice()
 	_solo_toast.text = text
 	_solo_toast.visible = true
@@ -11831,6 +11834,7 @@ func _redress_table_layout() -> void:
 
 ## Brief, non-blocking on-screen message that auto-fades (there was no toast system before).
 func _show_toast(text: String) -> void:
+	_drag_advice_unit = null
 	_solo_hide_toast(true)
 	if is_instance_valid(_plain_toast):
 		_plain_toast.hide()
