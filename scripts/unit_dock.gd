@@ -33,6 +33,7 @@ var army_manager: OPRArmyManager = null
 var save_manager: SaveManager
 var object_manager = null
 var network_manager = null
+var solo_human_slot: Callable
 var camera_controller = null
 var radial_menu_controller = null
 var unit_card_detail = null            # deprecated old detail card (retired; kept as an unused ctor arg)
@@ -386,8 +387,11 @@ func _sort_units(a, b) -> bool:
 func _local_units() -> Array:
 	if army_manager == null:
 		return []
-	var slot := 0
-	if network_manager != null and network_manager.has_method("get_my_player_slot"):
+	# The offline peer may report seat one even when the human plays Red.
+	var online: bool = network_manager != null and network_manager.has_method("is_multiplayer_active") \
+		and network_manager.is_multiplayer_active()
+	var slot := int(solo_human_slot.call()) if not online and solo_human_slot.is_valid() else 0
+	if slot == 0 and network_manager != null and network_manager.has_method("get_my_player_slot"):
 		slot = int(network_manager.get_my_player_slot())
 	if slot > 0:
 		return army_manager.get_game_units_for_player(slot)
