@@ -1137,6 +1137,59 @@ pub(crate) fn dangerous_wounds(faces: &[u8]) -> i64 {
     faces.iter().filter(|&&f| f == 1).count() as i64
 }
 
+/// Recount the living members for each named rule just as for an incoming attack.
+fn live_regen_family(statics: &[UnitStatic], state: &State, i: usize, host: &crate::state::Profile,
+    c: &Ctx, rules_epoch: u32) -> Option<(i64, i64, bool)> {
+    let heroes: Vec<_> = state.attached[i].iter().filter(|&&h| state.alive[h] > 0)
+        .filter_map(|&h| {
+            let hpi = state.roster.profile[h];
+            let hc = &statics[hpi].ctx;
+            Some((state.profiles.list.get(hpi)?, state.alive[h], (hc.regen_target, hc.regen_target_spell)))
+        }).collect();
+    crate::unit::regen_family_live(host, state.alive[i],
+        (c.regen_target, c.regen_target_spell), &heroes, rules_epoch)
+}
+
+/// Only the named rule (or a grant of it) protects against terrain. Return the remaining pool
+/// and the original grant records to spend on the table. None preserves the earlier table protocol.
+pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i: usize, caused: i64,
+    epoch: u32, tray: &mut Tray, shot: &mut ShootResult) -> (i64, Option<Vec<(usize, usize)>>) {
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DANGEROUS_REGENERATION) {
+        return (caused, None);
+    }
+    let mut spent = Vec::new();
+    if caused == 0 { return (0, Some(spent)); }
+    let pi = next.roster.profile[i];
+    let us = &statics[pi];
+    let mut def = ctx_of(us, next, i);
+    let granted = mods::granted(next, i, "Regeneration");
+    let named = next.profiles.list.get(pi)
+        .and_then(|host| live_regen_family(statics, next, i, host, &def, epoch))
+        .is_some_and(|(_, _, named)| named);
+    if !named && !granted { return (caused, Some(spent)); }
+    def.regeneration = true;
+    let left = crate::dice::roll_ignore_group(caused, REGENERATION_TARGET, "", &def, &us.name, tray, &mut shot.rolls);
+    for _ in left..caused {
+        let text = format!("Regeneration: {} ignores 1 wound from dangerous terrain", us.name);
+        tray.say(|| LogLine { rule: "regeneration", category: Category::Combat, side: next.player[i], text: text.clone(), detail: None });
+        shot.log.push(text);
+    }
+    if granted {
+        let attached = Rc::clone(&next.attached);
+        for u in std::iter::once(i).chain(attached[i].iter().copied()) {
+            for member in [Some(u), next.attached_to[u]].into_iter().flatten() {
+                for (idx, r) in next.buffs[member].iter().enumerate() {
+                    if mods::is_regen_grant(r) && mods::matches(r, mods::Role::Grant, false) {
+                        spent.push((member, idx));
+                    }
+                }
+            }
+            mods::spend_once_except(next, u, &[mods::Role::Grant], false, |r| !mods::is_regen_grant(r));
+        }
+    }
+    (left, Some(spent))
+}
+
 /// `tray_mend`'s D3, counted off ONE tray face (`mend_d3` maps
 /// 1-2→1, 3-4→2, 5-6→3 — `(face + 1) / 2` in integer arithmetic).
 #[inline]
@@ -6112,14 +6165,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Row W1.4b — the family's "most models" majority reads the LIVING models; below 73 unchanged.
     if rule_on(rules_epoch, EPOCH_73_V36) {
         if let Some(host) = state.profiles.list.get(state.roster.profile[i]) {
-            let heroes: Vec<_> = state.attached[i].iter().filter(|&&h| state.alive[h] > 0)
-                .filter_map(|&h| {
-                    let hpi = state.roster.profile[h];
-                    let hc = &statics[hpi].ctx;
-                    Some((state.profiles.list.get(hpi)?, state.alive[h], (hc.regen_target, hc.regen_target_spell)))
-                }).collect();
-            match crate::unit::regen_family_live(host, state.alive[i],
-                (c.regen_target, c.regen_target_spell), &heroes, rules_epoch) {
+            match live_regen_family(statics, state, i, host, &c, rules_epoch) {
                 Some((target, spell, regen_named)) => {
                     c.regeneration = true;
                     c.regen_named = c.regen_named || regen_named;
@@ -13525,6 +13571,7 @@ fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: 
     let faces = tray.roll(n as usize);
     let w = dangerous_wounds(&faces);
     shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
+    let (w, _) = dangerous_regeneration(statics, next, winner, w, seams.rules_epoch, tray, shot);
     if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
 }
 
@@ -14477,6 +14524,7 @@ fn resolve_with(
                     faces,
                     owner: statics[pi_s].name.clone(),
                 });
+                let (w, _) = dangerous_regeneration(statics, &mut next, si, w, seams.rules_epoch, tray, shot);
                 if w > 0 {
                     // main.gd:1042-1043 — the snapshot for that later test, taken
                     // BEFORE these wounds land.

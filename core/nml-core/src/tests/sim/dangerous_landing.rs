@@ -63,3 +63,125 @@ use super::*;
             assert!(pair[1].1.starts_with(&pair[0].1), "a step's landings are no prefix of the next step's: {pair:?}");
         }
     }
+
+    fn dangerous_regen_line() -> (State, Vec<UnitStatic>, Seams) {
+        let (mut st, mut statics) = buff_line();
+        st.positions[0] = vec![[4.0 * IN2M, 0.0, 0.0], [4.02 * IN2M, 0.0, 0.0]];
+        Rc::get_mut(&mut st.profiles).unwrap().list[0].special_rules.push("Regeneration".into());
+        let ctx = &mut statics[0].ctx;
+        ctx.regeneration = true;
+        ctx.regen_named = true;
+        ctx.regen_target = 5;
+        let seams = Seams { rules_epoch: 156, hero_attach: true, hero_counts_in_size: true,
+            tray_exact: true, dangerous_end_morale: true, ..Seams::default() };
+        (st, statics, seams)
+    }
+
+    #[test]
+    fn dangerous_regeneration_mixed_table() {
+        use crate::dangerous::{step_dangerous, DangerousStep, DangerousArgs};
+        let (st, statics, seams) = dangerous_regen_line();
+        let groups = vec![vec![1, 1, 1], vec![4, 5, 6]];
+        let args = DangerousArgs { dice: 3, check_morale: true, ..Default::default() };
+        match step_dangerous(&statics, &st, "a", &dangerous_bar_board(), &args, seams, &groups, "auto") {
+            DangerousStep::Done { state, wounds_landed, lines, morale, .. } => {
+                assert_eq!((wounds_landed, state.alive[0], state.alive[1]), (1, 1, 1));
+                assert_eq!(lines.iter().filter(|l| l.rule == "regeneration").count(), 2);
+                assert!(morale.is_none());
+            }
+            other => panic!("expected one remaining wound: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn dangerous_regeneration_mixed_sim() {
+        let (st, statics, seams) = dangerous_regen_line();
+        let mut tray = Tray::supplied(vec![vec![1, 1, 1], vec![4, 5, 6]]);
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &buff_action(None), &dangerous_bar_board(),
+            seams, &mut GodotRng::new(0), &mut tray).unwrap();
+        assert_eq!((after.alive[0], after.alive[1]), (1, 1), "{:?}", shot.rolls);
+        assert_eq!(shot.rolls.len(), 2);
+        assert_eq!(tray.all_lines().iter().filter(|l| l.rule == "regeneration").count(), 2);
+        assert_eq!(shot.log.iter().filter(|l| l.contains("Regeneration")).count(), 2);
+    }
+
+    #[test]
+    fn dangerous_regeneration_grant_and_half_on_both_paths() {
+        use crate::dangerous::{step_dangerous, DangerousStep, DangerousArgs};
+        // One living bearer and one joined hero without the rule. Only a grant can protect them.
+        for (grant, terrain, ignore, alive, kept) in [
+            (false, vec![1, 6], None, 0, false),
+            (true, vec![2, 6], None, 1, true),
+            (true, vec![1, 6], Some(5), 1, false),
+            (true, vec![1, 6], Some(4), 0, false),
+        ] {
+            let (mut st, statics, seams) = dangerous_regen_line();
+            st.alive[0] = 1;
+            st.wounds[0].truncate(1);
+            st.positions[0].truncate(1);
+            Rc::make_mut(&mut st.radii)[0].truncate(1);
+            let once = |rule: &str| mods::LiveMod { attackers: false, scope: Rc::from(""), ..mark(rule) };
+            st.buffs[0].push(once("Evasive"));
+            if grant { st.buffs[0].push(once("Regeneration")); }
+            let mut groups = vec![terrain];
+            if let Some(face) = ignore { groups.push(vec![face]); }
+            let check = |after: &State, lines: &[LogLine]| {
+                assert_eq!((after.alive[0], after.alive[1]), (alive, 1));
+                assert_eq!(after.buffs[0].len(), 1 + usize::from(kept));
+                assert_eq!(after.buffs[0][0], once("Evasive"));
+                assert_eq!(lines.iter().filter(|l| l.rule == "regeneration").count(), usize::from(ignore == Some(5)));
+            };
+            let args = DangerousArgs { dice: 2, check_morale: true, ..Default::default() };
+            match step_dangerous(&statics, &st, "a", &dangerous_bar_board(), &args, seams, &groups, "auto") {
+                DangerousStep::Done { state, lines, morale, regen_spent, .. } => {
+                    check(&state, &lines);
+                    assert!(morale.is_none());
+                    assert_eq!(regen_spent.unwrap().len(), usize::from(grant && !kept));
+                }
+                other => panic!("unexpected grant step: {other:?}"),
+            }
+            let mut tray = Tray::supplied(groups.clone());
+            let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &buff_action(None), &dangerous_bar_board(),
+                seams, &mut GodotRng::new(0), &mut tray).unwrap();
+            check(&after, &tray.all_lines());
+            assert_eq!(shot.rolls.len(), groups.len(), "{:?}", shot.rolls);
+        }
+    }
+
+    #[test]
+    fn dangerous_regeneration_only_remainder_reaches_allocation_and_morale() {
+        use crate::dangerous::{step_dangerous, DangerousStep, DangerousArgs};
+        use crate::state::Kit;
+        let (mut st, statics, seams) = dangerous_regen_line();
+        Rc::make_mut(&mut st.attached)[0].clear();
+        Rc::make_mut(&mut st.attached_to)[1] = None;
+        st.kits = vec![Rc::new(vec![]); 4];
+        st.kits[0] = Rc::new(vec![
+            Kit { wounds_max: 1, weapons: vec![1], equipment: 0 },
+            Kit { wounds_max: 1, weapons: vec![2], equipment: 0 },
+        ]);
+        let groups = vec![vec![1, 1], vec![4, 5], vec![6]];
+        let args = DangerousArgs { dice: 2, human_owner: true, check_morale: true, ..Default::default() };
+        let table = |n, answer| step_dangerous(&statics, &st, "a", &dangerous_bar_board(), &args, seams, &groups[..n], answer);
+        assert!(matches!(table(1, ""), DangerousStep::NeedRoll { kind: "regeneration", count: 2, target: 5, .. }));
+        match table(2, "") {
+            DangerousStep::NeedChoice { wounds: 1, lines, .. } => assert_eq!(lines.iter().filter(|l| l.rule == "regeneration").count(), 1),
+            other => panic!("expected a choice for one wound: {other:?}"),
+        }
+        let check = |landings: &[Landing], lines: &[LogLine]| {
+            assert_eq!(landings[0].models.iter().find(|m| m.dead).unwrap().slot, 1);
+            assert_eq!(lines.iter().filter(|l| l.rule == "regeneration").count(), 1);
+        };
+        match table(3, "slot:1") {
+            DangerousStep::Done { landings, lines, wounds_landed: 1, morale: Some(_), .. } => check(&landings, &lines),
+            other => panic!("expected one casualty and a morale test: {other:?}"),
+        }
+        let mut tray = Tray::supplied(groups);
+        tray.offer_wound_alloc("wound_alloc:dangerous:a:0".into(), Some(vec![1]));
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &buff_action(None), &dangerous_bar_board(),
+            seams, &mut GodotRng::new(0), &mut tray).unwrap();
+        check(&tray.all_landings(), &tray.all_lines());
+        assert_eq!(after.alive[0], 1);
+        assert_eq!(shot.rolls.len(), 3);
+        assert_eq!(shot.rolls[2].faces, vec![6]);
+    }
