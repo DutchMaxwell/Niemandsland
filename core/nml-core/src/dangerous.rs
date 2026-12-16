@@ -3,7 +3,7 @@
 
 use crate::{
     acts::{rule_on, EPOCH_73_V36}, dice::{Roll, ShootResult}, io::Seams, landing::Landing,
-    logline::{Category, LogLine}, round::{morale_face_spend, step_morale, MoraleArgs, MoraleStep},
+    logline::{Category, LogLine}, mods, round::{morale_face_spend, step_morale, MoraleArgs, MoraleStep},
     sim::{
         self, chain_snapshot, dangerous_dice, dangerous_wounds, hero_morale_available, land_chain_report,
         land_pool_picked, land_pool_wounds, morale_alive, morale_wounds_left, open_alloc_id,
@@ -67,7 +67,7 @@ pub struct DangerousArgs {
 pub enum DangerousStep {
     NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: &'static [&'static str], keep_spell: &'static str, lines: Vec<LogLine>, landings: Vec<Landing> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
-    Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, regen_spent: Option<Vec<(usize, usize)>>, morale: Option<MoraleRun>, skip_great_banner: bool },
+    Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, spent_regen_grant: bool, regen_spent: Option<Vec<(usize, usize)>>, morale: Option<MoraleRun>, skip_great_banner: bool },
     Refused(String),
 }
 
@@ -130,7 +130,7 @@ pub fn step_dangerous(
         dangerous_dice(statics, state, state, i, seams, None, Cover::Board(terrain), &mut ShootResult::default(), false)
     };
     if dice <= 0 {
-        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, regen_spent: None, morale: None, skip_great_banner: false };
+        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
     }
     let (skip_gb, us, side) = (sim::skip_great_banner(Some("Dangerous terrain"), seams.rules_epoch), &statics[state.roster.profile[i]], state.player[i]);
     let name = us.name.clone();
@@ -158,7 +158,7 @@ pub fn step_dangerous(
         let wounds = dangerous_wounds(&faces);
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
-        let (mut wounds_landed, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, None, None, None, None);
+        let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
         let (wounds, regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, seams.rules_epoch, tray, &mut shot);
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
@@ -177,6 +177,11 @@ pub fn step_dangerous(
                 land_chain_report(statics, &next, tray, i, before);
                 tray.say(|| combat_line("dangerous_wounds", side, format!("{name} takes {wounds} wound{} from dangerous terrain", if wounds == 1 { "" } else { "s" })));
                 wounds_landed = (wounds_before - morale_wounds_left(&next, i, seams)).max(0);
+                let had_grant = [Some(i), next.attached_to[i]]
+                    .into_iter()
+                    .flatten()
+                    .any(|u| next.buffs[u].iter().any(mods::is_regen_grant));
+                spent_regen_grant = wounds_landed > 0 && had_grant;
                 if args.check_morale && next.alive[i] > 0 && shooting_morale_trigger(&next, statics, seams, us, i, alive_before, wounds_before) {
                     if let Some(t) = shooting_morale_line(&next, statics, seams, us, i, alive_before, wounds_before) { tray.say(|| combat_line("morale", side, t)); }
                     if args.ask_hero_morale && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
@@ -189,7 +194,7 @@ pub fn step_dangerous(
                 }
             }
         }
-        (next, shot, wounds, wounds_landed, regen_spent, pending, hero_ask, morale, morale_pending)
+        (next, shot, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } => {
@@ -197,7 +202,7 @@ pub fn step_dangerous(
             DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, spend_roles, keep_spell, lines, landings }
         }
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
-        Step::Done((state, _, wounds, wounds_landed, regen_spent, pending, hero_ask, morale, morale_pending), lines, landings) => {
+        Step::Done((state, _, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending), lines, landings) => {
             if let Some(Pending::Bad(b)) = pending { return DangerousStep::Refused(b); }
             match (morale_pending, morale.as_ref()) {
                 (Some(Err(b)), _) => return DangerousStep::Refused(b),
@@ -214,7 +219,7 @@ pub fn step_dangerous(
                 return DangerousStep::NeedChoice { id: format!("hero_morale:{key}"), options: vec!["hero".into(), "unit".into()], owner: key.into(), wounds: 0, lines, landings };
             }
             let skip_great_banner = morale.as_ref().map_or(skip_gb, |r| r.skip_great_banner);
-            DangerousStep::Done { state: Box::new(state), landings, lines, wounds_landed, regen_spent, morale, skip_great_banner }
+            DangerousStep::Done { state: Box::new(state), landings, lines, wounds_landed, spent_regen_grant, regen_spent, morale, skip_great_banner }
         }
     }
 }
@@ -244,6 +249,7 @@ mod tests {
     use super::*;
     use crate::acts::EPOCH_73_V36;
     use crate::dice::Morale;
+    use crate::mods::LiveMod;
     use crate::state::Kit;
     use std::rc::Rc;
 
@@ -543,6 +549,52 @@ mod tests {
             st.positions[1] = Vec::new();
             st.kits[1] = Rc::new(Vec::new());
             assert!(matches!(step_dangerous(&statics, &st, "a", &t, &args, seams, &one, ""), DangerousStep::Done { .. }));
+        }
+    }
+
+    fn regen_grant(st: &mut State, i: usize) {
+        st.buffs[i].push(LiveMod {
+            hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
+            range_in: 0, grants_rule: Rc::from("Regeneration"), scope: Rc::from(""),
+            attackers: false, once: true, game: false, name: Rc::from("Regen Blessing"),
+        });
+    }
+
+    /// U62 — the standalone Dangerous step reports whether the unit's Regeneration grant was
+    /// used by landed wounds, without rolling Regeneration and without spending the record.
+    #[test]
+    fn dangerous_reports_a_regeneration_grant_receipt_on_landed_wounds() {
+        let (mut st, statics) = squad_state(4, 1, 4);
+        regen_grant(&mut st, 0);
+        let t = Terrain::absent();
+        let seams = step_seams(EPOCH_73_V36);
+        let args = DangerousArgs { dice: 4, ..Default::default() };
+        match step_dangerous(&statics, &st, "a", &t, &args, seams, &[vec![1, 4, 5, 6]], "") {
+            DangerousStep::Done { state, wounds_landed, spent_regen_grant, .. } => {
+                assert_eq!((wounds_landed, spent_regen_grant, state.buffs[0].len()), (1, true, 1));
+            }
+            other => panic!("expected Done, got {other:?}"),
+        }
+        match step_dangerous(&statics, &st, "a", &t, &args, seams, &[vec![2, 3, 4, 6]], "") {
+            DangerousStep::Done { wounds_landed, spent_regen_grant, .. } => assert_eq!((wounds_landed, spent_regen_grant), (0, false)),
+            other => panic!("expected zero-wound Done, got {other:?}"),
+        }
+        match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36 - 1), &[vec![1, 4, 5, 6]], "") {
+            DangerousStep::Done { wounds_landed, spent_regen_grant, .. } => assert_eq!((wounds_landed, spent_regen_grant), (1, true)),
+            other => panic!("expected below-73 Done, got {other:?}"),
+        }
+        let (plain_st, plain_statics) = squad_state(4, 1, 4);
+        match step_dangerous(&plain_statics, &plain_st, "a", &t, &args, seams, &[vec![1, 4, 5, 6]], "") {
+            DangerousStep::Done { wounds_landed, spent_regen_grant, .. } => assert_eq!((wounds_landed, spent_regen_grant), (1, false)),
+            other => panic!("expected Done without a grant, got {other:?}"),
+        }
+        let (mut one, one_statics) = squad_state(1, 1, 4);
+        regen_grant(&mut one, 0);
+        match step_dangerous(&one_statics, &one, "a", &t, &DangerousArgs { dice: 1, ..Default::default() }, seams, &[vec![1]], "") {
+            DangerousStep::Done { state, wounds_landed, spent_regen_grant, .. } => {
+                assert_eq!((wounds_landed, state.alive[0], spent_regen_grant, state.buffs[0].len()), (1, 0, true, 1));
+            }
+            other => panic!("expected lethal Done, got {other:?}"),
         }
     }
 }

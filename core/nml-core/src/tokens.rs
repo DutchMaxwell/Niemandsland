@@ -783,7 +783,7 @@ mod tests {
         st.growth_regenerative_strength[0] = 1;
         let mut enc = RowEncoder::new(&repo_root());
         let t = build(&st, 1, &statics, &terrain_fixture(), &mut enc, &[], -1, false, false,
-            crate::acts::PENDING_EPOCH_GROWTH_BALANCES).unwrap();
+            crate::acts::EPOCH_145_GROWTH_BALANCES).unwrap();
         near(t.units[0][42], 3.0 / 5.0, "combined Growth total");
     }
 

@@ -188,6 +188,8 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
 	assert_bool(spot.contains("enemy_scouts")).override_failure_message(
 		"deploy_spot must pass enemy_scouts flags to NmlCore.deploy_place").is_true()
+	assert_bool(spot.contains("enemy_vanguards")).override_failure_message(
+		"deploy_spot must pass enemy_vanguards flags to NmlCore.deploy_place").is_true()
 	var bases := _span(src, "func bases_of_slot(")
 	for needle: String in ["non_scout_only", "non_vanguard_only"]:
 		assert_bool(bases.contains(needle)).override_failure_message(
@@ -1056,13 +1058,13 @@ func test_the_ai_action_limits_are_the_cores() -> void:
 	var v36 := AiActRecorder.EPOCH_73_V36
 	var prof := func(rules: Array) -> Dictionary:
 		return {"special_rules": rules, "item_grants": [], "game_system": "gf", "faction_folder": ""}
-	var held: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, false, true, true)
+	var held: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, false, true, true, false)
 	assert_array([int(held["action"]), bool(held["shoot"]), str(held["rule"])]).is_equal(
 		[AiDecision.Action.HOLD, true, "Immobile"])
-	var adv: Dictionary = core.call("action_gate", prof.call(["Cumbersome"]), v36, AiDecision.Action.ADVANCE, true, true, true)
+	var adv: Dictionary = core.call("action_gate", prof.call(["Cumbersome"]), v36, AiDecision.Action.ADVANCE, true, true, true, false)
 	assert_array([int(adv["action"]), bool(adv["shoot"]), str(adv["rule"])]).is_equal(
 		[AiDecision.Action.ADVANCE, false, "Cumbersome"])
-	var free: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, true, true, false)
+	var free: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, true, true, false, false)
 	assert_str(str(free["rule"])).override_failure_message("without with_hold only Cumbersome is asked").is_empty()
 
 

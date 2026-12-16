@@ -1169,9 +1169,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 /// - MIRROR: `act_recorder.gd` stamps 141 in the same change.
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
-/// Keep the model's ignored wounds separate from the unit's Growth markers.
-pub const PENDING_EPOCH_GROWTH_BALANCES: u32 = 145;
-
 /// Post-melee charger separation moves straight back the minimum legal distance reaching >= 1" from all
 /// living enemies (extending past 1" when wrapped by defender pile-in), or the largest legal backward gap
 /// when blocked ("if possible"); human `post_melee` validation accepts that minimum separating distance.
@@ -1205,6 +1202,9 @@ pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
 /// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
 pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
 
+/// GF and AoF Advanced v3.6.0 p.5: measure the post-flight volley between the closest bases.
+pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
+
 /// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: range and proximity run between the closest points of the
 /// closest models' bases. Older recordings keep the model-centre measures.
 pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
@@ -1215,7 +1215,18 @@ pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
 
 /// Hotseat and online alternate successful Ambush placements. A pass still ends the side's offers this round.
 pub const EPOCH_143_AMBUSH_ALTERNATION: u32 = 143;
-pub const CURRENT_RULES_EPOCH: u32 = 143;
+
+/// GF / AoF Advanced Rulebook v3.6.0 p.14 (Scout), p.25 (mission deployment gates) and the v3.6.1 army books'
+/// Vanguard: the live AI deployment door (`NmlCore.deploy_place`) picks the enemy bases a unit measures against as
+/// whole-side deployment does (`place_turn`): all of them under mission gates, else non-Scout ones for a Scout and
+/// non-Vanguard ones for a Vanguard unit. Earlier recordings keep the Scout-only filter.
+pub const EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER: u32 = 144;
+
+/// GF Dark Elf Raiders and Alien Hives army books v3.6.1 (unpaginated): Piercing Frenzy counts up to two enemy units
+/// the unit fully destroyed, Regenerative Strength counts the wounds the model ignored without a cap, and each rule
+/// reads only its own balance. Earlier recordings keep one shared Growth balance for both rules.
+pub const EPOCH_145_GROWTH_BALANCES: u32 = 145;
+pub const CURRENT_RULES_EPOCH: u32 = 145;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2614,7 +2625,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 143, "the live epoch is EPOCH_143_AMBUSH_ALTERNATION");
+        assert_eq!(CURRENT_RULES_EPOCH, 145, "the live epoch is EPOCH_145_GROWTH_BALANCES");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2624,7 +2635,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":143}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":145}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

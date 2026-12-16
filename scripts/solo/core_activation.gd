@@ -4882,11 +4882,13 @@ static func solo_hold_instruction(unit: GameUnit, weapons: Array, reach_in: int,
 
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
 ## the AI's picked `action`, the core's (`NmlCore.action_gate`): `{"action", "shoot", "rule"}` with `rule` the name
-## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome.
+## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome. An Aircraft
+## always Advances and, Shaken, keeps no shot (GF 3.6.1 pp. 1–2).
 static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool, with_hold: bool) -> Dictionary:
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")
-	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold)
+	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold,
+		gu.is_shaken)
 
 
 ## Relays the human move-through Strafing drop gate to `NmlCore.human_strafe_drop_open`. Decides nothing.
@@ -5661,13 +5663,12 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 						spent.append([row[1], row[2]])
 				if not spent.is_empty():
 					_land_buffs(main, member, {"buffs_spent": spent})
-		elif w > 0:
+		elif bool(r.get("spent_regen_grant", false)):
 			main._solo_mark_regen_grant_used(unit)
-		if w > 0:
-			if reg == null and unit.is_destroyed() and main.radial_menu_controller != null:
-				for hu in unit.get_attached_heroes():
-					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
-						main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
+		if w > 0 and reg == null and unit.is_destroyed() and main.radial_menu_controller != null:
+			for hu in unit.get_attached_heroes():
+				if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
+					main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
 	return r
 
 

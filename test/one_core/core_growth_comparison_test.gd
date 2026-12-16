@@ -156,7 +156,7 @@ func test_two_growth_keys_cannot_receive_an_unattributed_kill() -> void:
 
 
 func test_two_kills_and_one_ignored_wound_round_trip_from_epoch_145() -> void:
-	AiActRecorder.rules_epoch = 145
+	# No epoch override: the shipped stamp plays the separate balances.
 	var att := _attacker("Piercing Frenzy", "dark_elf_raiders")
 	att.unit_properties["item_grants"] = {"item": ["Regenerative Strength"]}
 	att.unit_properties["growth_regenerative_strength"] = 1

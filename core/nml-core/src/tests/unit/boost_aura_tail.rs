@@ -1028,7 +1028,7 @@ use super::*;
         let mut names = |p: &Profile, epoch| {
             growth_of_epoch(&mut reg, p, epoch, &mut Vec::new()).into_iter().map(|g| g.name).collect::<Vec<_>>()
         };
-        let epoch = crate::acts::PENDING_EPOCH_GROWTH_BALANCES;
+        let epoch = crate::acts::EPOCH_145_GROWTH_BALANCES;
         assert_eq!(names(&p, 144), ["Piercing Frenzy"]);
         assert_eq!(names(&p, epoch), ["Piercing Frenzy", "Regenerative Strength"]);
         p.item_grants = vec!["Regenerative Strength Aura".into()];

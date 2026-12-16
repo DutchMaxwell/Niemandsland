@@ -25,6 +25,18 @@ fn compulsory_solo_start_precedes_an_optional_action() {
         SoloStart { route: "ground", action: None, flight_in: 0.0, idle_shaken: false });
 }
 
+/// GF 3.6.1 pp. 1–2: a Shaken Aircraft's mandatory Advance without a shot is its idle activation; a ground
+/// Advance, a shot or a ready unit never recovers.
+#[test]
+fn shaken_aircraft_recovers_after_its_mandatory_flight() {
+    use crate::sim::idle_shaken_recovery as recovers;
+    assert!(recovers(true, ADVANCE, false, true), "the flight is idle");
+    assert!(!recovers(true, ADVANCE, false, false), "a ground Advance is not idle");
+    assert!(!recovers(true, ADVANCE, true, true), "a shot is not idle");
+    assert!(!recovers(false, ADVANCE, false, true), "nothing to recover");
+    assert!(recovers(true, HOLD, false, false) && !recovers(true, RUSH, false, true));
+}
+
 const LINE_SHAKEN: &str = "Reanimation: Rean does not reanimate — Shaken (activation stays idle)";
 const LINE_JOINED: &str = "Reanimation: Rean does not reanimate — a joined model lacks the rule";
 

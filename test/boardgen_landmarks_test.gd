@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## The landmark meshes of a seeded boardgen layout: a tank cluster has its tanks and manifold, a crane keeps its tower in
-## its cell and its arm high and over the board, a pump house lies flat on its roof, a sump is flat glowing liquid, everything is
+## its cell and its arm high and over the board, a pump house lies flat on its roof, a sump plans no part (the board shader draws it), everything is
 ## a handful of instanced meshes with no colliders, and the same layout always plans the same parts. The layouts are the recorded seed 42 (so this suite stands on its own) with the landmarks
 ## written out by hand, and live seeds when NmlCore hands landmarks over.
 
@@ -143,14 +143,11 @@ func test_a_pump_house_has_a_vented_ridge_a_stack_and_big_intake_pipes_and_motor
 	assert_int(pipes.size()).is_greater_equal(1)
 
 
-func test_a_sump_is_a_few_flat_glowing_bubbles_inside_its_footprint() -> void:
-	var lm := _lm("Sump", 6, 6, 2, 3)
-	var parts := BoardgenLandmarks.plan(_with([lm]))
-	assert_int(parts.size()).is_equal(5)   # five bubbles; the liquid itself is the board shader's
-	for p in parts:
-		assert_bool(p["glow"]).is_true()
-		assert_float(p["hi"].y).is_less(BoardgenLandmarks.SKIN_IN + 0.1)   # a model stands in it: nothing rises out of it
-		assert_bool(_inside(p, _rect(lm))).is_true()
+## No glowing discs on the pool (play-test 16.12.: they read as green discs): a sump landmark plans no part; the board shader
+## draws its liquid and the bubbles that rise and burst in it.
+func test_a_sump_plans_no_disc_on_its_pool() -> void:
+	var parts := BoardgenLandmarks.plan(_with([_lm("Sump", 6, 6, 2, 3)]))
+	assert_int(parts.size()).override_failure_message("%d discs planned on the sump's pool" % parts.size()).is_equal(0)
 
 
 func test_build_draws_every_part_in_a_few_instanced_meshes_and_makes_no_colliders() -> void:

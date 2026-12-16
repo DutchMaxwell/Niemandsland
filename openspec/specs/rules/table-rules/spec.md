@@ -225,3 +225,64 @@ range, line of sight and target restrictions. Off-table storage SHALL contribute
 #### Scenario: The whole unit cannot fit
 - **WHEN** no legal formation fits in the exit area
 - **THEN** the unit remains embarked and cannot fire at a unit outside
+
+### Requirement: Live AI deployment enemy-base filter matches v3.6 Scout, Vanguard, and mission-gate rules
+
+From rules epoch 144, `NmlCore.deploy_place` (`deployment::deploy_turn_for_enemies`) SHALL select the applicable
+placed enemy bases using the same v3.6 rule filter as whole-side deployment (`deployment::place_turn`): all enemy
+bases when mission distance gates are active, non-Scout enemy bases for a Scout without mission gates, and
+non-Vanguard enemy bases for a non-Scout Vanguard unit without mission gates.
+
+#### Scenario: Vanguard unit pushes past an enemy Vanguard unit under v3.6
+- **WHEN** a non-Scout Vanguard unit deploys via `NmlCore.deploy_place` at rules epoch 144 without mission gates and
+  the only nearby enemy unit also has Vanguard
+- **THEN** the enemy Vanguard base does not block the 9" Vanguard repositioning and the unit may reposition closer
+  than 9" to that enemy Vanguard base while remaining over 9" from any non-Vanguard enemy base
+
+#### Scenario: Vanguard unit still respects non-Vanguard enemy units
+- **WHEN** a non-Scout Vanguard unit deploys via `NmlCore.deploy_place` at rules epoch 144 without mission gates and
+  a non-Vanguard enemy unit stands ahead of its zone
+- **THEN** the Vanguard repositioning stays over 9" away from the non-Vanguard enemy base
+
+#### Scenario: Scout unit under mission distance gates respects all enemy units
+- **WHEN** a Scout unit deploys via `NmlCore.deploy_place` at rules epoch 144 while mission distance gates
+  (`min_from_enemy_in`) are active and an enemy Scout stands on the table
+- **THEN** the enemy Scout base is retained in the distance-gate check and is not stripped by the Scout exemption
+
+#### Scenario: Scout unit without mission gates ignores enemy Scouts
+- **WHEN** a Scout unit deploys via `NmlCore.deploy_place` at rules epoch 144 without mission gates and enemy units
+  include both Scout and non-Scout units
+- **THEN** the Scout ignores enemy Scout bases and stays over 9" away from non-Scout enemy bases
+
+#### Scenario: Earlier recordings replay byte-identically
+- **WHEN** `NmlCore.deploy_place` or `deployment::deploy_turn_for_enemies` runs at rules epoch 143 or earlier
+- **THEN** it applies the pre-144 Scout-only filter (`!(spec.scout && e.scout)`) and reproduces earlier placements
+  byte-identically
+
+### Requirement: Unit kills and ignored wounds earn separate markers
+
+From rules epoch 145, Piercing Frenzy SHALL award the unit one marker per enemy unit it fully
+destroys, up to two. Regenerative Strength SHALL award the model one marker per wound it ignores
+without a cap. Each effect SHALL use only the corresponding bearer's markers for that rule.
+
+#### Scenario: An item grants a second rule
+- **WHEN** a unit with Piercing Frenzy includes a model with one Regenerative Strength marker from an item-granted rule and the unit fully destroys its first enemy unit
+- **THEN** the unit has one kill marker and that model keeps one ignored-wound marker
+
+#### Scenario: A second kill reaches the unit limit
+- **WHEN** the same unit fully destroys a second enemy unit and then a third
+- **THEN** the second kill brings the unit to two kill markers, the third awards none and the model still has one ignored-wound marker
+
+#### Scenario: Ignored wounds continue past four
+- **WHEN** the unit already has two kill markers and a model with four Regenerative Strength markers ignores another wound
+- **THEN** that model has five ignored-wound markers, other models gain none and the unit still has two kill markers
+
+#### Scenario: The bearer uses both effects
+- **WHEN** an eligible model with both rules and one ignored-wound marker strikes in melee for
+  the first time this round, its unit has two kill markers and the unit is not Fatigued
+- **THEN** the model rolls one die for Regenerative Strength before attacking and its weapons
+  receive AP(+2) from Piercing Frenzy
+
+#### Scenario: Earlier recordings
+- **WHEN** a game recorded before rules epoch 145 replays
+- **THEN** the earlier combined count and its effects replay byte for byte

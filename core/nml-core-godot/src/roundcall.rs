@@ -200,7 +200,7 @@ pub fn dangerous_step_of(state: &State, step: DangerousStep) -> (VarDictionary, 
             d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options)); d.set("owner", owner.as_str());
             d.set("wounds", wounds); d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
         }
-        DangerousStep::Done { state: next, landings, lines, wounds_landed, regen_spent, morale, skip_great_banner } => {
+        DangerousStep::Done { state: next, landings, lines, wounds_landed, spent_regen_grant, regen_spent, morale, skip_great_banner } => {
             if let Some(spent) = regen_spent {
                 let mut records = VarArray::new();
                 for (u, idx) in spent {
@@ -210,7 +210,7 @@ pub fn dangerous_step_of(state: &State, step: DangerousStep) -> (VarDictionary, 
                 d.set("regen_spent", &records);
             }
             d.set("step", "done"); d.set("landings", &actcall::landings_of(state, &landings)); d.set("lines", &actcall::lines_of(&lines));
-            d.set("wounds_landed", wounds_landed); d.set("morale_checked", morale.is_some()); d.set("skip_great_banner", skip_great_banner);
+            d.set("wounds_landed", wounds_landed); d.set("spent_regen_grant", spent_regen_grant); d.set("morale_checked", morale.is_some()); d.set("skip_great_banner", skip_great_banner);
             if let Some(m) = morale {
                 d.set("outcome", match m.outcome { Morale::Passed => "passed", Morale::Shaken => "shaken", Morale::Routed => "routed" });
                 d.set("self_wounds", m.self_wounds); d.set("already_shaken", m.already_shaken);

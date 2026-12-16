@@ -11,7 +11,7 @@ func before_test() -> void:
 	_ed = auto_free(SCENE.instantiate())
 	add_child(_ed)
 	await get_tree().process_frame
-	_ed.custom_zone_symmetric = false
+	_ed.point_symmetry_enabled = false
 
 
 func after_test() -> void:
@@ -42,7 +42,7 @@ func test_r5_undoing_the_first_new_vertex_brings_the_old_zone_back() -> void:
 
 
 func test_r5_symmetric_mode_undoes_both_mirrored_lists_together() -> void:
-	_ed.custom_zone_symmetric = true
+	_ed.point_symmetry_enabled = true
 	_ed._on_custom_zone_start()
 	_ed._handle_custom_zone_click(Vector2(20, 30))
 	_ed._handle_custom_zone_click(Vector2(40, 30))
