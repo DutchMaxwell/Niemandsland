@@ -1338,12 +1338,11 @@ func _weapon(rng: int, rules: Array) -> OPRApiClient.OPRWeapon:
 func test_hold_and_shoot_overlay_names_relentless_or_indirect() -> void:
 	# Solo AI overlays: a Relentless — or (wave 5) Indirect — ranged weapon with an enemy in range
 	# forces Hold-and-shoot; the returned label names the trigger for the decision record.
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Relentless"])], true)).is_equal("Relentless")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], true)).is_equal("Indirect")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["AP(1)"])], true)).is_equal("")
-	# Out of range → no overlay; melee Indirect (range 0) never counts.
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], false)).is_equal("")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(0, ["Indirect"])], true)).is_equal("")
+	for row in [["Relentless", 24, 24, "Relentless"], ["Indirect", 24, 18, "Indirect"], ["AP(1)", 24, 18, ""],
+			["Indirect", 24, 25, ""], ["Indirect", 0, 18, ""]]:
+		var answer := CoreActivation.solo_hold_instruction(null, [_weapon(row[1], [row[0]])], 24, row[2],
+			AiDecision.Action.ADVANCE, false)
+		assert_str(answer.rule).is_equal(row[3])
 
 
 func test_musician_grants_one_inch_on_move_bands() -> void:
