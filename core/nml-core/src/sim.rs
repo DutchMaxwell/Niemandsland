@@ -309,6 +309,35 @@ pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool) -> bool {
     was_shaken && kind == HOLD && !shot
 }
 
+/// First compulsory step after unit selection. Ground play and a passenger
+/// exit leave the action open until the move or placement is known.
+#[derive(Debug, PartialEq)]
+pub struct SoloStart {
+    pub route: &'static str,
+    pub action: Option<i64>,
+    pub flight_in: f64,
+    pub idle_shaken: bool,
+}
+
+/// GF 3.6.1 pp. 1–2 (Shaken, Aircraft, Transport), Solo Transport p. 60.
+/// A Shaken passenger stays aboard. A ready passenger can leave storage
+/// before the table checks for positioned models. Aircraft fly even when
+/// Shaken. The configured solo flight length is distinct from the legal cap.
+pub fn solo_activation_start(shaken: bool, aircraft: bool, aboard: bool, placed: bool, solo_move_in: f64) -> SoloStart {
+    let (route, action, flight_in) = if shaken && !aircraft {
+        ("idle", Some(HOLD), 0.0)
+    } else if !shaken && aboard {
+        ("disembark", None, 0.0)
+    } else if !placed {
+        ("empty", Some(HOLD), 0.0)
+    } else if aircraft {
+        ("flight", Some(ADVANCE), solo_move_in)
+    } else {
+        ("ground", None, 0.0)
+    };
+    SoloStart { route, action, flight_in, idle_shaken: shaken }
+}
+
 /// G4R4 C-LONEHERO-SHAKEN (`EPOCH_73_V36`): the Shaken a morale test reads. A lone joined hero (its host has no models
 /// left) is the host's unit and the table keeps the flag on that unit, so the dead host's Shaken is the hero's; every
 /// other unit reads its own flag, and below 73 every unit does.

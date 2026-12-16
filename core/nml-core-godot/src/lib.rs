@@ -458,6 +458,17 @@ impl NmlCore {
         nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
     }
 
+    /// Mandatory start before choosing a target, heading or ground action.
+    #[func]
+    fn solo_activation_start(&self, shaken: bool, aircraft: bool, aboard: bool, placed: bool, solo_move_in: f64) -> VarDictionary {
+        let start = nml_core::sim::solo_activation_start(shaken, aircraft, aboard, placed, solo_move_in);
+        let mut out = vdict! { "route" => start.route, "idle_shaken" => start.idle_shaken, "flight_in" => start.flight_in };
+        if let Some(action) = start.action {
+            out.set("action", action);
+        }
+        out
+    }
+
     /// Ask about Rush before picking a shooting target. An empty reason leaves the offer alone.
     #[func]
     fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
