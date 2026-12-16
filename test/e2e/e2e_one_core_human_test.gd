@@ -176,3 +176,33 @@ func _reload_reply(same_name: bool) -> void:
 	assert_bool(mgr.get_game_unit_by_id(acted.unit_id).is_activated).is_true()
 	assert_bool(mgr.get_game_unit_by_id(next.unit_id).is_activated).is_false()
 	assert_bool(await E2EBoot.start_activation(_main, waiting)).is_true()
+
+
+func test_restarting_a_saved_charge_forgets_the_discarded_move(timeout := 90000) -> void:
+	const Flow := preload("res://test/e2e/school_flow.gd")
+	assert_int(await _main.save_manager.load_game("res://assets/tutorial/scenarios/s06_melee.nml")).is_equal(OK)
+	var army: OPRArmyManager = _main.opr_army_manager
+	var unit := army.get_game_units_for_player(1)[0]
+	var start: Vector3 = unit.models[0].node.global_position
+	Flow.select(_main, unit)
+	assert_bool(await _main.core_activation_start(unit)).is_true()
+	Flow.set_mode(_main, ObjectManager.MovementCap.CHARGE)
+	await Flow.drag(_main, get_tree(), unit, 0.0, -3.0)
+	var path := "user://saved_charge_%d.nml" % Time.get_ticks_usec()
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	_main.move_trails.clear_all()   # Hiding the chalk alone must keep the live movement guard.
+	assert_array(_main.move_trails.ledger.entries_for_unit(unit.unit_id)).is_not_empty()
+	assert_bool(CoreActivation.has_moved(_main, unit)).is_true()
+
+	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var restored := army.get_game_unit_by_id(unit.unit_id)
+	assert_object(restored).is_not_null()
+	Flow.select(_main, restored)
+	assert_bool(await _main.core_activation_start(restored)).is_true()
+	assert_vector(restored.models[0].node.global_position).is_equal_approx(start, Vector3.ONE * 0.0001)
+	assert_bool(CoreActivation.has_moved(_main, restored)).override_failure_message(
+		"Charge asks to reset a move already undone by loading the activation start").is_false()
+	await Flow.drag(_main, get_tree(), restored, 0.0, -2.0)
+	assert_array(_main.move_trails.ledger.entries_for_unit(restored.unit_id)).is_not_empty()
+	assert_bool(CoreActivation.has_moved(_main, restored)).is_true()
