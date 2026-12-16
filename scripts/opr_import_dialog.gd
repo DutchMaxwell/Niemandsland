@@ -438,6 +438,12 @@ func _update_preview() -> void:
 	if _preview_army.model_count > 0:
 		facts += " · %d MODELS" % _preview_army.model_count
 	_preview_rows.add_child(_mono(facts, HouseStyle.MUTED))
+	var limit := _preview_army.points_limit
+	if limit > 0 and _preview_army.points > limit:
+		_set_status("Over limit", HouseStyle.TONE_WARN)
+		var warning := _mono("%d pts over the %d-point limit" % [_preview_army.points - limit, limit], HouseStyle.WARN)
+		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_preview_rows.add_child(warning)
 	for unit in _preview_army.units:
 		var weapon_strs: Array[String] = []
 		for w in unit.weapons:
