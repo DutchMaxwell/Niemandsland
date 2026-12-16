@@ -123,6 +123,11 @@ func test_ev_ranged_shrouding_squad_loses_it_with_a_plain_joined_hero_at_epoch_7
 # === the table's path =========================================================================
 
 class RecoveryProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func ev_rule_on_most(_view: Dictionary, _rule: String) -> bool:
 		return false
 

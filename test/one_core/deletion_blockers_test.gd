@@ -68,6 +68,13 @@ func _source(path: String) -> String:
 	return src
 
 
+func test_the_registry_delegates_primitive_order_and_rating_to_the_core() -> void:
+	var body := _span(_source("res://scripts/solo/rules_registry.gd"), "static func unit_rules_of_primitive(")
+	assert_str(body).contains(".rules_primitive_rows(")
+	for gone in ["base_rule_name(", "rule_rating(", "seen.has(", "entry.get(\"primitive\")"]:
+		assert_str(body).not_contains(gone)
+
+
 ## The source of a file a later deletion may have removed whole ("" once it is gone).
 func _kept_source(path: String) -> String:
 	return _source(path) if FileAccess.file_exists(path) else ""
