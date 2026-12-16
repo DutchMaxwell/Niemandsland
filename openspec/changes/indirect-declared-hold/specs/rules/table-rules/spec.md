@@ -2,8 +2,12 @@
 
 ### Requirement: Indirect fire requires a declared Hold
 
-From rules epoch 157, on the table and in simulation in Grimdark Future
-and Age of Fantasy, a weapon with Indirect that requires Hold SHALL
+This requirement applies on the table and in simulation in every game
+system that prints Indirect, including Grimdark Future, Age of Fantasy,
+Grimdark Future: Firefight, Age of Fantasy: Skirmish and
+Age of Fantasy: Regiments.
+
+From rules epoch 157, a weapon with Indirect that requires Hold SHALL
 allow shots without line of sight and ignore Cover from Sight Blockers
 only when the unit declared Hold. Limited SHALL still allow only one
 use per game.
@@ -11,6 +15,10 @@ use per game.
 #### Scenario: An Advance ends where it started
 - **WHEN** a unit declares Advance, moves zero inches and relies solely on Indirect to shoot an unseen enemy in range
 - **THEN** the enemy is ineligible and the shot is refused before any attack dice are rolled
+
+#### Scenario: A stationary Advance in Grimdark Future: Firefight
+- **WHEN** a unit declares Advance, moves zero inches and relies solely on Indirect to target an unseen enemy in range
+- **THEN** both the table and the simulation refuse the shot before any attack dice are rolled
 
 #### Scenario: An Advance still allows ordinary shooting
 - **WHEN** a unit declares Advance, moves zero inches and fires an Indirect weapon at a visible enemy in range
