@@ -1658,26 +1658,17 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 	return best
 
 
-## `start` is the core's compulsory start; a direct caller has already settled Shaken and transport.
 func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# A charge with no travel still owns a fresh activation budget: its snap may
 	# not spend movement left by the previous unit or previous round.
 	last_move_budget_in = 0.0
 	last_move_paths.clear()
 	var report := ActIntent.blank_report(unit)   # {text, travels} rule_notes — every applied special rule surfaces in the battle log
-	if start.is_empty():
-		start = CoreActivation.solo_activation_start(self, unit, false)
-	# No placed model stops play; an Aircraft takes its own straight Advance shape (no tree, objectives or charge).
-	match str(start.get("route", "")):
-		"empty":
-			return report
-		"flight":
-			return _act_aircraft(unit, report)
-		"ground":
-			pass
-		_:
+	var route := str((start if not start.is_empty() else CoreActivation.solo_activation_start(self, unit, false)).route)
+	if route != "ground":   # the core's start; empty holds, flight is its own straight Advance (no tree, no charge)
+		if route != "empty" and route != "flight":
 			push_error("SoloController._act: no ground start for %s: %s" % [unit.get_name(), start])
-			return report
+		return _act_aircraft(unit, report) if route == "flight" else report
 	# REGROUP (GF v3.5.1 p.7, mandatory): "If a model is not in coherency with its unit at the beginning of
 	# its activation, then you must take an action so that the model gets back into coherency." A unit torn
 	# by CASUALTIES starts its activation split (the only coherency class movement can't prevent) — its
