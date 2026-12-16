@@ -74,7 +74,7 @@ const _S04_STEPS := [
 		"pulse": ["bravo"],
 		"rule": "", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 2}},
-			{"check": "unit_moved", "args": {"tag": "bravo", "inches": 6.5}},
+			{"check": "unit_moved", "args": {"tag": "bravo", "inches": 6.0, "exclusive": true}},
 			{"check": "at_least", "args": {"key": "round", "n": 2}}]},
 	{"id": "next_round", "text": "Every unit has acted, so the round ends by itself: round 2 begins and all units may act again.",
 		"rule": "", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
