@@ -149,6 +149,27 @@ use super::*;
     }
 
     #[test]
+    fn dangerous_regeneration_joined_host_spends_one_of_two_equal_grants() {
+        use crate::dangerous::{step_dangerous, DangerousStep, DangerousArgs};
+        let (mut st, statics, seams) = dangerous_regen_line();
+        assert_eq!(st.attached_to[1], Some(0));
+        let grant = mods::LiveMod { attackers: false, scope: Rc::from(""), name: Rc::from("Blessing"), ..mark("Regeneration") };
+        st.buffs[0] = vec![grant.clone(), grant.clone()];
+        let groups = vec![vec![1, 6, 6], vec![5]];
+        let args = DangerousArgs { dice: 3, ..Default::default() };
+        let DangerousStep::Done { state, regen_spent, wounds_landed, .. } =
+            step_dangerous(&statics, &st, "a", &dangerous_bar_board(), &args, seams, &groups, "auto")
+            else { panic!("expected a completed terrain test") };
+        let mut tray = Tray::supplied(groups);
+        let (after, _) = resolve_stochastic_tray_on_board(&statics, &st, &buff_action(None), &dangerous_bar_board(),
+            seams, &mut GodotRng::new(0), &mut tray).unwrap();
+        assert_eq!(wounds_landed, 0);
+        assert_eq!((regen_spent, state.buffs[0].len(), after.buffs[0].len()), (Some(vec![(0, 0)]), 1, 1));
+        assert_eq!(state.buffs[0], vec![grant]);
+        assert_eq!(after.buffs[0], state.buffs[0]);
+    }
+
+    #[test]
     fn dangerous_regeneration_only_remainder_reaches_allocation_and_morale() {
         use crate::dangerous::{step_dangerous, DangerousStep, DangerousArgs};
         use crate::state::Kit;

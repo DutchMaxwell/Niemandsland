@@ -1057,5 +1057,18 @@ func test_dangerous_regeneration_spends_only_on_caused_wounds(timeout := 120000)
 	assert_int(_ignored_terrain_lines()).is_equal(1)
 
 
+func test_dangerous_regeneration_joined_host_spends_one_of_two_equal_grants(timeout := 120000) -> void:
+	_reset_board([2], 156)
+	var host := _make_unit(2, "Protected", 2)
+	var hero := _make_unit(2, "Captain", 1, 0.6, {"rules": ["Hero"]})
+	_join_hero(host, hero)
+	var grant := {"grants_rule": "Regeneration", "duration": "once", "spell": "Blessing"}
+	_main._solo_spell_mods[host.get_instance_id()] = [grant, grant.duplicate()]
+	_seed_faces([1, 6, 6, 5])
+	await CoreActivation.run_dangerous(_main, host, 3)
+	assert_int(_ignored_terrain_lines()).is_equal(1)
+	assert_array(_main._solo_spell_mods.get(host.get_instance_id(), [])).is_equal([grant])
+
+
 func _ignored_terrain_lines() -> int:
 	return _log_lines().filter(func(line: String) -> bool: return line.contains("ignores 1 wound from dangerous terrain")).size()

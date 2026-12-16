@@ -1175,16 +1175,23 @@ pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i
         shot.log.push(text);
     }
     if granted {
-        let attached = Rc::clone(&next.attached);
-        for u in std::iter::once(i).chain(attached[i].iter().copied()) {
-            for member in [Some(u), next.attached_to[u]].into_iter().flatten() {
-                for (idx, r) in next.buffs[member].iter().enumerate() {
-                    if mods::is_regen_grant(r) && mods::matches(r, mods::Role::Grant, false) {
-                        spent.push((member, idx));
-                    }
+        // Walk the same chain as granted(). Equal grants on one bearer spend once per test.
+        for member in std::iter::once(i).chain(next.attached_to[i]).chain(next.attached[i].iter().copied()) {
+            let records = &next.buffs[member];
+            for (idx, r) in records.iter().enumerate() {
+                if mods::is_regen_grant(r) && mods::matches(r, mods::Role::Grant, false)
+                    && !spent.iter().any(|&(u, k)| u == member && &records[k] == r) {
+                    spent.push((member, idx));
                 }
             }
-            mods::spend_once_except(next, u, &[mods::Role::Grant], false, |r| !mods::is_regen_grant(r));
+        }
+        // The table needs the original indices. Remove from the back and track same-activation spends.
+        for &(member, idx) in spent.iter().rev() {
+            let removed = next.buffs[member].remove(idx);
+            if let Some(entry) = next.cast_buffs.iter_mut().chain(&mut next.beat_buffs)
+                .find(|(u, r, used)| *u == member && !*used && *r == removed) {
+                entry.2 = true;
+            }
         }
     }
     (left, Some(spent))
