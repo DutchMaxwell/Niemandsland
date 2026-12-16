@@ -30,8 +30,10 @@ const REFRESH_INTERVAL := 0.4
 
 # Injected by main.gd.
 var army_manager: OPRArmyManager = null
+var save_manager: SaveManager
 var object_manager = null
 var network_manager = null
+var solo_human_slot: Callable
 var camera_controller = null
 var radial_menu_controller = null
 var unit_card_detail = null            # deprecated old detail card (retired; kept as an unused ctor arg)
@@ -289,7 +291,7 @@ func rebuild() -> void:
 	_refresh_status()
 	_layout_fan()
 	_refit_gen += 1
-	_refit_strip_heights(_refit_gen)
+	_refit_after_layout(self, _refit_gen)
 
 
 ## Deferred SECOND height fit (maintainer screenshot 2026-07-20: rule lines spilled past the
@@ -297,9 +299,17 @@ func rebuild() -> void:
 ## the HFlow rules rows — whose min height depends on the card WIDTH they have not been given
 ## yet — report a single row and long rule lists under-size the card. Re-measure after the
 ## tree has laid out, then re-fan. Generation-guarded against overlapping rebuilds.
+## The table can close between frames. A static wait survives the old dock being freed,
+## so the engine never has to resume a method on a deleted instance.
+static func _refit_after_layout(dock: UnitDock, gen: int) -> void:
+	var tree := dock.get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if is_instance_valid(dock):
+		dock._refit_strip_heights(gen)
+
+
 func _refit_strip_heights(gen: int) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
 	if gen != _refit_gen or _strip == null or not is_inside_tree():
 		return
 	var cap: float = _strip_card_cap()
@@ -385,8 +395,11 @@ func _sort_units(a, b) -> bool:
 func _local_units() -> Array:
 	if army_manager == null:
 		return []
-	var slot := 0
-	if network_manager != null and network_manager.has_method("get_my_player_slot"):
+	# The offline peer may report seat one even when the human plays Red.
+	var online: bool = network_manager != null and network_manager.has_method("is_multiplayer_active") \
+		and network_manager.is_multiplayer_active()
+	var slot := int(solo_human_slot.call()) if not online and solo_human_slot.is_valid() else 0
+	if slot == 0 and network_manager != null and network_manager.has_method("get_my_player_slot"):
 		slot = int(network_manager.get_my_player_slot())
 	if slot > 0:
 		return army_manager.get_game_units_for_player(slot)
@@ -424,6 +437,10 @@ func _add_card(unit: GameUnit) -> void:
 # === Live status ===
 
 func _refresh_status() -> void:
+	# Between model spawns a saved hero link is still an ID. Load completion rebuilds the strip
+	# after those links resolve, and the next tick can read the live units again.
+	if save_manager != null and save_manager.is_restore_in_flight():
+		return
 	var rebuilt := false
 	for unit: GameUnit in _local_units():
 		var entry = _cards.get(unit.unit_id)
@@ -448,7 +465,7 @@ func _refresh_status() -> void:
 	# last rows sat below the card edge, clipped (uicard: 199 texts after one status change).
 	if rebuilt:
 		_refit_gen += 1
-		_refit_strip_heights(_refit_gen)
+		_refit_after_layout(self, _refit_gen)
 	# Presented card: same change-gate so the rule/spell hover is never interrupted under the cursor.
 	if _presented_unit != null and _presented.visible and _card_data(_presented_unit).hash() != _presented_sig:
 		_fill_presented(_presented_unit)
@@ -485,8 +502,9 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		"total": unit.models.size(),
 		"activated": unit.is_activated,
 		# D23 stage 2: the "Activate" button — a live game, a unit that has not started its activation.
-		"can_activate": alive > 0 and not unit.is_activated and army_manager != null \
-			and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING and not CoreActivation.session_open(unit.unit_id),
+		"can_activate": alive > 0 and army_manager != null and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING \
+			and not CoreActivation.session_open(unit.unit_id) and radial_menu_controller != null \
+			and radial_menu_controller.card_can_start_activation(unit),
 		# One-core P3 step 36: an open activation shows "End activation", and "Cancel" until the first die.
 		"activation_open": CoreActivation.session_open(unit.unit_id),
 		"can_cancel": CoreActivation.can_cancel(unit.unit_id),

@@ -73,3 +73,22 @@ static func reinforcement_lost(main: Node, unit: GameUnit, round_number: int) ->
 ## The human Ambush arrival warning (`main._solo_warn_ambush_proximity`) for a unit just placed from the tray.
 static func warn_ambush_proximity(main: Node, gu: GameUnit) -> void:
 	main._solo_warn_ambush_proximity(gu)
+
+
+## Compare the approved formation to the actual live unit before switching the caller.
+static func creation(origin: String, alive: bool, size: int, accepted: bool, points: PackedVector3Array,
+		round_number: int) -> Dictionary:
+	var core := ClassDB.instantiate("NmlCore") as Object
+	if not core.has_method("rule_unit_creation"):
+		return {"missing": "rule_unit_creation"}
+	return core.call("rule_unit_creation", {"origin": origin, "anchor_alive": alive,
+		"profile_size": size, "accepted": accepted}, points, round_number, AiActRecorder.rules_epoch)
+
+
+static func created_unit(unit: GameUnit) -> Dictionary:
+	var props := unit.unit_properties
+	var points := PackedVector3Array()
+	for model in unit.models:
+		points.append(model.import_position)
+	return {"positions": points, "origin": props.origin, "origin_round": props.origin_round,
+		"activated": unit.is_activated, "arrived": props.get("ambush_arrived_round", -1)}

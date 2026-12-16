@@ -367,10 +367,13 @@ func test_the_growth_siblings_scale_in_both_registry_generations() -> void:
 class SecondWindProbe extends RefCounted:
 	var real := AiEv.core
 
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func weapon_profiles(weapons, kind, distance, epoch) -> Array:
 		return real.weapon_profiles(weapons, kind, distance, epoch)
 
-	func second_wind_pool(_rows, _uses, _starting) -> Dictionary:
+	func second_wind_pool(_rows, _uses, _starting, _epoch) -> Dictionary:
 		return {"eligible": PackedInt64Array(), "open": false}
 
 

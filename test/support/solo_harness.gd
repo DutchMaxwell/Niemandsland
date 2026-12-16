@@ -444,6 +444,14 @@ static func drop(main: Node, moves: Array) -> void:
 	await main._on_units_dropped(moves)
 
 
+static func drop_carried(main: Node, unit: GameUnit) -> void:
+	main._solo_drop_carried(unit, "shaken")
+
+
+static func skip_relic_drop(main: Node) -> void:
+	main._solo_relic_drop_timeout(main._solo_relic_drop_gen)
+
+
 ## Plan step 27-pre P3 / GEN-7: a drawn generated board of `seed_value` / `theme` on a 4 x 4 ft
 ## table, through the player's door (main.apply_generated_board): lay it before any model.
 static func generated_board(main: Node, seed_value: int, theme: String) -> void:
@@ -666,3 +674,7 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
+
+
+static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
+	return main._engine_enemy(attacker, target)

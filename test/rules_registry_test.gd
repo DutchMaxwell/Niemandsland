@@ -625,6 +625,18 @@ func test_rule_rating_parses_and_falls_back() -> void:
 	assert_int(RulesRegistry.rule_rating("Weird(x)", 5)).is_equal(5)
 
 
+func test_typed_printed_rules_and_grants_keep_their_order_and_rating() -> void:
+	var printed: Array[String] = ["Tough(1)", "Piercing Growth(3)"]
+	var granted: Array[String] = ["Piercing Growth(9)", "Regenerative Strength"]
+	var items: Dictionary[String, Array] = {"first": granted}
+	var unit := _unit_with(printed, "gf", "alien_hives")
+	unit.unit_properties["item_grants"] = items
+	var rows := RulesRegistry.unit_rules_of_primitive(unit, "Growth Markers")
+	assert_array(rows.map(func(row: Dictionary) -> Array: return [row.name, row.rating])).is_equal(
+		[["Piercing Growth", 3], ["Regenerative Strength", 0]])
+	assert_array(printed).is_equal(["Tough(1)", "Piercing Growth(3)"])
+
+
 func test_unit_rules_of_primitive_resolves_data_aliases() -> void:
 	# A synthetic map: "Plaguebound" aliases the Regeneration primitive at 6+; "Courage Aura"
 	# aliases Banner. The layer must surface BOTH direct and item-granted rules, once each.

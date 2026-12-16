@@ -22,11 +22,15 @@ func test_nearest_index_picks_the_closest_table_plane() -> void:
 	assert_int(SoloController.nearest_index(from, [Vector3(0, 100, 2), Vector3(0.5, 0, 0)])).is_equal(1)
 
 
-func test_axis_scale_clamps_a_move_at_the_table_edge() -> void:
-	assert_float(SoloController._axis_scale(0.0, 0.3, 0.6)).is_equal_approx(1.0, 0.001)   # within → full
-	assert_float(SoloController._axis_scale(0.0, 1.0, 0.6)).is_equal_approx(0.6, 0.001)   # overshoot → onto edge
-	assert_float(SoloController._axis_scale(0.5, 0.0, 0.6)).is_equal_approx(1.0, 0.001)   # no move → full
-	assert_float(SoloController._axis_scale(0.0, -1.0, 0.6)).is_equal_approx(0.6, 0.001)  # negative dir
+func test_aircraft_travel_clamps_at_either_table_edge() -> void:
+	# A 0.62 m half-table leaves 0.60 m after the edge margin.
+	var core := CoreActivation.rules_core()
+	for row in [[0.0, 0.3, 0.3], [0.0, 1.0, 0.6], [0.5, 0.0, 0.5], [0.0, -1.0, -0.6]]:
+		var starts := PackedVector3Array([Vector3(row[0], 0, 0)])
+		var travel := float(row[1])
+		var path: PackedVector3Array = core.aircraft_trails(starts, Vector2(signf(travel), 0),
+			absf(travel) / 0.0254, Vector2(0.62, 0.62))
+		assert_float(path[1].x).is_equal_approx(row[2], 0.001)
 
 
 func _unit(pid: int, positions: Array) -> GameUnit:
@@ -2541,6 +2545,11 @@ func test_coordinate_marker_is_a_per_round_stamp() -> void:
 ## true for both sides at once. Without that, two carriers could pass each other forever and the
 ## round would never end. The equality case is the one that closes the loop — it must refuse BOTH.
 class PassProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func delayed_action_carrier(_alive: int, _rules: Array, _alias: bool) -> bool:
 		return false
 
@@ -3096,3 +3105,73 @@ func test_the_planner_chain_is_the_book_chain(do_skip := not ClassDB.class_exist
 		assert_bool(solo.unit_coherent_now(u)).override_failure_message("%s" % sys_want[0]).is_equal(sys_want[1])
 		for m in u.models:
 			(m as ModelInstance).node.free()
+
+
+func test_teleport_clearance_matches_live_zones_and_wall_provider_in_order() -> void:
+	var mover := _unit(1, [Vector3(-0.2, 0, 0)])
+	var ground := _unit(2, [Vector3.ZERO])
+	var flyer := _unit(2, [Vector3(0.2, 0, 0)])
+	flyer.unit_properties["special_rules"] = ["Aircraft"]
+	var reserve := _unit(2, [Vector3(0.0625, 0, 0)])
+	reserve.unit_properties["ambush_reserve"] = true
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {"m": mover, "g": ground, "f": flyer, "r": reserve}
+	var ctl: SoloController = auto_free(SoloController.new())
+	add_child(ctl)
+	ctl.setup(army, null, null, 1, 2)
+	ctl.walls_provider = func() -> Array: return [[Vector2(0, 0.1), Vector2(0, 0.3)]]
+	var r := SeparationChecker.DEFAULT_BASE_RADIUS_M
+	var own := 0.0625 - (r + 0.0254) # ordinary spacing is exactly representable
+	var points := PackedVector2Array([Vector2(0.0625, 0), Vector2(0.06249, 0), Vector2(0.03, 0),
+			Vector2(0.2, 0), Vector2(-0.2, 0), Vector2(own + 0.0015, 0.2), Vector2(own + 0.0021, 0.2)])
+	var core := CoreActivation.rules_core()
+	for charge in [false, true]:
+		var zones := ctl._spacing_zones_world(mover, own, ground if charge else null)
+		assert_int(zones.size()).is_equal(1)
+		var expected := []
+		for p in points:
+			expected.append(not ctl._world_forbidden(Vector3(p.x, 0, p.y), own)
+					and p.distance_to(zones[0].c) >= zones[0].r)
+		assert_array(expected).is_equal([true, charge, false, true, true, false, true])
+		assert_bool(core.has_method("teleport_clearance")).is_true()
+		if core.has_method("teleport_clearance"):
+			var discs := ctl._spacing_zones_world(mover, own, ground if charge else null, true)
+			assert_int(discs.size()).is_equal(4)
+			assert_array(core.teleport_clearance(points, own, ctl._rest_walls(), discs)).is_equal(expected)
+
+
+func test_teleport_only_scores_a_clear_landing_once() -> void:
+	var to := Vector3(3.0 * 0.0254, 0, 0)
+	for obstacle in ["wall", "clear", "ally", "aircraft"]:
+		var mover := _unit(2, [Vector3.ZERO])
+		mover.unit_properties.merge({"game_system": "gf", "faction_folder": "daemons_of_change",
+			"special_rules": ["Teleport"]}, true)
+		var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+		army.game_units = {"m": mover}
+		if obstacle in ["ally", "aircraft"]:
+			var ally := _unit(2, [to])
+			ally.unit_id = "ally"
+			if obstacle == "aircraft":
+				ally.unit_properties["special_rules"] = ["Aircraft"]
+			army.game_units["ally"] = ally
+		var ctl: SoloController = auto_free(SoloController.new())
+		add_child(ctl)
+		ctl.setup(army, null, null, 1, 2)
+		var x := to.x + ctl._deploy_footprint_radius(mover) + (0.0015 if obstacle == "wall" else 0.0021)
+		ctl.walls_provider = func() -> Array: return [[Vector2(x, -0.1), Vector2(x, 0.1)]]
+		var reads := []
+		ctl.terrain_type_at = func(at: Vector3) -> int:
+			if at.is_equal_approx(to):
+				reads.append(at)
+				return TerrainRules.TerrainType.FOREST
+			return TerrainRules.TerrainType.NONE
+		var decision := ctl.teleport_decision(mover, false)
+		var clear: bool = obstacle in ["clear", "aircraft"]
+		assert_bool(decision.used).override_failure_message(obstacle).is_equal(clear)
+		assert_bool(decision.has("space")).is_equal(clear)
+		if clear:
+			assert_vector(decision.to).is_equal(Vector2(to.x, to.z))
+			assert_array(decision.space.walls).is_equal([[Vector2(x, -0.1), Vector2(x, 0.1)]])
+		# One cover candidate and one terrain check. Only a clear point reaches the scorer.
+		assert_int(reads.size()).override_failure_message(obstacle).is_equal(3 if clear else 2)
+		assert_vector(mover.models[0].node.global_position).is_equal(Vector3.ZERO)

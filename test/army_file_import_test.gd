@@ -49,6 +49,48 @@ func _offline_client() -> OPRApiClient:
 	return client
 
 
+func test_null_unit_row_rejects_the_whole_list_and_allows_retry() -> void:
+	await _reject_bad_row_and_retry(null)
+
+
+func test_empty_unit_does_not_invent_an_extra_model() -> void:
+	await _reject_bad_row_and_retry({})
+
+
+func _reject_bad_row_and_retry(bad_row: Variant) -> void:
+	var client := _offline_client()
+	var failures: Array[String] = []
+	var loaded: Array = []
+	client.import_failed.connect(func(message: String): failures.append(message))
+	client.army_loaded.connect(func(army): loaded.append(army))
+	var valid := {"id": "squad", "name": "Squad", "size": 5}
+	var invalid := {"units": [valid, bad_row]}
+	var army := await client.import_from_tts_json(JSON.stringify(invalid))
+	assert_object(army).is_null()
+	assert_int(failures.size()).is_equal(1)
+	assert_str(" ".join(failures)).contains("row 2")
+	assert_array(loaded).is_empty()
+
+	var path := "user://invalid_army_row.json"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"list": invalid}))
+	file.close()
+	failures.clear()
+	army = await client.import_from_file(path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	assert_object(army).is_null()
+	assert_int(failures.size()).is_equal(1)
+	assert_str(" ".join(failures)).contains("row 2")
+	assert_array(loaded).is_empty()
+
+	failures.clear()
+	army = await client.import_from_tts_json(JSON.stringify({"units": [valid]}))
+	assert_array(failures).is_empty()
+	assert_array(loaded).has_size(1)
+	assert_int(army.model_count).is_equal(5)
+	client.free()
+
+
 ## The headline: a local Army Forge export file builds a full army offline —
 ## non-null, units on the board, header fields straight out of the fixture.
 func test_file_import_builds_the_fixture_army_offline() -> void:

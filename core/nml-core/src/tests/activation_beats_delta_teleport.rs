@@ -237,3 +237,20 @@ fn repeat_round_teleport_reports_delta_teleport_used_even_when_prior_latch_was_t
     let hold_delta = delta_of(&st, &hold_after);
     assert!(hold_delta.iter().all(|d| d.key != "a"), "clearing stale latch without teleporting emits no spurious row: {hold_delta:?}");
 }
+
+#[test]
+fn proposed_teleport_veto_keeps_the_board_and_the_stamp() {
+    let (st, statics) = beat_scene("gf", "daemons_of_change", &["Teleport"], 1);
+    let table = crate::sim::TeleportClearance { discs: vec![([0.05, 0.0], 0.03)], ..Default::default() };
+    let space = Input::TeleportSpace { from: [0.0; 3], table };
+    for to in [[0.05, 0.0], [0.0, 0.08]] {
+        let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some(to) };
+        let (after, lines, landings) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, space.clone(), intent.clone()]);
+        assert_eq!(after.positions, st.positions);
+        assert!(after.beat_teleported.is_none() && !after.teleport_used[0] && landings.is_empty());
+        assert!(lines.iter().any(|l| l.rule == "teleport" && l.text.contains("keeps its position")));
+        // Recorded centroids carry no live geometry and still replay verbatim.
+        let (old, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, intent]);
+        assert_eq!(old.beat_teleported, Some(0));
+    }
+}
