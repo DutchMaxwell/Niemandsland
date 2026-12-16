@@ -2900,6 +2900,35 @@ impl NmlCore {
         nml_core::combat::charge_from_distance_in(&contact_bases(&a), &contact_bases(&b), centre_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// Roster indices in target order. Sight may re-enter this core, so do not borrow it across the call.
+    #[func(gd_self)]
+    fn table_spell_targets(_this: Gd<Self>, rows: VarArray, request: VarDictionary, sight: Callable) -> PackedInt64Array {
+        use nml_core::sim::{SpellUnit, TableCast, table_spell_targets};
+        let units: Vec<_> = rows.iter_shared().map(|row| {
+            let d = row.try_to::<VarDictionary>().unwrap_or_default();
+            let bases = d.get("bases").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default();
+            SpellUnit {
+                side: plain::int(&d.get("side").unwrap_or_default()),
+                alive: plain::flag(&d.get("alive").unwrap_or_default()),
+                reserve: plain::flag(&d.get("reserve").unwrap_or_default()),
+                attached: plain::flag(&d.get("attached").unwrap_or_default()),
+                conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
+                bases: contact_bases(&bases),
+            }
+        }).collect();
+        let cast = TableCast {
+            caster: request.get("caster").and_then(|v| usize::try_from(plain::int(&v)).ok()).unwrap_or(usize::MAX),
+            own: plain::int(&request.get("own").unwrap_or_default()),
+            other: plain::int(&request.get("other").unwrap_or_default()),
+            friendly: plain::flag(&request.get("friendly").unwrap_or_default()),
+            range_in: plain::num(&request.get("range_in").unwrap_or_default()),
+            needs_los: plain::flag(&request.get("needs_los").unwrap_or_default()),
+            epoch: plain::int(&request.get("epoch").unwrap_or_default()).max(0) as u32,
+        };
+        table_spell_targets(&units, &cast, |o, t| plain::flag(&sight.call(&[(o as i64).to_variant(), (t as i64).to_variant()])))
+            .into_iter().map(|i| i as i64).collect()
+    }
+
     /// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, through
     /// `CoreActivation.melee_verdict`): the two gap facts [`melee_gap`] measures — the nearest pair within the
     /// epoch's vertical strike reach (`gap_in`, INF when no pair clears it, with its `height_in`) and the flat

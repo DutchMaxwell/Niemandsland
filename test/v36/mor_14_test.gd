@@ -81,3 +81,49 @@ func test_every_spell_needs_sight_at_epoch_72() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var entry := SpellsRegistry.entry_for("gf", "dao_union", "Deadly Surge")
 	assert_array(_candidate_ids(_solo_hidden(), entry)).not_contains(["foe"])
+
+
+## Both seats use spell_candidates before the human picks or the AI ranks. Only the joined
+## hero puts the host at the relay's exact reach. A Shaken relay still supplies a table origin.
+func test_table_target_order_and_sight_match_each_seat(own: int, test_parameters := [[1], [2]]) -> void:
+	var caster := _unit(own, "caster", [Vector3.ZERO])
+	var relay := _unit(own, "relay", [Vector3(0.25, 0, 0)], ["Spell Conduit"], "high_elf_fleets")
+	relay.is_shaken = true
+	var host := _unit(3 - own, "host", [Vector3(0.85, 0, 0)])
+	var hero := _unit(3 - own, "hero", [Vector3(0.5, 0, 0)], ["Hero"])
+	host.unit_properties.attached_heroes = [hero]
+	hero.unit_properties.attached_to = host
+	var hidden := _unit(3 - own, "hidden", [Vector3(0.125, 0, 0)])
+	var near := _unit(3 - own, "near", [Vector3(-0.25, 0, 0)])
+	var units := [host, caster, hero, hidden, relay, near]
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var rows := []
+	for u: GameUnit in units:
+		army.game_units[u.unit_id] = u
+		rows.append({"side": u.unit_properties.player_id, "bases": CoreActivation._contact_rows(u, {}),
+			"alive": not u.is_destroyed(), "reserve": SoloController.unit_in_reserve(u), "attached": u.is_attached()})
+	rows[4].conduit_in = 12.0
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	var calls := []
+	solo.unit_los_checker = func(a: GameUnit, b: GameUnit) -> bool:
+		calls.append([a.unit_id, b.unit_id, CoreActivation.melee_gap_in(a, b)])
+		return b != hidden
+	var sight := func(a: int, b: int) -> bool: return solo.unit_los_checker.call(units[a], units[b])
+	var request := {"caster": 1, "own": own, "other": 3 - own, "range_in": CoreActivation.melee_gap_in(relay, host)}
+	for epoch in [72, 73]:
+		AiActRecorder.rules_epoch = epoch
+		request.epoch = epoch
+		for needs in [false, true]:
+			request.needs_los = needs
+			calls.clear()
+			var live := solo.spell_candidates(caster, request, own, 3 - own).map(func(u): return u.unit_id)
+			var expected := calls.duplicate()
+			calls.clear()
+			var ids: PackedInt64Array = CoreActivation.rules_core().table_spell_targets(rows, request, sight)
+			assert_array(Array(ids).map(func(i): return units[i].unit_id)).is_equal(live)
+			assert_array(calls).is_equal(expected)
+			assert_array(live).is_equal(["host", "hidden", "near"] if epoch == 73 and not needs else ["host", "near"])
+	hero.unit_properties.erase("attached_to")
+	host.unit_properties.erase("attached_heroes")
