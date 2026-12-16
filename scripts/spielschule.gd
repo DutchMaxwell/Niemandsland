@@ -110,9 +110,22 @@ static func ids() -> Array[String]:
 	return out
 
 
+## Optional results use the same progress store, outside the numbered list and its counts.
+static func deployment_practice() -> Array[Dictionary]:
+	var exercises: Array[Dictionary] = []
+	for system in ["gf", "aof"]:
+		for rule in ["Ambush", "Scout"]:
+			exercises.append({
+				"id": "P-%s-%s" % [system.to_upper(), rule.to_upper()],
+				"system": system, "title": rule,
+				"scenario": "res://assets/tutorial/scenarios/p_%s_%s.nml" % [system, rule.to_lower()],
+			})
+	return exercises
+
+
 ## The chapter dict for an id, or {} when unknown.
 static func chapter(id: String) -> Dictionary:
-	for c in chapters():
+	for c in chapters() + deployment_practice():
 		if String(c.get("id", "")) == id:
 			return c
 	return {}
