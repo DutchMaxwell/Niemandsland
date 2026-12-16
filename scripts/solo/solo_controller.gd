@@ -4768,54 +4768,29 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 ## own_slot/other_slot define the perspective — side "friendly" draws from own_slot.
 func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
 	var target_spec: Dictionary = entry.get("target", {})
-	var side := str(target_spec.get("side", "enemy"))
-	var range_in := float(entry.get("range_in", 0))
-	var pool_slot: int = own_slot if side == "friendly" else other_slot
-	var from := unit_centre(unit)
-	# Wave B — Spell Conduit (army-book): "casters within 12\" that are from other friendly
-	# units may cast spells as if they were in this model's position" — every friendly
-	# conduit bearer within 12\" of the caster is an ALTERNATIVE origin for range + sight.
-	# No conduits on the table → origins = [caster] and the walk below is byte-identical.
-	var origins: Array = [unit]
-	for c0 in army_manager.get_game_units_for_player(own_slot):
-		var co := c0 as GameUnit
-		if co == null or co == unit or co.is_destroyed() or unit_in_reserve(co):
-			continue
-		if not (co.has_special_rule("Spell Conduit") \
-				or not RulesRegistry.unit_rules_of_primitive(co, "Spell Conduit").is_empty()):
-			continue
-		# Design #824 §4 PR 1: the reach comes from the rule's OWN range_in param,
-		# not the shared hardcoded battery constant (same number today, a
-		# divergence the moment the registry value moves; fallback keeps the
-		# pre-map byte-identical behaviour).
-		if CoreActivation.melee_gap_in(unit, co) <= float(RulesRegistry.unit_param(co,
-				"Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN)):
-			origins.append(co)
-	var out: Array = []
-	for c in army_manager.get_game_units_for_player(pool_slot):
-		var cu := c as GameUnit
-		if cu == null or cu.is_destroyed() or unit_in_reserve(cu):
-			continue
-		if cu.has_method("is_attached") and cu.is_attached():
-			continue   # a joined hero is part of its host unit — the unit is the target
-		# NML-206: range is measured BASE EDGE to base edge (nearest models), not centre-to-centre —
-		# the centre reading rejected legal targets on wide units (maintainer live-test finding).
-		if cu != unit:
-			# Rules 3.6 (D-SPELL-LOS): from EPOCH_73_V36 sight binds only when
-			# the entry says so; below the epoch every spell still needs it.
-			var sight_required: bool = bool(entry.get("needs_los", false)) \
-					or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36
-			var reachable := false
-			for o in origins:
-				var ou := o as GameUnit
-				if cu == ou or (CoreActivation.melee_gap_in(ou, cu) <= range_in \
-						and (not sight_required or _has_los(ou, cu))):
-					reachable = true
-					break
-			if not reachable:
-				continue
-		out.append(cu)
-	return out
+	var friendly := str(target_spec.get("side", "enemy")) == "friendly"
+	var pool_slot: int = own_slot if friendly else other_slot
+	# Roster order: the caster's side, then the pool. Every friendly Spell Conduit bearer (army book)
+	# carries its own reach as conduit_in; the core picks the origins and walks the targets.
+	var units: Array = army_manager.get_game_units_for_player(own_slot)
+	if pool_slot != own_slot:
+		units.append_array(army_manager.get_game_units_for_player(pool_slot))
+	var stray := not units.has(unit)   # a caster outside the roster is an origin, never a target
+	if stray:
+		units.append(unit)
+	var rows := []
+	for u: GameUnit in units:
+		var row := {"side": -1 if stray and u == unit else int(u.unit_properties.get("player_id", 0)),
+			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
+			"reserve": unit_in_reserve(u), "attached": u.is_attached()}
+		if u.has_special_rule("Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
+			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
+		rows.append(row)
+	var request := {"caster": units.find(unit), "own": own_slot, "other": other_slot, "friendly": friendly,
+		"range_in": float(entry.get("range_in", 0)), "needs_los": bool(entry.get("needs_los", false)),
+		"epoch": AiActRecorder.rules_epoch}
+	var sight := func(o: int, t: int) -> bool: return _has_los(units[o], units[t])
+	return Array(CoreActivation.rules_core().table_spell_targets(rows, request, sight)).map(func(i: int): return units[i])
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
