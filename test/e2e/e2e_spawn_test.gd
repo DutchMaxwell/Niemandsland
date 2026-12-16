@@ -90,7 +90,7 @@ func test_identical_bearers_offer_in_slot_order_and_only_the_decline_returns() -
 	table.opr_army_manager.current_round = 2
 	assert_bool(await table.offer(carrier)).is_false()
 	assert_array(table.tape).is_equal([[1, 0, raw, 6.0, "spawn"], [1, 1, raw, 6.0, "spawn"], [2, 0, raw, 6.0, "spawn"]])
-	assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({a: 2, b: 1})
+	assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({a: 2, b: 1.0})   # JSON loads the untouched stamp as a float
 	assert_dict(carrier.unit_properties.spawn_spent).is_equal({b: true})
 
 
