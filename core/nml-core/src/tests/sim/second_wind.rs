@@ -232,6 +232,25 @@ use super::*;
         }
     }
 
+    /// Release pin: a fresh game keeps the starting Martial Prowess allowance, so a casualty does
+    /// not shrink it (GF v3.6.1 army books, Martial Prowess). The previous epoch still replays the
+    /// living count.
+    #[test]
+    fn the_live_epoch_keeps_the_starting_second_wind_allowance() {
+        let live = crate::acts::CURRENT_RULES_EPOCH;
+        assert!(crate::sim::tracks_second_wind_start(live), "epoch {live} must record the starting count");
+        assert!(!crate::sim::tracks_second_wind_start(146), "epoch 146 replays the living count");
+        let ledger = serde_json::from_str(r#"{"second_wind_start":4,"second_wind_uses":1,"second_wind_used":true}"#).unwrap();
+        let (mut st, mut statics) = buff_line();
+        st.player.fill(0);
+        st.attached_to = Rc::new(vec![None; 4]);
+        st.activated.fill(true);
+        st.alive = vec![1, 1, 1, 0];
+        for s in &mut statics { s.second_wind_active = true; }
+        crate::io::fold_ledger(&mut st, 0, &ledger, live, 1, false, -1);
+        assert_eq!(second_wind_candidate(&statics, &st, 0, live), Some(1), "four starting carriers allow a second use");
+    }
+
     #[test]
     fn second_wind_counts_spent_and_unactivated_carriers_but_never_offers_them() {
         let mut pool = SecondWindPool::default();
