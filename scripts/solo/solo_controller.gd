@@ -2569,12 +2569,10 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target)) if target != null else INF
 	report["dist_in"] = d2
 	report["charge_from_in"] = charge_from   # pre-move distance — the charge gates' measure (edge gap from 73)
-	report["moved"] = action != AiDecision.Action.HOLD   # Indirect's -1 to hit fires when shooting after moving
-	# Not moving is a Hold (the human drop floor; the core's `effective_kind` reads the placement, not the declaration): an Advance or
-	# Rush the planner clamped to nothing left every model in place, so the volley after it is a held one on the table too.
-	if bool(report["moved"]) and (action == AiDecision.Action.ADVANCE or action == AiDecision.Action.RUSH) \
-			and not chain_moved_since(unit, chain_before):
-		report["moved"] = false
+	# The rules core's movement report (GF 3.6.1 pp. 1-2): Hold never moved, an Advance or Rush moved only when a model of
+	# its chain shifted, every other action moved. It is a movement fact; Regroup and Aircraft write their own reports.
+	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
+		PackedVector3Array(chain_positions(unit))))
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
 	if bool(report["moved"]):
 		var widened := MovementRangeController.move_band_rule_names_for_props(unit.unit_properties)
@@ -5097,24 +5095,10 @@ func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_cont
 	return _door_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)
 
 
-## Where the unit's models (host + joined heroes) stand now — the "before" of `chain_moved_since`.
+## Where the unit's living models (host + joined heroes, in table order) stand now, in metres: the before and
+## after of the rules core's movement report (`intent_moved`).
 func chain_positions(unit: GameUnit) -> Array:
 	return _positions_of(_moving_models(unit))
-
-
-## True when any model of the unit's chain stands somewhere else than in `before` (taken with `chain_positions`;
-## the move executor's own 0.0005 m "nothing moved" threshold). `_execute_move` publishes its route in
-## `last_move_paths` even when the placement gate then hands every model back to its start (a dense rank has no
-## legal end spot for the per-model flow), so "a route was published" does not mean "the unit moved": the
-## consolidation log reads this instead and says what really happened.
-func chain_moved_since(unit: GameUnit, before: Array) -> bool:
-	var now := _positions_of(_moving_models(unit))
-	if now.size() != before.size():
-		return true
-	for i in range(now.size()):
-		if ((now[i] as Vector3) - (before[i] as Vector3)).length() > 0.0005:
-			return true
-	return false
 
 
 # === AI coordination — friendly line-of-fire yielding (round 7, finding 6, FIRST SLICE) =============
