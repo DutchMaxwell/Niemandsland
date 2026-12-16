@@ -21,6 +21,39 @@ use crate::spell::cast_success_chance;
     use crate::acts::{EPOCH_7_TABLE_RULES, EPOCH_8_PLANNER_MENU};
     use crate::rules::{Spell, SpellModifier};
 
+    #[test]
+    fn table_spell_targets_follow_roster_order_and_sample_only_required_sight() {
+        use crate::combat::ContactBase;
+        use crate::sim::{TableCast, SpellUnit, table_spell_targets};
+        let radius = (0.375 - 12.0 * crate::IN2M) / 2.0;
+        let unit = |side, x| SpellUnit { side, alive: true,
+            bases: vec![ContactBase { at: [x, 0.0, 0.0], foot: crate::geom::Footprint::Round(radius) }],
+            ..Default::default() };
+        let mut rows = vec![unit(2, 0.75), unit(1, 0.0), unit(1, 0.375), unit(2, -0.375),
+            unit(2, 0.751), unit(1, -0.375), unit(2, 0.2), unit(2, 0.1), unit(2, 0.0)];
+        let edge = crate::combat::contact_gap_in(&rows[1].bases, &rows[2].bases, Some(3.0)).0;
+        rows[2].conduit_in = Some(edge);
+        rows[5].conduit_in = Some(12.0);
+        rows[5].reserve = true;
+        rows[6].attached = true;
+        rows[7].reserve = true;
+        rows[8].alive = false;
+        let mut cast = TableCast { caster: 1, own: 1, other: 2, friendly: false, range_in: edge, needs_los: false, epoch: 72 };
+        let mut seen = Vec::new();
+        assert_eq!(table_spell_targets(&rows, &cast, |o, t| { seen.push((o, t)); o == 2 }), [0]);
+        assert_eq!(seen, [(2, 0), (1, 3)]);
+        cast.epoch = 73;
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| panic!("sight waived")), [0, 3]);
+        cast.needs_los = true;
+        assert!(table_spell_targets(&rows, &cast, |_, _| false).is_empty());
+        rows[2].conduit_in = Some(11.999);
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [3]);
+        rows[2].conduit_in = Some(edge);
+        cast.friendly = true;
+        cast.range_in = 0.0;
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| panic!("self")), [1, 2]);
+    }
+
     /// One 12" damage bolt, threshold 2 — the PR 1 fixture's damage spell.
     fn bolt() -> Spell {
         Spell {

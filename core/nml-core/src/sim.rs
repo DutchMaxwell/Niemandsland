@@ -10606,6 +10606,54 @@ fn cast_origins(
     found
 }
 
+/// One table unit in roster order. Bases include its living joined models.
+#[derive(Default)]
+pub struct SpellUnit {
+    pub side: i64,
+    pub alive: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub conduit_in: Option<f64>,
+    pub bases: Vec<crate::combat::ContactBase>,
+}
+
+pub struct TableCast {
+    pub caster: usize,
+    pub own: i64,
+    pub other: i64,
+    pub friendly: bool,
+    pub range_in: f64,
+    pub needs_los: bool,
+    pub epoch: u32,
+}
+
+/// GF 3.6.1 p.2 Caster, High Elf Fleets Spell Conduit. Preserve the table's
+/// target walk: all origins, even Shaken or attached bearers. The separate
+/// casting bonus checks steadiness. Sight is sampled only for reachable pairs.
+pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
+    use crate::combat::{contact_gap_in, melee_reach_in};
+    let Some(caster) = units.get(cast.caster) else { return Vec::new() };
+    let vertical = Some(melee_reach_in(cast.epoch).1);
+    let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(&a.bases, &b.bases, vertical).0;
+    let mut origins = vec![cast.caster];
+    for (i, u) in units.iter().enumerate() {
+        if i != cast.caster && u.side == cast.own && u.alive && !u.reserve
+            && u.conduit_in.is_some_and(|reach| gap(caster, u) <= reach) {
+            origins.push(i);
+        }
+    }
+    let pool = if cast.friendly { cast.own } else { cast.other };
+    let needs_sight = cast.needs_los || !rule_on(cast.epoch, EPOCH_73_V36);
+    let mut out = Vec::new();
+    for (i, u) in units.iter().enumerate() {
+        if u.side != pool || !u.alive || u.reserve || u.attached { continue; }
+        if origins.iter().any(|&o| o == i || (gap(&units[o], u) <= cast.range_in && (!needs_sight || sight(o, i)))) {
+            out.push(i);
+        }
+    }
+    out
+}
+
 /// `cast_phase` — after the move, before ANY
 /// attack, for EVERY activation (which is the whole point of NML-1069: the old
 /// site rode inside the shoot branch, so a melee caster never cast).
