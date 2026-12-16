@@ -19144,12 +19144,14 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 
 func _solo_try_spawn(unit: GameUnit) -> bool:
 	var placed := false
+	var core: Object = ClassDB.instantiate("NmlCore")
 	var members: Array = [unit] + unit.get_attached_heroes()
 	for value in members:
 		var member := value as GameUnit
-		if member == null or SoloController.unit_in_reserve(member) \
-				or not RulesRegistry.has_primitive(RulesRegistry.system_of_unit(member), RulesRegistry.faction_of_unit(member), "Spawn"):
+		if member == null:
 			continue
+		var reserve := SoloController.unit_in_reserve(member)
+		var entry := RulesRegistry.lookup(RulesRegistry.system_of_unit(member), RulesRegistry.faction_of_unit(member), "Spawn")
 		var spent: Dictionary = member.unit_properties.get("spawn_spent", {})
 		var offered: Dictionary = member.unit_properties.get("spawn_offered_round", {})
 		for item in member.get_alive_models():
@@ -19157,18 +19159,17 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 			if model.node == null or not is_instance_valid(model.node):
 				continue
 			for raw in model.properties.get("special_rules", []):
-				if RulesRegistry.base_rule_name(str(raw)) != "Spawn":
+				var plan: Dictionary = core.spawn_offer(reserve, entry, member.models.find(model), str(raw),
+					opr_army_manager.current_round, spent, offered)
+				if plan.is_empty():
 					continue
 				member.unit_properties["spawn_spent"] = spent
 				member.unit_properties["spawn_offered_round"] = offered
-				var key := "%d:%s" % [member.models.find(model), str(raw)]
-				if bool(RulesRegistry.unit_param(member, "Spawn", "once_per_game", true)) and spent.has(key):
+				if not plan.eligible:
 					continue
-				if int(offered.get(key, -1)) == opr_army_manager.current_round:
-					continue
+				var key: String = plan.key
 				offered[key] = opr_army_manager.current_round
-				var reach := float(RulesRegistry.unit_param(member, "Spawn", "place_in", 0))
-				if await _solo_create_rule_unit(member, model, str(raw), reach, "spawn"):
+				if await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn"):
 					spent[key] = true
 					placed = true
 	return placed
