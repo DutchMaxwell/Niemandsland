@@ -24,9 +24,25 @@ func set_solo_fsm(fsm: Dictionary) -> void:
 	_main._solo_deploy_fsm = fsm
 
 
+func show_human_turn() -> void:
+	_main._solo_deploy_show_human_turn()
+
+
+func press_start_game() -> void:
+	_main._start_game_button.pressed.emit()
+
+
+func ai_busy() -> bool:
+	return _main._solo_ai_busy
+
+
 ## The mission the Solo panel's picker armed for this game ("" = Duel).
 func arm_mission(mission_id: String) -> void:
 	_main._solo_mission_id = mission_id
+
+
+func choose_solo_role(role: String, human_roll: int, ai_roll: int) -> void:
+	_main._solo_roles_chosen(role, human_roll, ai_roll)
 
 
 ## The solo toast's text while it shows ("" when hidden or never shown).
@@ -115,3 +131,8 @@ func human_gate_violation(gu: GameUnit) -> String:
 ## The phase-zone refusal text for one of the human's units ("" = the phase zone admits it).
 func phase_zone_violation(gu: GameUnit) -> String:
 	return _main._solo_phase_zone_violation(gu)
+
+
+## Choose the edge relative to the colours currently on the table.
+func pick_side(swap: bool) -> void:
+	await _main._solo_deploy_pick_side(swap)

@@ -30,7 +30,7 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(capped.iter().any(|l| l.starts_with("Blast(3): 2 hits ×2 (capped by 2 models in target) → 4 hits")), "{capped:?}");
     }
 
-    /// Rending in melee names the hits on a 6 that go to AP(+4), once per weapon before the save (the table's `_solo_resolve_saves`). RED: no line.
+    /// Rending in melee names the hits on a 6 that go to AP(+4), once per weapon before the save (`dice::resolve_melee_leg_wipe`). RED: no line.
     #[test]
     fn a_rending_strike_names_its_ap_on_sixes() {
         let lines = strike_lines(|s, _| s[0].melee[0].rending = true, vec![vec![6, 6, 4, 1, 1, 1]]);
@@ -39,8 +39,10 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(strike_lines(|_, _| {}, vec![vec![6, 6, 4, 1, 1, 1]]).iter().all(|l| !l.contains("on a 6")), "no Rending, no line");
     }
 
-    /// A Shielded defender names its Defense bonus before the strikes in melee too (the table's `_solo_log_defense_parts`); a Defensive
-    /// Growth defender names its own. RED: the melee strike says neither.
+    /// The melee log used to omit both bonuses. Before the strike, name the
+    /// rule that takes the save from 4+ to 3+ in each case. Shielded applies
+    /// to non-spell hits (GF Rebel Guerrillas v3.6.1), and two tokens earn
+    /// +1 from Defensive Growth (GF Human Inquisition v3.6.1).
     #[test]
     fn a_shielded_defender_names_its_defense_bonus_in_melee() {
         let lines = strike_lines(|s, _| s[1].ctx.shielded = true, vec![]);
@@ -54,7 +56,7 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
     }
 
     /// A Deadly weapon's wounds land per model and say ONE Deadly line per weapon (with the dealt count and the weapon), not a "takes N wounds"
-    /// line for them (the table's `_solo_land_deadly_wounds`). RED: the core said "Def takes 9 wounds" and no Deadly line.
+    /// line for them (`sim::strike_phase_closest`). RED: the core said "Def takes 9 wounds" and no Deadly line.
     #[test]
     fn a_deadly_strike_says_its_deadly_line_instead_of_a_wound_line() {
         let deadly = |s: &mut [UnitStatic], st: &mut State| {
@@ -70,7 +72,7 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
     }
 
     /// A Surge weapon in melee names its bonus hits ("Surge: +N hits (unmodified 6s)"); a charging alias (Devout) names its charge gate first and
-    /// a strike-back pays no alias at all (the table's `_solo_hits`). RED: the strike says neither line.
+    /// a strike-back pays no alias at all (`dice::resolve_melee_leg_wipe`). RED: the strike says neither line.
     #[test]
     fn a_surge_strike_names_its_bonus_hits_and_the_alias_gate() {
         let surge = |alias: &'static str| move |s: &mut [UnitStatic], _: &mut State| {
@@ -89,8 +91,8 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(strike_lines(|_, _| {}, vec![vec![6, 6, 4, 1, 1, 1]]).iter().all(|l| !l.starts_with("Surge")), "no Surge, no line");
     }
 
-    /// A defender with no melee weapon at all says so on the step path too, with the book cite placeholder the door fills in (the table's
-    /// `_solo_run_ai_melee`). RED: the line lives in the engine log only.
+    /// A defender with no melee weapon at all says so on the step path too, with the book cite placeholder the door fills in (see
+    /// `sim::tray_charge_closest`). RED: the line lives in the engine log only.
     #[test]
     fn a_defender_without_melee_weapons_says_it_cannot_strike_back() {
         let (mut statics, mut st) = two_unit_melee(3, 3, 1);
@@ -129,7 +131,7 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(strike_lines(|_, _| {}, vec![vec![4, 4, 1, 1, 1, 1]]).iter().all(|l| !l.contains("Limited")), "no Limited, no line");
     }
 
-    /// A Furious charger names its extra hits ("Furious: +N hits on the charge (unmodified 6s)", the table's `_solo_hits`) right before the strike
+    /// A Furious charger names its extra hits ("Furious: +N hits on the charge (unmodified 6s)", `dice::resolve_melee_leg_wipe`) right before the strike
     /// line; a strike-back (not charging) and a Fatigued striker (the 6s fire no rule) pay and say nothing. RED: the core paid the hits, said nothing.
     #[test]
     fn a_furious_charge_names_its_extra_hits() {

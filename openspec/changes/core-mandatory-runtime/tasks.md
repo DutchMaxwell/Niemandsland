@@ -15,7 +15,7 @@ parity witnesses of `docs/one_core/PARITY_RULING.md` (D-PAR1) unchanged.
 
 ## 2. dead absent-core branches
 
-- [ ] 2.1 refactor(solo): the M-3 Manual-only doors (`CoreActivation.engine_offered` refusals in `scripts/main.gd` and
+- [x] 2.1 refactor(solo): the M-3 Manual-only doors (`CoreActivation.engine_offered` refusals in `scripts/main.gd` and
   `scripts/rules_automation.gd`, `CoreLoadNotice.ENGINE_OFF_LINE`) and their suites (`test/core_mandatory_test.gd`,
   `test/e2e/e2e_core_mandatory_test.gd`, the no-core case of `test/e2e/e2e_setup_opponent_handover_test.gd`) are
   deleted; the start refusal keeps its own predicate. Depends on 1.1; parallel to the family changes. Proof: no
@@ -31,8 +31,11 @@ parity witnesses of `docs/one_core/PARITY_RULING.md` (D-PAR1) unchanged.
   witness the old flow; the golden witness harness pins it through the seam instead of the environment. Proof:
   `test_the_retired_kill_switch_keeps_the_core_path` in `test/one_core/core_activation_test.gd`, red on `main` (the
   switch turned `applies()` off at an AI table); the golden witness suites unchanged.
-- [ ] 3.2 The old-flow branches the switch guarded (now unreachable in the game) are deleted by pure drops, one per
+- [x] 3.2 The old-flow branches the switch guarded (now unreachable in the game) are deleted by pure drops, one per
   file, found by a call-graph sweep from `CoreActivation.enabled()` and `applies()`; each drop deletes the `_env = 0`
   test cases that pinned its branch. Depends on 3.1.
-- [ ] 3.3 The seam `CoreActivation._env`, the environment read and the `docs/one_core/SWITCHES.md` row are deleted once
+  The sweep found one redundant check in `core_activation_ended()`, removed in #4754 because `announce()` checks
+  the same condition before sending. The remaining checks cover live cases such as Manual play, where `applies()`
+  can be false even with `enabled()` true.
+- [x] 3.3 The seam `CoreActivation._env`, the environment read and the `docs/one_core/SWITCHES.md` row are deleted once
   no suite pins the old flow. Depends on 3.2.

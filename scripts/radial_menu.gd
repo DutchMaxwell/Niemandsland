@@ -563,6 +563,14 @@ func is_open() -> bool:
 
 # ===== Context-Specific Menu Builders =====
 
+static func _activation_item(unit: GameUnit, icon: String) -> RadialMenuItem:
+	# The controller checks the spent flag first. Otherwise this same wedge ends an open activation.
+	if not unit.is_activated and CoreActivation.session_open(unit.unit_id):
+		return RadialMenuItem.new("toggle_activate", "End activation", icon, true, "End activation")
+	var tip := "Mark unit as not activated" if unit.is_activated else "Mark unit as activated this round"
+	return RadialMenuItem.new("toggle_activate", "Activate", icon, true, tip)
+
+
 ## Creates menu items for a single model selection.
 static func create_model_menu(model: ModelInstance) -> Array[RadialMenuItem]:
 	var items: Array[RadialMenuItem] = []
@@ -585,8 +593,7 @@ static func create_model_menu(model: ModelInstance) -> Array[RadialMenuItem]:
 
 		# Activation toggle
 		var activate_icon = "A+" if game_unit.is_activated else "A"
-		var activate_tooltip = "Mark unit as not activated" if game_unit.is_activated else "Mark unit as activated this round"
-		items.append(RadialMenuItem.new("toggle_activate", "Activate", activate_icon, true, activate_tooltip))
+		items.append(_activation_item(game_unit, activate_icon))
 
 		var fatigue_icon = "F+" if game_unit.is_fatigued else "F"
 		var shaken_icon = "S+" if game_unit.is_shaken else "S"
@@ -622,12 +629,12 @@ static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false,
 		out.append(RadialMenuItem.new("solo_auto_charge", "Charge", "⚡", true,
 			"Charge: the engine moves the unit along a legal path into base contact and fights — pick the enemy"))
 		# The " (& Shoot)" note follows the label's own drop-the-parenthetical convention (see
-		# "Speed Feat (once per game)"): a crowded wedge shows "Advance", the tooltip always says
-		# "Advance & Shoot" in full.
+		# "Speed Feat (once per game)"): a crowded wedge shows "Advance" and the tooltip adds
+		# the full label above the instructions.
 		out.append(RadialMenuItem.new("solo_auto_advance", "Advance (& Shoot)", "»→", true,
-			"Advance & Shoot: the engine advances toward the enemy (or steps back into range if already close) and fires — pick the enemy"))
+			"Pick a point on the table to advance. After moving, you may shoot a lit enemy."))
 		out.append(RadialMenuItem.new("solo_auto_rush", "Rush", "→→", true,
-			"Rush: the engine moves the unit its full Rush distance toward the enemy — pick the enemy"))
+			"Pick a point on the table to rush toward. Only units with Quick Shot can shoot after rushing."))
 	# Spell wave F2: a unit that fields a caster (itself or a joined hero) with tokens can cast —
 	# spell picker -> target -> boost -> automatic resolution.
 	if game_unit != null and _caster_member_of(game_unit) != null:
@@ -702,8 +709,7 @@ static func create_unit_menu(game_unit: GameUnit, solo_combat: bool = false, aut
 	items.append_array(reinforcement_items(game_unit))
 
 	var activate_icon = "-" if game_unit.is_activated else "+"
-	var activate_tooltip = "Mark unit as not activated" if game_unit.is_activated else "Mark unit as activated this round"
-	items.append(RadialMenuItem.new("toggle_activate", "Activate", activate_icon, true, activate_tooltip))
+	items.append(_activation_item(game_unit, activate_icon))
 
 	# Show casts option for Caster units
 	if game_unit.is_caster():
@@ -773,8 +779,7 @@ static func create_regiment_menu(game_unit: GameUnit, remaining: int, pool_max: 
 	items.append(RadialMenuItem.new("regiment_frontage", "Frontage", "⊧", true, "Cycle models-per-rank (5 → 4 → 3 → 2 → 1)"))
 
 	var activate_icon = "-" if game_unit.is_activated else "+"
-	var activate_tooltip = "Mark unit as not activated" if game_unit.is_activated else "Mark unit as activated this round"
-	items.append(RadialMenuItem.new("toggle_activate", "Activate", activate_icon, true, activate_tooltip))
+	items.append(_activation_item(game_unit, activate_icon))
 
 	if game_unit.is_caster():
 		var casts_label = "C %d/%d" % [game_unit.casts_current, GameUnit.CASTER_POINTS_CAP]

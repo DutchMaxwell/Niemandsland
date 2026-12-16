@@ -1,6 +1,33 @@
 use super::*;
 use std::rc::Rc;
 
+#[test]
+fn live_spawn_keeps_the_raw_key_per_model_and_reoffers_only_unspent_models() {
+    let raw = "Spawn(Shooter Grunts [5])";
+    let mut entry = crate::rules::Entry {
+        primitive: Some("Spawn".into()), params: serde_json::json!({"place_in": 6}), ..Default::default()
+    };
+    let offer = |reserve, slot, name: &str, round, row: &crate::rules::Entry| {
+        crate::deployment::spawn_offer(reserve, row, slot, name, round, |key| match key {
+            "0:Spawn(Shooter Grunts [5])" => (true, 1),
+            "1:Spawn(Shooter Grunts [5])" => (false, 1),
+            _ => (false, -1),
+        })
+    };
+    assert!(offer(true, 1, raw, 2, &entry).is_none());
+    assert!(offer(false, 1, "Spawn Extra", 2, &entry).is_none());
+    assert!(offer(false, 1, raw, 2, &Default::default()).is_none());
+    assert!(!offer(false, 0, raw, 2, &entry).unwrap().eligible);
+    assert!(!offer(false, 1, raw, 1, &entry).unwrap().eligible);
+    let next = offer(false, 1, raw, 2, &entry).unwrap();
+    assert_eq!(next.key, "1:Spawn(Shooter Grunts [5])");
+    assert!(next.eligible && next.reach == 6.0);
+    assert_eq!(crate::deployment::spawn_commit(&next.key, false), None);
+    assert_eq!(crate::deployment::spawn_commit(&next.key, true), Some("1:Spawn(Shooter Grunts [5])"));
+    entry.params["once_per_game"] = false.into();
+    assert!(offer(false, 0, raw, 2, &entry).unwrap().eligible);
+}
+
     // --------------------------------------------------- Spawn (wave 4, S5) ---
     //
     // PART (a) — the loader seam (SPAWN_DESIGN_2026-09-08 §3.1/§3.2(b), PR 2a).

@@ -21,7 +21,7 @@ use super::volley_landings::volley_line;
         tray.all_lines().into_iter().map(|l| l.text).collect()
     }
 
-    /// A single Tough model that wounds leave at half says so before its morale test (the table's `_solo_shooting_morale`): a 4-wound model, 3 unsaved, 1 left. One still above half (3/4) says nothing.
+    /// A single Tough model that wounds leave at half says so before its morale test (`sim::shooting_morale_line`): a 4-wound model, 3 unsaved, 1 left. One still above half (3/4) says nothing.
     #[test]
     fn a_tough_single_model_at_half_says_so_before_its_morale_test() {
         let tough = |st: &mut State, s: &mut [UnitStatic]| {
@@ -36,14 +36,14 @@ use super::volley_landings::volley_line;
         };
         let hit3 = vec![vec![6, 6, 6, 1], vec![1; 3], vec![1]];
         let lines = rule_lines(tough, hit3);
-        let at = lines.iter().position(|l| l == "Def is at half its tough value (1/4) — morale test ({cite})").unwrap_or_else(|| panic!("{lines:?}"));
+        let at = lines.iter().position(|l| l == "Def is at half its tough value or less (1/4) — morale test ({cite})").unwrap_or_else(|| panic!("{lines:?}"));
         assert!(lines[at - 1].starts_with("Def takes 3 wounds"), "{lines:?}");
         let hit1 = rule_lines(tough, vec![vec![6, 1, 1, 1], vec![1], vec![1]]);
         assert!(hit1.iter().all(|l| !l.contains("half its tough value")), "{hit1:?}");
     }
 
     /// A target of the Guarded family names its over-9" Defense once per volley, with the Defense it then saves on; a shot from within
-    /// 9" says nothing (the table's `_solo_resolve_ai_volley`).
+    /// 9" says nothing (`dice::say_guarded`).
     #[test]
     fn a_sturdy_target_names_its_over_nine_defense_once() {
         let sturdy = |_: &mut State, s: &mut [UnitStatic]| { s[2].ctx.guarded = true; s[2].ctx.guarded_name = "Sturdy"; };

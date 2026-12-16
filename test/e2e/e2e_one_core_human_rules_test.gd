@@ -67,7 +67,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	_enforce_before = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
 	_att = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Rifles", "models": 10, "x_in": 0.0}),
@@ -89,7 +88,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	GraphicsSettings.enforce_movement_limit = _enforce_before
 	_main.network_manager = _real_net
 	_main.object_manager._network_manager = _real_om_net
@@ -205,6 +203,35 @@ func test_the_escape_hatch_frees_the_drag_of_an_activated_unit_only() -> void:
 	await _drag(4.0)
 	assert_array(_poses()).override_failure_message("a unit that was never started moved").is_equal(moved)
 	assert_int(_lines("Activate Rifles first.")).is_equal(1)
+
+
+func _shoot_item(nodes: Array) -> RadialMenu.RadialMenuItem:
+	var controller: RadialMenuController = _main.radial_menu_controller
+	controller.open_menu(Vector2(400, 300), nodes)
+	var wheel := controller.radial_menu
+	var items := wheel._items.filter(func(item): return item.id == "solo_shoot")
+	wheel.close()
+	assert_int(items.size()).is_equal(1)
+	return items.front()
+
+
+func test_shoot_offer_reads_the_rush_before_asking_for_a_target() -> void:
+	assert_bool(await _main.core_activation_start(_att)).is_true()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
+	var nodes := _att.models.map(func(m: ModelInstance): return m.node)
+	assert_bool(_shoot_item(nodes).enabled).is_true()   # declaring Rush without moving is Hold
+	await _drag(9.0)
+	var reason := "Rifles rushed this activation - it cannot shoot."
+	for selection in [nodes, [nodes[0]]]:
+		var item := _shoot_item(selection)
+		assert_bool(item.enabled).is_false()
+		assert_str(item.tooltip).is_equal(reason)
+	assert_int(_lines(reason)).is_equal(0)
+	await _main.solo_begin_targeting(_att, false)   # already open wheel
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	assert_int(_lines(reason)).is_equal(1)
+	assert_int(_toasts(reason)).is_equal(1)
+	assert_bool(CoreActivation.session_open(_att.unit_id)).is_true()
 
 
 ## (b) Rush declared and 9" moved, then the shot: the core's O3 sentence once (log and toast), no die thrown, the unit

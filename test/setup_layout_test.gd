@@ -189,20 +189,11 @@ func test_a_pasted_board_code_lays_that_board(do_skip := not ClassDB.class_exist
 		assert_str(GeneratedBoard.code(layout.get("board"))).is_equal(code.to_upper())
 
 
-## GENCLICK: a player's install without the rules core (its extension manifest missing) has the board card, and the
-## click did nothing at all - no board, no line. It must say why. Red before: choose("board") returned false silently.
-func test_a_board_without_the_rules_core_says_why() -> void:
-	var layout := _layout()
-	if layout == null:
-		return
-	layout.call("set_table", Vector2(4, 4), "gff")
-	layout.set("core_loaded", false)
-	var told: Array = []
-	layout.connect("changed", func() -> void: told.append(true))
-	assert_bool(layout.call("choose", "board")).is_false()
-	assert_str(str(layout.get("way"))).is_equal("empty")
-	assert_str(str(layout.get("note"))).contains("rules core")
-	assert_int(told.size()).override_failure_message("the page was not told to show the note").is_greater(0)
+## Startup already requires the rules core. A failed board draw still reports its own error.
+func test_choosing_a_board_does_not_repeat_the_startup_check() -> void:
+	var source := FileAccess.get_file_as_string(SCRIPT)
+	assert_str(source).contains("func choose(")
+	assert_bool(source.contains("core_loaded") or source.contains('class_exists("NmlCore")')).is_false()
 
 
 ## GENCLICK: a board drawn for one system does not travel to another - Tiefwerk (gff) chosen, then the system changed
@@ -219,3 +210,18 @@ func test_a_board_of_another_system_is_dropped(do_skip := not ClassDB.class_exis
 	assert_str(str(layout.get("way"))).is_equal("empty")
 	assert_dict(layout.get("board")).is_empty()
 	assert_str(str(layout.get("note"))).contains("Tiefwerk")
+
+
+func test_setup_deployment_matches_the_editor_selector_after_objectives() -> void:
+	var layout := _layout() as SetupLayout
+	layout.set_deployment(1)
+	layout.open_editor("objectives")
+	layout.editor.mission_objectives.assign([Vector2(12, 24), Vector2(36, 24), Vector2(60, 24)])
+	layout.open_editor("deployment")
+	assert_bool(layout.editor.show_deployment_zones).is_true()
+	assert_int(layout.editor.deployment_type_option.selected).is_equal(1)
+	layout.set_deployment(2)
+	assert_int(layout.editor.deployment_type_option.selected).is_equal(2)
+	layout.set_deployment(0)
+	assert_int(layout.editor.deployment_type_option.selected).is_equal(0)
+	assert_int(layout.editor.mission_objectives.size()).is_equal(3)

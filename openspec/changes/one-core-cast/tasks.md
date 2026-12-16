@@ -40,6 +40,8 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
   dialog, the AI's counter-interference, a human foe's interference through `_owner_choice`), measured from where the
   caster stands (`[begin, placed, casts, ..]`; the answer's board keeps the caster's start for the later intent); the cast
   die commits the activation; a refusal spends nothing; a shot after a core cast is taken by the core.
+- [x] C5a refactor(core): report only changed movement stamps for the activating chain on a placed cast. Remove
+  the table filter and retain the full stamp check on stationary casts and at the final intent.
 - [x] D5 refactor(solo): `_solo_resolve_one_cast`, `_solo_resolve_spell_damage`, the interference prompts, the player's
   table spends and `refuses_after_cast` are deleted (`cast_this_activation`/`note_cast` stay: the
   melee row reads the session flag, but nothing marks it any more).
@@ -48,6 +50,8 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 
 - [ ] S1 feat(core): the core's round-begin delta expires "round" spell records and keeps "once" and "game" ones; the
   rule part of `_solo_expire_spell_tokens` goes.
+- [x] S2 refactor(cast): use one core duration for spell planning, the landed record and its marker. Keep the
+  precedence of end-of-round wording over next-use wording.
 
 ## K5. the core checks spell targets and token reach
 

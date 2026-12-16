@@ -18,7 +18,6 @@ var _lesson: LessonRunner
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it); the kill switch is not under test here
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -36,7 +35,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -89,6 +87,12 @@ func test_s04_eight_steps_complete(timeout := 180000) -> void:
 		nodes.append(model.node)
 	_main.movement_range_controller.toggle(nodes)
 	assert_bool(await _wait_index(1)).is_true()   # bands shown
+	assert_int(_main.movement_range_controller.active_count()).is_equal(nodes.size())
+	var advance := 0
+	for label in _main.movement_range_controller.find_children("AdvanceLabel", "Label3D", true, false):
+		if label.is_visible_in_tree():
+			advance += 1
+	assert_int(advance).override_failure_message("Overlapping Advance labels on Alpha").is_equal(1)
 
 	# Activate: the card's button opens the activation.
 	Flow.select(_main, alpha)
@@ -97,6 +101,12 @@ func test_s04_eight_steps_complete(timeout := 180000) -> void:
 	# Advance: the Movement row's Advance, then a real drag moves the unit.
 	Flow.set_mode(_main, ObjectManager.MovementCap.ADVANCE)
 	await Flow.drag(_main, get_tree(), alpha, 5.0, 0.0)
+	var distances := 0
+	for label in _main.move_trails.find_children("*", "Label3D", true, false):
+		if label.is_visible_in_tree():
+			distances += 1
+	assert_int(distances).override_failure_message("Overlapping inch stamps on Alpha").is_equal(1)
+	assert_int(_main.move_trails.ledger.entries.size()).is_equal(nodes.size())
 	assert_bool(await _wait_index(3)).override_failure_message("index=%d" % _lesson.current_index()).is_true()
 	# Cancel: the unit is back at its start, the activation is closed.
 	var at: Vector3 = (alpha.models[0] as ModelInstance).node.global_position
@@ -115,6 +125,11 @@ func test_s04_eight_steps_complete(timeout := 180000) -> void:
 	# Rush: Bravo, Rush in the Movement row, more than 6" - End activation ends the last unit, so round 2 begins.
 	var bravo := _find("bravo")
 	assert_object(bravo).is_not_null()
+	await get_tree().process_frame
+	var camera := _main.get_viewport().get_camera_3d()
+	for model in bravo.get_alive_models():
+		assert_bool(camera.is_position_in_frustum(model.node.global_position)).override_failure_message(
+			"Bravo is off screen after the AI reply at %s" % camera.unproject_position(model.node.global_position)).is_true()
 	Flow.select(_main, bravo)
 	assert_bool(Flow.press(_main, "Activate")).is_true()
 	Flow.set_mode(_main, ObjectManager.MovementCap.RUSH)
@@ -151,3 +166,65 @@ func test_idle_s04_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-04")).is_false()
 	await Boot.settle(get_tree())
+
+
+func _visible_rings() -> Array[MeshInstance3D]:
+	var rings: Array[MeshInstance3D] = []
+	for ring in _lesson.find_children("SquadPulse*", "MeshInstance3D", true, false):
+		if ring.is_visible_in_tree():
+			rings.append(ring)
+	return rings
+
+
+func _assert_ring_on(unit: GameUnit) -> void:
+	var rings := _visible_rings()
+	assert_int(rings.size()).is_equal(1)
+	if rings.size() != 1:
+		return
+	var ring := rings[0]
+	var bounds := ring.global_transform * ring.get_aabb()
+	for model in unit.get_alive_models():
+		var pos: Vector3 = model.node.global_position
+		assert_bool(Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z).has_point(
+			Vector2(pos.x, pos.z))).is_true()
+
+
+func test_squad_pulse_follows_the_named_unit_and_stops_on_unnamed_steps(timeout := 180000) -> void:
+	var alpha := _find("alpha")
+	await get_tree().process_frame
+	_assert_ring_on(alpha)
+	if _visible_rings().is_empty():
+		return
+	var material := _visible_rings()[0].material_override as StandardMaterial3D
+	var previous := GraphicsSettings.reduce_motion
+	GraphicsSettings.reduce_motion = false
+	var low := 1.0
+	var high := 0.0
+	var until := Time.get_ticks_msec() + 1800
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		low = minf(low, material.albedo_color.a)
+		high = maxf(high, material.albedo_color.a)
+	GraphicsSettings.reduce_motion = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var still := material.albedo_color.a
+	GraphicsSettings.reduce_motion = previous
+	assert_float(high - low).is_greater(0.3)
+	assert_float(still).is_equal(1.0)
+	for model in alpha.get_alive_models():
+		model.node.global_position.x += 8.0 * INCH
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_assert_ring_on(alpha)
+	for i in 3:
+		_lesson.skip_step()
+	assert_int(_visible_rings().size()).is_equal(0)  # Cancel
+	_lesson.skip_step()
+	_assert_ring_on(alpha)
+	_lesson.skip_step()
+	assert_int(_visible_rings().size()).is_equal(0)  # AI reply
+	_lesson.skip_step()
+	_assert_ring_on(_find("bravo"))
+	_lesson.skip_step()
+	assert_int(_visible_rings().size()).is_equal(0)  # Next round

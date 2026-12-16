@@ -42,12 +42,11 @@ func before_test() -> void:
 	_main._autosave_controller.set_lesson_paused(true)
 	SoloHarness.controller(_main)
 	_main.solo_controller.game_rounds = ROUNDS
-	CoreActivation._env = 1
+	_main.human_attack_resolved.connect(func(_unit: GameUnit, _melee: bool) -> void: _volleys += 1)
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	OS.unset_environment("NML_ONE_CORE_HOTSEAT")
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
@@ -69,7 +68,6 @@ func _clear_units() -> void:
 ## A clean table for `seed`: fresh units, round 1, the same RNG seeds, no leftover turn, mission or session state.
 func _reset(seed: int) -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1
 	OS.set_environment("NML_ONE_CORE_HOTSEAT", "0")   # the retired switch, set: a hot-seat table must stay the core's
 	_sessions = 0
 	_volleys = 0
@@ -119,16 +117,23 @@ func _drag(u: GameUnit, dx_in: float) -> void:
 
 
 ## One activation as a player drives it: the Start press opens the core session and the walk belongs to it. Then the
-## volley that ends the activation (or the End press when there is nothing to shoot). The unit ends moved and spent.
+## volley ends the activation. A Shaken unit ends idle to recover before any drag or shot.
 func _activate(att: GameUnit, target: GameUnit) -> void:
 	var dx: float = 2.0 if int(att.unit_properties.get("player_id", 1)) == 1 else -2.0
 	await _main.radial_menu_controller.card_start_activation(att)
 	await E2EBoot.settle(get_tree())
 	_sessions += 1 if CoreActivation.session_open(att.unit_id) else 0
+	var before := _volleys
+	if att.is_shaken:
+		await _main.radial_menu_controller.card_end_activation(att)
+		await E2EBoot.settle(get_tree())
+		assert_bool(att.is_shaken).is_false()
+		assert_int(_volleys).is_equal(before)
+		return
 	await _drag(att, dx)
 	if target != null and target.get_alive_count() > 0 and _main._solo_volley_sighted(att, target) > 0:
-		_volleys += 1
 		await _main._run_human_attack(att, target, false)
+		assert_int(_volleys).is_equal(before + 1)
 	elif not att.is_activated:
 		await _main.radial_menu_controller.card_end_activation(att)
 	await E2EBoot.settle(get_tree())

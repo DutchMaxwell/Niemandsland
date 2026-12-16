@@ -187,7 +187,7 @@ fn activation_no_retreat_rolls_the_whole_unit_from_epoch_129() {
 }
 
 /// Finding (1): No Retreat rolls one die per wound of the whole unit (Squad 3 + Captain 1); four self-wounds destroy it. The
-/// door lands the wound past the host's last model on the joined hero (`_solo_apply_wounds`: "Heroes must be assigned
+/// door lands the wound past the host's last model on the joined hero (`sim::land_pool_wounds`: "Heroes must be assigned
 /// wounds last", p.15 Tough) and says the table's lines, the outcome line last.
 #[test]
 fn land_puts_no_retreat_wounds_past_the_host_on_the_joined_hero() {
@@ -212,7 +212,7 @@ fn land_puts_no_retreat_wounds_past_the_host_on_the_joined_hero() {
 }
 
 /// Finding (1), the lone hero: the host is gone, the joined hero is the unit (one die for its one wound); the self-wound lands
-/// on the hero (the table's `_solo_apply_wounds(host)` finds no host model and goes on to the hero).
+/// on the hero (the table's host-first landing, like `sim::land_pool_wounds`, finds no host model and goes on to the hero).
 #[test]
 fn land_puts_a_lone_heros_no_retreat_wound_on_the_hero() {
     let (mut st, mut statics) = joined(1);

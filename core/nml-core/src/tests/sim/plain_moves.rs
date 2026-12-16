@@ -247,7 +247,7 @@ use super::*;
     /// Tray-exact series (maintainer D151 = B): a RIGID rush whose start and end bases
     /// are clear of the Dangerous bar but whose straight segment runs THROUGH it. The
     /// table tests every model whose route crossed a Dangerous cell
-    /// (`_dangerous_trail_flags` over `_path_crosses_terrain`); with
+    /// (`Move::crosses_dangerous` over `leg_crosses`); with
     /// `Seams::tray_exact` (dormant until the series' one EPOCH_70 bump) the rigid move
     /// tests its own segment the same way — 4 dice, no flag. Without it the end-only
     /// reading rolls nothing and flags, byte-identical to every game today.

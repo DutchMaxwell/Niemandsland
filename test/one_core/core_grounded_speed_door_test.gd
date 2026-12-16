@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Core door proof for `MovementRangeController._grounded_in_terrain` -> `NmlCore.grounded_in_terrain`
+## Core door proof for `MovementRangeController.move_bands_for_props` -> `NmlCore.registry_move_bands`
 ## (`terrain::majority_in_terrain_within`, shared with `sim::grounded_speed_bonus_in`): first-model input,
 ## strict-majority ties, actual vs fallback radii, proximity inches, invalid/absent/empty board untraced
 ## false, exact band_trace written once, and script-sampler vs painted TerrainOverlay boundary parity.

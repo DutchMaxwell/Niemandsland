@@ -67,6 +67,65 @@ func test_is_aircraft_requires_the_named_rule_in_each_system() -> void:
 
 # === Rulebook example: the mandatory straight move — full 30", even Shaken ===
 
+func test_compulsory_start_matches_the_live_activation_before_target_selection() -> void:
+	# GF 3.6.1 pp.1–2 Shaken, Aircraft and Transport. GF Advanced p.60 Solo Transport.
+	var core := CoreActivation.rules_core()
+	for row in [
+		# Shaken, Aircraft, embarked, placed, expected start
+		[true, false, false, true, "idle"],
+		[true, false, true, true, "idle"],
+		[false, false, true, true, "disembark"],
+		[true, true, false, true, "flight"],
+		[false, true, false, true, "flight"],
+		[false, true, false, false, "empty"],
+		[true, true, false, false, "empty"],
+		[false, false, false, true, "ground"],
+	]:
+		var actor := _unit(2, [Vector3(-0.45, 0, 0)], ["Aircraft"] if row[1] else [], "Actor")
+		actor.unit_properties["game_system"] = "gf"
+		actor.is_shaken = row[0]
+		if not row[3]:
+			actor.models[0].node = null
+		var units := [actor]
+		if row[2]:
+			var ride := _unit(2, [Vector3.ZERO], ["Transport(6)"], "Ride")
+			ride.is_activated = true
+			actor.unit_properties["embarked_in"] = ride.unit_id
+			units.append(ride)
+			units.append(_unit(1, [Vector3(0.45, 0, 0)], [], "Target"))
+		var sc := _controller(units)
+		var flying := SoloController.is_aircraft(actor)
+		var aboard := sc.army_manager.transport_of(actor) != null
+		var placed := not SoloController.alive_positions(actor).is_empty()
+		var inches := SoloController.aircraft_move_in(actor)
+		var door := CoreActivation.solo_activation_start(sc, actor)
+		assert_object(sc.activate_next_ai_unit()).is_same(actor)
+		var report := sc.last_report
+		var flight: bool = row[4] == "flight"
+		var exited: bool = row[4] == "disembark"
+		assert_bool(report.get("aircraft", false)).is_equal(flight)
+		assert_bool(report.get("disembarked", false)).is_equal(exited)
+		assert_bool(sc.army_manager.transport_of(actor) != null).is_equal(aboard and not exited)
+		assert_bool(report.get("idle_shaken", false)).is_equal(row[0])
+		if row[4] in ["ground", "empty"]:
+			assert_bool(str(report.rule_notes).contains("no enemy unit to act against")).is_equal(row[4] == "ground")
+		assert_int(report.action).is_equal(AiDecision.Action.ADVANCE if flight or exited else AiDecision.Action.HOLD)
+		assert_int(sc.last_move_paths.size()).is_equal(1 if flight else 0)
+		assert_float(sc.last_move_budget_in).is_equal(30.0 if flight else 0.0)
+		assert_bool(core.has_method("solo_activation_start")).override_failure_message(str(row)).is_true()
+		if not core.has_method("solo_activation_start"):
+			continue
+		var answer: Dictionary = core.solo_activation_start(row[0], flying, aboard, placed, inches)
+		assert_str(answer.route).is_equal(row[4])
+		# The live caller's door packs the same inputs the observation above read.
+		assert_dict(door).override_failure_message(str(row)).is_equal(answer)
+		assert_bool(answer.idle_shaken).is_equal(report.get("idle_shaken", false))
+		assert_float(answer.flight_in).is_equal(sc.last_move_budget_in)
+		assert_bool(answer.has("action")).is_equal(row[4] not in ["ground", "disembark"])
+		if answer.has("action"):
+			assert_int(answer.action).is_equal(report.action)
+
+
 func test_aircraft_flies_its_full_straight_lane() -> void:
 	# Aircraft at mid-west of the default 48"x48" table; one enemy to the east. The activation must
 	# displace the model by EXACTLY the fixed 30" (the mandatory move), in a straight line.
@@ -115,6 +174,12 @@ func test_shaken_aircraft_still_makes_its_mandatory_move_and_recovers_idle() -> 
 	assert_float(start.distance_to(end) / IN2M).is_equal_approx(30.0, 0.1)
 	assert_bool(bool(sc.last_report.get("idle_shaken", false))).is_true()
 	assert_bool(bool(sc.last_report.get("can_shoot", true))).is_false()   # idle = no attacks
+	assert_bool(bool(sc.last_report.get("shoot", true))).is_false()
+	assert_object(sc.last_report.get("target")).is_null()
+	# The table's recovery verdict after the flight is the core's (GF 3.6.1 pp. 1–2): idle, unless it shot.
+	var core: Object = CoreActivation.rules_core()
+	assert_bool(core.idle_shaken_recovery(true, AiDecision.Action.ADVANCE, false, true)).is_true()
+	assert_bool(core.idle_shaken_recovery(true, AiDecision.Action.ADVANCE, false, false)).is_false()
 
 
 # === Can never seize or contest objectives ===
@@ -228,3 +293,76 @@ func test_aircraft_common_entries_select_the_real_flight_and_targeting_gates() -
 		assert_bool(bool(controller.last_report.get("aircraft", false))).is_true()
 		var finish: Vector3 = (air.models[0] as ModelInstance).node.global_position
 		assert_float(start.distance_to(finish) / IN2M).is_equal_approx(30.0, 0.1)
+
+
+class FlightPeer extends Node:
+	var batches: Array = []
+
+	func broadcast_move_batch(batch: Array) -> void:
+		batches.append(batch)
+
+
+func test_aircraft_trails_match_the_table_over_a_blocker_and_at_the_edge() -> void:
+	# GF 3.6.1 p.2 Aircraft. Supply the chosen heading, even in the defensive edge case.
+	var heading := Vector2(0.8, 0.6)
+	var half := Vector2(4, 4) * 0.3048 * 0.5
+	var starts := PackedVector3Array([Vector3(-0.2, 0.1, -0.15), Vector3(0.1, 0.3, 0.05)])
+	var air := _unit(2, Array(starts), ["Aircraft"], "Wing")
+	var blocker := _unit(1, [Vector3.ZERO], [], "Blocker")
+	var sc := _controller([air, blocker])
+	var peer: FlightPeer = auto_free(FlightPeer.new())
+	sc.network_manager = peer
+	for i in starts.size():
+		var node: Node3D = air.models[i].node
+		node.set_meta("network_id", i + 10)
+		node.rotation.y = 0.5
+	sc._aircraft_move(air, heading, 30.0)
+	var core := CoreActivation.rules_core()
+	assert_bool(core.has_method("aircraft_trails")).is_true()
+	if not core.has_method("aircraft_trails"):
+		return
+	var trails: PackedVector3Array = core.aircraft_trails(starts, heading, 30.0, half)
+	assert_int(trails.size()).is_equal(4)
+	assert_float(sc.last_move_budget_in).is_equal(30.0)
+	assert_int(sc.last_move_paths.size()).is_equal(2)
+	assert_int(peer.batches.size()).is_equal(1)
+	var batch: Array = []
+	for i in starts.size():
+		var node: Node3D = air.models[i].node
+		var end := trails[2 * i + 1]
+		assert_vector(trails[2 * i]).is_equal(starts[i])
+		assert_vector(end).is_equal(node.global_position)
+		assert_array(sc.last_move_paths[i].path).is_equal([starts[i], end])
+		assert_float(node.rotation.y).is_equal_approx(0.5, 0.000001)
+		batch.append_array([i + 10, end.x, end.y, end.z])
+	assert_array(peer.batches[0]).is_equal(batch)
+	assert_float(trails[3].x).is_equal_approx(half.x - 0.02, 0.000001)
+	assert_vector(blocker.models[0].node.global_position).is_equal(Vector3.ZERO)
+
+
+class FlightProbe:
+	var asked: Array = []
+
+	func aircraft_trails(starts, heading, budget, half) -> PackedVector3Array:
+		asked.append([starts, heading, budget, half])
+		# Deliberately shorter than the table clamp, with one endpoint per model.
+		var delta := Vector3(0.32, 0, 0.24)
+		return PackedVector3Array([starts[0], starts[0] + delta, starts[1], starts[1] + delta])
+
+
+func test_aircraft_lands_and_draws_the_core_trails_for_the_chosen_heading() -> void:
+	var starts := PackedVector3Array([Vector3(-0.2, 0.1, -0.15), Vector3(0.1, 0.3, 0.05)])
+	var air := _unit(2, Array(starts), ["Aircraft"], "Wing")
+	var blocker := _unit(1, [Vector3.ZERO], [], "Blocker")
+	var sc := _controller([air, blocker])
+	var heading := Vector2(0.8, 0.6)
+	var real := AiEv.core
+	var probe := FlightProbe.new()
+	AiEv.core = probe
+	sc._aircraft_move(air, heading, 30.0)
+	AiEv.core = real
+	assert_array(probe.asked).is_equal([[starts, heading, 30.0, Vector2(4, 4) * 0.3048 * 0.5]])
+	for i in starts.size():
+		var end := starts[i] + Vector3(0.32, 0, 0.24)
+		assert_vector(air.models[i].node.global_position).is_equal(end)
+		assert_array(sc.last_move_paths[i].path).is_equal([starts[i], end])

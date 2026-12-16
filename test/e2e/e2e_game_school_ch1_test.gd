@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const TEST_CFG := "user://test_game_school_ch1.cfg"
+const SAVE_PATH := "user://test_school_fps_return.nml"
 const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
 	"niemandsland/scenario_chapter", "niemandsland/pending_load_path"]
 
@@ -30,6 +31,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -90,3 +93,37 @@ func test_idle_s01_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-01")).is_false()
 	await Boot.settle(get_tree())
+
+
+func test_first_squad_is_framed_before_the_player_moves(timeout := 60000) -> void:
+	var camera := _main.get_viewport().get_camera_3d() as Camera3D
+	var opening := camera.global_transform
+	await Boot.settle(get_tree())
+	var screen := camera.get_viewport().get_visible_rect()
+	var card := _main.get_node("UI/LessonCard") as Control
+	var squad: GameUnit = _main.opr_army_manager.get_all_game_units()[0]
+	var bounds := Rect2(camera.unproject_position(squad.get_alive_models()[0].node.global_position), Vector2.ZERO)
+	for model in squad.get_alive_models():
+		bounds = bounds.expand(camera.unproject_position(model.node.global_position))
+	assert_bool(screen.encloses(bounds)).is_true()
+	assert_float(bounds.position.y).is_greater(card.get_global_rect().end.y)
+	assert_float(bounds.size.x / screen.size.x).is_greater(0.10)
+	assert_bool(camera.global_transform.is_equal_approx(opening)).is_true()
+	assert_int(_lesson.current_index()).is_equal(0)
+	# A player zoom must survive the next frame and cannot count as turning the camera.
+	var distance := camera.position.length() * 1.25
+	_main.camera_pivot.set_zoom(distance)
+	await Boot.settle(get_tree())
+	assert_float(camera.position.length()).is_equal_approx(distance, 0.001)
+	assert_int(_lesson.current_index()).is_equal(0)
+
+
+func test_fps_chip_is_hidden_until_a_regular_save_replaces_the_lesson(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var chip := _main.get_node("UI/HUD/PerformanceLabel") as Label
+	assert_bool(chip.is_visible_in_tree()).override_failure_message("FPS chip visible in Game School").is_false()
+
+	assert_int(_main.save_manager.save_game(SAVE_PATH)).is_equal(OK)
+	await SoloHarness.load_file(_main, SAVE_PATH)
+	await Boot.settle(get_tree())
+	assert_bool(chip.is_visible_in_tree()).override_failure_message("FPS chip missing after leaving Game School").is_true()

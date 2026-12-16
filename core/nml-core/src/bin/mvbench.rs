@@ -1,7 +1,7 @@
 //! `mvbench [moves.jsonl] [repeats]` — what the movement planner's LEAF layer
 //! costs in Rust.
 //!
-//! `step_blocked` and `_segment_cost` are what `_theta_star_b` evaluates per
+//! `step_blocked` and `segment_cost` are what `theta_star_b` evaluates per
 //! edge: 8 neighbours per expansion, up to `fast_planner_guard` = 320
 //! expansions per per-model search, plus the string pull and the walk. The M4
 //! recon put the GDScript at ~300k predicate evaluations per `plan_unit_step`

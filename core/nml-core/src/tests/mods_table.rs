@@ -58,6 +58,22 @@ fn the_table_reading_equals_the_core_reading_off_its_three_arms() {
 }
 
 #[test]
+fn joined_spell_stamps_fold_each_scoped_record_and_clear_channels_independently() {
+    let row = |a, b, r, scope| TableMod { advance_in: a, rush_in: b, range_in: r, ..rec(scope, false) };
+    let mut group = vec![
+        vec![row(2, 4, 6, ""), row(8, 8, 8, "melee")],
+        vec![row(-2, -3, -6, "shooting"), row(9, 9, 9, "charging")],
+    ];
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: Some((0, 1)), range: None });
+    group[1].clear();
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: Some((2, 4)), range: Some(6) });
+    group[1].push(row(-2, -4, -7, ""));
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: None, range: Some(-1) });
+    group[1].push(row(0, 0, 1, ""));
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: None, range: None });
+}
+
+#[test]
 fn defense_reads_def_mod_alone_and_speed_the_records_own_inches() {
     let mut r = rec("", false);
     assert!(!table_matches(&r, Role::Defense, false, false), "a table record without def_mod is no defense record");
@@ -144,4 +160,128 @@ fn the_cast_target_is_the_tables_fold_and_the_core_chance_reads_it() {
             assert_eq!(cast_success_chance_vs(net, b, i), crate::combat::success_chance(cast_target(base, b, i)), "{base} {b} {i}");
         }
     }
+}
+
+#[test]
+fn spell_record_keeps_range_alone_and_gates_once_regeneration_at_73() {
+    let build = |fields, epoch| spell_record(fields, "attackers".into(), "once".into(), true, true, epoch);
+    assert!(build(TableMod::default(), 73).is_none());
+    let range = build(TableMod { range_in: -6, ..Default::default() }, 73).unwrap();
+    assert_eq!(range.fields.range_in, -6);
+    assert_eq!(range.used, None);
+    assert!(range.no_live_grant);
+    let grant = |name: &str| TableMod { grants_rule: name.into(), ..Default::default() };
+    assert_eq!(build(grant("Regeneration(5+)"), 72).unwrap().used, None);
+    assert_eq!(build(grant("Regeneration(5+)"), 73).unwrap().used, Some(true));
+    assert_eq!(build(grant("Greater Regeneration"), 73).unwrap().used, None);
+}
+
+#[test]
+fn live_grant_targets_only_missing_members_in_order() {
+    let members = [(12, vec!["Fear(2)".into()]), (21, vec!["Fearless".into()]), (8, vec![])];
+    let mut r = TableMod { grants_rule: "Fear(1)".into(), ..Default::default() };
+    assert_eq!(live_grant_targets(&r, false, &members), Some(vec![21, 8]));
+    assert_eq!(live_grant_targets(&r, false, &members[..1]), Some(vec![]));
+    assert_eq!(live_grant_targets(&r, true, &members), None);
+    r.attackers = true;
+    assert_eq!(live_grant_targets(&r, false, &members), None);
+    assert_eq!(live_grant_targets(&TableMod::default(), false, &members), None);
+}
+
+#[test]
+fn defensive_grants_keep_their_indices_and_only_once_records_at_73() {
+    let rows = [
+        ("Regeneration(5+)", "once"), ("Evasive", "once"), ("Regeneration", "round"),
+        ("Melee Evasion", "once"), ("Regeneration Aura", "once"), ("Regeneration", "once"),
+        ("Evasive", "game"), ("Melee Evasion Aura", "once"),
+    ].map(|(rule, duration)| (rule.to_owned(), duration.to_owned()));
+    assert_eq!(defensive_grants(&rows, 72), (vec![], vec![]));
+    assert_eq!(defensive_grants(&rows, 73), (vec![1, 3], vec![0, 5]));
+}
+
+#[test]
+fn spell_refresh_ignores_only_live_metadata_from_epoch_95() {
+    use serde_json::json;
+    let rec = json!({"spell": "Mark", "hit_mod": 1, "used": true});
+    let held = [json!({"hit_mod": 1, "granted_to": [17], "spell": "Mark", "used": false})];
+    assert!(!spell_refreshed(&rec, &held, 94));
+    assert!(spell_refreshed(&rec, &held, 95));
+    assert!(!spell_refreshed(&json!({}), &[json!({})], 95));
+    for (field, value) in [("hit_mod", json!(2)), ("spell", json!("Other")),
+        ("no_live_grant", json!(false)), ("extra", json!({"used": true}))] {
+        let mut changed = rec.clone();
+        changed[field] = value;
+        assert!(!spell_refreshed(&changed, &held, 95), "{field}");
+    }
+}
+
+#[test]
+fn beat_buff_copies_reconcile_requested_and_held_multisets_from_epoch_95() {
+    use serde_json::json;
+    let rec = json!({"spell": "Courage Buff", "morale_mod": 1});
+    let held = [json!({"spell": "Courage Buff", "morale_mod": 1, "granted_to": [17], "used": false})];
+    let three = [rec.clone(), rec.clone(), rec.clone()];
+    assert_eq!(beat_buffs_to_land(&three, &held, 94), vec![0, 0], "one held, three requested at 94 adds two copies");
+    assert_eq!(beat_buffs_to_land(&three, &held, 95), Vec::<usize>::new(), "at 95 the held copy refreshes");
+    let mut after = held.to_vec();
+    after.extend([rec.clone(), rec.clone()]);
+    assert_eq!(beat_buffs_to_land(&three, &after, 94), Vec::<usize>::new(), "a replay adds no copy");
+    assert_eq!(beat_buffs_to_land(&three, &held[..0], 95), vec![0, 0, 0], "no held copy lands the requested count");
+    let mut changed = rec.clone();
+    changed["morale_mod"] = json!(2);
+    assert_eq!(beat_buffs_to_land(&[changed], &held, 95), vec![0], "a changed value is a different record");
+    assert_eq!(beat_buffs_to_land(&[json!({})], &held, 95), Vec::<usize>::new(), "an empty record is skipped");
+}
+
+#[test]
+fn spend_once_ids_mirror_the_tables_spend_loop() {
+    let once = |spell: &str, rule: &str| TableMod {
+        spell: spell.into(), grants_rule: rule.into(), duration: "once".into(), ..Default::default()
+    };
+    let grant_role = vec!["grant".to_string()];
+    // Role-major walk, an unknown role reads nothing, equal rows spend once.
+    let rows = [
+        TableMod { hit_mod: 1, grants_rule: "Bane".into(), duration: "once".into(), ..Default::default() },
+        once("Hex", "Fear"),
+        TableMod { hit_mod: -1, duration: "once".into(), ..Default::default() },
+    ];
+    let roles = ["attacker_own", "grant", "ap"].iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(spend_once_ids(&rows, &roles, true, "", false, &[], 73), vec![0, 2, 1]);
+    // Scope splits the pool the reads see: a melee-scoped row matches a melee exchange only.
+    let scoped = [
+        TableMod { grants_rule: "Furious".into(), scope: "melee".into(), duration: "once".into(), ..Default::default() },
+        TableMod { grants_rule: "Relentless".into(), scope: "shooting".into(), duration: "once".into(), ..Default::default() },
+    ];
+    assert_eq!(spend_once_ids(&scoped, &grant_role, true, "", false, &[], 73), vec![0]);
+    assert_eq!(spend_once_ids(&scoped, &grant_role, false, "", false, &[], 73), vec![1]);
+    // keep_spell keeps the caster's own spell; only keeps deep-equal rows only.
+    let named = [once("Great Banner", "Furious"), once("Hex", "Fear"), once("Hex 2", "Fear")];
+    assert_eq!(spend_once_ids(&named, &grant_role, true, "Great Banner", false, &[], 73), vec![1, 2]);
+    assert_eq!(spend_once_ids(&named, &grant_role, true, "", false, &[once("Hex 2", "Fear")], 73), vec![2]);
+    // From EPOCH_73_V36 the bearer's own strike keeps attacked-only grants and an unused Regeneration.
+    let grants = [
+        once("", "Evasive"), once("", "Melee Evasion"), once("", "Regeneration"),
+        TableMod { grants_rule: "Regeneration".into(), duration: "once".into(), used: true, ..Default::default() },
+        TableMod { grants_rule: "Regeneration".into(), duration: "round".into(), ..Default::default() },
+    ];
+    assert_eq!(spend_once_ids(&grants, &grant_role, true, "", true, &[], 73), vec![3]);
+    assert_eq!(spend_once_ids(&grants, &grant_role, true, "", false, &[], 73), vec![0, 1, 3]);
+    assert_eq!(spend_once_ids(&grants, &grant_role, true, "", true, &[], 72), vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn late_once_ids_keep_occurrences_of_the_capture() {
+    let rec = |spell: &str, duration: &str| TableMod { spell: spell.into(), duration: duration.into(), ..Default::default() };
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    let records = [rec("Mark", "once"), rec("Ward", "once"), rec("Mark", "once"), rec("Aura", "round"), rec("Cast", "once")];
+    let sigs = s(&["m", "w", "m", "a", "c"]);
+    assert_eq!(late_once_ids(5, 5, &s(&["m", "w"]), &sigs, &records, &[]), vec![2, 4], "the second equal Mark came late");
+    assert_eq!(late_once_ids(5, 5, &s(&["w", "m"]), &sigs, &records, &[]), vec![2, 4], "the capture's order does not matter");
+    assert_eq!(late_once_ids(5, 5, &s(&["m", "m", "w", "c"]), &sigs, &records, &[]), Vec::<usize>::new(), "all known");
+    assert_eq!(late_once_ids(5, 5, &[], &sigs, &records, &[]), vec![0, 1, 2, 4], "an empty capture: every once record is late");
+    assert_eq!(late_once_ids(5, 5, &s(&["m"]), &sigs, &records, &s(&["Cast", "Mark"])), vec![1], "a cast's spell is never late");
+    assert_eq!(late_once_ids(5, 5, &s(&["c", "w"]), &sigs, &records, &s(&["Cast"])), vec![0, 2], "a skipped record still answers its known copy");
+    assert_eq!(late_once_ids(5, 5, &s(&["a"]), &sigs, &records, &[]), vec![0, 1, 2, 4], "a non-once record answers nothing");
+    assert_eq!(late_once_ids(6, 5, &[], &sigs, &records, &[]), Vec::<usize>::new(), "a stale capture says nothing");
+    assert_eq!(late_once_ids(0, 0, &[], &sigs, &records, &[]), Vec::<usize>::new(), "no handle says nothing");
 }

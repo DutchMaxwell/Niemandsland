@@ -63,7 +63,6 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 	t._real_net = t.main.network_manager
 	t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	t.main.opr_army_manager.current_round = 1
-	CoreActivation._env = 1
 	match seat:
 		"H":
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
@@ -394,7 +393,6 @@ func teardown() -> void:
 	if main.battle_log.entry_added.is_connected(_tap):
 		main.battle_log.entry_added.disconnect(_tap)
 	CoreActivation.reset_all(main)
-	CoreActivation._env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
@@ -408,3 +406,23 @@ func teardown() -> void:
 	E2EBoot.free_stray_root_nodes(_tree, _root_before)
 	main = null
 	runner = null
+
+
+## Observe a placement through the same facts binding as a Game School lesson.
+func placement_lesson(chapter: String, retry := false) -> LessonFacts:
+	main._scenario_mode = true
+	main._scenario_chapter = chapter
+	var facts := LessonFacts.new()
+	facts.setup({"main": main, "army_manager": main.opr_army_manager, "deployment_practice": true, "allow_retry": retry})
+	return facts
+
+
+func offer_last_scout(placed: Array) -> void:
+	scout_phase(placed)
+	main._solo_deploy_fsm["human_scouts"] = PackedStringArray(["Pathfinders"])
+	main._solo_deploy_phase_advance()
+
+
+func offer_main_turn(placed: Array) -> void:
+	main_phase(placed)
+	main._solo_deploy_phase_advance()

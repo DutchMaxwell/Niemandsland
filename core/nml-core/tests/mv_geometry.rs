@@ -10,23 +10,23 @@
 //! an ORACLE for the predicate that produced it:
 //!
 //!   * `trace.flow[*].theta` with >= 3 nodes can only come from
-//!     `_theta_reconstruct` (movement_planner.gd:1443), i.e. every consecutive
+//!     `mv::theta::theta_reconstruct`, i.e. every consecutive
 //!     node pair is an edge the search ACCEPTED. Both relaxation branches
-//!     (movement_planner.gd:1408-1415) run `step_blocked` — the grid step
-//!     directly, the parent shortcut through `_cspace_blocked` — so
+//!     in `mv::theta::theta_star_b` run `step_blocked` — the grid step
+//!     directly, the parent shortcut through `mv::cost::cspace_blocked` — so
 //!     `step_blocked` MUST be false on every one of them. Two-node paths are
-//!     excluded: `_theta_star_b` also returns a bare `[start, goal]` from four
-//!     unchecked fallbacks (:1353, :1357, :1437, :1439).
+//!     excluded: `mv::theta::theta_star_b` also returns a bare `[start, goal]` from four
+//!     unchecked fallbacks in the recorded planner.
 //!   * `trace.flow[*].taut` is `string_pull` (movement_planner.gd:1461) of that
 //!     path: each output segment is either an accepted Theta* edge or a
-//!     shortcut `_cspace_blocked` cleared. Also `step_blocked`-false.
+//!     shortcut `mv::cost::cspace_blocked` cleared. Also `step_blocked`-false.
 //!   * the SAME string pull decided which shortcuts to take by COST
 //!     (movement_planner.gd:1476-1479): the taken one is no dearer than the legs
 //!     it replaces, and every later candidate before the visibility break IS
 //!     dearer. That inequality pair is the only cost oracle the corpus carries —
 //!     see `g1d_*`, and the note at the bottom of this file on what the recorder
 //!     would have to add for an EXACT cost gate.
-//!   * `trace.flow[*].walked` is `_walk_offset` (movement_planner.gd:1494),
+//!   * `trace.flow[*].walked` is `mv::pull::walk_offset`,
 //!     which spends arc length against the flow's allowance — so
 //!     `polyline_length` of it may not exceed that allowance.
 //!
@@ -234,8 +234,8 @@ fn g1c_an_accepted_edge_shifted_into_the_nearest_zone_disc_is_blocked() {
             continue;
         };
         // Translate the whole edge so its MIDPOINT lands on the disc centre:
-        // both endpoints then sit at |edge|/2 from it, which `_zone_blocks`
-        // (movement_planner.gd:203) rejects either as an entry or as a
+        // both endpoints then sit at |edge|/2 from it, which `mv::cost::zone_blocks`
+        // rejects either as an entry or as a
         // non-escaping step inside.
         let off = sub(z.c, mid);
         let o = or.opts();
@@ -290,17 +290,17 @@ fn legs_cost_at(path: &[V2], i0: usize, i1: usize, grid: &Grid, o: &StepOpts, s:
 /// otherwise.
 ///
 /// The window closes after the SECOND placement. `result[j]` is the traced
-/// `walked` endpoint only while `_pull_into_placed` (:1148) did not move it, and
+/// `walked` endpoint only while `mv::flow::pull_into_placed` did not move it, and
 /// that pull is skipped exactly once — for the first model placed, whose
-/// `placed` set is still empty (:1147). So the discs are known while at most one
+/// `placed` set is still empty. So the discs are known while at most one
 /// model has been placed, and unknowable after that (the trace is taken BEFORE
-/// the pull, movement_planner.gd:1139-1140).
+/// the pull).
 ///
 /// This matters for the REJECTED half of the string-pull oracle only: dropping a
-/// zone makes `_cspace_blocked` say "clear" where the GDScript said "blocked",
+/// zone makes `mv::cost::cspace_blocked` say "clear" where the GDScript said "blocked",
 /// which moves the loop's break point and would invent candidates the shipped
-/// code never priced. Costs themselves are zone-independent — `_terrain_cost_at`
-/// (:1259) reads only the grid and the avoid sets — so the ACCEPTED half is
+/// code never priced. Costs themselves are zone-independent — `mv::cost::terrain_cost_at`
+/// reads only the grid and the avoid sets — so the ACCEPTED half is
 /// sound on every attempt.
 fn exact_zone_attempts(call: &MoveCall, header: &MoveHeader) -> Vec<(usize, Vec<Zone>)> {
     let n = call.model_pos.len();
@@ -621,7 +621,7 @@ fn geometry_primitives_mirror_godot() {
     assert_eq!(trim_polyline(&[[0.0, 0.0], [3.0, 0.0]], 0.0), vec![[0.0, 0.0]]);
     // cell_of floors, so it is correct on the negative side of the origin.
     assert_eq!(nml_core::mv::cell_of([-0.5, -3.5], 3.0), (-1, -2));
-    // an empty grid short-circuits _terrain_cost_at to 1.0 before the avoid sets.
+    // an empty grid short-circuits `mv::cost::terrain_cost_at` to 1.0 before the avoid sets.
     let empty: Grid = Grid::default();
     let mut avoid = CellSet::default();
     avoid.insert((0, 0));
@@ -643,24 +643,24 @@ fn geometry_primitives_mirror_godot() {
 //
 // 1. AN EXACT COST GATE. `MoveRecorder.trace_model` (move_recorder.gd:198)
 //    records the Theta* path as WORLD POINTS only — no `g` per node, no edge
-//    cost. So `_segment_cost` and `_terrain_cost_at` can only be pinned through
+//    cost. So `mv::cost::segment_cost` and `mv::cost::terrain_cost_at` can only be pinned through
 //    the string pull's cost COMPARISONS (g1d, 103 decisions), never against a
-//    recorded number. The recorder fix is small: `_theta_reconstruct`
-//    (movement_planner.gd:1443) already walks the parent chain, so passing `g`
+//    recorded number. The recorder fix is small: `mv::theta::theta_reconstruct`
+//    already walks the parent chain, so passing `g`
 //    down and emitting one `"g": [f, …]` array beside `"theta"` is a ~10-line
-//    addition. With it, M4-2 gets `_segment_cost` to 1e-12 on ~1000 edges
+//    addition. With it, M4-2 gets `mv::cost::segment_cost` to 1e-12 on ~1000 edges
 //    instead of 103 inequalities.
 //
 // 2. THE PER-MODEL ZONE SET beyond the second placement. The flow's body discs
-//    sit on `result[j]`, and `trace_model` fires BEFORE `_pull_into_placed`
-//    (movement_planner.gd:1139-1148) can move that point — so from the second
+//    sit on `result[j]`, and `trace_model` fires BEFORE `mv::flow::pull_into_placed`
+//    can move that point — so from the second
 //    placement on, the zone set the edge was really judged against is not
 //    reconstructable. Emitting the POST-pull endpoint (or the pull delta) in the
 //    trace entry would open the rejected half of g1d to the whole corpus, and it
 //    is what M4-3's flow gate will need anyway.
 //
-// 3. THE `_walk_offset` BUDGET. The trace carries the walked polyline but not
-//    its `spent` (movement_planner.gd:1499), so g1e can only assert the
+// 3. THE `mv::pull::walk_offset` BUDGET. The trace carries the walked polyline but not
+//    its `spent`, so g1e can only assert the
 //    allowance BOUND, not the exact arc. One float per entry fixes it.
 //
 // 4. CHARGES. This corpus (seed 27) contains 64 calls and NOT ONE with

@@ -92,7 +92,7 @@ use super::*;
     }
 
     /// H-5a (Plan H): the heal reaches the table. A supplied tray (the door's) keeps one landing on the patient's capture slot with
-    /// its healed wounds (above its own count = a heal) and the table's `_solo_apply_mend` line; the die and the state stay as before.
+    /// its healed wounds (above its own count = a heal) and the table's heal line (`sim::tray_mend`); the die and the state stay as before.
     /// RED: without the landing / the line in `tray_mend` the door's table keeps the patient wounded and the line is missing.
     #[test]
     fn a_supplied_tray_lands_the_heal_and_says_the_tables_mend_line() {
@@ -115,4 +115,31 @@ use super::*;
         let mut seeded = Tray::seeded(7);
         tray_mend(&statics, &mut st.clone(), 0, Seams { hero_attach: true, ..Seams::default() }, &mut seeded, &mut ShootResult::default());
         assert!(seeded.all_landings().is_empty() && seeded.all_lines().is_empty());
+    }
+
+    /// Spec "Mend": the only wounded friendly model stands 3.5" from the bearer by centre and 2.5" by base
+    /// (0.5" radius bases, GF/AoF Advanced Rulebook v3.6.0 p.5). From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` Mend
+    /// heals it; the epoch below keeps the centre and draws nothing. The reach is measured to the wounded model
+    /// itself: a healthy squadmate 2" away does not pull a patient 3.5" away by base into the 3" reach. A gap of
+    /// exactly 3" is in reach.
+    #[test]
+    fn mend_reaches_the_wounded_model_by_base_from_epoch_159() {
+        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        let heal = |wounded_at_in: f64, rules_epoch: u32| {
+            let (mut st, statics) = mend_line();
+            st.wounds[1] = vec![4];
+            st.positions[2] = vec![[wounded_at_in * IN2M, 0.0, 0.0], [2.0 * IN2M, 0.0, 0.0]];
+            st.radii = Rc::new(st.positions.iter().map(|p| vec![0.5 * IN2M; p.len()]).collect());
+            let mut tray = Tray::seeded(7);
+            let mut shot = ShootResult::default();
+            tray_mend(&statics, &mut st, 0, Seams { rules_epoch, ..Seams::default() }, &mut tray, &mut shot);
+            (shot.rolls.len(), st.wounds[2][0])
+        };
+        let (dice, wounds) = heal(3.5, CLOSEST);
+        assert_eq!(dice, 1, "2.5\" by base is within Mend's 3\"");
+        assert!(wounds > 1, "the wounded model 2.5\" away by base is healed: {wounds}");
+        assert_eq!(heal(4.0, CLOSEST).0, 1, "exactly 3\" by base is within reach");
+        assert_eq!(heal(4.5, CLOSEST), (0, 1), "3.5\" by base is out of reach, the healthy squadmate's 1\" does not count");
+        assert_eq!(heal(3.5, CLOSEST - 1), (0, 1), "older records keep the 3.5\" centre distance");
+        assert_eq!(heal(2.9, CLOSEST - 1).0, 1, "older records still heal within 3\" by centre");
     }

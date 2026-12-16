@@ -27,14 +27,12 @@ func before_test() -> void:
 	SoloHarness.start(_main, [2], 1)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -93,3 +91,61 @@ func test_the_human_door_takes_a_hit_and_run_shooter_and_leaves_the_step_to_the_
 		assert_int(int(r["hnr_round"])).override_failure_message("seed %d: the round's use stays open for the drag (%s)" % [s, r]).is_not_equal(1)
 	assert_int(rows.filter(func(r: Dictionary) -> bool: return int(r["foe_alive"]) < 5).size()) \
 		.override_failure_message("no seed hurt the foe: the check proved nothing (%s)" % [rows]).is_greater(0)
+
+
+## Compare the read-only answer to the live drag lock, including the actual log and shared stamp.
+func _proposal(u: GameUnit, inches: float, refused: bool, spent: int, rule := "") -> void:
+	var before: int = u.unit_properties.get("hit_and_run_round", -1)
+	var answer := SoloHarness.hit_and_run_proposal(_main, u, inches)
+	assert_int(u.unit_properties.get("hit_and_run_round", -1)).is_equal(before)
+	var lines := []
+	var tap := func(e: Dictionary) -> void: lines.append(e.text)
+	_main.battle_log.entry_added.connect(tap)
+	_main.solo_controller.last_hit_and_run_note = ""
+	var snap: bool = _main.attacked_unit_drag_refused(u, inches)
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_bool(snap).is_equal(refused)
+	assert_int(u.unit_properties.get("hit_and_run_round", -1)).is_equal(spent)
+	assert_dict(answer).is_equal({"ok": true, "refused": snap, "hit_and_run_round": spent, "rule": rule,
+		"log": lines[0] if not lines.is_empty() else "", "note": _main.solo_controller.last_hit_and_run_note})
+
+
+## GF 3.6.1 Custodian Brothers (Shooter), Orc Marauders (Fighter), Dark Elf Raiders (Harassing).
+func test_human_hit_and_run_proposal_matches_the_shot_lock_without_moving(timeout := 120000) -> void:
+	_main.opr_army_manager.current_round = 1
+	var u := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Runners", "models": 2, "x_in": 0.0,
+		"rules": ["Hit & Run Shooter"]}, true), RIFLE)
+	var fighter := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Fighter", "models": 1, "x_in": -4.0,
+		"rules": ["Hit & Run Fighter"], "faction_folder": "orc_marauders"}, true), {})
+	var alias := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Raiders", "models": 2, "x_in": 6.0,
+		"rules": ["Harassing"], "faction_folder": "dark_elf_raiders"}, true), {})
+	_proposal(u, 1.0, false, -1)  # no shot
+	for gu: GameUnit in [u, fighter, alias]:
+		gu.unit_properties["shot_round"] = 1
+	_proposal(fighter, 1.0, true, -1)
+	CoreActivation.replace_pick = {"unit": u}
+	_proposal(u, 1.0, false, -1)
+	CoreActivation.replace_pick = {}
+	_proposal(u, 0.0, true, -1)
+	_proposal(u, 3.051, true, -1)
+	_proposal(u, 3.05, false, 1, "Hit & Run Shooter")
+	_proposal(u, 1.0, true, 1)
+	alias.unit_properties["attached_heroes"] = [fighter]
+	fighter.unit_properties["attached_to"] = alias
+	_proposal(alias, 2.0, true, -1)
+	assert_str(_main.solo_controller.last_hit_and_run_note).contains("not every model")
+	alias.unit_properties.erase("attached_heroes")
+	fighter.unit_properties.erase("attached_to")
+	_proposal(alias, 2.0, false, 1, "Harassing")
+
+
+func test_an_automatic_step_spends_the_same_human_use(timeout := 120000) -> void:
+	_main.opr_army_manager.current_round = 1
+	var u := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Kiting", "models": 1, "x_in": 0.0,
+		"rules": ["Hit & Run Shooter"]}, true), RIFLE)
+	ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Foe", "models": 1, "x_in": 10.0}), {})
+	u.unit_properties["shot_round"] = 1
+	var start: Vector3 = u.models[0].node.global_position
+	assert_bool(CoreActivation.hit_and_run(_main.solo_controller, u, true)).is_true()
+	assert_vector(u.models[0].node.global_position).is_not_equal(start)
+	_proposal(u, 1.0, true, 1)

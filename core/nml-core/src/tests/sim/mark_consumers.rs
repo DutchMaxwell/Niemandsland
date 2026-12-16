@@ -262,7 +262,7 @@ use super::*;
     }
 
     /// The same grant on a shooter that MOVED: its shots are Indirect ones, so the volley and the to-hit note say the moved penalty is not taken,
-    /// as the table does (`granted_indirect_of` in `_solo_resolve_ai_volley`). RED before the fix: only a weapon's own Indirect said it.
+    /// as the table does (the Indirect grant in `dice::resolve_volley_with_pick_label`). RED before the fix: only a weapon's own Indirect said it.
     #[test]
     fn an_own_indirect_grant_names_the_moved_penalty_it_waives() {
         use crate::acts::EPOCH_94_PARITY_BATCH as OWN;

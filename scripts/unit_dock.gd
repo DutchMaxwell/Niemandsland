@@ -4,7 +4,7 @@ extends Control
 ##  • a compact centre-bottom TAB button that slides up a horizontally-scrollable STRIP of compact
 ##    cards, one per the local player's units (player-colour tinted, activation-dimmed, coherency-flagged);
 ##  • a single PRESENTED card that flies in — with a slight curved, card-like "deal" motion — and
-##    settles at the bottom centre whenever a unit is selected (and the strip is not open). It carries
+##    settles below the dice window whenever a unit is selected (and the strip is not open). It carries
 ##    the unit's live stats/status plus action buttons (activate, fatigued, shaken, casts, wounds,
 ##    details, revive), replacing the old detail UnitCard as the on-selection readout.
 ## Cards select their whole unit on click, locate it on hover, and centre the camera on double-click.
@@ -30,10 +30,13 @@ const REFRESH_INTERVAL := 0.4
 
 # Injected by main.gd.
 var army_manager: OPRArmyManager = null
+var save_manager: SaveManager
 var object_manager = null
 var network_manager = null
+var solo_human_slot: Callable
 var camera_controller = null
 var radial_menu_controller = null
+var charge_hint_offered: Callable
 var unit_card_detail = null            # deprecated old detail card (retired; kept as an unused ctor arg)
 var range_ring_controller: Node = null # injected by main.gd — spell-range ring on spell hover (bus 033)
 var _presented_sig: int = 0            # hash of the presented card's last-built data; skip rebuild if unchanged
@@ -50,6 +53,10 @@ var _refit_gen: int = 0                # invalidates in-flight deferred height r
 var _strip_h: float = float(STRIP_H)   # current strip band height — hugs the tallest card vertically
 var _presented: CardVisual = null      # the presented card is a CardVisual (feel) holding CardFace content
 var _presented_unit: GameUnit = null
+var _dice_panel: Control
+var _presented_content: Control
+var _lesson_menu: Control
+var _above_objectives := false
 var _refresh_timer: Timer = null
 
 func _ready() -> void:
@@ -58,6 +65,10 @@ func _ready() -> void:
 	_build_tab()
 	_build_strip()
 	_build_presented()
+	_dice_panel = get_node_or_null("../DiceRollerPanel") as Control
+	if _dice_panel != null:
+		_dice_panel.visibility_changed.connect(_layout)
+		_dice_panel.item_rect_changed.connect(_layout)
 	_click_defer_timer = Timer.new()
 	_click_defer_timer.one_shot = true
 	# Must be LONGER than the OS double-click interval (~0.4 s): with a shorter window the single-click
@@ -142,6 +153,8 @@ func _layout() -> void:
 		_strip_panel.position.y = _strip_target_y(_dock_open)
 		_layout_fan()   # sizes the panel WIDTH to hug the fan + centres it horizontally
 	if _presented != null and _presented.visible:
+		if is_instance_valid(_presented_content):
+			_presented.size.y = _presented_height(_presented_content)
 		_presented.snap_to(_presented_rest_pos(), 0.0, 1.0)
 
 
@@ -211,10 +224,36 @@ func _tab_target_y(open: bool) -> float:
 	return (_strip_target_y(true) - TAB_H) if open else (vp.y - TAB_H)
 
 
-func _presented_rest_pos() -> Vector2:
+## Only the objectives lesson needs the top left while the menu is closed.
+func set_lesson_margin(menu: Control, above_objectives := false) -> void:
+	if _lesson_menu != null:
+		_lesson_menu.visibility_changed.disconnect(_layout)
+	_lesson_menu = menu
+	_above_objectives = above_objectives
+	if menu != null:
+		menu.visibility_changed.connect(_layout)
+	_layout()
+
+
+func _over_objectives() -> bool:
+	return _above_objectives and is_instance_valid(_lesson_menu) and not _lesson_menu.visible
+
+
+func _presented_height(content: Control) -> float:
 	var vp := get_viewport_rect().size
-	var h: float = _presented.size.y if _presented != null else float(PCARD_H)
-	return Vector2(vp.x / 2.0 - PCARD_W / 2.0, vp.y - h - TAB_H - GAP_ABOVE_TAB)
+	var cap := minf(float(PCARD_MAX_H), vp.y * 0.82)
+	if not _over_objectives() and is_instance_valid(_dice_panel) and _dice_panel.is_visible_in_tree():
+		var top := _dice_panel.get_global_rect().end.y + HouseStyle.GAP_SECTION
+		cap = minf(cap, maxf(0.0, floorf(vp.y - TAB_H - GAP_ABOVE_TAB - top)))
+	return minf(cap, maxf(PCARD_H, content.get_combined_minimum_size().y))
+
+
+func _presented_rest_pos() -> Vector2:
+	if _over_objectives():
+		return Vector2(STRIP_SIDE_MARGIN, 72.0)
+	var vp := get_viewport_rect().size
+	var right := _dice_panel.get_global_rect().end.x if is_instance_valid(_dice_panel) else vp.x - STRIP_SIDE_MARGIN
+	return Vector2(right - PCARD_W, vp.y - _presented.size.y - TAB_H - GAP_ABOVE_TAB)
 
 
 # === Strip show/hide ===
@@ -253,7 +292,7 @@ func rebuild() -> void:
 	_refresh_status()
 	_layout_fan()
 	_refit_gen += 1
-	_refit_strip_heights(_refit_gen)
+	_refit_after_layout(self, _refit_gen)
 
 
 ## Deferred SECOND height fit (maintainer screenshot 2026-07-20: rule lines spilled past the
@@ -261,9 +300,17 @@ func rebuild() -> void:
 ## the HFlow rules rows — whose min height depends on the card WIDTH they have not been given
 ## yet — report a single row and long rule lists under-size the card. Re-measure after the
 ## tree has laid out, then re-fan. Generation-guarded against overlapping rebuilds.
+## The table can close between frames. A static wait survives the old dock being freed,
+## so the engine never has to resume a method on a deleted instance.
+static func _refit_after_layout(dock: UnitDock, gen: int) -> void:
+	var tree := dock.get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if is_instance_valid(dock):
+		dock._refit_strip_heights(gen)
+
+
 func _refit_strip_heights(gen: int) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
 	if gen != _refit_gen or _strip == null or not is_inside_tree():
 		return
 	var cap: float = _strip_card_cap()
@@ -349,8 +396,11 @@ func _sort_units(a, b) -> bool:
 func _local_units() -> Array:
 	if army_manager == null:
 		return []
-	var slot := 0
-	if network_manager != null and network_manager.has_method("get_my_player_slot"):
+	# The offline peer may report seat one even when the human plays Red.
+	var online: bool = network_manager != null and network_manager.has_method("is_multiplayer_active") \
+		and network_manager.is_multiplayer_active()
+	var slot := int(solo_human_slot.call()) if not online and solo_human_slot.is_valid() else 0
+	if slot == 0 and network_manager != null and network_manager.has_method("get_my_player_slot"):
 		slot = int(network_manager.get_my_player_slot())
 	if slot > 0:
 		return army_manager.get_game_units_for_player(slot)
@@ -388,6 +438,10 @@ func _add_card(unit: GameUnit) -> void:
 # === Live status ===
 
 func _refresh_status() -> void:
+	# Between model spawns a saved hero link is still an ID. Load completion rebuilds the strip
+	# after those links resolve, and the next tick can read the live units again.
+	if save_manager != null and save_manager.is_restore_in_flight():
+		return
 	var rebuilt := false
 	for unit: GameUnit in _local_units():
 		var entry = _cards.get(unit.unit_id)
@@ -412,7 +466,7 @@ func _refresh_status() -> void:
 	# last rows sat below the card edge, clipped (uicard: 199 texts after one status change).
 	if rebuilt:
 		_refit_gen += 1
-		_refit_strip_heights(_refit_gen)
+		_refit_after_layout(self, _refit_gen)
 	# Presented card: same change-gate so the rule/spell hover is never interrupted under the cursor.
 	if _presented_unit != null and _presented.visible and _card_data(_presented_unit).hash() != _presented_sig:
 		_fill_presented(_presented_unit)
@@ -449,10 +503,13 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		"total": unit.models.size(),
 		"activated": unit.is_activated,
 		# D23 stage 2: the "Activate" button — a live game, a unit that has not started its activation.
-		"can_activate": alive > 0 and not unit.is_activated and army_manager != null \
-			and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING and not CoreActivation.session_open(unit.unit_id),
+		"can_activate": alive > 0 and army_manager != null and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING \
+			and not CoreActivation.session_open(unit.unit_id) and radial_menu_controller != null \
+			and radial_menu_controller.card_can_start_activation(unit),
 		# One-core P3 step 36: an open activation shows "End activation", and "Cancel" until the first die.
 		"activation_open": CoreActivation.session_open(unit.unit_id),
+		"charge_hint": CoreActivation.session_open(unit.unit_id) and charge_hint_offered.is_valid() \
+			and charge_hint_offered.call(unit),
 		"can_cancel": CoreActivation.can_cancel(unit.unit_id),
 		"can_place_for_me": CoreActivation.fall_pending(unit.unit_id),
 		"command_picks": "Done picking" if CommandPicks.picking == unit and CommandPicks.picking_rule.is_empty() else ("Command picks" \
@@ -626,7 +683,15 @@ func _fill_presented(unit: GameUnit) -> void:
 	var data := _card_data(unit)
 	_presented_sig = data.hash()
 	var content := CardFace.build_presented(data, _card_action, false, PCARD_W)
-	_presented.set_content_node(content)
+	var scroll := ScrollContainer.new()
+	scroll.name = "PresentedScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(content)
+	_presented_content = content
+	_presented.set_content_node(scroll)
 	_wire_rules_hover(content, unit)   # bus 033: the focus card absorbs the old Info card's rule/spell tooltips
 	_resize_presented_to_fit(content)
 
@@ -637,16 +702,15 @@ func _fill_presented(unit: GameUnit) -> void:
 ## spilled out of the card (maintainer). Measure once for a rough fit, let the layout settle two frames,
 ## then re-measure and re-seat the card.
 func _resize_presented_to_fit(content: Control) -> void:
-	var cap: float = minf(float(PCARD_MAX_H), get_viewport_rect().size.y * 0.82)
 	# Rough pre-layout size only while hidden (first present): applying it to a visible card shrank it
 	# for two frames before the exact measure grew it back — a visible bob on every rebuild.
 	if not _presented.visible:
-		_presented.size = Vector2(PCARD_W, clampf(content.get_combined_minimum_size().y, float(PCARD_H), cap))
+		_presented.size = Vector2(PCARD_W, _presented_height(content))
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_instance_valid(content) or not content.is_inside_tree():
 		return   # card was rebuilt meanwhile — the newer pass sizes itself
-	var h: float = clampf(content.get_combined_minimum_size().y, float(PCARD_H), cap)
+	var h: float = _presented_height(content)
 	if absf(h - _presented.size.y) > 1.0:
 		_presented.size = Vector2(PCARD_W, h)
 		if _presented.visible:

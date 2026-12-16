@@ -14,7 +14,6 @@ var _net: Node
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the rules core on: the Auto verbs run inside the unit's open activation and shoot through the core
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	E2EBoot.arm_harness_mode()
@@ -29,7 +28,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	_end_session()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -174,7 +172,12 @@ func test_guest_verb_runs_on_the_guest_and_replicates(timeout := 60000) -> void:
 	await _main.solo_begin_auto(mine, AiDecision.Action.ADVANCE)
 	# 1.8f: the guest clicks a table point 10" toward the host's unit (the 6" Advance ends 10" away), then its shot.
 	if _main._solo_target_mode.has("auto_point"):   # a closed mode must fail below, not crash the run
-		await _main._solo_auto_point_click(start + Vector3(-10.0 * inch, 0.0, 0.0))
+		var goal := start + Vector3(-10.0 * inch, 0.0, 0.0)
+		await SoloHarness.click_auto_point(_main, goal)
+		assert_int(_main.landing_preview.ghost_count()).is_greater(0)
+		assert_vector(mine.models[0].node.global_position).is_equal(start)
+		await _runner.simulate_frames(1)
+		await SoloHarness.click_auto_point(_main, goal)
 	var log_text := ""
 	for e in _main.battle_log.entries():
 		log_text += str((e as Dictionary)["text"]) + " | "

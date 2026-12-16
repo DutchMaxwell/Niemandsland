@@ -20,6 +20,7 @@ const SHIFT := Vector3(IN, 0, 0)
 class Door extends RefCounted:
 	var real: Object = ClassDB.instantiate("NmlCore")
 	var refuse := false
+	var detour := Vector3.ZERO
 	var asked := 0
 	var last_unshifted: Dictionary = {}
 	func set_repo_root(p: String) -> void: real.set_repo_root(p)
@@ -42,12 +43,20 @@ class Door extends RefCounted:
 		return real.charge_vs_board(u, t, band, e)
 	func last_error() -> String: return real.last_error()
 	func plan_unit_step(c: Dictionary, fast: bool, guard: int) -> Dictionary: return real.plan_unit_step(c, fast, guard)
+	func move_difficult(h: int, unit: String, drop: Dictionary) -> Dictionary:
+		return real.move_difficult(h, unit, drop)
 	func unit_move(h: int, unit: String, kind: int, dest: Vector3, target: String, band: float, fast: bool, guard: int,
 			epoch: int, player := false) -> Dictionary:
 		asked += 1
 		if refuse:
 			return {"ok": false, "reason": "the landing breaks a rule", "illegal": [{"kind": "overlap", "unit": unit}]}
 		var r: Dictionary = real.unit_move(h, unit, kind, dest, target, band, fast, guard, epoch, player)
+		if detour != Vector3.ZERO:
+			if band > 6.0:
+				# The final route takes the last model through a forest off the straight line.
+				var path: PackedVector3Array = r.trails[-1]
+				r.trails[-1] = PackedVector3Array([path[0], detour, path[-1]])
+			return r
 		last_unshifted = (r.get("units", {}) as Dictionary).duplicate(true)
 		for key in r.get("units", {}):
 			r["units"][key] = (r["units"][key] as Array).map(func(p: Vector3) -> Vector3: return p + SHIFT)
@@ -173,6 +182,28 @@ func test_a_both_ai_arena_move_lands_the_doors_answer(timeout := 120000) -> void
 	var goal := Vector3(11.5 * IN, 0, 2.0 * IN)
 	sc._move_toward(p1, goal, 12.0, false)
 	_assert_door_landing(p1, "both-AI arena Rush")
+
+
+## GF / AoF 3.6.1 p.2, Difficult Terrain. A clean endpoint does not excuse a crossing by one model.
+func test_ai_rush_replans_the_whole_unit_before_landing_a_difficult_trail(rules: Array, budget: float,
+		test_parameters := [[[], 6.0], [["Strider"], 12.0], [["Flying"], 12.0]]) -> void:
+	var sc := _controller([2])
+	var unit := _unit(2, "Archers", -3.0, 0.0)
+	unit.unit_properties["special_rules"] = rules
+	_unit(1, "Guards", 0.0, 20.0)
+	var overlay = _main.terrain_overlay
+	overlay.grid_cells.clear()
+	_door.detour = Vector3(4.0, 0, 4.0) * IN
+	overlay.grid_cells[overlay.world_to_cell(_door.detour)] = overlay.TerrainType.FOREST
+	var goal := Vector3(-1.5, 0, 8.0) * IN
+	sc.execute_intent({"unit": unit, "action": AiDecision.Action.RUSH, "goal": goal, "band_in": 12.0}, {"rule_notes": []})
+	assert_int(_door.asked).is_equal(2 if rules.is_empty() else 1)
+	assert_float(sc.last_move_budget_in).is_equal(budget)
+	for pos: Vector3 in _at(unit):
+		assert_float(pos.z / IN).is_equal_approx(minf(8.0, budget), 0.01)
+	var moves := sc.decision_log.filter(func(entry: Dictionary) -> bool: return entry.kind == "move")
+	assert_int(moves.size()).is_equal(1)
+	assert_str(moves[0].why).is_equal("difficult cap" if rules.is_empty() else "core move door")
 
 
 func test_the_ai_seat_of_an_online_room_lands_the_same_on_both_machines(timeout := 120000) -> void:

@@ -8,8 +8,7 @@ extends GdUnitTestSuite
 ##  (c) Cancel (the card's button): the models go back to the move ledger's own starts, `moved_round` as before the Start,
 ##      the unit is NOT activated, the other table gets the move, the turn, the trails' undo and the line (no activation
 ##      fact); after a die Cancel is gone and a late cancel changes nothing;
-##  (d) End without an action: the unit is Activated, the session is gone, one activation fact, the selector shows Off again;
-##  (e) flag off: the drag works unstarted and "Activate" ends in one press, as today.
+##  (d) End without an action: the unit is Activated, the session is gone, one activation fact, the selector shows Off again.
 ## Real: the main scene, NmlCore, the drag machine, the unit card. Constructed: plain units (10 rifles, 3 scouts, a foe of 5).
 
 const INCH := 0.0254
@@ -68,7 +67,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	_a = _human("Rifles", 10, 0.0, 901)
 	_b = _human("Scouts", 3, -14.0, 951)
 	_foe = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 5, "x_in": 12.0}),
@@ -86,7 +84,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	_main.network_manager = _real_net
 	_main.object_manager._network_manager = _real_om_net
 	_main.radial_menu_controller.network_manager = _real_radial_net
@@ -160,6 +157,75 @@ func _press(label: String) -> void:
 	assert_bool(false).override_failure_message("no %s button on the card: %s" % [label, _card_buttons()]).is_true()
 
 
+func test_finished_table_keeps_cards_but_closes_unused_orders() -> void:
+	var wheel: Node = _main.radial_menu_controller
+	await _present(_a)
+	assert_array(_card_buttons()).is_equal(["Activate"])
+	assert_bool(_main.solo_combat_available(_a)).is_true()
+	wheel.open_menu(Vector2(640, 360), [_a.models[0].node])
+	assert_bool(wheel.is_menu_open()).is_true()
+	RoundHarness.finish_match(_main)
+	await E2EBoot.settle(get_tree())
+	assert_bool(wheel.is_menu_open()).is_false()
+	assert_array(_card_buttons()).is_empty()
+	await _present(_b)
+	assert_object(_main.unit_dock.get_presented_unit()).is_same(_b)
+	assert_array(_card_buttons()).is_empty()
+	wheel.open_menu(Vector2(640, 360), [_b.models[0].node])
+	assert_bool(wheel.is_menu_open()).is_false()
+	assert_bool(_main.solo_combat_available(_b)).is_false()
+	await wheel.card_start_activation(_b)
+	assert_bool(CoreActivation.session_open(_b.unit_id)).is_false()
+	await _main.core_activation_start(_a)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+	await _main.solo_begin_targeting(_a, false)
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+
+
+func test_finished_table_refuses_a_late_shot_and_an_ai_reply() -> void:
+	await _main.core_activation_start(_a)
+	await _main.solo_begin_targeting(_a, false)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(_a)
+	RoundHarness.finish_match(_main)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	await SoloHarness.fire(_main, _a, _foe)
+	assert_bool(_a.is_activated).is_false()
+	assert_int(_foe.get_alive_count()).is_equal(5)
+	_foe.is_activated = false
+	var reply := await SoloHarness.activate_one_ai(_main)
+	assert_object(reply).is_null()
+	assert_bool(_foe.is_activated).is_false()
+
+
+func test_a_computer_card_cannot_spend_its_reply_with_activate() -> void:
+	await _present(_foe)
+	_press("Activated")   # the separate marker can still undo a spent flag
+	await E2EBoot.settle(get_tree())
+	assert_bool(_foe.is_activated).is_false()
+	await _present(_foe)
+	assert_array(_card_buttons()).is_empty()
+	# A stale card or shortcut must not fall through to the manual marker either.
+	await _main.radial_menu_controller.card_start_activation(_foe)
+	assert_bool(_foe.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(_foe.unit_id)).is_false()
+	await _present(_a)
+	assert_array(_card_buttons()).is_equal(["Activate"])
+	_press("Activate")
+	await E2EBoot.settle(get_tree())
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+
+
+func test_card_start_rechecks_the_current_computer_seat() -> void:
+	await _present(_a)
+	assert_array(_card_buttons()).is_equal(["Activate"])
+	_main.solo_ai_slots = {1: true}
+	_press("Activate")
+	await E2EBoot.settle(get_tree())
+	assert_bool(_a.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+
+
 ## (a) A unit that was not started cannot be dragged: nothing moves and the game says to activate it first, once (log and
 ## toast). After the card's Activate the same drag moves it and stamps it moved.
 func test_a_unit_that_was_not_started_moves_only_after_activate() -> void:
@@ -175,6 +241,36 @@ func test_a_unit_that_was_not_started_moves_only_after_activate() -> void:
 	assert_array(_poses(_a)).override_failure_message("the started unit did not move").is_not_equal(at)
 	assert_int(int(_a.unit_properties.get("moved_round", -1))).is_equal(1)
 	assert_int(_lines("Activate Rifles first.")).override_failure_message("a second refusal").is_equal(1)
+
+
+func _notice_visible(text: String) -> bool:
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == text and child.is_visible_in_tree():
+			return true
+	return false
+
+
+func test_activate_retires_its_own_advice_but_keeps_the_log() -> void:
+	await _drag(_a, 1.0)
+	await _present(_a)
+	assert_bool(_notice_visible("Activate Rifles first.")).is_true()
+	_press("Activate")
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+	assert_array(_card_buttons()).contains(["End activation"])
+	assert_bool(_notice_visible("Activate Rifles first.")).override_failure_message(
+		"The active unit still asks to be activated").is_false()
+	assert_int(_lines("Activate Rifles first.")).is_equal(1)
+
+
+func test_activate_preserves_newer_advice_for_another_unit() -> void:
+	await _drag(_a, 1.0)
+	await _drag(_b, 1.0)
+	await _present(_a)
+	_press("Activate")
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
+	assert_bool(_notice_visible("Activate Scouts first.")).is_true()
 
 
 ## Live test 24.11. (LOG-SPAM): every click on a unit that was not started is a drag attempt, and each one wrote the same
@@ -279,19 +375,3 @@ func test_end_without_an_action_activates_and_closes_the_session() -> void:
 	assert_int(_frames("sync_unit_activation").size()).override_failure_message("frames: %s" % [_net.sent.map(func(f: Dictionary) -> String: return str(f["m"]))]).is_equal(1)
 	assert_bool((_main._movement_cap_buttons[ObjectManager.MovementCap.OFF] as Button).visible).override_failure_message("Off still hidden").is_true()
 	assert_array(_card_buttons()).is_empty()
-
-
-## (e) Flag off: nothing of the lifecycle exists - an un-activated unit drags freely, no sentence, no session, and the
-## card's Activate ends the activation in one press with one activation fact, as today.
-func test_flag_off_plays_as_today() -> void:
-	CoreActivation._env = 0
-	var at := _poses(_a)
-	await _drag(_a, 4.0)
-	assert_array(_poses(_a)).override_failure_message("the drag was refused with the flag off").is_not_equal(at)
-	assert_int(_lines("Activate Rifles first.")).is_equal(0)
-	_net.sent.clear()
-	await _main.radial_menu_controller.card_start_activation(_a)
-	assert_bool(_a.is_activated).override_failure_message("Activate did not end in one press").is_true()
-	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
-	assert_int(_lines("Rifles begins its activation.")).is_equal(0)
-	assert_int(_frames("sync_unit_activation").size()).is_equal(1)

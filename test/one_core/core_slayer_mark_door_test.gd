@@ -39,14 +39,12 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SLICE))
@@ -89,8 +87,7 @@ func _digest(units: Array) -> Dictionary:
 	return out
 
 
-func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float, door: bool) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction, "rules": [rule]}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -gap_x}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -124,7 +121,7 @@ func _sig(rolls: Array) -> Array:
 
 ## The battle-log lines of a volley, as door on and off say them: all of them (the roll echoes carry the save target, which is what the AP changes).
 func _differs(placement: Array, seed: int) -> Dictionary:
-	var on := await _probe("gf", "elven_jesters", "Slayer Mark", seed, placement[0], ["Caster(2)"], placement[1], true)
+	var on := await _probe("gf", "elven_jesters", "Slayer Mark", seed, placement[0], ["Caster(2)"], placement[1])
 	var named := (on["lines"] as Array).any(func(l: Variant) -> bool: return str(l).begins_with("COMBAT|Slayer: "))
 	var slayer_lines := (on["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).begins_with("COMBAT|Slayer: "))
 	return {"ran": int(on["ran"]), "named": named, "slayer_lines": slayer_lines}

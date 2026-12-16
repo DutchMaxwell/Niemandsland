@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## E2E walk of Game School chapter 8 (S-08, Terrain) over the real scenes/main.tscn:
 ## move Alpha into the forest, burn the difficult cap with a real drag, read cover, shoot the enemy
-## (the log names the +1), then read the dangerous-ground step and Continue — the six
+## (the log names the +1), then read the dangerous-ground step and Continue — the seven
 ## steps complete the chapter, and an idle boot stays on step 0.
 ##
 ## The cap is driven through the PLAYER'S OWN path (ObjectManager's strict drag cap), never by
@@ -22,7 +22,6 @@ var _lesson: LessonRunner
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it)
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -42,7 +41,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -227,7 +225,8 @@ func test_s08_seven_steps_complete(timeout := 120000) -> void:
 	assert_bool(progress.is_completed("S-08")) \
 		.override_failure_message("S-08 not completed: index=%d" % _lesson.current_index()) \
 		.is_true()
-	await Boot.settle(get_tree())
+	# The automatic reply refreshes the dock. Its final card layout needs two more frames.
+	await Boot.settle(get_tree(), 6)
 
 
 func test_idle_s08_stays_unfinished(timeout := 60000) -> void:
@@ -238,3 +237,92 @@ func test_idle_s08_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-08")).is_false()
 	await Boot.settle(get_tree())
+
+
+## The volcanic biome turns trees into monoliths and mine markers into lava pools.
+func test_landmarks_frame_both_forests_without_changing_the_rules_terrain(timeout := 60000) -> void:
+	var overlay: Node3D = _main.terrain_overlay
+	assert_int(overlay.grid_cells.size()).is_equal(80)
+	assert_array(overlay.get_wall_segments_world()).is_empty()
+	var flanks := {}
+	var hazards := 0
+	for prop: Dictionary in _main.map_layout_editor.placed_objects:
+		var cell: Vector2i = prop.cell
+		var kind: int = overlay.grid_cells.get(cell, -1)
+		if prop.object_type == "tree":
+			assert_int(kind).is_equal(TerrainRules.TerrainType.FOREST)
+			# Leave the squads and Alpha's straight advance clear in the centre of this 4' board.
+			var x := (cell.x + float(prop.offset.x) - 12.0) * 3.0
+			assert_float(absf(x)).is_greater(4.0)
+			flanks[Vector2i(signi(cell.x - 12), signi(cell.y - 12))] = true
+		else:
+			assert_str(prop.object_type).is_equal("mine")
+			assert_int(kind).is_equal(TerrainRules.TerrainType.DANGEROUS)
+			hazards += 1
+	assert_int(flanks.size()).is_equal(4)
+	assert_int(hazards).is_greater(0)
+
+	var terrain := AiActRecorder.terrain_line_of(overlay)
+	overlay.update_placed_objects([], overlay.table_size_feet, overlay.grid_rotation_degrees)
+	assert_dict(AiActRecorder.terrain_line_of(overlay)).is_equal(terrain)
+
+
+func test_advance_card_leaves_the_squad_and_forest_drag_clear(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	Flow.set_mode(_main, ObjectManager.MovementCap.ADVANCE)
+	await get_tree().create_timer(0.6).timeout
+	var card: Rect2 = _main.unit_dock.presented_rect()
+	assert_bool(card.has_area()).is_true()
+	var camera := _main.get_viewport().get_camera_3d()
+	for model in _alive_nodes(alpha):
+		var start := camera.unproject_position(model.global_position)
+		var end := camera.unproject_position(model.global_position + Vector3.FORWARD * 6.0 * INCH)
+		var path := Rect2(start, end - start).abs().grow(8.0)
+		assert_bool(card.intersects(path)).override_failure_message(
+			"Alpha's card covers the drag from %s to %s" % [start, end]).is_false()
+
+	_main.hamburger_button.pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	assert_bool(_main.left_panel_scroll.visible).is_true()
+	assert_bool(_main.unit_dock.presented_rect().intersects(_main.left_panel_scroll.get_global_rect())).is_false()
+	_main.hamburger_button.pressed.emit()
+	await _main.left_panel_scroll.visibility_changed
+	assert_bool(card.is_equal_approx(_main.unit_dock.presented_rect())).is_true()
+
+
+func test_loading_a_regular_save_in_the_same_scene_keeps_cards_on_the_right(timeout := 60000) -> void:
+	const SAVE := "user://test_s08_card_position.nml"
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(_main, SAVE)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	assert_bool(SoloHarness.autosave(_main)._lesson_paused).is_false()
+	assert_bool(_main.object_manager.lesson_drag_readout).is_false()
+	var unit: GameUnit = _main.opr_army_manager.get_game_units_for_player(1).front()
+	Flow.select(_main, unit)
+	await get_tree().create_timer(0.6).timeout
+	var card: Rect2 = _main.unit_dock.presented_rect()
+	assert_bool(card.has_area()).is_true()
+	assert_float(card.end.x).is_equal_approx(SoloHarness.dice_panel_rect(_main).end.x, 1.0)
+
+
+func test_distance_reads_left_to_right_during_a_forward_drag(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	Flow.set_mode(_main, ObjectManager.MovementCap.ADVANCE)
+	var om: Node3D = _main.object_manager
+	var start := _alive_nodes(alpha)[0].global_position
+	om._start_dragging(_screen(start.x, start.z))
+	om._update_drag(_screen(start.x, start.z - 3.0 * INCH))
+	var label := om.get_node("DragLabel") as Label3D
+	assert_bool(label.is_visible_in_tree()).is_true()
+	var camera := om.get_viewport().get_camera_3d()
+	var centre_px := camera.unproject_position(label.global_position)
+	var right_px := camera.unproject_position(label.global_position + label.global_basis.x * 0.01)
+	assert_float(right_px.x).override_failure_message(
+		"Forest drag distance reads right to left").is_greater(centre_px.x)
+	om._stop_dragging()

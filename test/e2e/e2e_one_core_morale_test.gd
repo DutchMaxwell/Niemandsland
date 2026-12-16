@@ -36,7 +36,6 @@ func after_test() -> void:
 	_end_session()
 	AiActRecorder.rules_epoch = _epoch0
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -98,7 +97,6 @@ func _run_seat(seat: String) -> Dictionary:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 	if seat == "solo":
 		SoloHarness.start(_main, [2], 1)
 	elif seat == "hotseat":
@@ -143,7 +141,6 @@ func test_golden_morale_fixture_matches_through_core(timeout := 120000) -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 	var want := Harness.load_fixture(Harness.fixture_path(Harness.MORALE_FAMILY))
 	assert_bool(want.is_empty()).is_false()
 	var got: Dictionary = await Harness.capture(_main, Harness.MORALE_FAMILY)
@@ -234,10 +231,10 @@ func test_morale_rule_matrix_matches_table(timeout := 120000) -> void:
 				"lines": ["1|Banner: Squad gets no +1 — it activated and moved this round (Valiant holds only while it has not)", "1|AI (Squad): 3 → failed (4+)", "1|Squad fails morale — Shaken"]}},
 		{"name": "fearless_recovers", "rules": ["Fearless"], "quality": 5, "faces": [2, 5],
 			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 4, "once_kept": false,
-				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 5 → 1 hit (4+)", "1|Squad is Fearless — recovery die (4+) holds", "1|Squad passes morale"]}},
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 5 → Fearless passed (4+)", "1|Squad is Fearless — recovery die (4+) holds", "1|Squad passes morale"]}},
 		{"name": "fearless_fails", "rules": ["Fearless"], "quality": 5, "faces": [2, 2],
 			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 4, "once_kept": false,
-				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 2 → 0 hits (4+)", "1|Squad is Fearless — recovery die (4+) fails", "1|Squad fails morale — Shaken"]}},
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 2 → Fearless failed (4+)", "1|Squad is Fearless — recovery die (4+) fails", "1|Squad fails morale — Shaken"]}},
 		{"name": "no_retreat_self_wounds", "rules": ["No Retreat"], "models": 3, "quality": 5, "faces": [2, 1, 2, 5],
 			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 1, "once_kept": false,
 				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 5 2 1 → 1 hit (4+)", "1|Squad has No Retreat — the test counts as passed; 2 self-wounds (1-3 on 3 dice, can't be ignored)", "1|Squad takes 2 wounds (1/3)", "1|Squad loses 2 models (1/3)", "1|Squad passes morale"]}},

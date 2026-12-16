@@ -24,6 +24,12 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 		sent.append(s)
 	func slot_has_human_peer(_slot: int) -> bool:
 		return false
+	func is_local_ready() -> bool:
+		return false
+	func get_game_version() -> String:
+		return "zone-sync-test"
+	func broadcast_peer_busy(_busy: bool) -> void:
+		pass
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -53,6 +59,21 @@ func _sent_keys() -> Array:
 	for s in _fake.sent:
 		keys.append_array((s as Dictionary).keys())
 	return keys
+
+
+func test_joining_a_deployment_mirrors_the_zones_without_echoing_to_the_host(timeout := 120000) -> void:
+	_fake.is_host = false
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _fake.get_game_version()
+	state["table"]["deployment_type"] = 1
+	var changes: Array[bool] = []
+	_main.deployment_zone_check.toggled.connect(func(on: bool) -> void: changes.append(on))
+	await preload("res://test/support/roll_off_facade.gd").new(_main).adopt_state(state)
+	await E2EBoot.settle(get_tree())
+	assert_bool(_main.terrain_overlay.deployment_zones_visible).is_true()
+	assert_bool(_main.deployment_zone_check.button_pressed).is_true()
+	assert_array(changes).is_empty()
+	assert_array(_sent_keys()).is_empty()
 
 
 func test_inbound_zone_message_never_broadcasts_back(timeout := 120000) -> void:

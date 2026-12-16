@@ -169,3 +169,38 @@ func test_duel_leaves_the_live_statics_untouched() -> void:
 	assert_str(SoloController.mission_scoring).is_equal("PRE_EXISTING")
 	assert_that(SoloController.mission_vp_flavour).is_equal({"marker": "sentinel"})
 	assert_that(SoloController.mission_markers).is_equal([{"sentinel": true}])
+
+
+func _deploy_duel(id: String) -> void:
+	SoloHarness.start(_main, [2])
+	var panel := preload("res://test/support/roll_off_facade.gd").new(_main)
+	panel.arm_mission(id)
+	await panel.press_start_deployment()
+	assert_str(panel.solo_phase()).is_equal("rolloff")
+
+
+func test_catalog_duel_sets_up_the_empty_table_before_deployment() -> void:
+	await _deploy_duel("duel")
+	var spots: Array = _main.terrain_overlay.get_objectives()
+	assert_int(spots.size()).is_between(3, 5)
+	var saved: Array = _main.map_layout_editor.get_objectives_for_overlay()
+	assert_int(saved.size()).is_equal(spots.size())
+	for i in spots.size():
+		assert_bool(spots[i].is_equal_approx(saved[i])).is_true()
+		assert_float(absf(spots[i].z)).is_less(12.0 * SoloController.INCHES_TO_METERS)
+		for j in i:
+			assert_float(spots[i].distance_to(spots[j])).is_greater(9.0 * SoloController.INCHES_TO_METERS)
+	assert_str(_log_text()).contains("D3+2")
+
+
+func test_catalog_duel_respects_player_placed_objectives() -> void:
+	_main.map_layout_editor.set_objectives_from_table_inches([Vector2(-16, 2), Vector2.ZERO, Vector2(16, 2)])
+	var spots: Array = _main.map_layout_editor.get_objectives_for_overlay()
+	_main.terrain_overlay.update_objectives(spots)
+	await _deploy_duel("duel")
+	assert_that(_main.terrain_overlay.get_objectives()).is_equal(spots)
+
+
+func test_no_mission_keeps_an_empty_table() -> void:
+	await _deploy_duel("")
+	assert_int(_main.terrain_overlay.get_objectives().size()).is_zero()

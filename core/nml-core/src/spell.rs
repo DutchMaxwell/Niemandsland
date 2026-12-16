@@ -1,6 +1,6 @@
 //! The damage-spell EV that rides the shooting volley while the cast sub-phase
-//! seam is OFF: `BattleSim.spell_ev_of` battle_sim.gd:766-773, `_spell_ev_from`
-//! :778-795 and `_spell_damage_ev_of` :802-809, over `AiSpell.spell_facets`
+//! seam is OFF: `spell_ev_of`, `spell_ev_from`
+//! and `spell_damage_ev_of`, over `AiSpell.spell_facets`
 //! (ai_spell.gd:130-167), `effective_ap` (:181-190) and `spell_damage_ev`
 //! (:205-235).
 //!
@@ -15,6 +15,18 @@ use crate::acts::rule_on;
 use crate::combat::{block_chance_from, deadly_multiplier, deadly_regen_dealt, success_chance, SIX_P};
 use crate::rules::Spell;
 use crate::unit::Ctx;
+
+/// Spell text controls expiry (GF 3.6.1 Titan Lords, Shock Speed). Only missing text
+/// consults the stored fields. An explicit false overrides a stale "once" duration.
+pub fn spell_duration(text: &str, once: Option<bool>, duration: &str) -> &'static str {
+    let single_use = if text.is_empty() {
+        once.unwrap_or(duration == "once")
+    } else {
+        let lower = text.to_lowercase();
+        !lower.contains("until the end of") && lower.contains("next time")
+    };
+    if single_use { "once" } else { "round" }
+}
 
 /// Base cast roll target when the caster has no registry override.
 pub const CAST_BASE_TARGET: i64 = 4;
@@ -39,6 +51,24 @@ pub const COIN_FLIP_P: f64 = 0.5;
 /// core a buff/debuff pick with no damage arithmetic): strictly positive,
 /// small enough to stay under the token floor's break-even.
 pub const UNPRICED_EFFECT_VALUE: f64 = 0.01;
+
+/// GF v3.6.1 p.2 Caster and High Elf Fleets, Caster Group. Only the matching
+/// book entry can activate a printed rule. A missing map leaves both forms available.
+pub fn caster_rule_active(caster: bool, group: bool, empty_book: bool, live_caster: bool, live_group: bool) -> bool {
+    (caster && (empty_book || live_caster)) || (group && (empty_book || live_group))
+}
+
+/// The caster's side supplies friendly boosts. In solo and co-op only the AI opposes
+/// the cast. At a local table each other fielded slot gets one turn, in slot order.
+pub fn cast_sides(owner: i64, solo: Option<(i64, i64)>, slots: &[i64]) -> (i64, Vec<i64>) {
+    if let Some((human, ai)) = solo {
+        return (if owner > 0 { owner } else { human }, vec![ai]);
+    }
+    let mut foes: Vec<_> = slots.iter().copied().filter(|&s| s > 0 && s != owner).collect();
+    foes.sort_unstable();
+    foes.dedup();
+    (owner, foes)
+}
 
 /// `AiSpell.cast_success_chance(0, 0)` ai_spell.gd:112-113 with no tokens on
 /// either side — `cast_target` then reduces to the plain base target.
@@ -88,6 +118,13 @@ pub fn cast_success_chance_vs(
 /// always succeeds, so no number of tokens makes a cast certain or hopeless.
 pub fn cast_target(base_target: i64, boost_tokens: i64, interference_tokens: i64) -> i64 {
     (base_target - boost_tokens.max(0) * CASTER_BOOST_PER_TOKEN + interference_tokens.max(0)).clamp(2, 6)
+}
+
+/// GF v3.6.1 p.2, Caster(X): "spend as many tokens as the spell's value to try casting". The price of one attempt
+/// before the picker or the boost pool opens: the caster's tokens left after paying `threshold` (the spell's value),
+/// or `None` when it holds fewer. The left tokens are what the caster itself can still lend to its own boost.
+pub fn cast_price(tokens: i64, threshold: i64) -> Option<i64> {
+    (tokens >= threshold).then(|| tokens - threshold)
 }
 
 /// `AiSpell.plan_boost` ai_spell.gd:328-339, ported as-is (the caster side
@@ -376,7 +413,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
     // A1 (`EPOCH_72_PLAYTEST_RULES`): only Bane / Disintegrate bypass; below 72 Lacerate's `bane` did too.
     if def.regeneration && !(f.ignores_regen || (f.bane && !def.playtest_rules)) {
         // Block B10 — the SPELL-wound leg reads the spell twin
-        // (`_solo_regen_pick`'s `from_spell` key, main.gd:6595): a whole-unit
+        // (the table's `from_spell` flag in `unit::table_regen_target`): a whole-unit
         // Resistance carrier ignores on `ignore_target_spell` (2+), every
         // other unit repeats `regen_target` (ctx_for always writes both).
         let keep = 1.0 - success_chance(def.regen_target_spell);
@@ -389,7 +426,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
     unsaved
 }
 
-/// `BattleSim._spell_damage_ev_of` battle_sim.gd:802-809.
+/// `spell_damage_ev_of` prices damage spells using hits, target count and weapon facets.
 pub fn spell_damage_ev_of(sp: &Spell, def: &Ctx, rules_epoch: u32) -> f64 {
     if sp.effect_kind != "damage" {
         return 0.0;
@@ -398,7 +435,7 @@ pub fn spell_damage_ev_of(sp: &Spell, def: &Ctx, rules_epoch: u32) -> f64 {
     spell_damage_ev(hits, def, &spell_facets(&sp.weapon_rules, rules_epoch))
 }
 
-/// `BattleSim._spell_ev_from` battle_sim.gd:778-795 — the best affordable
+/// `spell_ev_from` — the best affordable
 /// DAMAGE spell in range; returns (ev, cost). Ties keep the FIRST spell
 /// (strict `>`), which is why the book order of the list is rule data.
 pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
@@ -513,9 +550,40 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn caster_preflight_keeps_separate_book_entries_and_ordered_opponents() {
+        assert!(caster_rule_active(false, true, true, false, false));
+        assert!(!caster_rule_active(false, true, false, true, false));
+        assert!(caster_rule_active(true, false, false, true, false));
+        assert_eq!(cast_sides(2, None, &[3, 0, 3, 1, 2]), (2, vec![1, 3]));
+        assert_eq!(cast_sides(0, Some((1, 3)), &[]), (1, vec![3]));
+    }
+
+    /// GF v3.6.1 p.2 Caster: one token short refuses, an exact pool leaves nothing to lend, a spare token stays.
+    #[test]
+    fn cast_price_refuses_one_short_and_leaves_the_rest() {
+        assert_eq!(cast_price(1, 2), None);
+        assert_eq!(cast_price(2, 2), Some(0));
+        assert_eq!(cast_price(3, 1), Some(2));
+        assert_eq!(cast_price(0, 0), Some(0));
+    }
+
+    #[test]
+    fn spell_duration_prefers_print_over_flags_and_round_over_next_time() {
+        assert_eq!(spell_duration("NeXt TiMe it applies", Some(false), "round"), "once");
+        assert_eq!(spell_duration("Next time UNTIL THE END OF the round", Some(true), "once"), "round");
+        assert_eq!(spell_duration("Target takes hits", Some(true), "once"), "round");
+        assert_eq!(spell_duration(" ", Some(true), "once"), "round");
+        assert_eq!(spell_duration("", Some(false), "once"), "round");
+        assert_eq!(spell_duration("", Some(true), "round"), "once");
+        assert_eq!(spell_duration("", None, "once"), "once");
+        assert_eq!(spell_duration("", None, "Once"), "round");
+        assert_eq!(spell_duration("", None, ""), "round");
+    }
+
     /// Block B10 — the SPELL-wound regeneration leg reads
-    /// `Ctx.regen_target_spell` (`_solo_regen_pick(from_spell=true)`,
-    /// main.gd:6595), not `regen_target`. A whole-unit Resistance carrier
+    /// `Ctx.regen_target_spell` (the counterpart of `from_spell=true` in
+    /// `unit::table_regen_target`), not `regen_target`. A whole-unit Resistance carrier
     /// (regen 6+ normal / 2+ vs spells) therefore takes far fewer unsaved
     /// SPELL wounds than a plain 6+ regeneration target. RED (read
     /// `regen_target` here instead): the carrier's unsaved climbs to the
@@ -597,7 +665,7 @@ mod tests {
         assert_eq!(plan_boost(1.0, 10, 2), 0, "a 2+ target has no step left");
     }
 
-    /// `BattleSim._spell_ev_from` battle_sim.gd:778-795 -- the best AFFORDABLE
+    /// `spell_ev_from` -- the best AFFORDABLE
     /// modelled DAMAGE spell in range (inclusive at `range_in`); an `unmodeled`
     /// entry never counts, so the 48" ghost stays out at 30" while 18.5" is past
     /// the 18" zap (a 19" bound would let it in).

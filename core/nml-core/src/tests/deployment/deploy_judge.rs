@@ -121,3 +121,35 @@ fn play_starts_only_when_every_unit_is_deployed_or_set_aside() {
     ];
     assert!(deploy_start_refusal(&excused).is_empty(), "set aside, embarked, joined or dead never hold the start");
 }
+
+#[test]
+fn the_live_anchor_decides_tray_status_with_half_open_table_edges() {
+    let outside = |pts: &[[f32; 2]]| crate::deployment::formation_off_table(pts, [-2.0, -1.0], [5.0, 3.0]);
+    assert!(!outside(&[]));
+    assert!(!outside(&[[-2.0, -1.0]]));
+    assert!(!outside(&[[4.0, 1.0], [0.0, 1.0]]));
+    assert!(outside(&[[4.0, 1.0], [2.0, 1.0]]));
+    assert!(outside(&[[0.0, 2.0]]));
+    assert!(outside(&[[-2.01, 0.0]]));
+    assert!(outside(&[[0.0, -1.01]]));
+}
+
+#[test]
+fn the_last_base_must_be_fully_inside_the_deployment_band() {
+    for (scout, limit) in [(true, 21.0), (false, 12.0)] {
+        for neg_z in [true, false] {
+            let area = DeployArea::Edge { board_d_in: 48.0, neg_z };
+            let sign = if neg_z { -1.0 } else { 1.0 };
+            for radius in [0.0125, R, 0.02] {
+                let warned = [0.0, 0.000001, 0.01, 0.049].map(|extra| {
+                    let z = sign * ((24.0 - limit - extra) * IN + radius);
+                    let last = JudgedBase { pos: (0.0, z), radius, ..base(0.0, 0.0) };
+                    let formation = [base(0.0, sign * 18.0), last];
+                    matches!(deploy_break(&formation, scout, &[], &area, EPOCH_73_V36),
+                        Some(DeployBreak::PastEdge { far_in, limit_in }) if far_in > limit && limit_in == limit)
+                });
+                assert_eq!(warned, [false, true, true, true], "limit {limit}, excess 0 / 0.000001 / 0.01 / 0.049 inches, radius {radius}");
+            }
+        }
+    }
+}

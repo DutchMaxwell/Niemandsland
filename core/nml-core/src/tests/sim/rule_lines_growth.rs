@@ -10,7 +10,7 @@ use super::rule_lines_defense::rule_lines;
     }
 
     /// Piercing Growth / Frenzy name the AP their markers add once per weapon profile that has hits to save, after the Fortified and
-    /// conditional-AP lines and before the save (the table's `_solo_resolve_saves`, `EPOCH_73_V36`). Nothing at 0 or 1 marker (the ladder is
+    /// conditional-AP lines and before the save (`dice::say_growth_ap`, `EPOCH_73_V36`). Nothing at 0 or 1 marker (the ladder is
     /// per two). RED: the line is missing.
     #[test]
     fn a_growth_carrier_names_the_ap_its_markers_add() {
@@ -26,8 +26,11 @@ use super::rule_lines_defense::rule_lines;
         assert!(frenzy.iter().any(|l| l == "Piercing Frenzy: Att adds AP(+1) from its growth markers"), "{frenzy:?}");
     }
 
-    /// Defensive Growth / Frenzy name their Defense bonus once, after the Shielded line and before the announce, with the Defense the target
-    /// then saves on (the table's `_solo_log_defense_parts`). RED: the line is missing.
+    /// Defensive Growth gives +1 Defense for every two tokens (GF Human
+    /// Inquisition v3.6.1). Defensive Frenzy gives +1 per token (AoF Daemons
+    /// of War v3.6.1). Log each earned bonus and the resulting save once after
+    /// Shielded and before the shot. One Growth token produces no line.
+    /// The missing-line regression requires the bonus between Shielded and the firing announcement.
     #[test]
     fn a_defensive_growth_target_names_its_defense_bonus_before_the_announce() {
         let faces = || vec![vec![6, 1, 1, 1], vec![1]];

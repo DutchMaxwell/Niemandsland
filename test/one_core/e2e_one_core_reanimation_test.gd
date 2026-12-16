@@ -415,6 +415,52 @@ func _run_seeded_interactive_start(u: GameUnit, faces: Array, clicks: Array, see
 	SoloHarness.instant(_main, true)
 
 
+class RefuseStart:
+	func reanimation_start_candidate(_lines: Array, _empty: bool, _mapped: bool) -> bool:
+		return false
+
+
+func test_a_core_refusal_removes_the_human_start_probe() -> void:
+	var built := _make_reanim_unit({"player": 1, "dead": 1})
+	var unit: GameUnit = built["unit"]
+	var start := [{"t": "begin"}, {"t": "start"}]
+	var real := AiEv.core
+	AiEv.core = RefuseStart.new()
+	var offers := CoreActivation.reanimation_probes(_main, unit, start)
+	AiEv.core = real
+	assert_array(offers).is_empty()
+	assert_array(CoreActivation.reanimation_probes(_main, unit, start)).is_equal(["reanimation:" + unit.unit_id])
+
+
+func test_a_joined_carrier_can_request_a_check_but_cannot_grant_a_roll_alone() -> void:
+	const Witness := preload("res://test/one_core/golden_witness_harness.gd")
+	var built := _make_reanim_unit({"player": 1, "dead": 1, "rules": [], "hero_rules": ["Hero", "Reanimation"]})
+	var host: GameUnit = built["unit"]
+	var hero: GameUnit = built["hero"]
+	var start := [{"t": "begin"}, {"t": "start"}]
+	var id := "reanimation:" + host.unit_id
+	var probes := func() -> Array: return CoreActivation.reanimation_probes(_main, host, start)
+	_main.seed_tray_rng(7)
+	var before := Witness._rng_state(_main)
+	assert_array(probes.call()).is_equal([id])
+	assert_array(CoreActivation.reanimation_probes(_main, host, start + [{"t": "choice", "id": id}])).is_empty()
+	host.unit_properties["faction_folder"] = "battle_brothers"
+	assert_array(probes.call()).is_empty()
+	host.unit_properties["faction_folder"] = "robot_legions"
+	hero.unit_properties["special_rules"] = ["Reanimation Aura Extra"]
+	assert_array(probes.call()).is_empty()
+	hero.unit_properties["special_rules"] = ["Reanimation Aura (spell)"]
+	assert_array(probes.call()).is_equal([id])
+	(hero.models[0] as ModelInstance).is_alive = false
+	(hero.models[0] as ModelInstance).wounds_current = 0
+	# Fallen carriers still reach Start so it can report an expired aura. This host has no grant.
+	assert_array(probes.call()).is_equal([id])
+	var result := await CoreActivation.run_start(_main, host)
+	assert_bool(result["acted"]).is_false()
+	assert_bool(host.unit_properties.has("reanimated_round")).is_false()
+	assert_str(Witness._rng_state(_main)).is_equal(before)
+
+
 func test_interactive_click_allocation_solo_hotseat_and_online_gate(timeout := 120000) -> void:
 	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
 		return
@@ -660,3 +706,45 @@ func test_land_reanimation_lands_the_named_casualty(timeout := 60000) -> void:
 	assert_bool((u.models[1] as ModelInstance).is_alive).override_failure_message("the unnamed Plasma must stay down").is_false()
 	assert_bool((u.models[3] as ModelInstance).is_alive).override_failure_message("the unnamed Rifle must stay down").is_false()
 	await E2EBoot.settle(get_tree())
+
+
+func _start_answer(u: GameUnit) -> Dictionary:
+	var h := CoreActivation.capture(_main)
+	var core := DangerousHarness.core_node(_main)
+	var r: Dictionary = core.step_activation(h, u.unit_id, [{"t": "begin"}, {"t": "start"}], false)
+	core.release(h)
+	if int(r.get("handle", 0)) != 0:
+		core.release(int(r.handle))
+	assert_str(r.step).is_equal("done")
+	return r
+
+
+func test_a_shaken_start_blocks_only_this_round_even_after_recovery() -> void:
+	var u: GameUnit = _make_reanim_unit({"dead": 1, "shaken": true}).unit
+	var answer := _start_answer(u)
+	assert_bool(answer.get("shaken_skip", false)).is_true()
+	assert_bool(answer.get("aura_ended", true)).is_false()
+	_seed_faces([6])
+	await CoreActivation.run_start(_main, u)
+	assert_int(u.unit_properties.get("reanimated_round", -1)).is_equal(2)
+	u.is_shaken = false
+	assert_bool((await CoreActivation.run_start(_main, u)).acted).is_false()
+	assert_int(u.get_alive_models().size()).is_equal(3)
+	_main.opr_army_manager.current_round = 3
+	assert_bool((await CoreActivation.run_start(_main, u)).acted).is_true()
+	assert_int(u.get_alive_models().size()).is_equal(4)
+	assert_int(u.unit_properties.get("reanimated_round", -1)).is_equal(3)
+
+
+func test_the_fallen_aura_notice_is_once_only_and_precedes_shaken() -> void:
+	var u: GameUnit = _make_reanim_unit({"dead": 1, "hero_rules": ["Hero", "Reanimation Aura"], "hero_wounds": 0}).unit
+	for shaken in [false, true]:
+		u.is_shaken = shaken
+		var answer := _start_answer(u)
+		assert_bool(answer.get("aura_ended", false)).is_true()
+		assert_bool(answer.get("shaken_skip", true)).is_false()
+		await CoreActivation.run_start(_main, u)
+		assert_bool(u.unit_properties.get("reanimation_aura_ended", false)).is_true()
+		assert_bool(u.unit_properties.has("reanimated_round")).is_false()
+	var notices: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return "Aura bearer has fallen" in e.text)
+	assert_int(notices.size()).is_equal(1)

@@ -11,7 +11,7 @@
 //!
 //! Two seams the corpus this was gated on does not stamp, mirrored as ABSENT
 //! rather than omitted:
-//!   * `state["los_blocked"]` — the arena never wires it, so `_safe_advance`'s
+//!   * `state["los_blocked"]` — the arena never wires it, so `safe_advance`'s
 //!     open-fire-line penalty (ai_planner.gd:773-785) can never fire. It is NOT
 //!     ported: it probes sight from an enemy centre to the CANDIDATE POINT, and
 //!     no capture records that. See the note at the call site.
@@ -45,11 +45,11 @@ pub const SAFE_LINE_OPEN_LINE_PENALTY_IN: f64 = 2.0;
 pub const FUTILE_CHARGE_EV: f64 = 0.2;
 /// `SeparationChecker.DEFAULT_BASE_RADIUS_M` — `edge_gap_in`'s per-model fallback.
 pub const DEFAULT_BASE_RADIUS_M: f64 = 0.016;
-/// The half-inch grid `_safe_advance` probes safety on (ai_planner.gd:756).
+/// The half-inch grid `safe_advance` probes safety on.
 pub const SAFE_STEP_IN: f64 = 0.5;
 /// How many of the safest points the D22 scoring probes (ai_planner.gd:768).
 pub const SAFE_FRONTIER: usize = 8;
-/// `_second_wave`'s three thresholds — ai_planner.gd:1157, :1181, :1187.
+/// `second_wave`'s three thresholds.
 pub const WAVE_RING_IN: f64 = 3.0;
 pub const WAVE_FRIEND_MIN_IN: f64 = 4.0;
 pub const WAVE_IDLE_MIN_IN: f64 = 9.0;
@@ -105,8 +105,8 @@ pub struct Tuning {
     /// NML-1161 — whether the menu's shoot leg asks the RESOLVE's whole
     /// question. `AiPlanner._best_shoot` (ai_planner.gd:1372-1385) tests
     /// `BattleSim.sees` alone, while `BattleSim.resolve` (:770-773) ANDs it
-    /// with `_los_clear`; on the TABLE that costs nothing, because no real game
-    /// ever stamps `state["los_blocked"]` and `_los_clear` is true for every
+    /// with `State::los_clear`; on the TABLE that costs nothing, because no real game
+    /// ever stamps `state["los_blocked"]` and `State::los_clear` is true for every
     /// pair. In self-play it is the whole defect: `tools/core_selfplay.gd:675`
     /// DOES stamp it, so the menu offers shots the resolve then silently drops,
     /// and a dropped volley leaves a state bit-identical to plain HOLD — which
@@ -204,7 +204,7 @@ pub(crate) fn cumbersome_at(state: &State, statics: &[UnitStatic], u: usize) -> 
 /// (:69-75), which reads `range_value` — the very number
 /// `BattleSim._unit_profile` (:1466) writes as the profile weapon's `range`.
 /// A unit whose source is not an OPR unit has no weapons in its profile either,
-/// so the `w = []` guard of `_safe_advance` (ai_planner.gd:718-720) needs no
+/// so the `w = []` guard of the original `safe_advance` needs no
 /// separate port.
 pub fn max_range_inches(weapons: &[Weapon]) -> i64 {
     let mut best = 0i64;
@@ -578,7 +578,7 @@ pub(crate) fn counter_strikes_first(
     theirs.iter().all(|p| !p.counter || p.counter_strikes_first.unwrap_or(true))
 }
 
-/// `AiPlanner._best_charge` ai_planner.gd:1287-1318 — best hurtable melee target
+/// `best_charge` — best hurtable melee target
 /// by `charge_score`, with the controller's charge-legality gate and the futile
 /// bar applied first.
 ///
@@ -861,13 +861,13 @@ pub fn nearest_enemy(state: &State, i: usize) -> Option<usize> {
     best
 }
 
-/// One enemy's threat footprint inside `_safe_advance` (ai_planner.gd:722-728).
+/// One enemy's threat footprint inside `safe_advance`.
 struct Threat<'a> {
     positions: &'a [[f64; 3]],
     reach: f64,
 }
 
-/// `AiPlanner._safe_advance` ai_planner.gd:690-787 — the PATIENT advance:
+/// `safe_advance` — the PATIENT advance:
 /// toward the nearest objective, stopped at the strongest safety still
 /// available (tier 1: outside every gun's reach; tier 2: outside every charge
 /// reach). Returns the frontier's best destination (first wins on ties by
@@ -1040,7 +1040,7 @@ pub fn safe_advance_at(
     safe_advances_at(state, terrain, i, tuning, rules_epoch).into_iter().next()
 }
 
-/// `AiPlanner._second_wave` ai_planner.gd:1141-1200 (D21/D23) — a follow-up move
+/// `second_wave` (D21/D23) — a follow-up move
 /// toward where it is needed: a contested marker first, then a battered friend,
 /// then the nearest FAR marker for an idle rear unit. The stop point is support
 /// distance, so next round's rush reaches the goal.
@@ -1205,6 +1205,7 @@ pub fn candidates_tuned(
             let moved: Vec<[f64; 3]> = state.positions[unit].iter().map(|p| geom::to_f64(geom::add(geom::to_f32(*p), d))).collect();
             let mut c = Candidate::new(key, ADVANCE);
             c.dest = Some(geom::to_f64(geom::add(geom::centre(&state.positions[unit]), d)));
+            let tuning = Tuning { range_edge: tuning.range_edge || crate::sim::aircraft_volley_by_edge(rules_epoch), ..tuning };
             c.shoot = best_shoot_from(state, statics, unit, &moved, sc, tuning).map(|e| state.key(e).to_string());
             return vec![c];
         }
@@ -1291,7 +1292,7 @@ pub fn candidates_tuned(
     if let Some(spec) = statics[state.roster.profile[unit]].teleport.as_ref().filter(|s| s.standalone_reposition) {
         if let Some(to) = teleport_probe(
             state, unit, crate::unit::teleport_cap_in(&spec.name, false), Some(terrain),
-            true, // the menu has no seams: a joined hero's landing is checked too (L-RF1 F7, never offers a refused one)
+            true, None, // the menu has no seams: a joined hero's landing is checked too (L-RF1 F7, never offers a refused one)
         ) {
             let mut c = Candidate::new(key, REPOSITION);
             c.dest = Some([to[0], state.positions[unit][0][1], to[1]]);

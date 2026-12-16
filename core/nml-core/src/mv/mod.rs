@@ -153,7 +153,7 @@ pub const W_COHERENCY: f64 = 60.0;
 pub const W_OVERLAP: f64 = 40.0;
 /// `MovementPlanner.W_ZONE` — movement_planner.gd:90.
 pub const W_ZONE: f64 = 30.0;
-/// `MovementPlanner.COHERENCY_BISECT_STEPS` — movement_planner.gd:347, the `_furthest_clear` bisection count.
+/// `MovementPlanner.COHERENCY_BISECT_STEPS` — the `pull::furthest_clear` bisection count.
 pub const COHERENCY_BISECT_STEPS: i64 = 14;
 /// `SoloController.CLEARANCE_EPS_IN` — solo_controller.gd:87, folded into `opts["clearance"]` at :5979.
 pub const CLEARANCE_EPS_IN: f64 = 0.1;

@@ -79,6 +79,12 @@ func _advance() -> void:
 	_progress.save_to_disk()
 	chapter_completed.emit(_chapter_id)
 
+
+## Practice steps still need input after the final round. The live finale needs the match result.
+func keeps_table_open() -> bool:
+	return _active and SpielschuleLessons.ai_mode(_chapter_id) != "live"
+
+
 func current_index() -> int:
 	return _index
 

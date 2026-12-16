@@ -142,13 +142,15 @@ pub(crate) fn charge_band_in(state: &State, statics: &[UnitStatic], attacker: us
     melee_shroud_charge_in(band, state, statics, victim)
 }
 
-/// `BattleSim._melee_shroud_charge_in_plain` battle_sim.gd:1572-1576 — an absent
+/// `melee_shroud_charge_in` reads the recorded pair — an absent
 /// pair means the victim carries no rule of the family, so the reach is the raw
 /// band.
 pub(crate) fn melee_shroud_charge_in(rush_in: f64, state: &State, statics: &[UnitStatic], victim: usize) -> f64 {
     // Army books 3.6.1: a moved unit's shrouding is gone for the round (`UnitStatic::melee_shroud_unmoved`).
     let moved = statics.get(state.roster.profile[victim]).is_some_and(|u| u.melee_shroud_unmoved) && state.act_moved_round[victim] == state.round;
-    match state.shroud[victim].filter(|_| !moved) {
+    let epoch = statics.get(state.roster.profile[victim]).map_or(0, |u| u.rules_epoch);
+    let shroud = crate::sim::live_darkborn(statics, state, victim, epoch).map_or(state.shroud[victim], |s| s.melee);
+    match shroud.filter(|_| !moved) {
         None => rush_in,
         Some([pen, floor]) => shrouded_reach(rush_in, pen, floor),
     }
@@ -190,7 +192,7 @@ pub fn corridor_forced_through(from: V3, to: V3, probe_r: f64, terrain: &Terrain
     true
 }
 
-/// `BattleSim._crosses_difficult_plain` battle_sim.gd:1598-1612 —
+/// `crosses_difficult` is the recorded-terrain equivalent of
 /// `SoloController._path_crosses_terrain` (:6481) for `PathCheck.DIFFICULT`:
 /// half-a-cell steps, edge-aware base probe, no terrain seam = never crosses.
 pub fn crosses_difficult(a: V3, b: V3, radius_m: f64, terrain: &Terrain) -> bool {

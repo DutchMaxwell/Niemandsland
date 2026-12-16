@@ -23,7 +23,7 @@
 //!      b/c/d rank low 1-ply by construction, which is exactly why they need a
 //!      guarantee rather than a cut;
 //!   4. ROLLOUT — exactly ONE round rollout per pool candidate, in pool order,
-//!      priced by `_blend_score`; the winner is a STRICT first-wins argmax;
+//!      priced by `Rollout::blend_score`; the winner is a STRICT first-wins argmax;
 //!   5. ARBITRATION — on a CLOSE top-2 the stochastic playout decides. This port
 //!      DECLINES that (`Unsupported::PlayoutArbitration`); the recorded corpus
 //!      never triggers it (`playout_search` is false on all 25 acts);
@@ -113,7 +113,7 @@ pub struct Pick {
     /// array (ai_planner.gd:211, :217), NOT build-order `idx` values.
     pub best_idx: i64,
     pub runner_idx: i64,
-    /// `AiPlanner._last_leaf_state` (:213) — the post-opener leaf of the WINNING
+    /// The planner's last leaf state — the post-opener leaf of the WINNING
     /// rollout, rebound every time the best is replaced. The controller reads it
     /// after the pick, so it is part of the function's answer, not a debug aid.
     ///
@@ -234,7 +234,7 @@ pub struct Search<'a> {
     pub roll: Rollout<'a>,
     pub act: &'a ActStatics,
     pub bend: PlanBend,
-    /// `AiPlanner._playout_sig(state, player)` (:1305-1307) for THIS activation.
+    /// The recorded playout signature for this (state, player) and THIS activation.
     /// An INPUT, never recomputed — see the module header of `arbitration.rs`.
     /// `None` means the caller cannot supply one, and a close top-2 then declines
     /// with `Unsupported::PlayoutArbitration` instead of inventing a dice stream.
@@ -447,8 +447,8 @@ impl<'a> Search<'a> {
 
     /// The two whole-search declines, checked before any work is paid for.
     ///
-    /// `playout_net` stays refused (NML-1142): `AiPlanner._policy_step_net`
-    /// (ai_planner.gd:677-709) picks each unit's move with `AiClone.scores` over
+    /// `playout_net` stays refused (NML-1142): the planner's network policy step
+    /// picks each unit's move with `AiClone.scores` over
     /// `AiClone.menu_tuples` — a POLICY net carrying `row_w1`/`act_dim` out of
     /// `netlab/clone_train.py`, with its own forward, its own action vector and
     /// live terrain/LOS callables. It is not the encoder eval this crate serves,

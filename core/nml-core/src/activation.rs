@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, resolve_stochastic_tray_on_board, BandParts, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -30,6 +30,8 @@ pub enum Input {
     /// `no_defender_step` = the core takes no Hit & Run step for the charged unit (its player drags it; `EPOCH_117_DEFENDER_STEP`).
     /// `teleport` = optional Teleport / Ethereal landing centroid `[x, z]` (world metres) decided by the AI planner.
     Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool, no_defender_step: bool, teleport: Option<[f64; 2]> },
+    /// The original footprint, exclusions and origin for a live proposal. Absent for recorded centroids.
+    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance },
     /// One thrown face group, in the order the core asked for them.
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
@@ -135,7 +137,7 @@ pub enum ActStep {
     /// `unported`: the resolver's own `ShootResult.unported` marks (dice.rs `mark`), so a core that
     /// knows it diverged from the table says so; `[]` on a fully ported volley. `revived`: each casualty Reanimation stood back
     /// up, `(member unit, casualty ordinal at the start)` in restore order (`ShootResult.revived`, `restored_of`).
-    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)> },
+    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip>, volley_fired: bool },
 }
 
 /// The order rules, checked in their numbered order on each input; the error
@@ -165,6 +167,8 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
             Input::Consolidate(_) if rolled => Some("consolidation inputs after the first die".to_string()),
             Input::Consolidate(c) if consolidated.contains(&c.unit.as_str()) => Some(format!("consolidation inputs for {} twice", c.unit)),
             Input::Cast(c) if c.seq < last_seq.map_or(0, |p| p + 1) => Some(format!("cast seq {} is too low: seq is 0 or more and higher than the cast before", c.seq)),
+            Input::TeleportSpace { .. } if !matches!(t.get(i + 1), Some(Input::Intent { teleport: Some(_), .. })) =>
+                Some("landing geometry must precede a teleport destination".to_string()),
             Input::Intent { .. } if declared => Some("one action per activation".to_string()),
             Input::Placed { .. } if shot => Some(format!("{name} has already shot this round — it cannot move now")),
             Input::Intent { kind, .. } if *kind == REPOSITION => Some("not on the step path yet".to_string()),
@@ -236,9 +240,136 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// GF 3.6.1 p.1, Actions. A volley spends the action even when the player
+/// rolls it by hand. A refusal leaves the action open, as does a held charge.
+pub struct HumanAttackOutcome {
+    pub free_roll: bool,
+    pub hold_charge: bool,
+    pub shot: bool,
+    pub complete_and_close: bool,
+}
+
+/// The target belongs to this attempt only if the attack was handled.
+/// A declined Auto volley follows the same manual path as an unsupported shot.
+pub fn human_attack_outcome(melee: bool, handled: bool, target_matches: bool) -> HumanAttackOutcome {
+    let free_roll = !handled && !melee;
+    let complete_and_close = free_roll || (handled && target_matches);
+    HumanAttackOutcome {
+        free_roll,
+        hold_charge: !handled && melee,
+        shot: complete_and_close && !melee,
+        complete_and_close,
+    }
+}
+
+/// GF 3.6.1 p.1: one action per activation. Cancelling an ordinary target pick
+/// spends nothing. Declining the optional shot after a move still ends that action.
+pub struct HumanAttackCompletion {
+    pub activate: bool,
+    pub hold_fire: bool,
+    pub pump: bool,
+}
+
+pub fn human_attack_completion(spent: bool, cancelled: bool, optional_shot: bool) -> HumanAttackCompletion {
+    let hold_fire = cancelled && optional_shot;
+    // Even an already marked attacker may have died to strike-back, leaving only the AI to act.
+    let pump = !cancelled || hold_fire;
+    HumanAttackCompletion { activate: pump && !spent, hold_fire, pump }
+}
+
+/// GF 3.6.1 p.1, activation order. A stale picker reports the spent activation
+/// first. Only two-human automatic tables supply a turn token.
+pub fn targeting_refusal(activated: bool, owner: i64, on_turn: Option<i64>) -> &'static str {
+    if activated { "activated" }
+    else if on_turn.is_some_and(|side| side != owner) { "turn" }
+    else { "" }
+}
+
+/// U23a prove-only: facts of one drag and the ordered answers of the table's guards.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DragInput {
+    pub playing: bool, pub automatic: bool, pub on_turn: i64, pub owner: i64, pub replacing: bool, pub finished: bool,
+    pub arrival: bool, pub lifecycle: bool, pub open_self: bool, pub open_host: bool, pub activated: bool,
+    pub enforce: bool, pub for_drag: bool, pub name: String, pub in_reserve: bool, pub mission_reserve: bool,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct DragAdmission {
+    pub off_turn: bool, pub off_reason: &'static str, pub reserve: String, pub blocked: bool, pub drag_reason: &'static str,
+}
+/// GF 3.6.1 pp. 1-2 (Playing the Game: players alternate activating one unit; Activation: only a unit that has not
+/// activated yet; Ambush: arrives at a round start). The live order stays: finished, replacement, arrival pool,
+/// lifecycle/session, turn owner, loose post-activation drag, then unopened.
+pub fn drag_admission(x: &DragInput) -> DragAdmission {
+    let off_reason = if !x.playing { "not_playing" }
+        else if x.replacing { "replacing" }
+        else if crate::round::seat_refusal(x.automatic, x.on_turn, x.owner).is_none() { "on_turn" }
+        else { "turn" };
+    let reserve = if !x.in_reserve { String::new() }
+        else if x.mission_reserve { format!("{} is a Mission Reserve — it arrives at the start of a round after a winning arrival roll", x.name) }
+        else { format!("{} is in Ambush reserve — it arrives at the start of a round, from the tray", x.name) };
+    let drag_reason = if x.finished { "finished" }
+        else if x.replacing { "replacing" }
+        else if x.for_drag && x.arrival { "arrival" }
+        else if !x.lifecycle { "not_lifecycle" }
+        else if x.open_self { "open_self" }
+        else if x.open_host { "open_host" }
+        else if x.for_drag && crate::round::seat_refusal(x.automatic, x.on_turn, x.owner).is_some() { "turn" }
+        else if x.for_drag && x.activated && !x.enforce { "loose" }
+        else { "unopened" };
+    DragAdmission { off_turn: off_reason == "turn", off_reason, reserve,
+        blocked: matches!(drag_reason, "finished" | "unopened"), drag_reason }
+}
+
+/// Membership for two distinct units, before any shot or melee validation.
+/// A designated computer target has always bypassed the human seat filters.
+pub fn targeting_enemy(owner: i64, other: i64, ai: bool, automatic: bool, alive: i64, reserve: bool) -> bool {
+    ai || (automatic && owner != other && alive > 0 && !reserve)
+}
+
+/// GF Core 3.6.1 p.1, Shooting. A split needs distinct targets.
+/// Once declared, neither pick changes until the player cancels.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SplitTargetPick { Locked, Duplicate, Accept }
+
+pub fn split_target_pick(declared: bool, first: i64, candidate: i64) -> SplitTargetPick {
+    if declared { SplitTargetPick::Locked }
+    else if first == candidate { SplitTargetPick::Duplicate }
+    else { SplitTargetPick::Accept }
+}
+
+/// A foreign save can lack either printed stat (zero). The table accepts only 2+ through 6+ for both.
+pub fn has_statline(quality: i64, defense: i64) -> bool {
+    (2..=6).contains(&quality) && (2..=6).contains(&defense)
+}
+
+/// After losses, a surviving attached Hero keeps the unit in play (GF 3.6.1 p.2, Hero).
+/// Recordings before epoch 73 checked only the host.
+pub fn activation_unit_gone(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>, rules_epoch: u32) -> bool {
+    if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
+        crate::unit::combined_alive(host_alive, heroes_alive) <= 0
+    } else {
+        host_alive == 0
+    }
+}
+
 /// The Rush restriction alone. An activation supplies its effective kind, a Regroup its chosen gather.
 pub fn rush_blocks_shooting(kind: i64) -> bool {
     kind == RUSH
+}
+
+/// Target-independent preview for an open human activation. Match the resolver's last placement
+/// and the simulator's native (including aura) and live grants. No intent, roll or state change.
+pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input]) -> Option<String> {
+    let placed = t.iter().rev().find_map(|input| match input {
+        Input::Placed { at, .. } => Some(at.as_slice()),
+        _ => None,
+    });
+    let kind = effective_kind(declared, &state.positions[si], placed);
+    let profile = &statics[state.roster.profile[si]];
+    if !rush_blocks_shooting(kind) || profile.quick_shot_active || crate::mods::granted(state, si, "Quick Shot") {
+        return None;
+    }
+    Some(format!("{} rushed this activation - it cannot shoot.", profile.name))
 }
 
 /// Not moving is Hold: the core reads the declaration from the selector, never
@@ -270,14 +401,35 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
         let v = [p.bounding, p.vr, p.gs, p.feat, p.buff, p.grant, p.rapid_mark, p.cmd][i];
         if i == 7 { v > 0.0 } else { v != 0.0 }
     });
-    let widened_by = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
-    Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
+    let mut widened_by: Vec<String> = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
+    let mut advance = parts[0].total();
+    // GF Core Rules v3.6.1 pp.1–2, Shaken and Aircraft. Idle contributes no ordinary movement.
+    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_ADVANCE) && state.aircraft[si] {
+        advance = if state.shaken[si] { 30.0 } else { advance + 30.0 };
+        widened_by.push("Aircraft".into());
+    }
+    Allowance { advance, rush: parts[1].total(), charge: parts[2].total(), widened_by }
+}
+
+/// Apply one positive increment in inches to all three bands in their original numeric type.
+fn add_band_bonus<T>(raw: [T; 3], bonus: T) -> Option<[T; 3]>
+where
+    T: Copy + From<u8> + PartialOrd + std::ops::Add<Output = T>,
+{
+    (bonus > T::from(0)).then(|| raw.map(|band| band + bonus))
+}
+
+/// Human rings and drag limits start from raw whole inches. Truncate each addition separately.
+/// Musician comes first, then the best Bounding reach without rolling a die.
+pub fn human_preview_bands(raw: [i64; 3], musician: f64, bounding: f64) -> Option<[i64; 3]> {
+    let first = add_band_bonus(raw, musician as i64);
+    add_band_bonus(first.unwrap_or(raw), bounding as i64).or(first)
 }
 
 /// Simulation and recording add the bearer's Musician bonus once to the raw bands.
 /// None leaves the original dictionary intact, including absent keys and integer values.
 pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]> {
-    (bonus > 0.0).then(|| [raw.advance + bonus, raw.rush + bonus, raw.charge.unwrap_or(raw.rush) + bonus])
+    add_band_bonus([raw.advance, raw.rush, raw.charge.unwrap_or(raw.rush)], bonus)
 }
 
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
@@ -289,6 +441,76 @@ pub fn fold_move_bands(advance: i64, rush: i64, charge_extra: i64, spell_advance
     let advance = advance + spell_advance;
     let rush = rush + spell_rush;
     [advance.max(0), rush.max(0), (rush + charge_extra).max(0)]
+}
+
+/// Printed bonuses come first. Use each registry row's own widening verdict so that
+/// opposing modifiers can cancel without silencing a contributor.
+pub fn move_band_rules<'a>(printed: &'a [String], registry: &'a [String], widened: &[u8]) -> Vec<&'a str> {
+    let extra = registry.iter().zip(widened).filter_map(|(name, &yes)| (yes != 0).then_some(name));
+    let mut names = Vec::new();
+    for name in printed.iter().chain(extra).map(String::as_str) {
+        if !name.is_empty() && !names.contains(&name) { names.push(name); }
+    }
+    names
+}
+
+/// First pass over the printed names. A cancelled Slow is consumed but never logged.
+#[derive(Default)]
+pub struct PrintedMovement {
+    pub delta: [i32; 3],
+    pub consumed: Vec<String>,
+    pub applied: Vec<String>,
+}
+
+pub struct RegistryBands {
+    pub bands: [i64; 3],
+    pub applied: Vec<String>,
+    pub band_trace: String,
+}
+
+/// Fold ordered base names paired with their registry entries. Ask for terrain only after
+/// eligibility and placement. No sample differs from a clear board: only the latter logs.
+pub fn registry_move_bands(
+    printed: PrintedMovement, entries: impl IntoIterator<Item = (String, crate::rules::Entry)>,
+    teleport_activation: i64, activation_serial: i64, rules_epoch: u32, spell: [i64; 2],
+    mut grounded: impl FnMut(f64) -> Option<bool>,
+) -> RegistryBands {
+    use crate::unit::{ethereal_band_gate, movement_entry, permanent_move_band_key};
+    let base = crate::state::Bands::default();
+    let [a, r, mut extra] = printed.delta.map(i64::from);
+    let (mut advance, mut rush) = (base.advance as i64 + a, base.rush as i64 + r);
+    let mut keys = printed.consumed;
+    let (mut names, mut widened, mut trace) = (Vec::new(), Vec::new(), String::new());
+    for (name, entry) in entries {
+        let Some(key) = permanent_move_band_key(&name, &entry, &keys) else { continue };
+        let (a, r) = (entry.param_i("advance_mod", 0), entry.param_i("rush_mod", 0));
+        let eth = ethereal_band_gate(&name, teleport_activation, activation_serial, a, r, rules_epoch);
+        if !eth.trace.is_empty() { trace = eth.trace; }
+        if !eth.apply { continue; }
+        let within = entry.param_f("terrain_within_in", 0.0);
+        let in_terrain = if within > 0.0 {
+            let verdict = grounded(within);
+            if let Some(near) = verdict {
+                trace = if near {
+                    format!("{name}: within {}\" of terrain -> +{a}\"/+{r}\"", within as i64)
+                } else {
+                    format!("{name}: in the open -> no bonus")
+                };
+            }
+            verdict.unwrap_or(false)
+        } else { true };
+        let charge = entry.params.get("charge_mod").map(|_| entry.param_i("charge_mod", 0));
+        let delta = movement_entry(a, r, charge, entry.param_b("charge_only"), in_terrain, false, false);
+        advance += delta.advance;
+        rush += delta.rush;
+        extra += delta.charge_extra();
+        names.push(name);
+        widened.push(u8::from(delta.widened));
+        keys.push(key);
+    }
+    let bands = fold_move_bands(advance, rush, extra, spell[0], spell[1]);
+    let applied = move_band_rules(&printed.applied, &names, &widened).into_iter().map(str::to_owned).collect();
+    RegistryBands { bands, applied, band_trace: trace }
 }
 
 /// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
@@ -348,7 +570,7 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
 fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Option<[f64; 2]> {
     let moved = rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361) && statics[state.roster.profile[ti]].melee_shroud_unmoved
         && state.act_moved_round[ti] == state.round;
-    state.shroud[ti].filter(|_| !moved)
+    crate::sim::live_darkborn(statics, state, ti, rules_epoch).map_or(state.shroud[ti], |s| s.melee).filter(|_| !moved)
 }
 
 /// A charge band of `si` against `ti` (`NmlCore.charge_vs_board`, the table's charge reads outside `_act`): `rapid_mark` the
@@ -500,7 +722,7 @@ fn jumps_on(state: &State, si: usize, seams: Seams) -> bool {
 /// dice, the inches it jumps down (a fall's height, step 17) and where it lands if it falls (`jump_foot`, ruling D13; the
 /// first jump's foot). Flying never jumps; empty below the Jumping epoch and in every book without drops.
 pub fn jump_dice_of(state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop) -> Vec<(usize, u32, f64, [f64; 3])> {
-    if !jumps_on(state, si, seams) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
+    if !jumps_on(state, si, seams) || aircraft_passage(state.aircraft[si], seams.rules_epoch) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
         return Vec::new();
     }
     state.positions[si].iter().zip(&drop.placed).enumerate().filter_map(|(i, (a, b))| {
@@ -552,11 +774,34 @@ fn difficult_caps(statics: &[UnitStatic], state: &State, si: usize, terrain: &Te
 
 /// Does `check_move` hold this drop to the 6" Difficult cap? The same paths and the same test, read without the
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
-pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain: &Terrain, drop: &Drop) -> bool {
+pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain: &Terrain, drop: &Drop, epoch: u32) -> bool {
+    if aircraft_passage(state.aircraft[si], epoch) { return false; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
     difficult_caps(statics, state, si, terrain, &paths)
+}
+
+/// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
+pub fn aircraft_passage(aircraft: bool, epoch: u32) -> bool {
+    aircraft && rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_PASSAGE)
+}
+
+const AIRCRAFT_ADVANCE_ONLY: &str = "Aircraft may only Advance.";
+
+// Project each pickup on the start-to-end line. A collinear reversal is not forward flight.
+fn straight_flight(path: &[[f64; 2]]) -> bool {
+    let (a, b) = (path[0], path[path.len() - 1]);
+    let (x, z) = (b[0] - a[0], b[1] - a[1]);
+    let (len, tol) = (x.hypot(z), PLAYER_DROP_SLACK_IN * INCHES_TO_METERS);
+    let mut furthest = 0.0_f64;
+    path.iter().all(|p| {
+        let (dx, dz) = (p[0] - a[0], p[1] - a[1]);
+        if len <= tol { return dx.hypot(dz) <= tol; }
+        let along = (dx * x + dz * z) / len;
+        furthest = furthest.max(along);
+        (dx * z - dz * x).abs() <= tol * len && along + tol >= furthest
+    })
 }
 
 /// Float noise of the distance check, in inches (the trail arrives as f32 world points).
@@ -591,9 +836,11 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         return Check::Refused { reason: "placement does not match the unit's models".to_string() };
     }
     let inch = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) / INCHES_TO_METERS;
-    // The climbs the AI's move pays (GF p.11), in the trail's world frame: none for Flying or below epoch 74.
+    let aircraft = aircraft_passage(state.aircraft[si], seams.rules_epoch);
+    let mut flight_error = (aircraft && drop.mode != ADVANCE).then_some(AIRCRAFT_ADVANCE_ONLY);
+    // The climbs the AI's move pays (GF p.11), in the trail's world frame.
     let flying = state.profile(si).special_rules.iter().any(|r| r == "Flying");
-    let ledges = crate::mv::step::world_ledges_of(terrain, flying, seams.rules_epoch);
+    let ledges = crate::mv::step::world_ledges_of(terrain, flying || aircraft, seams.rules_epoch);
     let (mut x, mut dropped, mut flown) = (0.0f64, 0.0f64, 0.0f64);
     let mut jump_lines: Vec<LogLine> = Vec::new();
     // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
@@ -611,6 +858,13 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
             return Check::Refused { reason: "trail does not match the placed model".to_string() };
         }
         let path = walked_path(a, b, trail);
+        if aircraft {
+            if path.len() > 2 && !straight_flight(&path) {
+                flight_error = Some("Aircraft must Advance in a straight line.");
+            }
+            x = x.max(inch(a, b));
+            continue;
+        }
         // L-RF1: nobody walks through or ends on a building (an intact house); Flying crosses it but may not end on it.
         let ends_inside = terrain.solid_at(b[0] / terrain.in2m(), b[1] / terrain.in2m());
         if ends_inside || (!flying && enters_solid(terrain, &path)) {
@@ -650,7 +904,11 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         x = x.max(drop_in + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in(&path, &ledges).0 });
         paths.push(path);
     }
-    let difficult = difficult_caps(statics, state, si, terrain, &paths);
+    if let Some(reason) = flight_error {
+        if enforce { return Check::Refused { reason: reason.into() }; }
+        jump_lines.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
+    }
+    let difficult = !aircraft && difficult_caps(statics, state, si, terrain, &paths);
     let a = allowance(statics, state, si, seams, terrain);
     let full = [a.advance, a.rush, a.charge][m];
     let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
@@ -683,7 +941,12 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
     let target = shoot?;
     let ti = *state.roster.index.get(target)?;
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
-    if living.len() < 2 || !statics[state.roster.profile[si]].shoot.iter().any(|p| p.takedown) {
+    // GF v3.6.1 p.2, Hero and Takedown. The same living members as the volley
+    // can supply the profile. The host still owns the single choice.
+    let mut members = std::iter::once(&si).chain(&state.attached[si]);
+    if living.len() < 2 || !members.any(|&m| {
+        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| p.takedown)
+    }) {
         return None;
     }
     let owner = state.roster.keys[si].clone();
@@ -866,11 +1129,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
-            ActStep::Done { state: mut s, lines, landings, unported, revived } => {
+            ActStep::Done { state: mut s, lines, landings, unported, revived, reanimation_skip, volley_fired } => {
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
-                ActStep::Done { state: s, lines, landings, unported, revived }
+                ActStep::Done { state: s, lines, landings, unported, revived, reanimation_skip, volley_fired }
             }
             ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + 1 }, reason },
             other => other,
@@ -922,7 +1185,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     if rush_blocks_shooting(kind) && shoot.is_some() {
-        return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
+        let quick_shot = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT)
+            && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
+        if !quick_shot {
+            return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
+        }
     }
     // CC-9b: route every `Choice` by id prefix (`takedown_model:`, `wound_alloc:`, `interference:`); any other prefix is
     // refused with a sentence. Within each kind the last entry per id wins; without one the core's automatic pick stands.
@@ -1038,9 +1305,22 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     if kind == CHARGE {
         seams = Seams { movement: true, plain_only: false, charge_direct: true, ..seams };
     }
-    // Not HOLD: a mode was declared and the last placement moved (or does not match the models).
     let mut moved = Vec::new();
-    if let (true, Some((p, trails)), Some(pi), Some(si)) = (kind != HOLD, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
+    let aircraft = at.is_some_and(|i| aircraft_passage(state.aircraft[i], seams.rules_epoch));
+    if declared == CHARGE {
+        let target = charge.as_ref().and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams));
+        if aircraft || target.is_some_and(|i| aircraft_passage(state.aircraft[i], seams.rules_epoch)) {
+            return ActStep::Refused { index: at_intent, reason: "Aircraft cannot charge or be charged.".into() };
+        }
+    }
+    // A placed Advance can end where it began. Check its route even when effective_kind reports Hold.
+    let check_path = kind != HOLD || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
+    if let Some(si) = at.filter(|&i| aircraft && !casts_alone && !check_path && declared != ADVANCE && !state.shaken[i]) {
+        let reason = AIRCRAFT_ADVANCE_ONLY;
+        if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
+        moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
+    }
+    if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         #[allow(clippy::needless_update)] // the plan's literal form: step 78 adds `from` to `Drop`
         let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), ..Default::default() };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
@@ -1086,6 +1366,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let resolve = |tray: &mut Tray| {
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
+            }
+            if let Some(Input::TeleportSpace { from, table }) = t.get(at_intent - 1) {
+                tray.teleport_space(*from, table);
             }
             tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);
             tray.stop_after_casts(casts_alone);
@@ -1253,16 +1536,26 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     eprintln!("LANDING-GAP {unit}: {gap}");
                 }
             }
-            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived }
+            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None, volley_fired: shot.volley_fired }
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
 }
 
+/// GF Robot Legions v3.6.1, Reanimation and Reanimation Aura. A name anywhere
+/// in the chain can request Start, including a fallen aura bearer whose expiry
+/// needs reporting. Only start_alone and sim::reanimation_gate authorize a roll.
+pub fn reanimation_start_candidate(lines: &[String], book_empty: bool, mapped: bool) -> bool {
+    (book_empty || mapped) && lines.iter().any(|line| {
+        // Match the live table's strip_edges and optional qualifier exactly.
+        matches!(crate::rules::movement_rule_base_name(line), "Reanimation" | "Reanimation Aura")
+    })
+}
+
 /// `[Begin, Start, Faces..]`: the activation start alone, so a door can resolve it before it captures the action's board. Only
 /// Reanimation (`sim::tray_reanimation`) runs, on a fed tray: `NeedRoll` kind "reanimation" (count = pool), or `Done` with the
 /// start's end state (`restored_of` lists what it restored). Surprise Attack, the latch clears and `Paid` belong to the action.
-/// A Shaken carrier says why it stays idle, in the table's order (`_solo_try_reanimation`): the joined-model and Aura-bearer
+/// A Shaken carrier says why it stays idle, in the table's order (`sim::tray_reanimation`): the joined-model and Aura-bearer
 /// bars first, each with its line only when something is missing, else the Shaken line, also at full strength.
 /// Its one choice is the owner's spend of the successes, `reanimation:<unit>` (`sim::tray_reanimation`), and no action carries it.
 fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input]) -> ActStep {
@@ -1287,33 +1580,36 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         if let Some((_, a)) = &answer {
             tray.offer_free(id.clone(), a.clone());
         }
-        if carrier && state.shaken[si] {
+        let reanimation_skip = if carrier && state.shaken[si] {
             let (_, missing, bar) = crate::sim::reanimation_gate(statics, state, si, seams);
-            match bar.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)) {
-                Some(text) if missing => tray.say(|| LogLine { rule: "reanimation", category: Category::Combat, side, text, detail: None }),
-                Some(_) => {}
-                None => tray.say(|| LogLine { rule: "reanimation", category: Category::General, side,
-                    text: format!("Reanimation: {name} does not reanimate — Shaken (activation stays idle)"), detail: None }),
+            let skip = match bar.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)) {
+                Some(reason) => missing.then_some(reason),
+                None => Some(ReanimationSkip::Shaken),
+            };
+            if let Some(reason) = skip {
+                let category = if reason == ReanimationSkip::Shaken { Category::General } else { Category::Combat };
+                tray.say(|| LogLine { rule: "reanimation", category, side, text: reason.text(name), detail: None });
             }
+            skip
         } else {
-            crate::sim::tray_reanimation(statics, &mut next, si, seams, tray, &mut shot, terrain.is_valid().then_some(terrain));
-        }
+            crate::sim::tray_reanimation(statics, &mut next, si, seams, tray, &mut shot, terrain.is_valid().then_some(terrain))
+        };
         *reached.borrow_mut() = tray.feed().and_then(|f| f.free_choices.first().cloned());
-        (next, shot)
+        (next, shot, reanimation_skip)
     };
-    match step_with(&faces, resolve, |(_, shot)| shot.rolls.as_slice()) {
+    match step_with(&faces, resolve, |(_, shot, _)| shot.rolls.as_slice()) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
             ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), lines, landings },
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         // A bad answer is refused at its input; an ask the spend reached is NeedChoice with the lines before it; an answer to a choice
         // never opened (it does not matter: one candidate, or successes for all) is refused; an ask never reached is done automatic.
-        Step::Done((next, shot), lines, landings) => match (answer, reached.take()) {
+        Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
                 ActStep::NeedChoice { id, options: hints, owner, lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
-            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived },
+            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false },
         },
     }
 }
@@ -1396,6 +1692,7 @@ pub struct UnitDelta {
     pub casts: i64,
     /// P4.0-4e: the per-unit once-per-round stamps AFTER (inventory class (a)), keyed by the `State`
     /// field name; `land_delta` maps the two names the table spells differently.
+    /// A placed cast omits unchanged movement stamps on the activating unit and its joined heroes.
     pub stamps: Vec<(&'static str, i64)>,
     /// P4.0-4f: the per-unit marker pools AFTER (inventory class (a)), keyed by the table's own
     /// property name (every name is 1:1; absent on the table reads 0).
@@ -1439,7 +1736,7 @@ pub struct UnitDelta {
     pub buffs_gained: Vec<String>,
     /// Landing lane: the melee-scoped Marks (once, attackers-side, scope `melee`: Rapid Charge, Piercing Fighting, Precision Fighting) this unit holds at the end and
     /// did not hold at the start, as (record name, scope, granted rule). The table keeps such a record on the marked unit after a volley for a later charger; the door
-    /// never ran the table's `_solo_apply_vs_marks`, so `land_delta` records them (silently: the core said the pick and the record's lines).
+    /// never ran the table's mark pass (now `sim::tray_vs_marks`), so `land_delta` records them (silently: the core said the pick and the record's lines).
     pub marks_left: Vec<(String, String, String)>,
     /// Pre-attack beat buff / debuff records this activation placed (`record_buff`, `push_precision_target`) and left standing
     /// on this unit at the end of the activation. The door lands them by count difference (`CoreActivation._land_beat_buffs`).
@@ -1585,6 +1882,20 @@ pub fn growth_by_rule<'a>(
 /// holds the positions of `before` that no longer appear in `after`, by exact
 /// f64 equality: removal shifts slots but never edits a survivor.
 pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
+    unit_deltas(before, after, None)
+}
+
+/// A placed cast measures from the drop, then restores the start for the later intent (see `step_recorded`).
+/// Its unchanged movement stamps still describe that start. Only report actual changes until the move resolves.
+pub fn step_delta(before: &State, after: &State, unit: &str, t: &[Input]) -> Vec<UnitDelta> {
+    let pending = match t {
+        [Input::Begin, Input::Placed { .. }, Input::Casts, ..] => before.roster.index.get(unit).map(|&i| before.attached_to[i].unwrap_or(i)),
+        _ => None,
+    };
+    unit_deltas(before, after, pending)
+}
+
+fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<UnitDelta> {
     let mut out = Vec::new();
     for (u, key) in before.roster.keys.iter().enumerate() {
         let (b, a) = (&before.positions[u], &after.positions[u]);
@@ -1625,6 +1936,14 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || cast_gained_of(after, u).next().is_some()
             || !beat_buffs_left.is_empty()
         {
+            let mut stamps = stamps_of(after, u);
+            if pending.is_some_and(|host| u == host || before.attached[host].contains(&u)) {
+                stamps.retain(|&(key, value)| match key {
+                    "moved_round" => value != before.moved_round[u],
+                    "act_moved_round" => value != before.act_moved_round[u],
+                    _ => true,
+                });
+            }
             out.push(UnitDelta {
                 key: key.clone(),
                 removed,
@@ -1635,7 +1954,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 positions: if moved { a.clone() } else { Vec::new() },
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
-                stamps: stamps_of(after, u),
+                stamps,
                 pools: pools_of(after, u),
                 versatile_pick_mode: after.versatile_pick_mode[u],
                 feats_used: gained(&before.feats_used[u], &after.feats_used[u]),
@@ -1661,6 +1980,74 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
 mod tests {
     use super::*;
     use Input::{Begin, Cancel, Faces};
+
+    #[test]
+    fn human_attack_outcome_only_stamps_resolved_or_free_shots() {
+        for melee in [false, true] {
+            let refused = human_attack_outcome(melee, true, false);
+            assert!(!refused.complete_and_close && !refused.shot && !refused.free_roll && !refused.hold_charge);
+            let resolved = human_attack_outcome(melee, true, true);
+            assert!(resolved.complete_and_close && !resolved.free_roll && !resolved.hold_charge);
+            assert_eq!(resolved.shot, !melee);
+        }
+        for last_matches in [false, true] {
+            let free = human_attack_outcome(false, false, last_matches);
+            assert!(free.free_roll && free.shot && free.complete_and_close && !free.hold_charge);
+            let hold = human_attack_outcome(true, false, last_matches);
+            assert!(hold.hold_charge && !hold.shot && !hold.complete_and_close && !hold.free_roll);
+        }
+    }
+
+    #[test]
+    fn human_attack_completion_keeps_cancellation_distinct_from_declining_a_shot() {
+        for spent in [false, true] {
+            let cancel = human_attack_completion(spent, true, false);
+            assert!(!cancel.activate && !cancel.hold_fire && !cancel.pump);
+            for (cancelled, optional) in [(false, false), (true, true)] {
+                let end = human_attack_completion(spent, cancelled, optional);
+                assert_eq!(end.activate, !spent);
+                assert_eq!(end.hold_fire, cancelled);
+                assert!(end.pump, "a strike-back can leave only the computer to act");
+            }
+        }
+    }
+
+    #[test]
+    fn split_target_pick_locks_both_targets_after_declaration() {
+        use SplitTargetPick::*;
+        assert_eq!(split_target_pick(false, 7, 7), Duplicate);
+        assert_eq!(split_target_pick(false, 7, 8), Accept);
+        assert_eq!(split_target_pick(true, 7, 7), Locked);
+        assert_eq!(split_target_pick(true, 7, 8), Locked);
+    }
+
+    #[test]
+    fn targeting_checks_spent_before_turn_and_keeps_the_ai_shortcut() {
+        assert_eq!(targeting_refusal(true, 2, Some(1)), "activated");
+        assert_eq!(targeting_refusal(false, 2, Some(1)), "turn");
+        assert_eq!(targeting_refusal(false, 2, Some(2)), "");
+        assert_eq!(targeting_refusal(false, 2, None), "");
+        assert!(targeting_enemy(1, 2, false, true, 1, false));
+        assert!(!targeting_enemy(1, 1, false, true, 1, false));
+        assert!(!targeting_enemy(1, 2, false, true, 0, false));
+        assert!(!targeting_enemy(1, 2, false, true, 1, true));
+        assert!(!targeting_enemy(1, 2, false, false, 1, false));
+        assert!(targeting_enemy(1, 1, true, false, 0, true));
+    }
+
+    #[test]
+    fn volley_guards_bound_both_stats_and_keep_a_living_hero_from_epoch_73() {
+        for value in [i64::MIN, 0, 1, 2, 4, 6, 7, i64::MAX] {
+            let legal = matches!(value, 2 | 4 | 6);
+            assert_eq!(has_statline(value, 6), legal);
+            assert_eq!(has_statline(2, value), legal);
+        }
+        assert!(activation_unit_gone(0, [0, 1], 72));
+        assert!(!activation_unit_gone(0, [0, 1], 73));
+        assert!(activation_unit_gone(0, [0, 0], 73));
+        assert!(!activation_unit_gone(1, [], 72));
+        assert!(!activation_unit_gone(1, [], 73));
+    }
 
     /// A `Placed` without walked paths.
     fn placed(at: Vec<[f64; 3]>) -> Input {
@@ -1946,6 +2333,40 @@ mod tests {
     /// The fixture's choice id: stable (the shooter's and the target's roster keys).
     const TAKEDOWN_ID: &str = "takedown_model:a:b";
 
+    #[test]
+    fn a_joined_hero_supplies_the_host_pick_and_hits_the_chosen_model() {
+        let (mut st, mut statics) = takedown_line();
+        statics[1].shoot = std::mem::take(&mut statics[0].shoot);
+        statics[1].ctx.quality = 2;
+        let ask = |st: &State| {
+            let t = [Begin, intent(HOLD, Some("b")), Input::Choice { id: TAKEDOWN_ID.into(), option: String::new() }];
+            step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, true)
+        };
+        match ask(&st) {
+            ActStep::NeedChoice { id, options, owner, .. } => {
+                assert_eq!((id.as_str(), owner.as_str()), (TAKEDOWN_ID, "a"));
+                assert_eq!(options, ["slot:0", "slot:1"]);
+            }
+            other => panic!("missing joined pick: {other:?}"),
+        }
+        let mut t = vec![Begin, intent(HOLD, Some("b")), Input::Choice { id: TAKEDOWN_ID.into(), option: "slot:0".into() }];
+        loop {
+            match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+                ActStep::NeedRoll { kind, faces, .. } => t.push(Faces(vec![if kind == "attack" { 6 } else { 1 }; faces])),
+                ActStep::Done { state, .. } => {
+                    assert_eq!(state.wounds[2], [2, 3]);
+                    break;
+                }
+                other => panic!("expected the joined volley: {other:?}"),
+            }
+        }
+        st.alive[1] = 0;
+        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+        st.alive[1] = 1;
+        st.wounds[2] = vec![3, 0];
+        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+    }
+
     /// One choice point: without a `Choice` the automatic pick stands (the last living slot); with
     /// `Input::Choice` answered, the OTHER model takes the Takedown wound. RED: drop the answer ->
     /// both runs equal; accept any slot -> the default's model is named again.
@@ -2148,7 +2569,7 @@ mod tests {
         assert_eq!(end(run(Some(&format!("slot:{spared},slot:{spared}")))), want, "{id}: the owner's answer piles them on the spared model");
     }
 
-    /// The core names the Utility Buff family on the step path in the table's words (`_solo_apply_utility_buffs`): the pick line
+    /// The core names the Utility Buff family on the step path in the table's words (`sim::tray_utility_buff`): the pick line
     /// and the Precision Debuff's own line, so a taken activation needs no table beat to log the rule. RED: drop the `say` -> no
     /// "Precision Debuff:" line on the step path.
     #[test]
@@ -2394,6 +2815,24 @@ mod tests {
         assert!(!rush_blocks_shooting(effective_kind(RUSH, &[[0.; 3]], None)));
     }
 
+    #[test]
+    fn rush_shot_offer_reads_the_latest_placement_and_quick_shot() {
+        let (mut st, mut statics) = volley_line();
+        let shift = |inches: f64| placed(st.positions[0].iter().map(|p| [p[0] + inches * INCHES_TO_METERS, p[1], p[2]]).collect());
+        let moved = [Begin, shift(8.0)];
+        let ask = |kind, t: &[Input]| rush_shot_refusal(&statics, &st, 0, kind, t);
+        assert_eq!(ask(RUSH, &moved).as_deref(), Some("a rushed this activation - it cannot shoot."));
+        assert_eq!(ask(ADVANCE, &moved), None);
+        assert_eq!(ask(RUSH, &[Begin]), None);
+        assert_eq!(ask(RUSH, &[Begin, shift(8.0), shift(0.05)]), None);
+        statics[0].quick_shot_active = true;
+        assert_eq!(rush_shot_refusal(&statics, &st, 0, RUSH, &moved), None);
+        statics[0].quick_shot_active = false;
+        st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+            move_mod: 0, range_in: 0, grants_rule: Rc::from("Quick Shot"), scope: Rc::from("shooting"), attackers: false, once: false, game: false, name: Rc::from("Gift") });
+        assert_eq!(rush_shot_refusal(&statics, &st, 0, RUSH, &moved), None);
+    }
+
     /// O3: a unit that moved as a Rush cannot shoot (RED: drop the Rush check).
     #[test]
     fn a_rush_cannot_shoot() {        let (st, statics) = volley_line();
@@ -2404,6 +2843,45 @@ mod tests {
             other => panic!("expected the O3 refusal, got {other:?}"),
         }
     }
+
+    fn human_rush_shot(rule: &str, allowed: bool) {
+        let epoch = 149;
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        let printed = if rule.is_empty() { String::new() } else { format!("\"{rule}\"") };
+        let header = crate::read_act_header(&r#"{"kind":"header","knobs":{},"profiles":{
+            "a":{"unit_id":"a","name":"Runner","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,
+            "caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"lust_disciples",
+            "special_rules":[RULE],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},
+            "weapons":[{"name":"Rifle","range":24,"attacks":1,"count":1,"ap":0,"rules":[]}]}}}"#.replace("RULE", &printed)).unwrap();
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        statics[0] = UnitStatic::build_for(&mut reg, header.profiles.get("a").unwrap(), epoch);
+        assert_eq!(statics[0].quick_shot_active, allowed);
+        st.positions[0] = vec![[0.0; 3]];
+        let t = vec![Begin, placed(vec![[0.0, 0.0, -8.0 * INCHES_TO_METERS]]), intent(RUSH, Some("b"))];
+        // The human step binding enables moved shooting and asks the board for sight.
+        let run = |rules_epoch| finish_with(&statics, &st, Seams { rules_epoch, moved_shoot: true, sighting: true, ..seams() }, t.clone());
+        let refused = |step: ActStep| match step {
+            ActStep::Refused { index, reason } => assert_eq!((index, reason.as_str()), (2, "Runner rushed this activation - it cannot shoot.")),
+            other => panic!("expected Rush refusal, got {other:?}"),
+        };
+        refused(run(epoch - 1));
+        let step = run(epoch);
+        if !allowed {
+            return refused(step);
+        }
+        let ActStep::Done { state, lines, .. } = step else { panic!("{rule}: {step:?}") };
+        assert_eq!(state.alive[2], 2, "one hit on a supplied 6 and a failed save on 1");
+        assert_eq!(lines.iter().filter(|l| l.text == "Quick Shot: Runner shoots after its Rush action").count(), 1);
+    }
+
+    #[test]
+    fn human_rush_shot_native() { human_rush_shot("Quick Shot", true); }
+
+    #[test]
+    fn human_rush_shot_aura() { human_rush_shot("Quick Shot Aura", true); }
+
+    #[test]
+    fn human_rush_shot_plain() { human_rush_shot("", false); }
 
     /// Not moving is Hold: a Rush with no placement resolves as the Hold run, die for die.
     #[test]
@@ -2570,39 +3048,59 @@ mod tests {
         }
     }
 
-    /// CC-5c: the cast die and the lines up to it, byte for byte the table's (golden_cast_effects `buff_self` / `casting_once`).
-    /// The die is kind "cast", count 1, the caster's; the activating unit's name is on the announce line, the caster's on the
-    /// needs line (a joined hero casts: the activating "Mystic" announces, "Hero" needs). A failed die is taken: its result line, the tokens paid, the
-    /// casting once-record spent; a success is refused. RED: boost / interference left out of the target, the base not moved by
-    /// the net first, the once-record kept, the die's kind or owner changed.
+    /// One declaration before the die. A joined hero owns the roll and names its host.
     #[test]
     fn a_cast_asks_its_die_and_says_the_tables_lines_up_to_it() {
         let (mut st, statics) = die_line();
         let spell = |c: CastInput| [Begin, intent(HOLD, None), Input::Cast(CastInput { base: 4, threshold: c.threshold.max(1), ..c })];
-        // a plain cast: asked first, the lines said before the starved draw are the announce and the needs line
+        // The declaration includes cost and target before the first roll.
         let ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &spell(bolt(0)), true) else { panic!("asks the die") };
         let said = lines.iter().map(|l| (l.rule, l.side, l.text.as_str())).collect::<Vec<_>>();
         assert_eq!((index, faces, kind, count, target, owner.as_str(), owner_key.as_str()), (0, 1, "cast", 1, 4, "Mystic", "a"));
-        assert_eq!(said, [("cast", 0, "Mystic casts Bolt at Foe"), ("cast", 0, "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)")]);
+        assert_eq!(said, [("cast", 0, "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)")]);
         // a failed die is taken: the result line, the tokens paid, nothing else changes
         let (done, asked) = answer_dice(&statics, &st, spell(bolt(0)).to_vec(), &[1]);
         let ActStep::Done { state, lines, .. } = done else { panic!("a failed cast is taken: {done:?}") };
+        assert_eq!(lines.iter().filter(|l| l.text.contains(": cast roll ")).count(), 1);
         assert_eq!(lines.last().map(|l| l.text.as_str()), Some("Bolt: cast roll 1 vs 4+ \u{2014} FAILED"));
         assert_eq!((state.casts.clone(), asked), (vec![3, 2, 0, 0], 1));
         // CC-8b: an effect-less buff resolves to Done; a damage spell without hits is taken too
         assert!(matches!(answer_dice(&statics, &st, spell(ward(0)).to_vec(), &[6]).0, ActStep::Done { .. }));
         assert!(matches!(answer_dice(&statics, &st, spell(bolt(0)).to_vec(), &[6]).0, ActStep::Done { .. }), "hits 0: nothing to save");
-        // a joined hero casts: the activating unit's name announces, the hero's names the cast; boost and interference move the target 4 -> 3
+        // A joined hero casts with its host named once; boost and interference move the target 4 -> 3
         let hero = CastInput { caster: "ah".into(), boost: 2, boost_sources: vec![("ah".into(), 2)], interference: 1, interference_sources: vec![("bh".into(), 1)], threshold: 2, ..bolt(0) };
         st.casts = vec![4, 4, 0, 1];
         let ActStep::NeedRoll { target, owner, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &spell(hero), true) else { panic!("asks the die") };
         assert_eq!((target, owner.as_str()), (3, "Hero"));
-        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Mystic casts Bolt at Foe", "Hero casts Bolt at Foe \u{2014} needs 3+ (2 tokens, +2 boost, -1 interference)"]);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Hero (with Mystic) casts Bolt at Foe \u{2014} needs 3+ (2 tokens, +2 boost, -1 interference)"]);
     }
 
-    /// CC-5c: the lines before the cast die and the die's own shape equal CC-2's goldens (`golden_cast_effects.json`: `buff_self`,
-    /// `boost_interference`, `casting_once`, recorded from the table with the core off), line for line: the core's lines are the
-    /// golden's but for the tray's own "AI (...)" line and the result line (said after the die).
+    #[test]
+    fn one_declaration_names_every_standing_target_in_order() {
+        let (st, mut statics) = die_line();
+        statics[0].spells[0].target_count = 2;
+        statics[3].name = "Guard".into();
+        let cast = CastInput { targets: vec!["b".into(), "bh".into()], base: 4, threshold: 1, ..bolt(0) };
+        let (done, asked) = answer_dice(&statics, &st, vec![Begin, intent(HOLD, None), Input::Cast(cast)], &[1]);
+        let ActStep::Done { lines, .. } = done else { panic!("{done:?}") };
+        assert_eq!(asked, 1);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), [
+            "Mystic casts Bolt at Foe, Guard — needs 4+ (1 token)", "Bolt: cast roll 1 vs 4+ — FAILED",
+        ]);
+    }
+
+    /// The archived casts also printed a short announcement directly before the same
+    /// declaration with its cost. Keep every other line, including the complete declaration.
+    fn cast_golden_lines(mut lines: Vec<String>) -> Vec<String> {
+        if let Some(i) = lines.windows(2).position(|pair| {
+            pair[0].contains(" casts ") && pair[1].starts_with(&format!("{} — needs ", pair[0]))
+        }) {
+            lines.remove(i);
+        }
+        lines
+    }
+
+    /// The declaration, modifiers and die still match the recorded casts before the roll.
     #[test]
     fn the_lines_before_the_die_equal_the_cc2_goldens() {
         use crate::mods::LiveMod;
@@ -2623,7 +3121,7 @@ mod tests {
             let ActStep::NeedRoll { count, target, owner, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) else { panic!("{scenario}: asks the die") };
             let ours: Vec<String> = lines.iter().map(|l| format!("COMBAT|{}", l.text)).collect();
             let want: Vec<String> = case["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).take_while(|l| !l.starts_with("COMBAT|AI (")).collect();
-            assert_eq!(ours, want, "{scenario}");
+            assert_eq!(ours, cast_golden_lines(want), "{scenario}");
             assert!(case["extra"]["rolls"][0].as_str().unwrap().starts_with(roll), "{scenario}: {:?}", case["extra"]["rolls"]);
             assert_eq!(format!("cast|attack|{count}x{target}+|AI ({owner})|"), roll, "{scenario}");
             seen += 1;
@@ -2697,7 +3195,6 @@ mod tests {
             // main.gd:5639 prints "(%s)" around str(Vector3), which carries its own parens
             "Spell Conduit: Mystic casts as if standing at Relay ((0.508, 0.0, 0.3048))",
             "+1 to casting rolls (Spell Conduit +1) \u{2014} Mystic casts on 3+ (base 4+)",
-            "Mystic casts Bolt at Foe",
             "Mystic casts Bolt at Foe \u{2014} needs 3+ (1 token)",
         ]);
         assert!(matches!(answer_dice(&statics, &st, t.clone(), &[1]).0, ActStep::Done { .. }), "a failed conduit cast is taken");
@@ -2939,7 +3436,7 @@ mod tests {
             assert_eq!(asked, want_rolls, "{name} {seed}: the rolls");
             let ours: Vec<String> = lines.iter().map(|l| format!("COMBAT|{}", l.text)).collect();
             let want: Vec<String> = case["lines"].as_array().unwrap().iter().map(text).filter(|l| !l.starts_with("COMBAT|AI (")).collect();
-            assert_eq!(ours, want, "{name} {seed}: the lines");
+            assert_eq!(ours, cast_golden_lines(want), "{name} {seed}: the lines");
             let foe = &case["final"][1];
             let mut dead: Vec<i64> = landings.iter().filter(|l| l.unit == 2).flat_map(|l| l.models.iter().filter(|m| m.dead).map(|m| m.slot as i64)).collect();
             dead.sort();
@@ -2964,7 +3461,7 @@ mod tests {
         let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![4, 3, 1, 4, 1, 6], vec![6]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("taken, got {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|6x4+|Foe", "spell_morale|1x4+|Foe"]);
-        let said: Vec<&str> = lines.iter().map(|l| l.text.as_str()).skip(3).collect();
+        let said: Vec<&str> = lines.iter().map(|l| l.text.as_str()).skip(2).collect();
         assert_eq!(said, ["Cover does not apply to spell damage (its +1 is against shooting) \u{2014} Foe saves on 4+", "Foe saves on 4+", "Foe takes 3 wounds (3/6)", "Foe loses 3 models (3/6)", "Foe passes morale"]);
         assert_eq!((state.alive[2], state.shaken[2]), (3, false));
     }
@@ -3033,7 +3530,7 @@ mod tests {
         let (done, asked) = replay(&statics, &st, cast, &[vec![6], vec![1, 1], vec![6, 1], vec![5]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("taken, got {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x4+|Foe", "spell_defense|2x4+|Guard", "spell_morale|1x4+|Guard"]);
-        assert_eq!(lines.iter().map(|l| l.text.as_str()).skip(3).collect::<Vec<_>>(), ["Foe saves on 4+", "Foe takes 2 wounds (4/6)", "Foe loses 2 models (4/6)", "Guard saves on 4+", "Guard takes 1 wound (1/2)", "Guard loses a model (1/2)", "Guard passes morale"]);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).skip(2).collect::<Vec<_>>(), ["Foe saves on 4+", "Foe takes 2 wounds (4/6)", "Foe loses 2 models (4/6)", "Guard saves on 4+", "Guard takes 1 wound (1/2)", "Guard loses a model (1/2)", "Guard passes morale"]);
         assert_eq!((state.alive[2], state.alive[3], state.shaken[3]), (4, 1, false));
     }
 
@@ -3112,7 +3609,7 @@ mod tests {
         let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![1, 1], vec![6]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("taken, got {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x4+|Foe", "spell_morale|1x4+|Foe"]);
-        assert!(lines.iter().any(|l| l.text.starts_with("Foe is at half its tough value (2/4) — morale test")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text.starts_with("Foe is at half its tough value or less (2/4) — morale test")), "{lines:?}");
         assert_eq!((state.wounds[2][0], state.shaken[2]), (2, false));
     }
 
@@ -3152,7 +3649,7 @@ mod tests {
             let (done, asked) = replay(&statics, &st, cast, &groups);
             let ActStep::Done { state, lines: got_lines, .. } = done else { panic!("seed {}: {done:?}", case["seed"]) };
             assert_eq!(asked, want_rolls, "seed {}: rolls", case["seed"]);
-            let ours: Vec<String> = got_lines.iter().skip(3).map(|l| format!("COMBAT|{}", l.text)).collect();
+            let ours: Vec<String> = got_lines.iter().skip(2).map(|l| format!("COMBAT|{}", l.text)).collect();
             let save_at = lines.iter().position(|l| *l == "COMBAT|Def saves on 4+").unwrap();
             let want: Vec<String> = lines[save_at..].iter().filter(|l| !l.starts_with("COMBAT|AI (")).map(|l| (*l).to_string()).collect();
             assert_eq!(ours, want, "seed {}: lines", case["seed"]);
@@ -3285,7 +3782,7 @@ mod tests {
         let (ActStep::Done { state: picked_st, lines, .. }, _) = run(&["Deadly(2)"], Some("slot:1,slot:0")) else { panic!("picked") };
         assert_eq!((&picked_st.positions[2], &picked_st.wounds[2]), (&vec![start.positions[2][0]], &vec![3]), "picked kills slot 1, slot 0 untouched");
         assert!(lines.iter().any(|l| l.text == "Deadly(2): 2 unsaved \u{00d7}2, no carry-over \u{2192} 3 wounds dealt (Test Bolt)"), "{lines:?}");
-        assert!(lines.iter().any(|l| l.text.starts_with("Deadly(2): 1 wound finish the already-wounded Tough model first")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text.starts_with("Deadly(2): 1 wound goes to the already-wounded Tough model first")), "{lines:?}");
         assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "forced wound took no pick: {lines:?}");
 
         // Plain spell (non-Deadly): "slot:1,slot:1" wounds slot 1 (leaving slot 0 at 3, slot 1 at 1) instead of automatic slot 0.
@@ -3480,7 +3977,7 @@ mod tests {
             let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], save_faces.clone()]);
             let ActStep::Done { state, lines: got_lines, .. } = done else { panic!("seed {}: {done:?}", case["seed"]) };
             assert_eq!(asked, ["cast|1x2+|Mystic".into(), format!("spell_defense|{}x4+|Def", save_faces.len())]);
-            let ours: Vec<String> = got_lines.iter().skip(3).map(|l| format!("COMBAT|{}", l.text)).collect();
+            let ours: Vec<String> = got_lines.iter().skip(2).map(|l| format!("COMBAT|{}", l.text)).collect();
             let save_at = lines.iter().position(|l| *l == "COMBAT|Def saves on 4+").unwrap();
             let want: Vec<String> = lines[save_at..].iter().filter(|l| !l.starts_with("COMBAT|AI (")).map(|l| (*l).to_string()).collect();
             assert_eq!(ours, want, "seed {}: lines", case["seed"]);
@@ -3716,7 +4213,7 @@ mod tests {
             assert_eq!(asked, want_rolls, "{name} {seed}: rolls");
             let ours: Vec<String> = lines.iter().map(|l| format!("COMBAT|{}", l.text)).collect();
             let want: Vec<String> = case["lines"].as_array().unwrap().iter().map(text).filter(|l| !is_table_line(l)).collect();
-            assert_eq!(ours, want, "{name} {seed}: lines");
+            assert_eq!(ours, cast_golden_lines(want), "{name} {seed}: lines");
             let mods_arr = case["extra"]["mods"].as_array().unwrap();
             let want_a: Vec<String> = mods_arr[0][1].as_array().unwrap().iter().map(text).collect();
             let want_b: Vec<String> = mods_arr[1][1].as_array().unwrap().iter().map(text).collect();
@@ -4230,7 +4727,7 @@ mod tests {
 
     /// CC-9c: an `open` cast is refused while no interference probe/answer is present; with a probe it opens
     /// `NeedChoice { id: "interference:<seq>:<caster>:<slot>", options: "0".."pool", owner: first_pool_unit, lines, landings }`
-    /// carrying the cast's announce and needs lines; answering 1 spends in list order, logs the table's interference line
+    /// carrying the cast declaration; answering 1 spends in list order, logs the table's interference line
     /// and raises the target by +1; answering 2 spills to the second payer in list order; answering 0 leaves target and
     /// tokens unchanged (O3); bad / out-of-range options are refused at the Choice's index.
     #[test]
@@ -4264,7 +4761,7 @@ mod tests {
                 assert!(landings.is_empty());
                 assert_eq!(
                     lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
-                    ["Mystic casts Bolt at Foe", "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)"]
+                    ["Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)"]
                 );
             }
             other => panic!("expected interference NeedChoice, got {other:?}"),
@@ -4857,6 +5354,110 @@ mod tests {
         assert_eq!(go(ADVANCE, vec![]), refusal("placement does not match the unit's models"));
     }
 
+    #[test]
+    fn aircraft_advance_adds_thirty_even_when_shaken_from_epoch_152() {
+        let (mut st, statics) = squad_line();
+        let epoch = crate::acts::PENDING_EPOCH_AIRCRAFT_ADVANCE;
+        let fly = |st: &State, e, inches| go_at(st, &statics, &Terrain::default(), e, ADVANCE, east(inches)[0]);
+        let old = refusal("Squad: a model moved 30.0\" - the Advance allowance is 6.0\".");
+        assert_eq!(fly(&st, epoch, 30.0), old, "ordinary unit");
+        st.aircraft[0] = true;
+        assert_eq!(fly(&st, epoch - 1, 30.0), old);
+        assert_eq!(fly(&st, epoch, 36.0), OK);
+        assert_eq!(fly(&st, epoch, 37.0), refusal("Squad: a model moved 37.0\" - the Advance allowance is 36.0\"."));
+        st.bands[0] = Bands { advance: 8.0, rush: 16.0, charge: None };
+        let a = allowance(&statics, &st, 0, Seams { rules_epoch: epoch, ..seams() }, &Terrain::default());
+        assert_eq!((a.advance, a.rush, a.charge), (38.0, 16.0, 16.0));
+        assert_eq!(a.widened_by, ["Aircraft"]);
+
+        st.bands[0] = Bands { advance: 6.0, rush: 12.0, charge: None };
+        st.shaken[0] = true;
+        assert_eq!(fly(&st, epoch - 1, 30.0), old);
+        assert_eq!(fly(&st, epoch, 30.0), OK);
+        assert_eq!(fly(&st, epoch, 31.0), refusal("Squad: a model moved 31.0\" - the Advance allowance is 30.0\"."));
+    }
+
+    #[test]
+    fn aircraft_passage_may_share_ground_but_not_leave_the_table() {
+        let (mut st, _) = squad_line();
+        st.aircraft[0] = true;
+        st.positions[0] = east(4.0);
+        st.positions[2] = east(4.0);
+        let t = container_board();
+        let illegal = |st: &State, epoch| crate::mv::legal::rest_illegal(st, &t, &[0], epoch);
+        let old = illegal(&st, 153);
+        assert!(old.iter().any(|i| i.kind == "overlap"));
+        assert!(old.iter().any(|i| i.kind == "forbidden_rest"));
+        assert!(illegal(&st, 154).is_empty());
+        st.positions[0] = east(38.0);
+        assert!(illegal(&st, 154).iter().any(|i| i.kind == "off_board"));
+    }
+
+    #[test]
+    fn aircraft_passage_requires_an_advance() {
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        for kind in [HOLD, RUSH] {
+            let inputs = [Begin, intent(kind, None)];
+            let ask = |rules_epoch| step_activation(&stats, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &inputs, true);
+            assert!(matches!(ask(153), ActStep::Done { .. }));
+            assert!(matches!(ask(154), ActStep::Refused { reason, .. } if reason.contains("Aircraft")));
+        }
+    }
+
+    #[test]
+    fn aircraft_passage_checks_the_joined_route() {
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
+            &Drop { mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
+        assert_eq!(go([2.0, 0.0], 154, true), OK);
+        let back = Input::Placed { at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
+        let steps = [Begin, back, intent(ADVANCE, None)];
+        let ask = |rules_epoch| step_activation(&stats, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &steps, true);
+        assert!(matches!(ask(153), ActStep::Done { .. }));
+        assert!(matches!(ask(154), ActStep::Refused { reason, .. } if reason.contains("Aircraft")));
+        for mid in [[2.0, 1.0], [5.0, 0.0]] {
+            assert_eq!(go(mid, 153, true), OK);
+            assert!(matches!(go(mid, 154, true), Check::Refused { reason } if reason.contains("Aircraft")));
+            assert!(matches!(go(mid, 154, false), Check::Ok { lines } if lines.iter().any(|l| l.text.contains("Aircraft"))));
+        }
+    }
+
+    #[test]
+    fn aircraft_passage_ignores_climbs_difficult_and_solid_landings() {
+        use crate::terrain::{CellParams, PlainTerrain, TierGrid};
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        let house = Terrain::build(&PlainTerrain {
+            tiers: Some(TierGrid { nx: 24, nz: 16, cell_in: 3.0, level_in: vec![0.0; 384], ladders: vec![], stairs: vec![] }),
+            solid_cells: vec![8 * 24 + 13],
+            cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS, grid_rotation_degrees: 0.0 },
+            ..Default::default()
+        });
+        for (t, d) in [(&house, 4.0), (&house, 8.0), (&container_board(), 36.0), (&forest_bar_board(), 8.0)] {
+            let go = |e| go_at(&st, &stats, t, e, ADVANCE, east(d)[0]);
+            assert!(matches!(go(153), Check::Refused { .. }), "fixture {d}");
+            assert_eq!(go(154), OK);
+        }
+    }
+
+    #[test]
+    fn aircraft_passage_ignores_dangerous_on_a_placed_move() {
+        use crate::terrain::{CellParams, PlainTerrain, DANGEROUS};
+        let (mut st, stats) = squad_line();
+        st.aircraft[0] = true;
+        let t = Terrain::build(&PlainTerrain {
+            cells: vec![[16.0, 14.0, DANGEROUS as f64], [16.0, 15.0, DANGEROUS as f64]],
+            cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS, grid_rotation_degrees: 0.0 },
+            ..Default::default()
+        });
+        let ask = |rules_epoch| step_activation(&stats, &st, "a", &t, Seams { rules_epoch, ..seams() },
+            &[Begin, placed(east(4.0)), intent(ADVANCE, None)], true);
+        assert!(matches!(ask(153), ActStep::NeedRoll { kind: "dangerous", .. }));
+        assert!(matches!(ask(154), ActStep::Done { .. }));
+    }
+
     /// Heightfield plan step 13. A 4 x 4 board of 3 in cells (x, z from -6 to 6 in): the columns at x >= 0 are a 3 in tier, a
     /// ladder joins it in the row z -3..0, the rest of the border at x = 0 is a cliff. Unit "a" starts 2 in west of it.
     fn laddered_start(z_in: f64) -> (State, Vec<UnitStatic>, Terrain) {
@@ -5413,10 +6014,25 @@ mod tests {
         let (still, still_lines, _) = drive_done(&statics, &st, head(None), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
         assert!(still_lines.iter().any(|l| l.text.contains("Pierce +1 AP (over half range)")), "from the start: {still_lines:?}");
         assert_eq!(still.positions[0], start);
-        let (moved, lines, _) = drive_done(&statics, &st, head(Some(to)), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
+        let placed_cast = head(Some(to));
+        let (moved, lines, _) = drive_done(&statics, &st, placed_cast.clone(), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
         assert!(!lines.iter().any(|l| l.text.contains("Pierce +1 AP")), "from the placement (5\"): {lines:?}");
         assert_eq!(moved.positions[0], start, "the board keeps the caster on its start for the later intent");
         assert!(moved.casts[0] < st.casts[0], "the cast's tokens are spent on the answer's board");
+        let rows = step_delta(&st, &moved, "a", &placed_cast);
+        let caster = rows.iter().find(|row| row.key == "a").unwrap();
+        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round")));
+        assert_eq!(caster.stamps.len(), stamps_of(&st, 0).len() - 2);
+        let stationary = step_delta(&st, &still, "a", &head(None));
+        assert_eq!(stationary.iter().find(|row| row.key == "a").unwrap().stamps, stamps_of(&still, 0));
+        let mut changed = moved.clone();
+        changed.act_moved_round[0] += 1;
+        changed.shaken[2] = !st.shaken[2];
+        let rows = step_delta(&st, &changed, "a", &placed_cast);
+        let caster = rows.iter().find(|row| row.key == "a").unwrap();
+        assert!(caster.stamps.contains(&("act_moved_round", changed.act_moved_round[0])));
+        assert!(!caster.stamps.iter().any(|(key, _)| *key == "moved_round"));
+        assert_eq!(rows.iter().find(|row| row.key == st.roster.keys[2]).unwrap().stamps, stamps_of(&changed, 2));
         let ActStep::Refused { index, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &head(Some(vec![[0.0; 3]; 9])), true) else {
             panic!("a placement of the wrong size is refused")
         };
@@ -5689,6 +6305,10 @@ mod human_charge_tests;
 mod volley_shots_tests;
 
 #[cfg(test)]
+#[path = "tests/activation_drag_admission.rs"]
+mod drag_admission_tests;
+
+#[cfg(test)]
 mod ruin_ledge_tests {
     use super::*;
     use crate::terrain::{CellParams, Obb, PlainTerrain, Slab, TierGrid};
@@ -5776,6 +6396,88 @@ mod ruin_floor_geometry_tests {
 #[cfg(test)]
 mod move_band_fold_tests {
     use super::fold_move_bands;
+    use super::{registry_move_bands, PrintedMovement};
+
+    fn row(name: &str, primitive: &str, params: serde_json::Value) -> (String, crate::rules::Entry) {
+        (name.into(), crate::rules::Entry { primitive: Some(primitive.into()), params, ..Default::default() })
+    }
+
+    #[test]
+    fn registry_preserves_printed_keys_charge_overrides_order_and_spell_floor() {
+        use serde_json::json;
+        let printed = PrintedMovement {
+            delta: [2, 8, -6], consumed: ["Quick", "Slow", "Rapid Rush"].map(String::from).into(),
+            applied: vec!["Quick".into(), "Rapid Rush".into()],
+        };
+        let rows = [
+            row("Slow Aura", "Slow", json!({"advance_mod": -2, "terrain_within_in": 1})),
+            row("Quick", "Quick", json!({"rush_mod": 2})),
+            row("Speed Feat", "Fast", json!({"uses_per_game": 1, "rush_mod": 10})),
+            row("Other", "Fast Aura", json!({"advance_mod": 3})),
+            row("Agile Aura", "Quick", json!({"advance_mod": 1.9, "rush_mod": 3, "charge_mod": 0})),
+            row("Agile", "Quick", json!({"advance_mod": 1})),
+            row("Lustbound", "Royal Legion", json!({"rush_mod": 5, "charge_only": true})),
+            row("Penalty", "Slow", json!({"advance_mod": -2, "rush_mod": -1})),
+        ];
+        let result = registry_move_bands(printed, rows, -1, 0, 76, [-8, -17], |_| panic!("skipped terrain"));
+        assert_eq!(result.bands, [0, 5, 1]);
+        assert_eq!(result.applied, ["Quick", "Rapid Rush", "Agile Aura", "Lustbound"]);
+        assert!(result.band_trace.is_empty());
+    }
+
+    #[test]
+    fn registry_unplaced_ethereal_leaves_its_key_for_the_next_alias() {
+        use serde_json::json;
+        let read = |stamp, epoch| registry_move_bands(PrintedMovement::default(), [
+            row("Ethereal", "Teleport", json!({"advance_mod": -6, "rush_mod": -6})),
+            row("Ethereal Aura", "Quick", json!({"advance_mod": 1})),
+        ], stamp, 9, epoch, [0; 2], |_| unreachable!());
+        let stale = read(8, 73);
+        assert_eq!(stale.bands, [7, 12, 12]);
+        assert_eq!(stale.applied, ["Ethereal Aura"]);
+        assert_eq!(stale.band_trace, "Ethereal: not placed — no movement penalty this activation");
+        let placed = read(9, 73);
+        assert_eq!(placed.bands, [0, 6, 6]);
+        assert!(placed.applied.is_empty());
+        assert_eq!(placed.band_trace, "Ethereal: placed — -6\"/-6\" for this activation");
+        assert_eq!(read(8, 72).bands, [0, 6, 6]);
+        assert!(read(8, 72).band_trace.is_empty());
+    }
+
+    #[test]
+    fn registry_missing_sample_preserves_the_previous_trace_and_terrain_misses_consume_the_key() {
+        use serde_json::json;
+        let read = |answer| {
+            let mut asks = Vec::new();
+            let result = registry_move_bands(PrintedMovement::default(), [
+                row("Ethereal", "Teleport", json!({"advance_mod": -6, "rush_mod": -6, "terrain_within_in": 9})),
+                row("Grounded Speed", "Fast", json!({"advance_mod": 2, "rush_mod": 4, "terrain_within_in": 1.5})),
+                row("Grounded Speed Aura", "Fast", json!({"advance_mod": 9, "terrain_within_in": 2})),
+            ], -1, 7, 76, [0; 2], |within| { asks.push(within); answer });
+            assert_eq!(asks, [1.5]);
+            result
+        };
+        let missing = read(None);
+        assert_eq!(missing.bands, [6, 12, 12]);
+        assert_eq!(missing.band_trace, "Ethereal: not placed — no movement penalty this activation");
+        let open = read(Some(false));
+        assert_eq!(open.bands, [6, 12, 12]);
+        assert!(open.applied.is_empty());
+        assert_eq!(open.band_trace, "Grounded Speed: in the open -> no bonus");
+        let near = read(Some(true));
+        assert_eq!(near.bands, [8, 16, 16]);
+        assert_eq!(near.applied, ["Grounded Speed"]);
+        assert_eq!(near.band_trace, "Grounded Speed: within 1\" of terrain -> +2\"/+4\"");
+    }
+
+    #[test]
+    fn preview_truncates_each_bonus_before_adding_only_positive_inches() {
+        let raw = [4, 8, 8];
+        assert_eq!(super::human_preview_bands(raw, 0.75, -1.0), None);
+        assert_eq!(super::human_preview_bands(raw, 1.75, 3.75), Some([8, 12, 12]));
+        assert_eq!(super::human_preview_bands(raw, 1.0, -3.0), Some([5, 9, 9]));
+        assert_eq!(super::human_preview_bands(raw, -1.0, 3.0), Some([7, 11, 11]));
+    }
 
     #[test]
     fn recorded_bands_apply_only_a_positive_bonus_to_the_original_values() {
@@ -5786,6 +6488,14 @@ mod move_band_fold_tests {
         for bonus in [0.0, -0.5] {
             assert_eq!(super::simulation_bands(raw, bonus), None);
         }
+    }
+
+    #[test]
+    fn widening_names_keep_first_exact_spelling_and_skip_non_bonuses() {
+        let printed = ["Quick", "", "Quick", "Rapid Rush"].map(String::from);
+        let registry = ["Slow", "Quick", "Agile Aura", "Agile", "quick", "", "Agile Aura", "Slow"].map(String::from);
+        assert_eq!(super::move_band_rules(&printed, &registry, &[0, 1, 1, 1, 1, 1, 1, 1]),
+            ["Quick", "Rapid Rush", "Agile Aura", "Agile", "quick", "Slow"]);
     }
 
     /// `move_bands_for_props`'s final assembly (`NmlCore.fold_move_bands`): the spell offsets join the printed bands,

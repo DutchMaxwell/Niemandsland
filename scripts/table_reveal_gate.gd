@@ -24,6 +24,11 @@ var _main: Node = null
 var _mode := ""
 
 
+## Count the scene load once alongside the table steps. Both producers feed the same bar.
+static func loading_progress(scene_fraction: float, completed: int = 0) -> float:
+	return (clampf(scene_fraction, 0.0, 1.0) + completed) / (1 + STAGES.size())
+
+
 ## Starts the gate under `main` for `mode`: "new" (a table from the setup), "load" or "join".
 static func start(main: Node, mode: String) -> TableRevealGate:
 	var gate := TableRevealGate.new()
@@ -39,6 +44,7 @@ func _watch(main: Node, mode: String) -> void:
 	for overlay: Node in get_tree().get_nodes_in_group("transition_overlay"):
 		if overlay.has_method("set_stages"):
 			overlay.set_stages(PackedStringArray(STAGES))
+			overlay.set_progress(loading_progress(1.0))
 	_table = main.get("table")
 	if mode != "new":  # a new table counts from its size (the direct chooser may stand open for long)
 		_start_cap()
@@ -122,7 +128,7 @@ func _show(stage: String) -> void:
 	for overlay: Node in get_tree().get_nodes_in_group("transition_overlay"):
 		if overlay.has_method("set_stage"):
 			overlay.set_stage(stage)
-			overlay.set_progress(ratio)
+			overlay.set_progress(loading_progress(1.0, done.size()))
 
 
 func _reveal(by_cap: bool) -> void:

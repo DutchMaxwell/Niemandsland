@@ -22,7 +22,7 @@ use crate::logline::Category;
 
     /// Per supplied volley: the threshold line before the save dice (stamp 1, main.gd:9823), then at the
     /// landing's stamp (2, before the morale die) the wounds that landed and the models lost, in
-    /// `_solo_apply_wounds`'s order (main.gd:16582-16600). RED: drop a plural `s` and a case fails.
+    /// the table's order (`sim::land_chain_report_said`). RED: drop a plural `s` and a case fails.
     #[test]
     fn a_supplied_volley_says_the_tables_save_and_casualty_lines() {
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
@@ -36,7 +36,7 @@ use crate::logline::Category;
             (10, 1, 3, 6, &[]), // every save holds: no wound, no line (main.gd:16533)
             (10, 1, 10, 1, &["Def takes 10 wounds (0/10)", "Def destroyed"]),
             // NML-1091: one Tough model counts wounds; left at 1 of 3 it is at half, and the table names the test it then rolls
-            (1, 3, 2, 1, &["Def takes 2 wounds (1/3 wounds)", "Def is at half its tough value (1/3) — morale test ({cite})"]),
+            (1, 3, 2, 1, &["Def takes 2 wounds (1/3 wounds)", "Def is at half its tough value or less (1/3) — morale test ({cite})"]),
         ];
         for (models, wounds, hits, save_face, said) in cases {
             let (st, statics) = att_def(models, wounds);

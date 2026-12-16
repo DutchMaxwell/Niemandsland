@@ -15,7 +15,7 @@ const SCENARIO := "res://test/parity/scenarios/shoot/plain.json"
 const PINNED := {
 	0: "Def: 7 hits → 5 wounds land — Def loses 5 models",   # plural counts, half strength, the morale test fails
 	57: "Def: 7 hits → 7 wounds land — Def loses 7 models",   # no save holds, the morale test passes
-	49: "Def: 1 hit → 1 wound land — Def loses 1 model",   # the singular forms: one hit, one wound, a model
+	49: "Def: 1 hit → 1 wound lands — Def loses 1 model",   # the singular forms: one hit, one wound, a model
 }
 
 var _runner: GdUnitSceneRunner
@@ -37,7 +37,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -52,7 +51,6 @@ func _door_toast(sc: Dictionary, seed_value: int) -> String:
 	_main.solo_ai_slots = {1: true, 2: true}   # both seats AI: the saves roll without a prompt
 	_main.solo_controller.ai_slot = int(sc["attacker"]["player"])
 	_main.solo_controller.human_slot = int(sc["defender"]["player"])
-	CoreActivation._env = 1
 	var runs := CoreActivation.ai_runs
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
 	await _main._run_ai_shooting(ActIntent.blank_report(att))

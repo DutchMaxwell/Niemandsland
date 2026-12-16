@@ -2,6 +2,15 @@
     use crate::state::{Bands, Mods, MoveBands, Profile, Profiles, Roster};
     use std::collections::HashMap;
 
+    #[test]
+    fn animated_move_stamps_each_path_owner_at_first_appearance() {
+        // Two models of the host, a joined hero and unowned entries. No animation clock.
+        assert_eq!(animated_move_stamps(3, &[0, 27, -42, 27, 0, -42]), [(1, 3), (2, 3)]);
+        assert_eq!(animated_move_stamps(4, &[27]), [(0, 4)]);
+        assert!(animated_move_stamps(4, &[]).is_empty());
+        assert!(animated_move_stamps(4, &[0]).is_empty());
+    }
+
     /// Four 1"-radius single-model units on one line: a charger host (unit 0)
     /// with a joined hero (unit 1) two inches in front of it, and a target host
     /// (unit 2) with a joined hero (unit 3) three inches in front of IT. The
@@ -107,6 +116,7 @@
             growth_strike_round: vec![-1; 4],
             second_wind_used: vec![false; 4], surprise_attack_used: vec![false; 4], teleport_used: vec![false; 4],
             reinforcement_used: vec![false; 4],
+            second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: 0,
             sidestep_budget: Default::default(),
@@ -1082,7 +1092,7 @@
     /// x in [3", 6"), z in [-3", 3") —
     /// a 3"-thick difficult block sitting squarely on the straight line from the
     /// unit to its destination, and NOT on the rigid landing spot, which is what
-    /// makes `_targets_in_difficult` (:5159) answer "route around it".
+    /// makes `targets_in` with `terrain::is_difficult` answer "route around it".
     fn forest_bar_board() -> crate::terrain::Terrain {
         // `type_at` indexes cells as `floor(inches / 3 + 15)` on this 72" x 48"
         // grid, so cell 16 is x in [3", 6") and cells 14/15 are z in [-3", 3").
@@ -1694,7 +1704,7 @@
             let model = sight::sight_matrix(&st, &terrain);
             assert!(model[2] && model[2 * n], "one model on each side has a clear lane");
 
-            // Knob OFF — `los_pairs` is the centre probe. `_los_clear` refuses and
+            // Knob OFF — `los_pairs` is the centre probe. `State::los_clear` refuses and
             // the resolve leaves the target untouched: bit-identical to a HOLD.
             let mut dark = st.clone();
             dark.los_pairs = Some(Rc::new(coarse));
@@ -1831,6 +1841,7 @@ mod mark_beneficiary;
 mod mark_consumers;
 mod mark_pins;
 mod range_grant_core;
+mod fallback_shot;
 mod vs_grant_marks;
 mod melee_gmc3;
 mod melee_reach_table;
@@ -1902,6 +1913,7 @@ mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
 mod split_fire;
+mod regiment_split_wound;
 mod strafing;
 mod terrain_debuff;
 mod traversal;
@@ -1957,6 +1969,7 @@ mod v36_w1_5b;
 mod v36_w1_trace;
 mod v36_g4r4_granted_bane;
 mod consolidate_plan;
+mod post_melee_separation;
 mod legal_rest;
 mod move_door_notes;
 mod versatile_reach;

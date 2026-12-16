@@ -8,6 +8,18 @@ var _main: Node
 var _roots: Array
 
 
+class Offers extends "res://scripts/main.gd":
+	var tape := []
+
+	func offer(carrier: GameUnit) -> bool:
+		return await _solo_try_spawn(carrier)
+
+	func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
+			reach_in: float, origin: String, pooled_casualty := false) -> bool:
+		tape.append([opr_army_manager.current_round, carrier.models.find(anchor), raw, reach_in, origin])
+		return tape.size() == 2   # decline the first, place the second, decline the retry
+
+
 func before_test() -> void:
 	Boot.arm_harness_mode()
 	_roots = Boot.root_children(get_tree())
@@ -52,6 +64,60 @@ func _spawned() -> Array:
 		return str(u.unit_properties.get("origin", "")) == "spawn")
 
 
+func test_identical_bearers_offer_in_slot_order_and_only_the_decline_returns() -> void:
+	var table: Offers = auto_free(Offers.new())
+	table.opr_army_manager = _main.opr_army_manager
+	table.opr_army_manager.current_round = 1
+	var carrier := _carrier()
+	var second := ModelInstance.from_dict(carrier.models[0].to_dict())
+	second.unit = carrier
+	second.node = carrier.models[0].node
+	carrier.models.append(second)
+	var raw := "Spawn(Hatchlings [3])"
+	var a := "0:" + raw
+	var b := "1:" + raw
+	carrier.unit_properties["ambush_reserve"] = true
+	assert_bool(await table.offer(carrier)).is_false()
+	assert_array(table.tape).is_empty()
+	assert_bool(carrier.unit_properties.has("spawn_offered_round")).is_false()
+	carrier.unit_properties["ambush_reserve"] = false
+	assert_bool(await table.offer(carrier)).is_true()
+	assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({a: 1, b: 1})
+	assert_dict(carrier.unit_properties.spawn_spent).is_equal({b: true})
+	var saved := GameUnit.from_dict(JSON.parse_string(JSON.stringify(carrier.to_dict())))
+	carrier.unit_properties = saved.unit_properties
+	assert_bool(await table.offer(carrier)).is_false()
+	table.opr_army_manager.current_round = 2
+	assert_bool(await table.offer(carrier)).is_false()
+	assert_array(table.tape).is_equal([[1, 0, raw, 6.0, "spawn"], [1, 1, raw, 6.0, "spawn"], [2, 0, raw, 6.0, "spawn"]])
+	assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({a: 2, b: 1.0})   # JSON loads the untouched stamp as a float
+	assert_dict(carrier.unit_properties.spawn_spent).is_equal({b: true})
+
+
+func test_failed_insertion_holds_only_this_round_and_success_survives_reload() -> void:
+	var carrier := _carrier()
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var scene := manager.object_manager
+	var created := []
+	manager.runtime_unit_created.connect(func(_unit: GameUnit, origin: String) -> void: created.append(origin))
+	var key := "0:Spawn(Hatchlings [3])"
+	var tape := []
+	for round_number in [1, 1, 2, 3]:
+		manager.current_round = round_number
+		if tape.is_empty():
+			manager.object_manager = null   # legal positions, but the scene cannot insert the unit
+		await _main.begin_activation(carrier)
+		manager.object_manager = scene
+		tape.append([carrier.unit_properties.spawn_offered_round.duplicate(),
+			carrier.unit_properties.spawn_spent.duplicate(), manager.get_all_game_units().size(), created.duplicate()])
+		if round_number == 2:
+			var restored := GameUnit.from_dict(JSON.parse_string(JSON.stringify(carrier.to_dict())))
+			carrier.unit_properties = restored.unit_properties
+	assert_array(tape).is_equal([
+		[{key: 1}, {}, 1, []], [{key: 1}, {}, 1, []],
+		[{key: 2}, {key: true}, 2, ["spawn"]], [{key: 2.0}, {key: true}, 2, ["spawn"]]])
+
+
 func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_named_log() -> void:
 	var carrier := _carrier()
 	assert_object(carrier).is_not_null()
@@ -62,6 +128,12 @@ func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_nam
 		return
 	var spawned := units[0] as GameUnit
 	assert_int(spawned.get_alive_count()).is_equal(3)
+	var points := PackedVector3Array()
+	for model in spawned.models:
+		points.append(model.node.global_position)
+	var round_number: int = _main.opr_army_manager.current_round
+	assert_that(ArrivalFacade.created_unit(spawned)).is_equal({"positions": points, "origin": "spawn",
+		"origin_round": round_number, "activated": false, "arrived": round_number})
 	assert_int(spawned.get_quality()).is_equal(5)
 	assert_bool(spawned.is_activated).is_false()
 	var bearer := carrier.models[0] as ModelInstance
@@ -123,6 +195,7 @@ func test_a_full_spawn_circle_places_nothing_and_says_so() -> void:
 	var text := ""
 	for entry in _main.battle_log.entries():
 		text += str(entry["text"]) + "\n"
+	assert_that(ArrivalFacade.creation("spawn", true, 3, true, PackedVector3Array(), 1)).is_equal({})
 	assert_str(text).contains("no legal placement")
 
 
@@ -135,3 +208,28 @@ func _wall_profile(n: int) -> OPRApiClient.OPRUnit:
 	p.game_system = "gf"
 	p.base_size_round = 25
 	return p
+
+
+func test_a_dead_spawn_anchor_cannot_commit_a_waiting_placement() -> void:
+	var carrier := _carrier()
+	var anchor := carrier.models[0] as ModelInstance
+	anchor.is_alive = false
+	var created := await ArrivalFacade.place_spawn(_main, carrier, anchor, "Spawn(Hatchlings [3])")
+	assert_bool(created).is_false()
+	assert_array(_main.opr_army_manager.get_all_game_units()).has_size(1)
+	assert_array(_spawned()).is_empty()
+
+
+func test_missing_profile_and_cancel_leave_no_new_unit() -> void:
+	var carrier := _carrier()
+	carrier.models[0].properties["special_rules"] = ["Spawn(Unknown [3])"]
+	await _main.begin_activation(carrier)
+	assert_array(_main.opr_army_manager.get_all_game_units()).has_size(1)
+	var messages := ""
+	for event in _main.battle_log.entries():
+		messages += str(event["text"])
+	assert_str(messages).contains("Unknown profile is unavailable")
+	var points := PackedVector3Array([Vector3.RIGHT, Vector3.ZERO, Vector3.LEFT])
+	assert_that(ArrivalFacade.creation("spawn", true, 0, true, points, 1)).is_equal({})
+	assert_that(ArrivalFacade.creation("spawn", true, 3, false, points, 1)).is_equal({})
+	assert_that(ArrivalFacade.creation("spawn", false, 3, true, points, 1)).is_equal({})

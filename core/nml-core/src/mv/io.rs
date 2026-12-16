@@ -172,8 +172,8 @@ struct PlainHeader {
 }
 
 /// The `opts` dictionary one `plan_unit_step` call was made with —
-/// solo_controller.gd:5979-6033, flattened by `MoveRecorder._flatten_opts`
-/// (move_recorder.gd:150).
+/// flattened by the recorder and read into `CallOpts`
+/// (see `call_of`).
 #[derive(Clone, Debug, Default)]
 pub struct CallOpts {
     pub radii: Vec<f64>,
@@ -265,8 +265,8 @@ pub struct PlainFlowEntry {
     taut: Vec<[f64; 2]>,
     walked: Vec<[f64; 2]>,
     deferred: bool,
-    /// trace v2, optional: the endpoint AFTER `_pull_into_placed`
-    /// (movement_planner.gd:1164), which trace v1 could not see because
+    /// trace v2, optional: the endpoint AFTER `flow::pull_into_placed`,
+    /// which trace v1 could not see because
     /// `trace_model` fires before the pull. Charges and deferred attempts never
     /// pull, so there it equals `walked`'s last point.
     #[serde(default, rename = "pull", alias = "pulled")]
@@ -282,11 +282,11 @@ pub struct PlainFlowEntry {
 #[derive(Clone, Debug)]
 pub struct FlowEntry {
     pub model: i64,
-    /// `_theta_star_b`'s returned polyline (world points, movement_planner.gd:1344).
+    /// `theta::theta_star_b`'s returned polyline (world points).
     pub theta: Vec<V2>,
     /// `string_pull` of it (movement_planner.gd:1461).
     pub taut: Vec<V2>,
-    /// `_walk_offset` of that (movement_planner.gd:1494).
+    /// `pull::walk_offset` of that.
     pub walked: Vec<V2>,
     /// This attempt sent the model to the back of the queue (movement_planner.gd:1138).
     pub deferred: bool,
@@ -296,8 +296,8 @@ pub struct FlowEntry {
     pub walk_spent: Option<f64>,
 }
 
-/// One popped node of one `_theta_star_b` search — trace v2,
-/// movement_planner.gd:1405-1409.
+/// One popped node of one `theta::theta_star_traced_bent` search — trace v2,
+/// see `theta::theta_search`.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct ThetaPop {
     /// `g[cur]` at the moment of the pop.
@@ -330,7 +330,7 @@ pub struct Trace {
     pub flow: Vec<FlowEntry>,
     pub untangle_swaps: Vec<[i64; 2]>,
     pub solve_passes: Vec<SolvePass>,
-    /// trace v2: one pop list per `_theta_star_b` call that ACTUALLY RAN a
+    /// trace v2: one pop list per `theta::theta_star_traced_bent` call that ACTUALLY RAN a
     /// search, in invocation order — the early-outs (movement_planner.gd:1355,
     /// :1364) record nothing, and `untangle_endpoints`' re-routes (:1235) append
     /// after every flow entry. There is no key linking a list to a flow entry;

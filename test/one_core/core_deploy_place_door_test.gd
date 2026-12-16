@@ -408,3 +408,80 @@ func test_deploy_place_filters_enemy_scouts_in_the_core() -> void:
 	assert_dict(live).is_not_empty()
 	var live_gap := ((live["spot"] as Vector2).distance_to(Vector2(0.0, -5.0 * IN2M)) - 0.032) / IN2M
 	assert_float(live_gap).override_failure_message("live deploy_spot AI Scout ignores enemy Scout via core (gap %.2f in)" % live_gap).is_less(9.0)
+
+
+func _vanguard_query(enemy: Array, epoch: int) -> Dictionary:
+	return {"unit": {"key": "AI Vanguard", "models": [[false, 32, 32, 1]], "scout": false, "ignores_terrain": false,
+			"vanguard": true, "place_in_in": 9.0, "regiment": false, "skirmish": false, "facing_rad": 0.0},
+		"section": 1, "zone": [ZONE.position.x, ZONE.position.y, ZONE.size.x, ZONE.size.y], "zones": [], "gates": {},
+		"occupied": [], "friends": [], "enemy": enemy, "enemy_scouts": [false], "enemy_vanguards": [true],
+		"objectives": [[0.0, -6.0 * IN2M]], "table_ft": [6.0, 4.0], "rules_epoch": epoch}
+
+
+func _gap_in(res: Dictionary, at: Array) -> float:
+	return ((res["spot"] as Vector2).distance_to(Vector2(at[0], at[1])) - 0.032) / IN2M
+
+
+## Rules epoch 144 (GF / AoF Advanced v3.6.0 p.14, p.25; v3.6.1 Vanguard): deploy_place picks the enemy bases as
+## whole-side deployment does. At 143 an enemy Vanguard blocks an AI Vanguard's free placement and a gated Scout
+## strips enemy Scouts; from 144 the Vanguard passes an enemy Vanguard and the gated Scout measures every enemy.
+func test_deploy_place_enemy_filter_143_vs_144() -> void:
+	var core := _core()
+	var blocker := [0.0, -2.0 * IN2M, 0.016]
+	var q := _vanguard_query([blocker], 143)
+	var old: Dictionary = core.call("deploy_place", JSON.stringify(q, "", false, true), null)
+	assert_dict(old).is_not_empty()
+	assert_float(_gap_in(old, blocker)).override_failure_message(
+		"epoch 143: the enemy Vanguard blocks (gap %.2f in)" % _gap_in(old, blocker)).is_greater_equal(8.95)
+	q["rules_epoch"] = 144
+	var new: Dictionary = core.call("deploy_place", JSON.stringify(q, "", false, true), null)
+	assert_dict(new).is_not_empty()
+	assert_float(_gap_in(new, blocker)).override_failure_message(
+		"epoch 144: an enemy Vanguard does not block (gap %.2f in)" % _gap_in(new, blocker)).is_less(9.0)
+	q["enemy_vanguards"] = [false]
+	var line: Dictionary = core.call("deploy_place", JSON.stringify(q, "", false, true), null)
+	assert_float(_gap_in(line, blocker)).override_failure_message(
+		"epoch 144: a non-Vanguard enemy keeps 9in (gap %.2f in)" % _gap_in(line, blocker)).is_greater_equal(8.95)
+	# Mismatched enemy_vanguards length fails closed.
+	q["enemy_vanguards"] = [true, false]
+	assert_dict(core.call("deploy_place", JSON.stringify(q, "", false, true), null)).is_empty()
+	assert_str(str(core.call("last_error"))).contains("enemy_vanguards")
+
+	# A Scout under a 12in mission gate with an enemy Scout beside its objective.
+	var scout_blocker := [0.0, -5.0 * IN2M, 0.016]
+	var g := _vanguard_query([scout_blocker], 143)
+	g["unit"]["key"] = "AI Scouts"
+	g["unit"]["scout"] = true
+	g["unit"]["vanguard"] = false
+	g["enemy_scouts"] = [true]
+	g["enemy_vanguards"] = [false]
+	g["gates"] = {"min_from_enemy_in": 12.0}
+	var gated_old: Dictionary = core.call("deploy_place", JSON.stringify(g, "", false, true), null)
+	assert_float(_gap_in(gated_old, scout_blocker)).override_failure_message(
+		"epoch 143: the gated Scout strips the enemy Scout (gap %.2f in)" % _gap_in(gated_old, scout_blocker)).is_less(9.0)
+	g["rules_epoch"] = 144
+	var gated_new: Dictionary = core.call("deploy_place", JSON.stringify(g, "", false, true), null)
+	assert_float(_gap_in(gated_new, scout_blocker)).override_failure_message(
+		"epoch 144: the gated Scout measures the enemy Scout (gap %.2f in)" % _gap_in(gated_new, scout_blocker)) \
+		.is_greater_equal(8.95)
+
+
+## The live adapter: bases_of_slot carries the core's Vanguard fact and deploy_spot hands it to deploy_place, so a
+## live AI Vanguard unit passes an enemy Vanguard unit at the shipped epoch (144 on).
+func test_live_deploy_spot_vanguard_passes_enemy_vanguard_from_epoch_144() -> void:
+	# dark_elf_raiders fields Vanguard (the registry gate of NmlCore.deploy_unit_kind).
+	var vg := {"special_rules": ["Vanguard"], "game_system": "gf", "faction_folder": "dark_elf_raiders"}
+	var enemy_vg := _unit(1, "HumanVanguard", [Vector3(0.0, 0.0, -2.0 * IN2M)], vg)
+	var ai_vg := _unit(2, "AIVanguard", [Vector3(2.0, 0.0, 2.0)], vg)
+	var solo := _solo([enemy_vg, ai_vg])
+	solo.deploy_begin(ZONE, [Vector2(0.0, -6.0 * IN2M)], Callable(), Callable(), 17)
+	var raw_bases := solo.bases_of_slot(1)
+	assert_int(raw_bases.size()).is_equal(1)
+	assert_bool(bool((raw_bases[0] as Dictionary).get("vanguard", false))).override_failure_message(
+		"bases_of_slot must carry the core's Vanguard fact").is_true()
+	assert_int(AiActRecorder.rules_epoch).is_greater_equal(144)
+	var live: Dictionary = solo.deploy_spot(ai_vg, 1, false)
+	assert_dict(live).is_not_empty()
+	var gap := _gap_in(live, [0.0, -2.0 * IN2M])
+	assert_float(gap).override_failure_message(
+		"live deploy_spot AI Vanguard passes the enemy Vanguard via core (gap %.2f in)" % gap).is_less(9.0)

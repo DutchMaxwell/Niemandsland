@@ -159,7 +159,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
@@ -170,7 +169,6 @@ func after_test() -> void:
 		_main.network_manager = _real_net
 		_main.radial_menu_controller.network_manager = _real_net
 		Harness._free_units(_main, _units)
-	CoreActivation._env = -1
 	_units.clear()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -283,18 +281,12 @@ func test_a_cast_before_the_start_is_refused_with_one_line_and_is_no_hold(timeou
 	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the refused cast began the activation").is_false()
 
 
-## Round 3 (R3-2): the master door OFF (`NML_ONE_CORE_ACTIVATION=0`) on a table with an AI seat: no session can open, so
-## nobody can resolve a player's cast. It is held BEFORE anything else happens: one "resolve the cast by hand" line and one
-## `held_cast` count (`no_session`), no boost dialog (the caster has a spare token, so it would open), no Boost / interference
-## line, no activation start, no token paid. RED before the fix: the activation began and the boost dialog opened first.
-func test_the_door_off_holds_a_players_cast_before_the_activation_begins(timeout := 120000) -> void:
+## A spare token must not open the boost dialog before the caster starts.
+func test_a_cast_before_start_with_a_spare_token_never_offers_a_boost(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
-	CoreActivation._env = 0   # NML_ONE_CORE_ACTIVATION=0
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
 	seer.casts_current = 2
-	assert_bool(CoreActivation.applies(_main) or CoreActivation.is_lifecycle_unit(_main, seer)) \
-		.override_failure_message("fixture: the door must not apply").is_false()
 	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 	var no_session_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))
 	var casts_before := CoreActivation.human_casts
@@ -306,21 +298,21 @@ func test_the_door_off_holds_a_players_cast_before_the_activation_begins(timeout
 	run.call()
 	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0], 5.0)
 	var card := _card("Boost your cast?")
-	assert_object(card).override_failure_message("the boost dialog opened for a cast nobody can resolve").is_null()
+	assert_object(card).override_failure_message("the boost dialog opened before Start").is_null()
 	if card != null:
 		card.resolve(0)
 	await _until(func() -> bool: return done[0])
 	var log := _log_since(since)
-	assert_int(log.count("resolve the cast by hand")).override_failure_message("not exactly one 'resolve by hand' line: %s" % log).is_equal(1)
-	assert_int(log.split("\n", false).size()).override_failure_message("more than the one hold line: %s" % log).is_equal(1)
+	assert_str(log).contains("Activate Seer first.")
+	assert_int(log.split("\n", false).size()).override_failure_message("more than the one refusal line: %s" % log).is_equal(1)
 	for word in ["Boost", "boost", "interferes"]:
-		assert_str(log).override_failure_message("a spend line before the hold: %s" % log).not_contains(word)
+		assert_str(log).override_failure_message("a spend line before the refusal: %s" % log).not_contains(word)
 	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) \
-		.override_failure_message("the held cast is not counted once: %s" % log).is_equal(held_before + 1)
-	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))).is_equal(no_session_before + 1)
-	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the held cast began the activation").is_false()
-	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved with the door off").is_equal(casts_before)
-	assert_int(seer.casts_current).override_failure_message("a token was spent on a held cast").is_equal(2)
+		.override_failure_message("a missing Start was counted as a hold: %s" % log).is_equal(held_before)
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))).is_equal(no_session_before)
+	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the refused cast began the activation").is_false()
+	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved before Start").is_equal(casts_before)
+	assert_int(seer.casts_current).override_failure_message("a token was spent on a refused cast").is_equal(2)
 
 
 ## The boost: the dialog counts the caster's tokens left after the attempt and only names the payers; the core pays the attempt and
@@ -370,6 +362,83 @@ func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 12000
 	)
 	assert_str(_log_since(since)).contains("Boost: Seer \u00d71 spends 1 token")
 	assert_str(_log_since(since)).contains("+1 boost")
+
+
+## GF v3.6.1 p.2 Caster: a declined boost pays the attempt alone (2 -> 1); the core's price
+## leaves the caster its spare token. PLANT: the caller drops the core's price -> the pool is 2.
+func test_a_declined_boost_pays_only_the_attempt(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 2)
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(1)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0])
+	var card := _card("Boost your cast?")
+	assert_object(card).override_failure_message("no boost dialog").is_not_null()
+	if card != null:
+		assert_int((card.get_parent() as InterferenceDialog)._pool).is_equal(1)
+		card.resolve(0)
+	await _until(func() -> bool: return done[0])
+	assert_int(seer.casts_current).override_failure_message("not the attempt alone").is_equal(1)
+	assert_str(_log_since(since)).not_contains("Boost:")
+
+
+## GF v3.6.1 p.2 Caster: one token short of the spell's value is refused by the core's price
+## before any activation, die or spend. PLANT: the price accepts one short -> a die is thrown.
+func test_one_token_short_is_refused_before_any_die(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var s := _started(seer)
+	var handle := int(s["handle"])
+	var before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	var dear := PSYCHIC_BLAST.duplicate(true)
+	dear["threshold"] = 2
+	await SoloHarness.cast(_main, seer, dear, [foe])
+	assert_str(_log_since(since)).contains("Seer: not enough tokens for Psychic Blast")
+	assert_int(CoreActivation.human_casts).is_equal(before)
+	assert_int(seer.casts_current).is_equal(1)
+	assert_int(int(s["handle"])).is_equal(handle)
+	assert_bool(bool(s["dice"])).override_failure_message("a refused cast rolled").is_false()
+
+
+## GF v3.6.1 p.2, Caster: a target picked during Cast roll must not start a Declaration
+## on the board the cast is about to replace. Fire again on the resolved board.
+func test_a_target_click_during_the_cast_roll_cannot_start_a_volley(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_main.seed_tray_rng(2)
+	var since: int = _main.battle_log.entries().size()
+	var events := []
+	_main.human_cast_resolved.connect(func(_u): events.append("cast"))
+	_main.human_attack_resolved.connect(func(_u, _m): events.append("shot"))
+	var stage: CombatStage = _main.combat_stage
+	stage.force_for_tests = true
+	SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+	var on_roll := func() -> bool: return stage._holding and stage._phases.back().title == "Cast roll"
+	await _until(func() -> bool: return on_roll.call() or not events.is_empty())
+	assert_bool(stage._holding).is_true()
+	if not stage._holding:
+		return
+	assert_str(stage._phases.back().title).is_equal("Cast roll")
+	SoloHarness.fire(_main, seer, foe)
+	assert_str(stage._phases.back().title).is_equal("Cast roll")
+	stage.skip()
+	await _until(func() -> bool: return events.has("cast"))
+	assert_array(events).contains_exactly(["cast"])
+	assert_str(_log_since(since)).not_contains("unknown handle")
+	assert_bool(CoreActivation.session_open(seer.unit_id)).is_true()
+	stage.force_for_tests = false
+	await SoloHarness.fire(_main, seer, foe)
+	assert_array(events).contains_exactly(["cast", "shot"])
+	assert_str(_log_since(since)).not_contains("unknown handle")
 
 
 ## A shot after the cast is the core's (the session board holds the spell's effect now). RED on main: refused, free roll.

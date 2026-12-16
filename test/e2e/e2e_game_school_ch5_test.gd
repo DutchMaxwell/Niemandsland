@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## E2E walk of Game School chapter 5 (S-05, Shooting) over the real scenes/main.tscn:
 ## present alpha's card, shoot the in-range squad through the radial's Shoot id + a real targeting
-## click, read the log, try the squad behind the building and press Continue — the four steps complete
+## click, read the log, try the squad behind the containers and press Continue — the five steps complete
 ## the chapter, and an idle boot stays on step 0 and uncompleted.
 ##
 ## The refusals are driven through the SAME handler main._unhandled_input feeds, so a "blocked" target
@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Flow := preload("res://test/e2e/school_flow.gd")
+const Sight := preload("res://test/support/sight_facade.gd")
 const TEST_CFG := "user://test_game_school_ch5.cfg"
 const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
 	"niemandsland/scenario_chapter", "niemandsland/pending_load_path"]
@@ -22,7 +23,6 @@ var _lesson: LessonRunner
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it)
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -42,7 +42,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -142,6 +141,13 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	var alpha := _find("alpha")
 	assert_object(alpha).is_not_null()
 
+	var target := _find("target")
+	assert_object(target).is_not_null()
+	_main.unit_dock.present_unit(target)
+	await Boot.settle(get_tree())
+	assert_object(_main.unit_dock.get_presented_unit()).is_same(target)
+	assert_int(_lesson.current_index()).override_failure_message("Inspecting Warriors must not pass Alpha's card step").is_zero()
+
 	_main.unit_dock.present_unit(alpha)
 	assert_bool(await _wait_index(1)).is_true()   # card presented
 	assert_bool(Flow.press(_main, "Activate")).override_failure_message("no Activate button on Alpha's card").is_true()
@@ -149,11 +155,13 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 
 	var far := _find("far")
 	assert_object(far).is_not_null()
-	var target := _find("target")
-	assert_object(target).is_not_null()
 	var blocked := _find("blocked")
 	assert_object(blocked).is_not_null()
 
+	# Both names matter here: the second Warriors squad is deliberately out of range.
+	assert_object(_lesson.find_child("SquadPulse_alpha", true, false)).is_not_null()
+	assert_object(_lesson.find_child("SquadPulse_target", true, false)).is_not_null()
+	assert_object(_lesson.find_child("SquadPulse_far", true, false)).is_null()
 	# Step "shoot": arm through the radial's own "solo_shoot" id, then click. A WRONG pick first — the
 	# further Warriors squad is over 24" away, so the real targeting gate refuses it and fires no shot.
 	_press("solo_shoot", alpha)
@@ -184,7 +192,7 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	assert_bool(await _wait_index(4)).is_true()   # read_log done, blocked step active
 
 	# Step "blocked": Alpha is free again after the AI's automatic reply turns the round; arm Shoot and
-	# click the Guardians behind the building — the real gate refuses for want of line of sight.
+	# click the Guardians behind the containers — the real gate refuses for want of line of sight.
 	assert_bool(await _wait_free(alpha)) \
 		.override_failure_message("Alpha stays activated — the round never advanced, so the blocked attempt cannot be made") \
 		.is_true()
@@ -193,6 +201,8 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	_press("solo_shoot", alpha)
 	assert_bool(await _wait_armed("unit")).is_true()
 	var shot_before := _counter("shoot:alpha")
+	assert_object(_lesson.find_child("SquadPulse_target", true, false)).is_null()
+	assert_object(_lesson.find_child("SquadPulse_blocked", true, false)).is_not_null()
 	var blocked_pt := _pick_point(blocked)
 	assert_vector(blocked_pt).override_failure_message("fixture: no clickable blocked-squad point").is_not_equal(Vector2.INF)
 	door_runs = CoreActivation.target_door_runs
@@ -215,6 +225,7 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	assert_bool(progress.is_completed("S-05")) \
 		.override_failure_message("S-05 not completed: index=%d" % _lesson.current_index()) \
 		.is_true()
+	assert_object(_lesson.find_child("SquadPulse*", true, false)).is_null()
 	await Boot.settle(get_tree())
 
 
@@ -225,3 +236,41 @@ func test_idle_s05_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-05")).is_false()
 	await Boot.settle(get_tree())
+
+
+## The painted cells can hide missing or misplaced containers. Check the real boxes on their own too.
+func test_the_containers_screen_only_the_guardians(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	var target := _find("target")
+	var blocked := _find("blocked")
+	var overlay: Node3D = _main.terrain_overlay
+	assert_int(overlay.grid_cells.size()).is_equal(15)
+	assert_int(overlay.get_blocker_edges_world().size()).is_greater(0)
+	assert_int(Sight.sighted_count(_main, alpha, target, 18)).is_greater(0)
+	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_zero()
+	overlay.update_overlay({}, overlay.table_size_feet, overlay.grid_rotation_degrees)
+	assert_int(Sight.sighted_count(_main, alpha, target, 18)).is_greater(0)
+	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_zero()
+	overlay.update_placed_objects([], overlay.table_size_feet, overlay.grid_rotation_degrees)
+	assert_int(Sight.sighted_count(_main, alpha, blocked, 18)).is_greater(0)
+
+
+func test_visible_volley_summary_leaves_the_lesson_readable(timeout := 60000) -> void:
+	var lesson := _main.get_node("UI/LessonCard") as LessonCard
+	lesson.show_step(3, 5, SpielschuleLessons.steps_for("S-05")[3])
+	Flow.select(_main, _find("alpha"))
+	var stage: CombatStage = _main.combat_stage
+	stage.force_for_tests = true
+	stage.hold_s = 0.0
+	stage.activation_begin("Alpha Squad fires at Warriors")
+	stage.collect("Alpha Squad fires Heavy Rifle at Warriors, then the Warriors roll for defence.")
+	stage.collect("Two hits, one wound.")
+	await stage.phase("Volley result")
+	await get_tree().create_timer(0.6).timeout
+	var result := stage.get_node("CombatStageCard") as Control
+	assert_bool(result.is_visible_in_tree()).is_true()
+	var rect := result.get_global_rect()
+	assert_bool(_main.get_viewport().get_visible_rect().encloses(rect)).is_true()
+	assert_bool(rect.intersects(lesson.get_global_rect())).override_failure_message(
+		"Visible combat result covers lesson text or controls").is_false()
+	assert_bool(rect.intersects(_main.unit_dock.presented_rect())).is_false()

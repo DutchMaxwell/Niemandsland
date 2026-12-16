@@ -42,3 +42,5 @@
 - [x] 4.3 refactor(coherency): share the activation's Rush shooting refusal with the Regroup report through
   `NmlCore.rush_blocks_shooting`. Keep the gather choice counted. Exercise an Advance, a Rush and a Rush
   that still leaves a gap with the same reachable target in `test/one_core/core_regroup_door_test.gd`.
+- [x] 4.4 refactor(coherency): separate the AI's Regroup preference from the query adapter.
+  Keep both gather answers on one board. See `test/one_core/core_activation_bands_door_test.gd`.

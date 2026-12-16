@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Core door proof for `MovementRangeController.move_bands_for_props` -> `NmlCore.ethereal_band_gate`
+## Core door proof for `MovementRangeController.move_bands_for_props` -> `NmlCore.registry_move_bands`
 ## (`unit::ethereal_band_gate`): legacy always-on penalty through epoch 72, no placement vs same-activation
 ## vs stale-activation stamps from epoch 73, empty/absent board untraced, and exact single band_trace line.
 

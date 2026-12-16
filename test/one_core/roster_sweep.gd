@@ -1,7 +1,7 @@
 extends RefCounted
 ## One core C-7 (shadow-run slice, lane S2): the ROSTER SWEEP harness. Real army lists, every unit of every list fires one AI
 ## volley at a unit of an opposing list and is the target of one, per seed, on BOTH paths:
-##   table = the old table, the AI body's own shooting (`main._run_ai_shooting`) with no core handle, kill switch OFF;
+##   table = the AI shooting entry point (`main._run_ai_shooting`).
 ##   core  = the one-core door minus the slice gate: the live capture (`CoreActivation.capture`) and the step driver
 ##           (`CoreActivation.drive`) with the same transcript the AI door sends, so units with rules (which the shipped slice
 ##           refuses) go through it too.
@@ -254,7 +254,6 @@ static func arm(main: Node, dump_dir: String) -> void:
 	AiDiceRecorder._checked = false
 	AiDiceRecorder._stream = null
 	AiDiceRecorder._count = 0
-	CoreActivation._env = 0   # the table half: kill switch OFF; the core half calls the driver directly
 
 
 ## The lock directory one sweep process holds on its dice directory (`claim`).
@@ -306,7 +305,6 @@ static func disarm(main: Node) -> void:
 	AiPlanner.table_fidelity = _fidelity_was
 	CoreActivation._charge_landing = false
 	CoreActivation.reset_all(main)
-	CoreActivation._env = -1
 
 
 ## One pairing (`a` shoots at `b` and `b` at `a`, unit i of one against unit i of the other, round robin over the longer list), each

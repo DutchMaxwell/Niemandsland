@@ -12,6 +12,18 @@ func test_registry_has_eleven_lessons() -> void:
 		"S-08", "S-SPELL", "S-09", "S-10"])
 
 
+## Preserve the original teaching distance even if that puts a tray outside the frame.
+func test_openings_stay_within_ten_percent_of_the_original_pullback() -> void:
+	const DISTANCES := {
+		"S-01": 0.46, "S-02": 1.65, "S-03": 1.65, "S-04": 1.32, "S-05": 1.27, "S-06": 0.53,
+		"S-07": 1.05, "S-08": 0.93, "S-SPELL": 0.70, "S-09": 1.00, "S-10": 1.34,
+	}
+	for id in DISTANCES:
+		var distance: float = Spielschule.OPENING_VIEWS[id].y
+		assert_float(distance).override_failure_message("%s pulled back to %.2f m" % [id, distance]) \
+			.is_less_equal(DISTANCES[id] * 1.10)
+
+
 func test_chapter_ids_are_fresh_and_never_a_w_or_t_track_id() -> void:
 	# The mission's HARD rule: fresh ids so progress can never migrate/collide with the old tutorial.
 	for id in Spielschule.ids():
@@ -35,6 +47,42 @@ func test_every_bundled_scenario_uses_volcanic_ash() -> void:
 		assert_that(scenario).is_not_null()
 		var biome := String(scenario.table.biome)
 		assert_str(biome).override_failure_message("%s uses %s" % [path, biome]).is_equal("volcanic_ash")
+
+
+func test_finale_dangerous_terrain_leaves_three_inches_around_each_objective() -> void:
+	const Overlay := preload("res://scripts/terrain_overlay.gd")
+	const CELL := Overlay.GRID_SIZE_INCHES
+	var path := String(Spielschule.chapter("S-10").scenario)
+	var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path)).table
+	# On this unrotated map the objectives and grid share the same origin in inches.
+	assert_float(table.grid_rotation).is_equal(0.0)
+	var markers: Array[Vector2] = []
+	for marker in table.mission_objectives:
+		markers.append(Vector2(marker.x, marker.y))
+	assert_array(markers).is_equal([Vector2(24, 36), Vector2(36, 36), Vector2(48, 36)])
+	var dangerous := 0
+	for key in table.grid_cells:
+		if int(table.grid_cells[key]) != Overlay.TerrainType.DANGEROUS:
+			continue
+		dangerous += 1
+		var cell := String(key).split_floats(",")
+		var corner := Vector2(cell[0], cell[1]) * CELL
+		for marker in markers:
+			var nearest := marker.clamp(corner, corner + Vector2.ONE * CELL)
+			assert_float(marker.distance_to(nearest)).override_failure_message(
+				"Dangerous cell %s encroaches on objective %s" % [key, marker]).is_greater_equal(3.0)
+	assert_int(dangerous).is_equal(12)
+	var craters := 0
+	for prop in table.placed_objects:
+		if prop.object_type != "mine":
+			continue
+		craters += 1
+		var centre := Vector2(prop.cell_x + prop.offset_x, prop.cell_y + prop.offset_y) * CELL
+		for marker in markers:
+			var clearance := marker.distance_to(centre) - Overlay.LAVA_CRATER_DIAMETER_INCHES / 2.0
+			assert_float(clearance).override_failure_message(
+				"Crater at %s encroaches on objective %s" % [centre, marker]).is_greater_equal(3.0)
+	assert_int(craters).is_equal(30)
 
 
 func test_chapter_one_is_available_because_its_scenario_ships() -> void:

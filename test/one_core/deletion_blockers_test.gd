@@ -18,10 +18,6 @@ const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 ## name / retire = the step that removes the fact / file / header = the top-level `func` line whose body is searched
 ## ("" = the whole file) / needles = every one must be present.
 const BLOCKERS: Array[Dictionary] = [
-	{"name": "kill switch CoreActivation.enabled", "retire": "P4.D-41/-43", "file": ACTIVATION,
-		"header": "static func enabled() -> bool:", "needles": ["NML_ONE_CORE_ACTIVATION"]},
-	{"name": "NmlCore-less build (applies needs the class)", "retire": "P4.D-41 (P4.D-40 made the core mandatory at the doors)", "file": ACTIVATION,
-		"header": "static func applies(main) -> bool:", "needles": ["ClassDB.class_exists(\"NmlCore\")"]},
 	{"name": "non-OPR clause of is_plain (the attacker side; the target side went with P4.D-13b)",
 		"retire": "the P4.D-13 follow-up, before P4.D-41", "file": SLICE,
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
@@ -72,9 +68,22 @@ func _source(path: String) -> String:
 	return src
 
 
+func test_the_registry_delegates_primitive_order_and_rating_to_the_core() -> void:
+	var body := _span(_source("res://scripts/solo/rules_registry.gd"), "static func unit_rules_of_primitive(")
+	assert_str(body).contains(".rules_primitive_rows(")
+	for gone in ["base_rule_name(", "rule_rating(", "seen.has(", "entry.get(\"primitive\")"]:
+		assert_str(body).not_contains(gone)
+
+
 ## The source of a file a later deletion may have removed whole ("" once it is gone).
 func _kept_source(path: String) -> String:
 	return _source(path) if FileAccess.file_exists(path) else ""
+
+
+func test_the_activation_switch_is_gone() -> void:
+	var source := _source(ACTIVATION)
+	for needle in ["static var _env ", "func enabled(", "retired_switch_notes", "NML_ONE_CORE_ACTIVATION"]:
+		assert_bool(source.contains(needle)).override_failure_message("retired activation switch: %s" % needle).is_false()
 
 
 func test_every_deletion_blocker_still_holds() -> void:
@@ -84,7 +93,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(5)   # the two cast rows went with one-core-cast D4/D5, the hotseat switch row with its retirement
+	assert_int(BLOCKERS.size()).is_greater_equal(3)   # activation switch removed
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
@@ -179,6 +188,8 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
 	assert_bool(spot.contains("enemy_scouts")).override_failure_message(
 		"deploy_spot must pass enemy_scouts flags to NmlCore.deploy_place").is_true()
+	assert_bool(spot.contains("enemy_vanguards")).override_failure_message(
+		"deploy_spot must pass enemy_vanguards flags to NmlCore.deploy_place").is_true()
 	var bases := _span(src, "func bases_of_slot(")
 	for needle: String in ["non_scout_only", "non_vanguard_only"]:
 		assert_bool(bases.contains(needle)).override_failure_message(
@@ -206,6 +217,43 @@ func test_no_table_code_picks_the_main_stage_units() -> void:
 			"%s does not ask the core for the main-stage units" % header).is_true()
 		for needle: String in ["unit_has_scout(", "unit_in_reserve(", "ambush_reserve", "get_alive_count()", "is_attached()"]:
 			assert_bool(body.contains(needle)).override_failure_message("%s filters the units itself: %s" % [header, needle]).is_false()
+
+
+func test_rule_families_do_not_repeat_the_startup_core_check() -> void:
+	var controller := _source(CONTROLLER)
+	var probe := 'class_exists("NmlCore")'
+	assert_bool(_span(_source(ACTIVATION), "static func applies(").contains(probe)).is_false()
+	assert_bool(_source("res://scripts/solo/battle_sim.gd").contains("func core_enabled(")).is_false()
+	assert_bool(_span(controller, "func shipped_brain_ready(").contains("BattleSim.core_enabled")).is_false()
+	assert_bool(_span(controller, "static func winner_side(").contains(probe)).is_false()
+
+
+func test_activation_end_leaves_the_room_check_to_announce() -> void:
+	var body := _span(_source(MAIN), "func core_activation_ended(")
+	assert_bool(body.contains("CoreActivation.announce(")).is_true()
+	assert_bool(body.contains("CoreActivation.applies")).override_failure_message(
+		"activation End repeats the room check already made by announce").is_false()
+
+
+## Startup already requires the rules core. Table state, handles and board records can still be invalid.
+func test_round_end_and_board_setup_do_not_repeat_the_startup_check() -> void:
+	var source := _source(MAIN)
+	for method in ["_solo_core_round_end", "apply_generated_board", "restore_generated_board"]:
+		var body := _span(source, "func %s(" % method)
+		assert_str(body).override_failure_message("%s not found" % method).is_not_empty()
+		assert_bool(body.contains('class_exists("NmlCore")')).override_failure_message(
+			"%s checks for the core after startup" % method).is_false()
+
+
+func test_rules_picks_and_saves_do_not_repeat_the_startup_check() -> void:
+	var rules := _source("res://scripts/rules_automation.gd")
+	assert_bool(rules.contains("func playable(")).override_failure_message("playable is back").is_false()
+	for header in ["static func default_pick(", "static func remember_pick("]:
+		var body := _span(rules, header)
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("engine_offered")).override_failure_message("%s checks for the core again" % header).is_false()
+	assert_bool(_source("res://scripts/save_manager.gd").contains("RulesAutomation.playable")).override_failure_message(
+		"save load forces Manual without the core").is_false()
 
 
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
@@ -238,6 +286,15 @@ func test_the_target_side_of_the_non_opr_clause_is_gone() -> void:
 		assert_bool(body.contains(asks)).override_failure_message("%s lost %s" % [header, asks]).is_true()
 
 
+func test_solo_panel_and_start_question_do_not_repeat_the_startup_check() -> void:
+	var src := _source(MAIN)
+	for header in ["func _refresh_solo_panel(", "func _rules_start_question_due("]:
+		var body := _span(src, header)
+		assert_str(body).is_not_empty()
+		for needle in ["engine_offered", "ENGINE_OFF_LINE"]:
+			assert_bool(body.contains(needle)).override_failure_message("%s still uses %s" % [header, needle]).is_false()
+
+
 ## one-core-melee M1 retired the row "parity_table_melee.gd drives the melee resolver": the table's AI melee (`_run_ai_melee`) is gone,
 ## nothing drives it, and the melee parity reads its frozen record (test/parity/golden/melee/, melee_frozen_parity_test.gd).
 ## RED on main: `main._run_ai_melee(` is still in parity_table_melee.gd and `func _run_ai_melee(` in main.gd.
@@ -249,6 +306,13 @@ func test_nothing_drives_the_tables_ai_melee() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"parity_table_melee.gd drives the melee resolver")
+
+
+func test_opponent_selection_does_not_repeat_the_startup_check() -> void:
+	for path in ["res://scripts/pending_opponent.gd", "res://scripts/table_opponent_layer.gd"]:
+		var src := _source(path)
+		for needle in ["_engine_refused_without_core", "engine_offered"]:
+			assert_bool(src.contains(needle)).override_failure_message("%s still uses %s" % [path, needle]).is_false()
 
 
 ## one-core-reanimation 3.1/3.2: the table's Reanimation at the activation start is gone (the census group `activation_start`
@@ -266,6 +330,19 @@ func test_the_tables_reanimation_start_is_gone() -> void:
 	assert_bool(_source(ACTIVATION).contains("_note_start_twice")).override_failure_message("_note_start_twice is back").is_false()
 	assert_bool(_span(main_src, "func begin_activation(").contains("CoreActivation.run_start(")).override_failure_message(
 		"begin_activation no longer asks the core's start").is_true()
+
+
+func test_only_startup_refuses_a_missing_rules_core() -> void:
+	var src := _source(MAIN)
+	for header in ["func _run_solo_ai_turn(", "func set_rules_automation(", "func _on_rules_proposal(",
+			"func _adopt_saved_ai_slots(", "func _on_opr_army_imported(", "func _on_solo_ai_toggled("]:
+		var body := _span(src, header)
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("_engine_refused_without_core")).override_failure_message("%s still checks for a missing core" % header).is_false()
+	assert_bool(src.contains("_engine_refused_without_core")).override_failure_message("the post-start refusal is back").is_false()
+	assert_bool(src.contains("ENGINE_OFF_LINE")).override_failure_message("the post-start warning is back").is_false()
+	assert_bool(_source("res://scripts/core_load_notice.gd").contains("ENGINE_OFF_LINE")).override_failure_message(
+		"the Manual-only notice is back").is_false()
 
 
 ## P4.D-41 retired the row "the core door shows the table's volley outcome sentence": `_present` asks the door's own
@@ -312,6 +389,7 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 ## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_has_storm")).override_failure_message("_solo_has_storm is back in main.gd").is_false()
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
@@ -319,11 +397,13 @@ func test_the_table_beat_runners_are_gone() -> void:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
 	for name in ["_solo_human_strafing", "_solo_apply_strafing", "solo_begin_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	assert_bool(src.contains("_solo_place_spot_marker")).override_failure_message("_solo_place_spot_marker is back in main.gd").is_false()
 	var spot := _span(src, "func solo_begin_spot(") + _span(src, "func _solo_spot_click(")
-	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "_solo_place_spot_marker(", "[\"spotted_round\"] ="]:
+	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "[\"spotted_round\"] ="]:
 		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
 	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
 		.override_failure_message("the radial Spot does not ask the core").is_true()
+	assert_bool(src.contains("_solo_has_mind_control")).override_failure_message("_solo_has_mind_control is back in main.gd").is_false()
 	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
 		"forced_straight_move (Mind Control's table move) is back").is_false()
 	assert_bool(_source(CONTROLLER).contains("func precision_spot_dice_of(")).override_failure_message(
@@ -352,6 +432,7 @@ func test_the_table_strafe_has_no_ai_arm() -> void:
 ## RED: any of the deleted functions back in main.gd, or the table fallback back in the attack door.
 func test_the_table_melee_is_gone() -> void:
 	var src := _source(MAIN)
+	assert_bool(src.contains("_solo_log_crossing_strike_melee")).override_failure_message("_solo_log_crossing_strike_melee is back in main.gd").is_false()
 	for name in ["_run_human_melee", "_solo_melee_strike_phase", "_solo_charge_impact", "_solo_parry_strike",
 			"_solo_consolidate_melee", "_solo_log_melee_result", "_solo_retreating_strike"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
@@ -367,6 +448,7 @@ func test_the_table_melee_is_gone() -> void:
 ## RED: either function, or a call to one, back in main.gd.
 func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
 	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	assert_bool(_source(MAIN).contains("_solo_log_hit_mod")).override_failure_message("_solo_log_hit_mod is back in main.gd").is_false()
 	for name in ["_solo_hits", "_solo_apply_vs_marks"]:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
@@ -550,7 +632,6 @@ func after_test() -> void:
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
-	CoreActivation._env = -1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	if FileAccess.file_exists(DENY_COPY):
@@ -584,7 +665,6 @@ func _table() -> void:
 		SoloHarness.instant(_main)
 		SoloHarness.controller(_main)
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = 1
 	for u in _main.opr_army_manager.game_units.values():
 		for m in (u as GameUnit).models:
 			(m as ModelInstance).node.queue_free()
@@ -866,6 +946,9 @@ func test_the_table_charge_snap_is_gone() -> void:
 ## its contact-point probe end are gone, `charge_illegal_why` only words the core's clause and `_act` reads the same door.
 ## RED: bring `_charge_capped_by_difficult(` back or let either caller judge the clauses itself.
 func test_the_table_charge_gate_clauses_are_gone() -> void:
+	var gate := _span(_source(ACTIVATION), "static func charge_gate(")
+	assert_str(gate).contains(".charge_needs_probe(")
+	assert_bool(gate.contains("nearest_charge_vector(")).is_false()
 	var src := _source(CONTROLLER)
 	for gone in ["func _charge_capped_by_difficult(", "static func charge_probe_end("]:
 		assert_str(_span(src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
@@ -881,7 +964,7 @@ func test_the_table_charge_gate_clauses_are_gone() -> void:
 # ---- planner family: the combat rule numbers (AiCombatMath) are the core's ------------------------------------------
 
 ## The range gates, Thrust AP, Battleborn recovery, Shrouding, Banner and Musician numbers and the AI estimate's
-## Impact / Reliable / Deadly helpers are read through the typed `NmlCore.combat_*` doors; scripts/solo/ai_combat_math.gd
+## Impact / Reliable / Deadly helpers are read through the typed `NmlCore` doors; scripts/solo/ai_combat_math.gd
 ## is gone. RED: restore the file, or let a script name AiCombatMath again.
 func test_the_table_combat_math_file_is_gone() -> void:
 	assert_bool(FileAccess.file_exists("res://scripts/solo/ai_combat_math.gd")) \
@@ -891,7 +974,8 @@ func test_the_table_combat_math_file_is_gone() -> void:
 		assert_bool(_source(path).contains("AiCombatMath.")) \
 			.override_failure_message("%s still reads AiCombatMath" % path).is_false()
 	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_battleborn_recovery(")) \
-		.contains("rules_core().combat_faces_to_hits(")
+		.contains("rules_core().battleborn_host(") \
+		.contains("rules_core().battleborn_recovered(")
 	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_versatile_over(")) \
 		.contains("rules_core().combat_charge_gate_in(")
 
@@ -917,6 +1001,19 @@ func test_the_table_bounding_dice_parse_is_gone() -> void:
 		"NmlCore.bounding_dice is missing").is_true()
 
 
+func test_movement_queries_keep_one_core_fold_without_a_table_loop_or_board_capture() -> void:
+	var src := _source("res://scripts/movement_range_controller.gd")
+	var raw := _span(src, "static func move_bands_for_props(")
+	for query in ["movement_rule_names", "printed_movement", "registry_move_bands"]:
+		assert_int(raw.count("." + query + "(")).override_failure_message(query).is_equal(1)
+	for old in ["_band_core", "permanent_move_band_key", "ethereal_band_gate", "movement_entry",
+			"fold_move_bands", "CoreActivation.capture", "BattleSim.state_to_plain"]:
+		assert_str(src).not_contains(old)
+	assert_str(_span(src, "static func _with_human_move_rules(")).contains(".human_preview_bands(")
+	assert_str(_span(src, "func ui_bands_for_model(")).contains("_with_human_move_rules(")
+	assert_str(_span(src, "static func move_band_rule_names_for_props(")).contains("move_bands_for_props(")
+
+
 ## move1 door: the Bounding family's worst-case activation move is the core's member pick (`NmlCore.bounding_place`, read by
 ## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings and the capture's worst-case
 ## advance ask the core. RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
@@ -924,7 +1021,7 @@ func test_the_table_bounding_worst_reach_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
 		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
-	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_bounding(")).contains(
+	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_human_move_rules(")).contains(
 		"CoreActivation.bounding_worst_reach_in(")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(
@@ -961,13 +1058,13 @@ func test_the_ai_action_limits_are_the_cores() -> void:
 	var v36 := AiActRecorder.EPOCH_73_V36
 	var prof := func(rules: Array) -> Dictionary:
 		return {"special_rules": rules, "item_grants": [], "game_system": "gf", "faction_folder": ""}
-	var held: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, false, true, true)
+	var held: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, false, true, true, false)
 	assert_array([int(held["action"]), bool(held["shoot"]), str(held["rule"])]).is_equal(
 		[AiDecision.Action.HOLD, true, "Immobile"])
-	var adv: Dictionary = core.call("action_gate", prof.call(["Cumbersome"]), v36, AiDecision.Action.ADVANCE, true, true, true)
+	var adv: Dictionary = core.call("action_gate", prof.call(["Cumbersome"]), v36, AiDecision.Action.ADVANCE, true, true, true, false)
 	assert_array([int(adv["action"]), bool(adv["shoot"]), str(adv["rule"])]).is_equal(
 		[AiDecision.Action.ADVANCE, false, "Cumbersome"])
-	var free: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, true, true, false)
+	var free: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, true, true, false, false)
 	assert_str(str(free["rule"])).override_failure_message("without with_hold only Cumbersome is asked").is_empty()
 
 
@@ -1282,6 +1379,8 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(pick.contains("reinforcement_spots(")).override_failure_message("Reinforcement searches itself").is_false()
 	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
+	assert_bool(create.contains(".rule_unit_creation(")).is_true()
+	assert_bool(create.contains("_solo_stamp_rule_unit_arrival(")).is_false()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
 
@@ -1358,6 +1457,17 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
+## A carrier and its receiver can both have Coordinate. Keep the chain veto and reach in the core.
+func test_coordinate_offers_use_the_core_before_ranking() -> void:
+	var solo := _source("res://scripts/solo/solo_controller.gd")
+	var offer := _span(solo, "func coordinate_candidates(")
+	assert_str(offer).contains(".coordinate_receivers(")
+	assert_str(offer).not_contains("<= range_in")
+	var refusal := _span(solo, "static func coordinate_refusal(")
+	assert_str(refusal).contains(".coordinate_refusal(")
+	assert_str(refusal).not_contains("if bearer_via_coordinate")
+
+
 ## Round flow: the game length, the side on turn at a round start and the walking mission markers are the rules core's
 ## (`NmlCore.final_round`, `first_turn`, `marker_walks`); the table only asks. RED: the table's own `current_round >=`
 ## game-end compare, its `opener if ... else NONE` start, or its mobile/edge/defender marker filter back.
@@ -1371,7 +1481,10 @@ func test_the_round_flow_asks_the_core() -> void:
 		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
 		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
 			.override_failure_message("%s keeps its own game end" % fn).is_false()
-	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
+	for caller in ["func _solo_end_round(", "func _on_load_completed("]:
+		assert_bool(_span(mn, caller).contains("await _solo_start_round_and_open()")) \
+			.override_failure_message("%s bypasses the awaited solo round start" % caller).is_true()
+	assert_bool(_span(mn, "func _solo_start_round_and_open(").contains("\"first_turn\"")) \
 		.override_failure_message("the solo round start does not ask first_turn").is_true()
 	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \
 		.override_failure_message("the dead round gate is back").is_false()
@@ -1730,6 +1843,19 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
 	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS", "const CAST_BASE_TARGET", "const AURA_RANGE_IN"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
+
+
+func test_solo_takes_the_core_hold_instruction_before_movement_limits() -> void:
+	var src := _source(CONTROLLER)
+	var act := _span(src, "func _act(")
+	var mission := act.find("_ai_mission_overlay(")
+	var instruction := act.find("CoreActivation.solo_hold_instruction(")
+	var limits := act.find("CoreActivation.action_gate(")
+	assert_bool(mission >= 0 and mission < instruction and instruction < limits and limits < act.find("_solve_planner(")) \
+		.override_failure_message("_act must ask the core for Hold after the mission choice and before movement limits").is_true()
+	assert_bool(src.contains("hold_and_shoot_rule(")).override_failure_message("_act still has a local Hold rule").is_false()
+	var door := _span(_source(ACTIVATION), "static func solo_hold_instruction(")
+	assert_str(door).contains("rules_core().solo_hold_instruction(")
 
 
 ## DOOR-I: the AI planner, the previews, the AI volley's shot rows and the tracers ask the rules core whether a shooter

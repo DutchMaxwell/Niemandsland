@@ -19,7 +19,6 @@ var _lesson: LessonRunner
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it)
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -39,7 +38,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -93,12 +91,24 @@ func test_s09_four_steps_complete(timeout := 120000) -> void:
 	Flow.select(_main, bravo)
 	assert_bool(Flow.press(_main, "Activate")).is_true()
 	Flow.set_mode(_main, ObjectManager.MovementCap.RUSH)
+	# Both squads must stay visible for the comparison of the two objectives.
+	await get_tree().create_timer(0.6).timeout
+	var panel: Rect2 = _main.unit_dock.presented_rect()
+	assert_bool(panel.has_area()).is_true()
+	for squad: GameUnit in [alpha, bravo]:
+		for model in squad.get_alive_models():
+			var point := _main.get_viewport().get_camera_3d().unproject_position(model.node.global_position)
+			assert_bool(panel.has_point(point)).override_failure_message(
+				"Bravo's card hides %s at %s" % [squad.get_name(), point]).is_false()
 	await Flow.drag(_main, get_tree(), bravo, 0.0, -8.0)
 	assert_bool(Flow.press(_main, "End activation")).is_true()
 	assert_bool(await _wait_index(2)).override_failure_message("Bravo within 3 of the right marker and the round over: index=%d round=%d dists=%s" % [
 		_lesson.current_index(), _main.opr_army_manager.current_round, str(_lesson._facts.snapshot().tags["bravo"]["obj_dist_in"])]).is_true()
 	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(1)
 	assert_int(_main.terrain_overlay.get_objective_owner(2)).is_equal(0)
+	var scored: Dictionary = _lesson._facts.snapshot().get("last_score", {})
+	assert_array(scored.get("previous", [])).is_equal([0, 0, 2])
+	assert_array(scored.get("owners", [])).is_equal([1, 0, 0])
 
 	var card := _main.get_node("UI/LessonCard") as LessonCard
 	card.continue_pressed.emit()           # the seize explanation is read

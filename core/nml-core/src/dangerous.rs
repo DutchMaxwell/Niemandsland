@@ -12,6 +12,49 @@ use crate::{
     state::State, step::{step_with, Step}, terrain::Terrain, unit::UnitStatic,
 };
 
+/// Live members of a joined unit. A model without a scene node still contributes
+/// remaining wounds to the unit but has no base that can trigger the test.
+pub struct StandingModel {
+    pub base: Option<(crate::geom::V3, f64)>,
+    pub tough: i64,
+    pub wounds: i64,
+}
+
+pub struct StandingStatus {
+    pub aircraft: bool,
+    pub flying: bool,
+    pub reserve: bool,
+    pub embarked: bool,
+    pub debuff: bool,
+}
+
+/// GF Core Rules v3.6.1 pp. 1–2, Dangerous Terrain, Flying and Aircraft.
+/// Count exposed bases and dice without rolling. The live sampler also works
+/// before a board capture, including a terrain grant with no painted cells.
+pub fn standing_dangerous(
+    members: impl Iterator<Item = StandingModel>,
+    status: StandingStatus,
+    epoch: u32,
+    type_at: impl Fn(crate::geom::V3) -> i32,
+) -> (i64, i64) {
+    if status.aircraft || status.flying || status.reserve || status.embarked {
+        return (0, 0);
+    }
+    let granted = status.debuff && rule_on(epoch, crate::acts::EPOCH_27_TERRAIN_DEBUFF);
+    let (mut exposed, mut tough, mut remaining) = (0, 0, 0);
+    for model in members {
+        remaining += model.wounds.max(1);
+        let Some((at, radius)) = model.base else { continue };
+        if granted || crate::terrain::base_in_terrain_at(at, radius, crate::terrain::is_dangerous, &type_at) {
+            exposed += 1;
+            tough += model.tough.max(1);
+        }
+    }
+    // As in sim::dangerous_dice, legacy replays test only the affected models.
+    let whole = exposed > 0 && rule_on(epoch, EPOCH_73_V36);
+    (exposed, if whole { remaining } else { tough })
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct DangerousArgs {
     pub dice: i64, pub unstable: bool, pub wreck: bool, pub cite: String,
@@ -24,7 +67,7 @@ pub struct DangerousArgs {
 pub enum DangerousStep {
     NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, lines: Vec<LogLine>, landings: Vec<Landing> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
-    Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, morale: Option<MoraleRun>, skip_great_banner: bool },
+    Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, regen_spent: Option<Vec<(usize, usize)>>, morale: Option<MoraleRun>, skip_great_banner: bool },
     Refused(String),
 }
 
@@ -87,7 +130,7 @@ pub fn step_dangerous(
         dangerous_dice(statics, state, state, i, seams, None, Cover::Board(terrain), &mut ShootResult::default(), false)
     };
     if dice <= 0 {
-        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, morale: None, skip_great_banner: false };
+        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, regen_spent: None, morale: None, skip_great_banner: false };
     }
     let (skip_gb, us, side) = (sim::skip_great_banner(Some("Dangerous terrain"), seams.rules_epoch), &statics[state.roster.profile[i]], state.player[i]);
     let name = us.name.clone();
@@ -116,6 +159,7 @@ pub fn step_dangerous(
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, None, None, None, None);
+        let (wounds, regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, seams.rules_epoch, tray, &mut shot);
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
             let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);
@@ -145,13 +189,13 @@ pub fn step_dangerous(
                 }
             }
         }
-        (next, shot, wounds, wounds_landed, pending, hero_ask, morale, morale_pending)
+        (next, shot, wounds, wounds_landed, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
             DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines, landings },
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
-        Step::Done((state, _, wounds, wounds_landed, pending, hero_ask, morale, morale_pending), lines, landings) => {
+        Step::Done((state, _, wounds, wounds_landed, regen_spent, pending, hero_ask, morale, morale_pending), lines, landings) => {
             if let Some(Pending::Bad(b)) = pending { return DangerousStep::Refused(b); }
             match (morale_pending, morale.as_ref()) {
                 (Some(Err(b)), _) => return DangerousStep::Refused(b),
@@ -168,7 +212,7 @@ pub fn step_dangerous(
                 return DangerousStep::NeedChoice { id: format!("hero_morale:{key}"), options: vec!["hero".into(), "unit".into()], owner: key.into(), wounds: 0, lines, landings };
             }
             let skip_great_banner = morale.as_ref().map_or(skip_gb, |r| r.skip_great_banner);
-            DangerousStep::Done { state: Box::new(state), landings, lines, wounds_landed, morale, skip_great_banner }
+            DangerousStep::Done { state: Box::new(state), landings, lines, wounds_landed, regen_spent, morale, skip_great_banner }
         }
     }
 }
@@ -362,7 +406,7 @@ mod tests {
         let wm = WoundMoraleArgs { alive_before: 1, wounds_before: 3, ..Default::default() };
         match step_wound_morale(&tough_stat, &tough_st, "a", &wm, step_seams(EPOCH_73_V36), &[]) {
             Some(MoraleStep::NeedRoll { kind: "morale", target: 4, lines, .. }) => {
-                assert!(lines[0].text.contains("is at half its tough value (1/3)"), "{lines:?}");
+                assert!(lines[0].text.contains("is at half its tough value or less (1/3)"), "{lines:?}");
             }
             other => panic!("expected Tough-half NeedRoll, got {other:?}"),
         }

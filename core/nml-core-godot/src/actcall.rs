@@ -3,11 +3,12 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input, UnitDelta};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
 use nml_core::mv::legal;
+use nml_core::sim::ReanimationSkip;
 use nml_core::state::State;
 use nml_core::terrain::Terrain;
 use nml_core::unit::UnitStatic;
@@ -124,6 +125,29 @@ pub(crate) fn consolidate_of(d: &VarDictionary) -> Option<ConsolidatePlan> {
     })
 }
 
+pub(crate) fn teleport_space(radius: f64, walls: VarArray, discs: VarArray) -> Option<nml_core::sim::TeleportClearance> {
+    use nml_core::sim::{TeleportClearance, TeleportObstacle};
+    let xy = |v: Vector2| [v.x, v.y];
+    let segment = |v: Variant| {
+        let w = v.try_to::<VarArray>().ok()?;
+        Some([xy(w.get(0)?.try_to::<Vector2>().ok()?), xy(w.get(1)?.try_to::<Vector2>().ok()?)])
+    };
+    let model = |v: Variant| {
+        let d = v.try_to::<VarDictionary>().ok()?;
+        let flag = |k: &str| d.get(k).and_then(|b| b.try_to::<bool>().ok()).unwrap_or(false);
+        Some(TeleportObstacle {
+            centre: xy(d.get("c")?.try_to::<Vector2>().ok()?), radius: d.get("r")?.try_to::<f64>().ok()?,
+            own: flag("own"), reserve: flag("reserve"), aircraft: flag("aircraft"), target: flag("target"),
+        })
+    };
+    let walls = walls.iter_shared().map(segment).collect::<Option<Vec<_>>>()?;
+    let mut table = TeleportClearance { radius, walls, discs: Vec::new() };
+    for v in discs.iter_shared() {
+        table.add_model(model(v)?);
+    }
+    Some(table)
+}
+
 fn input_of(v: &Variant) -> Option<Input> {
     let d = v.try_to::<VarDictionary>().ok()?;
     let field = |k: &str| d.get(k);
@@ -134,6 +158,11 @@ fn input_of(v: &Variant) -> Option<Input> {
         // `{"t": "casts"}`: the activation's casts alone, right after `begin` (only casts, faces and choices may follow).
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
+        "teleport_space" => {
+            let p = field("from")?.try_to::<Vector2>().ok()?;
+            let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
+            Input::TeleportSpace { from: [p.x, 0.0, p.y], table }
+        }
         "intent" => Input::Intent {
             kind: plain::int(&field("kind")?),
             shoot: field("shoot").map(|s| plain::text(&s)).filter(|s| !s.is_empty()),
@@ -222,8 +251,12 @@ pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
 }
 
 pub(crate) fn delta_array(before: &State, after: &State, statics: &[UnitStatic], rules_epoch: u32) -> VarArray {
+    pack_delta(delta_of(before, after), after, statics, rules_epoch)
+}
+
+fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules_epoch: u32) -> VarArray {
     let mut out = VarArray::new();
-    for u in delta_of(before, after) {
+    for u in rows {
         let mut removed = VarArray::new();
         for i in &u.removed {
             removed.push(&(*i as i64).to_variant());
@@ -412,9 +445,9 @@ pub fn regroup_of(state: &State, unit: &str, model_slot: i64, terrain: &Terrain)
 /// `NmlCore.hit_and_run`'s answer: the table's post-attack Hit & Run step `sim::hit_and_run_step` takes for `unit` at
 /// the shoot (`after_shoot`) leg, and where it left the unit and its living joined heroes (world metres, alive order).
 /// `moved` false when the rule does not step; `mixed` marks the UX-19 refusal (some but not all models carry it).
-pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, after_shoot: bool) -> VarDictionary {
+pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, after_shoot: bool, attacked: bool) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
-    let Some(a) = nml_core::sim::hit_and_run_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), after_shoot) else {
+    let Some(a) = nml_core::sim::hit_and_run_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), after_shoot, attacked) else {
         return not_ok("no state for the unit");
     };
     let mut units = VarDictionary::new();
@@ -429,6 +462,9 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("ok", true);
     d.set("moved", a.moved);
     d.set("mixed", a.mixed);
+    if let Some(why) = a.refusal {
+        d.set("refusal", why);
+    }
     d.set("rule", a.rule.as_str());
     d.set("move_in", a.move_in);
     d.set("units", &units);
@@ -529,13 +565,13 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
 
 /// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool}` (does `check_move` hold this drop to the 6" Difficult cap?)
 /// or `{"ok": false, "reason"}`. `drop` as `check_move` takes it; its mode is not read.
-pub fn difficult_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary) -> VarDictionary {
+pub fn difficult_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     match drop_of(drop) {
         Ok(d) => {
             let mut out = VarDictionary::new();
             out.set("ok", true);
-            out.set("difficult", drop_difficult(statics, state, si, terrain, &d));
+            out.set("difficult", drop_difficult(statics, state, si, terrain, &d, epoch));
             out
         }
         Err(why) => not_ok(why),
@@ -594,8 +630,11 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported, revived: ids } => {
+        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired } => {
             out.set("step", "done");
+            if nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_HIT_AND_RUN_ATTACK) {
+                out.set("volley_fired", volley_fired);
+            }
             out.set("lines", &lines_of(&lines));
             let mut marks = VarArray::new();
             for m in &unported {
@@ -605,13 +644,15 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("landings", &landings_of(state, &landings));
             // A start alone answers what it restored (`revived` / `healed`), which the door lands itself, and no delta row.
             if t.get(1) == Some(&Input::Start) {
+                out.set("shaken_skip", reanimation_skip == Some(ReanimationSkip::Shaken));
+                out.set("aura_ended", reanimation_skip == Some(ReanimationSkip::AuraEnded));
                 let (revived, healed) = restored_of(state, &s, &ids);
                 let v3 = |p: [f64; 3]| Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32);
                 out.set("revived", &revived.iter().map(|r| vdict! { "unit" => r.key.as_str(), "dead" => r.dead as i64, "wounds" => r.wounds, "at" => v3(r.at) }.to_variant()).collect::<VarArray>());
                 out.set("healed", &healed.iter().map(|h| vdict! { "unit" => h.key.as_str(), "slot" => h.slot as i64, "wounds_left" => h.wounds_left }.to_variant()).collect::<VarArray>());
                 out.set("delta", &VarArray::new());
             } else {
-                out.set("delta", &delta_array(state, &s, statics, seams.rules_epoch));
+                out.set("delta", &pack_delta(step_delta(state, &s, unit, t), &s, statics, seams.rules_epoch));
             }
             out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))));
             next = Some(s);

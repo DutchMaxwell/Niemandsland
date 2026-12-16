@@ -49,7 +49,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	CoreActivation.ai_charges = 0
 	_pending_seen = 0
 
@@ -60,7 +59,6 @@ func after_test() -> void:
 		_armed = false
 	CoreActivation._charge_landing = false
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -461,6 +459,13 @@ func test_a_guarded_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 	var bad := await _dpar1_leg("Guarded unmoved", [], "robot_legions", ["Guarded"], "blessed_sisters", false, false, "+1 Defense", "")
 	bad += await _dpar1_leg("Guarded moved", [], "robot_legions", ["Guarded"], "blessed_sisters", false, true, "", "+1 Defense")
 	_assert_legs(bad)
+
+
+## The same five Warding dice in the recorded table and the live core charge.
+func test_warding_dice_report_ignored_wounds_in_both_charge_logs() -> void:
+	var pair := await _dpar1_pair(0, [], "robot_legions", ["Knightborn"], "knight_brothers")
+	for half in ["table", "core"]:
+		assert_str("\n".join(pair[half]["lines"])).contains("6 4 3 2 1 → 1 wound ignored (6+)")
 
 
 ## 3.6.1 (#4056): Warding (Knightborn) holds its 6+ while the unit has not moved this round.

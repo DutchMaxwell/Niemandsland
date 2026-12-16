@@ -63,3 +63,16 @@ fn hit_and_run_steps_when_every_model_carries_it_at_epoch_73() {
     assert!(shot.log.iter().any(|l| l.contains("Hit & Run: a steps up to 3\"")), "{:?}", shot.log);
     assert!(!shot.log.iter().any(|l| l.contains("stays put")), "{:?}", shot.log);
 }
+
+#[test]
+fn hit_and_run_proposal_checks_the_living_hero_from_73() {
+    let (mut st, _) = buff_line();
+    Rc::get_mut(&mut st.profiles).unwrap().list[0].special_rules.push("Hit & Run".into());
+    let mut reg = crate::rules::Registries::new("");
+    let mut ask = |s: &State, epoch| hit_and_run_proposal(&mut reg, s, 0, epoch, 3.05, s.round, false);
+    assert!(!ask(&st, 72).refused);
+    assert!(ask(&st, 73).refused);
+    st.alive[1] = 0;
+    assert!(!ask(&st, 73).refused);
+    assert_eq!(st.hit_and_run_round[0], -1);
+}

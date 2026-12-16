@@ -243,10 +243,10 @@ pub struct Knobs {
 /// bundles the table-rule ports that landed in the same wave as the class
 /// fix's own follow-ups — the Regeneration family's DATA-ALIAS wave
 /// (Plaguebound, Protected, Knightborn, Cursed Undead, Angelic Blessing,
-/// their Boosts and the rest — `unit::regen_targets`' alias loop mirroring
-/// main.gd:6637-6652), the Bane family's scope ladder
-/// (`unit.rs::stamp_unit_strikers` mirroring `_solo_striker_has_bane`
-/// main.gd:6525-6560), the Lacerate+Counter wave — the Counter DATA
+/// their Boosts and the rest — the alias loop in `unit::regen_targets`
+/// mirrors the table), the Bane family's scope ladder
+/// (`unit::stamp_unit_strikers`, GF and AoF Core Rules v3.6.1 p.2,
+/// Bane), the Lacerate+Counter wave — the Counter DATA
 /// aliases ("Counter-Attack", "Counter in Melee") stamp the melee array's
 /// `counter` flag in `unit::UnitStatic::build_for`, read off the `rules_epoch`
 /// the closure is built under — the Surge family's own gates (the volley
@@ -297,8 +297,8 @@ pub struct Knobs {
 /// whose Disintegrate entry carries `bypass_regen: true` (gf
 /// blessed_sisters: `{ap_bonus: 2, condition: vs_armor, threshold: 3,
 /// bypass_regen: true}`), the same scope the table applies —
-/// `_solo_ignores_regen`'s registry-driven WEAPON-rule arm
-/// (main.gd:7121-7137): the carrying weapon's own profiles, both reaches,
+/// the registry-driven WEAPON-rule arm of `unit::stamp_conditional_ap`
+/// covers the carrying weapon's own profiles, both reaches,
 /// facet-checked. The cond-ap stamp routes it (`unit.rs` — the entry's
 /// `bypass_regen` rides the `CondAp` spec, the weapon-rules loop stamps the
 /// rule NAME onto `ShootProfile::regen_bypass_rule` behind this gate), and
@@ -375,13 +375,13 @@ pub const EPOCH_52_UTILITY_SPELLS: u32 = 52;
 /// terrain_within_in=1` (aof volcanic_dwarves / wood_elves; aofr, aofs) — the
 /// "within 1 inch of terrain" condition is the rule's whole point, and BOTH
 /// layers read `all_models` + `ignore_target` only (unit.rs `regen_targets`'s
-/// alias wave, the table's `_solo_regen_pick` walk), so the protection
+/// alias wave, matching the table's regeneration choice), so the protection
 /// applied in the open too. From 55 the alias wave's terrain-gated entries
 /// (`terrain_within_in > 0`) hold their target ASIDE on `Ctx::regen_pending`
 /// (below 56 the recorded flat fold replays byte-exact), and `sim::ctx_live`
 /// resolves it per save moment on the snapshot's own `in_cover` — the
-/// Shielded family's terrain-pending resolution, the table's
-/// `_solo_majority_in_cover` gate in `_solo_regen_pick` is the twin. Both
+/// Shielded family's terrain-pending resolution, matching the table's
+/// majority gate for that choice (`terrain::majority_in_cover`). Both
 /// verdicts trace (rules-must-log). `55` is one past every epoch present at
 /// the rebase (54 = `EPOCH_54_DEFENSE_RATING`, #976; 53 the fortifiedaura
 /// leg in flight; 52 = `EPOCH_52_UTILITY_SPELLS`, #975; the reservation 52
@@ -521,8 +521,8 @@ pub const EPOCH_65_MELEE_TRUTH: u32 = 65;
 /// from 58 the seam's own enemy pick (best value inside the printed 18" in
 /// line of sight) + record fold carry the once `hit_mod: -1` row, and the
 /// fold names itself (`rules-must-log`: "Precision Debuff: -1 to hit on
-/// <unit> until end of round"; the table's `_solo_apply_utility_buffs`
-/// battle-log line is the twin). `58` is one past every epoch present at
+/// <unit> until end of round"; the table's corresponding Utility Buff
+/// battle-log line comes from `sim::tray_utility_buff`). `58` is one past every epoch present at
 /// the rebase (57 in flight by the stealthbuild leg; 56 =
 /// `EPOCH_56_GROUNDED_PROTECTION`, #974), and the value
 /// `CURRENT_RULES_EPOCH` is bumped to in the same change. Every call site
@@ -611,20 +611,20 @@ pub const EPOCH_77_CHARGE_CAP: u32 = 77;
 /// `78`. The recorder mirror (`act_recorder.gd`) stamps 78 in the same change.
 pub const EPOCH_78_FLIER_CUT: u32 = 78;
 /// FAB-A5 (#G3 port): the sim's shoot EV builds the defender with its `moved_round`/`round` stamp, so an Artillery
-/// target that moved this round hands the shooter no -1 to hit (table twin `BattleSim._held_for`). Records stamped 78
+/// target that moved this round hands the shooter no -1 to hit (`sim::resolve_with`). Records stamped 78
 /// or below replay byte-exact. Every call site reads THIS constant, not `79`. The recorder mirror stamps 79 with it.
 pub const EPOCH_79_EV_MOVED_ROUND: u32 = 79;
 /// Cumbersome in the rollouts (ai_03b): the Rust rollout policy menu (`Policy::policy_candidates`) gives a Cumbersome
 /// unit only Hold or a plain Advance (GF 3.6 "May only use Hold or Advance actions, but can't shoot when moving"),
-/// as the hand menu and the table twin `_policy_candidates` already do. Records stamped 79 or below replay byte-exact.
+/// as the hand menu and the table's rollout candidates already do. Records stamped 79 or below replay byte-exact.
 /// Every call site reads THIS constant, not `80`. The recorder mirror stamps 80 with it.
 pub const EPOCH_80_ROLLOUT_CUMBERSOME: u32 = 80;
-/// A Shaken unit's morale test fails without a die and spends no once morale buff: the table's `_solo_morale_test` spends the
-/// once-mods only after the die it throws (#2804), the core spent them at both of its morale-test sites even for the
+/// A Shaken unit's morale test fails without a die and spends no once morale buff: the table spends the
+/// once-mods only after the die it throws (#2804), the core spent them at both `sim::tray_morale_step` and `sim::control_morale_passed` even for the
 /// auto-failed test of an already Shaken unit (or of a dead Shaken host's unit). Records stamped 80 or below replay byte-exact.
 /// Every call site reads THIS constant, not `81`. The recorder mirror stamps 81 with it.
 pub const EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: u32 = 81;
-/// Wound-ignore rules by name (#2595, table twin `_solo_ignore_wounds`): a bypass (Bane, Rending, Unstoppable, ...) skips only the
+/// Wound-ignore rules by name (#2595, `Ctx::bypass_skips_ignore`): a bypass (Bane, Rending, Unstoppable, ...) skips only the
 /// roll of the rule named Regeneration (own, aura / buff granted, Medical Training); a unit whose ignore rule is anything else
 /// (Self-Repair, Resistance, Plaguebound, Angelic Blessing, ...) still rolls the bypassed wounds with the rest. Before, the core
 /// folded the whole family into one roll that a bypass skipped entirely. Records stamped 81 or below replay byte-exact. Every call
@@ -632,11 +632,11 @@ pub const EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: u32 = 81;
 pub const EPOCH_82_IGNORE_BY_NAME: u32 = 82;
 /// Lone hero as the shot target (S1 shadow soak): a volley named at a host with no models left while a joined hero
 /// lives is resolved against that hero - its Defense, its models for range and sight, its wounds - as the table does
-/// ("Hero: X is the unit now — shots ... are measured and saved as the hero", main.gd `_solo_defense_holder`); the
+/// ("Hero: X is the unit now — shots ... are measured and saved as the hero", `sim::resolve_with`); the
 /// morale test still reads the chain (`morale_root`). Records stamped 82 or below replay byte-exact. Every call site
 /// reads THIS constant, not `83`. The recorder mirror (`act_recorder.gd`) stamps 83 in the same change.
 pub const EPOCH_83_LONE_HERO_TARGET: u32 = 83;
-/// Differently named wound-ignore rules roll one after the other (#2595, table twin `_solo_regen_pick` / `_solo_ignore_wounds`): the
+/// Differently named wound-ignore rules roll one after the other (#2595, `unit::lay_out_groups` and `dice::regen_batch`): the
 /// core's `Ctx::regen_groups` hold the ignore rules by NAME (Regeneration first, then the most generous target, then the name), a
 /// bypassed wound skips only the Regeneration roll and joins the pool at the first other group; before, the family was one roll at the
 /// best target. Records stamped 83 or below replay byte-exact. Every call site reads THIS constant, not `84`. The recorder mirror
@@ -649,11 +649,11 @@ pub const EPOCH_84_IGNORE_GROUPS: u32 = 84;
 /// call site reads THIS constant, not `85`. The recorder mirror stamps 85 with it.
 pub const EPOCH_85_INDIRECT_GATE: u32 = 85;
 /// The played volley's modifier distance (Valiant gate, over-9" modifiers) counts only the model pairs within the vertical reach (3", `melee_vertical_in`),
-/// and a unit with no pair in reach keeps the horizontal unit-centre distance: the table's `_solo_ai_volley_distance_in` over `nearest_melee_gap_in`.
+/// and a unit with no pair in reach keeps the horizontal unit-centre distance: `sim::volley_distance_in` over `nearest_melee_gap_in`.
 /// Before, a unit on a platform measured as close as the ground beside it (the soak's Hive Bond +1, table 4+ vs core 5+). Step path only. Records
 /// stamped 85 or below replay byte-exact. Every call site reads THIS constant, not `86`. The recorder mirror stamps 86 with it.
 pub const EPOCH_86_VOLLEY_HEIGHT_REACH: u32 = 86;
-/// The table's Dangerous count of a move (`SoloController._execute_move`) reads the route the models WALKED: a gate that holds a model back at a
+/// The table's Dangerous count of a move (`Move::execute_from`) reads the route the models WALKED: a gate that holds a model back at a
 /// container or wall retraces its trail to the gated end, and a crossing the model never reached no longer costs a test. Before, the count read
 /// the planned route, so S1's soak had a Mega-Giant held at its start (a 0.002" trail) roll 15 Dangerous dice the core never asked for. A table-side
 /// epoch (the core has nothing to change: its landing already reads the walked trail); records stamped 86 or below replay the planned-route count.
@@ -661,14 +661,14 @@ pub const EPOCH_86_VOLLEY_HEIGHT_REACH: u32 = 86;
 pub const EPOCH_87_WALKED_DANGEROUS: u32 = 87;
 /// Split fire at a lone hero (S1 wide-gate prep): a split-fire group aimed at a host with no models left while a joined hero
 /// lives is shot as that hero (`split_plan`), as the one-target volley is from `EPOCH_83_LONE_HERO_TARGET` and as the table
-/// does for every group (`_solo_defense_holder`). Records stamped 87 or below replay byte-exact. Every call site reads THIS
+/// does for every group (`sim::split_plan`). Records stamped 87 or below replay byte-exact. Every call site reads THIS
 /// constant, not `88`. The recorder mirror (`act_recorder.gd`) stamps 88 in the same change.
 pub const EPOCH_88_SPLIT_LONE_HERO: u32 = 88;
 /// Two profiles of one weapon share its sighted bearers (T-DUP-WEAPON-BEARERS): a unit that lists one weapon twice
 /// (the Jesters' Atom Pistol x8 plain + x2 AP(1)) fires ONE die per sighted living bearer in total, not per entry.
 /// `living_bearers` keys the kits by weapon NAME, so both entries read every bearer and the core double-counted
 /// (8 sighted pistols rolled 8+8=16 dice where the table rolls 8). From this epoch the entries split the bearers in
-/// order, each capped by its own copies, as the table does (main.gd `_solo_resolve_ai_volley`, key `_solo_bearer_key`).
+/// order, each capped by its own copies, as the table does (`sim::sighted_profiles_of`, bearer key by weapon name).
 /// Records stamped 88 or below replay byte-exact. Every call site reads THIS constant, not `89`. The recorder mirror
 /// (`act_recorder.gd`) stamps 89 in the same change.
 pub const EPOCH_89_SHARED_BEARERS: u32 = 89;
@@ -691,7 +691,7 @@ pub const EPOCH_91_JOINED_HERO_FATIGUE: u32 = 91;
 /// order (`land_wounds_with(.., tray_exact)`, a wounded Tough model first).
 ///
 /// GMC2: a moved model's charge endpoint converts through `to_world_f32` and an unmoved one keeps its world position
-/// (`Move::execute`, the table's `_plan_positions`); Melee Shrouding shortens the charge band (`melee_shroud_charge_in`).
+/// (`Move::execute`, matching the table's position plan); Melee Shrouding shortens the charge band (`melee_shroud_charge_in`).
 ///
 /// GMC3: a unit-level Counter rule folds onto the melee profiles (the unit strikes first); a melee conditional AP reads
 /// the target's state (Destructive); the weapon-seat `ranged_over_or_charge` rules (Havocbound, Piercing Warrior, the
@@ -707,7 +707,7 @@ pub const EPOCH_92_MELEE_CAUSES: u32 = 92;
 /// "destination is Dangerous, route straight in" exception reads the unit's own goal (its centre at the end of the rigid
 /// move, base edge included), no longer any single model's rigid end point. Second, a plan that still crosses Dangerous
 /// re-plans with the goal shifted sideways, perpendicular to the move (+1, -1, +2, -2, +3, -3, +4, -4 inches, + = right
-/// of travel), and keeps the FIRST plan that crosses none. Table twin `SoloController._execute_move`.
+/// of travel), and keeps the FIRST plan that crosses none. See `Move::execute_from`.
 ///
 /// RULES_ALIAS (3.6 faction-folder aliases in the RULES registry; the spell-book twins landed ungated in #3098): an old
 /// folder (`wormhole_/rift_daemons_of_*`, `saurian_starhost`) resolves its same-system 3.6 book's rules, so units that
@@ -1172,13 +1172,59 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 /// Keep the model's ignored wounds separate from the unit's Growth markers.
 pub const PENDING_EPOCH_GROWTH_BALANCES: u32 = 145;
 
+/// Post-melee charger separation moves straight back the minimum legal distance reaching >= 1" from all
+/// living enemies (extending past 1" when wrapped by defender pile-in), or the largest legal backward gap
+/// when blocked ("if possible"); human `post_melee` validation accepts that minimum separating distance.
+pub const PENDING_EPOCH_POST_MELEE_SEPARATION: u32 = 146;
+/// GF v3.6.1 Martial Prowess counts qualifying units at game start, including reserves.
+pub const PENDING_EPOCH_MARTIAL_PROWESS_START: u32 = 147;
+/// Robot Legions 3.6.1: the shooting aura covers the bearer and its unit without a range pick.
+pub const PENDING_EPOCH_JOINED_SHOOTING_AURA: u32 = 148;
+
+/// Human Rush intents allow a shot with Quick Shot. Earlier sessions keep the blanket refusal.
+pub const PENDING_EPOCH_HUMAN_QUICK_SHOT: u32 = 149;
+
+/// GF v3.6.1 Martial Prowess also requires every living joined hero to carry the rule.
+pub const PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS: u32 = 150;
+
+/// Hit & Run requires a weapon to fire or a melee to take place. Older records keep the declared action.
+pub const PENDING_EPOCH_HIT_AND_RUN_ATTACK: u32 = 151;
+
+/// Aircraft add 30 inches to Advance, or fly only those 30 when Shaken. Older recordings keep the ordinary allowance.
+pub const PENDING_EPOCH_AIRCRAFT_ADVANCE: u32 = 152;
+
+/// Dark Brothers 3.6.1: Darkborn requires most living models for both reach penalties.
+pub const PENDING_EPOCH_DARKBORN_MAJORITY: u32 = 153;
+
+/// GF Core Rules v3.6.1 p.2: Aircraft fly straight over units and terrain and cannot engage in melee.
+pub const PENDING_EPOCH_AIRCRAFT_PASSAGE: u32 = 154;
+
+/// GF Advanced v3.6.0 p.26: a Smash and Grab trap deals 2D3 hits. Earlier tapes draw one D6.
+pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
+
+/// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
+pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
+
+/// GF and AoF Advanced v3.6.0 p.5: measure the post-flight volley between the closest bases.
+pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: range and proximity run between the closest points of the
+/// closest models' bases. Older recordings keep the model-centre measures.
+pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
 
 /// Hotseat and online alternate successful Ambush placements. A pass still ends the side's offers this round.
 pub const EPOCH_143_AMBUSH_ALTERNATION: u32 = 143;
-pub const CURRENT_RULES_EPOCH: u32 = 143;
+
+/// GF / AoF Advanced Rulebook v3.6.0 p.14 (Scout), p.25 (mission deployment gates) and the v3.6.1 army books'
+/// Vanguard: the live AI deployment door (`NmlCore.deploy_place`) picks the enemy bases a unit measures against as
+/// whole-side deployment does (`place_turn`): all of them under mission gates, else non-Scout ones for a Scout and
+/// non-Vanguard ones for a Vanguard unit. Earlier recordings keep the Scout-only filter.
+pub const EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER: u32 = 144;
+pub const CURRENT_RULES_EPOCH: u32 = 144;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -1401,7 +1447,7 @@ pub const EPOCH_14_DEADLY_LANDING: u32 = 14;
 /// aofs ap_mod variant, registry-named `Piercing Shooting Mark`, furious_
 /// tribes) gain the family's own `beneficiary: "attackers"` key — the +1 (or
 /// AP(+1)) feeds the rolls made AGAINST the marked unit (`mods::Role::VsTarget`,
-/// table `_solo_spell_hit_mod_vs`) instead of the marked unit's own rolls, the
+/// read in `sim::ctx_live`) instead of the marked unit's own rolls, the
 /// side MARK_FAMILY_SWEEP_2026-09-14 measured in both layers. Below `15` the
 /// key reads as absent (`unit.rs utility_buffs_of`), so every corpus recorded
 /// at 14 or below replays the wrong side it was recorded with. `15` is one
@@ -1418,8 +1464,8 @@ pub const EPOCH_15_MARK_BENEFICIARY: u32 = 15;
 /// table centre (`deployment::vanguard_push` / `solo_controller.gd
 /// _vanguard_push`) — the model could never step sideways or backwards. From 16
 /// the move is the rule's FREE choice within the radius
-/// (`deployment::vanguard_free_place` / `solo_controller.gd
-/// _vanguard_free_place`); below 16 every corpus replays the directional push
+/// (`deployment::vanguard_free_place`, matching the table's free
+/// placement); below 16 every corpus replays the directional push
 /// it was recorded with. `16` is one past every existing stamp, and the value
 /// `CURRENT_RULES_EPOCH` is bumped to in the same change. Every call site reads
 /// THIS constant, not the literal `16` or `CURRENT_RULES_EPOCH`.
@@ -1562,13 +1608,13 @@ pub const EPOCH_38_WATCHBORN_LATCH: u32 = 38;
 /// EPOCH 41 SELF-DESTRUCT SURVIVORS (14.09., sweep H row `Self-Destruct`,
 /// `STANDALONE_SWEEP_H_2026-09-14.md`): the registry primitive
 /// `Self-Destruct; hits=X, rating=X, trigger=death_in_melee_or_post_melee`
-/// carries a SURVIVAL half the core never ported. The table's
-/// `_solo_self_destruct_post_melee` (main.gd:17346-17370, called for BOTH
-/// combatants at main.gd:8431-8433 and :10456-10458, after both sides have
+/// carries a SURVIVAL half the core never ported. The table's post-melee pass
+/// (now `sim::self_destruct_post_melee`, called for BOTH
+/// combatants once both sides have
 /// finished attacking and BEFORE the melee result / morale test) removes
-/// every surviving carrier ("it is immediately killed" — main.gd:17363's
+/// every surviving carrier ("it is immediately killed" — the table's
 /// 9999-wound application, no saves) and pays the enemy X hits per removed
-/// model (X = the rule's own `maxi(rating, 1)`, main.gd:17357-17358), saved
+/// model (X = the rule's own `maxi(rating, 1)`), saved
 /// at the enemy's Shielded melee Defense with ap 0. The core had only the
 /// death half (sim.rs Block C4): a Self-Destruct model that SURVIVED the
 /// melee neither detonated nor died, so a core-driven fight never learned
@@ -1859,7 +1905,7 @@ pub enum MeleeReach {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sighting {
-    /// `BattleSim._profiles_of` (battle_sim.gd:714-749): the whole unit fires.
+    /// `sim::profiles_of`: the whole unit fires.
     #[default]
     Unit,
     /// `main._run_ai_shooting` :3131-3134: per (member, weapon), the models with
@@ -2057,7 +2103,7 @@ struct PlainTrace {
 }
 
 /// `trace.arbitration` (ai_planner.gd:263-264) as a typed record — the M2-4
-/// oracle. `sig` is `_playout_sig`'s value AT RECORD TIME and is an INPUT to the
+/// oracle. `sig` is the playout signature AT RECORD TIME and is an INPUT to the
 /// port, not something it recomputes (see `arbitration.rs`'s module header).
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct ArbitrationRec {
@@ -2079,7 +2125,7 @@ fn neg_one() -> i64 {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ActStatics {
     /// `AiPlanner.opener_seat` — true when OUR side opened the current round.
-    /// `_blend_score` (:439-441) branches on it under seat modes 1 and 2.
+    /// `blend_score` in rollout.rs branches on it under seat modes 1 and 2.
     #[serde(default)]
     pub opener_seat: bool,
     #[serde(default)]
@@ -2088,7 +2134,7 @@ pub struct ActStatics {
     #[serde(default)]
     pub fit_mode: bool,
     /// `AiPlanner.playout_net` — a NON-empty dict routes every imagined
-    /// activation through a trained network (`_policy_step_net`, :627-645),
+    /// activation through a trained network (the planner's network policy step),
     /// which this port declines rather than approximates.
     #[serde(default)]
     pub playout_net: serde_json::Value,
@@ -2577,7 +2623,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 143, "the live epoch is EPOCH_143_AMBUSH_ALTERNATION");
+        assert_eq!(CURRENT_RULES_EPOCH, 144, "the live epoch is EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2587,7 +2633,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":143}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":144}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

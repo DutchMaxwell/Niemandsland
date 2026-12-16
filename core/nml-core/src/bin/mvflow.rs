@@ -16,7 +16,7 @@
 //! (`g` at 1e-9, the parent's pop index, the open-list size).
 //!
 //! WHY `planned` IS NOT THE MAIN GATE. The recorded `planned` is post-
-//! `solve_formation` and post-`_cap_difficult_polylines`, two stages M4-5/M4-6
+//! `solve_formation` and post-`cap_difficult_polylines`, two stages M4-5/M4-6
 //! still owe. It IS reported: on the calls where those stages were inert
 //! (`solve_passes` empty and the cap silent) the trace-rebuilt endpoints equal
 //! `planned`, and there the port is judged end-to-end at 1e-9 as well.

@@ -37,7 +37,7 @@ use super::volley_landings::volley_line;
         }
     }
 
-    /// Deadly(X): one line per weapon after its wounds landed (the table's `_solo_land_deadly_wounds`), with the weapon; the
+    /// Deadly(X): one line per weapon after its wounds landed (the volley landing in `sim::resolve_with`), with the weapon; the
     /// wounds it dealt are not also reported as "takes N wounds". Three unsaved wounds x3 on two Tough(3) models: two die, one is wasted.
     /// RED: drop the landing's `say_rule`, or let `land_chain_report` count the inline wounds.
     #[test]
@@ -51,7 +51,7 @@ use super::volley_landings::volley_line;
         assert!(one.iter().any(|l| l == "Def loses a model (2/2)"), "{one:?}");
     }
 
-    /// A Deadly wound that finishes a model already wounded says so once more (the table's second line, with the rules cite).
+    /// A Deadly wound assigned to an already-wounded model names the assignment (the table's second line, with the rules cite).
     #[test]
     fn a_deadly_wound_on_a_wounded_tough_model_names_it() {
         let tune = |st: &mut State, s: &mut [UnitStatic]| {
@@ -63,10 +63,10 @@ use super::volley_landings::volley_line;
         };
         let lines = rule_lines(tune, vec![vec![6, 1, 1, 1], vec![1]]);
         assert!(lines.iter().any(|l| l == "Deadly(3): 1 unsaved ×3, no carry-over → 2 wounds dealt (Rifle)"), "{lines:?}");
-        assert!(lines.iter().any(|l| l == "Deadly(3): 1 wound finish the already-wounded Tough model first ({cite})"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "Deadly(3): 1 wound goes to the already-wounded Tough model first ({cite})"), "{lines:?}");
     }
 
-    /// The extra-attack form of the unmodified-6 family (Bloodborn et al.) says its dice after the roll (the table's `_solo_hits`).
+    /// The extra-attack form of the unmodified-6 family (Bloodborn et al.) says its dice after the roll (`dice::surge_attack_say`).
     #[test]
     fn a_bloodborn_volley_says_its_extra_attacks() {
         let lines = rule_lines(|_, s| { s[0].shoot[0].surge_attack = true; s[0].shoot[0].surge_attack_rule = "Bloodborn".into(); },

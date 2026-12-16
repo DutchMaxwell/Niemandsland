@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Core door & caller proof for MovementRangeController.move_bands_for_props -> NmlCore.permanent_move_band_key
+## Core door & caller proof for MovementRangeController.move_bands_for_props -> NmlCore.registry_move_bands
 ## (`unit::permanent_move_band_key`): system/faction lookup, exact accepted primitives, Aura suffix & duplicates,
 ## uses_per_game exclusion (Speed Feat), alias before/after printed rules, and key consumption only at the original point.
 
@@ -9,30 +9,23 @@ const FACTION := "permanent_band_door_fixture"
 
 class EligibilityProbe extends RefCounted:
 	var calls: Array = []
+	var fault := ""
 	var real := CoreActivation.rules_core()
 
-	func base_move_bands() -> Vector2i:
-		return real.base_move_bands()
+	func registry_move_bands(names, printed, entries, stamp, serial, epoch, sa, sr, terrain, prior) -> Dictionary:
+		calls.append([Array(names), Array(printed.consumed), entries.size(), stamp, serial, epoch])
+		# Corrupt the input at the binding so the real door returns its empty failure result.
+		if fault == "entries":
+			entries.pop_back()
+		elif fault == "printed":
+			printed.erase("delta")
+		return real.registry_move_bands(names, printed, entries, stamp, serial, epoch, sa, sr, terrain, prior)
 
 	func movement_rule_names(rules: PackedStringArray) -> PackedStringArray:
 		return real.movement_rule_names(rules)
 
 	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
 		return real.printed_movement(system, names)
-
-	func printed_move_delta(system: String, rule: String, swift: bool) -> Variant:
-		return real.printed_move_delta(system, rule, swift)
-
-	func permanent_move_band_key(base_name: String, entry: Dictionary, applied_keys: PackedStringArray) -> Variant:
-		calls.append({"base": base_name, "prim": entry.get("primitive"), "applied": Array(applied_keys)})
-		return real.permanent_move_band_key(base_name, entry, applied_keys)
-
-	func ethereal_band_gate(rule_name: String, teleport_act: int, act_serial: int, adv_mod: int, rush_mod: int,
-			rules_epoch: int) -> Dictionary:
-		return real.ethereal_band_gate(rule_name, teleport_act, act_serial, adv_mod, rush_mod, rules_epoch)
-
-	func fold_move_bands(advance: int, rush: int, charge_extra: int, spell_advance: int, spell_rush: int) -> PackedInt64Array:
-		return real.fold_move_bands(advance, rush, charge_extra, spell_advance, spell_rush)
 
 
 var _saved_epoch: int
@@ -72,33 +65,45 @@ func test_caller_queries_core_door_and_consumes_keys_only_at_original_point() ->
 	var probe := EligibilityProbe.new()
 	AiEv.core = probe
 	var applied := []
-	# Ethereal is NOT placed (teleport_activation != 42) so ethereal_band_gate skips it BEFORE line 187:
-	# "Ethereal" must NOT enter applied_keys when Ethereal Aura is queried next!
-	# Alias IS consumed at line 187, so "Alias" MUST be in applied_keys when Alias Aura is queried next.
+	var rules := ["Fast", "Ethereal", "Ethereal Aura", "Alias", "Alias Aura", "FeatOnly"]
 	var bands := Movement.move_bands_for_props({
-		"game_system": "aof",
-		"faction_folder": FACTION,
-		"teleport_activation": -1,
-		"special_rules": ["Fast", "Ethereal", "Ethereal Aura", "Alias", "Alias Aura", "FeatOnly"],
+		"game_system": "aof", "faction_folder": FACTION, "teleport_activation": -1, "special_rules": rules,
 	}, applied)
 	AiEv.core = probe.real
-
-	assert_int(probe.calls.size()).is_equal(6)
-	if probe.calls.size() < 6:
-		return
-	# First registry call already sees printed "Fast" in applied_keys.
-	assert_array(probe.calls[0]["applied"]).contains_exactly(["Fast"])
-	# After unplaced Ethereal was rejected by ethereal_band_gate, "Ethereal" is STILL not consumed.
-	assert_str(str(probe.calls[2]["base"])).is_equal("Ethereal Aura")
-	assert_bool((probe.calls[2]["applied"] as Array).has("Ethereal")).is_false()
-	# After Ethereal Aura applied, "Ethereal" IS consumed for subsequent entries.
-	assert_bool((probe.calls[3]["applied"] as Array).has("Ethereal")).is_true()
-	# After Alias applied, "Alias" IS consumed before Alias Aura runs.
-	assert_str(str(probe.calls[4]["base"])).is_equal("Alias Aura")
-	assert_bool((probe.calls[4]["applied"] as Array).has("Alias")).is_true()
+	assert_array(probe.calls).is_equal([[rules, ["Fast"], 6, -1, 42, AiActRecorder.EPOCH_73_V36]])
 	# Fast (+2/+4) + Ethereal Aura (-2/-2) + Alias (+1/+3) = 7/17/17 (Alias Aura +5/+5 and FeatOnly +3/+3 skipped).
 	assert_dict(bands).is_equal({"advance": 7, "rush": 17, "charge": 17})
 	assert_array(applied).contains_exactly(["Fast", "Alias"])
+
+
+func test_bad_registry_inputs_report_the_failed_door_without_returning_printed_bands() -> void:
+	for fault in ["entries", "printed"]:
+		var probe := EligibilityProbe.new()
+		probe.fault = fault
+		var results := []
+		var prior := ["Prior"]
+		await assert_error(func() -> void:
+			AiEv.core = probe
+			results.append(Movement.move_bands_for_props({"name": "Runner", "special_rules": ["Fast"]}, prior))
+			AiEv.core = probe.real
+		).is_push_error("MovementRangeController.move_bands_for_props: NmlCore.registry_move_bands rejected movement input for Runner")
+		assert_array(results).is_equal([{}])
+		assert_array(prior).is_equal(["Prior"])
+
+
+func test_the_last_gate_keeps_its_trace_even_when_it_adds_no_name() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	AiActRecorder.activation_serial = 17
+	var faction: Dictionary = RulesRegistry.map_for("aof")["factions"][FACTION]
+	faction["Trail"] = {"primitive": "Quick", "params": {"terrain_within_in": 1, "rush_mod": 3}}
+	for first in ["Trail", "Ethereal"]:
+		var board := {"positions": [Vector3.ZERO], "terrain_at": func(_p: Vector3) -> int: return TerrainRules.TerrainType.NONE}
+		var last := "Ethereal" if first == "Trail" else "Trail"
+		var props := {"game_system": "aof", "faction_folder": FACTION, "activation_board": board,
+			"special_rules": [first, "Alias", last, "Quick", "Alias Aura"]}
+		assert_array(Movement.move_band_rule_names_for_props(props)).is_equal(["Quick", "Alias"])
+		assert_str(str(board.get("band_trace", ""))).is_equal("Trail: in the open -> no bonus" if last == "Trail"
+			else "Ethereal: not placed — no movement penalty this activation")
 
 
 func test_speed_feat_never_leaks_into_permanent_movement_across_systems() -> void:

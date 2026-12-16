@@ -8,7 +8,7 @@ extends Node
 ## once per code (a relay reconnect re-announcing the same code does not raise it again). The top bar's ONLINE chip
 ## opens it again for host and guest alike; the game leaving deployment closes it.
 ##
-## The arrival card: a new or joined table with no army on it, during deployment (never a loaded game). Its three
+## The arrival card: a new or joined table with no army on it, during deployment (never on startup Load). Its three
 ## lines open the army import, the second army or NACHTMAHR's list (online: the invite card) and Start / Ready; it
 ## follows the armies and the players, hides under the game menu, and goes with deployment or its close box.
 
@@ -111,7 +111,6 @@ func _show_arrival() -> void:
 		return
 	_arrival = ArrivalCard.new()
 	_arrival.position = Vector2(40, 150)
-	_arrival.set_lines(["Bring your army", "Invite your group" if _online() else _second_line(), "Deploy and start"])
 	_arrival.line_pressed.connect(_on_line)
 	_arrival.dismissed.connect(_arrival.queue_free)
 	_main.get_node("UI/HUD").add_child(_arrival)   # hidden with the HUD (the layout editor hides it)
@@ -121,15 +120,20 @@ func _show_arrival() -> void:
 			if is_instance_valid(_arrival):
 				_arrival.visible = not menu.visible)
 		_arrival.visible = not menu.visible
-	_main.opr_army_manager.army_spawned.connect(func(_army: Variant, _models: Variant) -> void: _progress())
-	_main.network_manager.player_connected.connect(func(_peer: int) -> void: _progress())
+	# Open clears imports first. Count the restored trays once loading completes.
+	for change: Signal in [_main.opponent_list_failed, _main.opr_army_manager.army_spawned,
+			_main.opr_army_manager.armies_cleared, _main.network_manager.player_connected, _main.save_manager.load_completed]:
+		change.connect(_progress)
 	_progress()
 
 
 ## Offline, line 2 names who the setup put at the table: NACHTMAHR's faction, or the second player's army.
-func _second_line() -> String:
+func _second_line(done: bool) -> String:
 	if PendingOpponent.who == "solo":
-		return "NACHTMAHR brings %s" % PendingOpponent.label.get_slice(" · ", 1)
+		var faction := PendingOpponent.label.get_slice(" · ", 1)
+		if not done and _main.opponent_list_missing:
+			return "Retry %s" % faction
+		return "NACHTMAHR brings %s" % faction
 	return "Bring the second army"
 
 
@@ -139,16 +143,20 @@ func _is_ai(seat: Variant) -> bool:
 
 ## Line 1 is done with an army in a seat that is not NACHTMAHR's; line 2 with NACHTMAHR's army (Solo), two armies
 ## (two players) or, online, a second player at the table.
-func _progress() -> void:
+func _progress(..._args: Array) -> void:
 	if not is_instance_valid(_arrival):
 		return
-	var seats: Array = _main.opr_army_manager.armies.keys()
+	var seats: Array = _main._solo_seat_ids()
 	var second: bool = seats.size() >= 2
+	var status_only := false
 	if _online():
 		second = not _main.network_manager.connected_peers.is_empty()
 	elif PendingOpponent.who == "solo":
 		second = seats.any(_is_ai)
-	_arrival.set_flags([not seats.all(_is_ai), second])
+		status_only = second   # Solo only retries a missing list. Local import and online invites can reopen.
+	var action := "Invite your group" if _online() else _second_line(second)
+	_arrival.set_lines(["Bring your army", action, "Deploy and start"], [not seats.all(_is_ai), second])
+	_arrival.set_line_enabled(1, not status_only)
 
 
 func _on_line(index: int) -> void:
@@ -161,8 +169,8 @@ func _on_line(index: int) -> void:
 			if _online():
 				_reopen()
 			elif PendingOpponent.who == "solo":
-				if not _main.opr_army_manager.armies.keys().any(_is_ai):   # the list failed: load it again
-					_main._load_ai_opponent_list(PendingOpponent.file, PendingOpponent.slot)
+				if not _main._solo_seat_ids().any(_is_ai):   # the list failed: load it again
+					_main._load_ai_opponent_list(PendingOpponent.file, PendingOpponent.slot, PendingOpponent.label)
 			else:
 				_main.opr_import_dialog.set_player(2)
 				_main.opr_import_dialog.show()

@@ -249,6 +249,8 @@ pub fn table_mod(d: &VarDictionary) -> nml_core::mods::TableMod {
         grants_rule: dtext(d, "grants_rule"),
         scope: dtext(d, "scope"),
         attackers: dtext(d, "beneficiary") == "attackers",
+        duration: dtext(d, "duration"),
+        used: dflag(d, "used"),
     }
 }
 
@@ -322,7 +324,7 @@ pub fn profile_of(d: &VarDictionary) -> Profile {
             .collect(),
         move_bands: MoveBands {
             advance: dnum(&bands, "advance", 0.0),
-            // `_presence` reads `bands.get("rush", 12)` (ai_mission_eval.gd:610).
+            // The original presence calculation reads `bands.get("rush", 12)`.
             rush: dnum(&bands, "rush", 12.0),
             ..Default::default()
         },
@@ -529,7 +531,7 @@ pub fn build_state(
     let pos = los_positions(&roster.keys);
     let los_pairs = plain.get("los_pairs").map(|v| any_array(&v)).filter(|r| !r.is_empty()).map(|rows| {
         // Read in the matrix's own (key-sorted) order, STORE in roster order,
-        // so `_los_clear`'s port can index it with roster indices.
+        // so `State::los_clear` can index it with roster indices.
         let raw: Vec<Vec<u8>> = rows.iter_shared().map(|r| text(&r).into_bytes()).collect();
         let mut m = Vec::with_capacity(n * n);
         for i in 0..n {
@@ -620,6 +622,7 @@ pub fn build_state(
         second_wind_used: vec![false; n],
         surprise_attack_used: vec![false; n],
         reinforcement_used: vec![false; n],
+        second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: 0,
         sidestep_budget: nml_core::state::SidestepBudget {
@@ -722,7 +725,7 @@ pub fn build_state(
                 Bands { advance: mb.advance, rush: mb.rush, ..Default::default() }
             }
         });
-        // `_melee_shroud_charge_in_plain` (battle_sim.gd:1572) takes the pair only
+        // The input to `gate::melee_shroud_charge_in` takes the pair only
         // when the recorded array holds BOTH numbers; anything shorter is "absent".
         st.shroud.push(match u.get("shroud").and_then(|v| v.try_to::<VarArray>().ok()) {
             Some(a) if a.len() >= 2 => Some([num(&a.at(0)), num(&a.at(1))]),
@@ -758,8 +761,8 @@ pub fn build_state(
             None => st.los.push(None),
         }
     }
-    // A key the roster does not carry is dropped — `_unit_group` (battle_sim.gd:
-    // 528-547) puts it in its key set too, but the obstacle walk over
+    // A key the roster does not carry is dropped — the original unit-group walk
+    // (now `sim::in_unit_group`) puts it in its key set too, but the obstacle walk over
     // `next["units"]` can never match it. `plain_of` therefore writes back the
     // keys it could resolve; an unresolvable one does not survive the round trip.
     st.attached = Rc::new(
@@ -975,7 +978,7 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
             }
             u.set("bands", &d);
         }
-        // `_apply_expected_wounds` (battle_sim.gd:1050-1059) CREATES the key on
+        // `sim::apply_expected_wounds` CREATES the key on
         // the target the first time a volley lands, so a state that had none can
         // grow one; a zero carry it also writes is indistinguishable from "never
         // touched" here and stays absent (the checker reports that separately).

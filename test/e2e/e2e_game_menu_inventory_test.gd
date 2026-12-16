@@ -35,7 +35,7 @@ const GRAPHICS := ["Performance", "Low", "Medium", "High", "Ultra"]
 const TOOLTIPS := ["Sort Table", "Next Round", "Settings", "Opponent…"]
 ## Row 6: deployment zones and the phase gate (the host tools show only to the host of a live session).
 const DEPLOY_BUTTONS := ["Show Deployment Zones", "Flip Zone Colours", "Start Game"]
-const DEPLOY_LABELS := ["Deployment Zones:", "(Configure in Map Tool)"]
+const DEPLOY_LABELS := ["Deployment Zones:", "(Configure in Map Layout)"]
 ## Row 5 with two imported armies (no army object: "Army"); the grade picker joins the AI seat's row.
 const SOLO_BUTTONS := ["Fast AI (short pauses)", "AI reasoning in the log", "AI plays P1 — Army",
 	"AI plays P2 — Army", "Start Deployment"]
@@ -299,6 +299,12 @@ func test_scrolled_menu_keeps_close_clicks_out_of_next_round(timeout := 120000) 
 	assert_bool(panel.get_global_rect().has_point(at)).is_false()
 	assert_bool(next_round.get_global_rect().has_point(at)).override_failure_message(
 		"the scrolled row must overlap the close point in canvas coordinates").is_true()
+	assert_int(panel.clip_children).override_failure_message(
+		"the translucent panel must not multiply row opacity").is_equal(CanvasItem.CLIP_CHILDREN_DISABLED)
+	assert_bool(panel.draw.is_connected(RenderingServer.canvas_item_set_clip.bind(panel.get_canvas_item(), true))) \
+		.override_failure_message("clip rows to the panel rectangle when drawing").is_true()
+	assert_bool(panel.clip_contents).override_failure_message(
+		"input clipping blocks the lower edge of the mission and grade pickers").is_false()
 	var actions: Array[String] = []
 	next_round.pressed.connect(func() -> void: actions.append("round"))
 	menu.pressed.connect(func() -> void: actions.append("close"))
@@ -587,6 +593,26 @@ func test_a_failed_reconnect_stays_visible_until_the_player_acts(timeout := 1200
 	_main._on_internet_disconnected()
 	assert_str(status.text).is_equal("Offline")
 	await E2EBoot.settle(get_tree())
+
+
+func test_loading_deployment_checks_silently_and_the_first_click_hides_both_zones(timeout := 120000) -> void:
+	var toggle: CheckBox = _main.deployment_zone_check
+	var changes: Array[bool] = []
+	toggle.toggled.connect(func(on: bool) -> void: changes.append(on))
+	assert_bool(toggle.button_pressed).is_false()
+	assert_int(await _main.save_manager.load_game(Spielschule.chapter("S-03").scenario)).is_equal(OK)
+	await E2EBoot.settle(get_tree())
+	var overlay = _main.terrain_overlay
+	assert_int(overlay.deployment_zone_meshes.size()).is_equal(2)
+	assert_bool(overlay.deployment_zones_visible).is_true()
+	assert_bool(toggle.button_pressed).is_true()
+	assert_array(changes).is_empty()
+	await _open_menu()
+	await _click(toggle)
+	assert_array(changes).is_equal([false])
+	assert_bool(overlay.deployment_zones_visible).is_false()
+	for mesh in overlay.deployment_zone_meshes:
+		assert_bool(mesh.visible).is_false()
 
 
 func test_deployment_zones_host_tools_and_start_game_do_what_they_do_today(timeout := 120000) -> void:

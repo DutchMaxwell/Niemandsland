@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## (a Hold that tests, then recovers: the core takes the activation, `CoreActivation.ai_runs`) and the table rolls nothing
 ## itself (no double roll). The probe that opened this step: `step_activation` accepts the idle Shaken Hold, asks the Dangerous
 ## dice (one per model, 6+ is a 6, a 1 wounds) when the unit stands in the terrain and clears Shaken - as the table's idle
-## path does. A Shaken unit outside the terrain owes no test and recovers on the table, as before.
+## path does. A Shaken unit outside the terrain asks the core for recovery without running a full activation.
 ## Real: the main scene, NmlCore, the AI body (`_solo_activate_one_ai`), the tray. Constructed: plain units (ParityTable) and the
 ## golden harness's own painted Dangerous block under the idle unit; both seats AI.
 
@@ -34,16 +34,14 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
 
 
 ## One seed: a Shaken AI unit "Att" of `models` (seat 2), standing in a painted Dangerous block when `dangerous`, and a spent
-## foe; the AI body activates it. `core` = the core door on (flag 1) or the table alone (flag 0).
-func _run(seed: int, core: bool, models: int, dangerous: bool) -> Dictionary:
-	CoreActivation._env = 1 if core else 0
+## foe; the AI body activates it.
+func _run(seed: int, models: int, dangerous: bool, patch := {}) -> Dictionary:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": models, "x_in": -10.0}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": models, "rules": []})
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 3, "x_in": 8.0}, true),
@@ -55,10 +53,15 @@ func _run(seed: int, core: bool, models: int, dangerous: bool) -> Dictionary:
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
 	_main.seed_tray_rng(seed)
+	var rng_before := str(_main._tray_rng.state)
+	if not patch.is_empty():
+		# Inject an inconsistent idle report between the controller and the scene.
+		var sc: SoloController = _main.solo_controller
+		sc.ai_unit_activated.connect(func(_u: GameUnit) -> void: sc.last_report.merge(patch, true), CONNECT_ONE_SHOT)
 	var runs := CoreActivation.ai_runs
 	await _main._solo_activate_one_ai()
 	_main.battle_log.entry_added.disconnect(tap)
-	var rec := {"final": Harness._final([att]), "rng": str(_main._tray_rng.state), "lines": lines,
+	var rec := {"rng_before": rng_before, "final": Harness._final([att]), "rng": str(_main._tray_rng.state), "lines": lines,
 		"core_runs": CoreActivation.ai_runs - runs}
 	if dangerous:
 		Harness._unpaint_cover(_main, painted)
@@ -86,7 +89,7 @@ func _count(lines: Array, needle: String) -> int:
 @warning_ignore('unused_parameter')
 func test_an_idle_shaken_unit_in_dangerous_terrain_takes_exactly_one_test_through_the_core(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
-	var r := await _run(7, true, 5, true)
+	var r := await _run(7, 5, true)
 	var lines: Array = r["lines"]
 	assert_int(int(r["core_runs"])).override_failure_message("the core did not take the idle activation: %s" % str(lines)).is_equal(1)
 	assert_int(_count(lines, "Dangerous terrain test")).override_failure_message("not exactly one test: %s" % str(lines)).is_equal(1)
@@ -97,47 +100,90 @@ func test_an_idle_shaken_unit_in_dangerous_terrain_takes_exactly_one_test_throug
 	assert_int(CoreActivation.ai_refusals).is_equal(0)
 
 
-## No terrain, no test: nothing for the core to do, the table recovers the unit as ever.
+## An idle Hold on clear ground recovers without rolling or starting another activation.
 @warning_ignore('unused_parameter')
-func test_an_idle_shaken_unit_outside_dangerous_terrain_recovers_without_a_core_call(timeout := 300000,
+func test_an_idle_shaken_unit_on_clear_ground_recovers_without_a_roll(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
-	var r := await _run(7, true, 5, false)
+	var r := await _run(7, 5, false)
 	assert_int(int(r["core_runs"])).is_equal(0)
+	assert_str(r["rng"]).is_equal(r["rng_before"])
 	assert_int(_count(r["lines"], "Dangerous terrain test")).is_equal(0)
 	assert_int(_count(r["lines"], "recovers from Shaken")).is_equal(1)
 	assert_bool(r["final"][0]["shaken"]).is_false()
 
 
-## The same activation on the table alone and through the core, seed for seed: the unit ends the same (every model's alive /
-## wounds, Shaken) and the tray is at the same state. The battle log differs only by (a) the table's pooled "takes N wound(s)
-## (a/b)" line, which the core does not write (the known door difference) and (b) the order of the two wound sentences. The
-## Dangerous wipe-down owes the end-of-activation morale test (GF 3.6 p.10), which a Shaken unit always fails: both sides now
-## say the "is already Shaken - automatically fails morale" sentence and the outcome line, draw no die, and the unit recovers
-## as the activation's last step (the core after the test, `sim.rs`; the table after `_solo_shooting_morale`). A destroyed
-## unit's Shaken flag (the table never recovers a dead unit) is not compared. 3 models reach the
-## end-morale threshold now and then, 1 model dies in the test.
+## GF Core Rules v3.6.1 p. 1, Shaken. The idle flag alone cannot authorize recovery.
 @warning_ignore('unused_parameter')
-func test_the_core_and_the_table_end_every_idle_shaken_activation_alike(timeout := 900000,
+func test_an_action_or_shot_cannot_count_as_a_full_idle_activation(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	for patch in [{"action": AiDecision.Action.ADVANCE}, {"shoot": true}]:
+		var r := await _run(7, 5, false, patch)
+		assert_bool(r["final"][0]["shaken"]).override_failure_message("recovered despite %s" % str(patch)).is_true()
+		assert_int(_count(r["lines"], "recovers from Shaken")).is_equal(0)
+		assert_str(r["rng"]).is_equal(r["rng_before"])
+
+
+## One d6 per model. Each one kills a one-wound model, with no morale die for a Shaken unit.
+## For this symmetric line the old table removed the two outer slots before the middle one.
+## Use a separate seeded stream so an extra die, a lost model or a changed log still fails.
+func _expected(seed_n: int, models: int) -> Dictionary:
+	var tray := RandomNumberGenerator.new()
+	tray.seed = seed_n
+	var faces := PackedStringArray()
+	var hits := 0
+	for i in models:
+		var face := tray.randi_range(1, 6)
+		faces.append(str(face))
+		hits += int(face == 1)
+	faces.sort()
+	faces.reverse()
+	var alive := models - hits
+	var wounds := "%d wound%s" % [hits, "" if hits == 1 else "s"]
+	var lines := [
+		"Att takes one Dangerous terrain test for the whole unit (%d dice)" % models,
+		"AI (Att): %s → %s (each 1)" % [" ".join(faces), wounds],
+	]
+	if hits:
+		lines.append("Att takes %s from dangerous terrain" % wounds)
+		if alive == 0:
+			lines.append("Att destroyed")
+		else:
+			lines.append("Att loses a model (2/3)" if hits == 1 else "Att loses 2 models (1/3)")
+			if alive == 1:
+				lines.append("Att is already Shaken — automatically fails morale (GF 3.6)")
+				lines.append("Att fails morale — Shaken")
+	if alive > 0:
+		lines.append("Att spends its activation idle — recovers from Shaken")
+	# Snapshot pin: slot order read from the table at 573e44137 (docs/adr/0005-snapshot-pins.md).
+	var slots := []
+	for i in models:
+		var survives := [0, 2, 1].find(i) >= hits
+		slots.append([i, survives, int(survives)])
+	return {"rng": str(tray.state), "lines": lines,
+		"final": [{"unit": "Att", "alive": alive, "wounds": alive, "shaken": false, "slots": slots}]}
+
+
+@warning_ignore('unused_parameter')
+func test_idle_shaken_activation_matches_one_die_per_model(timeout := 900000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
 	var seeds := int(OS.get_environment("NML_ONE_CORE_SEEDS")) if OS.has_environment("NML_ONE_CORE_SEEDS") else 60
 	var bad: Array = []
 	var hurt := 0
-	var pooled := RegEx.create_from_string("^Att takes \\d+ wounds? \\(\\d+/\\d+\\)$")
 	for models in [3, 1]:
 		for s in seeds:
-			var t := await _run(s, false, models, true)
-			var c := await _run(s, true, models, true)
-			hurt += 1 if _count(t["lines"], "from dangerous terrain") > 0 else 0
-			if int(c["core_runs"]) != 1:
+			var expected := _expected(s, models)
+			var got := await _run(s, models, true)
+			hurt += 1 if _count(expected["lines"], "from dangerous terrain") > 0 else 0
+			if int(got["core_runs"]) != 1:
 				bad.append("%d models seed %d: the core did not take the activation" % [models, s])
-			if _alive_shaken_free(t["final"]) != _alive_shaken_free(c["final"]) or t["rng"] != c["rng"]:
-				bad.append("%d models seed %d: table %s rng %s, core %s rng %s" % [models, s, t["final"], t["rng"], c["final"], c["rng"]])
-			var tl: Array = (t["lines"] as Array).filter(func(l: String) -> bool: return pooled.search(l) == null)
-			var cl: Array = (c["lines"] as Array).duplicate()
-			tl.sort()
-			cl.sort()
-			if tl != cl:
-				bad.append("%d models seed %d: lines table %s core %s" % [models, s, str(tl), str(cl)])
+			if _alive_shaken_free(expected["final"]) != _alive_shaken_free(got["final"]) or expected["rng"] != got["rng"]:
+				bad.append("%d models seed %d: expected %s rng %s, core %s rng %s" % [models, s, expected["final"], expected["rng"], got["final"], got["rng"]])
+			var expected_lines: Array = (expected["lines"] as Array).duplicate()
+			var got_lines: Array = (got["lines"] as Array).duplicate()
+			expected_lines.sort()
+			got_lines.sort()
+			if expected_lines != got_lines:
+				bad.append("%d models seed %d: lines expected %s core %s" % [models, s, str(expected_lines), str(got_lines)])
 	print("ONE_CORE_IDLE_SHAKEN seeds=%d x 2 shapes hurt=%d mismatches=%d" % [seeds, hurt, bad.size()])
 	for b in bad:
 		print("ONE_CORE_IDLE_SHAKEN_BAD ", b)

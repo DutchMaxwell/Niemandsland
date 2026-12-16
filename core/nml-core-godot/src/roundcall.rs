@@ -94,6 +94,7 @@ pub fn mission_winner_of(state: Option<&State>, args: &VarDictionary) -> &'stati
 pub fn begin_of(res: &RoundBeginOut) -> VarDictionary {
     let mut out = VarDictionary::new();
     out.set("opener", res.opener);
+    out.set("fatigue_resets", &res.fatigue_resets.iter().map(GString::from).collect::<PackedStringArray>());
     out.set("lines", &actcall::lines_of(&res.lines));
     let mut expired = VarDictionary::new();
     for (unit_id, buffs) in &res.expired_buffs {
@@ -195,7 +196,15 @@ pub fn dangerous_step_of(state: &State, step: DangerousStep) -> (VarDictionary, 
             d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options)); d.set("owner", owner.as_str());
             d.set("wounds", wounds); d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
         }
-        DangerousStep::Done { state: next, landings, lines, wounds_landed, morale, skip_great_banner } => {
+        DangerousStep::Done { state: next, landings, lines, wounds_landed, regen_spent, morale, skip_great_banner } => {
+            if let Some(spent) = regen_spent {
+                let mut records = VarArray::new();
+                for (u, idx) in spent {
+                    let r = &state.buffs[u][idx];
+                    records.push(&varray![state.key(u), r.name.as_ref(), r.scope.as_ref()].to_variant());
+                }
+                d.set("regen_spent", &records);
+            }
             d.set("step", "done"); d.set("landings", &actcall::landings_of(state, &landings)); d.set("lines", &actcall::lines_of(&lines));
             d.set("wounds_landed", wounds_landed); d.set("morale_checked", morale.is_some()); d.set("skip_great_banner", skip_great_banner);
             if let Some(m) = morale {
@@ -228,14 +237,19 @@ pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {
     let int = |k: &str, def: i64| opts.get(k).map_or(def, |v| plain::int(&v));
     let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
     let epoch = opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok());
+    let human_owner = flag("human_owner", false);
+    if text("source", "") == "trap" {
+        return (EffectHitsArgs::mission_trap(human_owner), epoch);
+    }
     (
         EffectHitsArgs {
             name: text("name", "Trap"),
+            mission_trap: false,
             hits_dice: text("hits_dice", "d6+1"),
             hits: int("hits", 0),
             ap: int("ap", 0),
             melee_defense: flag("melee_defense", true),
-            human_owner: flag("human_owner", false),
+            human_owner,
         },
         epoch,
     )

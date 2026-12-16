@@ -76,9 +76,20 @@ func test_begin_spot_rings_the_cores_candidates_and_the_end_rolls_at_the_pick() 
 
 func test_marker_placement_is_visible() -> void:
 	var spotter := _spotter(Vector3.ZERO)
-	var target := E2EBoot.make_unit(_main, 2, "Marked", [Vector3(10.0 * INCH, 0, 0)])
-	_main._solo_place_spot_marker(spotter, target)
-	_main._solo_place_spot_marker(spotter, target)
+	var target := _reg(E2EBoot.make_unit(_main, 2, "Marked", [Vector3(10.0 * INCH, 0, 0)]))
+	assert_bool(await E2EBoot.start_activation(_main, spotter)).is_true()
+	assert_bool(CoreActivation.record_spot(_main, spotter, target)).is_true()
+	SoloHarness.instant(_main)
+	# Choose a tray seed whose first die passes the Spot roll (4+).
+	var rng := RandomNumberGenerator.new()
+	for tray_seed in 1000:
+		rng.seed = tray_seed
+		if rng.randi_range(1, 6) >= 4:
+			_main.seed_tray_rng(tray_seed)
+			break
+	assert_bool(await CoreActivation.end(_main, spotter)).is_false()
+	assert_int(int(target.unit_properties.get("spot_markers", 0))).is_equal(1)
+	E2EBoot.land_spot_count(_main, target, 2)
 	assert_int(int(target.unit_properties.get("spot_markers", 0))).is_equal(2)
 	assert_str(_log_text()).contains("Precision Spotter: Eyes marks Marked")
 	var lib = _main.radial_menu_controller.token_library
@@ -146,19 +157,16 @@ func test_human_to_hit_line_names_the_spent_spot_bonus(timeout := 120000) -> voi
 	# NML-970: the marker spend is visible (the token vanishes) and the threshold proves it
 	# counted — but the To-hit breakdown never NAMED it. Transparency doctrine: every applied
 	# bonus writes its label.
-	var spotter := _spotter(Vector3.ZERO)
+	_spotter(Vector3.ZERO)
 	var attacker := _armed(1, "Guns", [Vector3(0, 0, 5.0 * INCH)],
 		[{"name": "Rifle", "range": 24, "attacks": 2}])
 	var target := _reg(E2EBoot.make_unit(_main, 2, "Marked", [Vector3(10.0 * INCH, 0, 0)]))
-	_main._solo_place_spot_marker(spotter, target)
-	_main._solo_place_spot_marker(spotter, target)
+	E2EBoot.land_spot_count(_main, target, 2)
 	SoloHarness.instant(_main)
 	# The player's volley through the rules core: the activation is opened first (the Fire! button's path).
-	CoreActivation._env = 1
 	assert_bool(CoreActivation.open_session(_main, attacker)).override_failure_message("no activation session").is_true()
 	var took: bool = await CoreActivation.human_shoot(_main, attacker, target)
 	CoreActivation.close_session(_main, attacker.unit_id)
-	CoreActivation._env = -1
 	assert_bool(took).override_failure_message("the core door did not take the volley").is_true()
 	assert_str(_log_text()) \
 		.override_failure_message("NML-970 — the volley consumed 2 markers but the To-hit line never named the bonus:\n%s" % _log_text()) \
@@ -177,7 +185,7 @@ func test_ai_to_hit_line_names_the_spot_bonus_too(timeout := 120000) -> void:
 	# not wander into the destruction bookkeeping this case is not about.
 	var target := _reg(E2EBoot.make_unit(_main, 1, "Marked", [Vector3(10.0 * INCH, 0, -1.0 * INCH),
 		Vector3(10.0 * INCH, 0, 0), Vector3(10.0 * INCH, 0, 1.0 * INCH), Vector3(10.0 * INCH, 0, 2.0 * INCH)]))
-	_main._solo_place_spot_marker(eyes, target)
+	E2EBoot.land_spot_count(_main, target, 1)
 	SoloHarness.instant(_main)
 	_arm_save_pump()
 	# The core door takes the AI's volley (the AI body's `run_ai`, as the golden witness's prompt cases drive it).

@@ -8,6 +8,35 @@
     use crate::rules::Registries;
 
     #[test]
+    fn live_aura_rules_keep_native_and_only_expire_the_picked_mark_after_the_chain_falls() {
+        let rules = ["Relentless".to_owned(), "Relentless (aura)".to_owned()];
+        let read = |picked: &str, hero| crate::unit::live_aura_rules("near", &rules, &rules, [crate::unit::AuraSource {
+            aura: "Relentless Aura".into(), picks: vec![picked.into()],
+            members: vec![(false, vec!["Relentless Aura".into()]), (hero, vec!["Relentless Aura".into()]),
+                (true, vec!["Relentless Aura Extra".into()])],
+        }]);
+        assert_eq!(read("near", true), (vec![], vec![0, 1]));
+        assert_eq!(read("other", false), (vec![], vec![0, 1]));
+        assert_eq!(read("near", false), (vec![rules[1].clone()], vec![0]));
+    }
+
+    #[test]
+    fn split_entries_use_the_first_source_of_each_exact_raw_key() {
+        let row = |names: &[&str], reach| (
+            names.iter().map(|name| name.to_string()).collect::<Vec<_>>(),
+            crate::rules::Entry { params: serde_json::json!({"place_in": reach}), ..Default::default() },
+        );
+        let first = "Split(Z [3])";
+        let second = "Split(A [2])";
+        let rows = crate::unit::split_entries([
+            row(&["Split Extra", first, first], 6),
+            row(&[first, second, "Split(A [1])"], 4),
+        ]);
+        assert_eq!(rows, [(0, first.to_string(), 6.0), (1, second.to_string(), 4.0),
+            (1, "Split(A [1])".to_string(), 4.0)]);
+    }
+
+    #[test]
     fn printed_move_delta_consumes_a_cancelled_slow_and_leaves_aliases_for_the_registry() {
         let missing = crate::rules::RulesMap::default();
         assert_eq!(missing.printed_move_delta("Fast", true), Some([2, 4]));
@@ -1100,3 +1129,11 @@ mod table_unit_facts;
 mod table_rule_on;
 mod table_los_blockers;
 mod cover_holder;
+
+    #[test]
+    fn printed_rule_active_requires_a_carrier_even_without_a_book() {
+        assert!(!printed_rule_active(false, || panic!("absent rule read the book")));
+        assert!(printed_rule_active(true, || (true, false)));
+        assert!(printed_rule_active(true, || (false, true)));
+        assert!(!printed_rule_active(true, || (false, false)));
+    }

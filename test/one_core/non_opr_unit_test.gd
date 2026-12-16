@@ -55,7 +55,6 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
@@ -63,7 +62,6 @@ func before_test() -> void:
 func after_test() -> void:
 	SlicePin.release()
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -172,9 +170,11 @@ func test_is_plain_needs_the_opr_profile() -> void:
 func test_is_plain_target_needs_a_statline_not_a_profile() -> void:
 	SlicePin.narrow()   # C-19: the case is about a unit the narrow slice refuses
 	var bare := _unit(2, "Bare", 0.0, 2, false)
-	for row in [[4, 4, true], [2, 6, true], [0, 4, false], [4, 0, false], [1, 4, false], [4, 7, false]]:
+	for row in [[4, 4, true], [2, 6, true], [6, 2, true], [0, 4, false], [4, 0, false],
+			[1, 4, false], [4, 7, false], [7, 4, false], [4, 1, false]]:
 		bare.unit_properties["quality"] = row[0]
 		bare.unit_properties["defense"] = row[1]
+		assert_bool(CoreActivation.is_plain_target_human(bare)).is_equal(row[2])
 		assert_bool(CoreActivation.is_plain_target(bare)).override_failure_message("quality %d defense %d" % [row[0], row[1]]) \
 			.is_equal(row[2])
 	bare.unit_properties["quality"] = 4
@@ -182,6 +182,28 @@ func test_is_plain_target_needs_a_statline_not_a_profile() -> void:
 	bare.unit_properties["special_rules"] = ["Fast"]
 	assert_bool(CoreActivation.is_plain_target(bare)).override_failure_message("a unit rule makes a target not plain").is_false()
 	_free([bare])
+
+
+func test_post_loss_guard_counts_the_joined_hero_only_from_epoch_73() -> void:
+	var epoch := AiActRecorder.rules_epoch
+	var host := _unit(2, "Host", 0.0, 1, true)
+	var hero := _unit(2, "Hero", 1.5, 1, true)
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	hero.unit_properties["special_rules"] = ["Hero"]
+	host.models[0].is_alive = false
+	AiActRecorder.rules_epoch = 72
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_true()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_false()
+	hero.models[0].is_alive = false
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_true()
+	host.models[0].is_alive = true
+	assert_bool(SoloHarness.unit_gone(_main, host)).is_false()
+	AiActRecorder.rules_epoch = epoch
+	host.unit_properties.erase("attached_heroes")
+	hero.unit_properties.erase("attached_to")
+	_free([host, hero])
 
 
 ## (4) The AI door's predicate answers before any core call: a non-OPR ATTACKER is false (the table shoots), and no core
@@ -282,7 +304,7 @@ func test_a_non_opr_attacker_is_a_free_roll_on_the_human_door() -> void:
 ## One human volley (seat 1: 10 Rifles, Hold) at 5 models of a profile-less target of `defense` (seat 2, AI), through the
 ## window door `_run_human_attack`; the pattern of e2e_one_core_human_test. `core_run`: the flag is on and the unit is
 ## started. Returns what the comparison reads, and whether the core's declaration line ("<Att> fires at <Target>") is in.
-func _human_volley(s: int, defense: int, core_run: bool, auto := false) -> Dictionary:
+func _human_volley(s: int, defense: int, auto := false) -> Dictionary:
 	_main.solo_ai_slots = {2: true}   # seat 1 is the human: the shooter is a lifecycle unit
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
@@ -293,9 +315,7 @@ func _human_volley(s: int, defense: int, core_run: bool, auto := false) -> Dicti
 	foe.source_type = "opr" if s % 2 == 0 else "generic"
 	foe.is_activated = true   # the AI has nothing left to do: no reply, in either run
 	var spare := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "models": 1, "x_in": 40.0}), {})
-	CoreActivation._env = 1 if core_run else 0
-	if core_run:
-		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(on_entry)
@@ -314,7 +334,7 @@ func _human_volley(s: int, defense: int, core_run: bool, auto := false) -> Dicti
 ## P4.D-13b, human door: the volley at a loaded profile-less target goes through the core. The core's declaration line
 ## is only there when it took the shot. RED: put the OPR-profile clause back into `is_plain_target` -> no such line.
 func test_a_non_opr_target_is_shot_by_the_core_on_the_human_door() -> void:
-	var core := await _human_volley(1, 4, true)
+	var core := await _human_volley(1, 4)
 	assert_bool(core["core"]).override_failure_message("the table shot a non-OPR target: %s" % [_log_texts()]).is_true()
 	assert_int(core["alive"]).override_failure_message("the volley hurt nobody (seed 1 wounds)").is_less(5)
 
@@ -323,7 +343,7 @@ func test_a_non_opr_target_is_shot_by_the_core_on_the_human_door() -> void:
 ## first (here nothing moved, so it shoots from where it stands). RED: put the `auto` refusal back into `human_shoot` -> the
 ## core's declaration line is missing.
 func test_an_auto_verbs_shot_goes_through_the_core() -> void:
-	var out := await _human_volley(1, 4, true, true)
+	var out := await _human_volley(1, 4, true)
 	assert_bool(out["core"]).override_failure_message("the core did not take an auto verb's shot: %s" % [_log_texts()]).is_true()
 	assert_int(out["alive"]).override_failure_message("the core's volley hurt nobody (seed 1 wounds)").is_less(5)
 
@@ -351,17 +371,16 @@ func test_a_target_with_no_statline_is_not_shot_and_says_why_on_the_ai_door() ->
 	_free([att, ghost])
 
 
-## ... with the kill switch on the volley is held (the GDScript table no longer resolves volleys): one held line, no statline line, no die.
-func test_the_kill_switch_leaves_a_target_with_no_statline_to_the_table() -> void:
-	CoreActivation._env = 0
+## The same refusal must work before the AI captures its board.
+func test_a_target_without_a_statline_is_refused_without_a_captured_board() -> void:
 	var att := _unit(2, "Att", 0.0, 10, true)
 	var ghost := _unit(1, "Ghost", 8.0, 10, false)
 	ghost.unit_properties.erase("quality")
 	ghost.unit_properties.erase("defense")
 	var rng_before: int = _main._tray_rng.state
 	await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
-	assert_array(_lines_containing("it has no Quality or Defense")).is_empty()
-	assert_array(_lines_containing("Att: no volley — the rules core cannot resolve this volley")).override_failure_message("log: %s" % [_log_texts()]).has_size(1)
+	assert_array(_lines_containing("Att cannot shoot Ghost: it has no Quality or Defense")).has_size(1)
+	assert_array(_lines_containing("no volley")).is_empty()
 	assert_array(_lines_containing(" fires ")).override_failure_message("a die was thrown: %s" % [_log_texts()]).is_empty()
 	assert_int(_main._tray_rng.state).override_failure_message("a die was rolled").is_equal(rng_before)
 	_free([att, ghost])

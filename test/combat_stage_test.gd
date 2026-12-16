@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## phase cards at the boundaries, HOLDS there (skippable, pausable), browses the running
 ## activation. Headless is inert unless forced (force_for_tests) — batch always inert.
 
+const Boot := preload("res://test/e2e/e2e_boot.gd")
 
 func _stage(hold: float = 0.05) -> CombatStage:
 	var st: CombatStage = auto_free(CombatStage.new())
@@ -104,3 +105,60 @@ func test_browse_walks_the_running_activation() -> void:
 	assert_str(st._phase_label.text).contains("Declaration")
 	st.browse(1)   # back at the newest = live again
 	assert_int(st._view).is_equal(-1)
+
+
+func test_faded_result_releases_the_continue_click_and_next_phase_reopens() -> void:
+	var st := _stage(0.0)
+	var button: Button = auto_free(Button.new())
+	button.text = "Continue"
+	add_child(button)
+	var clicks: Array[int] = []
+	button.pressed.connect(func() -> void: clicks.append(1))
+	st.activation_begin("X fires at Y")
+	st.collect("One hit")
+	await st.phase("To hit")
+	await Boot.settle(get_tree())
+	assert_float(st._panel.position.y).is_equal(CombatStage.DEFAULT_TOP)
+	# Put Continue under the middle of the result card.
+	var point := st._panel.get_global_rect().get_center()
+	button.position = point - button.size * 0.5
+	var vp := get_viewport()
+	Boot.motion_canvas(vp, point)
+	var hovered := vp.gui_get_hovered_control()
+	assert_bool(hovered == st._panel or st._panel.is_ancestor_of(hovered)).is_true()
+
+	st.activation_end()
+	await st._fade.finished
+	Boot.motion_canvas(vp, point)
+	Boot.click_canvas(vp, point, true)
+	Boot.click_canvas(vp, point, false)
+	assert_int(clicks.size()).override_failure_message("Continue missed the click").is_equal(1)
+
+	st.activation_begin("Y fires at X")
+	st.collect("Two hits")
+	await st.phase("To hit")
+	assert_bool(st._panel.is_visible_in_tree()).is_true()
+	assert_float(st._panel.modulate.a).is_equal(1.0)
+
+
+func test_lesson_results_keep_a_moved_position_until_return_to_regular_play() -> void:
+	var stage := _stage(0.0)
+	stage.set_lesson_layout(true)
+	stage.activation_begin("Volley")
+	stage.collect("Two hits")
+	await stage.phase("To hit")
+	await Boot.settle(get_tree())
+	var moved := Vector2(32, 132)
+	stage._panel.position = moved
+	stage.collect("One block")
+	await stage.phase("Defence")
+	await Boot.settle(get_tree())
+	assert_vector(stage._panel.position).is_equal(moved)
+	stage.set_lesson_layout(false)
+	stage.activation_begin("Next volley")
+	stage.collect("One hit")
+	await stage.phase("To hit")
+	await Boot.settle(get_tree())
+	assert_float(stage._panel.position.y).is_equal(CombatStage.DEFAULT_TOP)
+	assert_float(stage._panel.get_global_rect().get_center().x).is_equal_approx(
+		get_viewport().get_visible_rect().get_center().x, 1.0)

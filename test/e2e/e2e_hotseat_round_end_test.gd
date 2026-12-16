@@ -140,13 +140,41 @@ func test_the_round_end_autosave_keeps_the_last_activation(timeout := 120000) ->
 	await E2EBoot.settle(get_tree())
 
 
+class HotseatProbe extends RefCounted:
+	func hotseat_round(_rows) -> Dictionary:
+		return {"counts": {1: 0, 2: 0}, "spent": false}
+
+
+func _round_button() -> Button:
+	_main._update_round_button()
+	return _main.next_round_btn
+
+
+func test_only_an_unspent_unit_on_the_table_keeps_the_button_disabled() -> void:
+	var reserve := _register(1, "Reserve", Vector3(-0.4, 0.0, 0.0))
+	reserve.unit_properties["ambush_reserve"] = true
+	var dead := _register(1, "Lost", Vector3(-0.2, 0.0, 0.0))
+	for model in dead.models:
+		model.is_alive = false
+	var last := _register(2, "Raiders", Vector3(0.3, 0.0, 0.0))
+	last.is_activated = true
+	_hotseat_automatic()
+	assert_bool(_round_button().disabled).is_false()
+	var real := AiEv.core
+	AiEv.core = HotseatProbe.new()
+	var disabled := _round_button().disabled
+	AiEv.core = real
+	assert_bool(disabled).is_true()
+	last.is_activated = false
+	assert_bool(_round_button().disabled).is_true()
+
+
 func test_the_next_round_button_is_disabled_while_a_unit_remains(timeout := 120000) -> void:
 	_register(1, "Rifles", Vector3(-0.3, 0.0, 0.0))
 	var p1b := _register(1, "Guards", Vector3(0.0, 0.0, -0.3))
 	_register(2, "Raiders", Vector3(0.3, 0.0, 0.0))
 	_hotseat_automatic()
-	_main._update_round_button()
-	var btn: Button = _main.next_round_btn
+	var btn := _round_button()
 	assert_bool(btn.disabled).override_failure_message(
 		"step 2.6a — the Next Round button is live while units still have to act").is_true()
 	assert_bool(str(btn.tooltip_text).find("the round ends when every unit has acted") != -1) \

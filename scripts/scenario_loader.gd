@@ -36,10 +36,14 @@ var _captured: bool = false
 ## default model. Unplaced units and non-miniature objects need no download.
 static func model_specs(state: Dictionary) -> Array:
 	var units := {}
-	for unit: Dictionary in state.get("game_units", []):
+	for unit: Variant in state.get("game_units", []):
+		if not unit is Dictionary:
+			continue
 		units[unit.get("unit_id", "")] = unit.get("unit_properties", {})
 	var specs := {}
-	for obj: Dictionary in state.get("objects", []):
+	for obj: Variant in state.get("objects", []):
+		if not obj is Dictionary:
+			continue
 		var props: Dictionary = units.get(obj.get("game_unit_id", ""), {})
 		var faction := str(props.get("faction_folder", ""))
 		var model := str(obj.get("glb_name", ""))
@@ -53,8 +57,21 @@ static func model_specs(state: Dictionary) -> Array:
 ## Hold model keys stable until the board has finished spawning or this attempt fails.
 static func prepare_models(library: ModelLibrary, specs: Array, loading: LoadingOverlay) -> bool:
 	loading.set_title("Preparing the table")
-	loading.set_label("LOADING MINIATURES")
 	loading.set_indeterminate()
+	# Live-only keys need the initial refresh before we freeze the catalogue. Bound the
+	# wait even for a trickling response that never trips the download stall guard.
+	if library.initial_refresh_pending and specs.any(func(spec: Dictionary) -> bool:
+		return not library.has_model(spec.faction, spec.unit_name)):
+		loading.set_label("CHECKING MINIATURE CATALOGUE")
+		var deadline := Time.get_ticks_msec() + int(AssetDownloadManager.STALL_TIMEOUT_SEC * 1000)
+		var tree := loading.get_tree()
+		while library.initial_refresh_pending:
+			if Time.get_ticks_msec() >= deadline:
+				return false
+			await tree.process_frame
+			if not is_instance_valid(loading) or not is_instance_valid(library):
+				return false
+	loading.set_label("LOADING MINIATURES")
 	library.defer_refresh_until = loading.tree_exiting
 	loading.tree_exiting.connect(func() -> void: library.defer_refresh_until = Signal(), CONNECT_ONE_SHOT)
 	await library.ensure_models(specs)

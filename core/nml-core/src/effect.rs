@@ -1,5 +1,5 @@
 //! Standalone non-activation effect resolvers (`one-core-effects`):
-//! Trap (`D6+1` hits) and generic effect hit pools routed through `sim::tray_effect_hits`,
+//! Trap (`2D3` hits from epoch 155) and generic effect hit pools routed through `sim::tray_effect_hits`,
 //! sharing the `step_with` request/supply pattern with `round::step_morale` and `activation::step`.
 
 use crate::dice::{Tray, WoundChoice};
@@ -15,6 +15,7 @@ use std::cell::RefCell;
 #[derive(Debug, Clone)]
 pub struct EffectHitsArgs {
     pub name: String,
+    pub mission_trap: bool,
     pub hits_dice: String,
     pub hits: i64,
     pub ap: i64,
@@ -24,14 +25,36 @@ pub struct EffectHitsArgs {
 
 impl Default for EffectHitsArgs {
     fn default() -> Self {
+        Self::mission_trap(false)
+    }
+}
+
+impl EffectHitsArgs {
+    /// Only a Smash and Grab trap switches dice with the recording epoch.
+    pub fn mission_trap(human_owner: bool) -> Self {
         Self {
             name: "Trap".into(),
-            hits_dice: "d6+1".into(),
+            mission_trap: true,
+            hits_dice: String::new(),
             hits: 0,
             ap: 0,
             melee_defense: true,
-            human_owner: false,
+            human_owner,
         }
+    }
+}
+
+/// GF Advanced v3.6.0 pp.4,26: halve each D6 separately, rounding up. A generic
+/// D6+1 effect has no mission epoch and keeps its die even in a new recording.
+pub(crate) fn roll_hits(tray: &mut Tray, trap_epoch: Option<u32>) -> (Vec<u8>, i64) {
+    if trap_epoch.is_some_and(|e| crate::acts::rule_on(e, crate::acts::PENDING_EPOCH_TRAP_HITS)) {
+        let faces = tray.roll(2);
+        let hits = faces.iter().copied().map(crate::sim::mend_d3).sum();
+        (faces, hits)
+    } else {
+        let faces = tray.roll(1);
+        let hits = i64::from(faces[0]) + 1;
+        (faces, hits)
     }
 }
 
@@ -110,11 +133,7 @@ pub fn step_effect_hits(
             statics,
             &mut next,
             ti,
-            &args.name,
-            &args.hits_dice,
-            args.hits,
-            args.ap,
-            args.melee_defense,
+            args,
             &choice_id,
             seams,
             tray,
@@ -160,6 +179,13 @@ pub fn step_effect_hits(
             )
         }
     }
+}
+
+/// GF Alien Hives and Human Inquisition v3.6.1, Surprise Attack. The first activation
+/// spends a living bearer's burst even if the table has to resolve it by hand.
+/// Snapshot this before the first prompt, when a captured board may not exist.
+pub fn surprise_hold_spends(alive: i64, carries: bool, spent: bool) -> bool {
+    alive > 0 && carries && !spent
 }
 
 /// One step of a standalone Surprise Attack burst (`one-core-beats` DOOR-1a): the core's own
@@ -296,6 +322,32 @@ mod tests {
     }
 
     #[test]
+    fn mission_trap_uses_both_ends_of_the_die_and_melee_defense() {
+        let (mut st, statics) = trap_board(8, 1, 4, false, false);
+        st.buffs[0].push(LiveMod {
+            hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, move_mod: 0,
+            range_in: 0, grants_rule: Rc::from(""), scope: Rc::from("shooting"),
+            attackers: false, once: false, game: false, name: Rc::from("Ranged defense"),
+        });
+        let seams = Seams { rules_epoch: EPOCH_73_V36, ..Seams::default() };
+        for face in [1, 6] {
+            let save = |args: EffectHitsArgs| {
+                let (EffectStep::NeedRoll { kind, faces, target, .. }, _) =
+                    step_effect_hits(&statics, &st, "a", &args, seams, &[vec![face]], None)
+                else { panic!("expected saves") };
+                assert_eq!(kind, "defense");
+                assert_eq!(faces, face as usize + 1);
+                target
+            };
+            let args = EffectHitsArgs::mission_trap(true);
+            assert!(args.human_owner);
+            assert_eq!(save(args.clone()), 4);
+            assert_eq!(save(EffectHitsArgs { ap: 1, ..args.clone() }), 5);
+            assert_eq!(save(EffectHitsArgs { melee_defense: false, ..args }), 3);
+        }
+    }
+
+    #[test]
     fn trap_d6_plus_1_and_shielded_and_regen_step_cleanly() {
         let (st, statics) = trap_board(5, 1, 5, false, true);
         let seams = Seams { rules_epoch: EPOCH_73_V36, hero_attach: true, ..Seams::default() };
@@ -327,6 +379,23 @@ mod tests {
             panic!("expected done");
         };
         assert_eq!((wounds_landed, next.alive[0], landings.len()), (1, 4, 1));
+    }
+
+    #[test]
+    fn two_d3_trap_keeps_the_human_wound_choice() {
+        let (st, statics) = trap_board(3, 3, 4, false, false);
+        let seams = Seams { rules_epoch: 155, hero_attach: true, ..Seams::default() };
+        let args = EffectHitsArgs::mission_trap(true);
+        let dice = [vec![1, 3], vec![1, 2, 6]];
+        let (EffectStep::NeedChoice { wounds, .. }, _) =
+            step_effect_hits(&statics, &st, "a", &args, seams, &dice, None)
+        else { panic!("expected wound allocation") };
+        assert_eq!(wounds, 2);
+        // Since epoch 137 the wounded Tough model must take the next wound.
+        let (EffectStep::Done { wounds_landed, .. }, Some(next)) =
+            step_effect_hits(&statics, &st, "a", &args, seams, &dice, Some("slot:1,slot:1"))
+        else { panic!("expected the chosen wounds") };
+        assert_eq!((wounds_landed, &next.wounds[0]), (2, &vec![3, 1, 3]));
     }
 
     #[test]
@@ -375,6 +444,14 @@ mod tests {
             panic!("expected done");
         };
         assert_eq!((wounds_landed, spent_regen_grant, next.buffs[0].len()), (0, true, 0));
+    }
+
+    #[test]
+    fn surprise_hold_spends_only_a_ready_bearer() {
+        assert!(surprise_hold_spends(1, true, false));
+        assert!(!surprise_hold_spends(0, true, false));
+        assert!(!surprise_hold_spends(1, false, false));
+        assert!(!surprise_hold_spends(1, true, true));
     }
 
     /// DOOR-1a fixture: bearer "a" (player 0, one model, Surprise Attack(2), 6", 2+, AP(1)) at x 0; the enemy "b" (player 1,

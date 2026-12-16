@@ -39,6 +39,7 @@ var solo_mission_id_setter: Callable  # (mission_id: String) -> void
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
+var core_restart_id := ""
 ## P4.0-7 (D5): an activation's start snapshot ({"game_units", "game_state"}) and its unit; set at a Start, cleared at an end.
 var activation_start: Dictionary = {}
 var activation_unit := ""
@@ -354,10 +355,12 @@ const SCENARIO_RESTORE_TMP := "user://_scenario_restore.nml"
 
 
 ## P4.0-7 (D5): a Start captures the board as a load consumes it, so the snapshot restores that start exactly.
-func note_activation_start(unit_name: String) -> void:
+func note_activation_start(unit_name: String, unit_id := "") -> void:
 	if unit_name.is_empty():
 		return
 	activation_start = {"game_units": _serialize_game_units(), "game_state": _serialize_game_state()}
+	if not unit_id.is_empty():
+		activation_start.game_state["core_activation_restart_id"] = unit_id
 	activation_unit = unit_name
 
 
@@ -449,30 +452,24 @@ func restore_state(state: Dictionary) -> Error:
 ## the periodic autosave never snapshots a half-rebuilt table. _load_game releases the lock before load_completed;
 ## when it stops on a runtime error mid-restore this wrapper releases it instead, because a stranded lock would
 ## keep every later restore (and the autosave) waiting for good.
-func load_game(path: String) -> Error:
+func load_game(path: String, prepare_models: Callable = Callable()) -> Error:
 	var held: Array = []   # the lock generation while _load_game holds it
-	var err: Error = await _load_game(path, held)
+	var err: Error = await _load_game(path, held, prepare_models)
 	if not held.is_empty():
 		end_restore(held.pop_back())
 	return err
 
 
-func _load_game(path: String, held: Array) -> Error:
-	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
-	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
-	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
-	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
-		load_failed.emit("Only the host can load a saved game during a multiplayer session")
-		return ERR_UNAUTHORIZED
+## The menu can refuse a file before leaving the player’s save list. Recheck it at load time
+## in case it changed during the transition. Neither path touches the table until these checks pass.
+static func read_save(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		load_failed.emit("File not found: %s" % path)
-		return ERR_FILE_NOT_FOUND
+		return {"code": ERR_FILE_NOT_FOUND, "error": "File not found: %s" % path}
 
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file:
 		var error = FileAccess.get_open_error()
-		load_failed.emit("Failed to open file: %s" % path)
-		return error
+		return {"code": error, "error": "Failed to open file: %s" % path}
 
 	var json_string = file.get_as_text()
 	file.close()
@@ -480,43 +477,57 @@ func _load_game(path: String, held: Array) -> Error:
 	var json = JSON.new()
 	var parse_error = json.parse(json_string)
 	if parse_error != OK:
-		load_failed.emit("JSON parse error at line %d" % json.get_error_line())
-		return parse_error
+		return {"code": parse_error, "error": "JSON parse error at line %d" % json.get_error_line()}
 
 	var state = json.data
 	if not state is Dictionary:
-		load_failed.emit("Invalid save file format")
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": "Invalid save file format"}
 
 	# Versioned migration (goal 002): the current format passes through, supported older formats are
 	# lifted step by step, pre-alpha or newer-build saves fail with a CLEAR message instead of loading
 	# into silent data damage (the old code only push_warning'ed and loaded anyway).
 	var migration := SaveMigrations.migrate(state)
 	if not bool(migration["ok"]):
-		load_failed.emit(str(migration["error"]))
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": str(migration["error"])}
 	state = migration["state"]
-	if not str(migration["migrated_from"]).is_empty():
-		print("[SaveManager] migrated save from version %s to %s" % [migration["migrated_from"], SAVE_VERSION])
 	# A save from other rules (or from before saves carried them) is refused BEFORE the table is touched,
 	# never replayed on this build's rules. The multiplayer state sync does not come through here.
 	var rules_error := SaveMigrations.rules_version_error(state, OPRApiClient.rules_core_version("gf"))
 	if not rules_error.is_empty():
-		load_failed.emit(rules_error)
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": rules_error}
 	# A damaged section (missing, or of the wrong shape) is refused here as well, BEFORE the clear below: past
 	# that line the old table is gone (on a host: for every guest too), and a restore step that chokes on the
 	# section would leave the player with an empty table and no battle.
 	var payload_error := SaveMigrations.payload_error(state)
 	if not payload_error.is_empty():
-		load_failed.emit(payload_error)
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": payload_error}
+	return {"code": OK, "error": "", "state": state, "migrated_from": migration["migrated_from"]}
+
+
+func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
+	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
+	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
+	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
+	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
+	var result := read_save(path)
+	if result["code"] != OK:
+		load_failed.emit(result["error"])
+		return result["code"]
+	var state: Dictionary = result["state"]
+	if not str(result["migrated_from"]).is_empty():
+		print("[SaveManager] migrated save from version %s to %s" % [result["migrated_from"], SAVE_VERSION])
 	# From the clear to the last rebuild step the load holds the restore lock: the autosave gate reads it, and a
 	# running restore (an army arriving from a peer) finishes before this load clears the table. A refused file
 	# returned above and never takes it. A connection drop may supersede the lock (reset_restore_lock); a host's
 	# own file load still finishes, because nobody else rebuilds a host's table, and end_restore then leaves the
 	# lock to whoever holds it now.
 	held.append(await begin_restore())
+	# Only player-initiated loads need downloads. Use the validated, migrated data once,
+	# before replacing the old table or resolving any of the new models.
+	if prepare_models.is_valid():
+		await prepare_models.call(state)
 
 	# Clear current state
 	if object_manager:
@@ -1141,6 +1152,7 @@ func _restore_dead_parking_after_load() -> void:
 func _deserialize_game_state(state_data: Dictionary) -> void:
 	# P4.0-7 (D5): the optional restart marker rides the game state (a save without it is an ordinary load).
 	core_restart = str(state_data.get("core_activation_restart", ""))
+	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle
@@ -1155,7 +1167,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 		army_manager.rule_state = (rs as Dictionary).duplicate(true) if rs is Dictionary else {}
 		# Rules-automation level: optional key, no SAVE_VERSION bump (same reasoning as rule_state);
 		# a save without it loads as Manual.
-		army_manager.rules_automation = RulesAutomation.playable(RulesAutomation.from_game_state(state_data))   # M-3: no core, no Automatic
+		army_manager.rules_automation = RulesAutomation.from_game_state(state_data)
 		# Game system: a load REPLACES the table's system; no key (every older save) or a value that is no system = "never
 		# set", which resolves from the loaded lists (Main._table_system).
 		var gs := str(state_data.get("game_system", "")).strip_edges().to_lower()

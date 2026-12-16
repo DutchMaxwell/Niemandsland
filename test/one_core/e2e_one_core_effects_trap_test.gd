@@ -37,9 +37,6 @@ class FakeTrapNet extends "res://scripts/network_manager.gd":
 		sent.append({"t": type, "p": payload, "to": target_peer})
 		return true
 
-	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
-		pass
-
 	func broadcast_model_wounds(m: ModelInstance) -> void:
 		wounds_sent.append({"index": m.model_index, "alive": m.is_alive, "wounds": m.wounds_current})
 
@@ -382,3 +379,92 @@ func test_online_host_authority_remote_wound_alloc_and_peer_drop(timeout := 1200
 	assert_array(_wounds_of(u_drop)).override_failure_message("peer-drop fallback must land core automatic order [1, 3, 3]").is_equal([1, 3, 3])
 	assert_int(int(core.live_handles())).is_equal(0)
 	await E2EBoot.settle(get_tree())
+
+
+func test_trap_source_owns_hits_and_ap_even_with_stale_options() -> void:
+	var victim: GameUnit = _make_victim({"models": 8, "defense": 4})["unit"]
+	var core: Object = _main.solo_controller._core_node_ready()
+	var h := CoreActivation.capture(_main)
+	# The generic effect still honours AP. The mission supplies its own profile.
+	var opts := {"ap": 1, "name": "Other", "rules_epoch": AiActRecorder.rules_epoch}
+	var generic: Dictionary = core.step_effect_hits(h, victim.unit_id, opts, [[1]], "")
+	assert_int(generic["target"]).is_equal(5)
+	var trap := opts.merged({"source": "trap"})
+	var stale := trap.merged({"hits_dice": "", "hits": 9})
+	var start: Dictionary = core.step_effect_hits(h, victim.unit_id, stale, [], "")
+	assert_str(start["kind"]).is_equal("effect_hits")
+	for face in [1, 6]:
+		var r: Dictionary = core.step_effect_hits(h, victim.unit_id, trap, [[face]], "")
+		assert_str(r["step"]).is_equal("need_roll")
+		assert_int(r.get("faces", 0)).is_equal(face + 1)
+		assert_int(r.get("target", 0)).is_equal(4)
+	core.release(h)
+
+
+func test_table_trap_uses_the_minimum_and_maximum_hit_die() -> void:
+	# First die 1 or 6, followed by two or seven saves. A 4 saves at AP 0.
+	for row in [[[1, 1, 4], 7], [[6, 4, 3, 1, 4, 1, 6, 6], 5]]:
+		var faces: Array = row[0]
+		var got := await _run_golden_case({"models": 8, "defense": 4, "faces": faces})
+		assert_int(got["alive"]).is_equal(row[1])
+
+
+func test_trap_155_halves_each_die_and_logs_the_total_once() -> void:
+	var got := await _run_golden_case({"epoch": 155, "models": 8, "defense": 4, "faces": [1, 3, 1, 4, 6]})
+	assert_int(got.alive).is_equal(7)
+	assert_int(got.lines.count("Trap: Victim takes 3 hits (2D3)")).is_equal(1)
+	var old := await _run_golden_case({"epoch": 154, "models": 8, "defense": 4, "faces": [6, 4, 3, 1, 4, 1, 6, 6]})
+	assert_int(old.alive).is_equal(5)
+	assert_int(old.lines.count("Trap: Victim takes 7 hits")).is_equal(1)
+
+
+func test_trap_155_requests_two_faces_even_when_the_generic_effect_uses_one() -> void:
+	var victim: GameUnit = _make_victim({"models": 8, "defense": 4})["unit"]
+	var core: Object = _main.solo_controller._core_node_ready()
+	var h := CoreActivation.capture(_main)
+	var opts := {"ap": 1, "rules_epoch": 155}
+	var trap := opts.merged({"source": "trap"})
+	assert_int(core.step_effect_hits(h, victim.unit_id, opts, [], "").faces).is_equal(1)
+	assert_int(core.step_effect_hits(h, victim.unit_id, trap, [], "").faces).is_equal(2)
+	for row in [[[1, 1], 2], [[1, 3], 3], [[6, 6], 6]]:
+		var save: Dictionary = core.step_effect_hits(h, victim.unit_id, trap, [row[0]], "")
+		assert_str(save.get("kind", "")).is_equal("defense")
+		assert_int(save.get("faces", 0)).is_equal(row[1])
+		assert_int(save.get("target", 0)).is_equal(4)
+	core.release(h)
+
+
+func test_only_the_trap_names_hits_without_a_victim_roll() -> void:
+	for row in [[143, [2, 1, 4, 6], ""], [155, [1, 3, 1, 4, 6], " (2D3)"]]:
+		var got := await _run_golden_case({"epoch": row[0], "faces": row[1]})
+		var lines: Array = got.lines
+		assert_int(got.alive).is_equal(4)
+		assert_str(lines[0]).is_equal("Trap: Victim takes 3 hits" + str(row[2]))
+		assert_int(lines.count(lines[0])).is_equal(1)
+		assert_bool(lines.any(func(s: String) -> bool: return s.begins_with("AI (Victim):"))).is_false()
+		assert_bool(lines.any(func(s: String) -> bool: return s.contains("2 blocks (4+)"))).is_true()
+
+
+func test_peer_mirrors_trap_faces_without_a_second_battle_line() -> void:
+	var net: FakeTrapNet = auto_free(FakeTrapNet.new())
+	net.army_manager = _main.opr_army_manager
+	_main.network_manager = net
+	await _run_golden_case({"epoch": 155, "faces": [1, 3, 1, 4, 6]})
+	_main.network_manager = _real_net
+	_main.battle_log.clear()
+	var rolls := 0
+	for frame in net.sent:
+		if frame.t != "rpc":
+			continue
+		var args: Array = frame.p.a
+		if frame.p.m == "sync_dice_roll":
+			_real_net.remote_dice_rolled.emit(GUEST_PEER, args[0], args[1], args[2])
+			rolls += 1
+			if rolls == 1:
+				assert_int(_main.battle_log.entries().size()).is_equal(0)
+		elif frame.p.m == "sync_log_event":
+			_real_net.sync_log_event.callv(args)
+	assert_int(rolls).is_equal(2)
+	var lines: Array = _main.battle_log.entries()
+	assert_str(lines[0].text).is_equal("Trap: Victim takes 3 hits (2D3)")
+	assert_int(lines.filter(func(e): return e.text.begins_with("Trap: Victim takes")).size()).is_equal(1)

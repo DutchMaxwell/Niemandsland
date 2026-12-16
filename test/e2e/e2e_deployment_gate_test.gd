@@ -24,6 +24,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 
 ## Well inside the real 6x4 ft table rect (±0.914 x ±0.610 m).
 const ON_TABLE := Vector3(0.2, 0.0, -0.2)
@@ -33,6 +34,7 @@ const ON_TRAY := Vector3(3.0, 0.0, 0.0)
 
 var _runner: GdUnitSceneRunner
 var _main: Node
+var _roll: RollOffFacade
 var _root_before: Array
 
 
@@ -42,6 +44,7 @@ func before_test() -> void:
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
+	_roll = RollOffFacade.new(_main)
 	await _runner.simulate_frames(4)
 	# Solo, player 2 = NACHTMAHR — the configuration every one of these doors ships in.
 	_main.solo_ai_slots = {2: true}
@@ -80,6 +83,30 @@ func _is_deployment() -> bool:
 	return _main.opr_army_manager.is_deployment_phase()
 
 
+func test_trays_and_turn_counts_use_the_live_formation_centre() -> void:
+	var rect := preload("res://test/support/arrival_facade.gd").table_rect(_main)
+	var split := _register(1, "Split", Vector3(rect.end.x - 0.02, 0, 0), 3)
+	split.models[2].node.global_position = ON_TRAY
+	split.models[2].is_alive = false
+	_register(1, "Near", Vector3(rect.position.x, 0, rect.position.y), 1)
+	var far := _register(1, "Far", Vector3(rect.end.x, 0, 0), 1)
+	var back := _register(2, "Back", Vector3(0, 0, rect.end.y), 1)
+	var pending := _register(2, "Pending", ON_TRAY, 1)
+	var node := pending.models[0].node
+	pending.models[0].node = null
+	assert_array(ReserveFacade.still_on_tray(_main, 1)).is_equal([far])
+	assert_array(ReserveFacade.still_on_tray(_main, 2)).is_equal([back])
+	assert_int(ReserveFacade.deployed_count(_main, 1)).is_equal(2)
+	assert_int(ReserveFacade.deployed_count(_main, 2)).is_equal(1)
+	pending.models[0].node = node
+	node.global_position = ON_TABLE
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_log_text()).contains("Start refused")
+	assert_str(_log_text()).contains("Far")
+	assert_str(_log_text()).contains("Back")
+
+
 # ===== Door 1 — the Start / Ready button =====
 
 func test_start_button_refuses_while_a_unit_is_still_on_the_tray(timeout := 120000) -> void:
@@ -104,6 +131,58 @@ func test_start_button_refuses_while_a_unit_is_still_on_the_tray(timeout := 1200
 	assert_str(_log_text()) \
 		.override_failure_message("the refusal never reached the battle log (rules-must-log: every applied rule states its line)") \
 		.contains("Start refused")
+
+
+## First Steps stays available alongside the guided deployment's Done button.
+func _guided_last_placement(ai_won: bool) -> GameUnit:
+	SoloHarness.start(_main)
+	_register(1, "Walker", ON_TABLE)
+	var opener := _register(2, "Pathfinders", ON_TABLE_2)
+	_roll.set_solo_fsm({"phase": "main", "winner_is_ai": ai_won})
+	_roll.show_human_turn()
+	return opener
+
+
+func test_deploy_and_start_cannot_skip_the_roll_or_a_mission_placement(timeout := 120000) -> void:
+	SoloHarness.start(_main)
+	_register(1, "Walker", ON_TABLE)
+	_roll.set_solo_fsm({"phase": "rolloff", "human_turn": false})
+	_roll.press_start_game()
+	assert_bool(_is_deployment()).is_true()
+
+	_roll.set_solo_fsm({"phase": "main", "human_turn": true, "phases": [["attacker", "all"]]})
+	_roll.press_start_game()
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_roll.solo_phase()).is_equal("main")
+
+
+func test_deploy_and_start_gives_the_winning_ai_the_first_activation(timeout := 120000) -> void:
+	var opener := _guided_last_placement(true)
+	_roll.press_start_game()
+	while _roll.ai_busy():
+		await get_tree().process_frame
+
+	assert_bool(_is_deployment()).is_false()
+	assert_bool(opener.is_activated).is_true()
+	assert_str(_roll.solo_phase()).is_equal("done")
+	assert_bool(_roll.strip_button().is_visible_in_tree()).is_false()
+	assert_int(_log_text().count("it takes the first turn")).is_equal(1)
+
+
+func test_deploy_and_start_closes_the_guide_without_spending_an_ai_turn_when_i_win(timeout := 120000) -> void:
+	var opponent := _guided_last_placement(false)
+	var last := _register(1, "Infantry", ON_TRAY)
+	_roll.press_start_game()
+	assert_bool(_is_deployment()).is_true()
+	assert_bool(_roll.strip_button().is_visible_in_tree()).is_true()
+
+	E2EBoot.place_unit_at(last, ON_TABLE + Vector3(0, 0, 0.2))
+	_roll.press_start_game()
+	assert_bool(_is_deployment()).is_false()
+	assert_bool(_roll.strip_button().is_visible_in_tree()).is_false()
+	assert_bool(_roll.ai_busy()).is_false()
+	assert_bool(opponent.is_activated).is_false()
+	assert_int(_log_text().count("Deployment complete")).is_equal(1)
 
 
 ## The negative control. Without this the suite would also pass on a Start button that never starts.
@@ -261,3 +340,55 @@ func test_unattended_both_ai_runs_are_exempt(timeout := 120000) -> void:
 	assert_bool(_main._deployment_gate_refuses_start()) \
 		.override_failure_message("the gate refuses an unattended both-AI run — no human is present to place anything, so every self-play batch would deadlock on it") \
 		.is_false()
+
+
+func test_solo_start_names_my_units_even_when_the_opponent_fills_the_first_six_places() -> void:
+	for i in 6:
+		_register(2, "Opponent %d" % i, ON_TRAY)
+	_register(1, "Warriors", ON_TRAY)
+	_register(1, "Eternals", ON_TRAY)
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_toast_text()).contains("Warriors").contains("Eternals")
+	assert_str(_toast_text()).not_contains("Opponent 0")
+	assert_str(_toast_text()).contains("top-left menu").contains("Start Deployment")
+	assert_str(_log_text()).contains("Start refused").contains("Warriors").contains("Opponent 5")
+
+
+func test_solo_start_with_only_the_opponent_on_the_tray_points_to_guided_deployment() -> void:
+	_register(1, "Warriors", ON_TABLE)
+	_register(2, "Pathfinders", ON_TRAY)
+	ReserveFacade.press_start(_main)
+	assert_bool(_is_deployment()).is_true()
+	assert_str(_toast_text()).contains("NACHTMAHR").contains("top-left menu").contains("Start Deployment")
+	assert_str(_toast_text()).not_contains("place them")
+	assert_str(_log_text()).contains("Pathfinders")
+
+
+func test_solo_round_action_waits_for_play_even_after_start_is_refused(timeout := 120000) -> void:
+	var human := _register(1, "Infantry", ON_TRAY)
+	var ai := _register(2, "Guard", ON_TRAY)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	preload("res://test/support/roll_off_facade.gd").new(_main).tick_ai(2)
+	await _runner.simulate_frames(4)
+	ReserveFacade.press_start(_main)
+	assert_str(_log_text()).contains("Start refused")
+	var bar := _main.find_child("TopBar", true, false) as TopBar
+	var next: Button = bar.items()["next"]
+	assert_bool(_main.next_round_btn.disabled).is_true()
+	assert_bool(next.disabled).is_true()
+	assert_str(next.tooltip_text).contains("deployment")
+	next.pressed.emit()  # a queued press cannot open the confirmation
+	await _runner.simulate_frames(2)
+	assert_bool(_main.get_children().any(func(n: Node) -> bool: return n is PromptCard)).is_false()
+	await ReserveFacade.next_round(_main)  # a stale confirmation cannot settle a round either
+	assert_int(_main.opr_army_manager.current_round).is_equal(1)
+	assert_bool(_is_deployment()).is_true()
+	E2EBoot.place_unit_at(human, ON_TABLE)
+	E2EBoot.place_unit_at(ai, ON_TABLE_2)
+	ReserveFacade.press_start(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(_is_deployment()).is_false()
+	assert_bool(_main.next_round_btn.disabled).is_false()
+	assert_bool(next.disabled).is_false()
+	assert_str(next.tooltip_text).not_contains("deployment")

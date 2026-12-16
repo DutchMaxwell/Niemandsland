@@ -58,6 +58,22 @@ static func instant(main: Node, on := true) -> void:
 	main._solo_batch = on
 
 
+## Show an action explanation through the same status label as a combat outcome.
+static func show_explanation(main: Node, text: String) -> void:
+	main._solo_show_explain(text)
+
+
+## A temporary table message in the same lane as an action explanation.
+static func show_notice(main: Node, text: String) -> void:
+	main._show_toast(text)
+
+
+static func consume_once_mods(
+	main: Node, attacker: GameUnit, defender: GameUnit, melee := false
+) -> void:
+	main._solo_consume_once_mods(attacker, defender, melee)
+
+
 ## Shorter pacing holds and no move animation.
 static func fast(main: Node, on := true) -> void:
 	main._solo_fast = on
@@ -72,6 +88,12 @@ static func auto_saves(main: Node, on := true) -> void:
 ## `target`, as the lit click runs it.
 static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -> void:
 	await main._run_player_intent(unit, verb, target)
+
+
+## Click a point (metres) through the player's current Advance or Rush mode.
+static func click_auto_point(main: Node, goal: Vector3) -> void:
+	if main._solo_target_mode.has("auto_point"):
+		await main._solo_auto_point_click(goal)
 
 
 ## The melee hover's terrain sight between the current unit centres.
@@ -100,6 +122,11 @@ static func target_check(main: Node, attacker: GameUnit, target: GameUnit) -> St
 ## (false when no such point: a fixture failure for the caller to assert).
 static func targeting_unit(main: Node) -> GameUnit:
 	return main._solo_target_mode.get("unit")
+
+
+## Send a pick or a cancellation through the same handler as a click on a unit.
+static func targeting_input(main: Node, event: InputEvent) -> void:
+	await main._solo_targeting_input(event)
 
 
 static func click_target(main: Node, target: GameUnit) -> bool:
@@ -155,6 +182,19 @@ static func cast(
 	await main._run_human_cast(caster, member if member != null else caster, entry, targets)
 
 
+## The player's answer to the weapon dialog, then the Fire button after the second pick.
+static func choose_split(
+	main: Node, att: GameUnit, first: GameUnit, names: Array, rest: Array
+) -> void:
+	await main._solo_attack_after_split_choice(
+		att, first, false, {"split": true, "names": names, "rest": rest}
+	)
+
+
+static func confirm_split(main: Node) -> void:
+	await main._solo_split_commit()
+
+
 ## A player's declared split, as the Fire! button of the split prompt runs it: `att` fires
 ## the `b_names` weapons at `b` and the rest at `a`.
 static func split_fire(main: Node, att: GameUnit, a: GameUnit, b: GameUnit, b_names: Array) -> void:
@@ -177,6 +217,10 @@ static func turn_token(main: Node, slot: int) -> void:
 ## A player's Fire! at `target`, as the target pick runs it once the target is clicked.
 static func fire(main: Node, att: GameUnit, target: GameUnit) -> void:
 	await main._run_human_attack(att, target, false)
+
+
+static func dice_panel_rect(main: Node) -> Rect2:
+	return main._dice_panel.get_global_rect()
 
 
 ## Show a fixed die on the same tray and leg as a core spell roll.
@@ -255,6 +299,19 @@ static func ai_cast_slot(main: Node, unit: GameUnit, report: Dictionary, h: int)
 	return out
 
 
+## Ask on a fresh snapshot so a previous step's round stamp is visible.
+static func hit_and_run_proposal(main: Node, unit: GameUnit, inches: float) -> Dictionary:
+	var core: Object = main.solo_controller._core_node_ready()
+	if not core.has_method("hit_and_run_proposal"):
+		return {}
+	var h := CoreActivation.capture(main)
+	var shot: int = unit.unit_properties.get("shot_round", -1)
+	var replacing := CoreActivation.replacing(unit)
+	var answer: Dictionary = core.hit_and_run_proposal(h, unit.unit_id, inches, shot, replacing)
+	core.release(h)
+	return answer
+
+
 ## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it
 ## (`table_paid`), the board that replaced it.
 static func release_ai_board(main: Node, h: int) -> void:
@@ -263,6 +320,19 @@ static func release_ai_board(main: Node, h: int) -> void:
 		core.release(main._solo_core_ai_h)
 	main._solo_core_ai_h = 0
 	core.release(h)
+
+
+## Current moving chain, in the same base format as the table coherency report.
+static func regroup_start(sc: SoloController, unit: GameUnit) -> Variant:
+	var core: Object = sc._core_node_ready()
+	if not core.has_method("regroup_required"):
+		return null
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	var query := JSON.stringify({"bases": bases}, "", false, true)
+	var system := str(unit.unit_properties.get("game_system", ""))
+	return core.regroup_required(query, system, AiActRecorder.rules_epoch, sc._is_regiment(unit))
 
 
 ## Runs `CoreActivation.probe_casts` against board `h` without tests touching `_solo_core_ai_h`.
@@ -391,8 +461,8 @@ static func remove_dead(main: Node, unit: GameUnit, died: Array[ModelInstance], 
 
 
 ## The Split placement every landing ends in, from `anchor` (the last model's place).
-static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance) -> void:
-	await main._solo_split_from_last_model(unit, anchor)
+static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance, damage: int) -> void:
+	await main._solo_split_from_last_model(unit, anchor, damage >= main._solo_unit_wounds_now(unit))
 
 
 ## The door's morale snapshot of a unit: its alive models with the joined heroes, and its
@@ -422,6 +492,14 @@ static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:
 ## (`ObjectManager.selection_dropped`).
 static func drop(main: Node, moves: Array) -> void:
 	await main._on_units_dropped(moves)
+
+
+static func drop_carried(main: Node, unit: GameUnit) -> void:
+	main._solo_drop_carried(unit, "shaken")
+
+
+static func skip_relic_drop(main: Node) -> void:
+	main._solo_relic_drop_timeout(main._solo_relic_drop_gen)
 
 
 ## Plan step 27-pre P3 / GEN-7: a drawn generated board of `seed_value` / `theme` on a 4 x 4 ft
@@ -540,6 +618,29 @@ static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
 	return (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).duplicate(true)
 
 
+## Read the reserved receiver after the same validity check the reply pump performs.
+static func coordinate_hold(main: Node) -> int:
+	main._solo_coordinate_hold_active()
+	return main._solo_coordinate_hold_id
+
+
+static func human_activation(main: Node, unit: GameUnit) -> void:
+	unit.activate(main.opr_army_manager.current_round)
+	await main._on_solo_human_activated(unit)
+
+
+## Apply a chosen pass without pumping the next reply.
+static func settle_pass(main: Node, slot: int, unit: GameUnit) -> int:
+	main._solo_pass_turn(slot, unit)
+	return main._solo_pending_replies
+
+
+## Offer the AI a pass in the human reply loop or the arena's own alternation.
+static func offer_ai_pass(main: Node, pending: int, advance: bool) -> int:
+	main._solo_pending_replies = pending
+	return main._solo_pending_replies if main._solo_ai_delayed_action_pass(advance) else -1
+
+
 ## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.
 static func hold_ai_reply(main: Node, on := true) -> void:
 	main._solo_ai_busy = on
@@ -547,9 +648,17 @@ static func hold_ai_reply(main: Node, on := true) -> void:
 		main._solo_pending_replies = 0
 
 
+static func spell_record(main: Node, spell: String, effect: Dictionary) -> Dictionary:
+	return main._solo_spell_rec(spell, effect)
+
+
 ## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
 static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: Dictionary) -> void:
 	main._solo_record_spell_mod(unit, spell, effect)
+
+
+static func expire_spell_tokens(main: Node) -> void:
+	main._solo_expire_spell_tokens()
 
 
 ## Sets `unit`'s live spell records to `records` as given (none erases them), without the
@@ -646,3 +755,52 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
+
+
+## Replay the completion callback without rolling another attack.
+static func complete_human_attack(main: Node, unit: GameUnit) -> void:
+	await main._solo_complete_human_attack(unit)
+
+
+static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
+	return main._engine_enemy(attacker, target)
+
+
+static func attack_wedges(main: Node, unit: GameUnit) -> Array:
+	var controller = main.radial_menu_controller
+	controller.open_menu(Vector2(400, 300), [unit.models[0].node])
+	var attacks: Array = controller.radial_menu._items.filter(
+		func(w): return w.id in ["solo_shoot", "solo_fight"]
+	)
+	controller.close_menu()
+	return attacks
+
+
+static func tray_rng_state(main: Node) -> int:
+	return main._tray_rng.state
+
+
+static func mark_regen_grant_used(main: Node, unit: GameUnit) -> void:
+	main._solo_mark_regen_grant_used(unit)
+
+
+## Ask the AI volley's actual per-weapon target picker with the movement report it receives.
+static func volley_target(main: Node, unit: GameUnit, profile: Dictionary, moved: bool) -> GameUnit:
+	var overlay := AiTargeting.weapon_overlay(profile.get("rules", []))
+	return main._solo_pick_overlay_target(unit, overlay, profile.range_in, profile, not moved)
+
+
+static func spend_once_mods(
+	main: Node,
+	unit: GameUnit,
+	roles: Array,
+	melee: bool,
+	keep_spell := "",
+	attacking := false,
+	only: Array = []
+) -> void:
+	main._solo_spend_once_mods(unit, roles, melee, keep_spell, attacking, only)
+
+
+static func spend_once_kind(main: Node, member: GameUnit, roles: Array, keep_spell := "") -> void:
+	main._solo_spend_once_kind(member, roles, keep_spell)

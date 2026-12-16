@@ -29,13 +29,16 @@ var left: VBoxContainer
 var _layout: SetupLayout
 var _cards: Dictionary = {}
 var _note: Label
+var _last_layout_note := ""
 var _file: FileDialog
 var _legend: HBoxContainer
 var _facts: Label
+var _theme_pieces := 0
 var _copy: Button   # GEN-6: copies the generated board's code (way "board" only)
 var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board" only)
 var _lines: VBoxContainer
 var _layout_row: Label
+var _opponent_value: Label
 var _again: Button
 var _edit: Button   # "Edit in the layout editor": not on a generated board, which is never laid out by hand
 var _mirror: CheckButton
@@ -84,9 +87,10 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	ways.add_theme_constant_override(&"separation", 12)
 	left.add_child(ways)
 	var theme_info := TableTheme.load_theme(SetupLayout.THEME_ID)
+	_theme_pieces = theme_info.pieces.size()
 	for way: Array in WAYS:
 		var caption: String = way[2] if way[0] != "theme" else "A ready-made table: %s, %d pieces." % [
-			theme_info.mood.to_lower(), theme_info.pieces.size()]
+			theme_info.mood.to_lower(), _theme_pieces]
 		ways.add_child(_way_card(way[0], way[1], caption, way[3]))
 	left.add_child(_tools())
 	left.add_child(_zones_and_objectives())
@@ -301,6 +305,8 @@ func _build_rail(values: Array) -> void:
 			["OPPONENT", values[3]], ["LAYOUT", ""]]:
 		var value := _text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
 		summary.add_child(rail_line(row[0], value))
+		if row[0] == "OPPONENT":
+			_opponent_value = value
 		_layout_row = value
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)
 	create.name = "CreateTable"
@@ -317,6 +323,12 @@ func _on_code_pasted(text: String) -> void:
 	_note.text = why
 	if why.is_empty():
 		_paste.clear()
+
+
+## The setup may receive the list index while the player is choosing a layout.
+func set_opponent_summary(text: String) -> void:
+	_opponent_value.text = text
+	(_folded.back().find_child("FoldedValue", true, false) as Label).text = text
 
 
 func _refresh_rail() -> void:
@@ -336,8 +348,11 @@ func _refresh_rail() -> void:
 	_facts.text = "%d PIECES · COVERAGE %.1f %%" % [facts.pieces, facts.coverage_pct]
 	_copy.visible = _layout.way == "board"
 	_paste.visible = _copy.visible
-	_legend.visible = _layout.way != "board"   # the board's own pieces are not editor pieces: no zero counts
-	if _layout.way == "board":
+	# The editor grid does not describe the pieces in a ready-made table or board.
+	_legend.visible = _layout.way not in ["board", "theme"]
+	if _layout.way == "theme":
+		_facts.text = "%d PIECES" % _theme_pieces
+	elif _layout.way == "board":
 		_facts.text = "BOARD " + GeneratedBoard.code(_layout.board)
 	if _layout.way in ["generated", "file"]:
 		for line: Dictionary in (facts.lines as Array).slice(0, 2):
@@ -457,9 +472,7 @@ func _refresh() -> void:
 	_cards["board"].visible = not boards.is_empty()
 	if not boards.is_empty():
 		var caption := "This game's own battlefield: %s. Generate again until you like it." % str(BOARD_NAMES.get(boards[0], boards[0]))
-		if not _layout.core_loaded:   # GENCLICK: say it on the card, not only after a click
-			caption = "Needs the game's rules core, which did not load. Reinstall the game."
-		elif _kit.state == "waiting":
+		if _kit.state == "waiting":
 			caption = "Downloading the board kit ... %d %%" % int(_kit.pct)
 		elif _kit.state == "offline":
 			caption = "The board kit could not be downloaded. Check your connection."
@@ -468,7 +481,10 @@ func _refresh() -> void:
 		HouseStyle.set_selected(_zones[i], i == _layout.editor.deployment_type)
 	var count: int = _layout.editor.mission_objectives.size()
 	_objectives.text = "No objectives placed" if count == 0 else "%d objective%s placed" % [count, "" if count == 1 else "s"]
-	_note.text = _layout.note if not _layout.note.is_empty() else _note.text
+	# A file or board code error can share this label. Only clear the layout's own message.
+	if not _layout.note.is_empty() or _note.text == _last_layout_note:
+		_note.text = _layout.note
+	_last_layout_note = _layout.note
 	for way: String in _cards:
 		var card: Button = _cards[way]
 		var on := way == _layout.way
@@ -539,6 +555,7 @@ static func folded_row(index: int, step_name: String, value: String, on_change: 
 	row.add_child(tick)
 	row.add_child(_text(step_name, 18, HouseStyle.font(400), HouseStyle.MUTED))
 	var shown := _text(value, 18, HouseStyle.font(400), HouseStyle.INK)   # gives way first, cut with an ellipsis (720p)
+	shown.name = "FoldedValue"
 	shown.size_flags_horizontal = SIZE_EXPAND_FILL
 	shown.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	shown.clip_text = true

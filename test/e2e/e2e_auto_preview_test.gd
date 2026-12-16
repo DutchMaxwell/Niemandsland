@@ -6,8 +6,6 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
-## With the rules core off (one case below) a player's shot is the free dice roll, the Auto shot too.
-const FREE_ROLL := "fires at Near: the rules core cannot resolve this shot (the rules core is off"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -15,7 +13,6 @@ var _root_before: Array
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the rules core on: the Auto verbs run inside the unit's open activation and shoot through the core
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	E2EBoot.arm_harness_mode()
@@ -32,7 +29,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -217,16 +213,27 @@ func test_hover_shows_and_clears_the_preview(timeout := 60000) -> void:
 	assert_int(ghosts.ghost_count() + ghosts.line_count()).is_equal(0)
 
 
+func _move_hint() -> String:
+	var hint := _main.get_node_or_null("UI/AutoMoveHint") as Label
+	if hint == null or not hint.is_visible_in_tree():
+		return ""
+	assert_int(hint.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	return hint.text
+
+
 func test_esc_clears_the_hover_preview(timeout := 60000) -> void:
 	var shooter := _shooter(1, "Riflemen", 0.0, 3)
 	var foe := _shooter(2, "Foe", 8.0)
 	await _begin_auto(shooter, AiDecision.Action.CHARGE)
+	assert_str(_move_hint()).contains("Hover or click a lit enemy to preview")
+	assert_str(_move_hint()).contains("Esc or right-click cancels")
 	_main._solo_show_auto_preview(foe)
 	assert_int(_main.landing_preview.ghost_count()).is_equal(3)
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
 	esc.pressed = true
 	await _main._solo_targeting_input(esc)
+	assert_str(_move_hint()).is_empty()
 	assert_bool(_main._solo_target_mode.is_empty()).is_true()
 	assert_int(_main.landing_preview.ghost_count()).is_equal(0)
 
@@ -251,10 +258,10 @@ func test_a_refused_hover_shows_nothing_and_says_why_once(timeout := 60000) -> v
 
 # --- Automodus step 1.8: a click on a lit target executes, and nothing else does ---
 
-## A left click on `pt` through the SAME targeting handler main._unhandled_input feeds.
-func _click(pt: Vector2) -> void:
+## A click on `pt` through the SAME targeting handler main._unhandled_input feeds.
+func _click(pt: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	var ev := InputEventMouseButton.new()
-	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.button_index = button
 	ev.pressed = true
 	ev.position = pt
 	ev.global_position = pt
@@ -285,6 +292,7 @@ func _hover_then_click(unit: GameUnit, foe: GameUnit, verb: int) -> Array:
 	var previews: Dictionary = _main._solo_target_mode.get("auto_previews", {})
 	var landing: Array = (previews.get(foe.get_instance_id(), {}) as Dictionary).get("landing", [])
 	assert_int(landing.size()).override_failure_message("fixture: the hover showed no preview").is_greater(0)
+	await _runner.simulate_frames(1)
 	await _click(pt)
 	await E2EBoot.settle(get_tree())
 	return landing
@@ -337,6 +345,163 @@ func test_an_unlit_click_moves_nothing_and_says_why(timeout := 60000) -> void:
 	_main._solo_end_targeting()
 
 
+func _shown_point_landing() -> Array:
+	var mode: Dictionary = _main._solo_target_mode
+	return mode.get("auto_previews", {}).get(mode.get("auto_hovered"), {}).get("landing", [])
+
+
+## Measure the displayed mesh in inches from the base edge, independently of the band query.
+func _ring_in(unit: GameUnit) -> float:
+	var model := unit.models[0] as ModelInstance
+	var ring := model.node.get_node(RangeRingController.SPELL_PREVIEW_NODE_NAME)
+	var band := ring.find_children("*", "MeshInstance3D", true, false).front() as MeshInstance3D
+	return (band.mesh.get_aabb().size.x * 0.5 - SoloController.model_base_radius_m(model)) / INCH
+
+
+func _check_point_reach(verb: int, rule: String, expected_in: float) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Scout", 0.0)
+	unit.unit_properties.merge({"game_system": "gf", "base_size_round": 32, "special_rules": [rule]})
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	await _begin_auto(unit, verb)
+	var ring := _ring_in(unit)
+	assert_float(ring).is_equal_approx(expected_in, 0.01)
+	var before := _board()
+	var log_before := _log_text()
+	var decisions: int = _main.solo_controller.decision_log.size()
+	var ms := 1000
+	_clock(ms)
+	for x in [21, 22, 21]:   # two uncached points beyond reach, then a cached one
+		await _hover(cam.unproject_position(Vector3(x * INCH, 0, 0)))
+		ms += 200
+		_clock(ms)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+		assert_array(_board()).is_equal(before)
+		assert_str(_log_text()).is_equal(log_before)
+		assert_int(_main.solo_controller.decision_log.size()).is_equal(decisions)
+	var landing := _shown_point_landing()
+	assert_float(landing[0].pos.x / INCH).is_equal_approx(ring, 0.01)
+	await _runner.simulate_frames(1)
+	await _click(cam.unproject_position(Vector3(21.0 * INCH, 0, 0)))
+	await E2EBoot.settle(get_tree())
+	_assert_on_the_ghosts(landing)
+	assert_bool(_main.range_ring_controller.has_spell_preview()).is_false()
+
+
+func test_slow_advance_reaches_its_ring_after_quiet_hovers(timeout := 60000) -> void:
+	await _check_point_reach(AiDecision.Action.ADVANCE, "Slow", 4.0)
+
+
+func test_fast_rush_reaches_its_ring_after_quiet_hovers(timeout := 60000) -> void:
+	await _check_point_reach(AiDecision.Action.RUSH, "Fast", 16.0)
+
+
+func test_charge_ring_is_neutral_but_the_target_can_reduce_reach(timeout := 60000) -> void:
+	var unit := _shooter(1, "Scout", 0.0)
+	var plain := _pickable(2, "Plain", 12.6)
+	var hidden := _pickable(2, "Hidden", -12.6)
+	for u in [unit, plain, hidden]:
+		u.unit_properties.merge({"game_system": "aof", "faction_folder": "dark_elves", "base_size_round": 32})
+	hidden.unit_properties["special_rules"] = ["Melee Shrouding"]
+	await _runner.simulate_frames(1)
+	await _begin_auto(unit, AiDecision.Action.CHARGE)
+	var ring := _ring_in(unit)
+	assert_float(ring).is_equal_approx(12.0, 0.01)
+	var before := _board()
+	var log_before := _log_text()
+	for foe in [plain, hidden]:
+		assert_float(CoreActivation.melee_gap_in(unit, foe)).is_less(ring)
+		var pt := _pick_point(foe)
+		assert_bool(pt.is_finite()).is_true()
+		await _hover(pt)
+		if foe == plain:
+			assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+			assert_str(_log_text()).is_equal(log_before)
+		else:
+			assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+			await _click(pt)
+			assert_str(_log_text()).contains("Hidden is not a valid target for Charge")
+	assert_array(_board()).is_equal(before)
+	assert_that(SoloHarness.targeting_unit(_main)).is_equal(unit)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+
+
+func test_refused_point_cannot_confirm_the_previous_landing(timeout := 60000) -> void:
+	var unit := _shooter(1, "Scout", 0.0)
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	await _begin_auto(unit, AiDecision.Action.RUSH)
+	var before := _board()
+	await _click(cam.unproject_position(Vector3(8.0 * INCH, 0, 0)))
+	assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	unit.is_shaken = true
+	var other := cam.unproject_position(Vector3(-8.0 * INCH, 0, 0))
+	for i in 2:
+		await _runner.simulate_frames(1)
+		await _click(other)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+		assert_that(SoloHarness.targeting_unit(_main)).is_equal(unit)
+	assert_array(_board()).is_equal(before)
+	assert_bool(unit.is_activated).is_false()
+	await _click(other, MOUSE_BUTTON_RIGHT)
+
+
+func test_fast_rush_click_replaces_pending_hover_before_confirming(timeout := 60000) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Runners", 0.0, 3)
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	var left := cam.unproject_position(Vector3(-8.0 * INCH, 0, 0))
+	var right := cam.unproject_position(Vector3(8.0 * INCH, 0, 0))
+	await _begin_auto(unit, AiDecision.Action.RUSH)
+	var before := _board()
+	_clock(1000)
+	await _hover(left)
+	_clock(1200)
+	await _runner.simulate_frames(1)
+	await _hover(cam.unproject_position(Vector3(5.0 * INCH, 0, 0)))
+	await _click(right)   # neither the shown cell nor the pending one
+	assert_array(_board()).is_equal(before)
+	if SoloHarness.targeting_unit(_main) != unit:
+		fail("The new point moved the unit before showing its landing")
+		return
+	await _click(right)   # two events in the same frame cannot skip the preview
+	assert_array(_board()).is_equal(before)
+	_clock(1500)
+	var landing := _shown_point_landing()
+	assert_int(landing.size()).is_equal(3)
+	for spot in landing:
+		assert_float((spot["pos"] as Vector3).x / INCH).is_between(7.5, 8.5)
+	await _runner.simulate_frames(1)
+	await _click(right)
+	await E2EBoot.settle(get_tree())
+	assert_bool(unit.is_activated).is_true()
+	_assert_on_the_ghosts(landing)
+
+
+func test_switching_lit_charge_targets_only_previews_and_right_click_cancels(timeout := 60000) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Chargers", 0.0)
+	var left := _pickable(2, "Left", -8.0)
+	var right := _pickable(2, "Right", 8.0)
+	await _runner.simulate_frames(1)
+	await _begin_auto(unit, AiDecision.Action.CHARGE)
+	var before := _board()
+	for foe in [left, right, left]:
+		var pt := _pick_point(foe)
+		assert_bool(pt.is_finite()).is_true()
+		await _click(pt)
+		assert_array(_board()).is_equal(before)
+		assert_that(_main._solo_target_mode.get("auto_hovered")).is_equal(foe)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+		if SoloHarness.targeting_unit(_main) != unit:
+			return
+		await _runner.simulate_frames(1)
+	await _click(_pick_point(left), MOUSE_BUTTON_RIGHT)
+	assert_that(SoloHarness.targeting_unit(_main)).is_null()
+	assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+	assert_array(_board()).is_equal(before)
+	assert_bool(unit.is_activated).is_false()
+
+
 ## Automodus step 1.8b (OD 5): Rush goes to a FREE table point — no enemy is lit, the hover anywhere shows
 ## where the models end (clamped to the Rush reach), and the click there executes.
 func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
@@ -347,12 +512,13 @@ func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
 	var start: Vector3 = _main.solo_controller.unit_centre(runners)
 	var pt: Vector2 = _main.get_viewport().get_camera_3d().unproject_position(start + Vector3(30.0 * INCH, 0, 0))
 	await _begin_auto(runners, AiDecision.Action.RUSH)
+	assert_str(_move_hint()).contains("Hover or click a point to preview")
+	assert_str(_move_hint()).contains("Click that point to rush")
 	assert_array(_main._solo_target_mode.get("cast_rings", ["no mode"])).override_failure_message("Rush lit an enemy").is_empty()
 	_clock(0)
 	await _hover(pt)   # 30" away, beyond the 12" Rush reach
 	_clock(500)   # 1.8e: the cell is planned once the cursor rested on it
-	var previews: Dictionary = _main._solo_target_mode.get("auto_previews", {})
-	var landing: Array = (previews.get(_main._solo_target_mode.get("auto_hovered"), {}) as Dictionary).get("landing", [])
+	var landing: Array = _shown_point_landing()
 	assert_int(_main.landing_preview.ghost_count()).is_equal(3)
 	assert_int(landing.size()).is_equal(3)
 	var centre := Vector3.ZERO
@@ -361,8 +527,10 @@ func test_rush_previews_and_goes_to_a_free_point(timeout := 60000) -> void:
 	assert_float(MoveIntent.distance_inches(start, centre)).override_failure_message("ghosts not at the 12\" reach") \
 		.is_between(11.5, 12.01)
 	assert_float(centre.x - start.x).override_failure_message("ghosts not toward the hovered point").is_greater(11.0 * INCH)
+	await _runner.simulate_frames(1)
 	await _click(pt)
 	await E2EBoot.settle(get_tree())
+	assert_str(_move_hint()).is_empty()
 	assert_bool(runners.is_activated).override_failure_message("the click on the table did not execute").is_true()
 	_assert_on_the_ghosts(landing)
 
@@ -506,6 +674,52 @@ func _clock(ms: int) -> void:
 	if _main.has_method("_solo_auto_point_dwell"):
 		_main._solo_auto_point_dwell()
 
+
+func _grounded_scout() -> GameUnit:
+	_bystanders()
+	var unit := _shooter(1, "Scout", 0.0)
+	unit.unit_properties.merge({"base_size_round": 32, "game_system": "aof",
+		"special_rules": ["Grounded Speed"], "faction_folder": "volcanic_dwarves"})
+	return unit
+
+
+func test_grounded_speed_waits_for_the_confirmed_advance(timeout := 60000) -> void:
+	var unit := _grounded_scout()
+	var cam := _main.get_viewport().get_camera_3d()
+	await _begin_auto(unit, AiDecision.Action.ADVANCE)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	_clock(1000)
+	var ms := 1000
+	for cell in [21, 22, 21]:
+		await _hover(cam.unproject_position(Vector3(cell * INCH, 0, 0)))
+		ms += 200
+		_clock(ms)
+		assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	assert_int((_main._solo_target_mode.auto_previews as Dictionary).size()).is_equal(2)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	await _runner.simulate_frames(1)
+	await _click(cam.unproject_position(Vector3(21.0 * INCH, 0, 0)))
+	await E2EBoot.settle(get_tree())
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_equal(1)
+
+
+func test_grounded_speed_waits_for_the_confirmed_charge(timeout := 60000) -> void:
+	var unit := _grounded_scout()
+	var foe := _pickable(2, "Foe", 9.0)
+	foe.is_activated = true
+	await _runner.simulate_frames(1)
+	await _begin_auto(unit, AiDecision.Action.CHARGE)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	var pt := _pick_point(foe)
+	await _hover(pt)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_zero()
+	await _runner.simulate_frames(1)
+	await _click(pt)
+	await E2EBoot.settle(get_tree())
+	assert_int(_log_text().count("Scout — Grounded Speed:")).is_equal(1)
+
+
 ## A sweep across 10 grid cells, 10 ms apart (inside the 120 ms dwell), plans at most one of them (each plan is
 ## a full planner run). Resting on the last cell plans it once, and only once. The clock is the test hook.
 func test_a_sweep_plans_nothing_a_rest_plans_once(timeout := 60000) -> void:
@@ -603,6 +817,8 @@ func test_quick_shot_unit_may_shoot_after_a_point_rush(timeout := 60000) -> void
 func test_esc_after_a_point_rush_holds_the_quick_shot(timeout := 60000) -> void:
 	var runner := _quick_shooter("Skirmishers")
 	await _rush_past(runner)
+	assert_str(_move_hint()).contains("lit enemy to shoot")
+	assert_str(_move_hint()).not_contains("Enter")
 	assert_bool(_main._solo_target_mode.has("auto_shot")).override_failure_message("no Quick Shot pick").is_true()
 	var rings: Array = (_main._solo_target_mode.get("cast_rings", []) as Array).duplicate()
 	var esc := InputEventKey.new()
@@ -648,13 +864,13 @@ func _hover_then_click_point(unit: GameUnit, verb: int, offset: Vector3) -> Dict
 	var at: Vector3 = _main.solo_controller.unit_centre(unit) + offset
 	var pt: Vector2 = _main.get_viewport().get_camera_3d().unproject_position(at)
 	await _begin_auto(unit, verb)
-	var entry := {"point_mode": _main._solo_target_mode.has("auto_point"),
+	var entry := {"hint": _move_hint(), "point_mode": _main._solo_target_mode.has("auto_point"),
 		"lit_at_entry": (_main._solo_target_mode.get("cast_rings", []) as Array).size()}
 	_clock(0)
 	await _hover(pt)
 	_clock(500)   # 1.8e: the cell is planned once the cursor rested on it
-	var previews: Dictionary = _main._solo_target_mode.get("auto_previews", {})
-	entry["landing"] = (previews.get(_main._solo_target_mode.get("auto_hovered"), {}) as Dictionary).get("landing", [])
+	entry["landing"] = _shown_point_landing()
+	await _runner.simulate_frames(1)
 	await _click(pt)
 	await _runner.simulate_frames(1)   # the shot pick is a raycast: let physics register the moved bodies
 	return entry
@@ -684,6 +900,8 @@ func test_advance_previews_goes_to_a_free_point_then_shoots(timeout := 60000) ->
 	far.is_activated = true
 	var start: Vector3 = _main.solo_controller.unit_centre(shooter)
 	var shot := await _hover_then_click_point(shooter, AiDecision.Action.ADVANCE, Vector3(10.0 * INCH, 0, 0))
+	assert_str(shot["hint"]).contains("Hover or click a point to preview")
+	assert_str(shot["hint"]).contains("Click that point to advance")
 	assert_bool(shot["point_mode"]).override_failure_message("Advance opened no point mode (log: %s)" % _log_text().strip_edges()) \
 		.is_true()
 	assert_int(shot["lit_at_entry"]).override_failure_message("Advance lit enemies before the move").is_equal(0)
@@ -727,10 +945,8 @@ func test_advance_previews_goes_to_a_free_point_then_shoots(timeout := 60000) ->
 	assert_int(_main._solo_pending_replies).override_failure_message("the AI's reply was never booked/resolved").is_equal(0)
 
 
-## Enter takes the pre-marked suggestion: the shot goes at it and the activation ends. The one case with the rules core
-## OFF: a player's shot is then the free dice roll, and it says so.
+## Enter fires at the pre-marked suggestion and ends the activation.
 func test_enter_after_a_point_advance_shoots_the_suggestion(timeout := 60000) -> void:
-	CoreActivation._env = 0
 	var shooter := _shooter(1, "Riflemen", 0.0, 3)
 	var foes: Array = await _advance_past(shooter)
 	assert_object(_main._solo_target_mode.get("auto_suggested")) \
@@ -740,7 +956,7 @@ func test_enter_after_a_point_advance_shoots_the_suggestion(timeout := 60000) ->
 	enter.pressed = true
 	await _main._solo_targeting_input(enter)
 	await E2EBoot.settle(get_tree())
-	assert_str(_log_text()).contains("Riflemen " + FREE_ROLL)
+	_assert_core_shot(_log_text(), "Riflemen", "Near")
 	assert_bool(shooter.is_activated).override_failure_message("Enter did not end the activation").is_true()
 	assert_bool(_main._solo_target_mode.is_empty()).is_true()
 	assert_int(_main._solo_pending_replies).is_equal(0)
@@ -750,6 +966,8 @@ func test_enter_after_a_point_advance_shoots_the_suggestion(timeout := 60000) ->
 func test_esc_after_a_point_advance_holds_fire(timeout := 60000) -> void:
 	var shooter := _shooter(1, "Riflemen", 0.0, 3)
 	await _advance_past(shooter)
+	assert_str(_move_hint()).contains("Enter")
+	assert_str(_move_hint()).contains("Esc or right-click skips the shot")
 	assert_bool(_main._solo_target_mode.has("auto_shot")).override_failure_message("no shot pick after the point Advance") \
 		.is_true()
 	var rings: Array = (_main._solo_target_mode.get("cast_rings", []) as Array).duplicate()
@@ -758,6 +976,7 @@ func test_esc_after_a_point_advance_holds_fire(timeout := 60000) -> void:
 	esc.pressed = true
 	await _main._solo_targeting_input(esc)
 	await E2EBoot.settle(get_tree())
+	assert_str(_move_hint()).is_empty()
 	var text := _log_text()
 	assert_str(text).contains("Advance & Shoot: Riflemen holds its fire")
 	assert_int(_logged_sighted("Riflemen")).override_failure_message("the hold-fire rolled a volley").is_equal(-1)
@@ -766,3 +985,40 @@ func test_esc_after_a_point_advance_holds_fire(timeout := 60000) -> void:
 	assert_int(_main._solo_pending_replies).is_equal(0)
 	for r in rings:
 		assert_bool(is_instance_valid(r)).override_failure_message("a lit ring survived Esc").is_false()
+
+
+## The automatic actions use Musician, but do not roll Wolfborn or include its manual drag maximum.
+func test_musician_auto_rings_match_the_reachable_landings(timeout := 60000) -> void:
+	_bystanders()
+	var unit := _shooter(1, "Pack", 0.0)
+	unit.unit_properties.merge({"game_system": "gf", "faction_folder": "wolf_brothers",
+		"base_size_round": 32, "special_rules": ["Musician", "Wolfborn"]})
+	var foe := _pickable(2, "Foe", -13.75)
+	foe.unit_properties["base_size_round"] = 32
+	foe.is_activated = true
+	await _runner.simulate_frames(1)
+	var model := unit.models[0] as ModelInstance
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	var goal := cam.unproject_position(Vector3(21.0 * INCH, 0, 0))
+	for verb in [AiDecision.Action.CHARGE, AiDecision.Action.RUSH, AiDecision.Action.ADVANCE]:
+		await _begin_auto(unit, verb)
+		var root := model.node.get_node(RangeRingController.SPELL_PREVIEW_NODE_NAME)
+		var ring := root.find_children("*", "MeshInstance3D", true, false).front() as MeshInstance3D
+		var reach := (ring.mesh.get_aabb().size.x * 0.5 - SoloController.model_base_radius_m(model)) / INCH
+		assert_float(reach).is_equal_approx(7.0 if verb == AiDecision.Action.ADVANCE else 13.0, 0.01)
+		if verb == AiDecision.Action.CHARGE:
+			var gap := CoreActivation.melee_gap_in(unit, foe)
+			assert_float(gap).is_greater(12.0)
+			await _click(_pick_point(foe))
+			assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+			assert_float(gap).is_less_equal(reach)
+		else:
+			await _click(goal)
+			assert_float(_shown_point_landing()[0].pos.x / INCH).is_equal_approx(reach, 0.01)
+		if verb == AiDecision.Action.ADVANCE:
+			await _runner.simulate_frames(1)
+			await _click(goal)
+			await E2EBoot.settle(get_tree())
+			assert_float(model.node.global_position.x / INCH).is_equal_approx(reach, 0.01)
+		else:
+			await _click(goal, MOUSE_BUTTON_RIGHT)

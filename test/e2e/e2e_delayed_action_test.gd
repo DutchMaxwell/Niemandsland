@@ -165,6 +165,14 @@ func test_the_same_carrier_cannot_pass_twice_in_a_round(timeout := 120000) -> vo
 	assert_int(_count("Wachtturm passes the turn")).is_equal(1)
 	var replies_after_first: int = _ai_acted.size()
 
+	# Reload the carrier through the unit save format. Keep the same table and scene nodes.
+	var back := GameUnit.from_dict(JSON.parse_string(JSON.stringify(first.to_dict())))
+	for i in back.models.size():
+		back.models[i].node = first.models[i].node
+		back.models[i].node.set_meta("game_unit", back)
+	_main.opr_army_manager.game_units[back.unit_id] = back
+	first = back
+
 	# The surplus still stands (5 - 1 = 4 AI units left vs our 2), so ONLY the stamp can refuse here.
 	assert_bool(SoloController.delayed_action_surplus(_eligible(2), _eligible(1))) \
 		.override_failure_message("fixture: the counts must still allow a pass, or this proves nothing") \
@@ -347,6 +355,21 @@ func test_a_reserve_unit_does_not_tip_the_balance(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
+func test_a_joined_hero_supplies_the_pass_after_the_host_loses_its_last_model() -> void:
+	var host := _carrier(1, "Host", HUMAN_LINE)
+	var hero := _register(1, "Hero", HUMAN_LINE, 1)
+	var rules: Array[String] = ["Hero", "Delayed Action Beacon"]
+	hero.unit_properties["special_rules"] = rules
+	hero.unit_properties["item_grants"] = {"order": ["Delayed Action (spell)"]}
+	host.unit_properties["attached_heroes"] = [hero]
+	assert_object(SoloController.delayed_action_member_of(host)).is_same(host)
+	for m in host.models:
+		(m as ModelInstance).is_alive = false
+	assert_object(SoloController.delayed_action_member_of(host)).is_same(hero)
+	hero.unit_properties.erase("item_grants")
+	assert_object(SoloController.delayed_action_member_of(host)).is_null()
+
+
 # === 7. the entry is offered, and an activated unit is still refused ===========================
 
 ## Transparency doctrine: the radial carries the entry for every carrier — it is NOT hidden when the
@@ -379,3 +402,41 @@ func test_the_radial_offers_the_entry_and_an_activated_unit_is_refused(timeout :
 	assert_bool(carrier.is_activated).is_true()
 	assert_int(_ai_acted.size()).is_equal(0)
 	await E2EBoot.settle(get_tree())
+
+
+class PassProbe:
+	func delayed_action_spent(_stamp: int, _round: int) -> bool:
+		return true
+
+	func settle_pass(round_no: int, pending: int, ai: bool, advance: bool) -> PackedInt64Array:
+		return PackedInt64Array([round_no + 1, pending + (7 if ai and advance else 8)])
+
+
+func test_both_passers_take_the_stamp_and_reply_count_from_the_core() -> void:
+	var real := AiEv.core
+	var human := _carrier(1, "Scout", HUMAN_LINE)
+	var guard := _carrier(2, "Guard", AI_LINE)
+	AiEv.core = PassProbe.new()
+	var spent := SoloController.delayed_action_used_this_round(human, 1)
+	AiEv.core = real
+	assert_bool(spent).is_true()
+	if not spent:
+		return
+	AiEv.core = PassProbe.new()
+	var owed := SoloHarness.settle_pass(_main, 1, human)
+	var left := SoloHarness.settle_pass(_main, 2, guard)
+	AiEv.core = real
+	assert_int(owed).is_equal(8)
+	assert_int(left).is_equal(15)
+	for unit in [human, guard]:
+		assert_int(unit.unit_properties.get("delayed_action_round", -1)).is_equal(2)
+
+
+func test_ai_pass_at_zero_and_in_the_arena_preserves_the_counter(
+		pending: int, pump: bool, test_parameters := [[0, true], [2, false]]) -> void:
+	var guard := _carrier(2, "Guard", AI_LINE)
+	_register(1, "Threat", AI_LINE + Vector3(0.15, 0.0, 0.0))
+	_row(1, "Scouts", 2, HUMAN_LINE)
+	assert_int(SoloHarness.offer_ai_pass(_main, pending, pump)).is_equal(pending)
+	assert_bool(guard.is_activated).is_false()
+	assert_bool(SoloController.delayed_action_used_this_round(guard, 1)).is_true()

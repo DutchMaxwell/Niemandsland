@@ -59,7 +59,7 @@ static func is_area_terrain(t: int) -> bool:
 
 
 static func is_difficult(t: int) -> bool:
-	return t == TerrainType.FOREST
+	return CoreActivation.rules_core().terrain_is_difficult(t)
 
 
 static func is_dangerous(t: int) -> bool:

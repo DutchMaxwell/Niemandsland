@@ -56,12 +56,8 @@ const TERRAIN_DESCRIPTIONS := {
 const GRID_SIZE_INCHES := 3.0
 const INCHES_TO_METERS := 0.0254
 
-# Auto-deploy terrain density scales with table area. The 6x4 ft reference table
-# (24 sq ft) yields the OPR-recommended ~15-20 pieces; smaller/larger tables get
-# proportionally fewer/more so a 4x4 (16 sq ft) is not as cluttered (issue #83).
-const REFERENCE_TABLE_AREA_SQFT := 24.0  # 6x4 ft
-const TERRAIN_DENSITY_MIN_SCALE := 0.45  # floor for tiny tables
-const TERRAIN_DENSITY_MAX_SCALE := 2.0   # cap for oversized tables
+# Core Rules, p. 1, The Battlefield (v3.6.1, Regiments v3.6.0). Smaller tables keep the same minimum.
+const TERRAIN_MINIMUM := {"gf": 15, "aof": 15, "gff": 20, "aofs": 20, "aofr": 10}
 
 # Deployment zone types (must match terrain_overlay.gd)
 # NOTE: Only FRONT_LINE is from OPR free rules.
@@ -454,6 +450,9 @@ func _setup_deployment_type_option() -> void:
 
 ## Handle deployment zone type selection
 func _on_deployment_type_selected(index: int) -> void:
+	# Setup also changes the deployment without a click in this dropdown.
+	if deployment_type_option:
+		deployment_type_option.select(index)
 	deployment_type = index
 	deployment_type_changed.emit(index)
 
@@ -713,6 +712,7 @@ func _on_terrain_button_pressed(type: TerrainType, _button: Button) -> void:
 
 
 var _system_option: OptionButton = null
+var _terrain_system := GameSystem.DEFAULT_ID
 
 
 ## The "Game system" row above the terrain types: free while no list is on the table, locked (with the reason) after.
@@ -731,9 +731,11 @@ func _setup_system_row() -> void:
 
 ## Main pushes the table's system and, while a list is on the table, the reason the row is locked ("" = free to change).
 func set_game_system(id: String, locked_reason: String) -> void:
+	_terrain_system = GameSystem.normalize(id)
 	if _system_option == null:
 		return
-	_system_option.select(maxi(0, GameSystem.IDS.find(id)))
+	_system_option.select(GameSystem.IDS.find(_terrain_system))
+	_update_recommendations()
 	_system_option.disabled = not locked_reason.is_empty()
 	_system_option.tooltip_text = locked_reason if not locked_reason.is_empty() else "The game system of this table: it sets the terrain, boards and army lists on offer. A change never removes pieces already placed."
 
@@ -1161,6 +1163,7 @@ func _on_wall_variant_selected(index: int) -> void:
 func _on_rotation_changed(value: float) -> void:
 	grid_rotation_degrees = value
 	rotation_label.text = "Grid Rotation: %.0f°" % value
+	_update_stats()
 	grid_container.queue_redraw()
 	_emit_layout_update()
 
@@ -1513,7 +1516,8 @@ func _update_stats() -> void:
 	if stats_label == null or recommendations_label == null:
 		return  # the editor runs without its UI built (headless tools): nothing to show the stats on
 	var grid_dims = _calculate_grid_dimensions()
-	var total_cells = grid_dims.x * grid_dims.y
+	# The square grid includes padding for rotation. Only the table contributes area.
+	var total_cells := _get_valid_cell_range().get_area()
 
 	var counts := {
 		TerrainType.NONE: 0,
@@ -1524,6 +1528,8 @@ func _update_stats() -> void:
 	}
 
 	for cell_pos in grid_cells:
+		if not _is_cell_within_table_bounds(cell_pos, grid_dims):
+			continue
 		var type = grid_cells[cell_pos]
 		counts[type] += 1
 
@@ -1554,9 +1560,8 @@ func _update_stats() -> void:
 	var cover_pct = (float(cover_pieces) / total_pieces) * 100.0 if total_pieces > 0 else 0.0
 	var difficult_pct = (float(difficult_pieces) / total_pieces) * 100.0 if total_pieces > 0 else 0.0
 
-	var goal := _terrain_goal_range()
 	stats_label.text = """Coverage: %.1f%% (%d/%d cells)
-Terrain Pieces: %d (goal: %d-%d)
+Terrain Pieces: %d
 
 Pieces by type:
   Ruins: %d | Forest: %d
@@ -1567,7 +1572,7 @@ Of %d pieces:
 • Cover: %d (%.0f%%)
 • Difficult: %d (%.0f%%)""" % [
 		coverage_pct, terrain_cells, total_cells,
-		total_pieces, goal.x, goal.y,
+		total_pieces,
 		piece_counts[TerrainType.RUINS],
 		piece_counts[TerrainType.FOREST],
 		piece_counts[TerrainType.CONTAINER],
@@ -1688,17 +1693,12 @@ func _update_recommendations() -> void:
 
 
 func _update_recommendations_with_values(total_pieces: int, coverage_pct: float, blocking_pct: float, cover_pct: float, difficult_pct: float, dangerous_pieces: int) -> void:
-	# OPR Guidelines (piece count scaled to table area — issue #83):
-	# - 15-20 terrain pieces on the 6x4 reference
-	# - At least 25% table coverage
-	# - 50% of pieces should block LOS
-	# - 33% should provide cover
-	# - 33% should be difficult
-	# - 2 dangerous pieces (1 per player)
-
-	var goal := _terrain_goal_range()
-	var pieces_ok = total_pieces >= goal.x
-	var coverage_ok = coverage_pct >= 25.0
+	var minimum: int = TERRAIN_MINIMUM[_terrain_system]
+	var standard := GameSystem.default_board_feet(_terrain_system)
+	# Beginner's Guide v3.6.0, Terrain Placement, p. 11 (Regiments p. 13): coverage, mix and gaps.
+	var coverage_goal := 50 if GameSystem.scale(_terrain_system) == GameSystem.SCALE_SKIRMISH else 25
+	var pieces_ok := total_pieces >= minimum
+	var coverage_ok := coverage_pct >= coverage_goal
 	var blocking_ok = blocking_pct >= 50.0
 	var cover_ok = cover_pct >= 33.0
 	var difficult_ok = difficult_pct >= 33.0
@@ -1710,28 +1710,29 @@ func _update_recommendations_with_values(total_pieces: int, coverage_pct: float,
 	var check_mark = "✓"
 	var cross_mark = "✗"
 
-	recommendations_label.text = """OPR Terrain Guidelines:
+	recommendations_label.text = """OPR Core Rules · The Battlefield:
+Standard table: %d × %d ft
+%s %d+ terrain pieces (have: %d)
+Smaller tables: deploy armies at least 24" apart.
 
-%s %d-%d terrain pieces (have: %d)
-%s At least 25%% table coverage (%.1f%%)
+Beginner's Guide · Terrain Placement (p. %d):
+%s At least %d%% table coverage (%.1f%%)
 %s 50%% should block LOS (%.0f%%)
 %s 33%% should provide cover (%.0f%%)
 %s 33%% should be difficult (%.0f%%)
 %s 1 dangerous piece per player (have: %d)
-
-Extended Guidelines:
-%s Max 12" gap between terrain (%s)
-%s Balanced symmetry (%.0f%%)
+%s Max %d" gap between terrain (estimate: %s)
 
 Tip: Connected cells = 1 piece""" % [
-		check_mark if pieces_ok else cross_mark, goal.x, goal.y, total_pieces,
-		check_mark if coverage_ok else cross_mark, coverage_pct,
+		standard.x, standard.y,
+		check_mark if pieces_ok else cross_mark, minimum, total_pieces,
+		13 if _terrain_system == "aofr" else 11,
+		check_mark if coverage_ok else cross_mark, coverage_goal, coverage_pct,
 		check_mark if blocking_ok else cross_mark, blocking_pct,
 		check_mark if cover_ok else cross_mark, cover_pct,
 		check_mark if difficult_ok else cross_mark, difficult_pct,
 		check_mark if dangerous_ok else cross_mark, dangerous_pieces,
-		check_mark if extended.max_gap_ok else cross_mark, extended.max_gap_text,
-		check_mark if extended.symmetry_ok else cross_mark, extended.symmetry_score
+		check_mark if extended.max_gap_ok else cross_mark, extended.limit_inches, extended.max_gap_text
 	]
 
 	_rebuild_guideline_rows()
@@ -1991,6 +1992,10 @@ func _input(event: InputEvent) -> void:
 				# editor mode — they route through _paint_at_position regardless of mode.
 				if objectives_editing or custom_zone_editing:
 					_paint_at_position(event.global_position)
+				# The rotation grid extends behind the toolbox. Only start terrain
+				# edits inside the viewport, and leave the press for the control there.
+				elif not mouse_in_grid or not grid_container.get_global_rect().has_point(event.position):
+					return
 				elif editor_mode == EditorMode.MOVE_PIECES:
 					var grab_cell := _get_cell_at_screen_pos(event.global_position)
 					var grab_idx := _piece_index_at_cell(grab_cell)
@@ -2130,7 +2135,7 @@ func _generate_terrain_layout() -> void:
 	for retry in range(max_retries):
 		placed_pieces.clear()
 
-		if _try_generate_layout():
+		if _try_generate_layout(retry):
 			success = true
 			break
 
@@ -2143,7 +2148,7 @@ func _generate_terrain_layout() -> void:
 
 
 ## Attempt to generate a complete terrain layout
-func _try_generate_layout() -> bool:
+func _try_generate_layout(retry: int) -> bool:
 	var grid_dims = _calculate_grid_dimensions()
 
 	# Define terrain piece templates (in grid cells: width x height)
@@ -2163,15 +2168,16 @@ func _try_generate_layout() -> bool:
 		]
 	}
 
-	# Target: ~15-20 pieces on the 6x4 reference table, scaled by table area so a
-	# smaller table is not over-cluttered (issue #83). DANGEROUS keeps a floor of 2
-	# (OPR requires dangerous terrain present for both players).
-	var density := _terrain_density_scale()
+	# Keep the standard opening mix. On crowded boards retry with more compact blockers
+	# instead of lowering the system minimum or accepting a half-filled layout.
+	var minimum: int = TERRAIN_MINIMUM[_terrain_system]
+	var forests := maxi(1, mini(6, ceili(minimum / 3.0) + 1) - retry)
+	var ruins := maxi(1, mini(5, floori(minimum / 3.0)) - retry)
 	var target_pieces := {
-		TerrainType.RUINS: maxi(1, int(round(5 * density))),      # ~30% of pieces
-		TerrainType.FOREST: maxi(1, int(round(6 * density))),     # ~35% of pieces (difficult terrain)
-		TerrainType.CONTAINER: maxi(1, int(round(4 * density))),  # ~25% of pieces
-		TerrainType.DANGEROUS: maxi(2, int(round(2 * density)))   # ~10% of pieces (minimum 2)
+		TerrainType.RUINS: ruins,
+		TerrainType.FOREST: forests,
+		TerrainType.CONTAINER: maxi(4, minimum - forests - ruins - 2),
+		TerrainType.DANGEROUS: 2
 	}
 
 	var tracked := []  # spacing tracker: [{pos, size, type}] (not the member placed_pieces)
@@ -2180,7 +2186,6 @@ func _try_generate_layout() -> bool:
 	# Place pieces with symmetry support
 	# Use explicit ordering to ensure all types are attempted
 	var terrain_order = [TerrainType.FOREST, TerrainType.RUINS, TerrainType.CONTAINER, TerrainType.DANGEROUS]
-	var pieces_placed_by_type := {}
 
 	for terrain_type in terrain_order:
 		if not target_pieces.has(terrain_type):
@@ -2191,8 +2196,6 @@ func _try_generate_layout() -> bool:
 
 		# When symmetry is enabled, place half the pieces (they will be mirrored)
 		var pieces_to_place = count if not point_symmetry_enabled else int(ceil(count / 2.0))
-
-		pieces_placed_by_type[terrain_type] = 0
 
 		# Calculate valid cell range based on table bounds (at 0° rotation)
 		# This ensures pieces are placed within the actual table, not just the grid
@@ -2225,7 +2228,9 @@ func _try_generate_layout() -> bool:
 					if point_symmetry_enabled:
 						var mirrored_pos = _mirror_position(pos, template, grid_dims)
 
-						# Check if mirrored piece can also be placed
+						# The original is not in tracked yet. Keep the pair one cell apart, too.
+						if Rect2i(pos, template).grow(1).intersects(Rect2i(mirrored_pos, template)):
+							continue
 						if not _can_place_piece(mirrored_pos, template, tracked):
 							continue  # Try another position
 
@@ -2237,45 +2242,14 @@ func _try_generate_layout() -> bool:
 						# on the opposite corner (true point-symmetric layout).
 						_add_piece(prefab["key"], mirrored_pos, (int(prefab["rotation"]) + 180) % 360, false)
 						tracked.append({"pos": mirrored_pos, "size": template, "type": terrain_type})
-
-						pieces_placed_by_type[terrain_type] += 2
 					else:
 						# No symmetry - just place the piece
 						_add_piece(prefab["key"], pos, prefab["rotation"], false)
 						tracked.append({"pos": pos, "size": template, "type": terrain_type})
 
-						pieces_placed_by_type[terrain_type] += 1
-
 					break
 
-	# Tally how many pieces were placed across all terrain types.
-	var total_placed = 0
-	for terrain_type in terrain_order:
-		if not pieces_placed_by_type.has(terrain_type):
-			continue
-		total_placed += pieces_placed_by_type[terrain_type]
-
-	# Consider it successful if we placed at least 50% of the (area-scaled) target.
-	var target_total := 0
-	for terrain_type in target_pieces:
-		target_total += int(target_pieces[terrain_type])
-	var min_required: int = maxi(4, int(round(target_total * 0.5)))
-	return total_placed >= min_required
-
-
-## Auto-deploy density factor: table area relative to the 6x4 reference, clamped
-## so tiny/huge tables stay sensible (issue #83).
-func _terrain_density_scale() -> float:
-	var area_sqft := table_size_feet.x * table_size_feet.y
-	var scale := area_sqft / REFERENCE_TABLE_AREA_SQFT
-	return clampf(scale, TERRAIN_DENSITY_MIN_SCALE, TERRAIN_DENSITY_MAX_SCALE)
-
-
-## Area-scaled piece-count goal range (15-20 on the 6x4 reference), for the
-## stats/recommendation readouts so they match what auto-deploy actually places.
-func _terrain_goal_range() -> Vector2i:
-	var density := _terrain_density_scale()
-	return Vector2i(maxi(1, int(round(15 * density))), maxi(1, int(round(20 * density))))
+	return placed_pieces.size() >= minimum
 
 
 ## Mirror a position across the TABLE center (point symmetry)
@@ -2612,17 +2586,15 @@ func load_layout(file_path: String) -> bool:
 	return true
 
 
-## Check extended OPR guidelines
+## Estimate gaps for the terrain placement guidance. Only Skirmish uses a six-inch limit.
 func _check_extended_guidelines() -> Dictionary:
 	var results = {
 		"max_gap_ok": true,
 		"max_gap_inches": 0.0,
 		"max_gap_text": "–",
-		"symmetry_ok": true,
-		"symmetry_score": 0.0
+		"limit_inches": 6 if _terrain_system == "aofs" else 12
 	}
 
-	# Check maximum gap between terrain (should be < 12")
 	# This is a simplified check - just finds largest empty circle
 	var grid_dims = _calculate_grid_dimensions()
 	var max_gap = 0.0
@@ -2647,27 +2619,8 @@ func _check_extended_guidelines() -> Dictionary:
 			max_gap = max(max_gap, min_dist)
 
 	results.max_gap_inches = max_gap
-	results.max_gap_ok = max_gap <= 12.0
+	results.max_gap_ok = max_gap <= results.limit_inches
 	results.max_gap_text = "–" if is_inf(max_gap) else "%.1f\"" % max_gap
-
-	# Symmetry check (simplified - count terrain in each half)
-	var half_x = grid_dims.x / 2
-	var left_count = 0
-	var right_count = 0
-
-	for cell_pos in grid_cells:
-		if grid_cells[cell_pos] == TerrainType.NONE:
-			continue
-		if cell_pos.x < half_x:
-			left_count += 1
-		else:
-			right_count += 1
-
-	var total = left_count + right_count
-	if total > 0:
-		var balance = float(min(left_count, right_count)) / float(max(left_count, right_count))
-		results.symmetry_score = balance * 100.0
-		results.symmetry_ok = balance >= 0.7  # At least 70% balanced
 
 	return results
 

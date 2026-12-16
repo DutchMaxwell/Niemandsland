@@ -17,6 +17,56 @@ extends RefCounted
 ##   scenario : String  res:// path to the bundled .nml lesson, or "" when none is bundled yet
 ##                      (the picker then shows "scenario coming soon" and disables the row).
 
+## Opening shots for the fixed lesson saves. Each pair is the orbit centre's Z and the
+## camera distance, both in metres. Leave room above the action for the instruction card.
+const OPENING_VIEWS := {
+	"S-01": Vector2(0.23, 0.46),   # First squad, with space to orbit and pan.
+	"S-02": Vector2(-0.10, 1.65),  # Keep the whole surface for layout and deployment.
+	"S-03": Vector2(-0.10, 1.65),
+	"S-04": Vector2(-0.12, 1.32),
+	"S-05": Vector2(-0.26, 1.27),  # Include the target at the far rim.
+	"S-06": Vector2(-0.01, 0.53),
+	"S-07": Vector2(-0.09, 1.05),
+	"S-08": Vector2(-0.02, 0.93),
+	"S-SPELL": Vector2(-0.04, 0.70),
+	"S-09": Vector2(0.01, 1.00),
+	"S-10": Vector2(-0.14, 1.34),  # Both forces and all three objectives.
+}
+
+
+## Keep the opening camera on the action. Each tag fits or stays beyond the shot.
+static func frame_tray_labels(chapter_id: String, trays: Dictionary) -> void:
+	const RIM_X := OPRArmyManager.TRAY_SIZE_INCHES * OPRArmyManager.INCHES_TO_METERS * 0.5 - 0.04
+	if chapter_id == "S-03" and trays.has(1):
+		# The practice army has just one tray. Its name already fits the deployment view.
+		var scout := (trays[1] as Node3D).get_node("AmbushScoutLabel_Scout") as Label3D
+		scout.position.x = RIM_X
+		scout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		return
+	if not trays.has(1) or not trays.has(2):
+		return
+	for pid in [1, 2]:
+		var tray: Node3D = trays[pid]
+		var inward := 1.0 if pid == 1 else -1.0
+		var inner := HORIZONTAL_ALIGNMENT_RIGHT if pid == 1 else HORIZONTAL_ALIGNMENT_LEFT
+		var outer := HORIZONTAL_ALIGNMENT_LEFT if pid == 1 else HORIZONTAL_ALIGNMENT_RIGHT
+		var army := tray.get_node("ArmyNameLabel") as Label3D
+		if chapter_id in ["S-06", "S-SPELL"]:
+			# Close-ups keep both names at the outer corners in the smaller staging font.
+			army.position.x = -inward * RIM_X
+			army.horizontal_alignment = outer
+			army.font_size = OPRArmyManager.BAND_LABEL_FONT_SIZE
+			continue
+		army.position.x = inward * RIM_X
+		army.horizontal_alignment = inner
+		var tag := "AmbushScoutLabel_Scout" if pid == 1 else "AmbushScoutLabel_Ambush"
+		var band := tray.get_node(tag) as Label3D
+		# Medium shots show the names only. Put staging text beside the divider in its own half.
+		var at_divider := chapter_id in ["S-07", "S-08", "S-09"]
+		band.position.x = inward * (0.012 if at_divider else RIM_X)
+		band.horizontal_alignment = outer if at_divider else inner
+
+
 ## The eleven curriculum chapters, in menu order (the spell lesson follows S-08, printed-rulebook
 ## order p.11 terrain then p.13 caster).
 static func chapters() -> Array:

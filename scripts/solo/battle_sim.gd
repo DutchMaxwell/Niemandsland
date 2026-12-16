@@ -69,17 +69,6 @@ static func hero_fold_enabled() -> bool:
 		_hero_fold_env = 1 if OS.get_environment("NML_HERO_FOLD") == "1" else 0
 	return hero_fold or _hero_fold_env == 1
 
-## Whether the Rust rules core (the NmlCore GDExtension, core/nml_core.gdextension, installed by
-## core/install_gdextension.sh) is loaded. The core is MANDATORY at runtime (maintainer 06.12.2026): the start menu
-## refuses to open any table without it (CoreLoadNotice), and no environment switch turns it off - this is the class
-## table's fact, read once. `_core_env` is the tests' seam: 0 pins the GDScript AI in the table-path witnesses until
-## their families are deleted.
-static var _core_env := -1
-static func core_enabled() -> bool:
-	if _core_env < 0:
-		_core_env = 1 if ClassDB.class_exists("NmlCore") else 0
-	return _core_env == 1
-
 ## Wall-clock profile of live-game phases — env-gated NML_PROFILE=1
 ## (unset = byte-identical: the hot path pays one cached bool check,
 ## no extra call).
@@ -431,6 +420,9 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		# remaining rounds' VP can call a game "lost" that is already won.
 		"scoring": SoloController.mission_scoring,
 	}
+	if army.rule_state.has("second_wind_start"):
+		state["second_wind_start"] = army.rule_state["second_wind_start"]
+		state["second_wind_uses"] = int(army.rule_state.get("second_wind_round_uses", {}).get(str(round_no), 0))
 	if SoloController.mission_scoring == "round_vp":
 		state["vp"] = [int(SoloController.mission_vp[0]), int(SoloController.mission_vp[1])]
 		state["vp_flavour"] = SoloController.mission_vp_flavour

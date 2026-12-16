@@ -109,3 +109,43 @@ func test_settle_spends_on_every_move_verb_and_never_on_a_hold() -> void:
 		assert_bool(bool(bearer.unit_properties.get(FLAG, false))) \
 			.override_failure_message("verb %d" % verb) \
 			.is_equal(verb != AiDecision.Action.HOLD)
+
+
+class DeclineMove:
+	var actions: Array[int] = []
+
+	func speed_feat_moves(action: int) -> bool:
+		actions.append(action)
+		return false
+
+
+func test_a_declined_final_move_cannot_spend_the_pending_feat() -> void:
+	var bearer := _unit(2, Vector3.ZERO, "Boyz", ["Speed Feat"])
+	var sc := _controller(bearer)
+	var report := ActIntent.blank_report(bearer)
+	var real := AiEv.core
+	var probe := DeclineMove.new()
+	AiEv.core = probe
+	sc._settle_speed_feat(bearer, AiDecision.Action.CHARGE, report, TAKEN)
+	AiEv.core = real
+	assert_array(probe.actions).is_equal([AiDecision.Action.CHARGE])
+	assert_bool(bearer.unit_properties.has(FLAG)).is_false()
+	assert_array(_spend_notes(report)).is_empty()
+	assert_array(sc.decision_log).is_empty()
+
+
+func test_a_proposed_rush_that_holds_preserves_one_later_advance() -> void:
+	var bearer := _unit(2, Vector3.ZERO, "Boyz", ["Speed Feat"])
+	var sc := _controller(bearer)
+	var report := ActIntent.blank_report(bearer)
+	report.action = AiDecision.Action.RUSH
+	assert_bool(CoreActivation.speed_feat_spend(sc, bearer).get("open", false)).is_true()
+	sc._settle_speed_feat(bearer, AiDecision.Action.HOLD, report, TAKEN)
+	assert_bool(CoreActivation.speed_feat_spend(sc, bearer).get("open", false)).is_true()
+	assert_array(_spend_notes(report)).is_empty()
+	sc._settle_speed_feat(bearer, AiDecision.Action.ADVANCE, report, TAKEN)
+	assert_dict(CoreActivation.speed_feat_spend(sc, bearer)).is_equal({"ok": true, "open": false})
+	assert_int(_spend_notes(report).size()).is_equal(1)
+	assert_int(sc.decision_log.size()).is_equal(1)
+	var restored := GameUnit.from_dict(JSON.parse_string(JSON.stringify(bearer.to_dict())))
+	assert_bool(restored.unit_properties.get(FLAG, false)).is_true()

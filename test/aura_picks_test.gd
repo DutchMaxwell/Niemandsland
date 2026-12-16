@@ -15,8 +15,9 @@ class AuraCore:
 	func picked_auras(profile: Dictionary, _epoch: int) -> PackedStringArray:
 		return PackedStringArray(auras.get(str(profile.get("unit_id", "")), []))
 
-	func nearest_friendly_picks(player: int, at: Vector2, others: Array) -> PackedStringArray:
-		return real.nearest_friendly_picks(player, at, others)
+	func battle_aura_picks(bearer: String, aura: String, chosen: PackedStringArray, player: int,
+			at: Vector2, others: Array, has_grant: Callable) -> Dictionary:
+		return real.battle_aura_picks(bearer, aura, chosen, player, at, others, has_grant)
 
 
 func _unit(army: OPRArmyManager, uid: String, player: int, x_in: float, rules: Array) -> GameUnit:
@@ -83,6 +84,36 @@ func test_the_owners_pick_stands_and_the_rest_is_filled_once() -> void:
 	assert_array(army.game_units["Mid"].unit_properties["special_rules"]).not_contains(["Relentless (aura)"])
 
 
+func test_a_partial_choice_breaks_the_tie_by_key_and_restarts_without_stacking() -> void:
+	var army := _board()
+	var aura := "Piercing Charge Aura"
+	var grant := "Piercing Charge (aura)"
+	var bearer: Dictionary = army.game_units["Bearer"].unit_properties
+	bearer.merge({"game_system": "aofs", "faction_folder": "beastmen", "special_rules": [aura],
+		"aura_picks": {aura: ["Far"]}}, true)
+	army.game_units["Far"].unit_properties["special_rules"] = [grant]
+	_unit(army, "Alpha", 1, -3.0, [])
+	var line := "Piercing Charge: Bearer's Piercing Charge Aura also reaches Far and Alpha"
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 111
+	var first := AuraPicks.at_battle_start(army)
+	# Restore the saved unit properties on a fresh board, with the same model centres.
+	var loaded := _board()
+	_unit(loaded, "Alpha", 1, -3.0, [])
+	for key in army.game_units:
+		var saved := GameUnit.from_dict(JSON.parse_string(JSON.stringify(army.game_units[key].to_dict())))
+		loaded.game_units[key].unit_properties = saved.unit_properties
+	var again := AuraPicks.at_battle_start(loaded)
+	AiActRecorder.rules_epoch = epoch
+	assert_array(first).is_equal([line + " (nearest)"])
+	assert_array(again).is_equal([line])
+	for board in [army, loaded]:
+		assert_array(board.game_units["Bearer"].unit_properties["aura_picks"][aura]).is_equal(["Far", "Alpha"])
+		assert_array(board.game_units["Far"].unit_properties["special_rules"]).is_equal([grant])
+		assert_array(board.game_units["Alpha"].unit_properties["special_rules"]).is_equal([grant])
+		assert_array(board.game_units["Near"].unit_properties["special_rules"]).is_empty()
+
+
 func test_an_aura_the_core_does_not_name_picks_nothing() -> void:
 	var core := _core()
 	if core == null:
@@ -129,6 +160,27 @@ func test_a_fallen_joined_bearer_leaves_its_own_unit_the_imported_base() -> void
 	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).contains(["Relentless"])
 	_kill(hero)
 	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).contains(["Relentless"])
+
+
+func test_only_the_last_joined_bearer_loses_the_picked_mark_and_keeps_native() -> void:
+	var army := _board()
+	var host: GameUnit = army.game_units["Bearer"]
+	var near: GameUnit = army.game_units["Near"]
+	var aura := "Piercing Charge Aura"
+	host.unit_properties.merge({"game_system": "aofs", "faction_folder": "beastmen", "special_rules": [aura],
+		"aura_picks": {aura: ["Near", "Mid"]}}, true)
+	near.unit_properties["special_rules"] = ["Piercing Charge"]
+	var heroes := [_unit(army, "A", 1, 0.0, [aura]), _unit(army, "B", 1, 0.0, [aura])]
+	host.unit_properties["attached_heroes"] = heroes
+	AuraPicks.at_battle_start(army)
+	var granted := ["Piercing Charge", "Piercing Charge (aura)"]
+	for fallen in [host, heroes[0], heroes[1]]:
+		_kill(fallen)
+		var expected := ["Piercing Charge"] if fallen == heroes[1] else granted
+		assert_array(BattleSim.unit_profile_dyn(near).special_rules).is_equal(expected)
+		assert_array(AuraPicks.live_rules(near, near.get_special_rules())).is_equal(expected)
+	assert_array(AuraPicks.said_lines).is_equal(["Near loses Piercing Charge - the aura's bearer has fallen"])
+	assert_array(near.get_special_rules()).is_equal(granted)
 
 
 func test_without_picks_nothing_is_lost() -> void:

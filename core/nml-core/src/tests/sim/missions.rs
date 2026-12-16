@@ -62,7 +62,7 @@ fn owned_markers() -> Vec<Marker> {
     ]
 }
 
-/// `AiPlanner._imagined_round_end` (ai_planner.gd:355-380) booking order:
+/// `rollout::imagined_round_end` booking order:
 /// seize, then destroy, then the round_vp ledger; end-scoring missions book
 /// no VP at all.
 fn book_round_end(
@@ -467,4 +467,37 @@ fn reveal_trap_rolls_d6_plus_one_hits_on_the_tray_and_none_without_one() {
     let saved = crate::dice::faces_to_hits(&rolls[1].faces, 4) as i64;
     assert_eq!(st.alive[0], if die + 1 - saved > 0 { 0 } else { 1 }, "unsaved hits kill the lone model");
     assert!(st.markers_meta[0].destroyed, "the trap is spent");
+}
+
+#[test]
+fn trap_seizure_uses_two_d3_from_155_and_consumes_the_marker_once() {
+    for epoch in [154, 155] {
+        let mut statics = plain_statics();
+        statics[0].rules_epoch = epoch;
+        let (mut st, mut owners) = reveal_board(Some("trap"), 1);
+        let mut tray = Tray::seeded(11);
+        let (_, rolls) = apply_reveal_step(&statics, &mut st, &mut owners, Some(&mut tray));
+        let faces = Tray::seeded(11).roll(if epoch == 154 { 1 } else { 2 });
+        assert_eq!(rolls[0].faces, faces);
+        let hits = if epoch == 154 { i64::from(faces[0]) + 1 }
+            else { faces.iter().map(|f| i64::from(f.div_ceil(2))).sum() };
+        assert_eq!(rolls[1].count, hits);
+        assert!(st.markers_meta[0].destroyed);
+        assert!(apply_reveal_step(&statics, &mut st, &mut owners, Some(&mut tray)).1.is_empty());
+    }
+}
+
+#[test]
+fn table_drops_keep_marker_order_and_give_only_the_opponent_a_prompt() {
+    use crate::mission::table_drops;
+    let markers = [(true, "a".into(), Some(6.0)), (false, "a".into(), None),
+                   (true, "b".into(), None), (true, "a".into(), None)];
+    let plan = table_drops(&markers, "a", 2, Some(1), false, false);
+    assert_eq!(plan.markers, [(0, 6.0), (3, 1.0)]);
+    assert_eq!(plan.placer, 1);
+    assert!(plan.prompt);
+    for (human, batch, both_ai) in [(None, false, false), (Some(2), false, false), (Some(1), true, false), (Some(1), false, true)] {
+        assert!(!table_drops(&markers, "a", 2, human, batch, both_ai).prompt);
+    }
+    assert_eq!(table_drops(&markers, "b", 1, None, false, false).placer, 2);
 }

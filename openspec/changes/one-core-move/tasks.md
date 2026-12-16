@@ -110,6 +110,8 @@ file).
 - [x] 2.6 MV-9c (B2): the GDScript corridor probe is deleted: `_charge_path_probe_impl` and the two functions only it calls,
   `charge_snap_fits_unit_budget` and `charge_snap_failed_clauses`; their unit cases in
   `test/solo_charge_corridor_gate_test.gd` go with them. Flips row (e).
+- [x] 2.7 refactor(movement): ask the core which human drops set both round stamps. Preserve the
+  click tolerance, whole-batch placement handling, peer updates and crossing callbacks.
 
 ## 3. The decision
 
@@ -187,6 +189,9 @@ file).
 - [x] 5.2l refactor(movement): fold the positive Musician bonus once in the core for simulation,
   recording and replay. A missing Charge starts from the original Rush. See
   `test/parity_musician_bands_test.gd`.
+- [x] 5.2m refactor(movement): share the core band addition with the human rings and drag cap.
+  Start from raw integer bands, then apply Musician and maximum Bounding without a roll or board capture.
+  See `test/one_core/core_human_preview_bands_test.gd`.
 - [x] 5.2q refactor(movement): route permanent movement band eligibility and Aura-alias deduplication
   (`unit::permanent_move_band_key` -> `NmlCore.permanent_move_band_key`) into the core for
   `MovementRangeController.move_bands_for_props`, covering accepted primitives, Aura suffix, duplicates,
@@ -209,12 +214,41 @@ file).
   from epoch 73, empty-board no-trace behavior, and exact single `band_trace` line; `move_bands_for_props` stays
   counted while remaining band rules are ported).
 
+- [x] 5.4b refactor(movement): return ordered widening names alongside the final bands. Preserve caller entries,
+  printed-first order, registry eligibility and trace order. Keep the public movement pass counted.
+  See `test/v36/dat_16a_move_test.gd` and `test/one_core/core_movement_rule_name_test.gd`.
+
 ## Census bookings, 2026-12-13
 
 - [x] 5.7 refactor(movement): the spell movement offsets and the final nonnegative band assembly of `move_bands_for_props` come from `NmlCore.fold_move_bands`.
+- [x] 5.7a refactor(movement): expose `NmlCore.registry_move_bands` for the registry pass after printed movement.
+  Preserve placement and terrain order, charge overrides, widening names and the last verdict. Keep
+  `move_bands_for_props` counted until its separate caller change.
+- [x] 5.7b refactor(movement): route `move_bands_for_props` through `NmlCore.registry_move_bands`.
+  Preserve the caller's prior names and board trace scope. Report rejected inputs without substituting printed bands.
 - [x] 5.8 refactor(movement): wire `NmlCore.grounded_in_terrain` to `terrain::grounded_in_terrain_at_epoch` (reusing
   `terrain::majority_in_terrain_within` and `terrain::movement_sample_majority`) with explicit `fallback_radius_m` and
   `rules_epoch` from `MovementRangeController._grounded_in_terrain`, simplify `SoloController.move_bands_for_unit` to
   pack all valid living model nodes/radii into `bands_for_unit_board` (and `move_bands_for_props({})` for null units,
   with zero GDScript epoch branch), and reclassify `move_bands_for_unit` from `groups.movement` into
   `sweeps.movement.adapters`.
+- [x] 5.9 chore(census): classify `bands_for_model`, `bands_for_unit_board` and `_activation_bands` as movement adapters.
+  Cover the first valid model, ordered positions and radii, ring sample, missing sampler, warnings and one trace
+  flush per query in `test/one_core/core_movement_sample_epoch_door_test.gd`.
+- [x] 5.10 chore(census): RELABEL the raw movement query, its ordered log names, the model preview and the
+  human preview forwarding as movement adapters. Guard the raw pass, ring, drag, logging and recording
+  paths in `core_human_preview_bands_test.gd` and the retired table loop in `deletion_blockers_test.gd`.
+- [x] 5.11 Use the core capture rule for the live Strider and Flying charge exemption.
+  Record it per activation and verify the difficult cap, charge reach and unchanged ledger.
+- [x] 5.12 refactor(move): classify individual Difficult samples with `terrain::is_difficult` when a drag
+  has no session verdict. Keep the existing session checks, free-play radius and bend warning.
+- [x] 5.13 refactor(move): share the Melee Shrouding penalty and distance floor between static profiles and live
+  charge capture. Preserve the order of grants and use living models for the live count.
+- [x] 5.14 refactor(move): use the final model positions after snapping and charge close-in to decide placement
+  and Dangerous Terrain crossings. Keep the separate test for starting in the terrain.
+- [x] 5.15 refactor(move): check Speed Feat against the final AI action in the core. Preserve the human spending
+  window and the earlier replay behaviour.
+- [x] 5.16 refactor(move): use the core to stamp each animated path owner once in execution order before
+  presentation. Ignore unowned paths.
+- [x] 5.17 refactor(move): share the Teleport and Ethereal distance check between the simulation and proposed
+  landings. Preserve the tolerance and exclude staying put.

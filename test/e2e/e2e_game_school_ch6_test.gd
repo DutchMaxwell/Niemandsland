@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## E2E walk of Game School chapter 6 (S-06, Melee) over the real scenes/main.tscn:
 ## move alpha into contact, resolve the melee (the defender piles in, strikes back and consolidates)
-## — the five steps complete the chapter, and an idle boot stays on step 0 and uncompleted.
+## — the six steps complete the chapter, and an idle boot stays on step 0 and uncompleted.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Flow := preload("res://test/e2e/school_flow.gd")
@@ -19,7 +19,6 @@ var _pump: Timer
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it)
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -40,7 +39,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -117,22 +115,46 @@ func _continue_and_wait(from_index: int) -> bool:
 	return false
 
 
-## Battle-log lines that mention a consolidation (the S-06 marker `log:consolidate` reads the same text).
-func _consolidation_lines() -> int:
-	var n := 0
+func _suppression_count() -> int:
+	var count := 0
 	for entry in _main.battle_log.entries():
-		if String(entry.get("text", "")).to_lower().contains("consolidat"):
-			n += 1
-	return n
+		if String(entry.get("text", "")).contains("Game over suppressed"):
+			count += 1
+	return count
 
 
 func test_s06_six_steps_complete(timeout := 60000) -> void:
-	assert_int(_lesson.current_index()).is_equal(0)
-	var alpha := _find("alpha")
-	assert_object(alpha).is_not_null()
-	var target := _find("target")
-	assert_object(target).is_not_null()
+	await _complete_s06(2)
+	assert_int(_suppression_count()).is_equal(0)
 
+
+func test_s06_unlucky_melee_keeps_continue_available(timeout := 60000) -> void:
+	await _complete_s06(47)
+	assert_int(_suppression_count()).is_equal(1)
+
+	# Once the chapter is complete, the same table can end normally.
+	await RoundHarness.end_solo_round(_main)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_true()
+	assert_bool(_main.has_node("GameOverLayer")).is_true()
+
+
+func test_charge_ruler_reads_above_the_bases_then_clears(timeout := 60000) -> void:
+	await _charge_into_contact(_find("alpha"), _find("target"))
+	var hint: SeparationVisualizer = _main.separation_visualizer
+	var label := hint.get_node("SeparationRetreatRulerLabel") as Label3D
+	var line := hint.get_node("SeparationRetreatRuler") as MeshInstance3D
+	assert_bool(label.is_visible_in_tree()).is_true()
+	assert_str(label.text).ends_with(' / 1.0"')
+	assert_int(label.billboard).is_equal(BaseMaterial3D.BILLBOARD_ENABLED)
+	# Clear both ranks of one-inch bases at the lesson camera.
+	assert_float(label.offset.y * label.pixel_size).is_greater(2.0 * INCH)
+	await get_tree().create_timer(1.5).timeout
+	assert_bool(label.is_visible_in_tree()).is_false()
+	assert_bool(line.is_visible_in_tree()).is_false()
+	assert_bool(hint.is_visible_in_tree()).override_failure_message("the warning wall should remain").is_true()
+
+
+func _charge_into_contact(alpha: GameUnit, target: GameUnit) -> void:
 	# Activate on the card, Charge in the Movement row, then a real drag into base contact.
 	Flow.select(_main, alpha)
 	assert_bool(Flow.press(_main, "Activate")).override_failure_message("no Activate button on Alpha's card").is_true()
@@ -143,14 +165,41 @@ func test_s06_six_steps_complete(timeout := 60000) -> void:
 	assert_bool(await _wait_index(2)).override_failure_message("charge reached contact: index=%d gap=%s" % [
 		_lesson.current_index(), str(_lesson._facts.snapshot().tags.get("alpha", {}).get("enemy_gap_in"))]).is_true()   # charge reached contact
 
+
+func _complete_s06(tray_seed: int) -> void:
+	assert_int(_lesson.current_index()).is_equal(0)
+	var alpha := _find("alpha")
+	assert_object(alpha).is_not_null()
+	var target := _find("target")
+	assert_object(target).is_not_null()
+
+	await _charge_into_contact(alpha, target)
+	_main.seed_tray_rng(tray_seed)
 	await _main._run_human_attack(alpha, target, true)
 
 	# The whole melee resolves inside that one call: pile-in, strike-back and consolidation all
 	# happened, so the last three steps (each "then press Continue") need three Continue presses.
 	# Each press waits (bounded) for the runner to leave the step, so no two land back-to-back.
 	assert_bool(await _wait_index(3)).is_true()   # the fight resolved, pile-in step is current
+	if tray_seed == 47:
+		assert_int(alpha.get_alive_count()).is_equal(0)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
+	assert_bool(_main.has_node("GameOverLayer")).override_failure_message("Game over covers Continue at the pile-in step").is_false()
 	assert_bool(await _continue_and_wait(3)).is_true()   # pile-in read
 	assert_bool(await _continue_and_wait(4)).is_true()   # strike-back read
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var panel := _main.battle_log_panel as BattleLogPanel
+	var initial := card.get_global_rect()
+	panel.set_open(true)
+	await Boot.settle(get_tree())
+	assert_bool(panel.is_visible_in_tree()).is_true()
+	assert_bool(card.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(panel.get_global_rect())).override_failure_message(
+		"Lesson %s covers the open Battle Log %s" % [card.get_global_rect(), panel.get_global_rect()]).is_false()
+	assert_bool(card.get_viewport_rect().encloses(card.get_global_rect())).is_true()
+	panel.set_open(false)
+	await Boot.settle(get_tree())
+	assert_bool(card.get_global_rect().is_equal_approx(initial)).is_true()
 	assert_bool(await _continue_and_wait(5)).is_true()   # the last read; the chapter completes
 
 	var progress := SpielschuleProgress.new(TEST_CFG)
@@ -165,6 +214,40 @@ func test_s06_six_steps_complete(timeout := 60000) -> void:
 			_lesson.current_index(), _lesson._facts.snapshot().counters, _lesson._base.get("counters", {})]) \
 		.is_true()
 	await Boot.settle(get_tree())
+
+
+func test_drag_advice_leaves_the_lesson_clear_and_retires_on_activate(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	_main.core_drag_refused(alpha, true)
+	await Boot.settle(get_tree())
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var advice: Label
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == "Activate Alpha Squad first." and child.is_visible_in_tree():
+			advice = child
+	assert_object(advice).is_not_null()
+	if advice == null:
+		return
+	assert_bool(card.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(advice.get_global_rect())).is_false()
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	assert_bool(is_instance_valid(advice) and advice.is_visible_in_tree()).is_false()
+
+
+func test_activate_preserves_a_newer_notice_for_another_unit(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	_main.core_drag_refused(alpha, true)
+	_main.core_drag_refused(_find("target"), true)
+	var notice := _main.get_node("UI/SoloActionToast") as Label
+	var replacement := notice.text
+	assert_str(replacement).is_not_equal("Activate Alpha Squad first.")
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	assert_str(notice.text).is_equal(replacement)
+	assert_bool(notice.is_visible_in_tree()).is_true()
 
 
 func test_idle_s06_stays_unfinished(timeout := 60000) -> void:

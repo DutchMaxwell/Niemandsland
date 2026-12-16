@@ -15,6 +15,7 @@ extends GdUnitTestSuite
 ## - The first stats tooltip of a session is as tall as its text (it came out screen-tall).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const FATIGUE_HINT := "Fatigued units hit in melee only on unmodified 6s until this round ends.\nThese hits don't count as rolls of 6 for special rules."
 const GOLDEN := "res://test/fixtures/card_text_golden.json"
 ## [key, list, player] — the AI plays the ratmen.
 const LISTS := [
@@ -197,6 +198,8 @@ func _accept_allowed_changes(d: Dictionary, gu: GameUnit) -> void:
 	var dead := gu.get_alive_count() == 0
 	var opr := gu.source_data as OPRApiClient.OPRUnit
 	var allowed: Array = ["QUALITY", "DEFENSE", "MODELS"]
+	if not dead and gu.is_fatigued:
+		allowed.append("tooltip: " + FATIGUE_HINT)
 	if not dead and opr != null and not opr.weapons.is_empty():
 		allowed.append("WEAPONS")
 	var lines := UnitDock.retired_card_lines(gu)
@@ -310,7 +313,15 @@ func test_no_card_text_is_trimmed_clipped_or_outside_its_card(timeout := 300000)
 	for pair: Array in units:
 		dock.present_unit(pair[1])
 		await _runner.simulate_frames(4)
-		bad.append_array(truncations(dock._presented, "%s presented" % pair[0]))
+		# Check all text against its full face, including the part reachable by scrolling.
+		var face := dock._presented_content
+		var scroll := face.get_parent() as ScrollContainer
+		assert_float(face.size.x).is_less_equal(dock._presented.size.x)
+		if face.size.y > dock._presented.size.y:
+			scroll.scroll_vertical = 10000
+			await _runner.simulate_frames(2)
+			assert_float(face.position.y + face.size.y).is_less_equal(scroll.size.y + 1.0)
+		bad.append_array(truncations(face, "%s presented" % pair[0]))
 		tallest["presented"] = maxf(tallest["presented"], dock._presented.size.y)
 	dock.rebuild()
 	dock._toggle_dock()
@@ -408,3 +419,29 @@ func test_the_retired_card_lines_show_for_the_right_units(timeout := 300000) -> 
 	dock._refresh_status()
 	await _runner.simulate_frames(4)
 	assert_array(texts(dock._presented)).contains(["%d/%d" % [model.wounds_max - 5, model.wounds_max]])
+
+
+func test_spell_links_show_the_cost_in_tokens_and_keep_the_spell_key() -> void:
+	var card := CardFace.build_presented({"caster": true, "spells": [
+		{"name": "First", "threshold": 1}, {"name": "Second", "threshold": 2}]})
+	add_child(card)
+	var labels := {}
+	for button in card.find_children("*", "Button", true, false):
+		if button.has_meta("rule_meta"):
+			labels[button.get_meta("rule_meta")] = button.text
+	assert_str(labels.get("spell:First", "")).is_equal("First (1 token)")
+	assert_str(labels.get("spell:Second", "")).is_equal("Second (2 tokens)")
+	card.queue_free()
+
+
+func test_fatigued_chip_explains_the_melee_target_only_while_active() -> void:
+	for fatigued in [false, true]:
+		var card := CardFace.build_presented({"fatigued": fatigued, "quality": 3}, func(_action): pass)
+		add_child(card)
+		var tips := []
+		for button in card.find_children("*", "Button", true, false):
+			if button.text == "Fatigued":
+				tips.append(button.tooltip_text)
+		assert_array(tips).is_equal([FATIGUE_HINT if fatigued else ""])
+		assert_array(texts(card)).contains(["3+"])
+		card.queue_free()

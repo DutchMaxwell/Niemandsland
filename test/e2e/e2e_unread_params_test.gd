@@ -362,3 +362,43 @@ func test_the_growth_siblings_scale_in_both_registry_generations() -> void:
 	var pf := _unit(2, "Gildenschützen", "dwarf_guilds", ["Precision Frenzy"], 2, Vector3(0.3, 0.0, -0.2))
 	pf.unit_properties["growth_precision_frenzy"] = 2
 	assert_int(int(_main._solo_growth_attack_bonus(pf)["hit"])).is_equal(2)
+
+
+class SecondWindProbe extends RefCounted:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
+	func weapon_profiles(weapons, kind, distance, epoch) -> Array:
+		return real.weapon_profiles(weapons, kind, distance, epoch)
+
+	func second_wind_pool(_rows, _uses, _starting, _epoch, _selected) -> Dictionary:
+		return {"eligible": PackedInt64Array(), "open": false}
+
+
+func test_spent_carriers_count_towards_the_stricter_mixed_cap_and_ties_keep_order() -> void:
+	_inject_gf_map("mixed", {
+		"Half": {"primitive": "Second Wind", "params": {"army_cap_fraction": 2}},
+		"Third": {"primitive": "Second Wind", "params": {"army_cap_fraction": 3}}})
+	var solo: SoloController = _main.solo_controller
+	var army: Array[GameUnit] = []
+	for i in range(7):
+		var u := _unit(2, "Agent%d" % i, "mixed", ["Half", "Third"] if i == 0 else ["Half"], 1)
+		u.is_activated = true
+		army.append(u)
+	var real := AiEv.core
+	AiEv.core = SecondWindProbe.new()
+	var refused := solo.second_wind_candidate()
+	AiEv.core = real
+	assert_object(refused).is_null()
+	for i in range(3):
+		assert_object(solo.second_wind_candidate()).is_same(army[i])
+		solo.spend_second_wind(army[i])
+		army[i].is_activated = true
+	_unit(1, "Target", "mixed", [], 1, Vector3.ZERO)
+	var decisions: Array = []
+	solo.decision_sink = func(record: Dictionary) -> void: decisions.append(record.kind)
+	assert_object(solo.second_wind_candidate()).is_null()
+	assert_int(decisions.count("target")).is_equal(4)
+	assert_int(_main.opr_army_manager.rule_state.second_wind_round_uses["1"]).is_equal(3)

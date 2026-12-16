@@ -61,7 +61,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main, true)
 	SoloHarness.fast(_main, true)
 	SoloHarness.lesson_paused(_main, true)
-	CoreActivation._env = 1
 	CoreActivation.reset_all(_main)
 	var ca: Variant = CoreActivation
 	if ca.get("human_charges") != null:
@@ -75,7 +74,6 @@ func after_test() -> void:
 	CoreActivation._choice_on = {}
 	CoreActivation._charge_landing = false
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	if _main != null:
 		SoloHarness.set_owner_timeout(_main, 30.0)
 		_main.network_manager = _real_net
@@ -169,11 +167,8 @@ func test_r1_solo_manual_charge_runs_through_core() -> void:
 	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
-## R12 fail closed (OD-B1): with the rules core switched off a player's charge is not resolved by any table melee. One
-## "resolve this melee by hand" line, one `human_charge_held` count with the reason, no die, the charger not activated.
-## RED before this door: the table melee rolled, logged its result and completed the activation.
-func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
-	CoreActivation._env = 0
+## A charge before Start must spend no dice and leave the charger available.
+func test_r12_a_charge_before_start_is_refused_without_a_roll() -> void:
 	var att := _unit(1, "Charger", 5, 0.0, 2, 1)
 	var foe := _unit(2, "Defender", 5, 1.3, 1, 1)
 	var anchor := _unit(1, "Anchor", 1, -20.0, 1, 1)   # keeps the round open: a round end would clear the activation flag
@@ -182,13 +177,11 @@ func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
 	await SoloHarness.human_charge(_main, att, foe, true)
 	var text := _log_from(n)
 	var held: Dictionary = CoreActivation.legacy.get("human_charge_held", {})
-	assert_int(text.count("Charger: resolve this melee by hand (the rules core is switched off)")).override_failure_message(
-		"R12: the by-hand line is missing or doubled:\n" + text).is_equal(1)
-	assert_int(int(held.get("_all", 0))).override_failure_message("R12: held count: %s" % str(held)).is_equal(1)
-	assert_int(int(held.get("the rules core is switched off", 0))).override_failure_message("R12: held reason: %s" % str(held)).is_equal(1)
+	assert_int(text.count("Activate Charger first.")).override_failure_message(text).is_equal(1)
+	assert_dict(held).is_empty()
 	assert_int(text.count("Melee result") + text.count(" rolls ")).override_failure_message("R12: a table melee resolved the charge:\n" + text).is_equal(0)
 	assert_int(att.get_alive_count() + foe.get_alive_count()).override_failure_message("R12: a strike landed:\n" + text).is_equal(10)
-	assert_bool(att.is_activated).override_failure_message("R12: a held charge must not activate the charger").is_false()
+	assert_bool(att.is_activated).override_failure_message("R12: a refused charge must not activate the charger").is_false()
 	assert_int(_human_charges()).is_equal(0)
 	RosterSweep.free_units(_main, [att, foe, anchor])
 
@@ -453,6 +446,37 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	assert_float(absf((att_c.models[0] as ModelInstance).node.global_position.x - want_x)).is_less(0.005)
 	await _runner.simulate_frames(2)   # Let pending battle-log scrolls finish before disposing of the panel.
 	RosterSweep.free_units(_main, [att_c, foe_c])
+
+
+func test_compulsory_pullback_after_failed_morale_is_not_a_shaken_drag() -> void:
+	var att := _unit(1, "Runner", 1, 0.0, 0, 12, {"quality": 6, "defense": 6})
+	var foe := _unit(2, "Wall", 1, 6.0, 1, 6, {"quality": 2}, {"rules": ["AP(4)"]})
+	foe.is_activated = true
+	_start_charge(att)
+	assert_bool(att.is_shaken).is_false()
+	assert_bool(bool(_place_charge(att, foe).get("ok", false))).is_true()
+	var n: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(972)
+	_main.battle_log.entry_added.connect(func(entry) -> void:
+		if "fails morale" in entry.text:
+			SoloHarness.instant(_main, false))
+	var done: Array = []
+	(func() -> void:
+		await SoloHarness.human_charge(_main, att, foe)
+		done.append(true)).call()
+	var deadline := Time.get_ticks_msec() + 30000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		if CoreActivation.replacing(att):
+			CoreActivation.finish_replace_pick(false)   # Esc chooses automatic separation
+		await get_tree().process_frame
+	var text := _log_from(n)
+	assert_array(done).is_equal([true])
+	assert_bool(att.is_activated).is_true()
+	assert_bool(att.is_shaken).override_failure_message(text).is_true()
+	assert_str(text).contains("Runner fails morale").contains("automatic post-melee move").contains("Runner moves back 1\"")
+	assert_str(text).not_contains("moved while Shaken")
+	await E2EBoot.settle(get_tree())
+	RosterSweep.free_units(_main, [att, foe])
 
 
 func test_end_during_pullback_keeps_the_charge_and_both_fatigue_flags() -> void:

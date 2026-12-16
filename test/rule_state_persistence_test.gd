@@ -123,15 +123,44 @@ func test_limited_stays_spent_across_a_controller_rebuild() -> void:
 ## let an unrelated fixture slip (an empty roster makes second_wind_candidate() return null for the
 ## wrong reason, and the test would pass while the bug is still there — that is exactly what the
 ## first draft of this test did).
-func _second_wind_pair(mgr: OPRArmyManager) -> Array:
+func _second_wind_pair(mgr: OPRArmyManager, count := 2) -> Array:
 	var out: Array = []
-	for i in range(2):
+	for i in range(count):
 		var c := _unit(mgr, 2, "Carrier%d" % i)
 		c.unit_properties["special_rules"] = ["Martial Prowess"]
 		c.unit_properties["faction_folder"] = "dark_elf_raiders"
 		c.is_activated = true   # eligible: already activated once this round
 		out.append(c)
 	return out
+
+
+class SpendProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
+	func second_wind_pool(_rows, _uses, _starting, _epoch, selected) -> Dictionary:
+		if selected != 1:
+			return {"reopen": {}}
+		return {"reopen": {"uses": 7, "used": false, "activated": true, "fatigued": true}}
+
+
+func test_the_selected_carrier_receives_the_core_spend_without_a_local_recount() -> void:
+	var mgr := _mgr()
+	var carriers := _second_wind_pair(mgr)
+	var sc := _controller(mgr)
+	var chosen: GameUnit = carriers[1]
+	var real := AiEv.core
+	AiEv.core = SpendProbe.new()
+	var result := sc.spend_second_wind(chosen)
+	AiEv.core = real
+	assert_str(result).is_equal("Martial Prowess")
+	assert_int(mgr.rule_state.second_wind_round_uses["1"]).is_equal(7)
+	assert_bool(chosen.unit_properties.second_wind_used).is_false()
+	assert_bool(chosen.is_activated).is_true()
+	assert_bool(chosen.is_fatigued).is_true()
+	assert_bool(carriers[0].unit_properties.has("second_wind_used")).is_false()
 
 
 func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
@@ -145,7 +174,11 @@ func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
 	assert_object(cand) \
 		.override_failure_message("fixture: no Second Wind candidate before spending — the eligibility gates in second_wind_candidate() were not met") \
 		.is_not_null()
-	sc.spend_second_wind(cand)
+	cand.is_fatigued = true
+	assert_str(sc.spend_second_wind(cand)).is_equal("Martial Prowess")
+	assert_bool(cand.is_activated).is_false()
+	assert_bool(cand.is_fatigued).is_false()
+	assert_bool(cand.unit_properties.second_wind_used).is_true()
 	(cand as GameUnit).is_activated = true   # spend_second_wind clears it; it is still on the table
 	assert_object(sc.second_wind_candidate()) \
 		.override_failure_message("fixture: with 2 carriers the cap is 1, so the round must be full after one Second Wind") \
@@ -168,6 +201,16 @@ func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
 	assert_object(sc2.second_wind_candidate()) \
 		.override_failure_message("the Second Wind army cap is one third of the carriers PER ROUND — after a reload the counter reads zero and the round grants more Second Winds than it may.") \
 		.is_null()
+	# A stale selection must not spend past the restored cap or clear another carrier's fatigue.
+	other.is_fatigued = true
+	assert_str(sc2.spend_second_wind(other)).is_empty()
+	assert_bool(other.is_fatigued).is_true()
+	assert_bool(other.is_activated).is_true()
+	assert_bool(other.unit_properties.has("second_wind_used")).is_false()
+	assert_int(int(mgr.rule_state.second_wind_round_uses["1"])).is_equal(1)
+	mgr.set_current_round(2)
+	assert_str(sc2.spend_second_wind(cand)).is_empty()
+	assert_object(sc2.second_wind_candidate()).is_same(other)
 
 
 func test_the_second_wind_cap_reopens_on_the_next_round() -> void:
@@ -188,6 +231,37 @@ func test_the_second_wind_cap_reopens_on_the_next_round() -> void:
 	assert_object(sc2.second_wind_candidate()) \
 		.override_failure_message("the cap binds per ROUND — round 2 owes its own Second Wind, but the restored counter is still blocking it.") \
 		.is_not_null()
+
+
+## GF Dark Elf Raiders v3.6.1, Martial Prowess: count carriers at the beginning of the game.
+func test_martial_prowess_keeps_the_starting_allowance_through_reload() -> void:
+	var previous := AiActRecorder.rules_epoch
+	for reserve in [false, true]:
+		for epoch in [146, 147]:
+			AiActRecorder.rules_epoch = epoch
+			var mgr := _mgr()
+			var army := _second_wind_pair(mgr, 4)
+			var fourth := army[3] as GameUnit
+			fourth.unit_properties["ambush_reserve"] = reserve
+			mgr.start_game()
+			if not reserve:
+				fourth.models[0].is_alive = false
+			var sc := _controller(mgr)
+			sc.spend_second_wind(sc.second_wind_candidate())
+			assert_bool(sc.second_wind_candidate() != null).is_equal(epoch == 147)
+			var sm := _save_mgr()
+			sm.army_manager = mgr
+			var saved: Dictionary = JSON.parse_string(JSON.stringify(sm._serialize_game_state()))
+			mgr.rule_state.clear()
+			sm._deserialize_game_state(saved)
+			var restored := _controller(mgr)
+			var second := restored.second_wind_candidate()
+			assert_bool(second != null).override_failure_message("epoch %d reserve %s" % [epoch, reserve]).is_equal(epoch == 147)
+			if second != null:
+				assert_bool(second != fourth).is_true()
+				restored.spend_second_wind(second)
+				assert_object(restored.second_wind_candidate()).is_null()
+	AiActRecorder.rules_epoch = previous
 
 
 # === A5 — Re-Deployment across a controller rebuild =============================================
@@ -230,3 +304,44 @@ func test_an_older_save_without_the_store_loads_as_all_fresh() -> void:
 	assert_bool(sc._redeploy_done) \
 		.override_failure_message("an old save must load as all-fresh, not crash and not carry stale state") \
 		.is_false()
+
+
+## GF Dark Elf Raiders v3.6.1, Martial Prowess: "if all models in this unit have this rule".
+func test_martial_prowess_checks_the_joined_hero_at_setup_and_after_reload() -> void:
+	var previous := AiActRecorder.rules_epoch
+	for epoch in [149, 150]:
+		for shares in [false, true]:
+			AiActRecorder.rules_epoch = epoch
+			var mgr := _mgr()
+			var carriers := _second_wind_pair(mgr, 3)
+			var host := carriers[0] as GameUnit
+			var hero := carriers[1] as GameUnit
+			carriers[2].is_activated = false  # Keep the cap open without offering another candidate.
+			host.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = host
+			if not shares:
+				hero.unit_properties["special_rules"] = []
+			mgr.start_game()
+			var eligible: bool = shares or epoch == 149
+			var count := 1 + int(eligible)
+			assert_int(mgr.rule_state.second_wind_start["2"]).is_equal(count)
+			assert_object(_controller(mgr).second_wind_candidate()).is_same(host if eligible else null)
+			var sm := _save_mgr()
+			sm.army_manager = mgr
+			var saved: Dictionary = JSON.parse_string(JSON.stringify(sm._serialize_game_state()))
+			for u in carriers:
+				mgr.game_units[u.unit_id] = GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+			mgr.rule_state.clear()
+			sm._deserialize_game_state(saved)
+			sm._restore_hero_attachments_after_load()
+			host.unit_properties["attached_heroes"].clear()
+			host = mgr.game_units[host.unit_id]
+			hero = mgr.game_units[hero.unit_id]
+			assert_object(hero.get_attached_to()).is_same(host)
+			var sc := _controller(mgr)
+			assert_object(sc.second_wind_candidate()).is_same(host if eligible else null)
+			hero.models[0].is_alive = false
+			assert_object(sc.second_wind_candidate()).is_same(host)
+			assert_int(int(mgr.rule_state.second_wind_start["2"])).is_equal(count)
+			host.unit_properties["attached_heroes"].clear()
+	AiActRecorder.rules_epoch = previous

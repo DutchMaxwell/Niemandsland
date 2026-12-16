@@ -122,18 +122,61 @@ func test_ev_ranged_shrouding_squad_loses_it_with_a_plain_joined_hero_at_epoch_7
 
 # === the table's path =========================================================================
 
+class RecoveryProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
+	func ev_rule_on_most(_view: Dictionary, _rule: String) -> bool:
+		return false
+
+	func round_start_recovery(_view: Dictionary, _epoch: int) -> Dictionary:
+		return {"rule": "Honor Code", "target": 5}
+
+
+func _recovery(squad: GameUnit) -> Dictionary:
+	var offer: Variant = _main._solo_round_start_recovery_rule(squad)
+	assert_bool(offer is Dictionary).override_failure_message("Expected rule and target, got '%s'" % offer).is_true()
+	return offer if offer is Dictionary else {}
+
+
+func test_the_scene_takes_both_recovery_fields_from_the_core() -> void:
+	_set_epoch(73)
+	var squad := _unit(1, "Squad", "titan_lords", ["Honor Code"], 1)
+	var real := AiEv.core
+	AiEv.core = RecoveryProbe.new()
+	var answer := _recovery(squad)
+	AiEv.core = real
+	assert_dict(answer).is_equal({"rule": "Honor Code", "target": 5})
+
+
 func test_table_steadfast_recovery_keeps_with_a_plain_joined_hero_at_epoch_73() -> void:
 	_set_epoch(AiActRecorder.EPOCH_73_V36)
 	var squad := _squad_with_plain_hero(["Steadfast"], 5, "change_disciples")
-	assert_str(_main._solo_round_start_recovery_rule(squad)) \
-		.override_failure_message("five of six models carry Steadfast: the recovery die stays").is_equal("Steadfast")
+	assert_dict(_recovery(squad)).is_equal({"rule": "Steadfast", "target": 4})
 
 
 func test_table_steadfast_recovery_needs_every_model_at_epoch_72() -> void:
 	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
 	var squad := _squad_with_plain_hero(["Steadfast"], 5, "change_disciples")
-	assert_str(_main._solo_round_start_recovery_rule(squad)) \
-		.override_failure_message("the old reading: one plain hero strips the recovery die").is_equal("")
+	assert_dict(_recovery(squad)).is_equal({})
+
+
+func test_round_recovery_requires_a_majority_and_a_live_steadfast_entry() -> void:
+	_set_epoch(73)
+	assert_dict(_recovery(_squad_with_plain_hero(["Battleborn"], 1, "battle_brothers"))).is_equal({})
+	assert_dict(_recovery(_unit(1, "Dormant", "alien_hives", ["Steadfast"], 2))).is_equal({})
+	var both := _unit(2, "Both", "change_disciples", ["Steadfast", "Battleborn"], 2)
+	assert_dict(_recovery(both)).is_equal({"rule": "Battleborn", "target": 4})
+
+
+func test_round_recovery_uses_the_printed_alias_threshold() -> void:
+	_set_epoch(73)
+	var squad := _unit(1, "Knights", "chivalrous_kingdoms", ["Enhanced Vale Oath", "Vale Oath"], 2)
+	squad.unit_properties["game_system"] = "aof"
+	_join_hero(squad, ["Hero"])
+	assert_dict(_recovery(squad)).is_equal({"rule": "Enhanced Vale Oath", "target": 3})
 
 
 func test_table_melee_shrouding_keeps_with_a_plain_joined_hero_at_epoch_73() -> void:

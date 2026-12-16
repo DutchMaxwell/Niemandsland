@@ -1,5 +1,5 @@
-//! The REFEREE's round end — the four `BattleSim` helpers `AiPlanner.
-//! _imagined_round_end` (ai_planner.gd:355-380) calls, so an imagined boundary
+//! The REFEREE's round end — the four simulation helpers that
+//! `rollout::imagined_round_end` calls, so an imagined boundary
 //! books the same round end the real game books:
 //! `playout_seize` (battle_sim.gd:268-292), `apply_destroy_step` (:405-423),
 //! `vp_round_add` (:329-334), `vp_end_bonus` (:337-348) and `vp_score_round`
@@ -103,6 +103,26 @@ pub fn apply_carry_step(state: &mut State, owners: &[i64]) {
             state.markers_meta[i].carried_by = k as i64;
             if let Some(&p) = state.positions[k].first() { state.objectives[i].pos = p; }
         }
+    }
+}
+
+pub struct TableDrops {
+    pub markers: Vec<(usize, f64)>,
+    pub placer: i64,
+    pub prompt: bool,
+}
+
+/// GF Advanced 3.6.0 pp. 25–26, Capture & Hold and The Rescue.
+/// The opponent places each marker. The live table queues them in list
+/// order with individual reaches, even when several share a carrier.
+pub fn table_drops(markers: &[(bool, String, Option<f64>)], carrier: &str, side: i64,
+                   human: Option<i64>, batch: bool, both_ai: bool) -> TableDrops {
+    TableDrops {
+        markers: markers.iter().enumerate().filter_map(|(i, (carry, owner, reach))| {
+            (*carry && owner == carrier).then_some((i, reach.unwrap_or(1.0)))
+        }).collect(),
+        placer: 3 - side,
+        prompt: human.is_some_and(|slot| slot != side) && !batch && !both_ai,
     }
 }
 
@@ -260,8 +280,8 @@ pub fn vp_score_round(
 }
 
 /// Reads a recorded `vp` blob back as the two-slot ledger. Anything that is not
-/// a two-element array is `[0, 0]` — `_imagined_round_end`'s own guard
-/// (ai_planner.gd:369-372).
+/// a two-element array is `[0, 0]` — `vp_of` keeps the original guard
+/// for `rollout::imagined_round_end`.
 pub fn vp_of(v: Option<&Value>) -> [i64; 2] {
     match v.and_then(|v| v.as_array()) {
         Some(a) if a.len() == 2 => [gd_int(&a[0]), gd_int(&a[1])],
@@ -400,6 +420,21 @@ pub fn role_winner(scoring: &str, state: &State, deploy_edge: i64, table_w_in: f
     }
 }
 
+pub struct VipSetup {
+    pub pos: (f64, f64),
+    pub deploy_edge: i64,
+    pub owner: i64,
+    pub radius_in: f64,
+}
+
+/// VIP Escort (GF Advanced Rules v3.6.0 p.26): the defender deploys within 12" of the marker.
+/// The Map Tool has already checked the band. On cancel keep the AI's chosen edge and point.
+/// A picked point on the centre line retains the table's negative-edge tie break.
+pub fn vip_setup(defender: i64, start: (f64, f64), edge: i64, picked: Option<(f64, f64)>) -> VipSetup {
+    let deploy_edge = picked.map_or(edge, |(_, z)| if z > 0.0 { 1 } else { -1 });
+    VipSetup { pos: picked.unwrap_or(start), deploy_edge, owner: defender, radius_in: 12.0 }
+}
+
 /// D10b (R10a): the z a VIP marker walks to — straight toward the edge OPPOSITE
 /// `deploy_edge` (its z sign), up to 12", stopping 6" short of that edge; x is
 /// untouched. A marker already inside the 6" stays. The table asks it through
@@ -433,6 +468,24 @@ pub fn apply_marker_move(state: &mut State, table_d_in: f64) {
     }
 }
 
+/// Smash & Grab (GF Advanced Rulebook v3.6.0 p.26): hide a trap and a relic on distinct markers.
+/// The Map Tool supplies a valid index. The defender chooses the relic first.
+pub fn secret_pick(relic: i64, index: i64) -> &'static str {
+    if relic < 0 { "relic" } else if index == relic { "duplicate" } else { "trap" }
+}
+
+/// A partial pick keeps the entire default assignment. Return only the prefix to update,
+/// with a flag to install a carryable relic and clear its carrier. Other carriers stay put.
+pub fn secret_setup(count: usize, defaults: &[String], relic: i64, trap: i64) -> Vec<(&str, bool)> {
+    if relic < 0 || trap < 0 {
+        return defaults.iter().take(count).map(|k| (k.as_str(), k == "relic")).collect();
+    }
+    (0..count).map(|i| {
+        let kind = if i == relic as usize { "relic" } else if i == trap as usize { "trap" } else { "" };
+        (kind, kind == "relic")
+    }).collect()
+}
+
 /// One secret marker turned up by `apply_reveal_step`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reveal {
@@ -445,7 +498,7 @@ pub struct Reveal {
 /// dice. Every unrevealed secret marker the ATTACKER holds (`owners`) is turned up by its nearest
 /// eligible attacker unit (`can_hold_marker`, strict `<` in capture order): a relic stays (the carry
 /// step picks it up next); a trap or an empty marker is removed (`destroyed`, owner zeroed). A trap
-/// then hits the revealing unit: one tray die, D6+1 hits, saved on the same tray and landed. Without
+/// then hits the revealing unit: 2D3 from 155, D6+1 earlier, saved on the same tray and landed. Without
 /// a tray (expected-value dice) the trap costs nothing — the tray path only, like Mend.
 pub fn apply_reveal_step(
     statics: &[crate::unit::UnitStatic],
@@ -486,10 +539,9 @@ pub fn apply_reveal_step(
             continue;
         }
         let Some(t) = tray.as_deref_mut() else { continue };
-        let die = t.roll(1);
-        let hits = i64::from(die[0]) + 1;
         let us = &statics[state.roster.profile[unit]];
-        rolls.push(crate::dice::Roll { kind: "attack", count: 1, target: 1, faces: die, owner: us.name.to_string() });
+        let (faces, hits) = crate::effect::roll_hits(t, Some(us.rules_epoch));
+        rolls.push(crate::dice::Roll { kind: "attack", count: faces.len() as i64, target: 1, faces, owner: us.name.to_string() });
         let def = crate::sim::ctx_of(us, state, unit);
         let out = crate::dice::resolve_storm_hits_with_tray(hits, 0, false, false, &def, &us.name, t);
         rolls.extend(out.rolls.iter().cloned());

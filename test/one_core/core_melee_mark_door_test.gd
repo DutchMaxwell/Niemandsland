@@ -40,14 +40,12 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._env = 1
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
-	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SLICE))
@@ -90,8 +88,7 @@ func _digest(units: Array) -> Dictionary:
 	return out
 
 
-func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float, door: bool) -> Dictionary:
-	CoreActivation._env = 1 if door else 0
+func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction, "rules": [rule]}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -gap_x}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -125,7 +122,7 @@ func _sig(rolls: Array) -> Array:
 
 ## The record the door lands on a unit: its once-records by name / scope.
 func _differs(row: Array, placement: Array, seed: int) -> Dictionary:
-	var on := await _probe(row[1], row[2], row[0], seed, placement[0], ["Caster(2)"], placement[1], true)
+	var on := await _probe(row[1], row[2], row[0], seed, placement[0], ["Caster(2)"], placement[1])
 	var kept := false
 	for u in (on["digest"] as Dictionary).values():
 		kept = kept or (u["mods"] as Array).has("%s/melee/once" % row[0])

@@ -36,7 +36,7 @@ fn general(rule: &'static str, text: String) -> LogLine {
     LogLine { rule, category: Category::General, side: 0, text, detail: None }
 }
 
-/// `_solo_auto_seize`'s `locked_near` for objective `i`: each unit that arrived this round, is neither Shaken nor an
+/// `lock_reasons` builds `locked_near` for objective `i`: each unit that arrived this round, is neither Shaken nor an
 /// Aircraft and has a base edge within 3" of it says why it cannot seize or contest, joined by "; " ("" = none).
 fn lock_reasons(state: &State, i: usize, words: &RoundWords) -> String {
     let op = state.objectives[i].pos;
@@ -63,7 +63,7 @@ pub struct CarryOut { pub index: usize, pub unit_id: String }
 #[derive(Debug, Default)]
 pub struct RoundEndOut { pub lines: Vec<LogLine>, pub reveals: Vec<RevealOut>, pub carried: Vec<CarryOut>, pub owners: Vec<i64> }
 
-/// The table's round end (`_solo_auto_seize` + `_solo_book_mission_vp`): seize, secret reveals,
+/// The table's round end (`end_round_full` handles seizure and mission scoring): seize, secret reveals,
 /// relic pickups, seize/lock lines, destructible markers, and round/end VP.
 /// Secret `"trap"` reveals pass `tray = None` here so no trap hits are rolled inside the core;
 /// the caller rolls D6+1 trap hits for every `RevealOut` with `secret == "trap"`.
@@ -154,9 +154,17 @@ pub struct ExpiredBuff {
 pub struct RoundBeginOut {
     pub opener: i64,
     pub lines: Vec<LogLine>,
+    /// Tired members before the refresh, in roster order.
+    pub fatigue_resets: Vec<String>,
     /// Per unit (roster key -> expired records in ascending index order); only units that lost at
     /// least one record appear.
     pub expired_buffs: Vec<(String, Vec<ExpiredBuff>)>,
+}
+
+/// GF 3.6.1 p.1, Fatigue ends with the round. The table toggles markers, so return
+/// only transitions, preserving the input order for peers and including joined heroes.
+pub fn fatigue_resets<K>(members: impl Iterator<Item = (K, bool)>) -> impl Iterator<Item = K> {
+    members.filter_map(|(id, tired)| tired.then_some(id))
 }
 
 /// Expire every round-scoped spell record on `state` (`!r.once && !r.game`), keeping `"once"` and
@@ -181,6 +189,83 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
     out
 }
 
+/// Saved reply state for one human unit. Older saves used flags instead of round numbers.
+pub enum ReplyMark {
+    Absent,
+    Legacy(bool),
+    Round(i64),
+}
+
+/// GF 3.6.1 p.1, alternating activations. Re-marking the same activation does not buy
+/// another answer. A remote round advance can leave the prior round's stamp in place.
+pub fn replied_this_round(mark: ReplyMark, round: i64) -> bool {
+    match mark {
+        ReplyMark::Absent => false,
+        ReplyMark::Legacy(replied) => replied,
+        ReplyMark::Round(saved) => saved == round,
+    }
+}
+
+/// GF Human Defense Force 3.6.1, Coordinate. The input is the friendly activation pool
+/// in army order, measured from the bearer by the table's melee gap query. Preserve that
+/// order for the human offer and for equal AI scores. A spent bearer is outside the pool.
+pub fn coordinate_receivers(alive: bool, bearer: Option<usize>, reach: f64, gaps: &[f64]) -> Vec<usize> {
+    if !alive {
+        return Vec::new();
+    }
+    gaps.iter()
+        .enumerate()
+        .filter_map(|(i, &gap)| (Some(i) != bearer && gap <= reach).then_some(i))
+        .collect()
+}
+
+pub struct CoordinateReservation {
+    pub via_coordinate: bool,
+    pub hold: i64,
+    pub forced: i64,
+}
+
+/// GF Human Defense Force v3.6.1, Coordinate. Reserve the actual pick from the offer,
+/// without another selection or die draw. Both seats stamp the receiver immediately.
+/// A human holds the reply until it acts. The AI forces its next activation within this beat.
+/// IDs are opaque and may be negative. Zero means no unit.
+pub fn coordinate_reservation(offered: &[i64], chosen: i64, ai: bool) -> Option<CoordinateReservation> {
+    if chosen == 0 || !offered.contains(&chosen) {
+        return None;
+    }
+    let (hold, forced) = if ai { (0, chosen) } else { (chosen, 0) };
+    Some(CoordinateReservation { via_coordinate: true, hold, forced })
+}
+
+/// GF Human Defense Force 3.6.1, Coordinate. Return the remaining hold and whether
+/// to revoke the stamp. Polls have no actor. Only bypassing a still available
+/// receiver forfeits the hand-off. Its own activation must keep the no-chain stamp.
+pub fn coordinate_hold(id: i64, alive: bool, acted: bool, reserve: bool, actor: Option<i64>) -> (i64, bool) {
+    if id == 0 || !alive || acted || reserve {
+        (0, false)
+    } else if actor.is_some_and(|other| other != id) {
+        (0, true)
+    } else {
+        (id, false)
+    }
+}
+
+/// GF 3.6.1 p. 1, alternating activations. An immediate activation rides
+/// the bearer's turn, whose reply has already been booked.
+pub fn coordinate_reply_debt(via_coordinate: bool) -> i64 {
+    i64::from(!via_coordinate)
+}
+
+/// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
+pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
+    match (alive, via_coordinate, candidates) {
+        (false, _, _) => "dead",
+        (_, true, _) => "chain",
+        (_, _, ..=0) => "none",
+        _ => "",
+    }
+}
+
 /// The next round's opener (GF / AoF Advanced Rulebook v3.6.0, "Playing the Game": "On each new round the player that
 /// finished activating first on the last round gets the first turn"): `finished_first` (side 1 or 2), unless it has no
 /// unit on the table and the other side has one. `has_first` / `has_other` count units ON the table only: a unit still in
@@ -194,6 +279,19 @@ pub fn round_opener(finished_first: i64, has_first: bool, has_other: bool) -> i6
 /// activated, at which point the round ends"; nobody can activate, so nobody is on turn).
 pub fn first_turn(finished_first: i64, has_first: bool, has_other: bool) -> i64 {
     if has_first || has_other { round_opener(finished_first, has_first, has_other) } else { 0 }
+}
+
+/// GF v3.6.1 p.2 Hero and Battle Brothers, Battleborn. A Shaken joined unit rolls on the host alone.
+pub fn battleborn_host(shaken: bool, attached: bool) -> bool {
+    shaken && !attached
+}
+
+/// Battleborn rolls one die at round start (4+ in Battle Brothers, the printed target for aliases).
+/// The owner's tray supplies it. A missing reply cannot recover the unit or draw a replacement here.
+pub fn battleborn_recovered(faces: &[i64], target: i64) -> bool {
+    faces.first().is_some_and(|&face| {
+        crate::dice::faces_to_hits(&[face.clamp(0, 255) as u8], target.clamp(0, 255) as u8) == 1
+    })
 }
 
 /// The beats at the start of every round after the first, in the order the table runs them (the round-1 opening is its
@@ -223,10 +321,73 @@ pub fn opening_growth_after_arrivals(rules_epoch: u32) -> bool {
     crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_136_ROUND_START_ORDER)
 }
 
+/// Snapshot at the Growth beat. Arrival order is already resolved by the round schedule.
+#[derive(Clone, Copy, Default)]
+pub struct GrowthCarrier {
+    pub alive: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub shaken: bool,
+    pub host_shaken: bool,
+}
+
+/// GF Alien Hives 3.6.1, Piercing Growth. One ordered rule entry on one carrier.
+/// The recorded table used a literal epoch comparison, including for epoch zero.
+/// No answer means no log and no award. Shaken takes precedence even at the cap.
+pub fn growth_round_award(
+    epoch: u32, opening: bool, carrier: GrowthCarrier, per_round: bool, before: i64, cap: i64,
+) -> Option<(&'static str, i64)> {
+    if !carrier.alive || carrier.reserve || !per_round
+        || ((opening || carrier.attached) && epoch < crate::acts::EPOCH_73_V36)
+    {
+        return None;
+    }
+    Some(if carrier.shaken || (carrier.attached && carrier.host_shaken) {
+        ("shaken", before)
+    } else if before >= cap {
+        ("cap", before)
+    } else {
+        ("gain", before + 1)
+    })
+}
+
 /// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
 /// count): whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does.
 pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
+}
+
+/// The side to name locally and the correction to send for an off-turn activation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SeatRefusal {
+    pub side: i64,
+    pub activated: bool,
+    pub round: i64,
+}
+
+/// GF Core Rules v3.6.1 p.1, Playing the Game. The automatic two-human table
+/// alternates by the turn token. Manual play and solo have no such veto.
+pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64) -> Option<SeatRefusal> {
+    (automatic && on_turn != owner).then_some(SeatRefusal {
+        side: on_turn,
+        activated: false,
+        round: 0,
+    })
+}
+
+/// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
+/// live table rows directly. No solo passenger supplement or host folding.
+/// Each row is owner, activated, living models, held in reserve.
+pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
+    let mut left = [0; 2];
+    for &[owner, spent, alive, reserve] in rows {
+        if (1..=2).contains(&owner)
+            && crate::state::live_unit_eligible(spent != 0, alive, None, reserve != 0, None, false)
+        {
+            left[(owner - 1) as usize] += 1;
+        }
+    }
+    (left, next_on_turn(1, left[0], left[1]) == 0)
 }
 
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
@@ -243,6 +404,28 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
     }
 }
 
+/// Stable values for SoloController.AltStep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i64)]
+pub enum SoloTurn {
+    Wait = 0,
+    Reply = 1,
+    Tail = 2,
+    EndRound = 3,
+}
+
+/// GF v3.6.1 p.1, Playing the Game. Alternate until both sides are spent.
+/// Unlike `next_on_turn`, solo can owe a reply before either side has acted
+/// (the AI opens). Pay it before the tail, but only with an eligible unit.
+pub fn solo_turn(pending: i64, human: i64, ai: i64) -> SoloTurn {
+    match (ai > 0, pending > 0, human > 0) {
+        (false, _, false) => SoloTurn::EndRound,
+        (true, true, _) => SoloTurn::Reply,
+        (true, false, false) => SoloTurn::Tail,
+        _ => SoloTurn::Wait,
+    }
+}
+
 /// The table's round begin (`_solo_end_round` after `advance_round()`, main.gd): expire round-scoped
 /// spell records (`!once && !game`), then `cross_round` - the next round, every unit refreshed, the
 /// opener - and "Round %d begins". `finished_first` = the side that finished activating first last
@@ -250,20 +433,28 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
 /// has one (`ai_opens_next_round`, GF and AoF). With no unit on either side it stays the opener (the table names the
 /// human side there; nothing can activate in that round). `None` = `cross_round`'s head count.
 pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Option<i64>) -> RoundBeginOut {
+    let fatigue_resets = fatigue_resets(state.fatigued.iter().copied().enumerate())
+        .map(|i| state.key(i).to_owned()).collect();
     let expired_buffs = expire_round_buffs(state);
     let mut opener = cross_round(statics, state, finished_first);
     let has = |side: i64| (0..state.units()).any(|k| state.player[k] == side && state.alive[k] > 0 && !state.dormant[k]);
     if finished_first.is_some() {
         opener = round_opener(opener, has(opener), has(3 - opener));
     }
+    // GF v3.6.1 pp.1-2, Playing the Game and Ambush. Arrivals can change which side has
+    // a unit to activate. Defer the opener and its announcement, keeping the refresh above.
+    if state.dormant.contains(&true) {
+        return RoundBeginOut { opener: 0, lines: Vec::new(), fatigue_resets, expired_buffs };
+    }
     RoundBeginOut {
         opener,
+        fatigue_resets,
         lines: vec![general("round_begin", format!("Round {} begins", state.round))],
         expired_buffs,
     }
 }
 
-/// Inputs for a standalone morale test (`step_morale`), mirroring `_solo_morale_test`. `land` (doors only): the test lands its
+/// Inputs for a standalone morale test (`step_morale`), mirroring the table's morale test. `land` (doors only): the test lands its
 /// No Retreat self-wounds and its rout on the chain and says the outcome line (`Done::landings`); `human_owner` offers the owner
 /// the self-wounds' allocation (`wound_alloc:morale:<unit>:0`), `alloc` its answer ("" = ask, "auto", "slot:<n>,..").
 pub struct MoraleArgs {
@@ -333,12 +524,67 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinate_only_forfeits_a_live_hold_to_another_activation() {
+        use super::{coordinate_hold, coordinate_reply_debt};
+        assert_eq!(coordinate_hold(-5, true, false, false, None), (-5, false));
+        assert_eq!(coordinate_hold(-5, true, false, false, Some(-5)), (-5, false));
+        for actor in [0, 7] {
+            assert_eq!(coordinate_hold(-5, true, false, false, Some(actor)), (0, true));
+            assert_eq!(coordinate_hold(-5, false, false, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, true, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, false, true, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(0, true, false, false, Some(actor)), (0, false));
+        }
+        assert_eq!(coordinate_reply_debt(true), 0);
+        assert_eq!(coordinate_reply_debt(false), 1);
+    }
+
+    #[test]
+    fn coordinate_reserves_only_the_chosen_receiver_and_stamps_both_paths() {
+        use super::coordinate_reservation;
+        for ai in [false, true] {
+            let r = coordinate_reservation(&[32, -5, 11], -5, ai).unwrap();
+            assert!(r.via_coordinate);
+            assert_eq!(r.hold, if ai { 0 } else { -5 });
+            assert_eq!(r.forced, if ai { -5 } else { 0 });
+            assert!(coordinate_reservation(&[32, 11], -5, ai).is_none());
+            assert!(coordinate_reservation(&[], -5, ai).is_none());
+            assert!(coordinate_reservation(&[0], 0, ai).is_none());
+        }
+    }
+
+    #[test]
+    fn coordinate_keeps_eligible_order_and_checks_the_bearer_first() {
+        use super::{coordinate_receivers, coordinate_refusal};
+        let gaps = [12.0, 0.0, 12.000_001, 4.0, f64::INFINITY, 4.0];
+        assert_eq!(coordinate_receivers(true, Some(1), 12.0, &gaps), [0, 3, 5]);
+        assert_eq!(coordinate_receivers(true, None, 4.0, &gaps), [1, 3, 5]);
+        assert!(coordinate_receivers(false, None, 12.0, &gaps).is_empty());
+        assert!(coordinate_receivers(true, None, 12.0, &[]).is_empty());
+        assert_eq!(coordinate_refusal(false, true, 0), "dead");
+        assert_eq!(coordinate_refusal(true, true, 0), "chain");
+        assert_eq!(coordinate_refusal(true, true, 2), "chain");
+        assert_eq!(coordinate_refusal(true, false, 0), "none");
+        assert_eq!(coordinate_refusal(true, false, 1), "");
+    }
+
     use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, opening_growth_after_arrivals, RoundWords};
     use crate::state::{Objective, State};
     use crate::unit::UnitStatic;
     use crate::IN2M;
     use serde_json::json;
     use std::rc::Rc;
+
+    #[test]
+    fn battleborn_one_host_and_one_supplied_die() {
+        assert!(super::battleborn_host(true, false));
+        assert!(!super::battleborn_host(true, true));
+        assert!(!super::battleborn_host(false, false));
+        assert!(!super::battleborn_recovered(&[], 4));
+        assert!(!super::battleborn_recovered(&[4, 6], 5));
+        assert!(super::battleborn_recovered(&[5, 6], 5));
+    }
 
     /// `four_unit_line` as a round-VP game at 2 - 3 VP: side 1 = a (0") and ah (2"), side 2 = bh (9") and b (12"),
     /// every base 1" in radius. Objective 1 at -3" (a's base edge 2" off, side 2 at least 11"); objective 2 at
@@ -394,6 +640,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fatigue_resets_follow_roster_order_and_never_repeat() {
+        let statics = [UnitStatic::default()];
+        let mut st = board(1, 30.0, 0);
+        st.fatigued = vec![false, true, false, true];
+        let tired = [st.key(1).to_owned(), st.key(3).to_owned()];
+        assert_eq!(begin_round(&statics, &mut st, Some(2)).fatigue_resets, tired);
+        assert_eq!(st.fatigued, [false; 4]);
+        assert!(begin_round(&statics, &mut st, Some(1)).fatigue_resets.is_empty());
+    }
+
     /// Round 2 ends with every unit activated; side 2 finished first and opens round 3, every unit is fresh. With side
     /// 1's units all dead, side 1 finishing first still hands the opening to side 2, the side with units left.
     #[test]
@@ -413,12 +670,74 @@ mod tests {
     }
 
     #[test]
+    fn a_held_reserve_defers_only_the_opener_and_its_announcement() {
+        let statics = [UnitStatic::default()];
+        for first in [1, 2] {
+            let mut st = board(2, 30.0, 0);
+            st.dormant[0] = true;
+            st.alive[0] = 0;
+            st.fatigued[1] = true;
+            let out = begin_round(&statics, &mut st, Some(first));
+            assert_eq!(out.opener, 0);
+            assert!(out.lines.is_empty());
+            assert_eq!(st.round, 3);
+            assert_eq!(out.fatigue_resets, [st.key(1)]);
+            assert_eq!(first_turn(first, true, true), first);
+            assert_eq!(first_turn(first, false, true), 3 - first);
+        }
+    }
+
+    #[test]
     fn the_opener_is_the_side_that_finished_first_unless_it_has_no_unit_on_the_table() {
         assert_eq!(round_opener(1, true, true), 1);
         assert_eq!(round_opener(2, true, false), 2);
         assert_eq!(round_opener(1, false, true), 2, "a wiped side yields the first turn");
         assert_eq!(round_opener(2, false, true), 1);
         assert_eq!(round_opener(1, false, false), 1, "nobody left: the side that finished first stays named");
+    }
+
+    #[test]
+    fn hotseat_counts_only_unspent_living_units_outside_reserve_on_the_two_seats() {
+        let mut rows = vec![[1, 0, 3, 1], [1, 1, 4, 0], [2, 0, 0, 0], [3, 0, 2, 0]];
+        assert_eq!(super::hotseat_round(&rows), ([0, 0], true));
+        rows.push([2, 0, 2, 0]);
+        assert_eq!(super::hotseat_round(&rows), ([0, 1], false));
+        rows.extend([[1, 0, 1, 0], [1, 0, 5, 0]]);
+        assert_eq!(super::hotseat_round(&rows), ([2, 1], false));
+    }
+
+    #[test]
+    fn a_reply_mark_only_covers_its_round_unless_it_is_a_legacy_flag() {
+        use super::{replied_this_round, ReplyMark};
+        assert!(replied_this_round(ReplyMark::Round(2), 2));
+        assert!(!replied_this_round(ReplyMark::Round(1), 2));
+        assert!(replied_this_round(ReplyMark::Legacy(true), 2));
+        assert!(!replied_this_round(ReplyMark::Legacy(false), 2));
+        assert!(!replied_this_round(ReplyMark::Absent, 2));
+    }
+
+    #[test]
+    fn solo_turn_only_pays_a_reply_with_an_eligible_unit() {
+        use super::{solo_turn, SoloTurn::{EndRound, Reply, Tail, Wait}};
+        assert_eq!(solo_turn(3, 0, 0), EndRound);
+        assert_eq!(solo_turn(1, 1, 0), Wait);
+        assert_eq!(solo_turn(1, 0, 2), Reply);
+        assert_eq!(solo_turn(0, 0, 2), Tail);
+        assert_eq!(solo_turn(0, 1, 2), Wait);
+        assert_eq!(solo_turn(1, 1, 2), Reply);
+    }
+
+    #[test]
+    fn only_the_other_seat_on_an_automatic_table_gets_a_correction() {
+        use super::{seat_refusal, SeatRefusal};
+        for side in [1, 2] {
+            assert_eq!(seat_refusal(false, side, 3 - side), None);
+            assert_eq!(seat_refusal(true, side, side), None);
+            assert_eq!(
+                seat_refusal(true, side, 3 - side),
+                Some(SeatRefusal { side, activated: false, round: 0 })
+            );
+        }
     }
 
     #[test]
@@ -436,6 +755,25 @@ mod tests {
         assert_eq!(first_turn(1, false, true), 2, "a wiped opener yields the first turn");
         assert_eq!(first_turn(2, false, true), 1);
         assert_eq!(first_turn(1, false, false), 0, "neither side has a unit: nobody is on turn");
+    }
+
+    #[test]
+    fn growth_awards_follow_carrier_presence_and_the_opening_epoch() {
+        use super::{growth_round_award, GrowthCarrier};
+        let unit = GrowthCarrier { alive: true, ..Default::default() };
+        let award = |epoch, opening, carrier| growth_round_award(epoch, opening, carrier, true, 2, 4);
+        for epoch in [0, 72] {
+            assert_eq!(award(epoch, true, unit), None);
+            assert_eq!(award(epoch, false, unit), Some(("gain", 3)));
+            assert_eq!(award(epoch, false, GrowthCarrier { attached: true, ..unit }), None);
+        }
+        assert_eq!(award(73, true, unit), Some(("gain", 3)));
+        assert_eq!(award(136, true, GrowthCarrier::default()), None);
+        assert_eq!(award(136, true, GrowthCarrier { reserve: true, ..unit }), None);
+        assert_eq!(growth_round_award(136, false, unit, false, 2, 4), None);
+        assert_eq!(growth_round_award(136, false, unit, true, 2, 2), Some(("cap", 2)));
+        let hero = GrowthCarrier { attached: true, host_shaken: true, ..unit };
+        assert_eq!(growth_round_award(136, false, hero, true, 2, 2), Some(("shaken", 2)));
     }
 
     #[test]

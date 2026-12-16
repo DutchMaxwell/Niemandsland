@@ -8,6 +8,35 @@ use crate::activation::{restored_of, step_activation, ActStep, Healed, Input};
 use crate::logline::Category;
 
 const EPOCH: u32 = crate::acts::CURRENT_RULES_EPOCH;
+
+#[test]
+fn compulsory_solo_start_precedes_an_optional_action() {
+    use crate::sim::{solo_activation_start as start, SoloStart};
+    let flight = start(true, true, false, true, 30.0);
+    assert_eq!(flight, SoloStart { route: "flight", action: Some(ADVANCE), flight_in: 30.0, idle_shaken: true });
+    assert_eq!(start(false, true, false, true, 27.5).flight_in, 27.5);
+    assert_eq!(start(true, false, true, true, 30.0),
+        SoloStart { route: "idle", action: Some(HOLD), flight_in: 0.0, idle_shaken: true });
+    assert_eq!(start(false, false, true, false, 30.0),
+        SoloStart { route: "disembark", action: None, flight_in: 0.0, idle_shaken: false });
+    assert_eq!(start(true, true, false, false, 30.0),
+        SoloStart { route: "empty", action: Some(HOLD), flight_in: 0.0, idle_shaken: true });
+    assert_eq!(start(false, false, false, true, 30.0),
+        SoloStart { route: "ground", action: None, flight_in: 0.0, idle_shaken: false });
+}
+
+/// GF 3.6.1 pp. 1–2: a Shaken Aircraft's mandatory Advance without a shot is its idle activation; a ground
+/// Advance, a shot or a ready unit never recovers.
+#[test]
+fn shaken_aircraft_recovers_after_its_mandatory_flight() {
+    use crate::sim::idle_shaken_recovery as recovers;
+    assert!(recovers(true, ADVANCE, false, true), "the flight is idle");
+    assert!(!recovers(true, ADVANCE, false, false), "a ground Advance is not idle");
+    assert!(!recovers(true, ADVANCE, true, true), "a shot is not idle");
+    assert!(!recovers(false, ADVANCE, false, true), "nothing to recover");
+    assert!(recovers(true, HOLD, false, false) && !recovers(true, RUSH, false, true));
+}
+
 const LINE_SHAKEN: &str = "Reanimation: Rean does not reanimate — Shaken (activation stays idle)";
 const LINE_JOINED: &str = "Reanimation: Rean does not reanimate — a joined model lacks the rule";
 
@@ -78,7 +107,7 @@ fn a_start_asks_the_pool_and_restores() {
     };
     assert_eq!((index, faces, kind, count, target, owner_key.as_str()), (0, 5, "reanimation", 5, 5, "a"));
     assert!(lines.is_empty(), "{lines:?}");
-    let ActStep::Done { state, lines, landings, unported, revived: ids } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
+    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
         panic!("done on the pool's faces")
     };
     assert_eq!(texts(&lines), ["Reanimation: Rean rolls 5 dice (5) — 3 success(es)", "Reanimation: 1 model restored (1 wound(s) back)",
@@ -169,14 +198,14 @@ fn a_start_with_nothing_to_restore_is_quiet() {
     assert_eq!(restored_of(&st, &state, &[]), (vec![], vec![]));
 }
 
-/// The table's Shaken line (`_solo_try_reanimation`), said by the start branch: a Shaken carrier rolls nothing and says why, wounded or
+/// The table's Shaken line (`activation::start_alone`), said by the start branch: a Shaken carrier rolls nothing and says why, wounded or
 /// at full strength (the table says it before its full-strength return). RED on main: the core never says it.
 #[test]
 fn a_shaken_start_says_why_it_stays_idle() {
     for wounds in [&[2, 1, 2][..], &[2, 2, 2, 2, 2]] {
         let (mut st, statics) = carrier(5, 2, wounds);
         st.shaken[0] = true;
-        let ActStep::Done { state, lines, .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die when Shaken") };
+        let ActStep::Done { state, lines, reanimation_skip: Some(crate::sim::ReanimationSkip::Shaken), .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die when Shaken") };
         let got: Vec<(&str, Category, &str)> = lines.iter().map(|l| (l.rule, l.category, l.text.as_str())).collect();
         assert_eq!(got, [("reanimation", Category::General, LINE_SHAKEN)], "{wounds:?}");
         assert_eq!(restored_of(&st, &state, &[]), (vec![], vec![]));
@@ -192,7 +221,8 @@ fn a_shaken_chain_with_a_bare_joined_hero_gets_the_joined_line_only() {
         let (mut st, mut statics) = carrier(5, 2, wounds);
         join_bare_hero(&mut st, &mut statics);
         st.shaken[0] = true;
-        let ActStep::Done { lines, .. } = ask_with(&st, &statics, seams, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die") };
+        let ActStep::Done { lines, reanimation_skip: skip, .. } = ask_with(&st, &statics, seams, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die") };
+        assert_eq!(skip, (!want.is_empty()).then_some(crate::sim::ReanimationSkip::MissingRule));
         assert_eq!(texts(&lines), want, "{wounds:?}");
     }
 }
@@ -723,4 +753,17 @@ fn ascending_mixed_casualties_restore_into_their_own_max_from_epoch_140() {
     let p0 = p_landed.iter().find(|r| r.dead == 0).expect("dead:a:0 reported");
     assert_eq!((p1.wounds, p1.at), (1, spots_p[0].1), "dead:a:1 keeps 1W and its ring spot");
     assert_eq!((p0.wounds, p0.at), (1, spots_p[1].1), "dead:a:0 keeps 1W and its ring spot");
+}
+
+#[test]
+fn the_reanimation_start_candidate_uses_the_host_book_and_exact_table_names() {
+    use crate::activation::reanimation_start_candidate;
+    let names = ["Hero".to_string(), " Reanimation Aura (spell) ".to_string()];
+    assert!(reanimation_start_candidate(&names, false, true));
+    assert!(reanimation_start_candidate(&names, true, false));
+    assert!(!reanimation_start_candidate(&names, false, false));
+    assert!(!reanimation_start_candidate(&[], true, false));
+    for other in ["Reanimation Aura Extra", "Greater Reanimation", "Reanimation\u{a0}"] {
+        assert!(!reanimation_start_candidate(&[other.to_string()], false, true));
+    }
 }

@@ -1,10 +1,10 @@
 extends GdUnitTestSuite
-## Automodus decision 14 (maintainer play test 29.10.2026, "sieht doof aus"): NACHTMAHR's miniatures face
-## the enemy after they are deployed and after every move. Each model's yaw (rotation.y, local +Z forward —
-## the convention of the player's own drag auto-face) aims at the nearest enemy model on the table plane;
-## in a melee after a charge at the engaged unit. The player's models are never turned.
-## Facing is presentation only (OPR has no facing rules): the last case runs one seeded deployment + AI
-## turn with the facing off and on and requires the identical rule outcome.
+## Automodus decision 14 + #4642: during deployment, every eligible round-base AI model faces straight across
+## the table toward the opposing deployment zone (on both long edges, first through last placement, leaving
+## oval bases untouched) and keeps that facing through battle start until it moves. After a move, charge, or
+## pile-in, each round-base AI model turns (yaw only, local +Z forward) to face the nearest or engaged enemy.
+## The player's models are never turned. Facing is presentation only (OPR has no facing rules): the last case
+## runs one seeded deployment + AI turn with facing off and on and requires the identical rule outcome.
 
 const TOL_DEG := 5.0
 
@@ -74,16 +74,85 @@ func test_ai_models_face_the_nearest_enemy_after_a_move() -> void:
 	_assert_all_face(ai, [human], "after a move")
 
 
-func test_ai_models_face_the_nearest_enemy_after_deployment() -> void:
-	var human := _unit(1, "Wall", [Vector3(-0.2, 0, -0.4), Vector3(-0.16, 0, -0.4)])
-	# Staged on the AI's tray (off the 4x4 ft test table, z > 0.61) like an imported army.
-	var ai := _unit(2, "Raider", [Vector3(0.0, 0, 0.9), Vector3(0.04, 0, 0.9), Vector3(0.08, 0, 0.9)])
+func _assert_all_yaw(unit: GameUnit, want_yaw: float, what: String, tol_deg: float = 0.5) -> void:
+	for m in unit.models:
+		var node := (m as ModelInstance).node
+		var err := absf(rad_to_deg(angle_difference(node.rotation.y, want_yaw)))
+		assert_float(err).override_failure_message("%s: model yaw %.2f deg differs by %.2f deg from expected %.2f deg" % [
+			what, rad_to_deg(node.rotation.y), err, rad_to_deg(want_yaw)]).is_less_equal(tol_deg)
+
+
+func test_ai_models_face_across_table_during_deployment_on_both_long_edges() -> void:
+	var no_block := func(_p: Vector2) -> bool: return false
+	for edge in [
+		{"name": "south (+Z) edge", "zone": Rect2(Vector2(-0.61, 0.3), Vector2(1.22, 0.3)), "tray_z": 0.9,
+			"init_yaw": 0.7, "want_yaw": PI, "foe_at": Vector3(-0.52, 0.0, -0.45)},
+		{"name": "north (-Z) edge", "zone": Rect2(Vector2(-0.61, -0.6), Vector2(1.22, 0.3)), "tray_z": -0.9,
+			"init_yaw": PI, "want_yaw": 0.0, "foe_at": Vector3(0.52, 0.0, 0.45)},
+	]:
+		var tz: float = float(edge["tray_z"])
+		var iy: float = float(edge["init_yaw"])
+		var wy: float = float(edge["want_yaw"])
+		var a1 := _unit(2, "First", [Vector3(-0.1, 0, tz), Vector3(-0.06, 0, tz)], iy)
+		var a2 := _unit(2, "Last", [Vector3(0.1, 0, tz), Vector3(0.14, 0, tz)], iy)
+		var human := _unit(1, "CornerFoe", [Vector3(0.0, 0, -tz * 1.2)], 0.3)   # starts off-table (no visible enemy yet)
+		var solo := _world([human, a1, a2])
+		solo.deploy_begin(edge["zone"] as Rect2, [Vector2(0, 0)], no_block, no_block, 7)
+
+		# First placement with NO enemy on the table: faces straight across toward the opposing zone.
+		var first := solo.deploy_next_one()
+		assert_object(first).is_not_null()
+		_assert_all_yaw(first, wy, "%s first placement (no enemy)" % edge["name"])
+
+		# Place a corner enemy off-axis (> 20 deg from straight across), then deploy the last AI unit + settle.
+		(human.models[0] as ModelInstance).node.global_position = edge["foe_at"] as Vector3
+		var last := solo.deploy_next_one()
+		assert_object(last).is_not_null()
+		_assert_all_yaw(first, wy, "%s first unit after settle" % edge["name"])
+		_assert_all_yaw(last, wy, "%s last placement after settle" % edge["name"])
+
+		# Battle start keeps straight-across deployment facing until the unit actually moves.
+		solo.army_manager.start_game()
+		_assert_all_yaw(first, wy, "%s first unit at battle start" % edge["name"])
+		_assert_all_yaw(last, wy, "%s last unit at battle start" % edge["name"])
+
+
+func test_ai_keeps_deployment_facing_through_battle_start_until_first_move() -> void:
+	var human := _unit(1, "CornerWall", [Vector3(0.45, 0, -0.4), Vector3(0.49, 0, -0.4)])
+	var ai := _unit(2, "Raider", [Vector3(-0.2, 0, 0.9), Vector3(-0.16, 0, 0.9)], 0.6)
 	var solo := _world([human, ai])
-	var zone := Rect2(Vector2(-0.61, 0.3), Vector2(1.22, 0.3))   # the south strip; the human stands north
+	var zone := Rect2(Vector2(-0.61, 0.3), Vector2(1.22, 0.3))
 	var no_block := func(_p: Vector2) -> bool: return false
 	var res: Dictionary = solo.deploy_army(zone, [Vector2(0, 0)], no_block, no_block, 7)
 	assert_int(int(res["deployed"])).is_equal(1)
-	_assert_all_face(ai, [human], "after deployment")
+	_assert_all_yaw(ai, PI, "after deployment")
+	solo.army_manager.start_game()
+	_assert_all_yaw(ai, PI, "after battle start before moving")
+	assert_object(solo.activate_next_ai_unit()).is_equal(ai)
+	assert_bool(solo.last_move_paths.is_empty()).override_failure_message("AI unit must move").is_false()
+	_assert_all_face(ai, [human], "after first move")
+
+
+func test_oval_bases_keep_their_rotation_during_deployment() -> void:
+	var oval := _unit(2, "Tank", [Vector3(0.0, 0, 0.9)], 0.45)
+	oval.unit_properties["base_is_oval"] = true
+	oval.unit_properties["base_width_mm"] = 60
+	oval.unit_properties["base_depth_mm"] = 95
+	var host := _unit(2, "Squad", [Vector3(0.2, 0, 0.9), Vector3(0.24, 0, 0.9)], 0.9)
+	var oval_hero := _unit(2, "MountedHero", [Vector3(0.28, 0, 0.9)], 0.35)
+	oval_hero.unit_properties["base_is_oval"] = true
+	oval_hero.unit_properties["base_width_mm"] = 40
+	oval_hero.unit_properties["base_depth_mm"] = 75
+	oval_hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [oval_hero]
+	var solo := _world([oval, host, oval_hero])
+	var zone := Rect2(Vector2(-0.61, 0.3), Vector2(1.22, 0.3))
+	var no_block := func(_p: Vector2) -> bool: return false
+	solo.deploy_army(zone, [Vector2(0, 0)], no_block, no_block, 7)
+	solo.army_manager.start_game()
+	assert_float((oval.models[0] as ModelInstance).node.rotation.y).is_equal_approx(0.45, 0.0001)
+	assert_float((oval_hero.models[0] as ModelInstance).node.rotation.y).is_equal_approx(0.35, 0.0001)
+	_assert_all_yaw(host, PI, "round-base host with joined oval hero")
 
 
 ## The rear charger stands nearer a bystander unit than the charged one: in the melee it still faces
@@ -111,13 +180,13 @@ func test_piled_in_defenders_face_the_charger() -> void:
 	_assert_all_face(ai, [charger], "after the pile-in")
 
 
-## The AI deployed a unit before any enemy stood on the table: the battle start turns it to the enemy.
-func test_the_ai_army_faces_the_enemy_when_the_battle_begins() -> void:
-	var ai := _unit(2, "Raider", [Vector3(0, 0, 0.4), Vector3(0.04, 0, 0.4)])
+## An AI unit already on the table at battle start faces straight across toward the opposing deployment half.
+func test_the_ai_army_faces_across_when_the_battle_begins() -> void:
+	var ai := _unit(2, "Raider", [Vector3(0, 0, 0.4), Vector3(0.04, 0, 0.4)], 0.5)
 	var human := _unit(1, "Wall", [Vector3(0.3, 0, -0.4)])
 	var solo := _world([ai, human])
 	solo.army_manager.start_game()
-	_assert_all_face(ai, [human], "at the battle start")
+	_assert_all_yaw(ai, PI, "at the battle start")
 
 
 ## Control: the player's models keep their yaw through the engaged facing of THEIR charge, the AI's

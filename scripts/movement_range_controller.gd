@@ -31,7 +31,7 @@ const LABEL_OUTLINE: int = 6
 
 # === Private variables ===
 
-static var _band_core: Object
+var lesson_labels := false
 var _active: Dictionary = {}  # model_node (Node3D) -> true while its indicator is shown
 var _terrain_at := Callable() # the live overlay's type-at-point query, found once by node name
 
@@ -39,7 +39,7 @@ var _terrain_at := Callable() # the live overlay's type-at-point query, found on
 
 ## Base edge radius (metres) for a unit's props — round bases use half the round size, oval
 ## bases the averaged radius (same approximation as the range rings); empty props → 32 mm.
-## STATIC + pure (reads only `props`): the static band pass (`_grounded_in_terrain`) reads it
+## STATIC + pure (reads only `props`): the static band pass (`_band_terrain`) reads it
 ## for the board's per-model fallback radius.
 static func base_radius_for_props(props: Dictionary) -> float:
 	if props.get("base_is_oval", false) or props.get("base_is_square", false):
@@ -67,92 +67,36 @@ static func base_radius_for_props(props: Dictionary) -> float:
 ## STATIC + pure (reads only `props`): so callers WITHOUT a live controller instance — the Solo AI
 ## when no MovementRangeController is injected — resolve Fast/Slow through this ONE band source
 ## instead of a hardcoded 6"/12" fallback (field-test finding 1: a Slow unit moved the full 6").
-## The Ethereal placement comparison below is a pure read of the stamp and the live serial; this
-## function never mutates the unit.
+## The core compares the Ethereal stamp with the live serial. Only a supplied, nonempty board receives a trace.
 ## `applied` (DAT-16a): optional out-list that collects the carried rule names which WIDENED a band,
 ## in the same pass and order — callers write the rules-must-log line, never this pure function.
 static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dictionary:
 	var core := CoreActivation.rules_core()
-	var initial: Vector2i = core.base_move_bands()
-	var advance := initial.x
-	var rush := initial.y
-	var charge_extra := 0
-	# counted tracks WHICH BAND a rule already contributed, not just the rule name, so the registry
-	# pass fills exactly the band the name fallback left open (B10, test game 2).
-	var counted: Dictionary = {}  # rule base name -> {"advance": bool, "rush": bool} already applied
 	var reg_system := RulesRegistry.normalize_system(str(props.get("game_system", "")))
 	var reg_faction := str(props.get("faction_folder", ""))
-	# Swift cancels Slow by NAME ("This model may ignore the Slow rule"). The text-level negation
-	# scan is gone with the description pass; the rule pair is the whole measured effect of it
-	# (across both AI pools the "ignore ..." scan only ever named Regeneration, AP and Cover).
 	var raw_rules := PackedStringArray()
 	for r in props.get("special_rules", []):
 		raw_rules.append(str(r))
-	var names: PackedStringArray = CoreActivation.rules_core().movement_rule_names(raw_rules)
+	var names: PackedStringArray = core.movement_rule_names(raw_rules)
 	var printed: Dictionary = core.printed_movement(reg_system, names)
-	advance += printed.delta.x
-	rush += printed.delta.y
-	charge_extra += printed.delta.z
-	for base: String in printed.consumed:
-		counted[base] = {"advance": true, "rush": true}
-	for base: String in printed.applied:
-		_note_band_rule(applied, base)
-	# Coverage wave (2026-07-23): REGISTRY pass — data aliases of the move-band family (Scurry /
-	# Highborn / Agile → Quick-style mods, Lustbound's charge half via Royal Legion, …) apply their
-	# params to any band the name pass did not already cover. NML-1115: with the description pass
-	# gone this and the name fallback are the ONLY band sources, so a new book rule with a band
-	# modifier does nothing until the registry learns it — deliberately, and `tools/prose_gate.gd`
-	# is what keeps that loss visible instead of silent.
-	# NML-1121: "Teleport" joins the allowlist for Ethereal's own advance_mod/rush_mod (-6/-6, the
-	# book text's "-6\" when using Advance ... -6\" when using Rush/Charge") — the real "Teleport"
-	# rule's advance_bonus_in/rush_bonus_in params stay untouched (advance_mod/rush_mod default 0
-	# for it, so it never rides this pass; it stays a per-activation ability bonus, solo_controller.gd).
-	var applied_keys := PackedStringArray(counted.keys())
-	for base2: String in names:
-		var entry := RulesRegistry.lookup(reg_system, reg_faction, base2)
-		var key_v: Variant = core.permanent_move_band_key(base2, entry, applied_keys)
-		if key_v == null:
-			continue
-		var key2 := str(key_v)
-		var done2: Dictionary = counted.get(key2, {})
-		var rp: Dictionary = entry.get("params", {})
-		# Rules 3.6 (MOR-19b): Ethereal placement gate and band_trace verdict from `NmlCore.ethereal_band_gate`
-		# (`unit::ethereal_band_gate`): legacy always-on below EPOCH_73_V36; from 73 only when placed this activation.
-		var eth: Dictionary = CoreActivation.rules_core().ethereal_band_gate(base2,
-			int(props.get("teleport_activation", -1)), AiActRecorder.activation_serial,
-			int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0)), AiActRecorder.rules_epoch)
-		var trace_board: Dictionary = props.get("activation_board", {})
-		if not trace_board.is_empty() and not str(eth.get("trace", "")).is_empty():
-			trace_board["band_trace"] = str(eth["trace"])
-		if not bool(eth.get("apply", true)):
-			continue
-		# Grounded Speed (sweep F 2026-09-14): a terrain-gated entry (`terrain_within_in` > 0) adds
-		# its mods ONLY while the unit is within that proximity of terrain AT ACTIVATION — the same
-		# verdict the core answers (sim.rs grounded_speed_bonus_in) over the table's twin query
-		# TerrainRules.base_in_terrain_id (named the twin at terrain.rs:597; the class "any cell
-		# but NONE" is the core's terrain::is_any, answered directly — no Callable in this static
-		# pass: both Callable shapes crashed Godot 4.6 at the gdUnit teardown). No board context
-		# (headless callers, the recorder) reads FALSE: the condition honestly fails, printed bands.
-		var in_terrain := true
-		if float(rp.get("terrain_within_in", 0.0)) > 0.0:
-			in_terrain = _grounded_in_terrain(props, rp, base2)
-		if _band_core == null:
-			_band_core = ClassDB.instantiate("NmlCore")
-		var delta: Dictionary = _band_core.call("movement_entry", int(rp.get("advance_mod", 0)),
-			int(rp.get("rush_mod", 0)), int(rp.get("charge_mod", 0)), rp.has("charge_mod"),
-			bool(rp.get("charge_only", false)), in_terrain, bool(done2.get("advance", false)), bool(done2.get("rush", false)))
-		advance += int(delta.advance)
-		rush += int(delta.rush)
-		charge_extra += int(delta.charge_extra)
-		if bool(delta.widened):
-			_note_band_rule(applied, base2)
-		counted[key2] = {"advance": true, "rush": true}
-		applied_keys.append(key2)
-	# NML-006: active spell tokens ('+2" advance / +4" rush') are stamped into props as "spell_move_mod";
-	# the final assembly (offsets, then the Charge floor after the charge-only extra) is the core's fold.
-	var spell_mod: Dictionary = props.get("spell_move_mod", {})
-	var bands: Array = Array(CoreActivation.rules_core().fold_move_bands(advance, rush, charge_extra,
-		int(spell_mod.get("advance", 0)), int(spell_mod.get("rush", 0))))
+	# Keep every lookup aligned with its name, including misses and repeated Aura aliases.
+	var entries: Array[Dictionary] = []
+	for rule_name: String in names:
+		entries.append(RulesRegistry.lookup(reg_system, reg_faction, rule_name))
+	var spell: Dictionary = props.get("spell_move_mod", {})
+	var board: Dictionary = props.get("activation_board", {})
+	var folded: Dictionary = core.registry_move_bands(names, printed, entries,
+		int(props.get("teleport_activation", -1)), AiActRecorder.activation_serial, AiActRecorder.rules_epoch,
+		int(spell.get("advance", 0)), int(spell.get("rush", 0)), _band_terrain(props, board), applied)
+	if folded.is_empty():
+		push_error("MovementRangeController.move_bands_for_props: NmlCore.registry_move_bands rejected movement input for %s"
+			% str(props.get("name", "<unnamed>")))
+		return {}
+	if not board.is_empty() and not folded.band_trace.is_empty():
+		board["band_trace"] = folded.band_trace
+	for rule_name: String in folded.applied:
+		applied.append(rule_name)
+	var bands: PackedInt64Array = folded.bands
 	return {"advance": int(bands[0]), "rush": int(bands[1]), "charge": int(bands[2])}
 
 
@@ -164,33 +108,20 @@ static func move_band_rule_names_for_props(props: Dictionary) -> Array:
 	return applied
 
 
-static func _note_band_rule(applied: Array, rule_name: String) -> void:
-	if not rule_name.is_empty() and not applied.has(rule_name):
-		applied.append(rule_name)
-
-
-## Packs activation positions + radii and asks `NmlCore.grounded_in_terrain` (`terrain::grounded_in_terrain_at_epoch`)
-## for the Grounded Speed terrain verdict at `AiActRecorder.rules_epoch`; traces the verdict into
-## `activation_board["band_trace"]` once when a valid board/sampler is present, returning false untraced otherwise.
-static func _grounded_in_terrain(props: Dictionary, rp: Dictionary, rule_name: String) -> bool:
-	var board: Dictionary = props.get("activation_board", {})
+## Pack positions and radii once. The core samples only for eligible terrain rules.
+static func _band_terrain(props: Dictionary, board: Dictionary) -> Dictionary:
 	var sample_v: Variant = board.get("terrain_at")
 	var sample: Callable = sample_v if sample_v is Callable else Callable()
 	var positions: Array = board.get("positions", [])
 	if not sample.is_valid() or positions.is_empty():
-		return false
+		return {}
 	var radii: Array = board.get("radii", [])
 	var fallback_r := base_radius_for_props(props)
 	var rows := PackedFloat64Array()
 	for i in range(positions.size()):
 		var p: Vector3 = positions[i]
 		rows.append_array([p.x, p.y, p.z, float(radii[i]) if i < radii.size() else fallback_r])
-	var near_ok: bool = bool(CoreActivation.rules_core().grounded_in_terrain(
-		rows, fallback_r, float(rp.get("terrain_within_in", 0.0)), AiActRecorder.rules_epoch, sample))
-	board["band_trace"] = ("%s: within %d\" of terrain -> +%d\"/+%d\"" % [rule_name,
-		int(rp.get("terrain_within_in", 0.0)), int(rp.get("advance_mod", 0)), int(rp.get("rush_mod", 0))]) \
-		if near_ok else ("%s: in the open -> no bonus" % rule_name)
-	return near_ok
+	return {"terrain_at": sample, "rows": rows, "fallback": fallback_r}
 
 
 ## The Advance/Rush bands (inches) for a model NODE — resolves its effective props (base upgrade +
@@ -206,7 +137,7 @@ func bands_for_model(model_node: Node3D) -> Dictionary:
 ## E3 (EPOCH_76_MOVE_FIXES): the unit's bands from all valid living models (`nodes`, `radii`); the core door
 ## `NmlCore.grounded_in_terrain` picks first-model (<76) vs strict-majority (>=76) by `AiActRecorder.rules_epoch`,
 ## while props come from the first node. The human's rings keep the one-node board of `bands_for_model`.
-func bands_for_unit_board(nodes: Array, radii: Array) -> Dictionary:
+func bands_for_unit_board(nodes: Array, radii: Array, log_verdict := true) -> Dictionary:
 	var props := _props_of(nodes[0])
 	if props.is_empty():
 		push_warning("bands_for_unit_board: no GameUnit resolved for '%s' — bare 6\"/12\" OPR bands in effect" % nodes[0].name)
@@ -217,7 +148,7 @@ func bands_for_unit_board(nodes: Array, radii: Array) -> Dictionary:
 			positions.append((n as Node3D).global_position)
 		props["activation_board"] = {"positions": positions, "radii": radii, "terrain_at": sample}
 	var bands := move_bands_for_props(props)
-	_flush_band_trace(props)
+	_flush_band_trace(props, log_verdict)
 	return bands
 
 
@@ -231,29 +162,7 @@ func ui_bands_for_model(model_node: Node3D) -> Dictionary:
 
 
 static func _with_human_move_rules(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	return _with_bounding(_with_musician(bands, unit), unit)
-
-
-## The Bounding family's best roll on every band: the player rolls the D3 by hand, so the ring and the
-## strict cap show the largest reach (the AI's own reach gates price the same worst case).
-static func _with_bounding(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	var reach := int(CoreActivation.bounding_worst_reach_in(unit))
-	if reach <= 0:
-		return bands
-	var out := bands.duplicate()
-	for k in ["advance", "rush", "charge"]:
-		out[k] = int(bands.get(k, 0)) + reach
-	return out
-
-
-static func _with_musician(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	var bonus := int(SoloController.musician_move_bonus_in(unit))
-	if bonus <= 0:
-		return bands
-	var out := bands.duplicate()
-	for k in ["advance", "rush", "charge"]:
-		out[k] = int(bands.get(k, 0)) + bonus
-	return out
+	return CoreActivation.rules_core().human_preview_bands(bands, SoloController.musician_move_bonus_in(unit), CoreActivation.bounding_worst_reach_in(unit))
 
 
 ## Outer radius (metres) of a band = base edge radius + the band distance.
@@ -277,6 +186,26 @@ func toggle(model_nodes: Array) -> void:
 			clear(node)
 		else:
 			_build_indicator(node)
+	if lesson_labels:
+		_group_lesson_labels()
+
+
+## Keep every model's ring. Label each distinct reach once per squad, away
+## from the bottom edge and the open card in the movement lesson.
+func _group_lesson_labels() -> void:
+	var seen := {}
+	for model in _active:
+		var unit := _game_unit_of(model)
+		if unit == null:
+			continue
+		if not seen.has(unit):
+			seen[unit] = {}
+		for label in _active[model].get_children():
+			if label is Label3D:
+				label.visible = not seen[unit].has(label.text)
+				var radius := Vector2(label.position.x, label.position.z).length()
+				label.position = Vector3(0, label.position.y, -radius).rotated(Vector3.UP, PI / 6.0)
+				seen[unit][label.text] = true
 
 
 func is_active(model_node: Node3D) -> bool:
@@ -289,6 +218,8 @@ func clear(model_node: Node3D) -> void:
 		if is_instance_valid(root):
 			root.queue_free()
 		_active.erase(model_node)
+		if lesson_labels:
+			_group_lesson_labels()
 
 
 func clear_all() -> void:
@@ -319,19 +250,19 @@ func _activation_bands(model_node: Node3D, props: Dictionary) -> Dictionary:
 
 ## The verdict trace into the battle log (main's _log_rule_event — the radial-menu climb),
 ## then wiped so the next model's evaluation starts clean. Silent without the channel.
-func _flush_band_trace(props: Dictionary) -> void:
+func _flush_band_trace(props: Dictionary, log_verdict := true) -> void:
 	var board: Dictionary = props.get("activation_board", {})
 	var trace := str(board.get("band_trace", ""))
 	board.erase("band_trace")
-	if trace.is_empty():
+	if not log_verdict or trace.is_empty() or board.has("traced"):
 		return
-	var unit := str(props.get("name", ""))
-	var msg := trace if unit.is_empty() else "%s — %s" % [unit, trace]
+	board["traced"] = true
 	var n: Node = self
 	while n != null and not n.has_method("_log_rule_event"):
 		n = n.get_parent()
 	if n != null:
-		n._log_rule_event(BattleLog.Category.MOVEMENT, msg, false)
+		var unit := str(props.get("name", ""))
+		n._log_rule_event(BattleLog.Category.MOVEMENT, trace if unit.is_empty() else "%s — %s" % [unit, trace], false)
 
 
 ## The live overlay's type-at-point query, found once by node name (main owns the node; an
@@ -367,7 +298,9 @@ func _build_indicator(model_node: Node3D) -> void:
 	root.global_position = model_node.global_position
 	_active[model_node] = root
 	# Drop the orphaned indicator if its model is freed (e.g. table clear) while still shown.
-	model_node.tree_exiting.connect(_on_model_gone.bind(model_node), CONNECT_ONE_SHOT)
+	var on_exit := _on_model_gone.bind(model_node)
+	if not model_node.tree_exiting.is_connected(on_exit):
+		model_node.tree_exiting.connect(on_exit, CONNECT_ONE_SHOT)
 
 
 func _add_band(root: Node3D, props: Dictionary, dist_inches: int, base_color: Color,
@@ -417,9 +350,12 @@ func _props_of(model_node: Node3D) -> Dictionary:
 	# Anchor the bands to the model's ACTUAL base: a per-model Tough upgrade enlarges it (the mesh
 	# stays natural-sized, but the base — and so the measuring edge — grows).
 	var effective := OPRArmyManager.effective_base_props(game_unit.unit_properties, model_tough_of(model_node))
+	# An unchanged base returns the unit's own dictionary. Keep the sampler and trace local to this query.
+	if is_same(effective, game_unit.unit_properties):
+		effective = effective.duplicate()
 	# Fold in aura-granted movement rules from the rest of the combined unit, so a hero's "Swift
 	# Aura" (which grants Swift to the whole unit) affects every model's reach — not just the
-	# hero's (#79 aura). effective_base_props already duplicated the dict, so this is non-mutating.
+	# hero's (#79 aura).
 	effective["rule_descriptions"] = _combined_unit_rule_descriptions(
 		game_unit, effective.get("rule_descriptions", {}))
 	return effective

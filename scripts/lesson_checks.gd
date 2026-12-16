@@ -23,6 +23,7 @@ const KNOWN := [
 	"gap_at_most",
 	"tag_terrain_is",
 	"obj_within",
+	"marker_result",
 ]
 
 
@@ -88,7 +89,9 @@ static func _passes_one(check_name: String, args: Dictionary, now: Dictionary, b
 				return false
 			var now_centroid: Vector2 = now_tags2[tag2].get("centroid_in", Vector2.ZERO)
 			var base_centroid: Vector2 = base_tags2[tag2].get("centroid_in", Vector2.ZERO)
-			return now_centroid.distance_to(base_centroid) >= float(args.get("inches", 0.0))
+			var moved := now_centroid.distance_to(base_centroid)
+			var limit := float(args.get("inches", 0.0))
+			return moved > limit if args.get("exclusive", false) else moved >= limit
 		"tag_flag":
 			var tag3 := String(args.get("tag", ""))
 			var now_tags3: Dictionary = now.get("tags", {})
@@ -107,6 +110,8 @@ static func _passes_one(check_name: String, args: Dictionary, now: Dictionary, b
 			if not now_tags5.has(tag5):
 				return false
 			return int(now_tags5[tag5].get("terrain", 0)) == int(args.get("type", 0))
+		"marker_result":
+			return _marker_result(args, now.get("last_score", {}), base.get("last_score", {}))
 		"obj_within":
 			var tag6 := String(args.get("tag", ""))
 			var now_tags6: Dictionary = now.get("tags", {})
@@ -117,4 +122,31 @@ static func _passes_one(check_name: String, args: Dictionary, now: Dictionary, b
 			if idx < 0 or idx >= dists.size():
 				return false
 			return float(dists[idx]) <= float(args.get("inches", 0.0))
+	return false
+
+
+## Only a new round-end result counts. The rules core already decided who holds the marker.
+static func _marker_result(args: Dictionary, score: Dictionary, base: Dictionary) -> bool:
+	var number := int(score.get("round", 0))
+	if number <= int(base.get("round", 0)):
+		return false
+	var unit: Dictionary = score.get("tags", {}).get(args.get("tag", ""), {})
+	var index := int(args.get("index", -1))
+	var distances: Array = unit.get("obj_dist_in", [])
+	var previous: Array = score.get("previous", [])
+	var owners: Array = score.get("owners", [])
+	if index < 0 or index >= distances.size() or index >= previous.size() or index >= owners.size():
+		return false
+	if bool(unit.get("shaken", true)) or float(distances[index]) > float(args.get("inches", -1.0)):
+		return false
+	if previous[index] != args.get("from") or owners[index] != args.get("to"):
+		return false
+	var arrival := int(unit.get("arrival_round", 0))
+	match args.get("when"):
+		"opening":
+			return number == 1 and arrival == 0
+		"arrival":
+			return number == arrival
+		"later":
+			return arrival > 0 and number == arrival + 1
 	return false

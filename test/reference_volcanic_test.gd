@@ -5,6 +5,22 @@ const Volcanic = preload("res://scripts/visual/reference_volcanic.gd")
 const Deposits = preload("res://scripts/visual/reference_ash_deposits.gd")
 
 
+func test_volcanic_ground_uses_fine_ash_on_the_board_and_outside_it() -> void:
+	var profile := preload("res://scripts/visual/reference_biomes.gd").get_profile("volcanic_ash")
+	var textures: Dictionary = profile.textures
+	assert_str(textures.meadow).ends_with("/fine-ash.webp")
+	assert_str(textures.earth).is_equal(textures.meadow)
+	assert_str(textures.woodland).ends_with("/porous-basalt.webp")
+
+
+func test_volcanic_ground_has_no_crust_mask_in_colour_or_roughness() -> void:
+	for file in ["reference_ground", "reference_ground_body"]:
+		var shader := FileAccess.get_file_as_string("res://shaders/visual/%s.gdshaderinc" % file)
+		assert_str(shader).is_not_empty()
+		var message := "%s still uses volcanic crust" % file
+		assert_str(shader).override_failure_message(message).not_contains("volcanic_crust")
+
+
 func test_lava_treatment_is_local_and_keeps_hazard_geometry() -> void:
 	var source := StandardMaterial3D.new()
 	var image := Image.create(2, 2, false, Image.FORMAT_RGBA8)

@@ -78,14 +78,12 @@ func before_test() -> void:
 	_main.opr_army_manager.current_round = 1
 	_main.solo_ai_slots = {}
 	SoloHarness.instant(_main, false)
-	CoreActivation._env = 1
 	# hero_morale is probed for every human unit (the core decides where a Hero lends): off here, these cases pin the others
 	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "hero_morale": false}
 
 
 func after_test() -> void:
 	CoreActivation._choice_on = {}
-	CoreActivation._env = -1
 	if _main != null:
 		_main.network_manager = _real_net
 		_main.solo_controller = null
@@ -103,6 +101,7 @@ func _pair(shooter_pid: int = 1) -> Array:
 	var src := OPRApiClient.OPRUnit.new()
 	var w := OPRApiClient.OPRWeapon.new()
 	w.name = "Sniper"
+	w.range_value = 36
 	w.special_rules = ["Takedown"]
 	src.weapons = [w]
 	a.source_data = src

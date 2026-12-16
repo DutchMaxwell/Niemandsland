@@ -121,3 +121,56 @@ func test_the_door_names_the_bearers_buff_for_the_players(timeout := 120000) -> 
 	var by_hand: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool: \
 		return str(e["text"]).begins_with("Great Musician: resolve Great Musician by hand"))
 	assert_int(by_hand.size()).override_failure_message("no resolve-by-hand line").is_equal(1)
+
+
+func test_activation_asks_the_core_whether_the_move_spends_speed() -> void:
+	var body := FileAccess.get_file_as_string("res://scripts/main.gd") \
+		.get_slice("\nfunc _solo_spend_moved_speed_once(", 1).get_slice("\nfunc ", 0)
+	assert_bool(body.contains("CoreActivation.rules_core().spend_moved_speed_once(")) \
+		.override_failure_message("the table still rules on the movement stamp").is_true()
+	assert_bool(body.contains("== opr_army_manager.current_round")).is_false()
+
+
+func test_previous_round_move_does_not_spend_speed(timeout := 120000) -> void:
+	_seat(false)
+	var u := _buffed_unit("Held", false)
+	u.unit_properties["moved_round"] = ROUND - 1
+	await SoloHarness.human_activation(_main, u)
+	_assert_kept(u, "previous round")
+
+
+class Peer extends "res://test/support/presence_stub_net.gd":
+	var frames: Array = []
+	func is_multiplayer_active() -> bool:
+		return true
+	func slot_has_human_peer(_slot: int) -> bool:
+		return false
+	func broadcast_unit_property(_unit: GameUnit, key: String, _value: Variant) -> void:
+		frames.append(key)
+	func broadcast_spell_mods(_unit: GameUnit, records: Array) -> void:
+		frames.append(records.map(func(r: Dictionary): return r.spell))
+
+
+func test_move_and_repeat_activation_spend_once_across_reload(timeout := 120000) -> void:
+	_seat(false)
+	var u := _buffed_unit("Runner", false)
+	var model: Node3D = u.models[0].node
+	model.global_position = Vector3(4 * INCH, 0, 0)
+	await SoloHarness.drop(_main, [{"node": model, "inches": 4.0}])
+	assert_int(u.unit_properties.moved_round).is_equal(ROUND)
+	var peer: Peer = auto_free(Peer.new())
+	_main.network_manager = peer
+	await SoloHarness.human_activation(_main, u)
+	_assert_spent(u, "after drop")
+	var loaded := GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+	_main.opr_army_manager.game_units[loaded.unit_id] = loaded
+	_main.solo_rehydrate_spell_state()
+	await SoloHarness.human_activation(_main, loaded)
+	assert_array(_spells_on(loaded)).is_equal(["Speed Feat"])
+	var bands := MovementRangeController.move_bands_for_props(loaded.unit_properties)
+	var consumed: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool:
+		return str(e.text).contains("consumed (applies once)"))
+	print("Speed witness ", [bands.advance, bands.rush, consumed.size(), peer.frames])
+	assert_int(consumed.size()).is_equal(1)
+	assert_array([bands.advance, bands.rush]).is_equal([8, 14])
+	assert_array(peer.frames).is_equal(["spell_move_mod", ["Speed Feat"]])

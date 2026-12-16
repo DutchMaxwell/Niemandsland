@@ -10,6 +10,10 @@
 - [ ] 2.1 Implement `NmlCore.step_dangerous` and `NmlCore.step_wound_morale` (including human `wound_alloc:dangerous:<unit>:0` and hero morale choice) and route all standalone dangerous terrain and deferred dangerous morale call sites through the core.
 - [ ] 2.2 Verify against the frozen dangerous-terrain table golden, solo/hotseat/online remote peer + peer-drop tests, and planted faults.
 - [x] 2.3 Classify `_solo_apply_morale_outcome` as a morale adapter after verifying first and repeated Shaken, carried items and single outcome lines.
+- [x] 2.4 Prove the live morale bonus and its source against the captured board, including
+  joined losses, Bravery, Valiant, Morale(X) and ties. Keep the existing capture caller.
+- [x] 2.5 Read the live morale bonus and its name from the verified capture query.
+  Keep the Valiant distance share and the rating subtraction in the estimate unchanged.
 
 ## 3. Shared Hit/Save & Dangerous/Morale Deletion
 

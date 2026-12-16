@@ -22,11 +22,15 @@ func test_nearest_index_picks_the_closest_table_plane() -> void:
 	assert_int(SoloController.nearest_index(from, [Vector3(0, 100, 2), Vector3(0.5, 0, 0)])).is_equal(1)
 
 
-func test_axis_scale_clamps_a_move_at_the_table_edge() -> void:
-	assert_float(SoloController._axis_scale(0.0, 0.3, 0.6)).is_equal_approx(1.0, 0.001)   # within → full
-	assert_float(SoloController._axis_scale(0.0, 1.0, 0.6)).is_equal_approx(0.6, 0.001)   # overshoot → onto edge
-	assert_float(SoloController._axis_scale(0.5, 0.0, 0.6)).is_equal_approx(1.0, 0.001)   # no move → full
-	assert_float(SoloController._axis_scale(0.0, -1.0, 0.6)).is_equal_approx(0.6, 0.001)  # negative dir
+func test_aircraft_travel_clamps_at_either_table_edge() -> void:
+	# A 0.62 m half-table leaves 0.60 m after the edge margin.
+	var core := CoreActivation.rules_core()
+	for row in [[0.0, 0.3, 0.3], [0.0, 1.0, 0.6], [0.5, 0.0, 0.5], [0.0, -1.0, -0.6]]:
+		var starts := PackedVector3Array([Vector3(row[0], 0, 0)])
+		var travel := float(row[1])
+		var path: PackedVector3Array = core.aircraft_trails(starts, Vector2(signf(travel), 0),
+			absf(travel) / 0.0254, Vector2(0.62, 0.62))
+		assert_float(path[1].x).is_equal_approx(row[2], 0.001)
 
 
 func _unit(pid: int, positions: Array) -> GameUnit:
@@ -794,12 +798,31 @@ func test_host_move_carries_the_attached_hero() -> void:
 
 # === Auto-tail alternation state machine (goal 003 P2 — the maintainer's "how do I proceed?" gap) ===
 
+class TurnProbe:
+	var asked := []
+
+	func solo_turn(pending: int, human: int, ai: int) -> int:
+		asked.append([pending, human, ai])
+		return SoloController.AltStep.WAIT
+
+
+func test_a_withheld_reply_stays_withheld_by_the_solo_caller() -> void:
+	var real := AiEv.core
+	var probe := TurnProbe.new()
+	AiEv.core = probe
+	var step := SoloController.alternation_next(2, 0, 3)
+	AiEv.core = real
+	assert_array(probe.asked).is_equal([[2, 0, 3]])
+	assert_int(step).is_equal(SoloController.AltStep.WAIT)
+
+
 func test_alternation_next_replies_then_tails_then_ends() -> void:
 	var S := SoloController
 	assert_int(S.alternation_next(1, 3, 3)).is_equal(S.AltStep.REPLY)      # human just activated → one answer
 	assert_int(S.alternation_next(0, 3, 3)).is_equal(S.AltStep.WAIT)       # balanced → wait for the human
 	assert_int(S.alternation_next(0, 0, 3)).is_equal(S.AltStep.TAIL)       # human exhausted → AI plays on
 	assert_int(S.alternation_next(1, 0, 3)).is_equal(S.AltStep.REPLY)      # owed reply resolves before the tail
+	assert_int(S.alternation_next(1, 1, 0)).is_equal(S.AltStep.WAIT)       # no reply can be played
 	assert_int(S.alternation_next(0, 2, 0)).is_equal(S.AltStep.WAIT)       # AI exhausted → human finishes alone
 	assert_int(S.alternation_next(0, 0, 0)).is_equal(S.AltStep.END_ROUND)  # both done → round over
 	assert_int(S.alternation_next(3, 0, 0)).is_equal(S.AltStep.END_ROUND)  # stale replies never outlive the AI side
@@ -1280,8 +1303,8 @@ func test_human_attack_completes_activation_unless_pretoggled() -> void:
 	# un-activated and the radial offered a second volley — the double-shoot exploit. Now any resolved
 	# attack consumes the activation; only a pre-toggled unit (AI already replied) is never
 	# double-counted.
-	assert_bool(SoloController.human_attack_completes_activation(false)).is_true()   # survivor OR wiped → complete
-	assert_bool(SoloController.human_attack_completes_activation(true)).is_false()   # pre-toggled → no double count
+	assert_bool(CoreActivation.rules_core().human_attack_completion(false, false, false).activate).is_true()   # survivor OR wiped → complete
+	assert_bool(CoreActivation.rules_core().human_attack_completion(true, false, false).activate).is_false()   # pre-toggled → no double count
 
 
 # === Field-test round 6, finding 6: terrain rest checks use the base OUTER EDGE, not the centre ===
@@ -1297,10 +1320,6 @@ func test_world_forbidden_is_edge_aware_for_a_container_the_base_only_touches() 
 	var centre := Vector3(0.09, 0.0, 0.0)
 	assert_bool(solo._world_forbidden(centre, 0.0)).is_false()      # centre-only: clear
 	assert_bool(solo._world_forbidden(centre, 0.02)).is_true()      # edge-aware: the base edge overlaps the container
-
-
-func after_test() -> void:
-	BattleSim._core_env = -1
 
 
 # === Wave-5: Indirect hold overlay + LOS waiver, Musician move bands, Limited once-per-game ===
@@ -1319,12 +1338,11 @@ func _weapon(rng: int, rules: Array) -> OPRApiClient.OPRWeapon:
 func test_hold_and_shoot_overlay_names_relentless_or_indirect() -> void:
 	# Solo AI overlays: a Relentless — or (wave 5) Indirect — ranged weapon with an enemy in range
 	# forces Hold-and-shoot; the returned label names the trigger for the decision record.
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Relentless"])], true)).is_equal("Relentless")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], true)).is_equal("Indirect")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["AP(1)"])], true)).is_equal("")
-	# Out of range → no overlay; melee Indirect (range 0) never counts.
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], false)).is_equal("")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(0, ["Indirect"])], true)).is_equal("")
+	for row in [["Relentless", 24, 24, "Relentless"], ["Indirect", 24, 18, "Indirect"], ["AP(1)", 24, 18, ""],
+			["Indirect", 24, 25, ""], ["Indirect", 0, 18, ""]]:
+		var answer := CoreActivation.solo_hold_instruction(null, [_weapon(row[1], [row[0]])], 24, row[2],
+			AiDecision.Action.ADVANCE, false)
+		assert_str(answer.rule).is_equal(row[3])
 
 
 func test_musician_grants_one_inch_on_move_bands() -> void:
@@ -2216,23 +2234,31 @@ func test_cast_pick_step_reclick_takes_the_pick_back() -> void:
 
 # ===== Maintainer rules check (31.07.) — spell marker duration comes from the spell text =====
 
+func test_duration_uses_stored_flags_only_when_the_printed_text_is_empty() -> void:
+	for row in [["", {"duration": "once"}, true], ["", {"duration": "once", "once": false}, false],
+			["", {"duration": "round", "once": true}, true], ["", {}, false],
+			["Other wording", {"once": true}, false], ["NeXt TiMe", {"once": false}, true]]:
+		var expected := {"once": row[2], "duration": "once" if row[2] else "round"}
+		assert_dict(SoloController.spell_text_duration(row[0], row[1])).is_equal(expected)
+
+
 func test_spell_text_next_time_wording_persists_until_it_applies() -> void:
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Target enemy unit gets -1 to hit next time it attacks.")).is_true()
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Target friendly unit gets Poison the next time the effect would apply.")).is_true()
+	assert_bool(SoloController.spell_text_duration(
+		"Target enemy unit gets -1 to hit next time it attacks.")["once"]).is_true()
+	assert_bool(SoloController.spell_text_duration(
+		"Target friendly unit gets Poison the next time the effect would apply.")["once"]).is_true()
 
 
 func test_spell_text_until_end_of_round_expires_with_it() -> void:
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Target friendly unit gets +1 to defense rolls until the end of the round.")).is_false()
+	assert_bool(SoloController.spell_text_duration(
+		"Target friendly unit gets +1 to defense rolls until the end of the round.")["once"]).is_false()
 	# "until the end of" beats a "next time" fragment in the same text.
-	assert_bool(SoloController.spell_text_lasts_once(
-		"Until the end of the round, enemies get -1 next time they shoot.")).is_false()
+	assert_bool(SoloController.spell_text_duration(
+		"Until the end of the round, enemies get -1 next time they shoot.")["once"]).is_false()
 
 
 func test_spell_text_unrecognized_wording_defaults_to_round() -> void:
-	assert_bool(SoloController.spell_text_lasts_once("Target enemy unit takes 8 hits.")).is_false()
+	assert_bool(SoloController.spell_text_duration("Target enemy unit takes 8 hits.")["once"]).is_false()
 
 
 # ===== NML-216 wave B — Caster Group =====
@@ -2286,6 +2312,36 @@ func test_accumulator_joins_the_token_pool_within_12() -> void:
 	assert_bool(names.has("battery")) \
 		.override_failure_message("Spell Accumulator within 12\" must lend its tokens (pool: %s)" % str(names)) \
 		.is_true()
+
+
+## Closest-base measuring (GF/AoF Advanced Rulebook v3.6.0 p.5): a battery 12.5" from the caster by centre sits 11.24" away
+## base to base on the default 16 mm radius bases, so the boost choices list it from the pending closest-base epoch (159)
+## and older records keep the 12.5" centre and refuse it.
+func test_a_battery_within_twelve_by_base_joins_the_lender_choices_from_epoch_159() -> void:
+	var caster := _unit(2, [Vector3.ZERO])
+	caster.unit_id = "caster"
+	caster.unit_properties["special_rules"] = ["Caster(2)"]
+	caster.initialize_caster_points()
+	var battery := _unit(2, [Vector3(12.5 * 0.0254, 0, 0)])
+	battery.unit_id = "battery"
+	battery.unit_properties["special_rules"] = ["Spell Accumulator(3)"]
+	battery.initialize_caster_points()
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {caster.unit_id: caster, battery.unit_id: battery}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	var was := AiActRecorder.rules_epoch
+	var lenders := func(epoch: int) -> Array:
+		AiActRecorder.rules_epoch = epoch
+		return solo._aura_casters(2, caster, caster).map(func(h: Variant) -> String:
+			return ((h as Dictionary)["unit"] as GameUnit).unit_id)
+	var at_159: Array = lenders.call(159)
+	var at_158: Array = lenders.call(158)
+	AiActRecorder.rules_epoch = was
+	assert_array(at_159).override_failure_message("11.24\" by base is inside the battery's 12\": %s" % str(at_159)) \
+		.contains_exactly(["battery"])
+	assert_array(at_158).override_failure_message("older records keep the 12.5\" centre: %s" % str(at_158)).is_empty()
 
 
 func test_spell_conduit_extends_the_cast_origin() -> void:
@@ -2536,6 +2592,36 @@ func test_coordinate_marker_is_a_per_round_stamp() -> void:
 ## TERMINATION GUARD (a), proven symmetrically: the condition is STRICTLY more, so it can never be
 ## true for both sides at once. Without that, two carriers could pass each other forever and the
 ## round would never end. The equality case is the one that closes the loop — it must refuse BOTH.
+class PassProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
+	func delayed_action_carrier(_alive: int, _rules: Array, _alias: bool) -> bool:
+		return false
+
+	func delayed_action_surplus(_opponent: int, _own: int) -> bool:
+		return false
+
+	func delayed_action_refusal(_carrier: bool, _activated: bool, _used: bool, _opp: int, _own: int) -> String:
+		return "withheld"
+
+
+func test_the_pass_caller_obeys_the_core_for_bearer_surplus_and_first_reason() -> void:
+	var unit := _unit(1, [Vector3.ZERO])
+	unit.unit_properties["special_rules"] = ["Delayed Action"]
+	var real := AiEv.core
+	AiEv.core = PassProbe.new()
+	var member := SoloController.delayed_action_member_of(unit)
+	var surplus := SoloController.delayed_action_surplus(3, 2)
+	var reason := SoloController.delayed_action_refusal(true, false, false, 3, 2)
+	AiEv.core = real
+	assert_object(member).is_null()
+	assert_bool(surplus).is_false()
+	assert_str(reason).is_equal("withheld")
+
+
 func test_delayed_action_surplus_is_strict_and_never_holds_for_both_sides() -> void:
 	assert_bool(SoloController.delayed_action_surplus(4, 3)).is_true()
 	assert_bool(SoloController.delayed_action_surplus(1, 0)).is_true()
@@ -3067,3 +3153,73 @@ func test_the_planner_chain_is_the_book_chain(do_skip := not ClassDB.class_exist
 		assert_bool(solo.unit_coherent_now(u)).override_failure_message("%s" % sys_want[0]).is_equal(sys_want[1])
 		for m in u.models:
 			(m as ModelInstance).node.free()
+
+
+func test_teleport_clearance_matches_live_zones_and_wall_provider_in_order() -> void:
+	var mover := _unit(1, [Vector3(-0.2, 0, 0)])
+	var ground := _unit(2, [Vector3.ZERO])
+	var flyer := _unit(2, [Vector3(0.2, 0, 0)])
+	flyer.unit_properties["special_rules"] = ["Aircraft"]
+	var reserve := _unit(2, [Vector3(0.0625, 0, 0)])
+	reserve.unit_properties["ambush_reserve"] = true
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {"m": mover, "g": ground, "f": flyer, "r": reserve}
+	var ctl: SoloController = auto_free(SoloController.new())
+	add_child(ctl)
+	ctl.setup(army, null, null, 1, 2)
+	ctl.walls_provider = func() -> Array: return [[Vector2(0, 0.1), Vector2(0, 0.3)]]
+	var r := SeparationChecker.DEFAULT_BASE_RADIUS_M
+	var own := 0.0625 - (r + 0.0254) # ordinary spacing is exactly representable
+	var points := PackedVector2Array([Vector2(0.0625, 0), Vector2(0.06249, 0), Vector2(0.03, 0),
+			Vector2(0.2, 0), Vector2(-0.2, 0), Vector2(own + 0.0015, 0.2), Vector2(own + 0.0021, 0.2)])
+	var core := CoreActivation.rules_core()
+	for charge in [false, true]:
+		var zones := ctl._spacing_zones_world(mover, own, ground if charge else null)
+		assert_int(zones.size()).is_equal(1)
+		var expected := []
+		for p in points:
+			expected.append(not ctl._world_forbidden(Vector3(p.x, 0, p.y), own)
+					and p.distance_to(zones[0].c) >= zones[0].r)
+		assert_array(expected).is_equal([true, charge, false, true, true, false, true])
+		assert_bool(core.has_method("teleport_clearance")).is_true()
+		if core.has_method("teleport_clearance"):
+			var discs := ctl._spacing_zones_world(mover, own, ground if charge else null, true)
+			assert_int(discs.size()).is_equal(4)
+			assert_array(core.teleport_clearance(points, own, ctl._rest_walls(), discs)).is_equal(expected)
+
+
+func test_teleport_only_scores_a_clear_landing_once() -> void:
+	var to := Vector3(3.0 * 0.0254, 0, 0)
+	for obstacle in ["wall", "clear", "ally", "aircraft"]:
+		var mover := _unit(2, [Vector3.ZERO])
+		mover.unit_properties.merge({"game_system": "gf", "faction_folder": "daemons_of_change",
+			"special_rules": ["Teleport"]}, true)
+		var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+		army.game_units = {"m": mover}
+		if obstacle in ["ally", "aircraft"]:
+			var ally := _unit(2, [to])
+			ally.unit_id = "ally"
+			if obstacle == "aircraft":
+				ally.unit_properties["special_rules"] = ["Aircraft"]
+			army.game_units["ally"] = ally
+		var ctl: SoloController = auto_free(SoloController.new())
+		add_child(ctl)
+		ctl.setup(army, null, null, 1, 2)
+		var x := to.x + ctl._deploy_footprint_radius(mover) + (0.0015 if obstacle == "wall" else 0.0021)
+		ctl.walls_provider = func() -> Array: return [[Vector2(x, -0.1), Vector2(x, 0.1)]]
+		var reads := []
+		ctl.terrain_type_at = func(at: Vector3) -> int:
+			if at.is_equal_approx(to):
+				reads.append(at)
+				return TerrainRules.TerrainType.FOREST
+			return TerrainRules.TerrainType.NONE
+		var decision := ctl.teleport_decision(mover, false)
+		var clear: bool = obstacle in ["clear", "aircraft"]
+		assert_bool(decision.used).override_failure_message(obstacle).is_equal(clear)
+		assert_bool(decision.has("space")).is_equal(clear)
+		if clear:
+			assert_vector(decision.to).is_equal(Vector2(to.x, to.z))
+			assert_array(decision.space.walls).is_equal([[Vector2(x, -0.1), Vector2(x, 0.1)]])
+		# One cover candidate and one terrain check. Only a clear point reaches the scorer.
+		assert_int(reads.size()).override_failure_message(obstacle).is_equal(3 if clear else 2)
+		assert_vector(mover.models[0].node.global_position).is_equal(Vector3.ZERO)

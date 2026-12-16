@@ -26,6 +26,14 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [ ] 2.3 fix(solo): a Cancel of a re-opened activation (un-mark, re-mark, Cancel after a core-resolved End) keeps the
   earlier activation's mark (today `cancel` erases the round mark, so a following End the core does not take runs the
   table Mend again in hotseat); an un-mark and re-mark does not let the core run the activation again.
+- [x] 2.4 refactor(round): ask the core for ordered unspent human passengers and the seat total.
+  Preserve the automatic pool, refused sets, reserve state and replay epochs.
+- [x] 2.6 refactor(round): ask the core whether Delayed Action is available. Preserve the order of living
+  carriers and the first reason for refusal.
+- [x] 2.7 test(round): compare the ordered Coordinate receivers from the core with the live offer, including the
+  12-inch boundary. Leave the live offer unchanged.
+
+- [x] 2.5 refactor(round): get both hotseat counts and round exhaustion from the core (e2e_hotseat_round_end_test).
 
 ## 3. ai-body
 
@@ -63,6 +71,11 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `CAST_BEAT_PRIMITIVES` / `cast_chain_clear` / `beat_primitive` deleted, proof in `cast_door_test.gd` and
   `core_surprise_door_test.gd`); the charge half (DOOR-2a): a charge the core takes (`takes_ai_charge`, `charge_door`) leaves
   its Surprise burst and beats to `run_ai_charge` (sent unpaid), proof in `core_surprise_door_test.gd`.
+- [x] 3.5a refactor(round): share the live Second Wind carrier and round cap checks in the core. Keep the table ranking and first tie (e2e_unread_params_test).
+- [x] 3.6 refactor(beats): prove the standing Dangerous Terrain count against the live sampler.
+  Keep the existing caller in play. Cover a joined unit, remaining wounds and legacy epochs.
+- [x] 3.7 refactor(beats): take the standing model and dice counts from the core on an unmoved activation.
+  Preserve joined wounds, exemptions and legacy epochs. Leave the charge estimate and payment unchanged.
 
 ## 4. ai-refusal
 
@@ -74,6 +87,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `test/parity/golden/beats/`. The human "resolve by hand" line comes with the human doors (DOOR-2b).
   DOOR-2b: the human half - `hold_beats` says "<unit>: resolve <rules> by hand (<reason>)" for a player's unit, counted
   `human:<reason>`.
+- [x] 4.2 refactor(beats): ask the core which unused Surprise Attack bearers spend their opportunity on a manual
+  handoff. Apply the results in host and Hero order.
 
 ## 5. attack-doors
 
@@ -100,6 +115,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `CoreActivation.human_strafe_drop_open` and `CoreActivation.strafing_pick` (preserving core Fire/End single-strike
   handoff, `table_struck` free-roll fallback, once-per-round stamp, and exact log wording), and reclassify
   `_solo_human_strafing` from `groups.beats` into `sweeps.beats.adapters`.
+- [x] 7.3 Return the consumed round with a successful `sim::strafing_pick`. Apply that stamp on the
+  manual drop path before the free roll. Keep refusals silent and leave the manual handoff counted.
 
 ## 8. deny-lift
 
@@ -148,6 +165,12 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   Ambush arrivals; rules epoch 136 (`EPOCH_136_ROUND_START_ORDER`, `io.rs` derives a same-round arrival as swept).
 - [x] 11.4 fix(solo): the hot-seat Automatic round start ticks the growth markers (no growth beat ran on that path): it runs
   the core's beat order with the two-human arm of each beat (rounds after the first; the round-1 sweep stays AI-seat only).
+- [x] 11.5 refactor(round): get the round-start Shaken recovery rule and target together from the core.
+  Preserve joined majorities, the live book's alias order and the owner's tray.
+- [x] 11.6 refactor(round): report ordered Fatigue resets from the core at round begin and on live table flags.
+  The table applies the returned marker changes and broadcasts them in order (GF 3.6.1 p.1).
+- [x] 11.7 refactor(round): use the same core verdict for round-start Shaken recovery in every owner’s tray.
+  Keep the existing die order and thresholds.
 
 ## 12. Census bookings, 13.12.
 
@@ -157,3 +180,12 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [x] 12.2 refactor(round): use one ordered activation set with per-unit reasons for a matching side.
   `SoloController.is_eligible` asks the live scalar core query for individual checks and refused sets
   (cargo, reserves and legacy lone heroes). No change to captured transport state or replay epochs.
+- [x] 12.3 refactor(round): check the human activation reply mark in the core (GF 3.6.1 p.1).
+  Preserve old boolean saves and numeric round stamps. A repeat signal still drains pending answers.
+
+## 13. Idle recovery
+
+- [x] 13.1 refactor(beats): ask the core's idle Hold predicate before clearing Shaken on clear ground.
+  Preserve the existing Dangerous test and mandatory Aircraft flight. No extra activation or die.
+- [x] 13.2 refactor(morale): ask the core which joined heroes change their Shaken marker and
+  drop a carried objective. Keep the table's member order, marker broadcast and replay epochs.

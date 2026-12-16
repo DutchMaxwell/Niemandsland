@@ -7,6 +7,39 @@ func test_s01_has_six_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-01")).has_size(6)
 
 
+func test_first_camera_drag_starts_on_empty_ground() -> void:
+	var first: Dictionary = SpielschuleLessons.steps_for("S-01")[0]
+	assert_str(first.id).is_equal("camera_turn")
+	assert_str(first.text).contains("empty ground")
+
+
+func test_movement_prompts_locate_the_controls_in_dice() -> void:
+	var modes := {"advance_alpha": "Advance", "rush_bravo": "Rush", "charge": "Charge",
+		"move_forest": "Advance", "left_marker": "Rush"}
+	for chapter in ["S-04", "S-06", "S-08", "S-09"]:
+		for step in SpielschuleLessons.steps_for(chapter):
+			if modes.has(step.id):
+				assert_str(step.text).contains("Dice")
+				assert_str(step.text).contains("Movement")
+				assert_str(step.text).contains(modes[step.id])
+				modes.erase(step.id)
+	assert_dict(modes).is_empty()
+
+
+func test_prompts_identify_both_squads_by_their_opening_sides() -> void:
+	for chapter in Spielschule.chapters():
+		var scenario = JSON.parse_string(FileAccess.get_file_as_string(chapter.scenario))
+		var tags: Array = scenario.game_units.map(func(unit): return unit.unit_properties.get("lesson_tag", ""))
+		if not (tags.has("alpha") and tags.has("bravo")):
+			continue
+		for step in SpielschuleLessons.steps_for(chapter.id):
+			for squad in ["Alpha Squad", "Bravo Squad"]:
+				if squad in step.text:
+					var side := "left" if squad == "Alpha Squad" else "right"
+					assert_str(step.text).override_failure_message("%s %s needs the starting side of %s" % [
+						chapter.id, step.id, squad]).contains("%s (starts on the %s)" % [squad, side])
+
+
 func test_s02_has_three_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-02")).has_size(3)
 
@@ -79,6 +112,14 @@ func test_s05_has_five_steps_and_holds_the_ai() -> void:
 	assert_str(SpielschuleLessons.ai_mode("S-05")).is_equal("hold")
 
 
+func test_melee_wrap_up_explains_separation_and_the_optional_survivor_move() -> void:
+	var last: Dictionary = SpielschuleLessons.steps_for("S-06").back()
+	assert_str(last.id).is_equal("consolidate")
+	assert_str(last.text).contains("chargers move back until the squads are 1\" apart, if possible")
+	assert_str(last.text).contains("survivor may move up to 3\"")
+	assert_str(last.text).contains("Battle Log")
+
+
 func test_s06_has_six_steps_and_holds_the_ai() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-06")).has_size(6)
 	assert_str(SpielschuleLessons.ai_mode("S-06")).is_equal("hold")
@@ -120,3 +161,19 @@ func test_s_spell_tokens_step_states_the_caster_x_rule() -> void:
 func test_s10_has_one_step_and_plays_live() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-10")).has_size(1)
 	assert_str(SpielschuleLessons.ai_mode("S-10")).is_equal("live")
+
+
+func test_only_named_units_get_pulse_tags_and_each_tag_exists_on_the_table() -> void:
+	var names := {"Alpha Squad": "alpha", "Bravo Squad": "bravo", "Charlie Squad": "shaken",
+		"Nachtmahr Leader": "tough", "Archivist": "alpha", "nearer Warriors": "target", "Guardians": "blocked"}
+	for chapter in Spielschule.chapters():
+		var scenario = JSON.parse_string(FileAccess.get_file_as_string(chapter.scenario))
+		var tags: Array = scenario.game_units.map(func(unit): return unit.unit_properties.get("lesson_tag", ""))
+		for step in SpielschuleLessons.steps_for(chapter.id):
+			var expected := []
+			for label in names:
+				if label in step.text:
+					expected.append(names[label])
+					assert_int(tags.count(names[label])).is_equal(1)
+			assert_array(step.get("pulse", [])).override_failure_message("%s %s" % [
+				chapter.id, step.id]).is_equal(expected)

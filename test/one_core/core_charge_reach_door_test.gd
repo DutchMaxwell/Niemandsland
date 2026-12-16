@@ -16,6 +16,7 @@ class StubReachCore extends RefCounted:
 	var real: Object = ClassDB.instantiate("NmlCore")
 	var reaches := false
 	var band_in_used := 6.0
+	var invert_probe := false
 	var asked := 0
 	var last_unit := ""
 	var last_target := ""
@@ -39,6 +40,8 @@ class StubReachCore extends RefCounted:
 		return real.charge_vs_board(u, t, band, e)
 	func last_error() -> String: return real.last_error()
 	func plan_unit_step(c: Dictionary, fast: bool, guard: int) -> Dictionary: return real.plan_unit_step(c, fast, guard)
+	func move_difficult(h: int, unit: String, drop: Dictionary) -> Dictionary:
+		return real.move_difficult(h, unit, drop)
 	func unit_move(h: int, unit: String, kind: int, dest: Vector3, target: String, band: float, fast: bool, guard: int,
 			epoch: int, player := false) -> Dictionary:
 		return real.unit_move(h, unit, kind, dest, target, band, fast, guard, epoch, player)
@@ -53,6 +56,9 @@ class StubReachCore extends RefCounted:
 		return {"ok": true, "reaches": false, "band_in_used": band_in_used, "arc_in": band_in_used,
 			"remaining_in": 0.0, "residual_in": 2.0, "failed_clauses": "residual_over_engage",
 			"reason": "executable corridor cannot reach base contact within %.1f\"" % band_in_used}
+	func charge_needs_probe(h: int, unit: String, target: String) -> bool:
+		var needs_probe: bool = real.charge_needs_probe(h, unit, target)
+		return not needs_probe if invert_probe else needs_probe
 	## The gate door: the real core's rule clauses, the corridor from the scripted `charge_reach` verdict above.
 	func charge_gate(h: int, unit: String, target: String, band_in: float, gap_in: float, from: Vector3, to: Vector3,
 			probe: bool, epoch: int) -> Dictionary:
@@ -256,6 +262,29 @@ func test_core_reach_capped_door_judges_the_move_to_point_cap() -> void:
 	core.release(h0)
 
 
+## Disagree with the nearest pair in both directions. Exercise a borrowed board and a fresh capture.
+func test_charge_gate_passes_the_core_probe_permission_through() -> void:
+	for coincident in [false, true]:
+		var attacker := _unit(2, "Raiders", [Vector3.ZERO])
+		var target := _unit(1, "Guards", [Vector3.ZERO if coincident else Vector3(0.1, 0, 0)])
+		var solo := _controller([attacker, target])
+		var stub := StubReachCore.new()
+		stub.invert_probe = true
+		solo._core_node = stub
+		var h := CoreActivation.capture_sc(solo)
+		assert_int(h).is_not_equal(0)
+		var gap := CoreActivation.melee_gap_in(attacker, target)
+		var gate := CoreActivation.charge_gate(solo, attacker, target, 12.0, gap, h)
+		stub.release(h)
+		assert_bool(gate["ok"]).is_true()
+		assert_bool(gate["probed"]).is_equal(coincident)
+		assert_bool(gate["reachable"]).is_equal(not coincident)
+		assert_str(gate["clause"]).is_equal("corridor" if coincident else "")
+		var why := solo.charge_illegal_why(attacker, target, 12.0)
+		assert_bool(why.contains("corridor")).is_equal(coincident)
+		assert_int(stub.asked).is_equal(2 if coincident else 0)
+
+
 func test_charge_gate_follows_core_over_table_in_both_directions() -> void:
 	# Direction A: clean 4" lane (table probe would accept) where the core refuses with band 6.0".
 	var attacker := _unit(2, "Raiders", [Vector3.ZERO])
@@ -294,3 +323,40 @@ func test_charge_gate_follows_core_over_table_in_both_directions() -> void:
 	assert_int(stub2.asked).override_failure_message("charge_path_probe never asked NmlCore.charge_reach").is_greater(0)
 	assert_bool(bool(probe2.get("reachable", false))).is_true()
 	assert_str(solo2.charge_illegal_why(att2, tgt2, 12.0)).is_empty()
+
+
+## Disagree with the unit's printed rules. The recorder must pass the raw entries
+## to the core, even when the table's old terrain verdict would deny the charge.
+class TerrainProbe extends GameUnit:
+	func has_special_rule(rule: String) -> bool:
+		return false if rule in ["Strider", "Flying"] else super.has_special_rule(rule)
+
+
+func test_the_recorded_charge_exemption_follows_the_current_host_rules() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var u := TerrainProbe.new()
+	u.unit_id = "u0"
+	u.unit_properties = {"hit_and_run_round": 1, "game_system": "gf", "item_grants": {"unused": ["Flying"]}}
+	var cells := []
+	for x in 24:
+		for z in 24:
+			cells.append([x, z, TerrainRules.TerrainType.FOREST])
+	var epoch := AiActRecorder.rules_epoch
+	var state := {"units": {"u0": {"unit": u}}}
+	var st := _board_state(8.0)
+	var profiles := {"u0": st.units.u0.profile, "u1": st.units.u1.profile}
+	assert_bool(core.set_game_header({"profiles": profiles, "terrain": _terrain([], cells), "knobs": {"rules_epoch": epoch}})).is_true()
+	# Live rosters also supply typed arrays, unlike the JSON round trip.
+	var roster: Array[String] = ["Strider", "Battleborn", "Fearless", "Melee Shrouding"]
+	for row in [[roster, true], [["Strider"], true], [["Flying"], true], [[], false], [["Flying Squad", "Strider Aura"], false],
+			[[{"name": "Strider (spell)"}], true]]:
+		u.unit_properties["special_rules"] = row[0]
+		AiActRecorder._stamp_gate_reads(state, st)
+		var ignores: bool = row[1]
+		assert_bool(st.units.u0.charge_no_difficult).is_equal(ignores)
+		assert_int(st.units.u0.ledger.hit_and_run_round).is_equal(1)
+		var h: int = core.capture_plain(st)
+		var reach: Dictionary = core.charge_reach(h, "u0", "u1", 12.0, epoch)
+		core.release(h)
+		assert_bool(reach.reaches).is_equal(ignores)
+		assert_float(reach.band_in_used).is_equal_approx(12.0 if ignores else 6.0, 0.01)

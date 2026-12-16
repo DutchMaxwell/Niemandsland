@@ -1555,6 +1555,7 @@ signal runtime_unit_created(game_unit: GameUnit, origin: String)
 ##   "rule_descriptions" Dictionary — army-level rule texts; "" / missing falls back to the session map.
 ##   "display_suffix"    String — the " (2)" disambiguator shown on the card and in node names.
 ##   "player_color"      Color — optional; defaults to the player's army colour.
+##   "origin_round", "activated" — initial state approved for Spawn and Split before publishing the unit.
 ## `positions` are world positions, one per model, in model order. Fewer positions than the unit's
 ## size builds a SMALLER unit (the caller decides what to do about the difference — Reinforcement
 ## forfeits the rest with a log line). `origin` is a provenance stamp ("reinforcement" / "split" /
@@ -1598,7 +1599,8 @@ func create_runtime_unit(profile: Dictionary, player_id: int, positions: Array, 
 	# Provenance: which rule put this unit on the table, and when. Rides in unit_properties, so it
 	# survives save/load and the MP unit payload without a schema of its own.
 	game_unit.unit_properties["origin"] = origin
-	game_unit.unit_properties["origin_round"] = current_round
+	game_unit.unit_properties["origin_round"] = profile.get("origin_round", current_round)
+	game_unit.is_activated = profile.get("activated", game_unit.is_activated)
 
 	# Every mapping the import path fills — _spawn_unit fills two of them, spawn_army() the other
 	# three. A runtime unit that misses any of these is a half-citizen: invisible to the dock,
@@ -2435,6 +2437,8 @@ func set_game_phase(phase: int) -> void:
 	phase = clampi(phase, GamePhase.DEPLOYMENT, GamePhase.PLAYING)
 	if game_phase == phase:
 		return
+	if phase == GamePhase.PLAYING and CoreActivation.rules_core().tracks_second_wind_start(AiActRecorder.rules_epoch):
+		SoloController.capture_second_wind_start(self)
 	game_phase = phase
 	game_phase_changed.emit(phase)
 
@@ -2443,6 +2447,30 @@ func set_game_phase(phase: int) -> void:
 ## touched here — there is no round 0), so this just opens the round. No-op if already playing.
 func start_game() -> void:
 	set_game_phase(GamePhase.PLAYING)
+
+
+## A confirmed replacement retires just this seat. Models live under the
+## object manager, so replacing the army tray alone leaves them in play.
+func retire_army(player_id: int) -> void:
+	# Loaded and remote models are registered by GameUnit, without import mappings.
+	for gu in get_game_units_for_player(player_id):
+		game_units.erase(gu.unit_id)
+		var regiment: Regiment = regiments.get(gu.unit_id)
+		if regiment != null and is_instance_valid(regiment.tray):
+			object_manager._remove_from_selection(regiment.tray)
+			regiment.tray.queue_free()
+		regiments.erase(gu.unit_id)
+		for model in gu.models:
+			if is_instance_valid(model.node):
+				model_to_unit.erase(model.node)
+				object_manager._remove_from_selection(model.node)
+				model.node.queue_free()
+	var army: OPRApiClient.OPRArmy = armies.get(player_id)
+	if army != null:
+		for unit in army.units:
+			unit_to_models.erase(unit)
+			unit_to_game_unit.erase(unit)
+	_session_spells.erase(player_id)
 
 
 ## Clear all armies and spawned models
@@ -3304,6 +3332,15 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 const DISEMBARK_ZONE_IN := 6.0
 const DISEMBARK_GAP_M := 0.012   # base-edge gap inside the formation (< 1", keeps the chain linked)
 func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3 = Vector3.INF) -> Array:
+	return _exit_positions(transport, unit, exit_toward, false)
+
+
+## Solo uses the complete core formation or stays aboard. Manual exits and spills keep their placer.
+func solo_disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3) -> Array:
+	return _exit_positions(transport, unit, exit_toward, true)
+
+
+func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, solo: bool) -> Array:
 	if transport == null or unit == null:
 		return []
 	var t_model: ModelInstance = null
@@ -3333,7 +3370,7 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 	var chain: Array = [unit]
 	if unit.has_method("get_attached_heroes"):
 		chain.append_array(unit.get_attached_heroes())
-	var movers: Array = []   # [{model, r}]
+	var radii := PackedFloat64Array()
 	for c in chain:
 		var member := c as GameUnit
 		if member == null:
@@ -3343,8 +3380,8 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 			if mi.node == null or not is_instance_valid(mi.node):
 				continue
 			var sh := SeparationChecker.shape_for_model(mi)
-			movers.append({"model": mi, "r": (sh.bounding_radius() if sh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
-	if movers.is_empty():
+			radii.append(sh.bounding_radius() if sh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)
+	if radii.is_empty():
 		return []
 	var blockers: Array = []   # [{p: Vector3, r: float}] — every live base not in the moving chain
 	for g in game_units.values():
@@ -3359,11 +3396,16 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 			var osh := SeparationChecker.shape_for_model(oi)
 			blockers.append({"p": oi.node.global_position,
 				"r": (osh.bounding_radius() if osh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
+	if solo:
+		var discs := PackedFloat64Array()
+		for blocker in blockers:
+			var p: Vector3 = blocker.p
+			discs.append_array(PackedFloat64Array([p.x, p.y, p.z, blocker.r]))
+		return Array(CoreActivation.rules_core().passenger_exit(t_pos, t_r, dir_angle, radii, discs))
 	var zone_m := DISEMBARK_ZONE_IN * INCHES_TO_METERS
 	var out: Array = []
 	var placed: Array = []   # [{p, r}]
-	for mv in movers:
-		var m_r: float = float((mv as Dictionary)["r"])
+	for m_r: float in radii:
 		var found := Vector3.INF
 		var ring := 0
 		while found == Vector3.INF and ring < 6:

@@ -6,8 +6,7 @@ extends GdUnitTestSuite
 ##      O18 (a)), gives every spend back on every unit, writes the cancel sentence and one "is unspent again" line per
 ##      rule, and tells the other table the move, the turn, the trails' undo, the spell records and the lines - no
 ##      activation fact, no unjournaled door (tripwire 0);
-##  (c) End after a move: the unit is Activated and the AI replies exactly once;
-##  (d) flag off: the same doors work without a Start, as today.
+##  (c) End after a move: the unit is Activated and the AI replies exactly once.
 ## Real: the main scene, NmlCore, the drag machine, the unit card, the registry rules. Constructed: AoF orc units.
 
 const INCH := 0.0254
@@ -62,7 +61,6 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	CoreActivation._env = 1
 	CoreActivation.tripwire_hits = 0
 	_real_net = _main.network_manager
 	_net = FakeNet.new()
@@ -76,7 +74,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
-	CoreActivation._env = -1
 	_main.network_manager = _real_net
 	_main.object_manager._network_manager = _real_om_net
 	_main.radial_menu_controller.network_manager = _real_radial_net
@@ -229,27 +226,3 @@ func test_end_after_a_move_activates_and_the_ai_replies_once() -> void:
 	assert_bool(CoreActivation.session_open(boss.unit_id)).override_failure_message("the session stays open").is_false()
 	assert_int(_frames("sync_unit_activation").filter(func(f: Dictionary) -> bool: return f["a"][0] == boss.unit_id).size()).is_equal(1)
 	assert_int(foes.filter(func(g: GameUnit) -> bool: return g.is_activated).size()).override_failure_message("the AI replies once").is_equal(1)
-
-
-## (d) Flag off: the same doors work without a Start and nothing of the lifecycle exists - the Shoot pick opens (it spends no
-## buff on the table since one-core-beats DOOR-2b), the feat is spent, the card offers no "Cancel".
-func test_flag_off_the_doors_work_without_a_start() -> void:
-	CoreActivation._env = 0
-	var boss := _orc("Boss", 3, 0.0, ["Piercing Assault Buff"])
-	var boyz := _orc("Boyz", 5, -6.0, [])
-	var runner_unit := _orc("Runner", 3, 8.0, ["Speed Feat"])
-	_orc("Raiders", 5, 20.0, [], 2)
-	await _main.solo_begin_targeting(boss, false)
-	assert_object(_main._solo_target_mode.get("unit")).override_failure_message("no pick without the flag").is_same(boss)
-	assert_bool(boss.unit_properties.has("utility_buff_round")).override_failure_message("the pick spent the buff on the table").is_false()
-	assert_array(_main._solo_spell_mods.get(boyz.get_instance_id(), [])).is_empty()
-	_main._solo_end_targeting()
-	_main.solo_spend_speed_feat(runner_unit)
-	assert_bool(bool(runner_unit.unit_properties.get(FEAT, false))).override_failure_message("the feat was not spent").is_true()
-	assert_bool(_main.battle_log.entries().any(func(e: Dictionary) -> bool: return str(e["text"]).ends_with(" first."))) \
-		.override_failure_message("a refusal with the flag off").is_false()
-	_main.unit_dock.present_unit(boss)
-	await E2EBoot.settle(get_tree())
-	var cancel_buttons: Array = _main.unit_dock.find_children("*", "Button", true, false).filter(func(n: Node) -> bool:
-		return (n as Button).text == "Cancel" and (n as Button).is_visible_in_tree())
-	assert_int(cancel_buttons.size()).override_failure_message("a Cancel button with the flag off").is_equal(0)

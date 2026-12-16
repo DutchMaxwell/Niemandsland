@@ -229,7 +229,9 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## 141 with EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT.
 ## Solo arrivals refresh all live blockers after human placement from EPOCH_142_SOLO_ARRIVAL_BLOCKERS.
 ## Two human sides alternate successful Ambush placements from EPOCH_143_AMBUSH_ALTERNATION.
-static var rules_epoch: int = 143
+## The live AI deployment door picks enemy bases as whole-side deployment does (mission gates, Scout, Vanguard)
+## from EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER.
+static var rules_epoch: int = 144
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -903,7 +905,7 @@ static func _add_board_cells(line: Dictionary) -> void:
 ## Plan step 27-pre: a generated board's ledges for the terrain line - `{"tiers", "solid_cells"}` of the board on the table
 ## (main's `generated_board()`, main being the overlay's ancestor: its seed and theme, through `NmlCore.boardgen_tiers`, the
 ## core's `to_plain`) from
-## `EPOCH_106_CORE_TIERS`; {} below it, with no generated board or without the core, so that line keeps its bytes.
+## `EPOCH_106_CORE_TIERS`; {} below it or with no generated board, so that line keeps its bytes.
 static func _tiers_for_line(ov: Object, epoch: int) -> Dictionary:
 	# main owns the overlay: the nearest ancestor that answers `generated_board` (the tree's current scene is not main
 	# under every runner, so it is not asked)
@@ -924,9 +926,9 @@ static func tiers_at_epoch(board: Dictionary, epoch: int) -> Dictionary:
 
 
 ## The ledges of `board` (`{"seed", "theme"}`, main's `generated_board()`) and its cover cells as `board_cells` (GEN-8):
-## {} for none or without the core.
+## {} for no board or a result without tiers.
 static func tiers_of_board(board: Dictionary) -> Dictionary:
-	if board.is_empty() or not ClassDB.class_exists("NmlCore"):
+	if board.is_empty():
 		return {}
 	var core := ClassDB.instantiate("NmlCore") as Object
 	var t: Dictionary = core.call("boardgen_tiers_of", str(board.get("layout", ""))) if bool(board.get("from_layout", false)) \
@@ -1006,7 +1008,7 @@ static func _charge_illegal_matrix(state: Dictionary) -> Dictionary:
 ##   charge_probe_r      _move_base_radius_m(_moving_models(u)) (:4735/:4915). NOT state["radii"]:
 ##                       capture (:1176) writes the unit's OWN alive models, the gate measures
 ##                       unit + attached heroes and floors at DEFAULT_BASE_RADIUS_M.
-##   charge_no_difficult has_special_rule("Strider"/"Flying") — the p.13 difficult exemption.
+##   charge_no_difficult the core's Strider/Flying exemption (GF v3.6.1 pp.1-2).
 ##   shroud              [penalty_in, floor_in] the core applies (activation::target_shroud); absent when
 ##                       the victim carries no rule of the Melee-Shrouding family.
 ## Per ACT, not in the once-written header: all three drift in a live game (models die, an
@@ -1026,12 +1028,19 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 			continue
 		var u: GameUnit = (state["units"][key] as Dictionary)["unit"]
 		pu["charge_probe_r"] = _move_base_radius_of(u)
-		pu["charge_no_difficult"] = u.has_special_rule("Strider") or u.has_special_rule("Flying")
+		# Live rosters carry Array[String]. The binding also accepts dictionary entries in an untyped array.
+		var rules: Array = []
+		rules.assign(u.get_special_rules())
+		pu["charge_no_difficult"] = CoreActivation.rules_core().charge_ignores_difficult(rules)
 		pu["prof"] = BattleSim.unit_profile_dyn(u)
-		var sh := _melee_shroud_params(u)
+		var sh := _melee_shroud_params(u, pu["prof"]["item_grants"])
 		if not sh.is_empty():
 			pu["shroud"] = sh
 		pu["ledger"] = _ledger_of(u)
+		var slot := str(int(u.unit_properties.get("player_id", 0)))
+		if state.get("second_wind_start", {}).has(slot):
+			pu.ledger["second_wind_start"] = int(state.second_wind_start[slot])
+			pu.ledger["second_wind_uses"] = state.second_wind_uses
 
 
 ## NML-1152 step 10: the per-unit LEDGERS the table keeps BETWEEN activations — absent from
@@ -1251,26 +1260,14 @@ static func _move_base_radius_of(u: GameUnit) -> float:
 ## The [penalty_in, floor_in] the core's charge band (activation::target_shroud) applies against
 ## `target`, resolved in this order: the named rule first, then the DATA aliases of the
 ## Melee-/Ranged-Shrouding primitives. [] = no rule of the family fires (reach = the raw band).
-static func _melee_shroud_params(target: GameUnit) -> Array:
+static func _melee_shroud_params(target: GameUnit, grants: Variant = null) -> Array:
 	if target == null:
 		return []
-	if CoreActivation.rules_core().ev_rule_on_family(AiEv.rules_view(target), "Melee Shrouding", AiActRecorder.rules_epoch):
-		return [float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in",
-				CoreActivation.rules_core().combat_shroud_charge_penalty_in())),
-			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in",
-				CoreActivation.rules_core().combat_shroud_floor_in()))]
-	for prim in ["Melee Shrouding", "Ranged Shrouding"]:
-		for e in RulesRegistry.unit_rules_of_primitive(target, prim):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			if n == "Melee Shrouding" or n == "Ranged Shrouding" or not CoreActivation.rules_core().ev_rule_on_all(AiEv.rules_view(target), n):
-				continue
-			var sp: Dictionary = ed.get("params", {})
-			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
-			if pen <= 0.0:
-				continue
-			return [pen, float(sp.get("melee_floor_in", sp.get("floor_in", CoreActivation.rules_core().combat_shroud_floor_in())))]
-	return []
+	var view := AiEv.rules_view(target)
+	view["game_system"] = RulesRegistry.system_of_unit(target)
+	view["faction_folder"] = RulesRegistry.faction_of_unit(target)
+	view["item_grants"] = grants if grants != null else BattleSim._granted_rules(target)
+	return CoreActivation.rules_core().captured_melee_shroud(view, rules_epoch)
 
 
 ## NML-1073 M2-0d ORACLE: the LIVE gate's answer for every ordered opposite-side pair over a

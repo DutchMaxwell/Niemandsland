@@ -67,15 +67,27 @@ func _move_unit_to(unit: GameUnit, spot: Vector3) -> void:
 		node.global_position += delta
 
 
-func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
-	assert_int(_lesson.current_index()).is_equal(0)
-	_main.left_panel_scroll.visible = true
+func _import_practice_army() -> void:
+	_main.hamburger_button.pressed.emit()
 	assert_bool(await _wait_index(1)).is_true()
 	await _main._on_lesson_action(PRACTICE_ARMY)
 	assert_bool(await _wait_index(2)).is_true()
+
+
+func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
+	assert_int(_lesson.current_index()).is_equal(0)
+	await _import_practice_army()
+	await get_tree().create_timer(0.25).timeout
+	assert_bool(_main.left_panel_scroll.visible).override_failure_message("Practice import left the tray covered").is_false()
 	for unit in _main.opr_army_manager.get_game_units_for_player(1):
 		_move_unit_to(unit, Vector3(0.0, 0.0, -18.0 * 0.0254))
 	assert_bool(await _wait_index(3)).is_true()
+	var prompt := _main.get_node("UI/LessonCard/Content/StepText") as Label
+	assert_str(prompt.text).contains("top-left menu")
+	_main.hamburger_button.pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	var start := _main.left_panel_scroll.find_child("StartGameButton", true, false) as Button
+	assert_bool(start.is_visible_in_tree()).is_true()
 	_main.opr_army_manager.set_game_phase(1)
 	var progress := SpielschuleProgress.new(TEST_CFG)
 	var deadline := Time.get_ticks_msec() + 2000
@@ -90,9 +102,50 @@ func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
 
 
 func test_idle_s03_stays_unfinished(timeout := 60000) -> void:
+	assert_bool(_main.terrain_overlay.deployment_zones_visible).is_true()
 	await get_tree().create_timer(3.0).timeout
 	var progress := SpielschuleProgress.new(TEST_CFG)
 	progress.load_from_disk()
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-03")).is_false()
 	await Boot.settle(get_tree())
+
+
+func test_deployment_starts_clear_and_dice_remain_reachable(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var rail := _main.get_node("UI/HUD/ToolRail") as ToolRail
+	var dice := rail.button(&"dice")
+	assert_bool(dice.is_visible_in_tree()).is_true()
+	assert_bool(rail.panel(&"dice").visible).is_false()
+	for opening in [true, false]:
+		var at := dice.get_global_rect().get_center()
+		Boot.motion_canvas(dice.get_viewport(), at)
+		Boot.click_canvas(dice.get_viewport(), at, true)
+		Boot.click_canvas(dice.get_viewport(), at, false)
+		await Boot.settle(get_tree())
+		assert_bool(rail.panel(&"dice").visible).is_equal(opening)
+	_main.dice_roller_control.show_faces([2, 5])
+	await Boot.settle(get_tree())
+	assert_bool(rail.panel(&"dice").is_visible_in_tree()).is_true()
+	assert_int(_lesson.current_index()).is_equal(0)
+
+
+func test_practice_army_keeps_scout_label_inside_deployment_view(timeout := 60000) -> void:
+	await _import_practice_army()
+	_main.opr_army_manager.settle_spawn_drop()
+	await Boot.settle(get_tree())
+	var tray: Node3D = _main.opr_army_manager.army_trays[1]
+	var label := tray.get_node("AmbushScoutLabel_Scout") as Label3D
+	assert_bool(label.is_visible_in_tree()).is_true()
+	var bounds := label.get_aabb()
+	assert_float(bounds.size.x).is_greater(0.0)
+	# Project the shipped widescreen view even when headless uses a square viewport.
+	var camera := _main.get_viewport().get_camera_3d() as Camera3D
+	var lens := Projection.create_perspective(camera.fov, 16.0 / 9.0, camera.near, camera.far)
+	var view := camera.global_transform.affine_inverse()
+	var whole := true
+	for i in 8:
+		var p := view * label.to_global(bounds.get_endpoint(i))
+		var clip := lens * Vector4(p.x, p.y, p.z, 1.0)
+		whole = whole and maxf(absf(clip.x), absf(clip.y)) < clip.w
+	assert_bool(whole).override_failure_message("Scout label crosses the deployment view edge").is_true()

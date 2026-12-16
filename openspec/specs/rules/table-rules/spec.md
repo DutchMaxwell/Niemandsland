@@ -182,3 +182,79 @@ with the player who activates next. A player with no remaining choice SHALL be s
 #### Scenario: Earlier recordings
 - **WHEN** a hotseat or online recording at rules epoch 142 or earlier replays
 - **THEN** each side still gets at most one opportunity that round and the replay is byte-identical
+
+### Requirement: A joined hero can supply the ranged Takedown choice
+
+GF Core Rules v3.6.1 p.2, Hero, lets a hero “deploy as part of one multi-model unit without
+another Hero”. GF Human Inquisition v3.6.1, Takedown, says “This model may pick any model in
+the target unit as its individual target for this weapon's attacks”.
+
+For a living joined hero with ranged Takedown against two or more living models, the core
+SHALL accept the usual model pick under the host unit's choice key.
+
+#### Scenario: An AI unit fires with a joined hero
+- **WHEN** Cyborg Henchmen shoot a multi-model target and only their joined Surveillance
+  Ministry Assassin carries a ranged Takedown weapon
+- **THEN** the automatic pick and the volley resolve without a refusal for a missing choice
+
+#### Scenario: A human selects a model
+- **WHEN** the same unit's player chooses a living target model for the hero's attack
+- **THEN** the hero's Takedown attack resolves against that model before the other weapons
+
+#### Scenario: No eligible pick
+- **WHEN** there is only one living target model or no living shooter with a ranged Takedown profile
+- **THEN** no ranged Takedown model choice opens and the unit's ordinary shots can still resolve
+
+### Requirement: Shooting after disembarking on an Advance
+
+GF Core Rules v3.6.1 p.2, Transport, allows exit using any move action, “staying fully within 6"
+when exiting.” The Advance entry on p.1 allows shooting after moving.
+
+When computer-controlled passengers disembark on an Advance, the exit SHALL use the move for
+that action. The rules core SHALL resolve shooting from the exit positions with the ordinary
+range, line of sight and target restrictions. Off-table storage SHALL contribute no move distance.
+
+#### Scenario: An eligible target after a legal exit
+- **WHEN** the entire unit exits fully within 6" of the transport with an eligible target in sight and range
+- **THEN** it may fire one normal volley from those positions without moving again
+
+#### Scenario: No eligible target after a legal exit
+- **WHEN** the passengers exit but have no eligible target from their new positions
+- **THEN** they do not fire
+
+#### Scenario: The whole unit cannot fit
+- **WHEN** no legal formation fits in the exit area
+- **THEN** the unit remains embarked and cannot fire at a unit outside
+
+### Requirement: Live AI deployment enemy-base filter matches v3.6 Scout, Vanguard, and mission-gate rules
+
+From rules epoch 144, `NmlCore.deploy_place` (`deployment::deploy_turn_for_enemies`) SHALL select the applicable
+placed enemy bases using the same v3.6 rule filter as whole-side deployment (`deployment::place_turn`): all enemy
+bases when mission distance gates are active, non-Scout enemy bases for a Scout without mission gates, and
+non-Vanguard enemy bases for a non-Scout Vanguard unit without mission gates.
+
+#### Scenario: Vanguard unit pushes past an enemy Vanguard unit under v3.6
+- **WHEN** a non-Scout Vanguard unit deploys via `NmlCore.deploy_place` at rules epoch 144 without mission gates and
+  the only nearby enemy unit also has Vanguard
+- **THEN** the enemy Vanguard base does not block the 9" Vanguard repositioning and the unit may reposition closer
+  than 9" to that enemy Vanguard base while remaining over 9" from any non-Vanguard enemy base
+
+#### Scenario: Vanguard unit still respects non-Vanguard enemy units
+- **WHEN** a non-Scout Vanguard unit deploys via `NmlCore.deploy_place` at rules epoch 144 without mission gates and
+  a non-Vanguard enemy unit stands ahead of its zone
+- **THEN** the Vanguard repositioning stays over 9" away from the non-Vanguard enemy base
+
+#### Scenario: Scout unit under mission distance gates respects all enemy units
+- **WHEN** a Scout unit deploys via `NmlCore.deploy_place` at rules epoch 144 while mission distance gates
+  (`min_from_enemy_in`) are active and an enemy Scout stands on the table
+- **THEN** the enemy Scout base is retained in the distance-gate check and is not stripped by the Scout exemption
+
+#### Scenario: Scout unit without mission gates ignores enemy Scouts
+- **WHEN** a Scout unit deploys via `NmlCore.deploy_place` at rules epoch 144 without mission gates and enemy units
+  include both Scout and non-Scout units
+- **THEN** the Scout ignores enemy Scout bases and stays over 9" away from non-Scout enemy bases
+
+#### Scenario: Earlier recordings replay byte-identically
+- **WHEN** `NmlCore.deploy_place` or `deployment::deploy_turn_for_enemies` runs at rules epoch 143 or earlier
+- **THEN** it applies the pre-144 Scout-only filter (`!(spec.scout && e.scout)`) and reproduces earlier placements
+  byte-identically

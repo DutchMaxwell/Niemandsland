@@ -1,6 +1,6 @@
 class_name LessonCard
 extends PanelContainer
-## One instruction at a time, centered below the top bar.
+## One instruction at a time, below the top bar or beside the open Battle Log.
 
 signal continue_pressed
 signal skip_pressed
@@ -10,6 +10,8 @@ signal action_pressed(fixture: String)
 
 var chapter_title := ""
 var _header: Label
+var _battle_log: BattleLogPanel
+var _beside_grid := false
 var _step_text: Label
 var _rule: Label
 var _progress: Label
@@ -24,10 +26,7 @@ var _stay: Button
 
 func _ready() -> void:
 	HouseStyle.apply(self)
-	anchor_left = 0.5
-	anchor_right = 0.5
-	offset_left = -210
-	offset_right = 210
+	set_beside_grid(false)
 	offset_top = 72
 	offset_bottom = 72
 	grow_vertical = Control.GROW_DIRECTION_END
@@ -74,6 +73,25 @@ func _add_button(parent: Control, node_name: String, text: String, variant: Stri
 	button.name = node_name
 	parent.add_child(button)
 	return button
+
+
+## Move the lesson beside the open log so the player can read both. The grid already
+## gives the card a dedicated column on the right.
+func bind_battle_log(panel: BattleLogPanel) -> void:
+	_battle_log = panel
+	panel.open_changed.connect(func(_open: bool) -> void: set_beside_grid(_beside_grid))
+	set_beside_grid(_beside_grid)
+
+
+## The editor's last column ends 20 px from the right edge, below its header.
+func set_beside_grid(beside: bool) -> void:
+	_beside_grid = beside
+	anchor_left = 1.0 if beside else 0.5
+	anchor_right = anchor_left
+	offset_right = -20 if beside else 210
+	if not beside and is_instance_valid(_battle_log) and _battle_log.is_open():
+		offset_right = _battle_log.offset_left - HouseStyle.GAP_ROW
+	offset_left = offset_right - 420
 
 
 func show_step(index: int, total: int, step: Dictionary) -> void:

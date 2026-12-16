@@ -17,7 +17,6 @@ var _lesson: LessonRunner
 
 
 func before_test() -> void:
-	CoreActivation._env = 1   # the explicit activation (the lesson teaches it)
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -37,7 +36,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
 	if FileAccess.file_exists(TEST_CFG):
@@ -82,6 +80,13 @@ func test_s_spell_five_steps_complete(timeout := 120000) -> void:
 	assert_object(alpha).is_not_null()
 	assert_object(target).is_not_null()
 	assert_int(alpha.casts_current).is_greater(0)
+	# Leave the token beside the lone model legible all the way around its base.
+	var ring := _lesson.find_child("SquadPulse_alpha", true, false) as MeshInstance3D
+	assert_object(ring).is_not_null()
+	if ring != null:
+		var base := SoloController.model_base_radius_m(alpha.get_alive_models()[0])
+		var clearance := ring.get_aabb().size.x * 0.5 - base
+		assert_float(clearance).is_greater(2.0 * RadialMenuController.TOKEN_RADIUS + 0.002)
 
 	# The card/hover seam the player uses: select the Archivist so the dock builds its card, then
 	# hover the spell link — the very mouse_entered the pointer fires, so broken hover wiring is RED.
@@ -103,6 +108,8 @@ func test_s_spell_five_steps_complete(timeout := 120000) -> void:
 	Flow.select(_main, alpha)
 	assert_bool(Flow.press(_main, "Activate")).override_failure_message("no Activate button on the Archivist's card").is_true()
 	assert_bool(await _wait_index(2)).override_failure_message("index=%d" % _lesson.current_index()).is_true()   # activation open
+	await _check_spell_list(alpha, target)
+	await _check_spell_refusal(alpha)
 	alpha.casts_current = 2
 	var entry: Dictionary = {}
 	for sp in SpellsRegistry.spells_for_unit(alpha):
@@ -143,3 +150,64 @@ func test_idle_s_spell_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-SPELL")).is_false()
 	await Boot.settle(get_tree())
+
+
+func _check_spell_refusal(caster: GameUnit) -> void:
+	var tokens := caster.casts_current
+	_main.solo_begin_cast(caster)
+	await Boot.settle(get_tree())
+	var choice: Button
+	for button in _main.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree() and button.text.begins_with("Psychic Terror  ("):
+			choice = button
+			break
+	assert_object(choice).is_not_null()
+	if choice == null:
+		return
+	assert_bool(choice.disabled).is_false()
+	choice.pressed.emit()
+	await Boot.settle(get_tree())
+	assert_int(_lesson.current_index()).is_equal(2)
+	assert_int(caster.casts_current).is_equal(tokens)
+	var notice := _main.get_node_or_null("UI/SoloActionToast") as Label
+	assert_object(notice).override_failure_message("No visible explanation after choosing an out-of-range spell").is_not_null()
+	if notice != null:
+		assert_bool(notice.is_visible_in_tree()).is_true()
+		var reason := "no legal target for Psychic Terror in 6\""
+		assert_str(notice.text).contains(reason)
+		assert_bool(_main.battle_log.entries().any(func(line: Dictionary) -> bool:
+			return reason in String(line.get("text", "")))).is_true()
+		assert_str(notice.text).contains("Cast again")
+		var card := _main.get_node("UI/LessonCard") as Control
+		assert_bool(card.get_global_rect().intersects(notice.get_global_rect())).is_false()
+
+
+func _check_spell_list(caster: GameUnit, target: GameUnit) -> void:
+	_main.solo_begin_cast(caster)
+	await Boot.settle(get_tree())
+	var prompt: PromptCard
+	for child in _main.get_children():
+		if child is SpellPickerDialog:
+			prompt = child.get_child(0) as PromptCard
+	assert_object(prompt).is_not_null()
+	if prompt == null:
+		return
+	var rect := (prompt.find_child("Card", true, false) as Control).get_global_rect()
+	var shield := prompt.get_node("Shield") as Control
+	var viewport := _main.get_viewport()
+	assert_bool(shield.get_global_rect().is_equal_approx(viewport.get_visible_rect())).is_true()
+	assert_int(shield.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	assert_bool(viewport.get_visible_rect().encloses(rect)).is_true()
+	assert_bool(rect.intersects((_main.get_node("UI/LessonCard") as Control).get_global_rect())).is_false()
+	var rail := _main.find_child("Rail", true, false) as Control
+	assert_bool(rect.intersects(rail.get_global_rect())).override_failure_message(
+		"Spell list overlaps the tools").is_false()
+	var hidden := 0
+	for unit in [caster, target]:
+		for model in unit.get_alive_models():
+			var point := viewport.get_camera_3d().unproject_position(model.node.global_position)
+			if rect.has_point(point):
+				hidden += 1
+	prompt.cancel_button.pressed.emit()
+	await Boot.settle(get_tree())
+	assert_int(hidden).override_failure_message("Spell list covers %d models" % hidden).is_zero()

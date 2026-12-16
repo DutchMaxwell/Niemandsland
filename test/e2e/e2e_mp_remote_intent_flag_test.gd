@@ -14,7 +14,6 @@ var _net: Node
 
 
 func before_test() -> void:
-	CoreActivation._env = 0   # the engine verbs are hidden from players (main.PLAYER_AUTO_VERBS_ENABLED = false): the Automodus rework must define their Activate door
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -29,7 +28,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	CoreActivation._env = -1
+	CoreActivation.reset_all(_main)
 	_end_session()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -73,6 +72,8 @@ func _run(actor_pid: int) -> void:
 	var actor := _unit(actor_pid, "Actor", Vector3.ZERO)
 	var foe := _unit(3 - actor_pid, "Foe", Vector3(14.0 * INCH, 0, 0))
 	foe.is_activated = true
+	if CoreActivation.is_lifecycle_unit(_main, actor):
+		await _main.core_activation_start(actor)
 	await _main._run_player_intent(actor, AiDecision.Action.ADVANCE, foe)
 	await E2EBoot.settle(get_tree())
 

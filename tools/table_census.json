@@ -42,29 +42,14 @@
     "move_research": [],
     "move_files": [],
     "sight": [],
-    "coherency": [
-      "scripts/solo/solo_controller.gd:_regroup_pick"
-    ],
+    "coherency": [],
     "round_flow": [],
-    "targeting": [
-      "scripts/solo/solo_controller.gd:effective_attacks"
-    ],
+    "targeting": [],
     "cover": [],
     "wounds": [],
     "morale": [],
     "objectives": [],
-    "movement": [
-      "scripts/movement_range_controller.gd:move_bands_for_props",
-      "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
-      "scripts/movement_range_controller.gd:_note_band_rule",
-      "scripts/movement_range_controller.gd:bands_for_model",
-      "scripts/movement_range_controller.gd:bands_for_unit_board",
-      "scripts/movement_range_controller.gd:ui_bands_for_model",
-      "scripts/movement_range_controller.gd:_with_human_move_rules",
-      "scripts/movement_range_controller.gd:_with_bounding",
-      "scripts/movement_range_controller.gd:_with_musician",
-      "scripts/movement_range_controller.gd:_activation_bands"
-    ]
+    "movement": []
   },
   "ai_layer": {
     "scripts/solo/mission_catalog.gd:vip_start": "The AI defender's default VIP spot (also the human's when he skips the pick): its own edge's centre line, 3 inches in, one legal spot inside the book's 6-inch edge band; a choice, not a rule outcome",
@@ -139,7 +124,8 @@
     "scripts/solo/ai_ev.gd:SIX_P": "The chance of a six for the AI's estimates (profile_ev, block_chance, charge_score); it rolls nothing.",
     "scripts/solo/ai_ev.gd:REGENERATION_TARGET": "The default Regeneration target of the AI's estimates (profile_ev, ravage_ev, impact_ev, AiSpell.spell_damage_ev) when the context names none; the core rolls Regeneration.",
     "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER": "The reference defender of the AI's shooter/fighter classification and the empty estimate context (classify, ctx_for); a convention, not a rule value.",
-    "scripts/solo/ai_ev.gd:versatile_enabled": "Measurement seam of the AI's estimate: the arena's NML_VERSATILE=0 leg stops stamp_sergeant from stamping Versatile Attack; the core never reads it."
+    "scripts/solo/ai_ev.gd:versatile_enabled": "Measurement seam of the AI's estimate: the arena's NML_VERSATILE=0 leg stops stamp_sergeant from stamping Versatile Attack; the core never reads it.",
+    "scripts/solo/solo_controller.gd:_regroup_prefers_rush": "The AI prefers Advance and only tries a longer Rush if the core refuses Advance or reports that the unit remains torn."
   },
   "sweeps": {
     "shoot_target": {
@@ -196,6 +182,7 @@
         "scripts/hud/arrival_card.gd:_text": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:set_done": "HUD arrival card: marks a step done (no production caller)",
         "scripts/hud/arrival_card.gd:set_flags": "HUD arrival card: shows the current step, decides nothing",
+        "scripts/hud/arrival_card.gd:set_line_enabled": "HUD arrival card: displays whether a line accepts input, decides nothing",
         "scripts/hud/arrival_card.gd:set_lines": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:state": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/table_arrival.gd:_deploying": "HUD arrival card: shows the current step, decides nothing",
@@ -230,10 +217,12 @@
         "scripts/main.gd:_solo_await_resolution_idle": "waits for an open prompt to close, decides nothing",
         "scripts/main.gd:_solo_beacon_reads_of": "packs a unit's and its attached heroes' model positions and hands them with the core's beacon points to SoloController.beacon_reads_of (the core door beacon_reads); decides nothing",
         "scripts/main.gd:_solo_deploy_panel_relayout": "deployment panel: shows a prompt and relays the click",
+        "scripts/main.gd:_solo_deploy_first_hint": "formats the first mission role for the deployment prompt and log, decides nothing",
         "scripts/main.gd:_solo_deploy_side_prompt": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_drag": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_hide": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_show": "deployment panel: shows a prompt and relays the click",
+        "scripts/terrain_overlay.gd:set_deployment_preview": "deployment panel: previews the zone meshes for the edge choice, decides nothing",
         "scripts/main.gd:_solo_human_zone_is_neg_z": "reads which table edge the overlay shows as the player's",
         "scripts/main.gd:_solo_lock_table_to_units": "limits the mouse to the units a prompt names",
         "scripts/main.gd:_solo_log_scout_deployment": "builds a log or prompt text from values other functions decided",
@@ -253,11 +242,12 @@
         "scripts/main.gd:_table_warn_deployment": "shows the refusal the core door deploy_break returned (through table_deploy_break)",
         "scripts/main.gd:_units_still_on_tray": "packs each unit's facts for the core door deploy_start_refusal and maps its answer back",
         "scripts/main.gd:_tray_names": "builds a log or prompt text from values other functions decided",
+        "scripts/main.gd:_solo_place_core_layout": "passes the board and mission to objectives_generate and syncs its positions to the table and map editor; decides nothing",
         "scripts/main.gd:core_objectives_generate": "packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing",
         "scripts/main.gd:_reinforcement_model_radius": "reads the original model's base radius (the default radius when that model is gone) for the arrival query and the placement ghost; decides nothing",
         "scripts/main.gd:_reinforcement_blockers": "packs every standing model's facts (side, base radius, position, reserve and embarked flags) for the core door reinforcement_blockers and returns its circles (which bases block the returning copy, and with which radius); decides nothing",
         "scripts/main.gd:_reinforcement_pick_spots": "routes the returning copy's landing between the core's arrival spots (_core_arrival_spots), the owner's machine (_reinforcement_owner_spots) and the human placement ghost (_reinforcement_human_ghost), asking the core door deploy_unit_kind for the landing flag; the max base radius it hands on is measuring, not a rule; decides nothing",
-        "scripts/main.gd:_solo_defender_places_markers": "carries out the core door objectives_generate (count roll, layout, spots) when the catalog names the defender as placer and the AI defends: draws the markers, hands them to the deployment gates and logs; decides nothing",
+        "scripts/main.gd:_solo_defender_places_markers": "uses objectives_generate for a defending AI or a human defender on an empty table when the catalog assigns placement to the defender. Draws and logs the core layout and passes it to deployment",
         "scripts/main.gd:_solo_mission_rounds": "reads the mission's round count from the catalog (SOLO_GAME_ROUNDS when none); decides nothing",
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
         "scripts/main.gd:_solo_total_rounds": "the live match length the catalog set, or SOLO_GAME_ROUNDS; decides nothing",
@@ -445,10 +435,11 @@
         "round_flow"
       ],
       "adapters": {
-        "scripts/main.gd:_solo_end_round": "books the round end and begin through the core doors round_end / round_begin, ends the game on the core door final_round, runs the round-start beats and takes the side on turn from the core door first_turn; the rest is the summary, the peer broadcast and the AI pump; decides nothing",
+        "scripts/main.gd:_solo_end_round": "books round_end and round_begin, ends the game on the core door final_round and checkpoints the pending start for the round autosave; decides nothing",
         "scripts/main.gd:_solo_final_round_active": "names the final round on the Next Round button from the core door final_round; UI text, decides nothing",
         "scripts/main.gd:_solo_mobile_marker_round_start": "asks the core door marker_walks which mission markers walk and vip_walk_z where to, then hands the point to the defender's click prompt or applies the core's point; decides nothing",
         "scripts/main.gd:_solo_round_start": "runs the round-start beats of the solo and the both-AI table in the order the core door round_start_beats names (SoloController.round_start_beats); each beat is its own function; decides nothing",
+        "scripts/main.gd:_solo_start_round_and_open": "awaits the round-start beats on advance and resume, then asks first_turn for the opener and runs the AI pump; decides nothing",
         "scripts/solo/core_activation.gd:activation_pool": "packs one owner's on-table facts for activation_set, declining unrepresented sets as a whole; decides no eligibility",
         "scripts/solo/solo_controller.gd:eligible_ai_units": "lists the AI side's units through eligible_units_for; decides nothing",
         "scripts/solo/solo_controller.gd:eligible_units_for": "resolves ordered activation_set IDs or asks the scalar door for every unit of an unsupported set; decides nothing",
@@ -517,7 +508,8 @@
       "adapters": {
         "scripts/solo/solo_controller.gd:_regroup_land": "lands the core move door's Regroup answer through CoreActivation.land_move, or holds the unit with the core's refusal reason when the answer is not ok; decides nothing",
         "scripts/solo/solo_controller.gd:_regroup_hold": "words and counts the core move door's refusal of a Regroup gather (the unit holds); decides nothing",
-        "scripts/solo/solo_controller.gd:_act_regroup": "Lands and reports the gather chosen by _regroup_pick. Asks NmlCore.rush_blocks_shooting before forwarding the target pick and cast plan. The action and epoch checks only name the move in the report and log."
+        "scripts/solo/solo_controller.gd:_act_regroup": "Lands and reports the gather chosen by _regroup_pick. Asks NmlCore.rush_blocks_shooting before forwarding the target pick and cast plan. The action and epoch checks only name the move in the report and log.",
+        "scripts/solo/solo_controller.gd:_regroup_pick": "Queries activation bands and NmlCore.unit_move on one board. The AI preference requests a second gather. Only an accepted core answer replaces the first. Releases the board."
       }
     },
     "targeting": {
@@ -529,7 +521,8 @@
         "scripts/main.gd:_solo_log_own_gap_refusal": "rules-must-log line for the own-gap shooting refusal (Who Can Shoot); words the refusal, decides nothing",
         "scripts/solo/solo_controller.gd:scaled_attacks_report": "packs raw living-model weapon entries for NmlCore.combat_scaled_attacks_report, emits the dead-weapon alarm on the core's no_living_bearers code, and words the silence code; decides nothing",
         "scripts/solo/solo_controller.gd:_volley_silence": "words the core's VolleySilence code for the battle log; decides nothing",
-        "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing"
+        "scripts/main.gd:_solo_own_gap_refused": "the condition for naming the own-gap refusal in the log (the refusal itself is sighted == 0 in _solo_shot_eligibility); decides nothing",
+        "scripts/solo/solo_controller.gd:effective_attacks": "Forwards the base attack count, living models and starting size to NmlCore.combat_effective_attacks. The core scales and rounds the result."
       }
     },
     "movement": {
@@ -553,8 +546,15 @@
         "scripts/solo/core_activation.gd:charge_from_in": "Packs living base rows (host plus joined heroes, with pre-drag start_xz) for NmlCore.charge_from_in; decides nothing.",
         "scripts/solo/solo_controller.gd:sim_move_bands": "Forwards raw bands and the bearer bonus to NmlCore.simulation_bands while recording the board.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
-        "scripts/movement_range_controller.gd:_grounded_in_terrain": "Packs activation positions, per-model radii, props fallback radius and rules_epoch for NmlCore.grounded_in_terrain (terrain::grounded_in_terrain_at_epoch) and writes the band_trace wording once; decides nothing.",
-        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing."
+        "scripts/movement_range_controller.gd:_band_terrain": "Packs the activation sampler, positions, radii and fallback radius for NmlCore.registry_move_bands. The core decides when to sample and returns the verdict.",
+        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing.",
+        "scripts/movement_range_controller.gd:bands_for_model": "Resolves model properties, warns by node name if missing and forwards the selected model to _activation_bands.",
+        "scripts/movement_range_controller.gd:bands_for_unit_board": "Takes properties from the first valid node and packs all supplied positions and radii in order when terrain sampling is available. Forwards to move_bands_for_props and flushes once.",
+        "scripts/movement_range_controller.gd:_activation_bands": "Packs only the selected model position with a valid terrain sampler. Forwards to move_bands_for_props and flushes once.",
+        "scripts/movement_range_controller.gd:move_bands_for_props": "Pairs core-normalized names and printed movement with registry rows, stamps, spells and terrain. Reports rejection and copies the bands, ordered names and trace from NmlCore.registry_move_bands.",
+        "scripts/movement_range_controller.gd:move_band_rule_names_for_props": "Returns the ordered names from the same raw movement query for the human and solo logs.",
+        "scripts/movement_range_controller.gd:ui_bands_for_model": "Passes the selected model bands and unit to the human preview for the drag cap.",
+        "scripts/movement_range_controller.gd:_with_human_move_rules": "Forwards raw bands, the Musician bonus and maximum Bounding reach to NmlCore.human_preview_bands for the rings and drag cap."
       }
     },
     "weapon_profiles": {
@@ -1115,6 +1115,7 @@
       "scripts/solo/solo_controller.gd:_no_shot_reason",
       "scripts/solo/solo_controller.gd:_plan_for_round",
       "scripts/solo/solo_controller.gd:_repel_ambush_note",
+      "scripts/solo/solo_controller.gd:_second_wind_pool",
       "scripts/solo/solo_controller.gd:_solve_position",
       "scripts/solo/solo_controller.gd:_spacing_zones_world",
       "scripts/solo/solo_controller.gd:_sticky_move_target",
@@ -1133,7 +1134,6 @@
       "scripts/solo/solo_controller.gd:mission_reserve_round",
       "scripts/solo/solo_controller.gd:nearest_human_unit",
       "scripts/solo/solo_controller.gd:nearest_hurtable_enemy",
-      "scripts/solo/solo_controller.gd:second_wind_candidate",
       "scripts/solo/solo_controller.gd:set_aside_ambush",
       "scripts/solo/solo_controller.gd:spell_candidates",
       "tools/position_parity.gd:<file>"
@@ -1378,6 +1378,10 @@
       "scripts/main.gd:_solo_pick_wound_slots"
     ],
     "scripts/main.gd:_solo_round_start": [
+      "scripts/main.gd:_solo_start_round_and_open"
+    ],
+    "scripts/main.gd:_solo_start_round_and_open": [
+      "scripts/main.gd:_on_load_completed",
       "scripts/main.gd:_solo_end_round"
     ],
     "scripts/main.gd:_solo_shred_facet_applies": [
@@ -1395,6 +1399,7 @@
       "scripts/main.gd:_solo_capture_for_morale",
       "scripts/main.gd:_solo_core_round_end",
       "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_final_round_active",
       "scripts/main.gd:_solo_run_both_ai_game",
       "scripts/main.gd:_solo_show_game_summary"
     ],
@@ -1438,16 +1443,16 @@
     ],
     "scripts/solo/solo_controller.gd:eligible_ai_units": [
       "scripts/main.gd:_solo_after_activation",
-      "scripts/main.gd:_solo_end_round",
       "scripts/main.gd:_solo_pump",
       "scripts/main.gd:_solo_side_has_eligible",
+      "scripts/main.gd:_solo_start_round_and_open",
       "scripts/solo/solo_controller.gd:activate_next_ai_unit",
       "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
       "scripts/solo/solo_controller.gd:peek_next_ai_unit"
     ],
     "scripts/solo/solo_controller.gd:eligible_units_for": [
       "scripts/main.gd:_solo_after_activation",
-      "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_start_round_and_open",
       "scripts/main.gd:solo_begin_pass",
       "scripts/solo/solo_controller.gd:coordinate_candidates",
       "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
@@ -1455,7 +1460,7 @@
       "scripts/solo/solo_controller.gd:units_left_for"
     ],
     "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
-      "scripts/main.gd:_solo_end_round"
+      "scripts/main.gd:_solo_start_round_and_open"
     ],
     "scripts/two_human_turn.gd:after_activation": [
       "scripts/main.gd:hotseat_record_activation"
@@ -1483,39 +1488,12 @@
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
     ],
-    "scripts/movement_range_controller.gd:_note_band_rule": [
-      "scripts/movement_range_controller.gd:move_bands_for_props"
-    ],
-    "scripts/movement_range_controller.gd:_with_bounding": [
-      "scripts/movement_range_controller.gd:_with_human_move_rules"
-    ],
-    "scripts/movement_range_controller.gd:_with_human_move_rules": [
-      "scripts/movement_range_controller.gd:_build_indicator",
-      "scripts/movement_range_controller.gd:ui_bands_for_model"
-    ],
-    "scripts/movement_range_controller.gd:_with_musician": [
-      "scripts/movement_range_controller.gd:_with_human_move_rules"
-    ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",
       "scripts/object_manager.gd:_human_bands"
     ],
     "scripts/movement_range_controller.gd:bands_for_unit_board": [
       "scripts/solo/solo_controller.gd:move_bands_for_unit"
-    ],
-    "scripts/movement_range_controller.gd:move_band_rule_names_for_props": [
-      "scripts/main.gd:_on_battle_log_dropped",
-      "scripts/solo/solo_controller.gd:execute_intent"
-    ],
-    "scripts/movement_range_controller.gd:move_bands_for_props": [
-      "scripts/movement_range_controller.gd:_activation_bands",
-      "scripts/movement_range_controller.gd:bands_for_unit_board",
-      "scripts/movement_range_controller.gd:move_band_rule_names_for_props",
-      "scripts/solo/solo_controller.gd:move_bands_for_unit",
-      "tools/prose_gate.gd:_reading"
-    ],
-    "scripts/movement_range_controller.gd:ui_bands_for_model": [
-      "scripts/object_manager.gd:_human_bands"
     ]
   },
   "owners": {
@@ -1566,7 +1544,7 @@
         "scripts/radial_menu_controller.gd:_solo_begin_spot": "beats_spot",
         "scripts/main.gd:_on_units_dropped": "beats_strafing",
         "scripts/main.gd:_solo_human_strafing": "beats_strafing",
-        "scripts/main.gd:_solo_end_round": "beats_round_start"
+        "scripts/main.gd:_solo_start_round_and_open": "beats_round_start"
       },
       "move_tree": {
         "scripts/main.gd:_run_solo_ai_turn": "move_tree_decision",
@@ -1602,7 +1580,7 @@
       "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_damage_ev spell_modifier_delta"
     },
     "scripts/solo/battle_sim.gd": {
-      "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _unit_profile _vec3_of capture carries_command cast_phase_enabled core_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
+      "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _unit_profile _vec3_of capture carries_command cast_phase_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
       "table_live": "profile_enabled"
     }
   }

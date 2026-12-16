@@ -30,6 +30,9 @@ var _lines_label: Label = null
 var _pause_btn: Button = null
 var _fade: Tween = null
 var _placed := false
+var _moved := false
+var _battle_log: BattleLogPanel
+var _lesson_layout := false
 var _drag_start := Vector2.INF
 var _drag_offset := Vector2.ZERO
 var _dragging := false
@@ -91,6 +94,7 @@ func activation_end() -> void:
 	_fade = create_tween()
 	_fade.tween_interval(maxf(hold_s, 1.0))
 	_fade.tween_property(_panel, "modulate:a", 0.0, 0.5)
+	_fade.tween_callback(_panel.hide)   # A transparent Control still intercepts pointer input.
 
 
 ## Click semantics: browsing → back to live; live hold → advance now.
@@ -147,6 +151,13 @@ func _render() -> void:
 	_lines_label.text = body.strip_edges()
 	if not _placed:
 		_placed = true
+		# The left column has 750 px at the minimum canvas width, including panel padding.
+		_lines_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if _lesson_layout else TextServer.AUTOWRAP_OFF
+		_lines_label.custom_minimum_size.x = 600 if _lesson_layout else 0
+		call_deferred("_place_default")
+	elif not _lesson_layout and not _moved:
+		# A wider phase grows right over the dice tray unless we centre it again.
+		# With the log open it may need the other side of the log.
 		call_deferred("_place_default")
 
 
@@ -155,11 +166,42 @@ func _render() -> void:
 const DEFAULT_TOP := 172.0
 
 
+## The instructions and Continue occupy the centre in Game School. Start beside them
+## and keep the player's drag position until leaving the lesson.
+func set_lesson_layout(on: bool) -> void:
+	if _lesson_layout == on:
+		return
+	_lesson_layout = on
+	_placed = false
+	_moved = false
+
+
+func bind_battle_log(panel: BattleLogPanel) -> void:
+	_battle_log = panel
+	panel.visibility_changed.connect(_place_default, CONNECT_DEFERRED)
+	panel.resized.connect(_place_default, CONNECT_DEFERRED)
+
+
 func _place_default() -> void:
-	if _panel == null or not is_instance_valid(_panel):
+	if _moved or not is_instance_valid(_panel):
+		return
+	_panel.reset_size()
+	if _lesson_layout:
+		_panel.position = Vector2(14, 72)
 		return
 	var vp := _panel.get_viewport_rect().size
-	_panel.position = Vector2((vp.x - _panel.size.x) * 0.5, DEFAULT_TOP)
+	var pos := Vector2((vp.x - _panel.size.x) * 0.5, DEFAULT_TOP)
+	if is_instance_valid(_battle_log) and _battle_log.is_visible_in_tree():
+		var log_rect := _battle_log.get_global_rect()
+		var left := log_rect.position.x - HouseStyle.GAP_SECTION - _panel.size.x
+		var right := log_rect.end.x + HouseStyle.GAP_SECTION
+		if left >= 0:
+			pos.x = left
+		elif right + _panel.size.x <= vp.x:
+			pos.x = right
+		else:
+			pos.y = maxf(pos.y, log_rect.end.y + HouseStyle.GAP_SECTION)
+	_panel.position = pos
 
 
 func _ensure_panel() -> void:
@@ -221,4 +263,5 @@ func _card_input(ev: InputEvent) -> void:
 		var d := _panel.get_global_mouse_position() - _drag_start
 		if _dragging or d.length() > 6.0:
 			_dragging = true
+			_moved = true
 			_panel.position = _drag_offset + d

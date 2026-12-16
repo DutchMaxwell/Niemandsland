@@ -63,6 +63,22 @@ func test_assistance_is_clear_before_the_first_activation(timeout := 60000) -> v
 	assert_int(_lesson.current_index()).is_equal(0)
 
 
+func test_casualty_notice_clears_the_lesson_card(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var target: GameUnit = _main.opr_army_manager.get_game_units_for_player(1)[0]
+	var outcome := CoreActivation.volley_outcome(target, 2, 1, 1)
+	SoloHarness.show_explanation(_main, outcome)
+	await Boot.settle(get_tree())
+	var notice := _main.get_node("UI/SoloActionToast") as Label
+	assert_bool(card.is_visible_in_tree() and notice.is_visible_in_tree()).is_true()
+	assert_str(notice.text).is_equal(outcome)
+	assert_float(notice.get_global_rect().position.y).is_greater(card.get_global_rect().end.y)
+	card.hide()
+	SoloHarness.show_explanation(_main, outcome)
+	assert_float(notice.position.y).is_equal(float(_main.STATUS_LANE_TOAST))
+
+
 func test_finale_card_names_each_result_from_the_players_side(timeout := 60000) -> void:
 	var card := _main.get_node("UI/LessonCard") as LessonCard
 	for owner in [1, 2, 0]:
@@ -132,3 +148,64 @@ func test_skipping_the_only_step_does_not_award_a_result(timeout := 60000) -> vo
 	assert_bool(progress.is_skipped("S-10")).is_true()
 	assert_str(card.get_node("Content/StepText").text).contains("Chapter skipped")
 	assert_bool(card.get_node("Content/ChapterListButton").is_visible_in_tree()).is_true()
+
+
+func test_finale_starts_in_play_with_zones_hidden_but_still_toggleable(timeout := 60000) -> void:
+	var overlay = _main.terrain_overlay
+	var toggle: CheckBox = _main.deployment_zone_check
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_false()
+	assert_int(overlay.deployment_zone_meshes.size()).is_greater(0)
+	assert_bool(overlay.deployment_zones_visible).is_false()
+	assert_bool(toggle.button_pressed).is_false()
+	for showing in [true, false]:
+		toggle.button_pressed = showing
+		await Boot.settle(get_tree())
+		assert_bool(overlay.deployment_zones_visible).is_equal(showing)
+		for mesh in overlay.deployment_zone_meshes:
+			assert_bool(mesh.visible).is_equal(showing)
+	assert_int(_lesson.current_index()).is_equal(0)
+
+
+func test_ai_reply_returns_the_players_view(timeout := 60000) -> void:
+	# Fix the opening reply and resolve saves without waiting on a player dialog.
+	_main.seed_tray_rng(7)
+	_main.solo_controller._rng.seed = 7
+	SoloHarness.auto_saves(_main)
+	var pivot: Node3D = _main.camera_pivot
+	var centre := pivot.global_position + Vector3.RIGHT * 0.05
+	pivot.focus_on(centre)
+	await get_tree().process_frame
+	var zoom: float = pivot.get_zoom()
+	assert_object(await SoloHarness.activate_one_ai(_main)).is_not_null()
+	await get_tree().process_frame
+	assert_bool(pivot.global_position.is_equal_approx(centre)).override_failure_message(
+		"AI reply left the view at %s instead of %s" % [pivot.global_position, centre]).is_true()
+	assert_float(pivot.get_zoom()).is_equal_approx(zoom, 0.001)
+
+
+func test_player_pan_during_the_reply_takes_priority(timeout := 60000) -> void:
+	var pivot: Node3D = _main.camera_pivot
+	var restore: Callable = pivot.focus_for_reply(Vector3.FORWARD * 0.3)
+	await get_tree().process_frame
+	assert_bool(pivot.global_position.is_equal_approx(Vector3.FORWARD * 0.3)).is_true()
+	var chosen := Vector3.RIGHT * 0.15
+	pivot.focus_on(chosen)
+	restore.call()
+	await get_tree().process_frame
+	assert_bool(pivot.global_position.is_equal_approx(chosen)).is_true()
+
+
+func test_table_warning_clears_the_lesson_even_after_the_card_grows(timeout := 60000) -> void:
+	await Boot.settle(get_tree())
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var warning := "Destroyers stand too close to the enemy. Move them beyond the ring."
+	SoloHarness.show_notice(_main, warning)
+	var notice: Label
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == warning:
+			notice = child
+	assert_bool(is_instance_valid(notice) and notice.is_visible_in_tree()).is_true()
+	assert_float(notice.get_global_rect().position.y).is_greater(card.get_global_rect().end.y)
+	card.custom_minimum_size.y = card.size.y + 48.0
+	await Boot.settle(get_tree())
+	assert_float(notice.get_global_rect().position.y).is_greater(card.get_global_rect().end.y)

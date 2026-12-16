@@ -138,6 +138,17 @@ func focus_on(world_pos: Vector3) -> void:
 	_mark_dirty()
 
 
+## Watch the acting unit, then return to the previous centre unless the player panned.
+## Use the target because a focus request can still be waiting for its first frame.
+func focus_for_reply(world_pos: Vector3) -> Callable:
+	var previous := _target_position
+	focus_on(world_pos)
+	return func() -> void:
+		if _target_position.is_equal_approx(world_pos):
+			# The next activation can start before the next camera process tick.
+			frame_view(previous, get_zoom())
+
+
 ## Check if mouse is over a scrollable UI element (to prevent zoom when scrolling menus).
 ##
 ## SURVIVES the move to _unhandled_input, unlike every other hand-rolled UI guard in this project.
@@ -358,6 +369,14 @@ func reset_view() -> void:
 func set_zoom(zoom: float) -> void:
 	_current_zoom = clamp(zoom, min_zoom, max_zoom)
 	_mark_dirty()
+
+
+## Set the orbit centre and distance in metres before a caller records the opening view.
+func frame_view(centre: Vector3, distance_m: float) -> void:
+	focus_on(centre)
+	set_zoom(distance_m)
+	_apply_camera_transform()
+	_transform_dirty = false
 
 
 ## Get current zoom level
