@@ -733,3 +733,9 @@ static func attack_wedges(main: Node, unit: GameUnit) -> Array:
 
 static func tray_rng_state(main: Node) -> int:
 	return main._tray_rng.state
+
+
+## Ask the AI volley's actual per-weapon target picker with the movement report it receives.
+static func volley_target(main: Node, unit: GameUnit, profile: Dictionary, moved: bool) -> GameUnit:
+	var overlay := AiTargeting.weapon_overlay(profile.get("rules", []))
+	return main._solo_pick_overlay_target(unit, overlay, profile.range_in, profile, not moved)

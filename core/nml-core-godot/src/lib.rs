@@ -839,6 +839,13 @@ impl NmlCore {
         GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
 
+    /// Positions in metres, host models followed by joined heroes in table order.
+    #[func]
+    fn intent_moved(&self, action: i64, before: PackedVector3Array, after: PackedVector3Array) -> bool {
+        let points = |rows: &PackedVector3Array| rows.as_slice().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>();
+        nml_core::sim::intent_moved(action, &points(&before), &points(&after))
+    }
+
     /// Ordered [path index, moved round] pairs for the animation's model owners.
     #[func]
     fn animated_move_stamps(&self, round: i64, owners: PackedInt64Array) -> PackedInt64Array {

@@ -7780,6 +7780,19 @@ pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, targe
     (indirect && waiver) || own_grant || target_grant
 }
 
+/// The ordinary intent's movement report for Indirect sight (GF 3.6.1 pp. 1–2).
+/// Preserve the table's stationary Advance/Rush reading over the living joined chain.
+/// Widen the Vector3 length before comparing it to the table's f64 cutoff.
+pub fn intent_moved(kind: i64, before: &[V3], after: &[V3]) -> bool {
+    match kind {
+        HOLD => false,
+        ADVANCE | RUSH => before.len() != after.len() || before.iter().zip(after).any(|(&start, &end)| {
+            f64::from(geom::length(geom::sub(end, start))) > 0.0005
+        }),
+        _ => true,
+    }
+}
+
 /// The shooting fields of the table's settled action intent.
 pub struct FireIntent {
     pub kind: i64,
@@ -15930,6 +15943,25 @@ mod d6a_tests {
         // RED for the whole rung: answering `alive` instead of `sighted` gives
         // the count this port drew before D6a, and it is a different number.
         assert_ne!(bearer_scaled_attacks(&rifle, 5, 5, 3, None), bearer_scaled_attacks(&rifle, 5, 5, 5, None));
+    }
+
+    #[test]
+    fn movement_report_uses_the_settled_chain_only_for_advance_and_rush() {
+        let start = [[0.0; 3], [0.1, 0.0, 0.0]];
+        let edge = 0.0005_f32;
+        let shifted = |y| [start[0], [0.1, y, 0.0]];
+        for action in [ADVANCE, RUSH] {
+            assert!(!intent_moved(action, &start, &start));
+            assert!(!intent_moved(action, &start, &shifted(edge.next_down())));
+            assert!(intent_moved(action, &start, &shifted(edge)));
+            assert!(intent_moved(action, &start, &shifted(edge.next_up())));
+            assert!(intent_moved(action, &start, &start[..1]));
+            assert!(intent_moved(action, &start[..1], &start));
+            assert!(intent_moved(action, &start, &[[0.0004, 0.0, 0.0004], start[1]]));
+        }
+        assert!(!intent_moved(HOLD, &start, &shifted(0.1)));
+        assert!(intent_moved(CHARGE, &start, &start));
+        assert!(intent_moved(4, &start, &start)); // Kite
     }
 
     #[test]
