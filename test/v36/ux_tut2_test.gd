@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## UX-TUT2: the tutorial board and the 11 Game School lesson saves are built from the rules 3.6 practice
+## UX-TUT2: the tutorial board and the Game School lesson saves are built from the rules 3.6 practice
 ## armies and carry the 3.6 stamp. Denied names = UX-TUT1's list; a save also holds names as rule-list
 ## entries and dictionary keys, so this walker reads those too.
 
@@ -55,15 +55,19 @@ static func _centre_in(unit: Dictionary) -> Vector2:
 
 
 func test_saves_load_carry_units_and_the_3_6_stamp() -> void:
-	assert_int(_files().size()).is_equal(12)
+	var paths := _files()
+	var classic := paths.filter(func(path: String) -> bool: return not path.get_file().begins_with("p_"))
+	assert_int(classic.size()).is_equal(12)
 	var build_rules := OPRApiClient.rules_core_version("gf").substr(0, 3)
-	for path in _files():
+	for path in paths:
 		var save := _load(path)
 		assert_str(str(save.get("rules_version", "")).substr(0, 3)).override_failure_message("%s: stamp" % path).is_equal(build_rules)
 		var found := {}
 		_names(save, found)
 		if not save.get("game_units", []).is_empty():
-			assert_bool(found.has("Battle Brothers") or found.has("Warriors")) \
+			var fantasy: bool = save.get("game_state", {}).get("game_system") == "aof"
+			var has_unit := found.has("Geckos") if fantasy else found.has("Battle Brothers") or found.has("Warriors")
+			assert_bool(has_unit) \
 				.override_failure_message("%s: no core unit name found, the walker sees nothing" % path).is_true()
 
 

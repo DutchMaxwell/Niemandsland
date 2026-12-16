@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 const SAVE_PATH := "user://w1_1c_rules_stamp_probe.nml"
 const BUNDLED_SCENARIOS := "res://assets/tutorial/scenarios/"
 const BUNDLED_BOARD := "res://assets/tutorial/tutorial_board.nml"
-const BUNDLED_COUNT := 12  # 11 lesson scenarios + the tutorial board
+const CLASSIC_COUNT := 12  # 11 lesson scenarios + the tutorial board
 
 var _failures: Array = []
 var _completed := 0
@@ -129,7 +129,10 @@ func test_every_bundled_save_carries_this_builds_rules() -> void:
 	for file: String in DirAccess.get_files_at(BUNDLED_SCENARIOS):
 		if file.ends_with(".nml"):
 			paths.append(BUNDLED_SCENARIOS + file)
-	assert_int(paths.size()).is_equal(BUNDLED_COUNT)
+	# The board and eleven original scenarios must still be present. Each new practice
+	# save has a required path in the deployment suite. Check the stamp on both sets.
+	var classic := paths.filter(func(path: String) -> bool: return not path.get_file().begins_with("p_"))
+	assert_int(classic.size()).is_equal(CLASSIC_COUNT)
 	var wrong: Array = []
 	for path: String in paths:
 		var state: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
