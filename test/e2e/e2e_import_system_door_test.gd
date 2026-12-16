@@ -51,3 +51,43 @@ func test_a_gf_list_is_refused_on_an_aofs_table_and_an_aofs_list_imports() -> vo
 	await E2EBoot.settle(get_tree())
 	assert_bool(_main.opr_army_manager.armies.has(1)).override_failure_message("the table's own system was refused").is_true()
 	assert_int(_refusals()).is_equal(1)
+
+class LocalLists extends OPRApiClient:
+	func import_from_share_link(link: String) -> OPRArmy:
+		var army := OPRArmy.new()
+		army.name = link
+		army.game_system_abbrev = "aof" if link == "Fantasy" else "gf"
+		var unit := OPRUnit.new()
+		unit.name = "Patrol"
+		army.units.append(unit)
+		return army
+
+
+func test_recent_lists_only_remember_the_army_the_table_accepted() -> void:
+	const PATH := "user://recent_table_admission_test.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	assert_bool(_main.set_table_system("gf", "P1")).is_true()
+	var dialog: OPRImportDialog = _main.opr_import_dialog
+	dialog.recent_path = PATH
+	dialog.api_client = LocalLists.new()
+	dialog.add_child(dialog.api_client)
+	for i in 5:
+		RecentArmyLists.remember({"link": "prior%d" % i}, PATH)
+	var before := RecentArmyLists.load_all(PATH)
+	dialog.share_link_input.text = "Fantasy"
+	await dialog._on_fetch_from_link()
+	dialog.import_btn.pressed.emit()
+	await E2EBoot.settle(get_tree())
+	assert_int(_refusals()).is_equal(1)
+	assert_bool(_main.opr_army_manager.armies.has(1)).is_false()
+	assert_array(RecentArmyLists.load_all(PATH)).is_equal(before)
+	dialog.share_link_input.text = "Accepted"
+	await dialog._on_fetch_from_link()
+	dialog.import_btn.pressed.emit()
+	await _runner.simulate_frames(12)
+	assert_bool(_main.opr_army_manager.armies.has(1)).is_true()
+	var recent := RecentArmyLists.load_all(PATH)
+	assert_int(recent.size()).is_equal(5)
+	assert_str(recent[0].link).is_equal("Accepted")
+	assert_str(recent[1].link).is_equal("prior4")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))

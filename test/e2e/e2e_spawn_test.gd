@@ -8,6 +8,18 @@ var _main: Node
 var _roots: Array
 
 
+class Offers extends "res://scripts/main.gd":
+	var tape := []
+
+	func offer(carrier: GameUnit) -> bool:
+		return await _solo_try_spawn(carrier)
+
+	func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
+			reach_in: float, origin: String) -> bool:
+		tape.append([opr_army_manager.current_round, carrier.models.find(anchor), raw, reach_in, origin])
+		return tape.size() == 2   # decline the first, place the second, decline the retry
+
+
 func before_test() -> void:
 	Boot.arm_harness_mode()
 	_roots = Boot.root_children(get_tree())
@@ -50,6 +62,36 @@ func _carrier() -> GameUnit:
 func _spawned() -> Array:
 	return _main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
 		return str(u.unit_properties.get("origin", "")) == "spawn")
+
+
+func test_identical_bearers_offer_in_slot_order_and_only_the_decline_returns() -> void:
+	var table: Offers = auto_free(Offers.new())
+	table.opr_army_manager = _main.opr_army_manager
+	table.opr_army_manager.current_round = 1
+	var carrier := _carrier()
+	var second := ModelInstance.from_dict(carrier.models[0].to_dict())
+	second.unit = carrier
+	second.node = carrier.models[0].node
+	carrier.models.append(second)
+	var raw := "Spawn(Hatchlings [3])"
+	var a := "0:" + raw
+	var b := "1:" + raw
+	carrier.unit_properties["ambush_reserve"] = true
+	assert_bool(await table.offer(carrier)).is_false()
+	assert_array(table.tape).is_empty()
+	assert_bool(carrier.unit_properties.has("spawn_offered_round")).is_false()
+	carrier.unit_properties["ambush_reserve"] = false
+	assert_bool(await table.offer(carrier)).is_true()
+	assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({a: 1, b: 1})
+	assert_dict(carrier.unit_properties.spawn_spent).is_equal({b: true})
+	var saved := GameUnit.from_dict(JSON.parse_string(JSON.stringify(carrier.to_dict())))
+	carrier.unit_properties = saved.unit_properties
+	assert_bool(await table.offer(carrier)).is_false()
+	table.opr_army_manager.current_round = 2
+	assert_bool(await table.offer(carrier)).is_false()
+	assert_array(table.tape).is_equal([[1, 0, raw, 6.0, "spawn"], [1, 1, raw, 6.0, "spawn"], [2, 0, raw, 6.0, "spawn"]])
+	assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({a: 2, b: 1.0})   # JSON loads the untouched stamp as a float
+	assert_dict(carrier.unit_properties.spawn_spent).is_equal({b: true})
 
 
 func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_named_log() -> void:
