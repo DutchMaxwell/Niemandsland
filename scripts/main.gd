@@ -4008,6 +4008,13 @@ func _solo_deploy_roll_off() -> void:
 ## NML-1010 D2a: the human roll-off winner picked a role; the zone choice follows as usual.
 func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int) -> void:
 	_solo_roles_set(solo_controller.human_slot, role)
+	if not _solo_vip_pick.is_empty():
+		# The map owns clicks across the entire band until it applies the spot or its default.
+		_solo_deploy_ui_hide()
+		var deployment := _solo_deploy_fsm
+		await map_layout_editor.layout_closed
+		if not is_same(deployment, _solo_deploy_fsm) or deployment.get("phase") != "side":
+			return
 	_solo_deploy_side_prompt(you_roll, ai_roll)
 
 
