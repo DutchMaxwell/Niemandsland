@@ -72,3 +72,232 @@ fn known_non_equivalent_inputs() {
     // AiSpell.plan_boost(0.01, 5, 0, 3, 0.0) spends one. Rust has no min_gain argument.
     assert_eq!(spell::plan_boost(0.01, 5, 1), 0);
 }
+
+const SCRIPT_EPOCH: u32 = 144;
+
+fn ai_ctx() -> Ctx {
+    Ctx {
+        quality: 4,
+        defense: 4,
+        models: 3,
+        tough: 1,
+        held: true,
+        rules_epoch: SCRIPT_EPOCH,
+        v36_rules: true,
+        modifier_sum: true,
+        playtest_rules: true,
+        regen_target: 5,
+        regen_target_spell: 5,
+        ranged_shroud_penalty_in: 6.0,
+        ranged_shroud_floor_in: 6.0,
+        ..Ctx::default()
+    }
+}
+
+fn prof(range: i64, attacks: i64) -> ShootProfile {
+    ShootProfile { range, attacks, ..ShootProfile::default() }
+}
+
+fn rule_set(rules: &[&str]) -> Vec<String> {
+    rules.iter().map(|r| (*r).to_string()).collect()
+}
+
+fn close(got: f64, want: f64, label: &str) {
+    assert!((got - want).abs() < 1e-9, "{label}: got {got}, want {want}");
+}
+
+type ShootCase = (&'static str, Vec<ShootProfile>, Vec<usize>, Vec<i64>, Ctx, Ctx, f64, f64);
+type MeleeCase = (&'static str, Vec<ShootProfile>, Vec<i64>, Ctx, Ctx, bool, f64, f64);
+
+#[test]
+fn frozen_versatile_best_mode_vectors() {
+    for (label, hit, defense, ap, bane, script) in [
+        ("V1", 4, 4, 0, false, (0, 1)),
+        ("V2", 2, 4, 0, false, (0, 1)),
+        ("V3", 6, 4, 0, false, (1, 0)),
+        ("V4", 4, 2, 0, false, (0, 1)),
+        ("V5", 4, 6, 0, false, (1, 0)),
+        ("V6", 4, 4, 1, false, (1, 0)),
+        ("V7", 4, 4, 3, false, (1, 0)),
+        ("V8", 4, 4, 0, true, (0, 1)),
+        ("V9", 4, 6, 2, true, (1, 0)),
+        ("V10", 6, 6, 0, false, (1, 0)),
+        ("V11", 0, 9, 5, false, (0, 1)),
+        ("V12", -2, 0, -2, false, (0, 1)),
+    ] {
+        let got = combat::versatile_best_mode(hit, defense, ap, bane);
+        assert_eq!(got, script, "{label}: hit={hit} defense={defense} ap={ap}");
+    }
+}
+
+#[test]
+fn frozen_profile_ev_vectors() {
+    let mut bane = prof(24, 6);
+    bane.bane = true;
+    bane.bypass_regen = true;
+    let mut versatile = prof(24, 4);
+    versatile.versatile_attack = true;
+    let mut ap_reaches = prof(24, 4);
+    ap_reaches.ap = 2;
+    let mut ap_passes = prof(24, 4);
+    ap_passes.ap = 4;
+    let mut blast = prof(24, 4);
+    blast.blast = 3;
+    let mut deadly = prof(24, 4);
+    deadly.deadly = 2;
+    let mut rending = prof(24, 6);
+    rending.rending = true;
+    let mut relentless = prof(24, 6);
+    relentless.relentless = true;
+    let mut melee_specials = prof(0, 6);
+    melee_specials.thrust = true;
+    let mut out_of_range = prof(24, 4);
+    out_of_range.ap = -2;
+    out_of_range.rules = rule_set(&["Mystery Special(99)"]);
+    let rows = [
+        ("PE1", prof(24, 4), 4, ai_ctx(), ai_ctx(), 12.0, false, 1.0),
+        ("PE2", prof(24, 4), 4, Ctx { quality: 2, ..ai_ctx() }, Ctx { defense: 2, ..ai_ctx() }, 12.0, false, 0.555_555_555_555_555_5),
+        ("PE3", prof(24, 4), 4, Ctx { quality: 6, ..ai_ctx() }, Ctx { defense: 6, ..ai_ctx() }, 12.0, false, 0.555_555_555_555_555_6),
+        ("PE4", ap_reaches, 4, ai_ctx(), ai_ctx(), 12.0, false, 1.666_666_666_666_666_7),
+        ("PE5", ap_passes, 4, ai_ctx(), ai_ctx(), 12.0, false, 1.666_666_666_666_666_7),
+        ("PE6", blast, 4, ai_ctx(), Ctx { models: 2, ..ai_ctx() }, 12.0, false, 2.0),
+        ("PE7", deadly, 4, ai_ctx(), Ctx { tough: 3, ..ai_ctx() }, 12.0, false, 2.0),
+        ("PE8", rending, 6, ai_ctx(), ai_ctx(), 12.0, false, 1.833_333_333_333_333_5),
+        ("PE9", relentless, 6, ai_ctx(), ai_ctx(), 10.0, false, 2.0),
+        ("PE10", melee_specials, 6, Ctx { furious: true, ..ai_ctx() }, ai_ctx(), 5.0, true, 2.5),
+        ("PE11", bane, 6, ai_ctx(), Ctx { defense: 6, regeneration: true, regen_target: 5, ..ai_ctx() }, 12.0, false, 2.916_666_666_666_666_5),
+        ("PE12", versatile, 4, ai_ctx(), ai_ctx(), 10.0, false, 1.333_333_333_333_333_5),
+        ("PE13", prof(24, 0), 0, ai_ctx(), ai_ctx(), 12.0, false, 0.0),
+        ("PE14", prof(24, 0), 0, ai_ctx(), ai_ctx(), 12.0, false, 0.0),
+        ("PE15", out_of_range, 4, Ctx { quality: 9, ..ai_ctx() }, Ctx { defense: 9, ..ai_ctx() }, 12.0, false, 0.555_555_555_555_555_6),
+    ];
+    for (label, p, attacks, att, def, dist, charging, script) in rows {
+        let got = combat::profile_ev(&p, attacks, &att, &def, dist, charging);
+        close(got, script, label);
+    }
+}
+
+#[test]
+fn frozen_shoot_ev_vectors() {
+    let shrouded = Ctx { ranged_shrouding: true, ..ai_ctx() };
+    let cases: Vec<ShootCase> = vec![
+        ("S1", vec![prof(24, 4)], vec![0], vec![4], ai_ctx(), ai_ctx(), 12.0, 1.0),
+        ("S2", vec![prof(24, 4)], vec![0], vec![4], ai_ctx(), ai_ctx(), 24.0, 1.0),
+        ("S3", vec![prof(24, 4)], vec![0], vec![4], ai_ctx(), ai_ctx(), 24.1, 0.0),
+        ("S4", vec![prof(24, 4), prof(12, 4)], vec![0, 1], vec![4, 4], ai_ctx(), ai_ctx(), 18.0, 1.0),
+        ("S5", vec![prof(24, 4), prof(24, 2)], vec![0, 1], vec![4, 2], ai_ctx(), ai_ctx(), 12.0, 1.5),
+        ("S6", vec![prof(10, 6)], vec![0], vec![6], ai_ctx(), shrouded, 6.0, 1.5),
+        ("S7", vec![prof(10, 6)], vec![0], vec![6], ai_ctx(), shrouded, 7.0, 0.0),
+        ("S8", vec![prof(0, 6)], vec![0], vec![6], ai_ctx(), ai_ctx(), 5.0, 0.0),
+        ("S9", vec![prof(24, 0)], vec![0], vec![0], ai_ctx(), ai_ctx(), 12.0, 0.0),
+        ("S10", vec![prof(24, 0)], vec![0], vec![0], ai_ctx(), ai_ctx(), 12.0, 0.0),
+        ("S11", vec![prof(24, 4)], vec![0], vec![4], Ctx { quality: 6, ..ai_ctx() }, Ctx { defense: 6, ..ai_ctx() }, 12.0, 0.555_555_555_555_555_6),
+        ("S12", vec![ShootProfile { rules: rule_set(&["Mystery(99)"]), ..prof(24, 4) }], vec![0], vec![4], Ctx { quality: 9, ..ai_ctx() }, Ctx { defense: 6, ..ai_ctx() }, 12.0, 0.555_555_555_555_555_6),
+    ];
+    for (label, profiles, keep, attacks, att, def, dist, script) in cases {
+        let got = combat::shoot_ev(&profiles, &keep, &attacks, &att, &def, dist);
+        close(got, script, label);
+    }
+}
+
+#[test]
+fn frozen_melee_ev_vectors() {
+    let mut thrust = prof(0, 3);
+    thrust.thrust = true;
+    let mut versatile = prof(0, 4);
+    versatile.versatile_attack = true;
+    let mut unknown = prof(0, 4);
+    unknown.rules = rule_set(&["Mystery(99)"]);
+    let cases: Vec<MeleeCase> = vec![
+        ("M1", vec![prof(0, 4)], vec![4], ai_ctx(), ai_ctx(), false, 0.0, 1.0),
+        ("M2", vec![thrust], vec![3], ai_ctx(), ai_ctx(), true, 5.0, 1.0),
+        ("M3", vec![prof(0, 6)], vec![6], Ctx { furious: true, ..ai_ctx() }, ai_ctx(), true, 5.0, 2.0),
+        ("M4", vec![prof(0, 4), prof(24, 4)], vec![4, 4], ai_ctx(), ai_ctx(), false, 0.0, 1.0),
+        ("M5", vec![prof(0, 4)], vec![4], Ctx { impact: 2, ..ai_ctx() }, ai_ctx(), true, 5.0, 3.5),
+        ("M6", vec![prof(0, 4)], vec![4], Ctx { impact: 1, heavy_impact: 1, ..ai_ctx() }, ai_ctx(), true, 5.0, 3.916_666_666_666_667),
+        ("M7", vec![prof(0, 0)], vec![0], Ctx { ravage: 2, ..ai_ctx() }, ai_ctx(), false, 0.0, 1.0),
+        ("M8", vec![prof(0, 0)], vec![0], Ctx { ravage: 2, ..ai_ctx() }, Ctx { regeneration: true, regen_target: 5, ..ai_ctx() }, false, 0.0, 0.666_666_666_666_666_7),
+        // M9 script = 0.33333333333333331 (Script ravage_ev returns 0 for a Fatigued striker; Rust ravage_ev reads no fatigue).
+        ("M9", vec![prof(0, 4)], vec![4], Ctx { fatigued: true, ravage: 2, ..ai_ctx() }, ai_ctx(), false, 0.0, 1.3333333333333333),
+        ("M10", vec![prof(0, 0)], vec![0], Ctx { models: 0, impact: 0, ravage: 0, ..ai_ctx() }, ai_ctx(), true, 5.0, 0.0),
+        ("M11", vec![versatile], vec![4], ai_ctx(), ai_ctx(), true, 7.0, 1.333_333_333_333_333_5),
+        ("M12", vec![unknown], vec![4], Ctx { quality: 9, ..ai_ctx() }, Ctx { defense: 9, ..ai_ctx() }, false, 0.0, 0.555_555_555_555_555_6),
+    ];
+    for (label, profiles, attacks, att, def, charging, charge_from, script) in cases {
+        let got = combat::melee_ev(&profiles, &attacks, &att, &def, charging, charge_from);
+        close(got, script, label);
+    }
+}
+
+#[test]
+fn frozen_impact_ev_vectors() {
+    let braced = Ctx { brace_models: 1, brace_impact_per_model: Some(2), ..ai_ctx() };
+    let braced_big = Ctx { brace_models: 1, brace_impact_per_model: Some(5), ..ai_ctx() };
+    let cases = [
+        ("I1", Ctx { impact: 2, ..ai_ctx() }, ai_ctx(), 2.5),
+        ("I2", Ctx { heavy_impact: 1, ..ai_ctx() }, ai_ctx(), 1.666_666_666_666_667),
+        ("I3", Ctx { impact: 1, heavy_impact: 1, ..ai_ctx() }, ai_ctx(), 2.916_666_666_666_667),
+        ("I4", Ctx { impact: 2, ..ai_ctx() }, braced, 1.666_666_666_666_666_7),
+        ("I5", Ctx { impact: 1, models: 2, ..ai_ctx() }, braced_big, 0.0),
+        ("I6", Ctx { impact: 2, ..ai_ctx() }, Ctx { fatigued: true, ..braced }, 2.5),
+        // I7 script = 2.5 (Script ignores counter_models from epoch 73 on; Rust impact_ev subtracts counter_models at every epoch).
+        ("I7", Ctx { impact: 2, ..ai_ctx() }, Ctx { counter_models: 2, ..ai_ctx() }, 1.6666666666666667),
+        ("I8", Ctx { impact: 2, models: 0, ..ai_ctx() }, ai_ctx(), 0.0),
+        ("I9", Ctx { ..ai_ctx() }, ai_ctx(), 0.0),
+        ("I10", Ctx { impact: 2, ..ai_ctx() }, Ctx { regeneration: true, regen_target: 5, ..ai_ctx() }, 1.666_666_666_666_667),
+        ("I11", Ctx { impact: 2, ..ai_ctx() }, Ctx { parry_dice: 2, ..ai_ctx() }, 2.5),
+        ("I12", Ctx { impact: 2, ..ai_ctx() }, Ctx { defense: 6, ..ai_ctx() }, 4.166_666_666_666_667),
+        ("I13", Ctx { impact: 2, ..ai_ctx() }, Ctx { defense: 2, shielded: true, ..ai_ctx() }, 0.833_333_333_333_333_1),
+        ("I14", Ctx { impact: -1, heavy_impact: -1, ..ai_ctx() }, ai_ctx(), 0.0),
+        ("I15", Ctx { impact: 2, ..ai_ctx() }, Ctx { defense: 9, ..ai_ctx() }, 4.166_666_666_666_667),
+    ];
+    for (label, att, def, script) in cases {
+        let got = combat::impact_ev(&att, &def);
+        close(got, script, label);
+    }
+}
+
+#[test]
+fn frozen_spell_damage_ev_vectors() {
+    let regen_def = Ctx { defense: 6, regeneration: true, regen_target: 5, regen_target_spell: 5, ..ai_ctx() };
+    let cases: Vec<(&str, i64, Ctx, Vec<String>, f64)> = vec![
+        ("SP1", 6, ai_ctx(), rule_set(&[]), 3.0),
+        ("SP2", 6, Ctx { defense: 2, ..ai_ctx() }, rule_set(&[]), 0.999_999_999_999_999_8),
+        ("SP3", 6, Ctx { defense: 6, ..ai_ctx() }, rule_set(&[]), 5.0),
+        ("SP4", 6, ai_ctx(), rule_set(&["AP(2)"]), 5.0),
+        ("SP5", 6, ai_ctx(), rule_set(&["AP(4)"]), 5.0),
+        ("SP6", 4, Ctx { models: 2, ..ai_ctx() }, rule_set(&["Blast(3)"]), 4.0),
+        ("SP7", 6, Ctx { tough: 3, ..ai_ctx() }, rule_set(&["Deadly(2)"]), 6.0),
+        ("SP8", 6, regen_def, rule_set(&["Bane"]), 5.833_333_333_333_333),
+        ("SP9", 6, regen_def, rule_set(&["Lacerate"]), 3.888_888_888_888_889_3),
+        ("SP10", 6, Ctx { above_half_strength: true, ..ai_ctx() }, rule_set(&["Destructive"]), 4.0),
+        ("SP11", 6, ai_ctx(), rule_set(&["Surge"]), 3.5),
+        ("SP12", 6, ai_ctx(), rule_set(&["Crack", "Shred"]), 4.333_333_333_333_334),
+        ("SP13", 0, ai_ctx(), rule_set(&[]), 0.0),
+        ("SP14", -3, ai_ctx(), rule_set(&[]), 0.0),
+        ("SP15", 6, ai_ctx(), rule_set(&["Mystery(9)"]), 3.0),
+    ];
+    for (label, hits, def, rules, script) in cases {
+        let f = spell::spell_facets(&rules, SCRIPT_EPOCH);
+        let got = spell::spell_damage_ev(hits, &def, &f);
+        close(got, script, label);
+    }
+}
+
+#[test]
+fn frozen_boost_value_of_vectors() {
+    for (label, input, script) in [
+        ("B1", 0.0, 0.01),
+        ("B2", -0.0, 0.01),
+        ("B3", -1.0, 0.01),
+        ("B4", 1e-12, 0.000000000001),
+        ("B5", 0.01, 0.01),
+        ("B6", 0.05, 0.05),
+        ("B7", 0.099999999, 0.099999999),
+        ("B8", 0.3, 0.3),
+        ("B9", 1.0, 1.0),
+        ("B10", 3.3333333333333335, 3.333_333_333_333_333_5),
+    ] {
+        close(spell::boost_value_of(input), script, label);
+    }
+}
