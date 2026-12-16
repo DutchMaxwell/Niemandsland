@@ -863,10 +863,11 @@ func _pickup_budget() -> void:
 	var unit := _drag_unit_of(anchor)
 	var paths := CoreActivation.pickup_paths(main, unit)
 	if paths.is_empty():
-		# A unit without an open core session (an AI-seat model moved by hand, or any
-		# free drag at a core table) is free play: count its own trail, not an activation.
+		# A table without an active core move path is free play, and so is any unit
+		# without an open core session (an AI-seat model moved by hand): count its own
+		# trail across pickups instead of an activation.
 		_free_play = unit != null and move_trails != null and main.has_method("core_bands") \
-				and not CoreActivation.session_open(unit.unit_id)
+				and (not CoreActivation.applies(main) or not CoreActivation.session_open(unit.unit_id))
 		return
 	for node in paths:
 		if node == anchor or _drag_start_positions.has(node):
