@@ -352,6 +352,34 @@ pub fn defensive_grants(records: &[(String, String)], epoch: u32) -> (Vec<usize>
     (attacked, regen)
 }
 
+/// `CoreActivation.land_late_once_records`' per-unit pick: the unit's "once" records that the
+/// capture with handle `seen_h` did not hold, as ORIGINAL record indices in record order, for the
+/// spend query that follows (`spend_once_ids` with these records as `only`). `known` is the unit's
+/// signature list at capture and `sigs` each current record's signature (the table's `rec_sig`).
+/// The difference keeps occurrences: each known signature answers for ONE current record, the first
+/// equal one in record order, so a copy added after the capture beside an equal known one is late.
+/// A record of a spell in `skip` (a cast placed it; the cast lane spends it) is never late, but it
+/// still answers a known signature. A zero handle or a stale capture (`seen_h != h`) says nothing.
+/// GF 3.6.1 p. 2: a once effect is spent once; the core spends what it captured, the table the rest.
+pub fn late_once_ids(
+    h: i64, seen_h: i64, known: &[String], sigs: &[String], records: &[TableMod], skip: &[String],
+) -> Vec<usize> {
+    if h == 0 || seen_h != h {
+        return Vec::new();
+    }
+    let mut left: Vec<&String> = known.iter().collect();
+    let mut late = Vec::new();
+    for (i, (r, sig)) in records.iter().zip(sigs).enumerate() {
+        if r.duration != "once" { continue; }
+        if let Some(at) = left.iter().position(|k| *k == sig) {
+            left.remove(at);
+        } else if !skip.contains(&r.spell) {
+            late.push(i);
+        }
+    }
+    late
+}
+
 /// `_solo_spend_once_mods` (main.gd:5863-5886) as a pure answer: per role in order the records
 /// `AiSpell.mods_for` reads (an unknown name reads nothing), minus `keep_spell`'s own spell, minus
 /// everything outside a non-empty `only`, and — while `attacking` — the attacked-only grants and
