@@ -4866,6 +4866,13 @@ static func bounding_worst_reach_in(gu: GameUnit) -> float:
 	return 0.0 if d.is_empty() else float(int(d["dice"]) * 3 + int(d["plus"]))
 
 
+## Pass the mission choice and weapons in source order. The core returns the action, shot and first trigger.
+static func solo_hold_instruction(unit: GameUnit, weapons: Array, reach_in: int, distance_in: float,
+		action: int, shoot: bool) -> Dictionary:
+	var enabled := unit == null or bool(RulesRegistry.unit_param(unit, "Indirect", "hold_and_shoot", true))
+	return rules_core().solo_hold_instruction(weapons, reach_in, distance_in, enabled, action, shoot)
+
+
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
 ## the AI's picked `action`, the core's (`NmlCore.action_gate`): `{"action", "shoot", "rule"}` with `rule` the name
 ## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome.

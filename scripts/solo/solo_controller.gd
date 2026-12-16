@@ -1902,12 +1902,12 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	action = int(overlay["action"])
 	do_shoot = bool(overlay["shoot"])
 	action_why = str(overlay["why"])
-	# Relentless / Indirect overlay (Solo & Co-Op AI overlays; Indirect is wave 5): a Relentless or
-	# Indirect ranged weapon with an enemy in range → Hold and shoot. The record names the trigger.
-	var hold_rule := hold_and_shoot_rule(weapons, shoot_range > 0 and enemy_dist <= float(shoot_range), unit)
+	# Keep the unit's adjusted reach for the Solo instruction (p.60). The planner can still replace this instruction.
+	var instruction := CoreActivation.solo_hold_instruction(unit, weapons, shoot_range, enemy_dist, action, do_shoot)
+	action = int(instruction["action"])
+	do_shoot = bool(instruction["shoot"])
+	var hold_rule := str(instruction["rule"])
 	if not hold_rule.is_empty():
-		action = AiDecision.Action.HOLD
-		do_shoot = true
 		action_why = "%s hold-and-shoot overlay" % hold_rule
 	# Immobile / Artillery (GF/AoF v3.5.1 p.13): "may only use Hold actions" — the tree's move is overridden
 	# to HOLD unconditionally; the unit still shoots when a target is in range (Artillery solo overlay p.57:
@@ -6348,30 +6348,6 @@ static func _seg_dist(a: Vector2, b: Vector2, p: Vector2) -> float:
 		return p.distance_to(a)
 	var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
 	return p.distance_to(a + ab * t)
-
-
-## Relentless / Indirect "Hold and shoot" overlay (Solo & Co-Op AI overlays: an AI unit whose Relentless —
-## or, wave 5, Indirect — ranged weapon has an enemy in range always uses Hold and shoots instead of
-## manoeuvring). Returns the triggering rule name ("" when none) so the decision record names WHICH rule
-## overrode the tree.
-static func hold_and_shoot_rule(weapons: Array, enemy_in_range: bool, unit: GameUnit = null) -> String:
-	if not enemy_in_range:
-		return ""
-	for w in weapons:
-		var rng_in: int = int((w as Object).range_value) if (w is Object and (w as Object).get("range_value") != null) else 0
-		if rng_in <= 0:
-			continue
-		var rules: Array = (w as Object).special_rules if (w is Object and (w as Object).get("special_rules") != null) else []
-		for r in rules:
-			var s := str(r).strip_edges()
-			if GameUnit.rule_name_matches(s, "Relentless"):   # exact (NML-1112): "Relentless Mark" / "Relentless Aura" label a grant, not the rule
-				return "Relentless"
-			# The Indirect trigger's hold_and_shoot param (dead-parameter fold, twin of #1006):
-			# with no unit in scope (the pre-wave-5 callers/tests) the recorded true stands.
-			if GameUnit.rule_name_matches(s, "Indirect") and (unit == null \
-					or bool(RulesRegistry.unit_param(unit, "Indirect", "hold_and_shoot", true))):
-				return "Indirect"
-	return ""
 
 
 ## Hold-only unit rules (GF/AoF Advanced Rules v3.5.1 p.13): Immobile — "may only use Hold actions";

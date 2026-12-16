@@ -103,10 +103,12 @@ func test_indirect_hold_and_shoot_param_gates_the_overlay() -> void:
 	# free to manoeuvre (Relentless keeps its own name-driven trigger).
 	_inject("gf", "Indirect", "Indirect", {"ignores_los": true, "hold_and_shoot": false, "moved_hit_penalty": 1})
 	var u := _unit_with(["Indirect"], "gf", "testfac")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], true, u)) \
+	var weapons := [_weapon(24, ["Indirect"])]
+	var choice := AiDecision.Action.ADVANCE
+	assert_str(CoreActivation.solo_hold_instruction(u, weapons, 24, 18, choice, false).rule) \
 		.override_failure_message("hold_and_shoot = false must not force the overlay").is_equal("")
 	# No unit read (the pre-wave-5 contract): the recorded overlay fires.
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], true)) \
+	assert_str(CoreActivation.solo_hold_instruction(null, weapons, 24, 18, choice, false).rule) \
 		.override_failure_message("no param: the recorded Indirect overlay").is_equal("Indirect")
 	RulesRegistry.reset_cache()
 
