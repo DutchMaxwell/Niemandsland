@@ -2740,7 +2740,7 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 			return []
 		h = int(s["handle"])
 		t = (s["transcript"] as Array).duplicate()
-		t.append({"t": "intent", "kind": declared_mode(main), "shoot": target.unit_id, "no_step": true})
+		t.append({"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true})
 	var r: Dictionary = core.volley_shots(h, unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	if not bool(r.get("exact", false)):
 		push_warning("volley_shots: %s at %s answered %s (exact: false) - the shown weapons may differ from the dice" % [
@@ -2801,7 +2801,7 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 	if core == null or s.is_empty():
 		return _target_refused(unit, target, "%s has no open activation in the rules core - press Activate first" % unit.get_name())
 	var t: Array = (s["transcript"] as Array).duplicate()
-	t.append({"t": "intent", "kind": declared_mode(main), "shoot": target.unit_id, "no_step": true})
+	t.append({"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true})
 	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	target_door_runs += 1
 	if not bool(r.get("exact", false)):
@@ -3633,11 +3633,12 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one
-	# Step 31 (O1/O2): every activation of a move-path unit starts on Advance - unless the player pressed Rush or Charge
+	# An Indirect shooter can keep Off for Hold. Otherwise start on Advance unless the player pressed Rush or Charge
 	# for this very unit before its Start: that press is the declaration, and resetting it refused a Rush drag at 6".
 	var picked: bool = str(main.get("_movement_cap_picked_for")) == gu.unit_id \
 		and int(main.object_manager._movement_cap) in [CAP_RUSH, CAP_CHARGE]
-	if on_move_path(main, gu) and not picked:
+	var keep_off := int(main.object_manager._movement_cap) == CAP_OFF and can_select_hold(gu)
+	if on_move_path(main, gu) and not picked and not keep_off:
 		main.object_manager.set_movement_cap(CAP_ADVANCE)
 	main._update_movement_cap_display()
 	_refresh_card(main)
@@ -3977,10 +3978,28 @@ static func _unbroken(paths: Array, start: Vector2, end: Vector2) -> PackedVecto
 	return out if not out.is_empty() and out[out.size() - 1].distance_to(end) <= tol else PackedVector2Array()
 
 
-## Step 31: the declared movement mode for the core, read from the selector and never from distance: Advance 1, Rush 2,
-## Charge 3 (the core's kinds, sim.rs). Anything else is a defect: reported, and 0 means no core call.
+## Keep the existing Off selector available to humans who can shoot Indirect.
+static func can_select_hold(unit: GameUnit) -> bool:
+	return indirect_uses_declaration() and indirect_waives(unit, true, true)
+
+
+## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches.
+static func human_shot_mode(main, unit: GameUnit) -> int:
+	if int(main.object_manager._movement_cap) == CAP_OFF and indirect_uses_declaration() and unit != null:
+		for member in [unit] + unit.get_attached_heroes():
+			if int(member.unit_properties.get("act_moved_round", -1)) == main.opr_army_manager.current_round:
+				return AiDecision.Action.ADVANCE
+		if not session_open(unit.unit_id) or not has_moved(main, unit):
+			return AiDecision.Action.HOLD
+	return declared_mode(main)
+
+
+## Movement placement still needs a band with Off selected. Only a shot can declare Hold.
 static func declared_mode(main) -> int:
 	match int(main.object_manager._movement_cap):
+		CAP_OFF:
+			if indirect_uses_declaration():
+				return AiDecision.Action.ADVANCE
 		CAP_ADVANCE:
 			return 1
 		CAP_RUSH:
@@ -4012,8 +4031,7 @@ static func note_cast(gu: GameUnit) -> void:
 ## target is not plain (`is_plain_target`) or the table already struck. True =
 ## taken. No open activation: "Activate <Unit> first.", nothing rolls. A Charge selector (a melee action) and no
 ## declaration (declared_mode still reports the defect) are refused: one toast says why, nothing was shot, the session
-## stays open (the caller returns). Else the declared intent (the selector's mode,
-## never the distance; the core turns it into Hold when nothing moved) and the shot go through the core with the
+## stays open (the caller returns). Else the shot and its declaration from human_shot_mode go through the core with the
 ## session's transcript; the session's own transcript is not touched, so a refusal can be tried again. `done`: the steps
 ## have landed and `last_target` is noted for step 50; the session stays open until the door ENDS the activation (the
 ## toggle that completes a shot ends it only while the session is open - with none, "Activate" would start a new one),
@@ -4052,6 +4070,8 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		if not bool(p.get("ok", false)) or table_struck(attacker):
 			auto_refused = str(p.get("reason", "")) if not p.is_empty() and not bool(p.get("ok", false)) else ""
 			return false   # the core cannot take the Auto move: the caller's free roll says why
+	else:
+		mode = human_shot_mode(main, attacker)
 	var t: Array = (s["transcript"] as Array).duplicate()
 	if auto:   # the engine rolled the Auto move's Dangerous test (`_run_player_intent`), so the core does not roll it again
 		if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
@@ -4120,7 +4140,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if aim.is_empty() or _aim_ambiguous(aim):
 		return false
 	var t: Array = (s["transcript"] as Array).duplicate()
-	t.append({"t": "intent", "kind": mode, "shoot": target_a.unit_id, "split": aim, "no_step": true})
+	t.append({"t": "intent", "kind": human_shot_mode(main, attacker), "shoot": target_a.unit_id, "split": aim, "no_step": true})
 	var sts: Array = parts.map(func(p: Dictionary) -> Dictionary: return {"n": 0, "open": false, "result": false})
 	var at := [0]
 	var beat := func(ev: String, a: Dictionary, faces: Array) -> void:

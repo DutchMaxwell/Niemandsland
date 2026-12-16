@@ -686,8 +686,10 @@ static func shot_eligibility(main: Node, shot: Dictionary, target: GameUnit) -> 
 
 
 ## The drag lines' Indirect waiver of `attacker` against `target` (`_solo_volley_indirect`).
-static func volley_indirect(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
-	return main._solo_volley_indirect(attacker, target)
+static func volley_indirect(
+	main: Node, attacker: GameUnit, target: GameUnit, declared := -1
+) -> bool:
+	return main._solo_volley_indirect(attacker, target, declared)
 
 
 ## Clears all live spell / beat buff records on the table between isolated probes.
@@ -785,9 +787,18 @@ static func mark_regen_grant_used(main: Node, unit: GameUnit) -> void:
 
 
 ## Ask the AI volley's actual per-weapon target picker with the movement report it receives.
-static func volley_target(main: Node, unit: GameUnit, profile: Dictionary, moved: bool, declared := -1) -> GameUnit:
+static func volley_target(
+	main: Node, unit: GameUnit, profile: Dictionary, moved: bool, declared := -1
+) -> GameUnit:
 	var overlay := AiTargeting.weapon_overlay(profile.get("rules", []))
-	return main._solo_pick_overlay_target(unit, overlay, profile.range_in, profile, not moved, CoreActivation.indirect_hold(declared, not moved))
+	return main._solo_pick_overlay_target(
+		unit,
+		overlay,
+		profile.range_in,
+		profile,
+		not moved,
+		CoreActivation.indirect_hold(declared, not moved)
+	)
 
 
 static func spend_once_mods(

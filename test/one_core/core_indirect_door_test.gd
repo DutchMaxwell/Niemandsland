@@ -64,11 +64,11 @@ func test_stationary_advance_and_rush_lose_only_the_indirect_waiver() -> void:
 	var mortar := _armed(1, "human_inquisition", [], [["Mortar", 24, ["Indirect", "Limited"]]])
 	var epoch := AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = 156
-	var old: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.ADVANCE)
+	var old: bool = SoloHarness.volley_indirect(_main, mortar, null, AiDecision.Action.ADVANCE)
 	AiActRecorder.rules_epoch = 157
-	var hold: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.HOLD)
-	var advance: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.ADVANCE)
-	var rush: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.RUSH)
+	var hold: bool = SoloHarness.volley_indirect(_main, mortar, null, AiDecision.Action.HOLD)
+	var advance: bool = SoloHarness.volley_indirect(_main, mortar, null, AiDecision.Action.ADVANCE)
+	var rush: bool = SoloHarness.volley_indirect(_main, mortar, null, AiDecision.Action.RUSH)
 	AiActRecorder.rules_epoch = epoch
 	assert_bool(old).is_true()
 	assert_bool(hold).is_true()

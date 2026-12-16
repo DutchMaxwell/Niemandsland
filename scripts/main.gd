@@ -10724,8 +10724,8 @@ func _solo_volley_sighted(attacker: GameUnit, target: GameUnit, pairs_out = null
 ## The volley's Indirect waiver (#182): an Indirect gun the unit may fire blind, or the target's
 ## Indirect Mark — the sight test goes, the range gate stays.
 func _solo_volley_indirect(attacker: GameUnit, target: GameUnit, declared := -1) -> bool:
-	if declared < 0 and object_manager != null and object_manager._movement_cap != ObjectManager.MovementCap.OFF:
-		declared = CoreActivation.declared_mode(self)
+	if declared < 0 and object_manager != null and CoreActivation.indirect_uses_declaration():
+		declared = CoreActivation.human_shot_mode(self, attacker)
 	var held := CoreActivation.indirect_hold(declared, _solo_unit_held(attacker))
 	return CoreActivation.indirect_waives(attacker, held, true) \
 		or CoreActivation.indirect_granted(attacker if CoreActivation.indirect_uses_declaration() else null, target)   # wave 6 — the Indirect Mark's once-grant
@@ -13102,7 +13102,7 @@ func _update_movement_cap_display() -> void:
 	_refresh_movement_cap_row()
 
 
-## One-core P3 step 31 (O1/O2, O18 (a)): one selected move-path unit that is not activated has no Off on its selector, and
+## Except for Indirect shooters who can declare Hold, one unactivated move-path unit has no Off on its selector, and
 ## an Off selector becomes Advance (a Rush or Charge picked after the Start stays). Every other selection, and the flag
 ## off: Off shown, nothing changed (today's row). Runs on every selection change, from the display update and from
 ## CoreActivation's open and close (the row cannot decide at build time: the AI seat exists only after _ready). The display
@@ -13114,7 +13114,7 @@ func _refresh_movement_cap_row(_selected: Array = []) -> void:
 	_refreshing_cap_row = true
 	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
 	var on_path: bool = units.size() == 1 and not (units[0] as GameUnit).is_activated \
-		and CoreActivation.on_move_path(self, units[0])
+		and CoreActivation.on_move_path(self, units[0]) and not CoreActivation.can_select_hold(units[0])
 	(off as Button).visible = not on_path
 	if on_path and object_manager._movement_cap == ObjectManager.MovementCap.OFF:
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
