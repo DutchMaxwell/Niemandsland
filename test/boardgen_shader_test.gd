@@ -97,7 +97,8 @@ func test_the_sump_liquid_flows_ripples_and_stains_what_is_round_it() -> void:
 	var src := _source()
 	assert_bool(src.contains("float sump_dist(vec2 g, ivec2 c)")).is_true()   # the stain on the floor measures its distance to a pool cell
 	assert_bool(_line_with(src, "float swell(vec2 q)") != "" and src.contains("TIME * 0.05")).is_true()   # the liquid moves
-	assert_bool(src.contains("vec2 bubbles(vec2 q)") and src.contains("NORMAL = normalize((VIEW_MATRIX")).is_true()   # bubbles pop, ripples tilt the normal
+	assert_bool(src.contains("vec4 bubbles(vec2 q, out vec2 tilt)") and src.contains("NORMAL = normalize((VIEW_MATRIX")).is_true()   # bubbles rise and burst, ripples tilt the normal
+	assert_str(_line_with(src, "emis += (vec3(0.6, 1.0, 0.4) * bub.z")).contains("bub.w")   # only the glint and the burst ring glow: no glowing disc
 	assert_bool(src.contains("} else if (k == 7) {")).is_true()   # the kerb has its own surface
 
 
