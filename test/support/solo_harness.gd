@@ -280,6 +280,19 @@ static func ai_cast_slot(main: Node, unit: GameUnit, report: Dictionary, h: int)
 	return out
 
 
+## Ask on a fresh snapshot so a previous step's round stamp is visible.
+static func hit_and_run_proposal(main: Node, unit: GameUnit, inches: float) -> Dictionary:
+	var core: Object = main.solo_controller._core_node_ready()
+	if not core.has_method("hit_and_run_proposal"):
+		return {}
+	var h := CoreActivation.capture(main)
+	var shot: int = unit.unit_properties.get("shot_round", -1)
+	var replacing := CoreActivation.replacing(unit)
+	var answer: Dictionary = core.hit_and_run_proposal(h, unit.unit_id, inches, shot, replacing)
+	core.release(h)
+	return answer
+
+
 ## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it
 ## (`table_paid`), the board that replaced it.
 static func release_ai_board(main: Node, h: int) -> void:
@@ -288,6 +301,19 @@ static func release_ai_board(main: Node, h: int) -> void:
 		core.release(main._solo_core_ai_h)
 	main._solo_core_ai_h = 0
 	core.release(h)
+
+
+## Current moving chain, in the same base format as the table coherency report.
+static func regroup_start(sc: SoloController, unit: GameUnit) -> Variant:
+	var core: Object = sc._core_node_ready()
+	if not core.has_method("regroup_required"):
+		return null
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	var query := JSON.stringify({"bases": bases}, "", false, true)
+	var system := str(unit.unit_properties.get("game_system", ""))
+	return core.regroup_required(query, system, AiActRecorder.rules_epoch, sc._is_regiment(unit))
 
 
 ## Runs `CoreActivation.probe_casts` against board `h` without tests touching `_solo_core_ai_h`.
@@ -733,6 +759,10 @@ static func attack_wedges(main: Node, unit: GameUnit) -> Array:
 
 static func tray_rng_state(main: Node) -> int:
 	return main._tray_rng.state
+
+
+static func mark_regen_grant_used(main: Node, unit: GameUnit) -> void:
+	main._solo_mark_regen_grant_used(unit)
 
 
 ## Ask the AI volley's actual per-weapon target picker with the movement report it receives.

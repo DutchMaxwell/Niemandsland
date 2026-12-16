@@ -242,6 +242,8 @@ var _scenario_loader: ScenarioLoader = null   # holds the paused-autosave + capt
 var _scenario_chapter: String = ""
 var _lesson_game_over_logged := false
 var _lesson_pulses: LessonSquadPulses
+## Only a rejected practice placement supplies a decision before the next side acts.
+var _lesson_retry: Callable
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -831,6 +833,9 @@ func _ready() -> void:
 	unit_dock.save_manager = save_manager
 	$UI/HUD.add_child(unit_dock)
 	unit_dock.solo_human_slot = solo_offline_human_slot
+	unit_dock.charge_hint_offered = func(unit: GameUnit) -> bool:
+		return object_manager._movement_cap == ObjectManager.MovementCap.CHARGE \
+			and _solo_target_mode.is_empty() and solo_combat_available(unit)
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
 	# Connect OPR import button
@@ -2478,8 +2483,7 @@ func _solo_side_has_eligible(slot: int) -> bool:
 ## table, round 1 included: below EPOCH_136 the opening sweeps once BEFORE any Rapid Ambush arrival, from 136 after
 ## them (the core's order). Below 73 the first sweep stays round 2's. The existing line names the rule per carrier.
 func _solo_growth_round_one() -> void:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		_solo_growth_round_start()
+	_solo_growth_round_start(true)
 
 
 ## EPOCH_136_ROUND_START_ORDER: the round-1 Growth sweep the human-vs-AI opening still owes after its Rapid Ambush beat.
@@ -3108,11 +3112,16 @@ func _solo_show_game_summary() -> void:
 	# over 633 self-play games, 55 of the 233 round_vp ones named the LOSING side (seed 3003000: board
 	# 1:2 markers, ledger 6:5 VP, referee "p1", summary "P2 wins").
 	var summary_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
-	var winner_side: String = SoloController.winner_side(solo_controller, summary_owners,
-		_solo_side_alive(1), _solo_side_alive(2))   # the referee speaks P1/P2, never "you"/"AI"
+	var alive := {1: _solo_side_alive(1), 2: _solo_side_alive(2)}
+	var winner_side: String = SoloController.winner_side(solo_controller, summary_owners, alive[1], alive[2])
 	var human_won: bool = winner_side == ("p%d" % human_slot)
 	var ai_won: bool = winner_side == ("p%d" % ai_slot)
 	var verdict: String = win_a if human_won else (win_b if ai_won else "Draw")
+	var survivors := ""
+	if summary_owners.is_empty() and SoloController.mission_scoring == "end" and alive.has(ai_slot):
+		survivors = "No objective markers were on the table. As a fallback, this table counts surviving models." \
+			+ " OPR missions always use markers.\n  %s: %d\n  %s: %d" % [
+			side_a_label if by_name else "You", alive[human_slot], side_b_label, alive[ai_slot]]
 	# The ledger IS the rule on a progressive mission, so the player has to see it next to the markers.
 	# Read it the way the referee reads it — guarded by size. A ledger shorter than the two seats is a
 	# state NmlCore.mission_winner answers with 0, and a face-off game does not own one at all, so an
@@ -3140,6 +3149,8 @@ func _solo_show_game_summary() -> void:
 		if scored_by_vp:
 			_log_rule_event(BattleLog.Category.GENERAL, "Mission VP (decides) — %s: %d · %s: %d" % [
 				side_a_label, vp_a, side_b_label, vp_b], true)
+		if not survivors.is_empty():
+			_log_rule_event(BattleLog.Category.GENERAL, survivors.replace("\n  ", " · "), true)
 		_log_rule_event(BattleLog.Category.GENERAL, verdict, true)
 	if privacy_menu != null and game_record_collector != null:
 		privacy_menu.set_last_game_record(game_record_collector.build_record())
@@ -3152,6 +3163,8 @@ func _solo_show_game_summary() -> void:
 	var vp_block: String = ("Mission VP (decides):\n  %s: %d\n  %s: %d\n\n" % [
 		(side_a_label.capitalize() if not by_name else side_a_label), vp_a, side_b_label, vp_b]) \
 		if scored_by_vp else ""
+	if not survivors.is_empty():
+		obj_block = survivors + "\n\n"
 	GameOverPanel.open(self, "%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
 		_maybe_prompt_for_evaluation_sharing)
 
@@ -3278,11 +3291,12 @@ const HOTSEAT_TURN_MESSAGE := "It is P%d's turn"
 ## agreed online Automatic room (3.3a) alternate; Manual and solo-vs-AI tables are untouched (an AI
 ## seat keeps the SoloController alternation, step 2.4).
 func hotseat_turn_refusal(slot: int) -> String:
-	if not _solo_engine_automatic():
-		return ""
-	if slot == _hotseat_side_on_turn():
-		return ""
-	return HOTSEAT_TURN_MESSAGE % _hotseat_side_on_turn()
+	var refusal := _seat_refusal(slot)
+	return "" if refusal.is_empty() else HOTSEAT_TURN_MESSAGE % refusal.side
+
+
+func _seat_refusal(slot: int) -> Dictionary:
+	return CoreActivation.rules_core().seat_refusal(_solo_engine_automatic(), _hotseat_side_on_turn(), slot)
 
 
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
@@ -4919,6 +4933,9 @@ func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
 	if _scenario_mode and not step.is_empty():
 		lesson_deploy_turn.emit(last, step)
+		if _lesson_retry.is_valid() and await _lesson_retry.call():
+			_solo_deploy_show_human_turn()
+			return
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
 	_solo_deploy_done_tail()
@@ -5693,20 +5710,12 @@ func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
 ## true when `tu` already carries an identical record of the spell (the live grant's `granted_to` and the Regeneration `used` flag aside).
 ## The existing record stands (it is the refreshed one), nothing is added, the line says so.
 func _solo_spell_refreshed(tu: GameUnit, spell_name: String, rec: Dictionary) -> bool:
-	if rec.is_empty() or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_95_PARITY_BATCH:
+	var held: Array = _solo_spell_mods.get(tu.get_instance_id(), [])
+	if not CoreActivation.rules_core().spell_refreshed(rec, held, AiActRecorder.rules_epoch):
 		return false
-	var sig := func(rd: Dictionary) -> String:
-		var c := rd.duplicate()
-		c.erase("granted_to")
-		c.erase("used")
-		return JSON.stringify(c, "", true)
-	var want: String = sig.call(rec)
-	for old in _solo_spell_mods.get(tu.get_instance_id(), []):
-		if sig.call(old) == want:
-			_log_rule_event(BattleLog.Category.COMBAT, "\"%s\" on %s is already active - the same spell does not stack, the effect stands" % [
-				spell_name, tu.get_name()], true)
-			return true
-	return false
+	_log_rule_event(BattleLog.Category.COMBAT, "\"%s\" on %s is already active - the same spell does not stack, the effect stands" % [
+		spell_name, tu.get_name()], true)
+	return true
 
 
 ## The placement half of `_solo_record_spell_mod`: grant overlay, stamps, wire and the ACTIVE line.
@@ -5841,11 +5850,8 @@ func _solo_consume_once_mods(attacker: GameUnit, defender: GameUnit, melee: bool
 ## G4-T10 (EPOCH_73_V36, lead ruling on the 3.6 once-grants): a "once" grant is spent the next time its effect
 ## actually applies. Evasive (and Melee Evasion) works when its bearer is ATTACKED, so the bearer own strike or
 ## volley does not spend it; the exchange that attacks the bearer does (the defender side of the same spend).
-func _solo_grant_waits_to_be_attacked(rd: Dictionary) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	var rule := RulesRegistry.base_rule_name(str(rd.get("grants_rule", "")))
-	return rule == "Evasive" or rule == "Melee Evasion"
+func _solo_defensive_grants(records: Array) -> Dictionary:
+	return CoreActivation.rules_core().defensive_grants(records, AiActRecorder.rules_epoch)
 
 
 ## F4/NML-006 — spend every once-record on ONE unit that matches `roles` (role- and scope-filtered
@@ -5858,15 +5864,20 @@ func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: 
 		return
 	var spent: Array = []
 	for role in roles:
-		for rd in AiSpell.mods_for(records, str(role), melee):
+		var matching := AiSpell.mods_for(records, str(role), melee)
+		if matching.is_empty():
+			continue
+		var grants := _solo_defensive_grants(matching)
+		for i in matching.size():
+			var rd = matching[i]
 			if keep_spell != "" and str((rd as Dictionary).get("spell", "")) == keep_spell:
 				continue
 			if not only.is_empty() and not only.has(rd):
 				continue   # one-core landing: only the records the table placed after the capture (CoreActivation.land_late_once)
-			if attacking and _solo_grant_waits_to_be_attacked(rd as Dictionary):
+			if attacking and grants.attacked.has(i):
 				continue   # G4-T10: the bearer own attack does not use an attacked-only grant
 			if str((rd as Dictionary).get("duration", "")) == "once" and not spent.has(rd):
-				if _solo_is_regen_grant(rd as Dictionary) and not bool((rd as Dictionary).get("used", false)):
+				if grants.regen.has(i) and not bool((rd as Dictionary).get("used", false)):
 					continue
 				spent.append(rd)
 	_solo_spend_records(uu, spent)
@@ -5881,7 +5892,9 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	var key := uu.get_instance_id()
 	var records: Array = _solo_spell_mods.get(key, [])
 	var said := {}   # equal records spent together say their sentence once
-	for rd in spent:
+	var regen: PackedInt64Array = _solo_defensive_grants(spent).regen
+	for i in spent.size():
+		var rd = spent[i]
 		records.erase(rd)
 		_solo_revoke_grant(rd as Dictionary)
 		var spell := str((rd as Dictionary).get("spell", ""))
@@ -5892,7 +5905,7 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 				_solo_spell_tokens_active.erase(e)
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
-			if _solo_is_regen_grant(rd as Dictionary):
+			if regen.has(i):
 				_log_rule_event(BattleLog.Category.COMBAT,
 					"Regeneration Buff: %s's Regeneration is spent by a wounding exchange" % uu.get_name(), true)
 			else:
@@ -5905,26 +5918,16 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	_solo_mirror_spell_state()   # NML-949: durable half of the record kept in step
 
 
-## DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
-## `grants_rule: "Regeneration"`; base-name match, twin of the Rust `base_rule_is`.
-func _solo_is_regen_grant(rd: Dictionary) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	var grants := str(rd.get("grants_rule", ""))
-	return str(rd.get("duration", "")) == "once" \
-			and grants.strip_edges().split("(")[0].strip_edges() == "Regeneration"
-
-
 ## DAT-17a — mark the holder's Regeneration grant spent once an exchange lands
 ## wounds on it. Called from the exchange landing path only.
 func _solo_mark_regen_grant_used(uu: GameUnit) -> void:
 	if uu == null:
 		return
 	var records: Array = _solo_spell_mods.get(uu.get_instance_id(), [])
-	for rd in records:
-		var d := rd as Dictionary
-		if _solo_is_regen_grant(d):
-			d["used"] = true
+	if records.is_empty():
+		return
+	for i in _solo_defensive_grants(records).regen:
+		records[i]["used"] = true
 
 
 ## NML-006 — the event-specific once-consumers (casting after the cast die, morale after the test
@@ -10475,27 +10478,30 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	await begin_activation(attacker)   # D23: the resolving attack is the committed action
 	_solo_log_unmodeled_rules(attacker)
 	_solo_log_unmodeled_rules(target)
-	var core_melee := melee and await CoreActivation.human_charge(self, attacker, target, auto)
-	if core_melee and CoreActivation.last_target != target:
+	var handled: bool
+	if melee:
+		handled = await CoreActivation.human_charge(self, attacker, target, auto)
+	else:
+		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto)
+	var outcome: Dictionary = CoreActivation.rules_core().human_attack_outcome(
+		melee, handled, CoreActivation.last_target == target)
+	if outcome.hold_charge:
+		CoreActivation.hold_human_charge(self, attacker, target)
+	if not outcome.complete_and_close:
 		return
-	if melee and not core_melee:
-		CoreActivation.hold_human_charge(self, attacker, target)   # OD-B1: no table melee, the activation stays open
-		return
-	if not melee and not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
+	if outcome.free_roll:
 		CoreActivation.note_legacy(self, "human_shoot", attacker, [target])
 		var why: String = CoreActivation.auto_refused if not CoreActivation.auto_refused.is_empty() \
 			else _solo_free_roll_why(attacker, [target])   # an Auto move the core refused names the core's reason
 		CoreActivation.auto_refused = ""
 		_solo_human_free_roll(attacker, target, why)
-	elif not melee and CoreActivation.last_target != target:
-		return   # the core refused the shot (it notes the target of a shot it resolved): nothing was shot, the activation stays open
 	# X1 (test game 2, double-shoot exploit): a resolved attack IS the unit's activation — it completes
 	# for SURVIVORS and wiped units alike. The old rule auto-completed only wiped attackers (finding 5);
 	# a surviving shooter stayed un-activated and the radial happily offered a second volley. The card
 	# toggle path does the full job (GameUnit.activate marks host + heroes, marker, MP broadcast, log,
 	# alternation reply via unit_activated). A pre-toggled unit falls through to the normal pump so a
 	# mis-click fix never queues a second AI answer.
-	if not melee and attacker != null:
+	if outcome.shot and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
@@ -11150,6 +11156,8 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 				await _solo_pace_attention()
 		else:
 			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
+			while _lesson_retry.is_valid() and await _lesson_retry.call():
+				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
 			if placed.is_empty():
 				passed[hs] = true   # "None this round — keep waiting"
 			elif bool(step["refresh_blockers"]):
@@ -15376,6 +15384,7 @@ func _on_load_file_selected(path: String) -> void:
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
+		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
 		performance_label.show()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
@@ -16650,7 +16659,8 @@ func _start_lesson(_object_count: int) -> void:
 		"army_manager": opr_army_manager, "table": table,
 		"map_layout": map_layout_editor, "left_panel": left_panel_scroll, "main": self,
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
-		"range_rings": range_ring_controller, "deployment_practice": _scenario_chapter.begins_with("P-")})
+		"range_rings": range_ring_controller, "deployment_practice": _scenario_chapter.begins_with("P-"),
+		"allow_retry": _scenario_mode})
 	if _scenario_mode:
 		movement_range_controller.lesson_labels = true
 		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
@@ -18837,23 +18847,21 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 		move_trails.on_activation_done(game_unit.unit_id)
 		if undo_manager != null:
 			undo_manager.expire_move_takebacks()   # #162: the game moved on
-	# 3.3a fix: on the host a REMOTE activation FACT for the side on turn advances the token and
-	# broadcasts it — the guest's own hotseat_record_activation early-returns by design, so without
-	# this the turn froze on the guest's activation. Only the on-turn owner advances (3.3c will reject
-	# out-of-turn facts); the local (own) activation already advanced in its own door.
-	if _online_turn_room() and _turn_is_host() and game_unit != null and game_unit.is_activated \
-			and unit_owner_slot(game_unit.unit_properties) == _hotseat_side_on_turn():
-		await hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))
-	elif _online_turn_room() and _turn_is_host() and game_unit != null and game_unit.is_activated \
-			and unit_owner_slot(game_unit.unit_properties) != _hotseat_side_on_turn():
+	# Only the host settles an incoming activation. Guests mirror its token and corrections.
+	if not _online_turn_room() or not _turn_is_host() or game_unit == null or not game_unit.is_activated:
+		return
+	var slot := unit_owner_slot(game_unit.unit_properties)
+	var refusal := _seat_refusal(slot)
+	if refusal.is_empty():
+		await hotseat_record_activation(slot)
+	else:
 		# 3.3c: the token is authoritative — an OUT-OF-TURN activation fact is refused. The token
 		# stays put, the offending unit is un-activated again on the acting machine, and the off-turn
 		# line shows on both screens. Effects the acting machine already resolved and mirrored (e.g.
 		# wounds) are NOT rolled back — that is plan 3.7 (owner-allocated wounds).
-		_log_rule_event(BattleLog.Category.GENERAL,
-			hotseat_turn_refusal(unit_owner_slot(game_unit.unit_properties)), true)
-		game_unit.is_activated = false
-		game_unit.activation_round = 0
+		_log_rule_event(BattleLog.Category.GENERAL, HOTSEAT_TURN_MESSAGE % refusal.side, true)
+		game_unit.is_activated = refusal.activated
+		game_unit.activation_round = refusal.round
 		if network_manager != null and network_manager.has_method("broadcast_unit_activation"):
 			network_manager.broadcast_unit_activation(game_unit)
 
@@ -19191,42 +19199,35 @@ func _solo_growth_markers(unit: GameUnit, rule_name: String) -> int:
 
 ## Round-start accrual: +1 marker per per_round growth rule while the unit stands and isn't Shaken
 ## (both sides — the state is deterministic bookkeeping; the log names every tick).
-func _solo_growth_round_start() -> void:
+func _solo_growth_round_start(opening := false) -> void:
 	if opr_army_manager == null:
 		return
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() == 0 or SoloController.unit_in_reserve(gu):
+	var core := CoreActivation.rules_core()
+	for gu in opr_army_manager.get_all_game_units():
+		if gu == null:
 			continue
-		# AIG-G2 R2 (EPOCH_73_V36): a living joined hero ticks the marker of his OWN rule; below 73 attached units skip.
-		if gu.has_method("is_attached") and gu.is_attached() and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-			continue
-		var host_shaken: bool = gu.is_attached() and (gu.get_attached_to() as GameUnit).is_shaken
+		var host := gu.get_attached_to() as GameUnit
+		var flags := {"alive": gu.get_alive_count() > 0, "reserve": SoloController.unit_in_reserve(gu),
+			"attached": host != null, "shaken": gu.is_shaken, "host_shaken": host != null and host.is_shaken}
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers"):
-			var ed := e as Dictionary
-			var sp: Dictionary = ed.get("params", {})
-			if not bool(sp.get("per_round", false)):
-				continue
-			var n := str(ed["name"])
+			var n := str(e["name"])
 			var key := "growth_%s" % n.to_snake_case()
-			var cur := int(gu.unit_properties.get(key, 0))
-			var cap := int(sp.get("max_markers", 4))
-			# v3.5.3: Shaken BLOCKS the round's marker, it no longer removes the ones already earned —
-			# so the skip sits here (per carrier, after the state is read) and says so, instead of
-			# skipping the unit wholesale in silence (rules-must-log: a blocked tick is a rule at work).
-			if gu.is_shaken or host_shaken:
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.GENERAL, "%s: %s is Shaken — no marker this round (keeps %d/%d)" % [
-						n, gu.get_name(), cur, cap], _solo_is_ai_unit(gu))
+			var award: Dictionary = core.growth_round_award(AiActRecorder.rules_epoch, opening, flags,
+				e.get("params", {}), int(gu.unit_properties.get(key, 0)))
+			if award.is_empty():
 				continue
-			if cur < cap:
-				gu.unit_properties[key] = cur + 1
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.GENERAL, "%s: %s gains a marker (%d/%d)" % [
-						n, gu.get_name(), cur + 1, cap], _solo_is_ai_unit(gu))
-			elif battle_log != null:
-				_log_rule_event(BattleLog.Category.GENERAL, "%s: %s is at the cap — no further marker (%d/%d)" % [
-					n, gu.get_name(), cur, cap], _solo_is_ai_unit(gu))
+			var line: String
+			match award.reason:
+				"gain":
+					gu.unit_properties[key] = award.after
+					line = "%s: %s gains a marker (%d/%d)"
+				"shaken":
+					line = "%s: %s is Shaken — no marker this round (keeps %d/%d)"
+				"cap":
+					line = "%s: %s is at the cap — no further marker (%d/%d)"
+			if battle_log != null:
+				_log_rule_event(BattleLog.Category.GENERAL,
+					line % [n, gu.get_name(), award.after, award.cap], _solo_is_ai_unit(gu))
 
 
 ## On-kill accrual (Defensive Frenzy: "place one marker when it fully destroys an enemy unit"). AIG-G2 R2
@@ -19571,12 +19572,16 @@ func _solo_remove_dead_models(unit: GameUnit, died_models: Array[ModelInstance],
 	if opens_volley:
 		_volley_losses = {}
 	for model in died_models:
-		var combined := _solo_combat_unit(unit)
-		if model == died_models.back() and _solo_combined_alive(combined) == 0:
-			if opens_volley:   # a Split placement can wait on a click: no line may stay held meanwhile
+		if model == died_models.back():
+			var combined := _solo_combat_unit(unit)
+			var present := is_instance_valid(model.node)
+			var loss: Dictionary = CoreActivation.rules_core().split_before_removal(
+				_solo_combined_alive(combined), present, present and model.node.get_meta("deleted", false))
+			if opens_volley and loss.destroyed:   # a Split placement can wait on a click: no line may stay held meanwhile
 				_solo_flush_volley_losses()
 				opens_volley = false
-			await _solo_split_from_last_model(combined, model)
+			if loss.check_split:
+				await _solo_split_from_last_model(combined, model)
 		if model.node != null and is_instance_valid(model.node):
 			opr_army_manager.set_loose_model_dead(model.node, pid, true, unit.unit_id)
 		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):

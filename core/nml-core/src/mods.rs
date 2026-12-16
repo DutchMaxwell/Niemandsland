@@ -158,8 +158,23 @@ pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
         fields.range_in, fields.advance_in, fields.rush_in];
     if fields.grants_rule.is_empty() && values == [0; 7] { return None; }
     let track = rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && duration == "once"
-        && base_rule_is(&fields.grants_rule, "Regeneration");
+        && regen_rule(&fields.grants_rule);
     Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })
+}
+
+/// A repeated spell keeps the original effect from epoch 95. Compare the
+/// complete records, including extension fields. Only local grant recipients
+/// and the spent flag may differ. An effect without a record still gets a token.
+pub fn spell_refreshed(rec: &serde_json::Value, held: &[serde_json::Value], rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) {
+        return false;
+    }
+    let Some(want) = rec.as_object().filter(|r| !r.is_empty()) else { return false; };
+    let mechanical = |key: &str| key != "used" && key != "granted_to";
+    held.iter().filter_map(|r| r.as_object()).any(|old| {
+        want.iter().all(|(k, v)| !mechanical(k) || old.get(k) == Some(v))
+            && old.keys().all(|k| !mechanical(k) || want.contains_key(k))
+    })
 }
 
 /// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
@@ -278,6 +293,28 @@ pub fn table_granted_rules(own: &[TableMod], target: &[TableMod], shooting: bool
     out
 }
 
+fn regen_rule(rule: &str) -> bool {
+    base_rule_is(rule, "Regeneration")
+}
+
+fn attacked_only_rule(rule: &str) -> bool {
+    base_rule_is(rule, "Evasive") || base_rule_is(rule, "Melee Evasion")
+}
+
+/// GF 3.6.1 Battle Brothers Evasive, War Disciples Melee Evasion and Infected Colonies
+/// Regeneration Buff. Return the original once-record indices, including repeated grants.
+pub fn defensive_grants(records: &[(String, String)], epoch: u32) -> (Vec<usize>, Vec<usize>) {
+    let (mut attacked, mut regen) = (Vec::new(), Vec::new());
+    if rule_on(epoch, crate::acts::EPOCH_73_V36) {
+        for (i, (rule, duration)) in records.iter().enumerate() {
+            if duration != "once" { continue; }
+            if attacked_only_rule(rule) { attacked.push(i); }
+            if regen_rule(rule) { regen.push(i); }
+        }
+    }
+    (attacked, regen)
+}
+
 /// DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
 /// `grants_rule: "Regeneration"`. From `EPOCH_73_V36` the grant is spent by the
 /// FIRST exchange that brings a wound in to its holder: a roll that ignores
@@ -285,14 +322,14 @@ pub fn table_granted_rules(own: &[TableMod], target: &[TableMod], shooting: bool
 /// not. The holder's own attack keeps it. Below 73 the old unconditional spend
 /// answers for both sides.
 pub fn is_regen_grant(r: &LiveMod) -> bool {
-    r.once && base_rule_is(&r.grants_rule, "Regeneration")
+    r.once && regen_rule(&r.grants_rule)
 }
 
-/// G4-T10 (`EPOCH_73_V36`, lead ruling on the 3.6 once-grants; table twin `_solo_grant_waits_to_be_attacked`):
+/// G4-T10 (`EPOCH_73_V36`, lead ruling on the 3.6 once-grants):
 /// a once grant is spent the next time its effect actually applies. Evasive (and Melee Evasion) works when
 /// its bearer is ATTACKED, so the bearer's own strike or volley keeps it; the defender side still spends it.
 pub fn attacked_only_grant(r: &LiveMod) -> bool {
-    r.once && (base_rule_is(&r.grants_rule, "Evasive") || base_rule_is(&r.grants_rule, "Melee Evasion"))
+    r.once && attacked_only_rule(&r.grants_rule)
 }
 
 /// `is_regen_grant` as a `spend_once_except` keep predicate: the grant survives

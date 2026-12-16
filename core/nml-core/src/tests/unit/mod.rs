@@ -8,6 +8,19 @@
     use crate::rules::Registries;
 
     #[test]
+    fn live_aura_rules_keep_native_and_only_expire_the_picked_mark_after_the_chain_falls() {
+        let rules = ["Relentless".to_owned(), "Relentless (aura)".to_owned()];
+        let read = |picked: &str, hero| crate::unit::live_aura_rules("near", &rules, &rules, [crate::unit::AuraSource {
+            aura: "Relentless Aura".into(), picks: vec![picked.into()],
+            members: vec![(false, vec!["Relentless Aura".into()]), (hero, vec!["Relentless Aura".into()]),
+                (true, vec!["Relentless Aura Extra".into()])],
+        }]);
+        assert_eq!(read("near", true), (vec![], vec![0, 1]));
+        assert_eq!(read("other", false), (vec![], vec![0, 1]));
+        assert_eq!(read("near", false), (vec![rules[1].clone()], vec![0]));
+    }
+
+    #[test]
     fn split_entries_use_the_first_source_of_each_exact_raw_key() {
         let row = |names: &[&str], reach| (
             names.iter().map(|name| name.to_string()).collect::<Vec<_>>(),

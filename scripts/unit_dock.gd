@@ -36,6 +36,7 @@ var network_manager = null
 var solo_human_slot: Callable
 var camera_controller = null
 var radial_menu_controller = null
+var charge_hint_offered: Callable
 var unit_card_detail = null            # deprecated old detail card (retired; kept as an unused ctor arg)
 var range_ring_controller: Node = null # injected by main.gd — spell-range ring on spell hover (bus 033)
 var _presented_sig: int = 0            # hash of the presented card's last-built data; skip rebuild if unchanged
@@ -507,6 +508,8 @@ func _card_data(unit: GameUnit) -> Dictionary:
 			and radial_menu_controller.card_can_start_activation(unit),
 		# One-core P3 step 36: an open activation shows "End activation", and "Cancel" until the first die.
 		"activation_open": CoreActivation.session_open(unit.unit_id),
+		"charge_hint": CoreActivation.session_open(unit.unit_id) and charge_hint_offered.is_valid() \
+			and charge_hint_offered.call(unit),
 		"can_cancel": CoreActivation.can_cancel(unit.unit_id),
 		"can_place_for_me": CoreActivation.fall_pending(unit.unit_id),
 		"command_picks": "Done picking" if CommandPicks.picking == unit and CommandPicks.picking_rule.is_empty() else ("Command picks" \

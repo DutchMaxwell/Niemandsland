@@ -114,6 +114,7 @@ func test_the_host_refuses_an_out_of_turn_activation_fact() -> void:
 	assert_bool(p1.is_activated) \
 		.override_failure_message("3.3c — the host must un-activate the offending unit") \
 		.is_false()
+	assert_int(p1.activation_round).is_zero()
 	assert_int(_clearing_frames(p1_id).size()) \
 		.override_failure_message("3.3c — the host must send the clearing frame to the acting machine") \
 		.is_equal(1)
@@ -138,4 +139,56 @@ func test_an_on_turn_activation_fact_still_advances_the_token() -> void:
 	assert_int(_clearing_frames(p2_id).size()) \
 		.override_failure_message("3.3c — an on-turn fact must NOT be cleared") \
 		.is_equal(0)
+	_end_session()
+
+
+func test_the_guest_applies_the_correction_without_echoing_it() -> void:
+	_fake_session(1, false)
+	_agreed_automatic_room()
+	SoloHarness.turn_token(_main, 2)
+	var u := _unit(1, "Guest")
+	assert_str(_main.hotseat_turn_refusal(1)).is_equal("It is P2's turn")
+	_net.sync_unit_activation(u.unit_id, true, 3)
+	assert_bool(u.is_activated).is_true()
+	assert_int(u.activation_round).is_equal(3)
+	_net.sync_unit_activation(u.unit_id, false, 0)
+	assert_bool(u.is_activated).is_false()
+	assert_int(u.activation_round).is_zero()
+	assert_array(_net.sent).is_empty()
+	assert_int(_logged_containing("It is P2's turn")).is_zero()
+	_end_session()
+
+
+func test_manual_host_keeps_the_activation_as_received() -> void:
+	_fake_session(1, true)
+	_agreed_automatic_room()
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	var u := _unit(2, "Guest")
+	assert_str(_main.hotseat_turn_refusal(2)).is_empty()
+	_net.sync_unit_activation(u.unit_id, true, 3)
+	assert_bool(u.is_activated).is_true()
+	assert_int(u.activation_round).is_equal(3)
+	assert_array(_net.sent).is_empty()
+	_end_session()
+
+
+class SeatProbe extends RefCounted:
+	func seat_refusal(_automatic, _on_turn, _owner) -> Dictionary:
+		return {"side": 1, "activated": false, "round": 7}
+
+
+func test_local_refusal_and_host_correction_use_the_same_core_answer() -> void:
+	_fake_session(1, true)
+	_agreed_automatic_room()
+	SoloHarness.turn_token(_main, 2)
+	var u := _unit(1, "Guest")
+	var real := AiEv.core
+	AiEv.core = SeatProbe.new()
+	var text: String = _main.hotseat_turn_refusal(1)
+	_net.sync_unit_activation(u.unit_id, true, 3)
+	AiEv.core = real
+	assert_str(text).is_equal("It is P1's turn")
+	assert_int(_logged_containing("It is P1's turn")).is_equal(1)
+	assert_int(u.activation_round).is_equal(7)
+	assert_array(_clearing_frames(u.unit_id)[0].a).is_equal([u.unit_id, false, 7])
 	_end_session()

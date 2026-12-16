@@ -5054,52 +5054,38 @@ const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radi
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array:
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
 	var from := unit_centre(caster_unit)
-	var out: Array = []
-	# X3 (test game 2, B7): an ATTACHED caster hero appears TWICE in this walk — through its host's
-	# member list AND as its own game_units entry — so the boost/interference pool offered more
-	# tokens than existed and the draw "spent" phantom ones. Dedup by instance (a blanket skip of
-	# attached entries would lose the hero of a destroyed host, which only its own entry reaches).
-	var seen := {}
-	# NML-936 (v3.5.3): "Friendly casters may only use this rule if this unit isn't Shaken" —
-	# the core names the Shaken batteries whose lending is dead (`NmlCore.shaken_spell_lenders`).
+	# A Shaken battery cannot lend. The core distinguishes it from a real caster's own tokens.
 	var blocked := {}
 	for e in CoreActivation.shaken_spell_lenders(self, slot):
 		blocked[((e as Dictionary)["unit"] as GameUnit).get_instance_id()] = true
+	# Keep both appearances of an attached hero. The core deduplicates by instance after the
+	# host checks, so a destroyed host does not hide a surviving hero's own roster entry.
+	var rows: Array = []
 	for c in army_manager.get_game_units_for_player(slot):
-		var cu := c as GameUnit
-		if cu == null or cu.is_destroyed() or unit_in_reserve(cu):
+		var host := c as GameUnit
+		if host == null:
 			continue
-		var members: Array = [cu]
-		if cu.has_method("get_attached_heroes"):
-			members = members + cu.get_attached_heroes()
-		for m in members:
+		var host_live := not host.is_destroyed()
+		var held := unit_in_reserve(host)
+		for m in [host] + host.get_attached_heroes():
 			var member := m as GameUnit
-			if member == null or member == exclude or member.get_alive_count() == 0:
+			if member == null:
 				continue
-			if seen.has(member.get_instance_id()):
-				continue
-			# Wave B — Spell Accumulator: a token battery joins the pool too ("casters from
-			# other friendly units within 12\" may spend this model's accumulator tokens as
-			# if they were their own"); its reach is the rule's own 12\", not the caster aura.
 			var is_battery: bool = member.has_special_rule("Spell Accumulator") \
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
-			if (not member.is_caster() and not is_battery) or member.casts_current <= 0:
-				continue
-			# NML-936 (v3.5.3 audit): "Friendly casters may only use this rule if this unit isn't
-			# Shaken". The core decides it; only the lending the BATTERY rule grants is blocked —
-			# a real caster's own tokens are not this rule's.
-			if not member.is_caster() and is_battery and blocked.has(member.get_instance_id()):
-				continue
-			seen[member.get_instance_id()] = true
-			var d := MoveIntent.distance_inches(from, unit_centre(member if member.models.size() > 0 else cu))
-			if d > (SPELL_ACCUMULATOR_REACH_IN if (is_battery and not member.is_caster()) else aura_in):
-				continue
-			if cu != caster_unit and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-					and not _has_los(caster_unit, cu):
-				continue
-			out.append({"unit": member, "tokens": member.casts_current, "d": d})
-	out.sort_custom(func(a, b) -> bool:
-		return float((a as Dictionary)["d"]) < float((b as Dictionary)["d"]))
+			var id := member.get_instance_id()
+			var centre := unit_centre(member if member.models.size() > 0 else host)
+			rows.append({"host": host, "unit": member, "id": id, "tokens": member.casts_current,
+				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit,
+				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
+				"caster": member.is_caster(), "battery": is_battery, "blocked": blocked.has(id)})
+	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
+	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
+		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)
+	var out: Array = []
+	for i in indices:
+		var row: Dictionary = rows[i]
+		out.append({"unit": row.unit, "tokens": row.tokens, "d": row.d})
 	return out
 
 

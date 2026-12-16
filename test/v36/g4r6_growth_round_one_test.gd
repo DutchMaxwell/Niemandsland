@@ -184,3 +184,39 @@ func test_core_growth_tracks_the_joined_carrier() -> void:
 		Growth.sweep_round(_main)
 		assert_int(_markers(hero, key)).is_equal(int(award.get("after", row[3])))
 		assert_int(_markers(pair[0], key)).is_zero()
+
+
+class AwardProbe extends RefCounted:
+	var real := CoreActivation.rules_core()
+	var calls := []
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
+	func growth_round_award(epoch, opening, flags, params, before) -> Dictionary:
+		calls.append([epoch, opening, flags, params.per_round, before])
+		if opening:
+			return {"reason": "gain", "after": 3, "cap": 6}
+		return {"reason": "cap", "after": before, "cap": 3}
+
+
+func test_each_growth_beat_uses_the_core_balance_and_reason() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
+	var pair := _pair("gf", "alien_hives", ["Piercing Growth"])
+	var hero: GameUnit = pair[1]
+	hero.unit_properties.item_grants = {"bonus": ["Piercing Growth"]}
+	hero.unit_properties.ambush_reserve = true
+	pair[0].is_shaken = true
+	var probe := AwardProbe.new()
+	AiEv.core = probe
+	Growth.sweep_opening(_main)
+	hero.unit_properties.ambush_reserve = false
+	Growth.sweep_round(_main)
+	AiEv.core = probe.real
+	var flags := {"alive": true, "reserve": true, "attached": true, "shaken": false, "host_shaken": true}
+	var arrived := flags.duplicate()
+	arrived.reserve = false
+	assert_array(probe.calls).is_equal([[72, true, flags, true, 0], [72, false, arrived, true, 3]])
+	assert_int(_markers(hero, "growth_piercing_growth")).is_equal(3)
+	assert_str(_log_text()).contains("Champion of Plague gains a marker (3/6)")
+	assert_str(_log_text()).contains("Champion of Plague is at the cap — no further marker (3/3)")
