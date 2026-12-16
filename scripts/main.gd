@@ -3878,7 +3878,7 @@ func _solo_total_rounds() -> int:
 	return _solo_mission_rounds(_solo_mission_id)
 
 
-func _solo_apply_mission_if_chosen() -> void:
+func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 	# D-MISSIONS: the recorder learns the table's choice BEFORE the early
 	# return — an empty choice RESETS the stamp (the fresh-file contract
 	# closes on every game end; the next game must not inherit this one).
@@ -3894,6 +3894,17 @@ func _solo_apply_mission_if_chosen() -> void:
 	if terrain_overlay != null and table != null:
 		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
 		var resolved: Array = mission_markers(mission, style)
+		# Catalog Duel promises automatic markers. Keep a layout the players already prepared.
+		if _solo_mission_id == "duel" and terrain_overlay.get_objectives().is_empty() \
+				and map_layout_editor != null and solo_controller != null:
+			var board := _deploy_board_in()
+			var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission,
+				style, terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y)
+			for pos in stamp["positions"]:
+				resolved.append(Vector2(float(pos[0]), float(pos[1])))
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"Duel: D3+2 rolled %d. Placed %d objectives automatically, alternating from %s." % [
+				int(stamp["count_roll"]), resolved.size(), _solo_player_label(int(stamp["first_placer"]))], true)
 		if not resolved.is_empty():
 			var obj_world: Array = []
 			for rp in resolved:
@@ -3945,15 +3956,15 @@ func _on_solo_deploy_pressed() -> void:
 	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
 	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
 		return   # deployment already running — the panel drives it
-	_solo_apply_mission_if_chosen()   # BEFORE objectives is read — an armed mission may have just placed them
+	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
+	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
+	_solo_apply_mission_if_chosen(seed_value)   # BEFORE objectives is read — an armed mission may have just placed them
 	# The AI's zone edge is chosen AFTER the roll-off (winner picks a side — GF v3.5.1 p.6);
 	# _solo_deploy_begin_side builds the zone from the choice.
 	var objectives: Array = []
 	if terrain_overlay != null:
 		for o in terrain_overlay.get_objectives():
 			objectives.append(Vector2(o.x, o.z))
-	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
-	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	# "Start Deployment" (maintainer flow 2026-07-23, GF v3.5.1 p.6 verbatim): roll-off → the WINNER
 	# picks a long table edge and MUST deploy first → players alternate one unit each, every human
 	# placement handed over by CLICK ("Einheit aufgestellt") — no drop guessing. "Keine Einheiten
