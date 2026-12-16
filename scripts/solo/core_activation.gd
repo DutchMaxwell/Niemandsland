@@ -86,6 +86,16 @@ static func melee_gap(a: GameUnit, b: GameUnit, in_reach := true, start_xz: Dict
 	return {"gap_in": r[0], "height_in": r[1]}
 
 
+## The flat closest-base gap in inches between two units' OWN living models (GF/AoF Advanced Rulebook v3.6.0 p.5), the
+## rules core's measure (`NmlCore.melee_gap` without the vertical reach). A unit whose own models are gone measures from
+## its joined heroes'. INF when no pair. Packs the bases, decides nothing.
+static func own_base_gap_in(a: GameUnit, b: GameUnit) -> float:
+	var rows := func(u: GameUnit) -> PackedFloat64Array:
+		var own := _contact_rows(u, {}, true)
+		return own if not own.is_empty() else _contact_rows(u, {})
+	return float(rules_core().melee_gap(rows.call(a), rows.call(b), false, AiActRecorder.rules_epoch)[0])
+
+
 ## `melee_gap`'s gap within the vertical strike reach, in inches: 0 or less = touching, INF when no pair is in reach.
 static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
@@ -125,11 +135,11 @@ static func within_melee_height(y_a_m: float, y_b_m: float) -> bool:
 
 ## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
 ## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
-static func _contact_rows(unit: GameUnit, start_xz: Dictionary) -> PackedFloat64Array:
+static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := false) -> PackedFloat64Array:
 	var rows := PackedFloat64Array()
 	if unit == null:
 		return rows
-	for m in unit.get_alive_models_with_attached():
+	for m in (unit.get_alive_models() if own_only else unit.get_alive_models_with_attached()):
 		var node := (m as ModelInstance).node
 		if node == null or not is_instance_valid(node):
 			continue
