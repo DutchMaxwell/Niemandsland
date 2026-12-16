@@ -759,12 +759,8 @@ func _lay_on_ground(node: Node3D) -> Node3D:
 func _on_ground_lift_changed(lift_m: float) -> void:
 	_update_deployment_zones()
 	if bool(_scout_overlay_state.get("active", false)):
-		show_scout_phase_overlay(
-			bool(_scout_overlay_state.get("own_neg_z", true)),
-			float(_scout_overlay_state.get("band_in", 9.0)),
-			float(_scout_overlay_state.get("gap_in", 9.0)),
-			_scout_overlay_state.get("_raw_shapes", []) as Array
-		)
+		show_scout_phase_overlay(bool(_scout_overlay_state.get("own_neg_z", true)), float(_scout_overlay_state.get("band_in", 9.0)),
+			float(_scout_overlay_state.get("gap_in", 9.0)), _scout_overlay_state.get("_raw_shapes", []) as Array)
 	for node: Variant in overlay_meshes + objective_ring_meshes + objective_meshes:
 		if is_instance_valid(node) and (node as Node3D).has_meta(GROUND_LIFT_META):
 			(node as Node3D).position.y += lift_m - float((node as Node3D).get_meta(GROUND_LIFT_META))
@@ -3820,11 +3816,10 @@ func is_scout_phase_overlay_active() -> bool:
 ## Snapshot of the active Scout phase overlay geometry (excluding internal raw shape refs).
 func scout_phase_overlay_state() -> Dictionary:
 	var out: Dictionary = {}
-	for k in _scout_overlay_state:
-		if str(k).begins_with("_"):
-			continue
-		var v: Variant = _scout_overlay_state[k]
-		out[k] = v.duplicate(true) if (v is Array or v is Dictionary) else v
+	for key in _scout_overlay_state:
+		if not str(key).begins_with("_"):
+			var val: Variant = _scout_overlay_state[key]
+			out[key] = val.duplicate(true) if (val is Array or val is Dictionary) else val
 	return out
 
 
@@ -3840,124 +3835,94 @@ func clear_scout_phase_overlay() -> void:
 
 
 ## Draw the Scout deployment phase overlay:
-##   1. The deploying player's own zone extended by `band_in` (from NmlCore.scout_band), clamped to the table.
-##   2. Red `gap_in` exclusion zones (when gap_in > 0) measured from BASE EDGES around `enemy_shapes`
-##      (each a SeparationChecker.BaseShape of a qualifying on-table non-Scout enemy model).
+##   1. The deploying player's own zone extended by `band_in` (inches, from NmlCore.scout_band), clamped to the table.
+##   2. Red `gap_in` (inches) exclusion zones measured from base edges around `enemy_shapes` (SeparationChecker.BaseShape).
 func show_scout_phase_overlay(own_neg_z: bool, band_in: float, gap_in: float, enemy_shapes: Array) -> void:
 	clear_scout_phase_overlay()
 	var table_poly := _table_rect_polygon_m()
 	var band_m := maxf(0.0, band_in) * INCHES_TO_METERS
 	var gap_m := maxf(0.0, gap_in) * INCHES_TO_METERS
 
-	var raw_zones := _scout_extended_zone_polygons(own_neg_z, band_m, table_poly)
-	var zone_geom := union_and_clip_polygons(raw_zones, table_poly)
-	var zone_fills: Array = zone_geom["fills"]
-	var zone_rims: Array = zone_geom["rims"]
-	for i in zone_fills.size():
-		var fill := _create_phase_overlay_fill(zone_fills[i] as PackedVector2Array, SCOUT_ZONE_FILL_COLOR, DEPLOYMENT_ZONE_RENDER_PRIORITY)
-		if fill != null:
-			fill.name = "ScoutZoneFill_%d" % i
-			add_child(fill)
-			scout_overlay_meshes.append(fill)
-	for i in zone_rims.size():
-		var rim := _create_phase_overlay_rim(zone_rims[i] as PackedVector2Array, SCOUT_ZONE_RIM_COLOR, PHASE_OVERLAY_RIM_WIDTH_M, PHASE_OVERLAY_RIM_RISE_M, DEPLOYMENT_ZONE_RENDER_PRIORITY)
-		if rim != null:
-			rim.name = "ScoutZoneRim_%d" % i
-			add_child(rim)
-			scout_overlay_meshes.append(rim)
+	var zone_geom := union_and_clip_polygons(_scout_extended_zone_polygons(own_neg_z, band_m, table_poly), table_poly)
+	_add_phase_overlay_layer(zone_geom, "ScoutZone", SCOUT_ZONE_FILL_COLOR, SCOUT_ZONE_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M, DEPLOYMENT_ZONE_RENDER_PRIORITY)
 
 	var recorded_shapes: Array = []
 	var excl_contours: Array = []
 	var kept_raw_shapes: Array = []
 	if gap_m > 0.0:
-		for s in enemy_shapes:
-			var shape := s as SeparationChecker.BaseShape
+		for raw_shape in enemy_shapes:
+			var shape := raw_shape as SeparationChecker.BaseShape
 			if shape == null:
 				continue
 			kept_raw_shapes.append(shape)
 			var contour := exclusion_contour_for_shape(shape, gap_m, SCOUT_EXCLUSION_SEGMENTS)
 			if contour.size() >= 3:
 				excl_contours.append(contour)
-			var outer_r := (shape.radius if shape.kind == SeparationChecker.BaseShape.Kind.ROUND else shape.bounding_radius()) + gap_m
-			recorded_shapes.append({
-				"center": shape.center,
-				"kind": shape.kind,
-				"radius": shape.radius,
-				"semi_x": shape.semi_x,
-				"semi_z": shape.semi_z,
-				"yaw": shape.yaw,
-				"outer_radius": outer_r,
-			})
+			var base_r := shape.radius if shape.kind == SeparationChecker.BaseShape.Kind.ROUND else shape.bounding_radius()
+			recorded_shapes.append({"center": shape.center, "kind": shape.kind, "radius": shape.radius,
+				"semi_x": shape.semi_x, "semi_z": shape.semi_z, "yaw": shape.yaw, "outer_radius": base_r + gap_m})
 
 	var excl_geom := union_and_clip_polygons(excl_contours, table_poly)
-	var excl_fills: Array = excl_geom["fills"]
-	var excl_rims: Array = excl_geom["rims"]
-	for i in excl_fills.size():
-		var efill := _create_phase_overlay_fill(excl_fills[i] as PackedVector2Array, SCOUT_EXCLUSION_FILL_COLOR, SEIZE_RING_RENDER_PRIORITY)
-		if efill != null:
-			efill.name = "ScoutExclFill_%d" % i
-			add_child(efill)
-			scout_overlay_meshes.append(efill)
-	for i in excl_rims.size():
-		var erim := _create_phase_overlay_rim(excl_rims[i] as PackedVector2Array, SCOUT_EXCLUSION_RIM_COLOR, PHASE_OVERLAY_RIM_WIDTH_M, PHASE_OVERLAY_RIM_RISE_M * 2.0, SEIZE_RING_RENDER_PRIORITY)
-		if erim != null:
-			erim.name = "ScoutExclRim_%d" % i
-			add_child(erim)
-			scout_overlay_meshes.append(erim)
+	_add_phase_overlay_layer(excl_geom, "ScoutExcl", SCOUT_EXCLUSION_FILL_COLOR, SCOUT_EXCLUSION_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M * 2.0, SEIZE_RING_RENDER_PRIORITY)
 
-	_scout_overlay_state = {
-		"active": true,
-		"own_neg_z": own_neg_z,
-		"band_in": band_in,
-		"gap_in": gap_in,
-		"zone_polygons": zone_fills,
-		"exclusion_shapes": recorded_shapes,
-		"exclusion_polygons": excl_fills,
-		"_raw_shapes": kept_raw_shapes,
-	}
+	_scout_overlay_state = {"active": true, "own_neg_z": own_neg_z, "band_in": band_in, "gap_in": gap_in,
+		"zone_polygons": zone_geom["fills"], "exclusion_shapes": recorded_shapes,
+		"exclusion_polygons": excl_geom["fills"], "_raw_shapes": kept_raw_shapes}
+
+
+func _add_phase_overlay_layer(geom: Dictionary, prefix: String, fill_color: Color, rim_color: Color,
+		rim_rise_m: float, priority: int) -> void:
+	var fills: Array = geom["fills"]
+	for i in fills.size():
+		var fill := _create_phase_overlay_fill(fills[i] as PackedVector2Array, fill_color, priority)
+		if fill != null:
+			fill.name = "%sFill_%d" % [prefix, i]
+			add_child(fill)
+			scout_overlay_meshes.append(fill)
+	var rims: Array = geom["rims"]
+	for i in rims.size():
+		var rim := _create_phase_overlay_rim(rims[i] as PackedVector2Array, rim_color,
+			PHASE_OVERLAY_RIM_WIDTH_M, rim_rise_m, priority)
+		if rim != null:
+			rim.name = "%sRim_%d" % [prefix, i]
+			add_child(rim)
+			scout_overlay_meshes.append(rim)
 
 
 ## Build the CCW world-XZ contour (metres) lying `gap_m` outside the BASE EDGE of `shape`
 ## (round, oval, or rectangular regiment tray), matching NmlCore.deploy_break's edge-distance math.
-static func exclusion_contour_for_shape(shape: SeparationChecker.BaseShape, gap_m: float, segments: int = SCOUT_EXCLUSION_SEGMENTS) -> PackedVector2Array:
+static func exclusion_contour_for_shape(shape: SeparationChecker.BaseShape, gap_m: float,
+		segments: int = SCOUT_EXCLUSION_SEGMENTS) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	if shape == null:
 		return pts
 	var segs := maxi(16, segments)
 	match shape.kind:
 		SeparationChecker.BaseShape.Kind.ROUND:
-			var r := shape.radius + gap_m
-			for i in segs:
-				var a := TAU * float(i) / float(segs)
-				pts.append(shape.center + Vector2(cos(a), sin(a)) * r)
+			return _circle_poly(shape.center, shape.radius + gap_m, segs)
 		SeparationChecker.BaseShape.Kind.OVAL:
 			var ax := maxf(shape.semi_x, 0.0001)
 			var bz := maxf(shape.semi_z, 0.0001)
 			for i in segs:
-				var a := TAU * float(i) / float(segs)
-				var dir := Vector2(cos(a), sin(a))
+				var angle := TAU * float(i) / float(segs)
+				var dir := Vector2(cos(angle), sin(angle))
 				var local := dir.rotated(-shape.yaw)
 				var denom := sqrt(bz * bz * local.x * local.x + ax * ax * local.y * local.y)
 				var extent := (ax * bz) / denom if denom > 1e-6 else (ax + bz) * 0.5
 				pts.append(shape.center + dir * (extent + gap_m))
 		SeparationChecker.BaseShape.Kind.RECT:
-			var sx := shape.semi_x
-			var sz := shape.semi_z
 			var corner_segs := maxi(4, segs / 4)
 			var corners := [
-				[Vector2(sx, sz), 0.0, PI * 0.5],
-				[Vector2(-sx, sz), PI * 0.5, PI],
-				[Vector2(-sx, -sz), PI, PI * 1.5],
-				[Vector2(sx, -sz), PI * 1.5, TAU],
+				[Vector2(shape.semi_x, shape.semi_z), 0.0, PI * 0.5],
+				[Vector2(-shape.semi_x, shape.semi_z), PI * 0.5, PI],
+				[Vector2(-shape.semi_x, -shape.semi_z), PI, PI * 1.5],
+				[Vector2(shape.semi_x, -shape.semi_z), PI * 1.5, TAU],
 			]
-			for c in corners:
-				var base_corner: Vector2 = c[0]
-				var a0: float = float(c[1])
-				var a1: float = float(c[2])
+			for corner in corners:
+				var base_corner: Vector2 = corner[0]
 				for k in range(corner_segs + 1):
-					var t := float(k) / float(corner_segs)
-					var ang := lerpf(a0, a1, t)
-					var local_pt := base_corner + Vector2(cos(ang), sin(ang)) * gap_m
+					var angle := lerpf(float(corner[1]), float(corner[2]), float(k) / float(corner_segs))
+					var local_pt := base_corner + Vector2(cos(angle), sin(angle)) * gap_m
 					pts.append(shape.center + local_pt.rotated(shape.yaw))
 	return _ensure_ccw(pts)
 
@@ -3969,130 +3934,69 @@ static func union_and_clip_polygons(contours: Array, table_poly: PackedVector2Ar
 	var solids: Array[PackedVector2Array] = []
 	var holes: Array[PackedVector2Array] = []
 	for raw in contours:
-		var c := _ensure_ccw(raw as PackedVector2Array)
-		if c.size() < 3:
+		var contour := _ensure_ccw(raw as PackedVector2Array)
+		if contour.size() < 3:
 			continue
-		var clipped := Geometry2D.intersect_polygons(c, table_poly)
-		for piece in clipped:
+		for piece in Geometry2D.intersect_polygons(contour, table_poly):
 			if piece.size() < 3 or Geometry2D.is_polygon_clockwise(piece):
 				continue
-			# Carve this piece out of any existing holes.
-			var next_holes: Array[PackedVector2Array] = []
-			for h in holes:
-				for rem in Geometry2D.clip_polygons(h, piece):
-					if rem.size() >= 3 and not Geometry2D.is_polygon_clockwise(rem):
-						next_holes.append(rem)
-			holes = next_holes
-			# Merge piece into any overlapping solids.
+			holes = _clip_polygons_ccw(holes, piece)
 			var cur := piece
 			var merged_any := true
 			while merged_any:
 				merged_any = false
 				for idx in range(solids.size() - 1, -1, -1):
-					if not _poly_bbox_overlaps(cur, solids[idx]):
+					if not _poly_bbox(cur).grow(0.001).intersects(_poly_bbox(solids[idx])):
 						continue
-					var res := Geometry2D.merge_polygons(cur, solids[idx])
-					var res_solids: Array[PackedVector2Array] = []
-					var res_holes: Array[PackedVector2Array] = []
-					for rp in res:
-						if rp.size() < 3:
-							continue
-						if Geometry2D.is_polygon_clockwise(rp):
-							var rh := rp.duplicate()
-							rh.reverse()
-							res_holes.append(rh)
-						else:
-							res_solids.append(rp)
+					var split := _partition_winding(Geometry2D.merge_polygons(cur, solids[idx]))
+					var res_solids: Array[PackedVector2Array] = split["ccw"]
 					if res_solids.size() == 1:
 						cur = res_solids[0]
 						solids.remove_at(idx)
-						for nh in res_holes:
-							# Clip the newly formed hole against any remaining solids.
-							var hole_pieces: Array[PackedVector2Array] = [nh]
-							for other_s in solids:
-								var trimmed: Array[PackedVector2Array] = []
-								for hp in hole_pieces:
-									for tp in Geometry2D.clip_polygons(hp, other_s):
-										if tp.size() >= 3 and not Geometry2D.is_polygon_clockwise(tp):
-											trimmed.append(tp)
-								hole_pieces = trimmed
-							for hp in hole_pieces:
-								holes.append(hp)
+						for new_hole in (split["cw"] as Array[PackedVector2Array]):
+							var hole_pieces: Array[PackedVector2Array] = [new_hole]
+							for other_solid in solids:
+								hole_pieces = _clip_polygons_ccw(hole_pieces, other_solid)
+							holes.append_array(hole_pieces)
 						merged_any = true
 						break
 			solids.append(cur)
 
 	var rims: Array[PackedVector2Array] = []
-	for s in solids:
-		rims.append(s)
-	for h in holes:
-		rims.append(h)
-
+	rims.append_array(solids)
+	rims.append_array(holes)
 	var fills: Array[PackedVector2Array] = []
-	for s in solids:
-		var local_holes: Array[PackedVector2Array] = []
-		for h in holes:
-			if h.size() >= 3 and Geometry2D.is_point_in_polygon(h[0], s):
-				local_holes.append(h)
-		if local_holes.is_empty():
-			fills.append(s)
-		else:
-			fills.append_array(_split_polygon_with_holes(s, local_holes, 0))
-
+	for solid in solids:
+		fills.append_array(_fill_polygons_for_solid(solid, holes, 0))
 	return {"fills": fills, "rims": rims}
 
 
-static func _ensure_ccw(poly: PackedVector2Array) -> PackedVector2Array:
-	if poly.size() < 3:
-		return poly
-	if Geometry2D.is_polygon_clockwise(poly):
-		var rev := poly.duplicate()
-		rev.reverse()
-		return rev
-	return poly
+static func _partition_winding(polys: Array[PackedVector2Array]) -> Dictionary:
+	var ccw: Array[PackedVector2Array] = []
+	var cw: Array[PackedVector2Array] = []
+	for poly in polys:
+		if poly.size() < 3:
+			continue
+		if Geometry2D.is_polygon_clockwise(poly):
+			cw.append(_reversed_poly(poly))
+		else:
+			ccw.append(poly)
+	return {"ccw": ccw, "cw": cw}
 
 
-static func _dedupe_polygon(poly: PackedVector2Array, min_dist_m: float = 0.001) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	var min_sq := min_dist_m * min_dist_m
-	for p in poly:
-		if out.is_empty() or out[out.size() - 1].distance_squared_to(p) > min_sq:
-			out.append(p)
-	while out.size() >= 2 and out[0].distance_squared_to(out[out.size() - 1]) <= min_sq:
-		out.remove_at(out.size() - 1)
+static func _clip_polygons_ccw(polys: Array[PackedVector2Array], cutter: PackedVector2Array) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for poly in polys:
+		for rem in Geometry2D.clip_polygons(poly, cutter):
+			if rem.size() >= 3 and not Geometry2D.is_polygon_clockwise(rem):
+				out.append(rem)
 	return out
 
 
-## Expand a simple polygon outward by `dist` metres regardless of input winding orientation.
-## Scales to millimetres before calling Geometry2D.offset_polygon so Godot's fixed 0.25 arc_tolerance
-## stays sub-millimetre (0.25 mm) instead of 0.25 m, then deduplicates sub-millimetre vertices.
-static func _offset_polygon_outward(poly: PackedVector2Array, dist: float) -> Array[PackedVector2Array]:
-	const OFFSET_SCALE := 1000.0
-	var scaled := PackedVector2Array()
-	for p in poly:
-		scaled.append(p * OFFSET_SCALE)
-	var src_bb := _poly_bbox(poly)
-	var src_area := src_bb.size.x * src_bb.size.y
-	var candidates: Array[PackedVector2Array] = []
-	for attempt in [scaled, _reversed_poly(scaled)]:
-		var res := Geometry2D.offset_polygon(attempt, dist * OFFSET_SCALE, Geometry2D.JOIN_ROUND)
-		var out: Array[PackedVector2Array] = []
-		var max_area := 0.0
-		for p in res:
-			if p.size() >= 3:
-				var unscaled := PackedVector2Array()
-				for pt in p:
-					unscaled.append(pt / OFFSET_SCALE)
-				var cleaned := _ensure_ccw(_dedupe_polygon(unscaled, 0.002))
-				if cleaned.size() >= 3:
-					var bb := _poly_bbox(cleaned)
-					max_area = maxf(max_area, bb.size.x * bb.size.y)
-					out.append(cleaned)
-		if not out.is_empty() and max_area > src_area:
-			return out
-		if candidates.is_empty():
-			candidates = out
-	return candidates
+static func _ensure_ccw(poly: PackedVector2Array) -> PackedVector2Array:
+	if poly.size() >= 3 and Geometry2D.is_polygon_clockwise(poly):
+		return _reversed_poly(poly)
+	return poly
 
 
 static func _reversed_poly(poly: PackedVector2Array) -> PackedVector2Array:
@@ -4101,119 +4005,136 @@ static func _reversed_poly(poly: PackedVector2Array) -> PackedVector2Array:
 	return rev
 
 
+static func _rect_poly(x0: float, z0: float, x1: float, z1: float) -> PackedVector2Array:
+	return _ensure_ccw(PackedVector2Array([Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1)]))
+
+
+static func _circle_poly(centre: Vector2, radius_m: float, segments: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in segments:
+		var angle := TAU * float(i) / float(segments)
+		pts.append(centre + Vector2(cos(angle), sin(angle)) * radius_m)
+	return _ensure_ccw(pts)
+
+
+static func _dedupe_polygon(poly: PackedVector2Array, min_dist_m: float = 0.001) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var min_sq := min_dist_m * min_dist_m
+	for pt in poly:
+		if out.is_empty() or out[out.size() - 1].distance_squared_to(pt) > min_sq:
+			out.append(pt)
+	while out.size() >= 2 and out[0].distance_squared_to(out[out.size() - 1]) <= min_sq:
+		out.remove_at(out.size() - 1)
+	return out
+
+
+## Expand a simple polygon outward by `dist_m` metres regardless of input winding orientation.
+## Scales to millimetres before calling Geometry2D.offset_polygon so Godot's fixed 0.25 arc_tolerance
+## stays sub-millimetre (0.25 mm) instead of 0.25 m, then deduplicates sub-millimetre vertices.
+static func _offset_polygon_outward(poly: PackedVector2Array, dist_m: float) -> Array[PackedVector2Array]:
+	const OFFSET_SCALE := 1000.0
+	var scaled := PackedVector2Array()
+	for pt in poly:
+		scaled.append(pt * OFFSET_SCALE)
+	var src_bb := _poly_bbox(poly)
+	var src_area := src_bb.size.x * src_bb.size.y
+	var candidates: Array[PackedVector2Array] = []
+	for attempt in [scaled, _reversed_poly(scaled)]:
+		var out: Array[PackedVector2Array] = []
+		var max_area := 0.0
+		for raw_poly in Geometry2D.offset_polygon(attempt, dist_m * OFFSET_SCALE, Geometry2D.JOIN_ROUND):
+			if raw_poly.size() < 3:
+				continue
+			var unscaled := PackedVector2Array()
+			for pt in raw_poly:
+				unscaled.append(pt / OFFSET_SCALE)
+			var cleaned := _ensure_ccw(_dedupe_polygon(unscaled, 0.002))
+			if cleaned.size() >= 3:
+				var bb := _poly_bbox(cleaned)
+				max_area = maxf(max_area, bb.size.x * bb.size.y)
+				out.append(cleaned)
+		if not out.is_empty() and max_area > src_area:
+			return out
+		if candidates.is_empty():
+			candidates = out
+	return candidates
+
+
 static func _poly_bbox(poly: PackedVector2Array) -> Rect2:
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for p in poly:
-		lo.x = minf(lo.x, p.x)
-		lo.y = minf(lo.y, p.y)
-		hi.x = maxf(hi.x, p.x)
-		hi.y = maxf(hi.y, p.y)
+	for pt in poly:
+		lo = Vector2(minf(lo.x, pt.x), minf(lo.y, pt.y))
+		hi = Vector2(maxf(hi.x, pt.x), maxf(hi.y, pt.y))
 	return Rect2(lo, hi - lo)
 
 
-static func _poly_bbox_overlaps(a: PackedVector2Array, b: PackedVector2Array) -> bool:
-	return _poly_bbox(a).grow(0.001).intersects(_poly_bbox(b))
+static func _fill_polygons_for_solid(solid: PackedVector2Array, holes: Array[PackedVector2Array], depth: int) -> Array[PackedVector2Array]:
+	var local_holes: Array[PackedVector2Array] = []
+	for hole in holes:
+		if hole.size() >= 3 and Geometry2D.is_point_in_polygon(hole[0], solid):
+			local_holes.append(hole)
+	if local_holes.is_empty() or depth >= 8:
+		return [solid]
+	return _split_polygon_with_holes(solid, local_holes, depth)
 
 
 ## Recursively split a solid polygon containing holes along a vertical line through the first hole's
 ## centre so every leaf is simple (hole-free) and triangulates cleanly in Godot's Geometry2D.
 static func _split_polygon_with_holes(solid: PackedVector2Array, local_holes: Array[PackedVector2Array], depth: int) -> Array[PackedVector2Array]:
-	if local_holes.is_empty() or depth >= 8:
-		return [solid]
 	var bb := _poly_bbox(solid).grow(0.5)
 	var hb := _poly_bbox(local_holes[0])
 	var split_x := hb.position.x + hb.size.x * 0.5
-	var left_half := _ensure_ccw(PackedVector2Array([
-		Vector2(bb.position.x, bb.position.y),
-		Vector2(split_x, bb.position.y),
-		Vector2(split_x, bb.end.y),
-		Vector2(bb.position.x, bb.end.y),
-	]))
-	var right_half := _ensure_ccw(PackedVector2Array([
-		Vector2(split_x, bb.position.y),
-		Vector2(bb.end.x, bb.position.y),
-		Vector2(bb.end.x, bb.end.y),
-		Vector2(split_x, bb.end.y),
-	]))
 	var out: Array[PackedVector2Array] = []
-	for half in [left_half, right_half]:
-		var pieces: Array[PackedVector2Array] = []
-		for sp in Geometry2D.intersect_polygons(solid, half):
-			if sp.size() >= 3 and not Geometry2D.is_polygon_clockwise(sp):
-				pieces.append(sp)
+	for half in [_rect_poly(bb.position.x, bb.position.y, split_x, bb.end.y), _rect_poly(split_x, bb.position.y, bb.end.x, bb.end.y)]:
+		var pieces: Array[PackedVector2Array] = _partition_winding(Geometry2D.intersect_polygons(solid, half))["ccw"]
 		for hole in local_holes:
 			var next_pieces: Array[PackedVector2Array] = []
 			var inner_holes: Array[PackedVector2Array] = []
-			for p in pieces:
-				var clipped := Geometry2D.clip_polygons(p, hole)
-				for cp in clipped:
-					if cp.size() < 3:
-						continue
-					if Geometry2D.is_polygon_clockwise(cp):
-						var ch := cp.duplicate()
-						ch.reverse()
-						inner_holes.append(ch)
-					else:
-						next_pieces.append(cp)
+			for piece in pieces:
+				var split := _partition_winding(Geometry2D.clip_polygons(piece, hole))
+				next_pieces.append_array(split["ccw"])
+				inner_holes.append_array(split["cw"])
 			if inner_holes.is_empty():
 				pieces = next_pieces
 			else:
 				var resolved: Array[PackedVector2Array] = []
-				for np in next_pieces:
-					var sub_holes: Array[PackedVector2Array] = []
-					for ih in inner_holes:
-						if Geometry2D.is_point_in_polygon(ih[0], np):
-							sub_holes.append(ih)
-					if sub_holes.is_empty():
-						resolved.append(np)
-					else:
-						resolved.append_array(_split_polygon_with_holes(np, sub_holes, depth + 1))
+				for next_piece in next_pieces:
+					resolved.append_array(_fill_polygons_for_solid(next_piece, inner_holes, depth + 1))
 				pieces = resolved
 		out.append_array(pieces)
 	return out
 
 
 func _table_rect_polygon_m() -> PackedVector2Array:
-	var half_w := table_size_feet.x * 12.0 * INCHES_TO_METERS * 0.5
-	var half_d := table_size_feet.y * 12.0 * INCHES_TO_METERS * 0.5
-	return _ensure_ccw(PackedVector2Array([
-		Vector2(-half_w, -half_d),
-		Vector2(half_w, -half_d),
-		Vector2(half_w, half_d),
-		Vector2(-half_w, half_d),
-	]))
+	var half_w := table_size_feet.x * 6.0 * INCHES_TO_METERS
+	var half_d := table_size_feet.y * 6.0 * INCHES_TO_METERS
+	return _rect_poly(-half_w, -half_d, half_w, half_d)
+
+
+static func _expand_zone_poly(pts: PackedVector2Array, band_m: float) -> Array[PackedVector2Array]:
+	var ccw := _ensure_ccw(pts)
+	if ccw.size() < 3:
+		return []
+	return _offset_polygon_outward(ccw, band_m) if band_m > 0.0 else [ccw]
 
 
 func _scout_extended_zone_polygons(own_neg_z: bool, band_m: float, table_poly: PackedVector2Array) -> Array:
 	var out: Array = []
 	if current_deployment_type == DeploymentType.STYLE and not _style_zones.is_empty():
-		var own_key := 1 if own_neg_z else 2
-		var raw_elems: Variant = (_style_zones.get("zones", {}) as Dictionary).get(str(own_key))
+		var raw_elems: Variant = (_style_zones.get("zones", {}) as Dictionary).get(str(1 if own_neg_z else 2))
 		if raw_elems is Array:
 			for elem in (raw_elems as Array):
 				if elem is Dictionary and (elem as Dictionary).has("disc"):
-					var d: Dictionary = (elem as Dictionary)["disc"]
-					var c: Array = d.get("c", [0.0, 0.0])
+					var disc_cfg: Dictionary = (elem as Dictionary)["disc"]
+					var c: Array = disc_cfg.get("c", [0.0, 0.0])
 					var centre_m := Vector2(float(c[0]) * INCHES_TO_METERS, float(c[1]) * INCHES_TO_METERS)
-					var r_m := float(d.get("r_in", 0.0)) * INCHES_TO_METERS + band_m
-					var disc_pts := PackedVector2Array()
-					for i in SCOUT_EXCLUSION_SEGMENTS:
-						var a := TAU * float(i) / float(SCOUT_EXCLUSION_SEGMENTS)
-						disc_pts.append(centre_m + Vector2(cos(a), sin(a)) * r_m)
-					out.append(_ensure_ccw(disc_pts))
+					out.append(_circle_poly(centre_m, float(disc_cfg.get("r_in", 0.0)) * INCHES_TO_METERS + band_m, SCOUT_EXCLUSION_SEGMENTS))
 				elif elem is Array:
 					var pts := PackedVector2Array()
 					for xz in (elem as Array):
 						pts.append(Vector2(float(xz[0]) * INCHES_TO_METERS, float(xz[1]) * INCHES_TO_METERS))
-					pts = _ensure_ccw(pts)
-					if pts.size() < 3:
-						continue
-					if band_m > 0.0:
-						for expanded in _offset_polygon_outward(pts, band_m):
-							out.append(expanded)
-					else:
-						out.append(pts)
+					out.append_array(_expand_zone_poly(pts, band_m))
 		if not out.is_empty():
 			return out
 
@@ -4221,71 +4142,40 @@ func _scout_extended_zone_polygons(own_neg_z: bool, band_m: float, table_poly: P
 		var custom_verts: Array[Vector3] = custom_zone_player1 if own_neg_z else custom_zone_player2
 		if custom_verts.size() >= 3:
 			var pts := PackedVector2Array()
-			for v in custom_verts:
-				pts.append(Vector2(v.x, v.z))
-			pts = _ensure_ccw(pts)
-			if band_m > 0.0:
-				for expanded in _offset_polygon_outward(pts, band_m):
-					out.append(expanded)
-			else:
-				out.append(pts)
+			for vert in custom_verts:
+				pts.append(Vector2(vert.x, vert.z))
+			out.append_array(_expand_zone_poly(pts, band_m))
 			if not out.is_empty():
 				return out
 
 	# Standard Front-Line (12" from own long table edge) extended forward by band_m.
-	var half_w := table_size_feet.x * 12.0 * INCHES_TO_METERS * 0.5
-	var table_d := table_size_feet.y * 12.0 * INCHES_TO_METERS
-	var half_d := table_d * 0.5
-	var ext_depth := minf(12.0 * INCHES_TO_METERS + band_m, table_d)
-	var z0 := -half_d if own_neg_z else half_d - ext_depth
-	var z1 := -half_d + ext_depth if own_neg_z else half_d
-	var strip := _ensure_ccw(PackedVector2Array([
-		Vector2(-half_w, z0),
-		Vector2(half_w, z0),
-		Vector2(half_w, z1),
-		Vector2(-half_w, z1),
-	]))
-	for clipped in Geometry2D.intersect_polygons(strip, table_poly):
-		if clipped.size() >= 3 and not Geometry2D.is_polygon_clockwise(clipped):
-			out.append(clipped)
+	var rect := _poly_bbox(table_poly)
+	var ext_depth := minf(12.0 * INCHES_TO_METERS + band_m, rect.size.y)
+	var strip := _rect_poly(rect.position.x, rect.position.y if own_neg_z else rect.end.y - ext_depth,
+		rect.end.x, rect.position.y + ext_depth if own_neg_z else rect.end.y)
+	out.append_array(_partition_winding(Geometry2D.intersect_polygons(strip, table_poly))["ccw"])
 	return out
 
 
 func _create_phase_overlay_fill(poly_2d: PackedVector2Array, color: Color, render_priority: int) -> MeshInstance3D:
 	var clean := _dedupe_polygon(poly_2d, 0.001)
-	if clean.size() < 3:
-		return null
-	var indices := Geometry2D.triangulate_polygon(clean)
+	var indices := Geometry2D.triangulate_polygon(clean) if clean.size() >= 3 else PackedInt32Array()
 	if indices.is_empty():
 		clean = _dedupe_polygon(poly_2d, 0.005)
-		if clean.size() >= 3:
-			indices = Geometry2D.triangulate_polygon(clean)
+		indices = Geometry2D.triangulate_polygon(clean) if clean.size() >= 3 else PackedInt32Array()
 	if indices.is_empty():
 		return null
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var y := _zone_y()
 	for idx in indices:
-		var p := clean[idx]
-		st.add_vertex(Vector3(p.x, y, p.y))
+		st.add_vertex(Vector3(clean[idx].x, y, clean[idx].y))
 	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.render_priority = render_priority
-	if _ground_lift() > 0.0:
-		mat.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
-		mat.albedo_color = Color(Color.WHITE.lerp(color, BOARD_ZONE_TINT), minf(color.a, BOARD_ZONE_FILL_ALPHA))
-	mi.material_override = mat
-	return mi
+	return _finish_phase_overlay_mesh(st, color, render_priority, true)
 
 
-func _create_phase_overlay_rim(outline: PackedVector2Array, color: Color, width_m: float, y_offset: float, render_priority: int) -> MeshInstance3D:
+func _create_phase_overlay_rim(outline: PackedVector2Array, color: Color, width_m: float, y_offset: float,
+		render_priority: int) -> MeshInstance3D:
 	if outline.size() < 2:
 		return null
 	var st := SurfaceTool.new()
@@ -4300,17 +4190,24 @@ func _create_phase_overlay_rim(outline: PackedVector2Array, color: Color, width_
 			continue
 		var along := delta.normalized() * half
 		var side := Vector2(-along.y, along.x)
-		var q := [a - along - side, b + along - side, b + along + side, a - along + side]
+		var quad := [a - along - side, b + along - side, b + along + side, a - along + side]
 		for k in [0, 1, 2, 0, 2, 3]:
-			st.add_vertex(Vector3(q[k].x, ry, q[k].y))
-	var rim := MeshInstance3D.new()
-	rim.mesh = st.commit()
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			st.add_vertex(Vector3(quad[k].x, ry, quad[k].y))
+	return _finish_phase_overlay_mesh(st, color, render_priority + 1, false)
+
+
+func _finish_phase_overlay_mesh(st: SurfaceTool, color: Color, render_priority: int, apply_ground_tint: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if color.a < 0.99 else BaseMaterial3D.TRANSPARENCY_DISABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if (apply_ground_tint or color.a < 0.99) else BaseMaterial3D.TRANSPARENCY_DISABLED
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.render_priority = render_priority + 1
-	rim.material_override = mat
-	return rim
+	mat.render_priority = render_priority
+	if apply_ground_tint and _ground_lift() > 0.0:
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		mat.albedo_color = Color(Color.WHITE.lerp(color, BOARD_ZONE_TINT), minf(color.a, BOARD_ZONE_FILL_ALPHA))
+	mi.material_override = mat
+	return mi

@@ -17679,11 +17679,9 @@ func sync_scout_phase_overlay() -> void:
 	if gap_in > 0.0:
 		for e in opr_army_manager.get_game_units_for_player(enemy_slot):
 			var eu := e as GameUnit
-			if eu == null or eu.get_alive_count() <= 0:
+			if eu == null or eu.get_alive_count() <= 0 or _unit_is_off_table(eu, trect):
 				continue
 			if bool(eu.unit_properties.get("ambush_reserve", false)) or bool(eu.unit_properties.get("mission_reserve", false)):
-				continue
-			if _unit_is_off_table(eu, trect):
 				continue
 			if bool(core.call("deploy_scout", BattleSim._unit_profile(eu))):
 				continue
