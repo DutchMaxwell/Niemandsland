@@ -291,7 +291,7 @@ func rebuild() -> void:
 	_refresh_status()
 	_layout_fan()
 	_refit_gen += 1
-	_refit_strip_heights(_refit_gen)
+	_refit_after_layout(self, _refit_gen)
 
 
 ## Deferred SECOND height fit (maintainer screenshot 2026-07-20: rule lines spilled past the
@@ -299,9 +299,17 @@ func rebuild() -> void:
 ## the HFlow rules rows — whose min height depends on the card WIDTH they have not been given
 ## yet — report a single row and long rule lists under-size the card. Re-measure after the
 ## tree has laid out, then re-fan. Generation-guarded against overlapping rebuilds.
+## The table can close between frames. A static wait survives the old dock being freed,
+## so the engine never has to resume a method on a deleted instance.
+static func _refit_after_layout(dock: UnitDock, gen: int) -> void:
+	var tree := dock.get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if is_instance_valid(dock):
+		dock._refit_strip_heights(gen)
+
+
 func _refit_strip_heights(gen: int) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
 	if gen != _refit_gen or _strip == null or not is_inside_tree():
 		return
 	var cap: float = _strip_card_cap()
@@ -457,7 +465,7 @@ func _refresh_status() -> void:
 	# last rows sat below the card edge, clipped (uicard: 199 texts after one status change).
 	if rebuilt:
 		_refit_gen += 1
-		_refit_strip_heights(_refit_gen)
+		_refit_after_layout(self, _refit_gen)
 	# Presented card: same change-gate so the rule/spell hover is never interrupted under the cursor.
 	if _presented_unit != null and _presented.visible and _card_data(_presented_unit).hash() != _presented_sig:
 		_fill_presented(_presented_unit)
