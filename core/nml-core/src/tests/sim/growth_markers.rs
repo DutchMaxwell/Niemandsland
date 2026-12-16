@@ -37,7 +37,7 @@ use super::*;
     /// while a 144 recording still pays the shared balance as attacks and rolls no item-granted wound dice.
     #[test]
     fn growth_balances_are_live_from_epoch_145_and_shared_at_144() {
-        assert!(crate::acts::CURRENT_RULES_EPOCH >= crate::acts::EPOCH_145_GROWTH_BALANCES);
+        const _: () = assert!(crate::acts::CURRENT_RULES_EPOCH >= crate::acts::EPOCH_145_GROWTH_BALANCES);
         let (mut st, mut statics) = buff_line();
         statics[0].growth = mixed_growth();
         st.growth_markers[0] = 2;

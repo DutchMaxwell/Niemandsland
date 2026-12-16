@@ -3,7 +3,7 @@
 //! Hazardous self-wounds, and Regenerative Strength pre-strike landing.
 
 use super::*;
-use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES};
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_145_GROWTH_BALANCES, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES};
 use crate::state::Kit;
 
 pub(super) fn two_unit_melee(att_models: usize, def_models: usize, tough: i64) -> (Vec<UnitStatic>, State) {
@@ -240,10 +240,17 @@ fn hazardous_without_kits_emits_unit_landing_and_line() {
 
 #[test]
 fn regenerative_strength_lands_before_strikes_and_emits_lines() {
+    // From `EPOCH_145_GROWTH_BALANCES` the token dice come from Regenerative Strength's own balance; below it, from
+    // the shared Growth balance. The landing order is the same at both epochs.
+    regen_lands_before_strikes(exact_seams(), |st| st.growth_regenerative_strength[0] = 2);
+    regen_lands_before_strikes(seams_at(EPOCH_145_GROWTH_BALANCES - 1), |st| st.growth_markers[0] = 2);
+}
+
+fn regen_lands_before_strikes(seams: Seams, two_dice: impl Fn(&mut State)) {
     let (mut statics, mut st) = two_unit_melee(3, 5, 1);
     statics[0].growth = vec![GrowthRule { name: "Regenerative Strength".into(), ..Default::default() }];
     statics[0].ctx.growth_wounds_not_attacks = true;
-    st.growth_markers[0] = 2;
+    two_dice(&mut st);
     // 2 token dice -> 2 wounds (landed BEFORE strikes: Def 5 -> 3);
     // 6 Blade attacks -> 2 hits; Def 2 saves -> 2 wounds (Def 3 -> 1).
     let mut tray = Tray::supplied(vec![
@@ -252,8 +259,8 @@ fn regenerative_strength_lands_before_strikes_and_emits_lines() {
         vec![1, 1],             // Def saves (2 fail)
     ]);
     let mut shot = ShootResult::default();
-    let (caused, _, _, _) = strike_phase(&statics, &mut st, 0, 1, true, 7.0, exact_seams(), &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
-    assert_eq!(caused, 4);
+    let (caused, _, _, _) = strike_phase(&statics, &mut st, 0, 1, true, 7.0, seams, &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
+    assert_eq!(caused, 4, "at rules epoch {}", seams.rules_epoch);
     assert_eq!(st.alive[1], 1);
     let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
     let i_rs = lines.iter().position(|l| l == "Regenerative Strength: Att rolls 2 dice, 2 wounds")
@@ -275,11 +282,11 @@ fn regenerative_strength_lands_before_strikes_and_emits_lines() {
     let (mut statics_f, mut st_f) = two_unit_melee(3, 5, 1);
     statics_f[0].growth = vec![GrowthRule { name: "Regenerative Strength".into(), ..Default::default() }];
     statics_f[0].ctx.growth_wounds_not_attacks = true;
-    st_f.growth_markers[0] = 2;
+    two_dice(&mut st_f);
     st_f.fatigued[0] = true;
     let mut tray_f = Tray::supplied(vec![vec![1, 1, 1, 1, 1, 1]]);
     let mut shot_f = ShootResult::default();
-    strike_phase(&statics_f, &mut st_f, 0, 1, true, 7.0, exact_seams(), &mut tray_f, &mut shot_f, StrikeSet::All, Cover::Recorded(None));
+    strike_phase(&statics_f, &mut st_f, 0, 1, true, 7.0, seams, &mut tray_f, &mut shot_f, StrikeSet::All, Cover::Recorded(None));
     let lines_f: Vec<String> = tray_f.all_lines().into_iter().map(|l| l.text).collect();
     assert!(lines_f.iter().any(|l| l == "Regenerative Strength: Att is Fatigued - no token dice"), "lines_f: {lines_f:?}");
 }
