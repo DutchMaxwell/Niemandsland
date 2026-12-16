@@ -1281,6 +1281,12 @@ func _held_now(unit: GameUnit) -> bool:
 	return int(unit.unit_properties.get("moved_round", -1)) != army_manager.current_round
 
 
+## The rules core's verdict per fallback shot candidate (`NmlCore.fallback_shot_eligible`), in `rows` order. Packs
+## the epoch, decides nothing.
+func _fallback_shot_verdicts(rows: Array, sight: Callable, granted: Callable) -> Array:
+	return CoreActivation.rules_core().fallback_shot_eligible(rows, AiActRecorder.rules_epoch, sight, granted)
+
+
 func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	if army_manager == null:
 		return null
@@ -1292,27 +1298,30 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	var from := unit_centre(ai_unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.profiles_in_range(weapons, 0.0)), ai_unit)
 	var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), counter_models_of(ai_unit), held)
-	var best: GameUnit = null
-	var best_ev := 0.0
+	var pool: Array[GameUnit] = []
+	var rows: Array = []
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(ai_unit)):
 		var hu := h as GameUnit
-		if hu == null or unit_in_reserve(hu):
+		if hu == null:
 			continue
-		# G4R5 R8 (EPOCH_73_V36, Hero rule): a chain whose host models are all dead but whose joined hero lives is
-		# not destroyed - the hero IS the unit now and stays a target through its host.
-		if hu.is_destroyed() and not (AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and combined_alive(hu) > 0):
+		pool.append(hu)
+		rows.append({"reserve": unit_in_reserve(hu), "destroyed": hu.is_destroyed(), "combined_alive": combined_alive(hu),
+			"attached": hu.is_attached(), "reach_in": int(CoreActivation.reach_vs(self, float(base_range), hu)),
+			"gap_in": shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu))), "indirect": indirect})
+	# GF v3.6.1 pp. 1-2 Shooting, Hero, Aircraft, Indirect and the Indirect Mark: the rules core says which candidates
+	# may be shot (`NmlCore.fallback_shot_eligible`, in pool order; sight, then the once-grant, asked only when needed).
+	var ok := _fallback_shot_verdicts(rows, func(i: int) -> bool: return _has_los(ai_unit, pool[i]),
+		func(i: int) -> bool: return CoreActivation.indirect_granted(null, pool[i]))
+	if ok.size() != pool.size():
+		push_error("best_shoot_target_now: %d core verdicts for %d candidates" % [ok.size(), pool.size()])
+		return null
+	var best: GameUnit = null
+	var best_ev := 0.0
+	for i in pool.size():
+		if not bool(ok[i]):
 			continue
-		if hu.has_method("is_attached") and hu.is_attached():
-			continue
-		var reach: int = int(CoreActivation.reach_vs(self, float(base_range), hu))   # Aircraft -12" + Ranged Shrouding
-		if reach <= 0:
-			continue
-		var d := shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
-		if d > float(reach):
-			continue
-		if not indirect and not _has_los(ai_unit, hu) \
-				and not CoreActivation.indirect_granted(null, hu):   # wave 6 — the Indirect Mark's once-grant
-			continue
+		var hu := pool[i]
+		var d: float = rows[i]["gap_in"]
 		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), counter_models_of(hu), _held_now(hu))
 		var ev: float = AiEv.shoot_ev(profiles, us, them, d) if not profiles.is_empty() else (100.0 - d)
 		if best == null or ev > best_ev:
