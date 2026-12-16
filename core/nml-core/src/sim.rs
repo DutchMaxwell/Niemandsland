@@ -1256,8 +1256,8 @@ pub(crate) fn tray_mend(
         return;
     }
     // The bearer models' positions (:5330-5340) — the reach any patient must
-    // fall into. Model-centre distance, planar on the table
-    // (MoveIntent.distance_inches zeroes Y); the corpus records y = 0.
+    // fall into (`mend_reach_in`: base to base from epoch 159, model centre
+    // below, planar on the table; the corpus records y = 0).
     let mut bearer_pos: Vec<[f64; 3]> = Vec::new();
     for &b in &bearers {
         bearer_pos.extend(next.positions[b].iter().copied());
@@ -1286,7 +1286,7 @@ pub(crate) fn tray_mend(
             if wmax <= 1 || cur >= wmax {
                 continue;
             }
-            if geom::dist_in(&bearer_pos, &[next.positions[u][m]]) > MEND_RANGE_IN {
+            if mend_reach_in(next, &bearers, &bearer_pos, (u, m), seams.rules_epoch) > MEND_RANGE_IN {
                 continue;
             }
             let key = (wmax - cur) * 2 + i64::from(um.is_hero);
@@ -1324,6 +1324,21 @@ pub(crate) fn tray_mend(
             text: format!("Mend: {name} heals {healed} wound{} (D3 rolled {f0}) — patient now {now}/{wmax}",
                 if healed == 1 { "" } else { "s" }) });
     }
+}
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` Mend's
+/// reach (inches) runs between the closest points of any bearer model's base and the patient model's OWN base, so a
+/// closer squadmate never stands in for the patient. Older recordings keep the nearest bearer model-centre distance.
+fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu, pm): (usize, usize), rules_epoch: u32) -> f64 {
+    let at = [state.positions[pu][pm]];
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        return geom::dist_in(bearer_pos, &at);
+    }
+    let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
+    let radius: Vec<f64> = state.radii[pu].get(pm).copied().into_iter().collect();
+    bearers.iter().map(|&b| geom::edge_gap_shaped_in(
+        &state.positions[b], &state.radii[b], shape(b), &at, &radius, shape(pu), DEFAULT_BASE_RADIUS_M,
+    )).fold(f64::INFINITY, f64::min)
 }
 
 /// The breath primitive's shape, uniform across all 17 AoF carriers
