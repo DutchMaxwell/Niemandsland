@@ -14,6 +14,10 @@ static func credit_kill(main: Node, attacker: GameUnit) -> void:
 	main._solo_growth_on_kill(attacker)
 
 
+static func open_round_one(main: Node) -> void:
+	main._solo_ensure_playing_phase()
+
+
 static func sweep_round(main: Node) -> void:
 	main._solo_growth_round_start()
 

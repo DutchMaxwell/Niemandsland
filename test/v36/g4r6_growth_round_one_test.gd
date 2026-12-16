@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## ticked_again_at_the_hosts_activation`. Controls first (gdUnit drops cases declared after a failing one in a scene suite).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Growth := preload("res://test/support/growth_harness.gd")
 const INCH := 0.0254
 
 var _runner: GdUnitSceneRunner
@@ -134,3 +135,52 @@ func test_a_joined_hero_gains_his_round_one_marker_at_73() -> void:
 		.override_failure_message("the joined hero's round-1 marker never arrived (log: %s)" % _log_text()).is_equal(1)
 	assert_int(_markers(pair[0], "growth_fortified_growth")).is_equal(0)
 	assert_str(_log_text()).contains("Fortified Growth: Champion of Plague gains a marker (1/4)")
+
+
+## GF Alien Hives 3.6.1, Piercing Growth. Compare the independent award with the live sweep.
+func test_core_growth_matches_the_opening(epoch: int, test_parameters := [[72], [73], [135], [136]]) -> void:
+	var core := CoreActivation.rules_core()
+	assert_bool(core.has_method("growth_round_award")).is_true()
+	if not core.has_method("growth_round_award"):
+		return
+	AiActRecorder.rules_epoch = epoch
+	var after := SoloController.opening_growth_after_arrivals()
+	assert_bool(after).is_equal(epoch >= 136)
+	var unit := _unit(2, "Hive Warrior", Vector3.ZERO, "gf", "alien_hives", ["Piercing Growth"])
+	unit.unit_properties.item_grants = {"bonus": ["Piercing Growth"]}
+	var rules := RulesRegistry.unit_rules_of_primitive(unit, "Growth Markers")
+	assert_int(rules.size()).is_equal(1)
+	var carrier := {"alive": true}
+	var opening: Dictionary = core.growth_round_award(epoch, true, carrier, rules[0].params, 0)
+	Growth.open_round_one(_main)
+	assert_int(_markers(unit, "growth_piercing_growth")).is_equal(int(opening.get("after", 0)))
+	assert_bool(opening.is_empty()).is_equal(epoch < 73)
+	# A Rapid Ambush carrier is still in reserve at the earlier beat.
+	carrier.reserve = not after
+	var arriving: Dictionary = core.growth_round_award(epoch, true, carrier, rules[0].params, 0)
+	assert_int(int(arriving.get("after", 0))).is_equal(1 if epoch >= 136 else 0)
+
+
+func test_core_growth_tracks_the_joined_carrier() -> void:
+	var core := CoreActivation.rules_core()
+	assert_bool(core.has_method("growth_round_award")).is_true()
+	if not core.has_method("growth_round_award"):
+		return
+	var pair := _pair("gf", "alien_hives", ["Piercing Growth"])
+	var hero: GameUnit = pair[1]
+	var params: Dictionary = RulesRegistry.unit_rules_of_primitive(hero, "Growth Markers")[0].params
+	var key := "growth_piercing_growth"
+	var flags := {"alive": true, "attached": true}
+	for row in [[72, false, false, 1, ""], [73, true, false, 1, "shaken"], [73, false, true, 1, "shaken"],
+			[73, false, false, 3, "gain"], [73, false, false, 4, "cap"]]:
+		AiActRecorder.rules_epoch = row[0]
+		hero.is_shaken = row[1]
+		pair[0].is_shaken = row[2]
+		hero.unit_properties[key] = row[3]
+		flags.shaken = hero.is_shaken
+		flags.host_shaken = pair[0].is_shaken
+		var award: Dictionary = core.growth_round_award(row[0], false, flags, params, row[3])
+		assert_str(str(award.get("reason", ""))).is_equal(row[4])
+		Growth.sweep_round(_main)
+		assert_int(_markers(hero, key)).is_equal(int(award.get("after", row[3])))
+		assert_int(_markers(pair[0], key)).is_zero()

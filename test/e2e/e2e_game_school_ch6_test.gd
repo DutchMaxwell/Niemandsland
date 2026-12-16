@@ -187,6 +187,19 @@ func _complete_s06(tray_seed: int) -> void:
 	assert_bool(_main.has_node("GameOverLayer")).override_failure_message("Game over covers Continue at the pile-in step").is_false()
 	assert_bool(await _continue_and_wait(3)).is_true()   # pile-in read
 	assert_bool(await _continue_and_wait(4)).is_true()   # strike-back read
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var panel := _main.battle_log_panel as BattleLogPanel
+	var initial := card.get_global_rect()
+	panel.set_open(true)
+	await Boot.settle(get_tree())
+	assert_bool(panel.is_visible_in_tree()).is_true()
+	assert_bool(card.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(panel.get_global_rect())).override_failure_message(
+		"Lesson %s covers the open Battle Log %s" % [card.get_global_rect(), panel.get_global_rect()]).is_false()
+	assert_bool(card.get_viewport_rect().encloses(card.get_global_rect())).is_true()
+	panel.set_open(false)
+	await Boot.settle(get_tree())
+	assert_bool(card.get_global_rect().is_equal_approx(initial)).is_true()
 	assert_bool(await _continue_and_wait(5)).is_true()   # the last read; the chapter completes
 
 	var progress := SpielschuleProgress.new(TEST_CFG)
@@ -201,6 +214,40 @@ func _complete_s06(tray_seed: int) -> void:
 			_lesson.current_index(), _lesson._facts.snapshot().counters, _lesson._base.get("counters", {})]) \
 		.is_true()
 	await Boot.settle(get_tree())
+
+
+func test_drag_advice_leaves_the_lesson_clear_and_retires_on_activate(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	_main.core_drag_refused(alpha, true)
+	await Boot.settle(get_tree())
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var advice: Label
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == "Activate Alpha Squad first." and child.is_visible_in_tree():
+			advice = child
+	assert_object(advice).is_not_null()
+	if advice == null:
+		return
+	assert_bool(card.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(advice.get_global_rect())).is_false()
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	assert_bool(is_instance_valid(advice) and advice.is_visible_in_tree()).is_false()
+
+
+func test_activate_preserves_a_newer_notice_for_another_unit(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	_main.core_drag_refused(alpha, true)
+	_main.core_drag_refused(_find("target"), true)
+	var notice := _main.get_node("UI/SoloActionToast") as Label
+	var replacement := notice.text
+	assert_str(replacement).is_not_equal("Activate Alpha Squad first.")
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	assert_str(notice.text).is_equal(replacement)
+	assert_bool(notice.is_visible_in_tree()).is_true()
 
 
 func test_idle_s06_stays_unfinished(timeout := 60000) -> void:
