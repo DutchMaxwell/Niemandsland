@@ -106,3 +106,14 @@ func test_human_defender_click_beyond_twelve_inches_is_refused() -> void:
 	_click_inch(editor, centre + Vector2(0, -11))
 	assert_bool(editor.visible).is_false()
 	assert_float(_z_in()).is_equal_approx(-11.0, 0.05)
+
+
+func test_default_walk_crosses_the_width_without_changing_the_other_coordinate() -> void:
+	SoloHarness.start(_main, [2], 1)
+	SoloController.mission_markers[0].deploy_edge = 2
+	_main.terrain_overlay.update_objectives([Vector3(33, 0, 4) * 0.0254], [2])
+	_main.set_both_ai(true)
+	await ArrivalFacade.round_start(_main, 2)
+	var moved: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	assert_float(moved.x / 0.0254).is_equal_approx(21.0, 0.01)
+	assert_float(_z_in()).is_equal_approx(4.0, 0.01)

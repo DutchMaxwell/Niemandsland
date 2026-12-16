@@ -3980,11 +3980,18 @@ impl NmlCore {
 
     /// Accepted VIP point or nil on cancel, with the defender's default choice. Coordinates in inches.
     #[func]
-    fn vip_setup(&self, defender: i64, start: Vector2, edge: i64, picked: Variant) -> VarDictionary {
+    fn vip_setup(&self, defender: i64, start: Vector2, edge: i64, picked: Variant, board: Vector2) -> VarDictionary {
         let point = |p: Vector2| (p.x as f64, p.y as f64);
-        let setup = nml_core::mission::vip_setup(defender, point(start), edge, picked.try_to::<Vector2>().ok().map(point));
+        let setup = nml_core::mission::vip_setup(defender, point(start), edge, picked.try_to::<Vector2>().ok().map(point), point(board));
         let pos = Vector2::new(setup.pos.0 as f32, setup.pos.1 as f32);
         vdict! { "pos" => pos, "deploy_edge" => setup.deploy_edge, "owner" => setup.owner, "radius_in" => setup.radius_in }
+    }
+
+    #[func]
+    fn vip_walk(&self, pos: Vector3, edge: i64, board: Vector2) -> Vector3 {
+        let [x, y, z] = nml_core::mission::vip_walk(
+            [pos.x as f64, pos.y as f64, pos.z as f64], edge, [board.x as f64, board.y as f64]);
+        Vector3::new(x as f32, y as f32, z as f32)
     }
 
     /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite

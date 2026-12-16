@@ -1,7 +1,5 @@
 extends GdUnitTestSuite
-## VIP Escort, the human defender's edge choice (maintainer choice B): the Map Tool shades both 6" edge
-## bands and ONE click inside a band picks the starting spot; the z sign is the deploy edge. RED (the
-## parent): the Map Tool has no such mode, so a human defender cannot place the VIP at all.
+## VIP Escort accepts a human pick within six inches of any table edge.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
@@ -58,10 +56,18 @@ func test_a_click_outside_the_bands_is_refused() -> void:
 	assert_int(_refused).is_equal(2)
 
 
-func test_the_bands_are_the_two_z_edges_and_escape_leaves_the_mode() -> void:
+func test_the_bands_cover_all_four_edges_and_escape_leaves_the_mode() -> void:
 	var editor: Control = _main.map_layout_editor
 	var bands: Array = editor.vip_band_polygons()
-	assert_int(bands.size()).is_equal(2)
+	assert_int(bands.size()).is_equal(4)
 	assert_int((bands[0] as PackedVector2Array).size()).is_equal(4)
 	editor._on_close_pressed()
 	assert_bool(editor.vip_pick_active).is_false()
+
+
+func test_short_edge_limit_is_inclusive_on_both_sides() -> void:
+	for side in [-1, 1]:
+		_click_table_spot(side * 29.0, 0.0)
+		_click_table_spot(side * 30.0, 0.0)
+	assert_int(_chosen.size()).is_equal(2)
+	assert_int(_refused).is_equal(2)
