@@ -2678,6 +2678,28 @@ impl NmlCore {
         out
     }
 
+    /// Ordered [aura, picks, [[alive count, printed rules], ...]] per picking source.
+    #[func]
+    fn live_aura_rules(&self, target: GString, granted: Variant, rules: Variant, sources: VarArray) -> VarDictionary {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let rows = sources.iter_shared().filter_map(|v| {
+            let row = v.try_to::<VarArray>().ok()?;
+            let members = plain::any_array(&row.get(2)?).iter_shared().filter_map(|value| {
+                let pair = value.try_to::<VarArray>().ok()?;
+                Some((plain::int(&pair.get(0)?) > 0, names(&pair.get(1)?)))
+            }).collect();
+            Some(nml_core::unit::AuraSource { aura: plain::text(&row.get(0)?), picks: names(&row.get(1)?), members })
+        });
+        let (lost, keep) = nml_core::unit::live_aura_rules(&target.to_string(), &names(&granted), &names(&rules), rows);
+        let mut out = VarDictionary::new();
+        if !lost.is_empty() {
+            let all = plain::any_array(&rules);
+            out.set("lost", &lost.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
+            out.set("rules", &keep.into_iter().filter_map(|i| all.get(i)).collect::<VarArray>());
+        }
+        out
+    }
+
     /// One ordered registry pass. The table pairs each base name with its lookup, including misses.
     /// An absent terrain sample must not overwrite an earlier placement trace.
     #[func]
