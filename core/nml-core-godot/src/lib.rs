@@ -3719,6 +3719,19 @@ impl NmlCore {
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
     }
 
+    #[func]
+    fn caster_rule_active(&self, caster: bool, group: bool, empty_book: bool, live_caster: bool, live_group: bool) -> bool {
+        nml_core::spell::caster_rule_active(caster, group, empty_book, live_caster, live_group)
+    }
+
+    #[func]
+    fn cast_sides(&self, owner: i64, solo: bool, human: i64, ai: i64, slots: PackedInt64Array) -> VarDictionary {
+        let (own, opponents) = nml_core::spell::cast_sides(owner, solo.then_some((human, ai)), slots.as_slice());
+        let mut foes = VarArray::new();
+        for slot in opponents { foes.push(&slot.to_variant()); }
+        vdict! { "own" => own, "foes" => &foes }
+    }
+
     /// Keep the mechanical record and the token on the same duration.
     #[func]
     fn spell_duration(&self, text: GString, has_once: bool, once: bool, duration: GString) -> VarDictionary {
