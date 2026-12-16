@@ -5838,11 +5838,8 @@ func _solo_consume_once_mods(attacker: GameUnit, defender: GameUnit, melee: bool
 ## G4-T10 (EPOCH_73_V36, lead ruling on the 3.6 once-grants): a "once" grant is spent the next time its effect
 ## actually applies. Evasive (and Melee Evasion) works when its bearer is ATTACKED, so the bearer own strike or
 ## volley does not spend it; the exchange that attacks the bearer does (the defender side of the same spend).
-func _solo_grant_waits_to_be_attacked(rd: Dictionary) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	var rule := RulesRegistry.base_rule_name(str(rd.get("grants_rule", "")))
-	return rule == "Evasive" or rule == "Melee Evasion"
+func _solo_defensive_grants(records: Array) -> Dictionary:
+	return CoreActivation.rules_core().defensive_grants(records, AiActRecorder.rules_epoch)
 
 
 ## F4/NML-006 — spend every once-record on ONE unit that matches `roles` (role- and scope-filtered
@@ -5855,15 +5852,20 @@ func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: 
 		return
 	var spent: Array = []
 	for role in roles:
-		for rd in AiSpell.mods_for(records, str(role), melee):
+		var matching := AiSpell.mods_for(records, str(role), melee)
+		if matching.is_empty():
+			continue
+		var grants := _solo_defensive_grants(matching)
+		for i in matching.size():
+			var rd = matching[i]
 			if keep_spell != "" and str((rd as Dictionary).get("spell", "")) == keep_spell:
 				continue
 			if not only.is_empty() and not only.has(rd):
 				continue   # one-core landing: only the records the table placed after the capture (CoreActivation.land_late_once)
-			if attacking and _solo_grant_waits_to_be_attacked(rd as Dictionary):
+			if attacking and grants.attacked.has(i):
 				continue   # G4-T10: the bearer own attack does not use an attacked-only grant
 			if str((rd as Dictionary).get("duration", "")) == "once" and not spent.has(rd):
-				if _solo_is_regen_grant(rd as Dictionary) and not bool((rd as Dictionary).get("used", false)):
+				if grants.regen.has(i) and not bool((rd as Dictionary).get("used", false)):
 					continue
 				spent.append(rd)
 	_solo_spend_records(uu, spent)
@@ -5878,7 +5880,9 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	var key := uu.get_instance_id()
 	var records: Array = _solo_spell_mods.get(key, [])
 	var said := {}   # equal records spent together say their sentence once
-	for rd in spent:
+	var regen: PackedInt64Array = _solo_defensive_grants(spent).regen
+	for i in spent.size():
+		var rd = spent[i]
 		records.erase(rd)
 		_solo_revoke_grant(rd as Dictionary)
 		var spell := str((rd as Dictionary).get("spell", ""))
@@ -5889,7 +5893,7 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 				_solo_spell_tokens_active.erase(e)
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
-			if _solo_is_regen_grant(rd as Dictionary):
+			if regen.has(i):
 				_log_rule_event(BattleLog.Category.COMBAT,
 					"Regeneration Buff: %s's Regeneration is spent by a wounding exchange" % uu.get_name(), true)
 			else:
@@ -5902,26 +5906,16 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	_solo_mirror_spell_state()   # NML-949: durable half of the record kept in step
 
 
-## DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
-## `grants_rule: "Regeneration"`; base-name match, twin of the Rust `base_rule_is`.
-func _solo_is_regen_grant(rd: Dictionary) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	var grants := str(rd.get("grants_rule", ""))
-	return str(rd.get("duration", "")) == "once" \
-			and grants.strip_edges().split("(")[0].strip_edges() == "Regeneration"
-
-
 ## DAT-17a — mark the holder's Regeneration grant spent once an exchange lands
 ## wounds on it. Called from the exchange landing path only.
 func _solo_mark_regen_grant_used(uu: GameUnit) -> void:
 	if uu == null:
 		return
 	var records: Array = _solo_spell_mods.get(uu.get_instance_id(), [])
-	for rd in records:
-		var d := rd as Dictionary
-		if _solo_is_regen_grant(d):
-			d["used"] = true
+	if records.is_empty():
+		return
+	for i in _solo_defensive_grants(records).regen:
+		records[i]["used"] = true
 
 
 ## NML-006 — the event-specific once-consumers (casting after the cast die, morale after the test
