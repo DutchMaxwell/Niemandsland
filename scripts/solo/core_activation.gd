@@ -749,7 +749,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			if kind == "effect_hits":
 				var dice := "2D3" if count == 2 else "D6+1"
 				faces = await main._solo_tray_roll(count, target, label, "attack",
-					"%s: %s hits on %s" % [name, dice, victim.get_name()], true)
+					"%s: %s hits on %s" % [name, dice, victim.get_name()], opts.get("source", "") == "trap")
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})

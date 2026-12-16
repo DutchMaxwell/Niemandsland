@@ -7252,10 +7252,10 @@ func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind
 ## One attributed roll in the real dice tray: set count + success target, roll, await, read the faces,
 ## then restore the player's previous tray settings.
 func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
-		purpose: String = "", quantity_only: bool = false) -> Array:
+		purpose: String = "", trap_roll: bool = false) -> Array:
 	# A quantity roll has no success threshold on either player's tray. Keep the original target in the dice trace.
-	var display_target := DiceRules.TARGET_NONE if quantity_only else success_target
-	var prev := _solo_tray_begin(count, display_target, owner, roll_kind, purpose)
+	var display_target := DiceRules.TARGET_NONE if trap_roll else success_target
+	var prev := _solo_tray_begin(count, display_target, owner, "trap" if trap_roll else roll_kind, purpose)
 	if _solo_batch:
 		var _inst: Array[int] = []
 		for _di in count:
@@ -12885,6 +12885,8 @@ func _on_roller_finished(_total: int) -> void:
 	# Solo (goal 001): an AI-triggered tray roll is attributed to the AI in the logs, not to "You".
 	var roller_name := _next_roll_owner if not _next_roll_owner.is_empty() else "You"
 	_next_roll_owner = ""
+	if _next_roll_kind == "trap":
+		context[DiceRules.CTX_TRAP_ROLL] = true
 	_add_dice_log_entry(roller_name, faces, context, color_tags)
 
 	# Broadcast dice roll (faces + evaluation context + per-die colour tags) to remote players,
@@ -13806,6 +13808,8 @@ func _log_battle_dice(player_name: String, faces: Array, context: Dictionary) ->
 		game_record_collector.on_dice_rolled(faces, context)   # PR B1: observed dice faces
 	var kind := _next_roll_kind   # consume-on-log (Bug 16): exactly ONE line carries the save wording
 	_next_roll_kind = "attack"
+	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
+		return   # Both tables get the core trap total. Raw D6 faces belong in the dice history only.
 	var target: int = int(context.get(DiceRules.CTX_TARGET, DiceRules.TARGET_NONE))
 	if target == DiceRules.TARGET_NONE or target <= 0:
 		battle_log.on_dice_rolled(faces.size(), 0, 0, player_name, faces, kind)
@@ -13818,6 +13822,8 @@ func _log_battle_dice(player_name: String, faces: Array, context: Dictionary) ->
 ## reroll tag), a per-face icon strip (6 down to 1) and, when a success target
 ## is set, the success count.
 func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictionary, tags: Array[int]) -> void:
+	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
+		player_name = "Trap"
 	_log_battle_dice(player_name, faces, context)   # Battle Log: who + faces (+ hits) — local AND remote
 	var target: int = context.get(DiceRules.CTX_TARGET, DiceRules.TARGET_NONE)
 	var modifier: int = context.get(DiceRules.CTX_MODIFIER, 0)
