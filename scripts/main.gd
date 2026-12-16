@@ -2856,11 +2856,9 @@ func _solo_secret_default_kinds() -> Array:
 func _solo_defender_places_markers() -> void:
 	var mission: Dictionary = MissionCatalog.get_mission(_solo_mission_id) if not _solo_mission_id.is_empty() else {}
 	if str((mission.get("markers", {}) as Dictionary).get("placer", "")) != "defender" or terrain_overlay == null \
-			or table == null or map_layout_editor == null:
+			or table == null or map_layout_editor == null or solo_controller == null:
 		return
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	if solo_controller == null:
-		return
 	var dropped: int = terrain_overlay.get_objectives().size()
 	if defender != solo_controller.ai_slot and (defender != solo_controller.human_slot or dropped > 0):
 		return
