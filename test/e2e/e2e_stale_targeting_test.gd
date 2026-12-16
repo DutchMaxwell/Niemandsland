@@ -261,6 +261,36 @@ func _control(melee: bool) -> void:
 	await E2EBoot.settle(get_tree())
 
 
+func _charge_hint() -> Label:
+	for label: Label in _main.unit_dock.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree() and label.text.contains("Fight"):
+			return label
+	return null
+
+
+func test_charge_card_explains_fight_before_ending_the_activation() -> void:
+	var attacker := _armed(1, "Strikers", Vector3.ZERO, true)
+	_armed(2, "Foe", Vector3(1.5 * INCH, 0, 0), true)
+	assert_bool(await E2EBoot.start_activation(_main, attacker)).is_true()
+	assert_bool(_main.solo_combat_available(attacker)).is_true()
+	_main.unit_dock.present_unit(attacker)
+	await E2EBoot.settle(get_tree())
+	assert_object(_charge_hint()).is_null()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+	_main.unit_dock.refresh_presented()
+	await E2EBoot.settle(get_tree())
+	var hint := _charge_hint()
+	assert_object(hint).override_failure_message("Explain Fight before the player ends the charge").is_not_null()
+	if hint != null:
+		assert_str(hint.text).contains("right-click").contains("your unit").contains("enemy")
+		assert_int(hint.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
+	_main.unit_dock.refresh_presented()
+	await E2EBoot.settle(get_tree())
+	assert_object(_charge_hint()).is_null()
+	CoreActivation.close_session(_main, attacker.unit_id)
+
+
 func test_shooting_window_closes_when_the_unit_activates_by_the_card(timeout := 120000) -> void:
 	await _hypothesis(false)
 

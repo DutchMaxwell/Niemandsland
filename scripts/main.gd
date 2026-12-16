@@ -833,6 +833,9 @@ func _ready() -> void:
 	unit_dock.save_manager = save_manager
 	$UI/HUD.add_child(unit_dock)
 	unit_dock.solo_human_slot = solo_offline_human_slot
+	unit_dock.charge_hint_offered = func(unit: GameUnit) -> bool:
+		return object_manager._movement_cap == ObjectManager.MovementCap.CHARGE \
+			and _solo_target_mode.is_empty() and solo_combat_available(unit)
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
 	# Connect OPR import button
