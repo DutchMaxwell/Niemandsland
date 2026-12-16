@@ -502,7 +502,7 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
 fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Option<[f64; 2]> {
     let moved = rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361) && statics[state.roster.profile[ti]].melee_shroud_unmoved
         && state.act_moved_round[ti] == state.round;
-    state.shroud[ti].filter(|_| !moved)
+    crate::sim::live_darkborn(statics, state, ti, rules_epoch).map_or(state.shroud[ti], |s| s.melee).filter(|_| !moved)
 }
 
 /// A charge band of `si` against `ti` (`NmlCore.charge_vs_board`, the table's charge reads outside `_act`): `rapid_mark` the

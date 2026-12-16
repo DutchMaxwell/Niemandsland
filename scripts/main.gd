@@ -1611,26 +1611,28 @@ var _solo_coordinate_hold_id: int = 0
 ## Whether an open hand-off is still holding the alternation. Self-releasing: the receiver having
 ## acted, died or left the table all end the wait, so no code path can strand the pump.
 func _solo_coordinate_hold_active() -> bool:
+	_solo_update_coordinate_hold()
+	return _solo_coordinate_hold_id != 0
+
+
+## A poll has no actor. Return the receiver only when the core revokes its stamp.
+func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 	if _solo_coordinate_hold_id == 0:
-		return false
+		return null
 	var recv := instance_from_id(_solo_coordinate_hold_id) as GameUnit
-	if recv == null or not is_instance_valid(recv) or recv.is_destroyed() \
-			or recv.is_activated or SoloController.unit_in_reserve(recv):
-		_solo_coordinate_hold_id = 0
-		return false
-	return true
+	var present := is_instance_valid(recv)
+	var result: Dictionary = CoreActivation.rules_core().coordinate_hold(_solo_coordinate_hold_id,
+		present and not recv.is_destroyed(), present and recv.is_activated,
+		present and SoloController.unit_in_reserve(recv), actor)
+	_solo_coordinate_hold_id = result.hold
+	return recv if result.lapsed else null
 
 
 ## The player took the hand-off and then activated a DIFFERENT unit: the "may" goes unused. Said out
 ## loud and released, so the held reply is delivered instead of waiting forever.
 func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
-	if not _solo_coordinate_hold_active():
-		return
-	var recv := instance_from_id(_solo_coordinate_hold_id) as GameUnit
-	if recv == activating:
-		return
-	_solo_coordinate_hold_id = 0
-	if recv != null and is_instance_valid(recv):
+	var recv := _solo_update_coordinate_hold(activating.get_instance_id() if activating != null else 0)
+	if recv != null:
 		recv.unit_properties.erase("activated_via_coordinate")
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
@@ -1844,8 +1846,8 @@ func _solo_finish_human_activation(gu: GameUnit) -> void:
 	if gu != null:
 		var host := _solo_combat_unit(gu)
 		_solo_activation_wounds_start.erase((host if host != null else gu).get_instance_id())
-	if gu == null or not gu.was_activated_via_coordinate():
-		_solo_pending_replies += 1
+	_solo_pending_replies += int(CoreActivation.rules_core().coordinate_reply_debt(
+		gu != null and gu.was_activated_via_coordinate()))
 	await _solo_pump()
 
 
@@ -9208,17 +9210,13 @@ static func cast_pick_prompt(unit_name: String, side: String, spell: String, mar
 ## one they follow the CASTER — its own slot, and every other slot that fields
 ## a unit as an opponent (a local table may import up to four armies) — so P2 casts as P2.
 func _solo_cast_sides(unit: GameUnit) -> Dictionary:
-	if not solo_ai_slots.is_empty():
-		var mine := unit_owner_slot(unit.unit_properties)
-		return {"own": mine if mine > 0 else solo_controller.human_slot, "foes": [solo_controller.ai_slot]}
-	var own := unit_owner_slot(unit.unit_properties)
-	var foes: Array = []
-	for u in opr_army_manager.get_all_game_units():
-		var slot := unit_owner_slot((u as GameUnit).unit_properties)
-		if slot > 0 and slot != own and not foes.has(slot):
-			foes.append(slot)
-	foes.sort()
-	return {"own": own, "foes": foes}
+	var solo := not solo_ai_slots.is_empty()
+	var slots := PackedInt64Array()
+	if not solo:
+		for u in opr_army_manager.get_all_game_units():
+			slots.append(unit_owner_slot(u.unit_properties))
+	return CoreActivation.rules_core().cast_sides(unit_owner_slot(unit.unit_properties), solo,
+		solo_controller.human_slot if solo else 0, solo_controller.ai_slot if solo else 0, slots)
 
 
 ## one-core-cast DOOR (C5a/C5b): the player's cast through the rules core on the activation's session. Nothing is spent here: the
@@ -19168,7 +19166,7 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 
 
 func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
-		reach_in: float, origin: String) -> bool:
+		reach_in: float, origin: String, pooled_casualty := false) -> bool:
 	var rule := RulesRegistry.base_rule_name(raw)
 	var pattern := RegEx.new()
 	pattern.compile("^[^(]+\\((.+) \\[(\\d+)\\]\\)$")
@@ -19213,18 +19211,28 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		return false
 	if interactive:
 		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
-		if positions.is_empty():
-			return false
+	# A lethal regiment hit has already decided the casualty. Its last model still
+	# blocks space above until Split finishes and the pool takes the final wound.
+	var approved: Dictionary = CoreActivation.rules_core().rule_unit_creation({
+		"origin": origin, "anchor_alive": anchor.is_alive and not pooled_casualty,
+		"profile_size": profile.size, "accepted": not positions.is_empty()},
+		PackedVector3Array(positions), opr_army_manager.current_round, AiActRecorder.rules_epoch)
+	if approved.is_empty():
+		if not positions.is_empty():
+			_log_rule_event(BattleLog.Category.GENERAL, "%s: placement of %s is no longer legal" % [rule, unit_name], _solo_is_ai_unit(carrier))
+		return false
 	var expansion := OPRApiClient.OPRArmy.new()
 	expansion.faction_folder = faction
 	expansion.game_system_abbrev = RulesRegistry.system_of_unit(carrier)
 	expansion.units.append(profile)
 	opr_army_manager._expand_auras(expansion)
-	var created := opr_army_manager.create_runtime_unit({"opr_unit": profile, "faction_folder": faction},
-		pid, positions, origin)
+	var created := opr_army_manager.create_runtime_unit({"opr_unit": profile, "faction_folder": faction,
+		"origin_round": approved.origin_round, "activated": approved.activated},
+		pid, Array(approved.positions), approved.origin)
 	if created == null:
 		return false
-	_solo_stamp_rule_unit_arrival(created, origin)
+	if approved.arrived >= 0:
+		created.unit_properties["ambush_arrived_round"] = approved.arrived
 	_log_rule_event(BattleLog.Category.GENERAL, "%s: %s places %s [%d]" % [rule, carrier.get_name(), unit_name, count], _solo_is_ai_unit(carrier))
 	return true
 
@@ -19403,11 +19411,11 @@ func _solo_split_rules(unit: GameUnit) -> Dictionary:
 	return rules
 
 
-func _solo_split_from_last_model(unit: GameUnit, anchor: ModelInstance) -> void:
+func _solo_split_from_last_model(unit: GameUnit, anchor: ModelInstance, pooled_casualty := false) -> void:
 	if unit == null or anchor.node == null or not is_instance_valid(anchor.node):
 		return
 	var rules := _solo_split_rules(unit)
 	for rule in rules:
 		var member := rules[rule] as GameUnit
 		var reach := float(RulesRegistry.unit_param(member, "Split", "place_in", 0))
-		await _solo_create_rule_unit(member, anchor, rule, reach, "split")
+		await _solo_create_rule_unit(member, anchor, rule, reach, "split", pooled_casualty)

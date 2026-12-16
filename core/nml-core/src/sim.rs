@@ -5603,6 +5603,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.act_moved_round = state.act_moved_round[i];
     c.round = state.round;
     c.fold_stealth_alias_unmoved();
+    apply_live_darkborn(&mut c, statics, state, i, rules_epoch);
     if c.ranged_shroud_unmoved && !c.unmoved_this_round() {
         c.ranged_shrouding = false;
     }
@@ -7615,6 +7616,7 @@ pub fn fold_dist_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
 fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Ctx {
     let mut c = statics[state.roster.profile[ti]].ctx;
     if rule_on(rules_epoch, crate::acts::EPOCH_125_SHROUD_SIGHT_LIVE) {
+        apply_live_darkborn(&mut c, statics, state, ti, rules_epoch);
         if c.ranged_shroud_unmoved {
             (c.act_moved_round, c.round) = (state.act_moved_round[ti], state.round);
             if !c.unmoved_this_round() {
@@ -7628,17 +7630,36 @@ fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32)
     c
 }
 
+pub(crate) fn live_darkborn(statics: &[UnitStatic], state: &State, i: usize, epoch: u32) -> Option<crate::unit::DarkbornShroud> {
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY) { return None; }
+    let choices = statics.get(state.roster.profile[i])?.darkborn.as_ref()?;
+    let on = live_shroud_majority(state, i, "Darkborn", epoch)?;
+    Some(choices[usize::from(on)])
+}
+
+fn apply_live_darkborn(c: &mut Ctx, statics: &[UnitStatic], state: &State, i: usize, epoch: u32) {
+    if let Some(choice) = live_darkborn(statics, state, i, epoch) {
+        c.ranged_shrouding = choice.ranged.is_some();
+        if let Some((name, [pen, floor])) = choice.ranged {
+            c.ranged_shroud_name = name;
+            c.ranged_shroud_penalty_in = pen;
+            c.ranged_shroud_floor_in = floor;
+            c.ranged_shroud_unmoved = statics[state.roster.profile[i]].melee_shroud_unmoved;
+        }
+    }
+}
+
 /// Row W1.4b — Ranged Shrouding's most-models majority read from the LIVE joined chain (the host's living models plus each
 /// living joined hero): true when the host's own profile carries the rule and the live majority says OFF. `None` from the
 /// helper (below `EPOCH_73_V36`, or a synthetic fixture with no Profile) keeps the stamp. Shared by `ctx_live` (the
 /// volley's save Ctx) and `sight_def` (the reach), so both read one majority.
 fn ranged_shroud_majority_off(state: &State, i: usize, rules_epoch: u32) -> bool {
-    let Some(host) = state.roster.profile.get(i).and_then(|&pi| state.profiles.list.get(pi)) else {
-        return false;
-    };
-    if !crate::rules::has_special_rule(&host.special_rules, "Ranged Shrouding") {
-        return false;
-    }
+    live_shroud_majority(state, i, "Ranged Shrouding", rules_epoch) == Some(false)
+}
+
+fn live_shroud_majority(state: &State, i: usize, rule: &str, rules_epoch: u32) -> Option<bool> {
+    let host = state.profiles.list.get(*state.roster.profile.get(i)?)?;
+    if !crate::rules::has_special_rule(&host.special_rules, rule) { return None; }
     let heroes: Vec<(&crate::state::Profile, i64)> = state.attached[i]
         .iter()
         .filter(|&&h| state.alive[h] > 0)
@@ -7647,7 +7668,7 @@ fn ranged_shroud_majority_off(state: &State, i: usize, rules_epoch: u32) -> bool
             state.profiles.list.get(pi).map(|p| (p, state.alive[h]))
         })
         .collect();
-    crate::unit::most_models_family_live(host, state.alive[i], &heroes, "Ranged Shrouding", rules_epoch) == Some(false)
+    crate::unit::most_models_family_live(host, state.alive[i], &heroes, rule, rules_epoch)
 }
 
 fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {

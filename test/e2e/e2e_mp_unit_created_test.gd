@@ -388,6 +388,8 @@ func test_foreign_army_is_refused_before_local_import_or_send() -> void:
 	await _main._on_opr_army_imported(army, 1)
 	assert_bool(_main.opr_army_manager.armies.has(1)).is_false()
 	_net.sent.clear()
+	await _net.broadcast_army_batched([], [], 0, army.name, {})
+	await _net.broadcast_army_batched([], [[]], 2, army.name, {})
 	await _net.broadcast_army_batched([], [], 1, army.name, {})
 	await _net.broadcast_army_batched([{"unit_id": "foreign", "unit_properties": {"player_id": 1}}], [[]], 2, army.name, {})
 	assert_array(_net.sent).is_empty()
