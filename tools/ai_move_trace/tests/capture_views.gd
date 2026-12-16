@@ -12,7 +12,7 @@ extends "res://tools/arena_match.gd"
 ## stay empty; the leak rule is exercised by the planted fixtures until a harness arms them.
 ##
 ## Run like tools/arena_match.gd with NML_CAPTURE_ACTS=1 and NML_AI_CAPTURE set (both required):
-##   godot --headless --path . -s res://tools/ai_move_trace/capture_views.gd
+##   godot --headless --path . -s res://tools/ai_move_trace/tests/capture_views.gd
 ## Output: <capture>/views.json next to decisions.json and moves.json.
 
 var _views: Array = []

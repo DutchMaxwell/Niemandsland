@@ -3,13 +3,13 @@
 A trace is what the solo AI did in a game, in activation order: the executed move of every
 activation (unit, action, target, every model's path end points; moves.json of an arena capture),
 every decision record including the dice drawn (decisions.json), and the fog-of-war view the acting
-seat decided on (views.json, written by tools/ai_move_trace/capture_views.gd).
+seat decided on (views.json, written by tools/ai_move_trace/tests/capture_views.gd).
 
     python3 tools/ai_move_trace/move_trace_test.py compare REFERENCE CAPTURE_DIR RESULT_JSON
     python3 tools/ai_move_trace/move_trace_test.py freeze CAPTURE_DIR RESULT_JSON OUT COMMIT LIBRARY_SHA256
 
 RESULT_JSON is the arena's per-game result file (it carries the winner). `compare` exits 1 and
-prints the first divergence per channel. The planted fixtures under fixtures/planted/ each change
+prints the first divergence per channel. The planted fixtures under tests/fixtures/planted/ each change
 one thing in a copy of the reference and must fail while the winner stays the same.
 """
 from copy import deepcopy
@@ -21,8 +21,8 @@ import sys
 import pytest
 
 HERE = Path(__file__).resolve().parent
-REFERENCE = HERE / "fixtures" / "reference_s7.json"
-PLANTED = sorted((HERE / "fixtures" / "planted").glob("*.json"))
+REFERENCE = HERE / "tests" / "fixtures" / "reference_s7.json"
+PLANTED = sorted((HERE / "tests" / "fixtures" / "planted").glob("*.json"))
 # Path points are written snapped to 0.0001 m (arena_match.gd _act_capture). Half a snap step
 # absorbs float round trips only: any change of a written end point fails.
 POINT_TOLERANCE_M = 0.00005
@@ -195,13 +195,13 @@ def test_drift_inside_the_tolerance_passes_one_snap_step_fails(reference):
 
 
 def test_a_leak_present_in_both_still_fails(reference):
-    plant = json.loads((HERE / "fixtures" / "planted" / "hidden_leak.json").read_text())
+    plant = json.loads((HERE / "tests" / "fixtures" / "planted" / "hidden_leak.json").read_text())
     leaked = apply_plant(reference, plant)
     assert any("hidden field leak" in f for f in compare_traces(leaked, deepcopy(leaked)))
 
 
 def test_revealed_or_other_seat_markers_are_no_leak(reference):
-    plant = json.loads((HERE / "fixtures" / "planted" / "hidden_leak.json").read_text())
+    plant = json.loads((HERE / "tests" / "fixtures" / "planted" / "hidden_leak.json").read_text())
     leaked = apply_plant(reference, plant)
     marker = leaked["views"][0]["state"]["markers_meta"][0]
     marker["revealed"] = True
@@ -214,7 +214,7 @@ def test_revealed_or_other_seat_markers_are_no_leak(reference):
 def _freeze(capture_dir, result_json, out, commit, library_sha256):
     result = json.loads(Path(result_json).read_text())
     trace = trace_from_capture(capture_dir, result_json)
-    source = {"tool": "tools/ai_move_trace/capture_views.gd", "commit": commit,
+    source = {"tool": "tools/ai_move_trace/tests/capture_views.gd", "commit": commit,
               "core_library_sha256": library_sha256, "armies": result["armies"], "grades": result["grades"],
               "seed": result["seed"], "dice_seed": result["dice_seed"], "mission": result["mission"]}
     lines = ["{", f'"source": {json.dumps(source, sort_keys=True)},', f'"winner": {json.dumps(trace["winner"])},']

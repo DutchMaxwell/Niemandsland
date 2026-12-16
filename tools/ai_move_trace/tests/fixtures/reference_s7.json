@@ -1,5 +1,5 @@
 {
-"source": {"armies": {"p1": "res://assets/tutorial/tutorial_army_p1.json", "p2": "res://assets/tutorial/tutorial_army_p2.json"}, "commit": "ed93acfe8", "core_library_sha256": "3981c704e2f222d4d1d9c8dfe9ec149951f150f3bfeeb42bb993d7c412ae4a38", "dice_seed": 7, "grades": {"p1": "kriegsherr", "p2": "kriegsherr"}, "mission": {"deployment": "front_line", "family": "face_off", "name": "duel", "objective_count": 3, "packs": [], "rounds": 4, "scoring": "end", "symmetric": false}, "seed": 7, "tool": "tools/ai_move_trace/capture_views.gd"},
+"source": {"armies": {"p1": "res://assets/tutorial/tutorial_army_p1.json", "p2": "res://assets/tutorial/tutorial_army_p2.json"}, "commit": "ed93acfe8", "core_library_sha256": "3981c704e2f222d4d1d9c8dfe9ec149951f150f3bfeeb42bb993d7c412ae4a38", "dice_seed": 7, "grades": {"p1": "kriegsherr", "p2": "kriegsherr"}, "mission": {"deployment": "front_line", "family": "face_off", "name": "duel", "objective_count": 3, "packs": [], "rounds": 4, "scoring": "end", "symmetric": false}, "seed": 7, "tool": "tools/ai_move_trace/tests/capture_views.gd"},
 "winner": "draw",
 "decisions": [
 {"candidates": [], "chosen": "P1", "data": {"p1": 6, "p2": 2}, "kind": "roll_off", "round": 1, "rule": "roll-off (core rules): higher die wins, tied dice roll again", "side": 1, "unit": "-", "why": "deployment/first-turn roll-off"},
