@@ -5021,10 +5021,11 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 ## `caster_unit`, in line of sight (v3.5.1: "Models within 18\" in line of sight of the caster's
 ## unit may spend any number of spell tokens"); from rules 3.6 (EPOCH_73_V36, lead ruling D-SPELL-LOS)
 ## the reach alone decides, seen or not. `exclude` drops the casting member itself (the ±1
-## comes from OTHER models). Returns [{unit, tokens}] nearest-first (a deterministic draw order).
+## comes from OTHER models). `priced` maps a member's instance id to the tokens the core's cast price left it
+## (`NmlCore.spell_cast_price`). Returns [{unit, tokens}] nearest-first (a deterministic draw order).
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
-func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array:
+func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced := {}) -> Array:
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
 	var from := unit_centre(caster_unit)
 	# A Shaken battery cannot lend. The core distinguishes it from a real caster's own tokens.
@@ -5048,7 +5049,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
 			var id := member.get_instance_id()
 			var centre := unit_centre(member if member.models.size() > 0 else host)
-			rows.append({"host": host, "unit": member, "id": id, "tokens": member.casts_current,
+			rows.append({"host": host, "unit": member, "id": id, "tokens": int(priced.get(id, member.casts_current)),
 				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit,
 				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
