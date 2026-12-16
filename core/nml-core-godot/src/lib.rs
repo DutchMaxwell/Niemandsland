@@ -1162,6 +1162,27 @@ impl NmlCore {
         nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
     }
 
+    /// One Growth Markers registry entry at the round sweep, without mutating its carrier.
+    #[func]
+    fn growth_round_award(&self, epoch: i64, opening: bool, flags: VarDictionary, params: VarDictionary, before: i64) -> VarDictionary {
+        use nml_core::round::{growth_round_award, GrowthCarrier};
+        let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let carrier = GrowthCarrier {
+            alive: flag("alive"), reserve: flag("reserve"), attached: flag("attached"),
+            shaken: flag("shaken"), host_shaken: flag("host_shaken"),
+        };
+        let per_round = plain::flag(&params.get("per_round").unwrap_or_default());
+        let cap = params.get("max_markers").map_or(4, |v| plain::int(&v));
+        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
+        let mut out = VarDictionary::new();
+        if let Some((reason, after)) = growth_round_award(epoch, opening, carrier, per_round, before, cap) {
+            out.set("reason", reason);
+            out.set("after", after);
+            out.set("cap", cap);
+        }
+        out
+    }
+
     /// Whether the round-1 opening sweeps the growth markers after the Rapid Ambush arrivals (`round::opening_growth_after_arrivals`).
     #[func]
     fn opening_growth_after_arrivals(&self, rules_epoch: i64) -> bool {
