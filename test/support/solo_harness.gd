@@ -68,6 +68,12 @@ static func show_notice(main: Node, text: String) -> void:
 	main._show_toast(text)
 
 
+static func consume_once_mods(
+	main: Node, attacker: GameUnit, defender: GameUnit, melee := false
+) -> void:
+	main._solo_consume_once_mods(attacker, defender, melee)
+
+
 ## Shorter pacing holds and no move animation.
 static func fast(main: Node, on := true) -> void:
 	main._solo_fast = on
