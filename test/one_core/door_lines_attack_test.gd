@@ -128,18 +128,18 @@ const WANT_DESTROYER_BOOST := [
 	["COMBAT|Destroyer Boost: failed saves of 1-2 count as wounds on Ranks","COMBAT|Destroyer Boost: Shred on failed saves of 1-2 (over 9\") — 2 extra wounds"]]
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
 const WANT_DEADLY_VS_REGENERATION := [
-	["COMBAT|Deadly(3): 22 unsaved ×3, no carry-over → 35 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 24 unsaved ×3, no carry-over → 45 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 29 unsaved ×3, no carry-over → 56 wounds dealt (Gun)","COMBAT|Deadly(3): 18 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 19 unsaved ×3, no carry-over → 39 wounds dealt (Gun)","COMBAT|Deadly(3): 12 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 31 unsaved ×3, no carry-over → 50 wounds dealt (Gun)","COMBAT|Deadly(3): 22 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 30 unsaved ×3, no carry-over → 56 wounds dealt (Gun)","COMBAT|Deadly(3): 20 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 25 unsaved ×3, no carry-over → 50 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 30 unsaved ×3, no carry-over → 55 wounds dealt (Gun)","COMBAT|Deadly(3): 19 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 24 unsaved ×3, no carry-over → 44 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 26 unsaved ×3, no carry-over → 45 wounds dealt (Gun)","COMBAT|Deadly(3): 18 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 28 unsaved ×3, no carry-over → 55 wounds dealt (Gun)","COMBAT|Deadly(3): 18 wounds finish the already-wounded Tough model first (GF 3.6)"],
-	["COMBAT|Deadly(3): 23 unsaved ×3, no carry-over → 42 wounds dealt (Gun)","COMBAT|Deadly(3): 15 wounds finish the already-wounded Tough model first (GF 3.6)"]]
+	["COMBAT|Deadly(3): 22 unsaved ×3, no carry-over → 35 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 24 unsaved ×3, no carry-over → 45 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 29 unsaved ×3, no carry-over → 56 wounds dealt (Gun)","COMBAT|Deadly(3): 18 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 19 unsaved ×3, no carry-over → 39 wounds dealt (Gun)","COMBAT|Deadly(3): 12 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 31 unsaved ×3, no carry-over → 50 wounds dealt (Gun)","COMBAT|Deadly(3): 22 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 30 unsaved ×3, no carry-over → 56 wounds dealt (Gun)","COMBAT|Deadly(3): 20 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 25 unsaved ×3, no carry-over → 50 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 30 unsaved ×3, no carry-over → 55 wounds dealt (Gun)","COMBAT|Deadly(3): 19 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 24 unsaved ×3, no carry-over → 44 wounds dealt (Gun)","COMBAT|Deadly(3): 16 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 26 unsaved ×3, no carry-over → 45 wounds dealt (Gun)","COMBAT|Deadly(3): 18 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 28 unsaved ×3, no carry-over → 55 wounds dealt (Gun)","COMBAT|Deadly(3): 18 wounds go to the already-wounded Tough model first (GF 3.6)"],
+	["COMBAT|Deadly(3): 23 unsaved ×3, no carry-over → 42 wounds dealt (Gun)","COMBAT|Deadly(3): 15 wounds go to the already-wounded Tough model first (GF 3.6)"]]
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -206,7 +206,7 @@ func test_the_shred_boost_names_its_window() -> void:
 
 
 ## Deadly at a Tough target that has an ignore group: every unsaved Deadly wound takes its pick BEFORE the ignore roll (the table's `deadly_pick`), so
-## the "finish the already-wounded Tough model first" count includes a wound whose X were all ignored; the core dropped such a wound and counted one
+## the count of wounds assigned to an already-wounded Tough model includes a wound whose X were all ignored; the core dropped such a wound and counted one
 ## forced pick too few. Many shooters and a Defense 6+ target make all-ignored wounds (three 5+ dice) turn up within the seeds.
 func test_deadly_counts_the_picks_of_ignored_wounds() -> void:
 	var target := DoorLines.entry("Ranks", 10, ["Regeneration", "Tough(6)"], [], "battle_brothers", 0)

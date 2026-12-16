@@ -417,9 +417,9 @@ pub fn regroup_of(state: &State, unit: &str, model_slot: i64, terrain: &Terrain)
 /// `NmlCore.hit_and_run`'s answer: the table's post-attack Hit & Run step `sim::hit_and_run_step` takes for `unit` at
 /// the shoot (`after_shoot`) leg, and where it left the unit and its living joined heroes (world metres, alive order).
 /// `moved` false when the rule does not step; `mixed` marks the UX-19 refusal (some but not all models carry it).
-pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, after_shoot: bool) -> VarDictionary {
+pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, after_shoot: bool, attacked: bool) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
-    let Some(a) = nml_core::sim::hit_and_run_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), after_shoot) else {
+    let Some(a) = nml_core::sim::hit_and_run_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), after_shoot, attacked) else {
         return not_ok("no state for the unit");
     };
     let mut units = VarDictionary::new();
@@ -434,6 +434,9 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("ok", true);
     d.set("moved", a.moved);
     d.set("mixed", a.mixed);
+    if let Some(why) = a.refusal {
+        d.set("refusal", why);
+    }
     d.set("rule", a.rule.as_str());
     d.set("move_in", a.move_in);
     d.set("units", &units);
@@ -599,8 +602,11 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip } => {
+        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired } => {
             out.set("step", "done");
+            if nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_HIT_AND_RUN_ATTACK) {
+                out.set("volley_fired", volley_fired);
+            }
             out.set("lines", &lines_of(&lines));
             let mut marks = VarArray::new();
             for m in &unported {

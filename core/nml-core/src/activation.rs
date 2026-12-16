@@ -135,7 +135,7 @@ pub enum ActStep {
     /// `unported`: the resolver's own `ShootResult.unported` marks (dice.rs `mark`), so a core that
     /// knows it diverged from the table says so; `[]` on a fully ported volley. `revived`: each casualty Reanimation stood back
     /// up, `(member unit, casualty ordinal at the start)` in restore order (`ShootResult.revived`, `restored_of`).
-    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip> },
+    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip>, volley_fired: bool },
 }
 
 /// The order rules, checked in their numbered order on each input; the error
@@ -1000,11 +1000,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
-            ActStep::Done { state: mut s, lines, landings, unported, revived, reanimation_skip } => {
+            ActStep::Done { state: mut s, lines, landings, unported, revived, reanimation_skip, volley_fired } => {
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
-                ActStep::Done { state: s, lines, landings, unported, revived, reanimation_skip }
+                ActStep::Done { state: s, lines, landings, unported, revived, reanimation_skip, volley_fired }
             }
             ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + 1 }, reason },
             other => other,
@@ -1391,7 +1391,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     eprintln!("LANDING-GAP {unit}: {gap}");
                 }
             }
-            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None }
+            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None, volley_fired: shot.volley_fired }
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
@@ -1464,7 +1464,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
                 ActStep::NeedChoice { id, options: hints, owner, lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
-            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip },
+            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false },
         },
     }
 }
@@ -3597,7 +3597,7 @@ mod tests {
         let (ActStep::Done { state: picked_st, lines, .. }, _) = run(&["Deadly(2)"], Some("slot:1,slot:0")) else { panic!("picked") };
         assert_eq!((&picked_st.positions[2], &picked_st.wounds[2]), (&vec![start.positions[2][0]], &vec![3]), "picked kills slot 1, slot 0 untouched");
         assert!(lines.iter().any(|l| l.text == "Deadly(2): 2 unsaved \u{00d7}2, no carry-over \u{2192} 3 wounds dealt (Test Bolt)"), "{lines:?}");
-        assert!(lines.iter().any(|l| l.text.starts_with("Deadly(2): 1 wound finish the already-wounded Tough model first")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text.starts_with("Deadly(2): 1 wound goes to the already-wounded Tough model first")), "{lines:?}");
         assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "forced wound took no pick: {lines:?}");
 
         // Plain spell (non-Deadly): "slot:1,slot:1" wounds slot 1 (leaving slot 0 at 3, slot 1 at 1) instead of automatic slot 0.

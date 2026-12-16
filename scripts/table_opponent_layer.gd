@@ -59,7 +59,7 @@ func _act() -> void:
 	match opponent.who:
 		"solo":
 			var choice := opponent.choice()
-			_main._load_ai_opponent_list(str(choice.file), int(choice.slot))
+			_main._load_ai_opponent_list(str(choice.file), int(choice.slot), str(choice.label))
 		"local":
 			_main.opr_import_dialog.set_player(2)
 			_main.opr_import_dialog.show()

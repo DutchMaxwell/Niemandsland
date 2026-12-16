@@ -820,6 +820,7 @@ func _ready() -> void:
 
 	# Bottom-edge unit-card dock (whole-army overview + quick selector + the presented focus card).
 	unit_dock = UnitDock.new()
+	unit_dock.save_manager = save_manager
 	$UI/HUD.add_child(unit_dock)
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
@@ -1358,7 +1359,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	elif not report.has("charge_door") and CoreActivation.moves_through(unit) and not solo_controller.last_move_paths.is_empty():
 		CoreActivation.hold_beats(self, unit, "move_through", CoreActivation.MOVE_THROUGH)
 	# M1: a charge's Hit & Run step and Retreating Strike are the core's (its charge call steps the charger after the melee).
-	var hnr_attacked: bool = bool(report.get("can_shoot", false))
+	var shoot_leg: bool = bool(report.get("can_shoot", false))
 	var _prof_atk_t0 := PhaseTimer.start()   # NML-1072: live shoot/melee resolution
 	if bool(report.get("can_shoot", false)):
 		await _run_ai_shooting(report)
@@ -1380,11 +1381,11 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# Hit & Run (grill round 2 cut C; Shooter/Fighter halves 2026-07-19): after shooting or being in
 	# melee — the once-per-round 3" step, EV-scored in the controller. The trigger says which half
 	# qualifies (shoot vs charge).
-	if hnr_attacked and not unit.is_destroyed() \
-			and CoreActivation.hit_and_run(solo_controller, unit, bool(report.get("can_shoot", false))):
+	if shoot_leg and not unit.is_destroyed() \
+			and CoreActivation.hit_and_run(solo_controller, unit, true, bool(report.get("volley_fired", false))):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
-	elif hnr_attacked and not unit.is_destroyed() and battle_log != null \
+	elif shoot_leg and not unit.is_destroyed() and battle_log != null \
 			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
 	# END-of-activation morale from DANGEROUS-terrain wounds (GF/AoF v3.5.1 p.10/p.12 — field-test finding
@@ -4985,6 +4986,7 @@ func _solo_human_strafing(moves: Array) -> void:
 
 
 func _run_ai_shooting(report: Dictionary) -> void:
+	report.erase("volley_fired")
 	var unit: GameUnit = report.get("unit")
 	if unit == null or dice_roller_control == null:
 		return
@@ -13800,6 +13802,19 @@ func _clear_dice_log() -> void:
 		child.queue_free()
 
 
+## A saved table carries no dice history. Preserve the player's tray settings.
+func _clear_loaded_dice_display() -> void:
+	_clear_dice_log()
+	_set_roll_purpose("")
+	_last_faces = []
+	_last_color_tags = []
+	_last_roll_local = false
+	_remote_roll_context = {}
+	_populate_current_roll_column([], {})
+	_update_reroll_buttons()
+	dice_roller_control.clear_result()
+
+
 ## Builds the success readout column to the left of the dice box by reparenting
 ## the dice control into a horizontal row: [success column | dice box].
 func _build_current_roll_column() -> void:
@@ -15283,6 +15298,9 @@ func _on_save_completed(path: String) -> void:
 ## Load completed callback
 func _on_load_completed(object_count: int) -> void:
 	print("Game loaded: %d objects" % object_count)
+	# Stamp new entries, including the activation restart below, with the restored round.
+	if battle_log != null and opr_army_manager != null:
+		battle_log.current_round = opr_army_manager.current_round
 	if _solo_target_mode.has("cast_entry"):
 		_solo_end_targeting()   # The caster and every legal target belonged to the previous table.
 	_solo_rebind_carried_after_load()
@@ -15292,6 +15310,7 @@ func _on_load_completed(object_count: int) -> void:
 	save_manager.core_restart = ""
 	if not restart.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % restart)
+	_clear_loaded_dice_display()
 	_solo_game_finished = false
 	_update_round_button()  # restored round may differ from 1
 	# A loaded battle spawns no army_spawned signal, so the unit strip was only ever built on a fresh
@@ -15817,7 +15836,7 @@ func _on_import_opr_army() -> void:
 
 ## Load + parse an AI list (bundle → user-cache → CDN, in that order) and route it through the
 ## normal import path as an AI army.
-func _load_ai_opponent_list(file: String, slot: int) -> void:
+func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void:
 	# #196 final gate (a peer may have joined since the setup chose this seat).
 	if network_manager != null and network_manager.slot_has_human_peer(slot):
 		_solo_show_toast("P%d is a connected human player — NACHTMAHR stays out" % slot)
@@ -15828,12 +15847,19 @@ func _load_ai_opponent_list(file: String, slot: int) -> void:
 	var text: String = await _ai_lists.list_text(file)
 	var army = null if text.is_empty() else await opr_army_manager.api_client._parse_tts_api_response(text)
 	if army == null or army.units.is_empty():
-		if PendingOpponent.who == "solo" and file == PendingOpponent.file and slot == PendingOpponent.slot:
+		var pending := PendingOpponent.who == "solo" and file == PendingOpponent.file and slot == PendingOpponent.slot
+		if pending:
 			opponent_list_missing = true
 			opponent_list_failed.emit()
-			_solo_show_toast("Could not load %s. Retry in First Steps or open Opponent." % PendingOpponent.label.get_slice(" · ", 1))
+		if text.is_empty():
+			print("AI list not found: %s" % file)
+			if pending:
+				_solo_show_toast("Could not load %s. Retry in First Steps or open Opponent." % list_label)
+			else:
+				_solo_show_toast("AI list not found: %s (no bundle, no cache, no connection)" % list_label)
 		else:
-			_solo_show_toast("Could not load the opponent’s army. Try again under Opponent.")
+			print("Cannot read AI list: %s" % file)
+			_solo_show_toast("Cannot read the saved list for %s. Choose another list in Opponent…" % list_label)
 		return
 	opponent_list_missing = false
 	army.player_id = slot
