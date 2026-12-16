@@ -1678,11 +1678,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 		if route != "empty" and route != "flight":
 			push_error("SoloController._act: no ground start for %s: %s" % [unit.get_name(), start])
 		return _act_aircraft(unit, report) if route == "flight" else report
-	# REGROUP (GF v3.5.1 p.7, mandatory): "If a model is not in coherency with its unit at the beginning of
-	# its activation, then you must take an action so that the model gets back into coherency." A unit torn
-	# by CASUALTIES starts its activation split (the only coherency class movement can't prevent) — its
-	# action this activation is to GATHER, overriding fight/objective. Shooting after is still allowed.
-	if not _is_regiment(unit) and _moving_models(unit).size() > 1 and not unit_coherent_now(unit):
+	# REGROUP: the rules core rules whether the unit starts torn (GF Advanced 3.6.0 p.7, see the door). Its action this
+	# activation is to GATHER, overriding fight/objective. Shooting after is still allowed.
+	if CoreActivation.regroup_required(self, unit):
 		return _act_regroup(unit, report)
 	var target_unit := _ai_pick_move_target(unit, report)
 	if target_unit == null:
