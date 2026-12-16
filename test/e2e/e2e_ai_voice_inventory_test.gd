@@ -436,3 +436,19 @@ func test_the_inventory_check_names_a_removed_control(timeout := 120000) -> void
 	assert_array(_stage_missing()).contains_exactly(["button: %s" % PAUSE_TIP])
 	_stage().skip()
 	await _runner.simulate_frames(2)
+
+
+func test_action_and_table_notices_replace_each_other_in_the_shared_lane() -> void:
+	var warning := "Separate the units before handing over the turn."
+	var action := "Battle Tank holds"
+	SoloHarness.show_notice(_main, warning)
+	await _runner.simulate_frames(2)
+	assert_object(_ui_label(warning)).is_not_null()
+	SoloHarness.show_explanation(_main, action)
+	await _runner.simulate_frames(2)
+	assert_object(_ui_label(warning)).is_null()
+	assert_object(_ui_label(action)).is_not_null()
+	SoloHarness.show_notice(_main, "Saved")
+	await _runner.simulate_frames(2)
+	assert_object(_ui_label(action)).is_null()
+	assert_object(_ui_label("Saved")).is_not_null()
