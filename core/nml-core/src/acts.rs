@@ -1202,6 +1202,9 @@ pub const PENDING_EPOCH_AIRCRAFT_PASSAGE: u32 = 154;
 /// GF Advanced v3.6.0 p.26: a Smash and Grab trap deals 2D3 hits. Earlier tapes draw one D6.
 pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
 
+/// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
+pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

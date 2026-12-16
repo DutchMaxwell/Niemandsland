@@ -729,19 +729,26 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	# GF 3.6.1 p.2, Transport. Require a whole exit formation before unloading.
 	# The manager's fallback restores saved positions even when no formation fits.
 	var spots := army_manager.solo_disembark_positions(tr, unit, toward)
-	var ok := not spots.is_empty() and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
+	var fits := not spots.is_empty()
+	var placed := fits and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
+	# The rules core reports the exit and its shot window (`NmlCore.passenger_action`; GF 3.6.1 pp.1-2, Solo p.60).
+	# Advance is the AI's move preference; range and sight stay with the volley checks.
+	var answer: Dictionary = CoreActivation.rules_core().passenger_action(fits, placed, foe != null,
+		AiDecision.Action.ADVANCE)
+	var ok := bool(answer.get("disembarked", false))
+	if ok != placed:
+		push_error("passenger_action: core exit %s disagrees with the placement %s for %s" % [ok, placed, unit.get_name()])
 	record_decision({"kind": "mission", "unit": unit.get_name(),
 		"rule": "Official Solo rules p.58: units inside transports always disembark on their first activation (if possible); the exit is an Advance move action — the shot window stays open",
 		"candidates": [],
 		"chosen": ("disembarks from %s" % (tr.get_name() if tr != null else "transport")) if ok else "no room — stays inside",
 		"why": "cargo first-activation disembark" if ok else "no legal exit spot", "data": {}})
-	if not ok or foe == null:
-		return {"unit": unit, "target": null, "action": AiDecision.Action.HOLD, "disembarked": ok,
-			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
-			"dist_in": INF, "dangerous_models": 0}
-	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE, "disembarked": true,
-		"toward": AiDecision.Toward.ENEMY, "shoot": true, "can_shoot": true,
-		"dist_in": CoreActivation.melee_gap_in(unit, foe), "dangerous_models": 0}
+	var action := int(answer.get("action", AiDecision.Action.HOLD))
+	var moved := action != AiDecision.Action.HOLD and foe != null
+	return {"unit": unit, "target": foe if moved else null, "action": action, "disembarked": ok,
+		"toward": AiDecision.Toward.ENEMY, "shoot": bool(answer.get("shoot", false)),
+		"can_shoot": bool(answer.get("can_shoot", false)),
+		"dist_in": CoreActivation.melee_gap_in(unit, foe) if moved else INF, "dangerous_models": 0}
 
 
 func eligible_ai_units() -> Array:
@@ -1678,11 +1685,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 		if route != "empty" and route != "flight":
 			push_error("SoloController._act: no ground start for %s: %s" % [unit.get_name(), start])
 		return _act_aircraft(unit, report) if route == "flight" else report
-	# REGROUP (GF v3.5.1 p.7, mandatory): "If a model is not in coherency with its unit at the beginning of
-	# its activation, then you must take an action so that the model gets back into coherency." A unit torn
-	# by CASUALTIES starts its activation split (the only coherency class movement can't prevent) — its
-	# action this activation is to GATHER, overriding fight/objective. Shooting after is still allowed.
-	if not _is_regiment(unit) and _moving_models(unit).size() > 1 and not unit_coherent_now(unit):
+	# REGROUP: the rules core rules whether the unit starts torn (GF Advanced 3.6.0 p.7, see the door). Its action this
+	# activation is to GATHER, overriding fight/objective. Shooting after is still allowed.
+	if CoreActivation.regroup_required(self, unit):
 		return _act_regroup(unit, report)
 	var target_unit := _ai_pick_move_target(unit, report)
 	if target_unit == null:
@@ -2941,12 +2946,19 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit))   # Aircraft + Shrouding
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target_unit))
 	report["dist_in"] = d2
-	report["shoot"] = shoot_range > 0
-	report["can_shoot"] = shoot_range > 0 and d2 <= float(shoot_range) \
-		and (_has_los(unit, target_unit) or CoreActivation.indirect_waives(unit, false))
+	# Pre-volley permission from the core's post-move fire answer (GF Core Rules v3.6.1 pp. 1–2, Advance,
+	# Shooting, Aircraft and Indirect): an Advance with the aircraft's centre gap, sight or the moving
+	# Indirect waiver, and no Indirect grant or Cumbersome veto on this path.
+	var no := func() -> bool: return false
+	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(
+		{"action": AiDecision.Action.ADVANCE, "shoot": true, "shoot_range_in": shoot_range},
+		func() -> float: return d2, _has_los.bind(unit, target_unit),
+		CoreActivation.indirect_waives.bind(unit, false), no, no)
+	report["shoot"] = bool(fire.direct) or bool(fire.retry)
+	report["can_shoot"] = bool(fire.direct)
 	# Post-move retarget for the strafing aircraft too (Bug 27/28): after the mandatory straight run its
 	# decided target may be out of arc — fire on whatever it CAN now reach.
-	if not bool(report["can_shoot"]) and shoot_range > 0 and best_shoot_target_now(unit, false) != null:
+	if bool(fire.pick) and best_shoot_target_now(unit, false) != null:
 		report["can_shoot"] = true
 	var casts := _plan_casts(unit, report)
 	if not casts.is_empty():
@@ -9521,7 +9533,7 @@ static func capture_second_wind_start(army: OPRArmyManager) -> void:
 	army.rule_state["second_wind_start"] = starts
 
 
-static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) -> Dictionary:
+static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, selected := -1) -> Dictionary:
 	var rows: Array = []
 	for gu in units:
 		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
@@ -9534,16 +9546,20 @@ static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) 
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Second Wind"):
 			row.append(int(e.get("params", {}).get("army_cap_fraction", 0)))
 		rows.append(row)
-	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch)
+	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch, selected)
+
+
+func _live_second_wind_pool(units: Array[GameUnit], selected := -1) -> Dictionary:
+	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
+	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
+	return _second_wind_pool(units, uses, starting, selected)
 
 
 func second_wind_candidate() -> GameUnit:
 	if army_manager == null:
 		return null
 	var units := army_manager.get_game_units_for_player(ai_slot)
-	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
-	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
-	var pool := _second_wind_pool(units, uses, starting)
+	var pool := _live_second_wind_pool(units)
 	# Rank even at the cap. Target selection records the decisions and may draw for ties.
 	var best: GameUnit = null
 	var best_v := -1.0
@@ -9557,11 +9573,16 @@ func second_wind_candidate() -> GameUnit:
 
 
 func spend_second_wind(unit: GameUnit) -> String:
-	var round_no := _second_wind_round_no()
-	_second_wind_round_uses[str(round_no)] = int(_second_wind_round_uses.get(str(round_no), 0)) + 1
-	_sync_unit_latch(unit, "second_wind_used", true)
-	unit.is_activated = false
-	unit.is_fatigued = false   # "stops being fatigued when activated for the second time"
+	if army_manager == null or unit == null:
+		return ""
+	var units := army_manager.get_game_units_for_player(ai_slot)
+	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit)).get("reopen", {})
+	if spend.is_empty():
+		return ""
+	_second_wind_round_uses[str(_second_wind_round_no())] = spend.uses
+	_sync_unit_latch(unit, "second_wind_used", spend.used)
+	unit.is_activated = spend.activated
+	unit.is_fatigued = spend.fatigued
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
 		return str((e as Dictionary)["name"])
 	return "Second Wind"
