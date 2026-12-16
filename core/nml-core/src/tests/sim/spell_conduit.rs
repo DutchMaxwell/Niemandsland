@@ -295,3 +295,21 @@ use crate::spell::cast_success_chance;
             "at rules_epoch 8 the eligible conduit is the only cast origin"
         );
     }
+
+#[test]
+fn table_conduit_takes_the_first_ready_source_at_the_exact_base_gap() {
+    let edge = TableConduit {
+        caster: false, alive: 1, reserve: false, gap_in: 12.0, range_in: 12.0,
+        shaken: true, needs_steady: true, casting_mod: 1,
+    };
+    let ready = TableConduit { shaken: false, casting_mod: 2, ..edge };
+    let rows = [
+        TableConduit { caster: true, ..edge }, TableConduit { alive: 0, ..edge },
+        TableConduit { reserve: true, ..edge }, TableConduit { gap_in: 12.000001, ..edge },
+        edge, edge, ready, edge, ready,
+    ];
+    assert_eq!(table_conduit(&rows), (Some((6, 2)), vec![4, 5]));
+    assert_eq!(table_conduit(&rows[..6]), (None, vec![4, 5]));
+    let optional = TableConduit { needs_steady: false, ..edge };
+    assert_eq!(table_conduit(&[optional, ready]), (Some((0, 1)), vec![]));
+}

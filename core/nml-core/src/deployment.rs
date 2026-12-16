@@ -5083,6 +5083,12 @@ pub fn spawn_offer(
     Some(SpawnOffer { key, eligible, reach: entry.param_f("place_in", 0.0) })
 }
 
+/// GF 3.6.1 Alien Hives, Spawn. The offer already holds this round. Only
+/// insertion consumes the model's use, under the key captured before placement.
+pub fn spawn_commit(offer_key: &str, inserted: bool) -> Option<&str> {
+    inserted.then_some(offer_key)
+}
+
 pub struct RuleUnitCreation<'a> {
     pub origin: &'a str,
     pub round: i64,

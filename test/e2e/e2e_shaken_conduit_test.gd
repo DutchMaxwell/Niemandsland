@@ -103,3 +103,27 @@ func test_a_pair_beyond_12in_at_the_edges_stays_out_of_range(timeout := 240000) 
 		"NML-981 — 15\" at the centres = ~12.6\" at the edges: OUT of range: %s" % str(out)).is_equal(0)
 	assert_bool(out.get("unit") == null).is_true()
 	await E2EBoot.settle(get_tree())
+
+
+func test_ordered_shaken_sources_stop_at_the_first_ready_conduit(timeout := 240000) -> void:
+	_inject_shaken_conduit_map(true)
+	var fixture := _caster_and_shaken_conduit()
+	var caster: GameUnit = fixture.caster
+	var units: Array[GameUnit] = [fixture.conduit]
+	for name in ["Second", "Ready", "Later"]:
+		var other := E2EBoot.make_unit(_main, 1, name, [Vector3(0, 0, units.size() * INCH)])
+		other.unit_properties.merge({"game_system": "gf", "faction_folder": "testfac", "special_rules": ["Spell Conduit"]}, true)
+		other.is_shaken = name != "Ready"
+		_main.opr_army_manager.game_units[other.unit_id] = other
+		units.append(other)
+	var solo: SoloController = _main.solo_controller
+	var result := solo.caster_conduit(caster)
+	assert_bool(result.get("unit") == units[2]).is_true()
+	assert_array(result.shaken.map(func(entry): return entry.unit)).is_equal([units[0], units[1]])
+	assert_int(result.get("mod", 0)).is_equal(1)
+	assert_int(solo.caster_cast_target(caster)).is_equal(3)
+	_inject_shaken_conduit_map(false)
+	result = solo.caster_conduit(caster)
+	assert_bool(result.get("unit") == units[0]).is_true()
+	assert_array(result.shaken).is_empty()
+	await E2EBoot.settle(get_tree())

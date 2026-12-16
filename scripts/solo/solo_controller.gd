@@ -703,7 +703,10 @@ func activate_next_ai_unit() -> GameUnit:
 ## the decision tree plans the move — otherwise a restored model would stand where its unit no longer
 ## is. The pick is CACHED, so the following activate_next_ai_unit() consumes it instead of drawing a
 ## second time: the seeded selection stream stays byte-identical to a run without any peek.
-func peek_next_ai_unit() -> GameUnit:
+func peek_next_ai_unit(restart: GameUnit = null) -> GameUnit:
+	if restart != null:
+		_peeked_unit = restart if is_eligible(restart) else null
+		return _peeked_unit
 	if _peeked_unit != null and is_eligible(_peeked_unit):
 		return _peeked_unit
 	_peeked_unit = null
@@ -2688,8 +2691,9 @@ func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 ## the plan's step 5 field list, but PR 3's Quick-Shot-after-Rush test needs it wired here to fire).
 ## Opening the picker and hovering build the same intent. Only the confirmed action logs the movement verdict.
 func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null, log_verdict := false) -> Dictionary:
-	if unit.is_shaken:
-		return {"refused": "Shaken — spends its activation idle (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))}
+	var idle := CoreActivation.shaken_refusal(unit)
+	if not idle.is_empty():
+		return {"refused": idle}
 	if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and verb != AiDecision.Action.HOLD:
 		return {"refused": "may only use Hold actions (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))}
 	if cumbersome_active(unit) and verb != AiDecision.Action.HOLD and verb != AiDecision.Action.ADVANCE:
@@ -4530,23 +4534,24 @@ static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictiona
 
 ## The first friendly Spell Conduit the caster may cast through, plus the Shaken ones that sat it out.
 func caster_conduit(unit: GameUnit) -> Dictionary:
-	var shaken: Array = []
 	if army_manager == null or unit == null:
-		return {"shaken": shaken}
+		return {"shaken": []}
+	var rows: Array = []
+	var sources: Array[Dictionary] = []
 	var pid := int(unit.unit_properties.get("player_id", 0))
-	for u in army_manager.get_game_units_for_player(pid):
-		var cu := u as GameUnit
-		if cu == null or cu == unit or cu.get_alive_count() == 0 or unit_in_reserve(cu):
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
-			var sp: Dictionary = (e as Dictionary).get("params", {})
-			if CoreActivation.melee_gap_in(cu, unit) > float(sp.get("range_in", 12.0)):
-				continue
-			if bool(sp.get("requires_not_shaken", true)) and cu.is_shaken:
-				shaken.append({"rule": e, "unit": cu})
-				continue
-			return {"mod": int(sp.get("casting_mod", 1)), "unit": cu, "rule": e, "shaken": shaken}
-	return {"shaken": shaken}
+	for cu: GameUnit in army_manager.get_game_units_for_player(pid):
+		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
+			sources.append({"rule": rule, "unit": cu})
+			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": unit_in_reserve(cu),
+				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {})})
+	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows)
+	var shaken: Array = []
+	for index in answer.shaken:
+		shaken.append(sources[index])
+	if answer.source < 0:
+		return {"shaken": shaken}
+	var origin := sources[answer.source]
+	return {"mod": answer.mod, "unit": origin.unit, "rule": origin.rule, "shaken": shaken}
 
 
 ## MOR-15b — the AI planner prices at the real cast target from EPOCH_73_V36; below it
@@ -7044,7 +7049,8 @@ static func delayed_action_surplus(opponent_left: int, own_left: int) -> bool:
 ## TERMINATION GUARD (b). "Once per round" per carrier unit (ruling 2): a carrier that already
 ## passed this round activates normally instead, so one carrier cannot pass a round into a loop.
 static func delayed_action_used_this_round(gu: GameUnit, round_no: int) -> bool:
-	return gu != null and int(gu.unit_properties.get(DELAYED_ACTION_STAMP, -1)) == round_no
+	return gu != null and bool(CoreActivation.rules_core().delayed_action_spent(
+		int(gu.unit_properties.get(DELAYED_ACTION_STAMP, -1)), round_no))
 
 
 ## Stamp the carrier as having spent its once-per-round pass.
@@ -7214,16 +7220,6 @@ func delayed_action_pass_choice() -> Dictionary:
 		"data": {"opponent_left": opp_left, "own_left": own_pool.size(),
 			"prize": prize.get_name(), "threat": threat.get_name(), "gap_in": snappedf(threat_gap, 0.1)}})
 	return out
-
-
-## X1 (test game 2, double-shoot exploit): a RESOLVED human attack always completes that unit's
-## activation — survivors and wiped attackers alike. The old rule (finding 5) auto-completed only
-## wiped units; a surviving shooter stayed un-activated, so the radial happily offered a second
-## volley (and a joined hero could fire alone, then again with the unit). Guarded on
-## `already_activated` so a unit the player pre-toggled (the AI already replied) is never
-## double-counted. Pure + unit-testable.
-static func human_attack_completes_activation(already_activated: bool) -> bool:
-	return not already_activated
 
 
 ## Apply `wounds` whole-wounds to a unit's models back-rank-first (Tough models absorb damage before

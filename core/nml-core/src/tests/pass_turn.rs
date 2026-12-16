@@ -112,3 +112,13 @@ fn live_pass_carrier_and_refusal_precedence() {
     assert!(refusal(true, false, false, 1, 1).contains("MORE"));
     assert!(refusal(true, false, false, 2, 1).is_empty());
 }
+
+#[test]
+fn an_accepted_pass_stamps_the_round_and_only_moves_the_active_reply_counter() {
+    assert_eq!(settle_pass(3, 1, false, true), (3, 2));
+    assert_eq!(settle_pass(3, 1, true, true), (3, 0));
+    assert_eq!(settle_pass(3, 0, true, true), (3, 0));
+    assert_eq!(settle_pass(3, 2, true, false), (3, 2));
+    assert!(pass_spent(3, 3));
+    assert!(!pass_spent(3, 4));
+}

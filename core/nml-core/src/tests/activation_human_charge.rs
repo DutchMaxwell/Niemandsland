@@ -730,3 +730,29 @@ fn m4a_a_charged_unit_with_no_step_to_take_says_so() {
     assert_ne!(state.hit_and_run_round[2], st.round, "no step, the round's use stays open");
 }
 
+
+#[test]
+fn aircraft_passage_cannot_charge_or_be_charged() {
+    let terrain = flat_board();
+    for aircraft in [0, 2] {
+        let (mut st, stats) = melee_line(8.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![]);
+        st.aircraft[aircraft] = true;
+        for inputs in [vec![Begin, charge_intent("b")],
+                vec![Begin, Placed { at: vec![[7.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")]] {
+            let ask = |rules_epoch| step_activation(&stats, &st, "a", &terrain, Seams { rules_epoch, ..melee_seams() }, &inputs, true);
+            assert!(!matches!(ask(153), ActStep::Refused { .. }));
+            assert!(matches!(ask(154), ActStep::Refused { reason, .. } if reason.contains("Aircraft")));
+        }
+    }
+}
+
+#[test]
+fn aircraft_passage_does_not_allow_a_direct_charge() {
+    let (mut st, stats) = melee_line(8.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![]);
+    st.aircraft[2] = true;
+    let action = Action { kind: CHARGE, unit: "a".into(), charge: Some("b".into()), shoot: None, split: None,
+        patient: false, dest: None, traced: None, teleport: None };
+    let go = |rules_epoch| crate::sim::resolve(&stats, &st, &action, None, Seams { rules_epoch, ..melee_seams() }, None);
+    assert!(go(153).is_ok());
+    assert!(matches!(go(154), Err(crate::sim::Unsupported::IllegalLanding)));
+}
