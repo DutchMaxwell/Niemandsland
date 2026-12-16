@@ -180,7 +180,7 @@ pub fn step_dangerous(
                     .into_iter()
                     .flatten()
                     .any(|u| next.buffs[u].iter().any(mods::is_regen_grant));
-                spent_regen_grant = rule_on(seams.rules_epoch, EPOCH_73_V36) && wounds_landed > 0 && had_grant;
+                spent_regen_grant = wounds_landed > 0 && had_grant;
                 if args.check_morale && next.alive[i] > 0 && shooting_morale_trigger(&next, statics, seams, us, i, alive_before, wounds_before) {
                     if let Some(t) = shooting_morale_line(&next, statics, seams, us, i, alive_before, wounds_before) { tray.say(|| combat_line("morale", side, t)); }
                     if args.ask_hero_morale && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
@@ -558,8 +558,8 @@ mod tests {
             other => panic!("expected zero-wound Done, got {other:?}"),
         }
         match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36 - 1), &[vec![1, 4, 5, 6]], "") {
-            DangerousStep::Done { wounds_landed, spent_regen_grant, .. } => assert_eq!((wounds_landed, spent_regen_grant), (1, false)),
-            other => panic!("expected pre-73 Done, got {other:?}"),
+            DangerousStep::Done { wounds_landed, spent_regen_grant, .. } => assert_eq!((wounds_landed, spent_regen_grant), (1, true)),
+            other => panic!("expected below-73 Done, got {other:?}"),
         }
         let (plain_st, plain_statics) = squad_state(4, 1, 4);
         match step_dangerous(&plain_statics, &plain_st, "a", &t, &args, seams, &[vec![1, 4, 5, 6]], "") {

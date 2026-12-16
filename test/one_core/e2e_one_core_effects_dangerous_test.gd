@@ -1013,8 +1013,9 @@ const REGEN_GRANT := {"spell": "Regeneration Buff", "grants_rule": "Regeneration
 	"duration": "once", "scope": "", "used": false}
 
 
-## U62 — the core's standalone Dangerous answer reports the Regeneration grant receipt and the
-## caller marks the grant used only on a landed dangerous wound (not on zero, pre-73 or already-spent).
+## U62 — the core's standalone Dangerous answer reports the Regeneration grant receipt at every
+## epoch (the old caller gate was `w > 0`), and the caller acts on it exactly where the old caller
+## did: the grant is marked used on a landed wound from epoch 73, never on zero or below 73.
 func test_dangerous_core_reports_regen_grant_receipt() -> void:
 	# zero wounds: receipt false, grant untouched.
 	_reset_board([2], _epoch0)
@@ -1050,13 +1051,14 @@ func test_dangerous_core_reports_regen_grant_receipt() -> void:
 	assert_bool(bool(SoloHarness.spell_mods_of(_main, dead)[0].get("used", false))).is_true()
 	assert_int(dead.get_alive_count()).is_equal(0)
 
-	# pre-73: one landed wound does not mark the grant used.
+	# below 73: the receipt still reports a landed wound, while the grant helper leaves the
+	# record untouched below epoch 73 as live behaves today.
 	_reset_board([2], AiActRecorder.EPOCH_73_V36 - 1)
 	var old := _make_unit(2, "RegenOld", 4, 0.0, {}, RIFLE)
 	SoloHarness.set_spell_mods(_main, old, [REGEN_GRANT.duplicate(true)])
 	_seed_faces([1, 4, 5, 6])
 	var ro := await DangerousHarness.run_dangerous(_main, old, 4)
 	assert_bool(ro.has("spent_regen_grant")).is_true()
-	assert_bool(bool(ro.get("spent_regen_grant", true))).is_false()
+	assert_bool(bool(ro.get("spent_regen_grant", false))).is_true()
 	assert_bool(bool(SoloHarness.spell_mods_of(_main, old)[0].get("used", true))).is_false()
 	assert_int(old.get_alive_count()).is_equal(3)
