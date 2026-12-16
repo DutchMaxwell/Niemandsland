@@ -3101,9 +3101,20 @@ func _solo_show_game_summary() -> void:
 	var vp_a: int = int(ledger[human_slot - 1]) if ledger.size() >= human_slot else 0
 	var vp_b: int = int(ledger[ai_slot - 1]) if ledger.size() >= ai_slot else 0
 	var scored_by_vp: bool = SoloController.mission_scoring == "round_vp"
+	var sabotage := ""
+	if SoloController.mission_scoring == "sabotage":
+		var status := {}
+		for marker in SoloController.mission_markers:
+			if marker is Dictionary:
+				status[int(marker.get("owned_by", 0))] = "destroyed" if marker.get("destroyed", false) else "intact"
+		sabotage = "Sabotage — the side with the only intact marker wins.\n  %s: %s\n  %s: %s" % [
+			side_a_label if by_name else "You", status.get(human_slot, "unknown"),
+			side_b_label, status.get(ai_slot, "unknown")]
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL, "=== GAME OVER — %d rounds played ===" % _solo_total_rounds(), true)
-		if not objectives.is_empty():
+		if not sabotage.is_empty():
+			_log_rule_event(BattleLog.Category.GENERAL, sabotage.replace("\n  ", " · "), true)
+		elif not objectives.is_empty():
 			_log_rule_event(BattleLog.Category.GENERAL, "Objectives — %s: %d · %s: %d · neutral: %d" % [
 				side_a_label, human_held, side_b_label, ai_held, neutral], true)
 		if scored_by_vp:
@@ -3116,6 +3127,8 @@ func _solo_show_game_summary() -> void:
 	var obj_block: String = ("Objectives held:\n  %s: %d\n  %s: %d\n  Neutral: %d\n\n" % [
 		(side_a_label.capitalize() if not by_name else side_a_label), human_held, side_b_label, ai_held, neutral]) \
 		if not objectives.is_empty() else "No objective markers were on the table.\n\n"
+	if not sabotage.is_empty():
+		obj_block = sabotage + "\n\n"
 	var vp_block: String = ("Mission VP (decides):\n  %s: %d\n  %s: %d\n\n" % [
 		(side_a_label.capitalize() if not by_name else side_a_label), vp_a, side_b_label, vp_b]) \
 		if scored_by_vp else ""
