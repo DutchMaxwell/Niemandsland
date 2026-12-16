@@ -134,6 +134,35 @@ func _second_wind_pair(mgr: OPRArmyManager, count := 2) -> Array:
 	return out
 
 
+class SpendProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
+	func second_wind_pool(_rows, _uses, _starting, _epoch, selected) -> Dictionary:
+		if selected != 1:
+			return {"reopen": {}}
+		return {"reopen": {"uses": 7, "used": false, "activated": true, "fatigued": true}}
+
+
+func test_the_selected_carrier_receives_the_core_spend_without_a_local_recount() -> void:
+	var mgr := _mgr()
+	var carriers := _second_wind_pair(mgr)
+	var sc := _controller(mgr)
+	var chosen: GameUnit = carriers[1]
+	var real := AiEv.core
+	AiEv.core = SpendProbe.new()
+	var result := sc.spend_second_wind(chosen)
+	AiEv.core = real
+	assert_str(result).is_equal("Martial Prowess")
+	assert_int(mgr.rule_state.second_wind_round_uses["1"]).is_equal(7)
+	assert_bool(chosen.unit_properties.second_wind_used).is_false()
+	assert_bool(chosen.is_activated).is_true()
+	assert_bool(chosen.is_fatigued).is_true()
+	assert_bool(carriers[0].unit_properties.has("second_wind_used")).is_false()
+
+
 func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
 	var mgr := _mgr()
 	var carriers := _second_wind_pair(mgr)
@@ -145,7 +174,11 @@ func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
 	assert_object(cand) \
 		.override_failure_message("fixture: no Second Wind candidate before spending — the eligibility gates in second_wind_candidate() were not met") \
 		.is_not_null()
-	sc.spend_second_wind(cand)
+	cand.is_fatigued = true
+	assert_str(sc.spend_second_wind(cand)).is_equal("Martial Prowess")
+	assert_bool(cand.is_activated).is_false()
+	assert_bool(cand.is_fatigued).is_false()
+	assert_bool(cand.unit_properties.second_wind_used).is_true()
 	(cand as GameUnit).is_activated = true   # spend_second_wind clears it; it is still on the table
 	assert_object(sc.second_wind_candidate()) \
 		.override_failure_message("fixture: with 2 carriers the cap is 1, so the round must be full after one Second Wind") \
@@ -168,6 +201,16 @@ func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
 	assert_object(sc2.second_wind_candidate()) \
 		.override_failure_message("the Second Wind army cap is one third of the carriers PER ROUND — after a reload the counter reads zero and the round grants more Second Winds than it may.") \
 		.is_null()
+	# A stale selection must not spend past the restored cap or clear another carrier's fatigue.
+	other.is_fatigued = true
+	assert_str(sc2.spend_second_wind(other)).is_empty()
+	assert_bool(other.is_fatigued).is_true()
+	assert_bool(other.is_activated).is_true()
+	assert_bool(other.unit_properties.has("second_wind_used")).is_false()
+	assert_int(int(mgr.rule_state.second_wind_round_uses["1"])).is_equal(1)
+	mgr.set_current_round(2)
+	assert_str(sc2.spend_second_wind(cand)).is_empty()
+	assert_object(sc2.second_wind_candidate()).is_same(other)
 
 
 func test_the_second_wind_cap_reopens_on_the_next_round() -> void:

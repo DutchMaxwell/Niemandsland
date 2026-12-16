@@ -1062,3 +1062,68 @@ func test_dangerous_core_reports_regen_grant_receipt() -> void:
 	assert_bool(bool(ro.get("spent_regen_grant", false))).is_true()
 	assert_bool(bool(SoloHarness.spell_mods_of(_main, old)[0].get("used", true))).is_false()
 	assert_int(old.get_alive_count()).is_equal(3)
+
+
+func test_dangerous_regeneration_mixed(timeout := 120000) -> void:
+	_reset_board([2], 156)
+	var u := _make_unit(2, "Survivors", 3, 0.0, {"rules": ["Regeneration"]})
+	_seed_faces([1, 1, 1, 4, 5, 6])
+	await CoreActivation.run_dangerous(_main, u, 3, {"check_morale": true})
+	assert_int(u.get_alive_count()).is_equal(2)
+	assert_int(_ignored_terrain_lines()).is_equal(2)
+
+
+func test_dangerous_regeneration_replay(timeout := 120000) -> void:
+	_reset_board([2], 155)
+	var u := _make_unit(2, "Survivors", 2, 0.0, {"rules": ["Regeneration"]})
+	var grant := {"grants_rule": "Regeneration", "duration": "once", "spell": "Blessing"}
+	MoraleHarness.set_spell_mods(_main, u, [grant])
+	_seed_faces([1, 4, 6])
+	var r := await CoreActivation.run_dangerous(_main, u, 2, {"check_morale": true})
+	# Frozen on main before the terrain regeneration change.
+	var expected := [
+		"1|Survivors takes one Dangerous terrain test for the whole unit (2 dice)",
+		"1|AI (Survivors): 4 1 → 1 wound (each 1)",
+		"1|Survivors takes 1 wound (1/2)",
+		"1|Survivors loses a model (1/2)",
+		"1|Survivors takes 1 wound from dangerous terrain",
+		"1|AI (Survivors): 6 → passed (4+)",
+		"1|Survivors passes morale",
+	]
+	assert_array(_log_lines()).is_equal(expected)
+	assert_bool(grant.get("used", false)).is_true()
+	assert_str(r["outcome"]).is_equal("passed")
+	assert_int(u.get_alive_count()).is_equal(1)
+
+
+func test_dangerous_regeneration_spends_only_on_caused_wounds(timeout := 120000) -> void:
+	_reset_board([2], 156)
+	var u := _make_unit(2, "Protected", 2)
+	var regen := {"grants_rule": "Regeneration", "duration": "once", "spell": "Blessing"}
+	var other := {"grants_rule": "Evasive", "duration": "once", "spell": "Dodge"}
+	MoraleHarness.set_spell_mods(_main, u, [regen, other])
+	_seed_faces([2, 6, 1, 4, 5])
+	await CoreActivation.run_dangerous(_main, u, 2)
+	assert_array(SoloHarness.spell_mods_of(_main, u)).is_equal([regen, other])
+	var r := await CoreActivation.run_dangerous(_main, u, 2, {"check_morale": true})
+	assert_array(SoloHarness.spell_mods_of(_main, u)).is_equal([other])
+	assert_int(u.get_alive_count()).is_equal(2)
+	assert_bool(r["morale_checked"]).is_false()
+	assert_int(_ignored_terrain_lines()).is_equal(1)
+
+
+func test_dangerous_regeneration_joined_host_spends_one_of_two_equal_grants(timeout := 120000) -> void:
+	_reset_board([2], 156)
+	var host := _make_unit(2, "Protected", 2)
+	var hero := _make_unit(2, "Captain", 1, 0.6, {"rules": ["Hero"]})
+	_join_hero(host, hero)
+	var grant := {"grants_rule": "Regeneration", "duration": "once", "spell": "Blessing"}
+	MoraleHarness.set_spell_mods(_main, host, [grant, grant.duplicate()])
+	_seed_faces([1, 6, 6, 5])
+	await CoreActivation.run_dangerous(_main, host, 3)
+	assert_int(_ignored_terrain_lines()).is_equal(1)
+	assert_array(SoloHarness.spell_mods_of(_main, host)).is_equal([grant])
+
+
+func _ignored_terrain_lines() -> int:
+	return _log_lines().filter(func(line: String) -> bool: return line.contains("ignores 1 wound from dangerous terrain")).size()

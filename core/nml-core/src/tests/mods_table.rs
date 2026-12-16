@@ -216,6 +216,24 @@ fn spell_refresh_ignores_only_live_metadata_from_epoch_95() {
 }
 
 #[test]
+fn beat_buff_copies_reconcile_requested_and_held_multisets_from_epoch_95() {
+    use serde_json::json;
+    let rec = json!({"spell": "Courage Buff", "morale_mod": 1});
+    let held = [json!({"spell": "Courage Buff", "morale_mod": 1, "granted_to": [17], "used": false})];
+    let three = [rec.clone(), rec.clone(), rec.clone()];
+    assert_eq!(beat_buffs_to_land(&three, &held, 94), vec![0, 0], "one held, three requested at 94 adds two copies");
+    assert_eq!(beat_buffs_to_land(&three, &held, 95), Vec::<usize>::new(), "at 95 the held copy refreshes");
+    let mut after = held.to_vec();
+    after.extend([rec.clone(), rec.clone()]);
+    assert_eq!(beat_buffs_to_land(&three, &after, 94), Vec::<usize>::new(), "a replay adds no copy");
+    assert_eq!(beat_buffs_to_land(&three, &held[..0], 95), vec![0, 0, 0], "no held copy lands the requested count");
+    let mut changed = rec.clone();
+    changed["morale_mod"] = json!(2);
+    assert_eq!(beat_buffs_to_land(&[changed], &held, 95), vec![0], "a changed value is a different record");
+    assert_eq!(beat_buffs_to_land(&[json!({})], &held, 95), Vec::<usize>::new(), "an empty record is skipped");
+}
+
+#[test]
 fn spend_once_ids_mirror_the_tables_spend_loop() {
     let once = |spell: &str, rule: &str| TableMod {
         spell: spell.into(), grants_rule: rule.into(), duration: "once".into(), ..Default::default()
@@ -249,4 +267,21 @@ fn spend_once_ids_mirror_the_tables_spend_loop() {
     assert_eq!(spend_once_ids(&grants, &grant_role, true, "", true, &[], 73), vec![3]);
     assert_eq!(spend_once_ids(&grants, &grant_role, true, "", false, &[], 73), vec![0, 1, 3]);
     assert_eq!(spend_once_ids(&grants, &grant_role, true, "", true, &[], 72), vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn late_once_ids_keep_occurrences_of_the_capture() {
+    let rec = |spell: &str, duration: &str| TableMod { spell: spell.into(), duration: duration.into(), ..Default::default() };
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    let records = [rec("Mark", "once"), rec("Ward", "once"), rec("Mark", "once"), rec("Aura", "round"), rec("Cast", "once")];
+    let sigs = s(&["m", "w", "m", "a", "c"]);
+    assert_eq!(late_once_ids(5, 5, &s(&["m", "w"]), &sigs, &records, &[]), vec![2, 4], "the second equal Mark came late");
+    assert_eq!(late_once_ids(5, 5, &s(&["w", "m"]), &sigs, &records, &[]), vec![2, 4], "the capture's order does not matter");
+    assert_eq!(late_once_ids(5, 5, &s(&["m", "m", "w", "c"]), &sigs, &records, &[]), Vec::<usize>::new(), "all known");
+    assert_eq!(late_once_ids(5, 5, &[], &sigs, &records, &[]), vec![0, 1, 2, 4], "an empty capture: every once record is late");
+    assert_eq!(late_once_ids(5, 5, &s(&["m"]), &sigs, &records, &s(&["Cast", "Mark"])), vec![1], "a cast's spell is never late");
+    assert_eq!(late_once_ids(5, 5, &s(&["c", "w"]), &sigs, &records, &s(&["Cast"])), vec![0, 2], "a skipped record still answers its known copy");
+    assert_eq!(late_once_ids(5, 5, &s(&["a"]), &sigs, &records, &[]), vec![0, 1, 2, 4], "a non-once record answers nothing");
+    assert_eq!(late_once_ids(6, 5, &[], &sigs, &records, &[]), Vec::<usize>::new(), "a stale capture says nothing");
+    assert_eq!(late_once_ids(0, 0, &[], &sigs, &records, &[]), Vec::<usize>::new(), "no handle says nothing");
 }

@@ -162,6 +162,45 @@ func test_a_fitting_exit_can_still_fail_to_place() -> void:
 	_compare_exit(report, true, false, true)
 
 
+class PlantedExit:
+	var real: Object
+	var asked: Array = []
+
+	func _init(core: Object) -> void:
+		real = core
+
+	## The placement still asks the real core for the exit spots.
+	func passenger_exit(t_pos: Variant, t_r: Variant, angle: Variant, radii: Variant, discs: Variant) -> Variant:
+		return real.passenger_exit(t_pos, t_r, angle, radii, discs)
+
+	func melee_gap(a: Variant, b: Variant, in_reach: Variant, epoch: Variant) -> Variant:
+		return real.melee_gap(a, b, in_reach, epoch)
+
+	func passenger_action(fits: bool, placed: bool, has_foe: bool, preferred_move: int) -> Dictionary:
+		asked = [fits, placed, has_foe, preferred_move]
+		return {"disembarked": true, "action": AiDecision.Action.HOLD, "shoot": false, "can_shoot": false}
+
+
+## The caller takes the exit verdict from the core: a planted Hold after a real exit with a foe in play wins
+## over the Advance the AI would prefer, and the core sees the actual placement facts.
+func test_the_exit_report_follows_the_core_verdict() -> void:
+	_solo_on()
+	var tc := _truck_with_cargo(2, Vector3.ZERO)
+	_register(1, "Guard", AI_LINE)
+	var real := AiEv.core
+	var probe := PlantedExit.new(real)
+	AiEv.core = probe
+	var report: Dictionary = _main.solo_controller._act_disembark(tc[1])
+	AiEv.core = real
+	assert_array(probe.asked).is_equal([true, true, true, AiDecision.Action.ADVANCE])
+	assert_object(_main.opr_army_manager.transport_of(tc[1])).is_null()
+	assert_bool(report.disembarked).is_true()
+	assert_int(report.action).is_equal(AiDecision.Action.HOLD)
+	assert_object(report.target).is_null()
+	assert_bool(report.shoot).is_false()
+	assert_bool(report.can_shoot).is_false()
+
+
 func test_without_a_target_the_squad_holds_outside() -> void:
 	_solo_on()
 	var tc := _truck_with_cargo(2, Vector3.ZERO)

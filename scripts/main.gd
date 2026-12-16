@@ -1843,13 +1843,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	await _solo_finish_human_activation(gu)
 
 
-## MOVE_GAPS D4 (maintainer, 12.11.): a human unit that moved this round has used up its "+X once"
-## speed mods (Great Musician's +1"), as the AI's executed move spends its own (the twin after
-## _solo_animate_move). Runs before the Utility Buff door, so a buff the bearer hands out now for a
-## later move survives; round-long records (the human's Speed Feat) are not "once" and stay.
+## Spend before Utility Buff so a new grant survives for the next move.
 func _solo_spend_moved_speed_once(gu: GameUnit) -> void:
-	if gu != null and opr_army_manager != null \
-			and int(gu.unit_properties.get("moved_round", -1)) == opr_army_manager.current_round:
+	if gu == null or opr_army_manager == null:
+		return
+	if CoreActivation.rules_core().spend_moved_speed_once(
+			opr_army_manager.current_round, int(gu.unit_properties.get("moved_round", -1))):
 		_solo_spend_once_kind(gu, ["speed"])
 
 
@@ -2216,8 +2215,8 @@ func _solo_after_activation() -> void:
 	# Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): before the round closes,
 	# a carrier may buy a SECOND activation (once per game, 1/3-of-carriers cap per round).
 	var sw := solo_controller.second_wind_candidate()
-	if sw != null:
-		var sw_rule := solo_controller.spend_second_wind(sw)
+	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
+	if not sw_rule.is_empty():
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
@@ -2451,6 +2450,8 @@ func _solo_run_both_ai_round(opener: int) -> int:
 		if sw == null:
 			break
 		var sw_rule := solo_controller.spend_second_wind(sw)
+		if sw_rule.is_empty():
+			break
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
@@ -3582,16 +3583,36 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 	# shooting leg only, so a melee-only activation never has it).
 	if int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round:
 		return false
-	# Lead 11:17: the Hit & Run family lets a HUMAN make its one 3" post-shot step by dragging.
-	if distance_in > 0.0 and solo_controller != null \
-			and bool(solo_controller.hit_and_run_drag_allowed(unit, distance_in, true)):
+	# Lead 11:17: the Hit & Run family lets a HUMAN make its one 3" post-shot step by dragging. The core rules the drop
+	# (the carrier, every living joined hero from 3.6, the band and the round's one use); the table spends and logs it.
+	var answer := _hit_and_run_proposal(unit, distance_in)
+	if not str(answer.get("note", "")).is_empty():
+		solo_controller.last_hit_and_run_note = str(answer["note"])   # UX-19: only some models carry the rule
+	if bool(answer.get("ok", false)) and not bool(answer["refused"]):
+		unit.unit_properties["hit_and_run_round"] = int(answer["hit_and_run_round"])   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
-			"%s: %s steps up to %.1f\" after shooting" % [solo_controller._hit_and_run_pick(unit, true), unit.get_name(), distance_in])
+			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
 		return false
 	var text := "%s has already shot this round — it cannot move now" % unit.get_name()
 	_log_rule_event(BattleLog.Category.MOVEMENT, text)
 	_show_toast(text)
 	return true
+
+
+## The core's ruling on a human drag of `unit` after its shot this round (`NmlCore.hit_and_run_proposal`, GF 3.6.1
+## p.1 Shooting with the army-book Hit & Run family): `distance_in` in inches; {} with an error when no board is there.
+func _hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
+	var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
+	var h := CoreActivation.capture(self) if core != null else 0
+	if h == 0:
+		push_error("one core: no board for the Hit & Run drag of %s" % unit.get_name())
+		return {}
+	var answer: Dictionary = core.hit_and_run_proposal(h, unit.unit_id, distance_in, opr_army_manager.current_round,
+		CoreActivation.replacing(unit))
+	core.release(h)
+	if not bool(answer.get("ok", false)):
+		push_error("one core: the Hit & Run drag of %s was not answered (%s)" % [unit.get_name(), answer])
+	return answer
 
 
 ## One-core P3 step 28: the core's move bands for an open activation of a move-path unit ({} = the table's bands).
@@ -5887,32 +5908,21 @@ func _solo_defensive_grants(records: Array) -> Dictionary:
 	return CoreActivation.rules_core().defensive_grants(records, AiActRecorder.rules_epoch)
 
 
-## F4/NML-006 — spend every once-record on ONE unit that matches `roles` (role- and scope-filtered
-## exactly like the reads). Reverts the NML-006 side effects (grant overlay off, props stamps
-## recomputed), removes the paired library token and logs each spend (rules-must-log).
+## F4/NML-006 — spend the once-records the rules core picks on ONE unit for `roles`
+## (`NmlCore.spend_once_ids`; GF 3.6.1 p.2 Caster and Limited, Regeneration): role and scope in
+## order, `keep_spell`, `only` and the epoch's defensive grants, as original record indices.
+## Reverts the NML-006 side effects (grant overlay off, props stamps recomputed), removes the
+## paired library token and logs each spend (rules-must-log).
 func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: String = "", attacking: bool = false, only: Array = []) -> void:
 	var key := uu.get_instance_id()
 	var records: Array = _solo_spell_mods.get(key, [])
 	if records.is_empty():
 		return
+	var ids: PackedInt64Array = CoreActivation.rules_core().spend_once_ids(
+		records, roles, melee, keep_spell, attacking, only, AiActRecorder.rules_epoch)
 	var spent: Array = []
-	for role in roles:
-		var matching := AiSpell.mods_for(records, str(role), melee)
-		if matching.is_empty():
-			continue
-		var grants := _solo_defensive_grants(matching)
-		for i in matching.size():
-			var rd = matching[i]
-			if keep_spell != "" and str((rd as Dictionary).get("spell", "")) == keep_spell:
-				continue
-			if not only.is_empty() and not only.has(rd):
-				continue   # one-core landing: only the records the table placed after the capture (CoreActivation.land_late_once)
-			if attacking and grants.attacked.has(i):
-				continue   # G4-T10: the bearer own attack does not use an attacked-only grant
-			if str((rd as Dictionary).get("duration", "")) == "once" and not spent.has(rd):
-				if grants.regen.has(i) and not bool((rd as Dictionary).get("used", false)):
-					continue
-				spent.append(rd)
+	for i in ids:
+		spent.append(records[int(i)])
 	_solo_spend_records(uu, spent)
 
 
@@ -15515,6 +15525,10 @@ func _on_load_completed(object_count: int) -> void:
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
 	if unit_dock != null:
 		unit_dock.rebuild()
+	# A file replaces the table. Its units can reuse the previous table's IDs and round,
+	# so a discarded drag must not count as movement in a restarted activation.
+	if move_trails != null:
+		move_trails.ledger = MoveLedger.new()
 	# Restored game phase drives the trail chalk + the Start-Game/Ready UI (a mid-play save resumes in
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()

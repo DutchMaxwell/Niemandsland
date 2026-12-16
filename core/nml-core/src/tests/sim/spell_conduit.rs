@@ -346,3 +346,26 @@ fn table_conduit_takes_the_first_ready_source_at_the_exact_base_gap() {
     let optional = TableConduit { needs_steady: false, ..edge };
     assert_eq!(table_conduit(&[optional, ready]), (Some((0, 1)), vec![]));
 }
+
+/// Spec "Cast origin through a conduit": only a steady conduit reaches the enemy, and the conduit is R + 0.5 from the
+/// caster by centre and R - 0.5 by base (GF/AoF Advanced Rulebook v3.6.0 p.5, 0.5" radius bases). From
+/// `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the caster casts through it; the epoch below keeps the centre and casts
+/// nothing.
+#[test]
+fn a_conduit_within_its_reach_by_base_is_a_cast_origin_from_epoch_159() {
+    use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+    let reach = conduit_bearer("c1", CLOSEST).spell_conduit_reach_in;
+    assert!(reach > 0.0, "the registry gives Spell Conduit a reach");
+    let board = |epoch: u32| {
+        let at = reach + 0.5;
+        let (mut st, statics) = conduit_line(at + 12.0, Some((at, true)), None, epoch);
+        st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);
+        (st, statics)
+    };
+    let (st, statics) = board(CLOSEST);
+    let next = run(&st, &statics, CLOSEST);
+    assert!(damage(&next) > 0.0 && logged(&next, "c1"), "the conduit is the origin: {:?}", next.cast_events);
+    let (st, statics) = board(CLOSEST - 1);
+    let next = run(&st, &statics, CLOSEST - 1);
+    assert_eq!((next.casts[0], damage(&next)), (2, 0.0), "older records keep the centre: no origin, no cast");
+}

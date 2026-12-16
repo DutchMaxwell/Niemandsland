@@ -242,3 +242,24 @@ use crate::rules::{Spell, SpellModifier};
         assert_eq!(crate::spell::plan_interference(0.5, 10, 2, 0), 4, "the counter stops at the 6+ clamp");
         assert_eq!(crate::spell::plan_interference(0.0, 6, 0, 0), 0, "an unpriced cast draws no counter");
     }
+
+    /// Spec "Interference": an enemy caster with tokens 18.5" from the caster by centre and 17.5" by base (GF/AoF
+    /// Advanced Rulebook v3.6.0 p.5, 0.5" radius bases) can reduce the roll from
+    /// `PENDING_EPOCH_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and the foe keeps its tokens.
+    #[test]
+    fn an_enemy_caster_within_the_aura_by_base_interferes_from_epoch_159() {
+        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        let board = || {
+            let (mut st, statics) = caster_and_foe();
+            st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);
+            st.positions[3] = vec![[-18.5 * IN2M, 0.0, 0.0]];
+            (st, statics)
+        };
+        let (mut st, statics) = board();
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST), None);
+        assert!(st.casts[3] < 2, "the foe 17.5\" away by base spends against the cast: {:?}", st.casts);
+        let (mut st, statics) = board();
+        cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST - 1), None);
+        assert_eq!(st.casts[3], 2, "older records keep the 18.5\" centre: {:?}", st.casts);
+    }

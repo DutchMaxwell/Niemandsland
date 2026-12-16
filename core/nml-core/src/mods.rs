@@ -166,6 +166,14 @@ pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
     Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })
 }
 
+/// Two complete spell records are the same effect when every field agrees
+/// except the live grant recipients and the spent flag.
+fn same_spell_record(want: &serde_json::Map<String, serde_json::Value>, old: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let mechanical = |key: &str| key != "used" && key != "granted_to";
+    want.iter().all(|(k, v)| !mechanical(k) || old.get(k) == Some(v))
+        && old.keys().all(|k| !mechanical(k) || want.contains_key(k))
+}
+
 /// A repeated spell keeps the original effect from epoch 95. Compare the
 /// complete records, including extension fields. Only local grant recipients
 /// and the spent flag may differ. An effect without a record still gets a token.
@@ -174,11 +182,36 @@ pub fn spell_refreshed(rec: &serde_json::Value, held: &[serde_json::Value], rule
         return false;
     }
     let Some(want) = rec.as_object().filter(|r| !r.is_empty()) else { return false; };
-    let mechanical = |key: &str| key != "used" && key != "granted_to";
-    held.iter().filter_map(|r| r.as_object()).any(|old| {
-        want.iter().all(|(k, v)| !mechanical(k) || old.get(k) == Some(v))
-            && old.keys().all(|k| !mechanical(k) || want.contains_key(k))
-    })
+    held.iter().filter_map(|r| r.as_object()).any(|old| same_spell_record(want, old))
+}
+
+/// GF 3.6.1 p.2 Caster ("on 4+ resolve the spell's effect") and the epoch 95
+/// SPELL_NO_STACK boundary: the copies in `requested` (the table records built
+/// from `step_activation`'s `beat_buffs_left`) still to land on a unit holding
+/// `held`. From epoch 95 an identical record already held refreshes in place
+/// and adds no copy; below it the missing copies are added up to the requested
+/// count. Returns the first index of each identical requested record, repeated
+/// as often as copies remain to land, in request order.
+pub fn beat_buffs_to_land(requested: &[serde_json::Value], held: &[serde_json::Value], rules_epoch: u32) -> Vec<usize> {
+    let wanted: Vec<(usize, &serde_json::Map<String, serde_json::Value>)> = requested.iter().enumerate()
+        .filter_map(|(i, r)| r.as_object().filter(|o| !o.is_empty()).map(|o| (i, o))).collect();
+    let got: Vec<&serde_json::Map<String, serde_json::Value>> = held.iter()
+        .filter_map(|r| r.as_object().filter(|o| !o.is_empty())).collect();
+    let mut out = Vec::new();
+    let mut seen: Vec<&serde_json::Map<String, serde_json::Value>> = Vec::new();
+    for &(i, want) in &wanted {
+        if seen.iter().any(|old| same_spell_record(old, want)) {
+            continue;
+        }
+        seen.push(want);
+        let want_n = wanted.iter().filter(|(_, r)| same_spell_record(r, want)).count();
+        let held_n = got.iter().filter(|r| same_spell_record(r, want)).count();
+        if held_n >= want_n || (held_n > 0 && rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH)) {
+            continue;
+        }
+        out.extend(std::iter::repeat_n(i, want_n - held_n));
+    }
+    out
 }
 
 /// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
@@ -317,6 +350,41 @@ pub fn defensive_grants(records: &[(String, String)], epoch: u32) -> (Vec<usize>
         }
     }
     (attacked, regen)
+}
+
+/// `CoreActivation.land_late_once_records`' per-unit pick: the unit's "once" records that the
+/// capture with handle `seen_h` did not hold, as ORIGINAL record indices in record order, for the
+/// spend query that follows (`spend_once_ids` with these records as `only`). `known` is the unit's
+/// signature list at capture and `sigs` each current record's signature (the table's `rec_sig`).
+/// The difference keeps occurrences: each known signature answers for ONE current record, the first
+/// equal one in record order, so a copy added after the capture beside an equal known one is late.
+/// A record of a spell in `skip` (a cast placed it; the cast lane spends it) is never late, but it
+/// still answers a known signature. A zero handle or a stale capture (`seen_h != h`) says nothing.
+/// GF 3.6.1 p. 2: a once effect is spent once; the core spends what it captured, the table the rest.
+pub fn late_once_ids(
+    h: i64, seen_h: i64, known: &[String], sigs: &[String], records: &[TableMod], skip: &[String],
+) -> Vec<usize> {
+    if h == 0 || seen_h != h {
+        return Vec::new();
+    }
+    let mut left: Vec<&String> = known.iter().collect();
+    let mut late = Vec::new();
+    for (i, (r, sig)) in records.iter().zip(sigs).enumerate() {
+        if r.duration != "once" { continue; }
+        if let Some(at) = left.iter().position(|k| *k == sig) {
+            left.remove(at);
+        } else if !skip.contains(&r.spell) {
+            late.push(i);
+        }
+    }
+    late
+}
+
+/// Human activation gate for the speed role of `spend_once_ids`. GF 3.6.1 p.1 Actions:
+/// Hold does not move. AoF Ogres 3.6.1 Great Musician applies on the next move.
+/// Use the activating member's stamp for the whole chain, independent of Speed Feat.
+pub fn spend_moved_speed_once(current_round: i64, moved_round: i64) -> bool {
+    moved_round == current_round
 }
 
 /// `_solo_spend_once_mods` (main.gd:5863-5886) as a pure answer: per role in order the records

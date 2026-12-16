@@ -1214,7 +1214,7 @@ impl NmlCore {
 
     /// Army order. After the five unit facts come the hero count, (alive, rule count) pairs and host fractions.
     #[func]
-    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64) -> VarDictionary {
+    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64, selected: i64) -> VarDictionary {
         let epoch = u32::try_from(epoch).unwrap_or(0);
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
@@ -1231,8 +1231,12 @@ impl NmlCore {
                 eligible.push(i as i64);
             }
         }
+        let start = (starting >= 0).then_some(starting);
+        let reopen = pool.reopen(uses, start, eligible.as_slice(), selected).map(|d| {
+            vdict! { "uses" => d.uses, "used" => d.used, "activated" => d.activated, "fatigued" => d.fatigued }
+        }).unwrap_or_default();
         vdict! { "ok" => true, "eligible" => &eligible, "starting" => pool.starting,
-            "open" => pool.open(uses, (starting >= 0).then_some(starting)) }
+            "open" => pool.open(uses, start), "reopen" => &reopen }
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
@@ -4074,6 +4078,16 @@ impl NmlCore {
         nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
     }
 
+    /// The copies of `requested` (table records built from `step_activation`'s `beat_buffs_left`) still to land on a
+    /// unit holding `held` (`mods::beat_buffs_to_land`), as indices into `requested`.
+    #[func]
+    fn beat_buffs_to_land(&self, requested: VarArray, held: VarArray, rules_epoch: i64) -> PackedInt64Array {
+        let req: Vec<_> = requested.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        let got: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::beat_buffs_to_land(&req, &got, rules_epoch.max(0) as u32)
+            .into_iter().map(|i| i as i64).collect()
+    }
+
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
     /// or a non-dictionary entry reads nothing.
@@ -4089,6 +4103,12 @@ impl NmlCore {
             }
         }
         out
+    }
+
+    /// Whether this human activation spends the chain's once-only speed records.
+    #[func]
+    fn spend_moved_speed_once(&self, current_round: i64, moved_round: i64) -> bool {
+        nml_core::mods::spend_moved_speed_once(current_round, moved_round)
     }
 
     /// `_solo_spend_once_mods`'s pick as ORIGINAL record indices in spend order (`mods::spend_once_ids`).
@@ -4108,6 +4128,22 @@ impl NmlCore {
         let roles: Vec<String> = plain::any_array(&roles).iter_shared().map(|v| plain::text(&v)).collect();
         nml_core::mods::spend_once_ids(&rows, &roles, melee, &keep_spell.to_string(), attacking,
             &plain::table_mods(&only), rules_epoch.max(0) as u32)
+            .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
+    }
+
+    /// `CoreActivation.land_late_once_records`' per-unit pick as ORIGINAL record indices (`mods::late_once_ids`):
+    /// the once-records the capture `seen_h` did not hold, for the current handle `h`. `known` = the capture's
+    /// signatures, `sigs` = the current records' signatures (`rec_sig`), `skip` = spells a cast placed.
+    /// A non-dictionary entry keeps its slot as a default record, so the indices stay the table's.
+    #[func]
+    fn late_once_ids(
+        &self, h: i64, seen_h: i64, known: Variant, records: Variant, sigs: Variant, skip: Variant,
+    ) -> PackedInt64Array {
+        let texts = |v: &Variant| -> Vec<String> { plain::any_array(v).iter_shared().map(|t| plain::text(&t)).collect() };
+        let rows: Vec<nml_core::mods::TableMod> = plain::any_array(&records).iter_shared()
+            .map(|v| v.try_to::<VarDictionary>().map(|d| plain::table_mod(&d)).unwrap_or_default())
+            .collect();
+        nml_core::mods::late_once_ids(h, seen_h, &texts(&known), &texts(&sigs), &rows, &texts(&skip))
             .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
     }
 
@@ -4211,6 +4247,7 @@ impl NmlCore {
                 id: plain::int(&r.get("id").unwrap_or_default()),
                 tokens: plain::int(&r.get("tokens").unwrap_or_default()),
                 d: plain::num(&r.get("d").unwrap_or_default()),
+                gap: r.get("gap").map_or(f64::INFINITY, |v| plain::num(&v)),
                 host_live: flag("host_live"), held: flag("held"), live: flag("live"),
                 caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
             }

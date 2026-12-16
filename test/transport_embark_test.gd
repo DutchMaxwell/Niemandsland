@@ -115,6 +115,9 @@ class BoundaryExit extends RefCounted:
 		radii[0] = radius_m
 		return core.passenger_exit(origin, transport_r, heading, radii, blockers)
 
+	func passenger_action(fits: bool, placed: bool, has_foe: bool, preferred_move: int) -> Dictionary:
+		return core.passenger_action(fits, placed, has_foe, preferred_move)
+
 
 func test_solo_uses_the_complete_core_exit_at_the_six_inch_boundary() -> void:
 	var apc := _unit("apc", 1, ["Transport(6)"], 2)

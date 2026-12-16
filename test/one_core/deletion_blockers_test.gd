@@ -188,6 +188,8 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
 	assert_bool(spot.contains("enemy_scouts")).override_failure_message(
 		"deploy_spot must pass enemy_scouts flags to NmlCore.deploy_place").is_true()
+	assert_bool(spot.contains("enemy_vanguards")).override_failure_message(
+		"deploy_spot must pass enemy_vanguards flags to NmlCore.deploy_place").is_true()
 	var bases := _span(src, "func bases_of_slot(")
 	for needle: String in ["non_scout_only", "non_vanguard_only"]:
 		assert_bool(bases.contains(needle)).override_failure_message(
@@ -944,6 +946,9 @@ func test_the_table_charge_snap_is_gone() -> void:
 ## its contact-point probe end are gone, `charge_illegal_why` only words the core's clause and `_act` reads the same door.
 ## RED: bring `_charge_capped_by_difficult(` back or let either caller judge the clauses itself.
 func test_the_table_charge_gate_clauses_are_gone() -> void:
+	var gate := _span(_source(ACTIVATION), "static func charge_gate(")
+	assert_str(gate).contains(".charge_needs_probe(")
+	assert_bool(gate.contains("nearest_charge_vector(")).is_false()
 	var src := _source(CONTROLLER)
 	for gone in ["func _charge_capped_by_difficult(", "static func charge_probe_end("]:
 		assert_str(_span(src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
@@ -1838,6 +1843,19 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
 	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS", "const CAST_BASE_TARGET", "const AURA_RANGE_IN"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
+
+
+func test_solo_takes_the_core_hold_instruction_before_movement_limits() -> void:
+	var src := _source(CONTROLLER)
+	var act := _span(src, "func _act(")
+	var mission := act.find("_ai_mission_overlay(")
+	var instruction := act.find("CoreActivation.solo_hold_instruction(")
+	var limits := act.find("CoreActivation.action_gate(")
+	assert_bool(mission >= 0 and mission < instruction and instruction < limits and limits < act.find("_solve_planner(")) \
+		.override_failure_message("_act must ask the core for Hold after the mission choice and before movement limits").is_true()
+	assert_bool(src.contains("hold_and_shoot_rule(")).override_failure_message("_act still has a local Hold rule").is_false()
+	var door := _span(_source(ACTIVATION), "static func solo_hold_instruction(")
+	assert_str(door).contains("rules_core().solo_hold_instruction(")
 
 
 ## DOOR-I: the AI planner, the previews, the AI volley's shot rows and the tracers ask the rules core whether a shooter

@@ -67,7 +67,7 @@ pub struct DangerousArgs {
 pub enum DangerousStep {
     NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, lines: Vec<LogLine>, landings: Vec<Landing> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
-    Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, spent_regen_grant: bool, morale: Option<MoraleRun>, skip_great_banner: bool },
+    Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, spent_regen_grant: bool, regen_spent: Option<Vec<(usize, usize)>>, morale: Option<MoraleRun>, skip_great_banner: bool },
     Refused(String),
 }
 
@@ -130,7 +130,7 @@ pub fn step_dangerous(
         dangerous_dice(statics, state, state, i, seams, None, Cover::Board(terrain), &mut ShootResult::default(), false)
     };
     if dice <= 0 {
-        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, morale: None, skip_great_banner: false };
+        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
     }
     let (skip_gb, us, side) = (sim::skip_great_banner(Some("Dangerous terrain"), seams.rules_epoch), &statics[state.roster.profile[i]], state.player[i]);
     let name = us.name.clone();
@@ -159,6 +159,7 @@ pub fn step_dangerous(
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
+        let (wounds, regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, seams.rules_epoch, tray, &mut shot);
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
             let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);
@@ -193,13 +194,13 @@ pub fn step_dangerous(
                 }
             }
         }
-        (next, shot, wounds, wounds_landed, spent_regen_grant, pending, hero_ask, morale, morale_pending)
+        (next, shot, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
             DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines, landings },
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
-        Step::Done((state, _, wounds, wounds_landed, spent_regen_grant, pending, hero_ask, morale, morale_pending), lines, landings) => {
+        Step::Done((state, _, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending), lines, landings) => {
             if let Some(Pending::Bad(b)) = pending { return DangerousStep::Refused(b); }
             match (morale_pending, morale.as_ref()) {
                 (Some(Err(b)), _) => return DangerousStep::Refused(b),
@@ -216,7 +217,7 @@ pub fn step_dangerous(
                 return DangerousStep::NeedChoice { id: format!("hero_morale:{key}"), options: vec!["hero".into(), "unit".into()], owner: key.into(), wounds: 0, lines, landings };
             }
             let skip_great_banner = morale.as_ref().map_or(skip_gb, |r| r.skip_great_banner);
-            DangerousStep::Done { state: Box::new(state), landings, lines, wounds_landed, spent_regen_grant, morale, skip_great_banner }
+            DangerousStep::Done { state: Box::new(state), landings, lines, wounds_landed, spent_regen_grant, regen_spent, morale, skip_great_banner }
         }
     }
 }

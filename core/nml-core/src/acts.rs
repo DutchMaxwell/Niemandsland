@@ -1202,13 +1202,26 @@ pub const PENDING_EPOCH_AIRCRAFT_PASSAGE: u32 = 154;
 /// GF Advanced v3.6.0 p.26: a Smash and Grab trap deals 2D3 hits. Earlier tapes draw one D6.
 pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
 
+/// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
+pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: range and proximity run between the closest points of the
+/// closest models' bases. Older recordings keep the model-centre measures.
+pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
 
 /// Hotseat and online alternate successful Ambush placements. A pass still ends the side's offers this round.
 pub const EPOCH_143_AMBUSH_ALTERNATION: u32 = 143;
-pub const CURRENT_RULES_EPOCH: u32 = 143;
+
+/// GF / AoF Advanced Rulebook v3.6.0 p.14 (Scout), p.25 (mission deployment gates) and the v3.6.1 army books'
+/// Vanguard: the live AI deployment door (`NmlCore.deploy_place`) picks the enemy bases a unit measures against as
+/// whole-side deployment does (`place_turn`): all of them under mission gates, else non-Scout ones for a Scout and
+/// non-Vanguard ones for a Vanguard unit. Earlier recordings keep the Scout-only filter.
+pub const EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER: u32 = 144;
+pub const CURRENT_RULES_EPOCH: u32 = 144;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2607,7 +2620,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 143, "the live epoch is EPOCH_143_AMBUSH_ALTERNATION");
+        assert_eq!(CURRENT_RULES_EPOCH, 144, "the live epoch is EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2617,7 +2630,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":143}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":144}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

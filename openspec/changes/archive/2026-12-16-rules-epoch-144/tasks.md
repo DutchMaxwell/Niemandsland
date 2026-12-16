@@ -1,6 +1,6 @@
 # Tasks
 
-- [ ] 1.1 After this proposal and rules epochs 142 and 143 merge, ship the epoch-144 implementation in one PR, serial
+- [x] 1.1 After this proposal and rules epochs 142 and 143 merge, ship the epoch-144 implementation in one PR, serial
   with other epoch bumps. Start with red-first Rust and Godot tests proving that at epoch 143 a live AI Vanguard unit
   is blocked by an enemy Vanguard base and a gated Scout strips enemy Scout bases. Add `vanguard: bool` to
   `DeployEnemyBase` and optional fail-closed `enemy_vanguards` to `PlaceQuery` (`NmlCore.deploy_place`), pass
