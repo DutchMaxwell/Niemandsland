@@ -7221,16 +7221,6 @@ func delayed_action_pass_choice() -> Dictionary:
 	return out
 
 
-## X1 (test game 2, double-shoot exploit): a RESOLVED human attack always completes that unit's
-## activation — survivors and wiped attackers alike. The old rule (finding 5) auto-completed only
-## wiped units; a surviving shooter stayed un-activated, so the radial happily offered a second
-## volley (and a joined hero could fire alone, then again with the unit). Guarded on
-## `already_activated` so a unit the player pre-toggled (the AI already replied) is never
-## double-counted. Pure + unit-testable.
-static func human_attack_completes_activation(already_activated: bool) -> bool:
-	return not already_activated
-
-
 ## Apply `wounds` whole-wounds to a unit's models back-rank-first (Tough models absorb damage before
 ## dying — GF v3.5.1 p.9 casualty removal, defender-optimal). The TESTABLE core of the solo damage
 ## application (maintainer field-test: an AI Tough hero soaked wounds with no visible tick — main's seams

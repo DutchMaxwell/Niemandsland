@@ -2207,6 +2207,12 @@ impl NmlCore {
     }
 
     #[func]
+    fn human_attack_completion(&self, spent: bool, cancelled: bool, optional_shot: bool) -> VarDictionary {
+        let end = nml_core::activation::human_attack_completion(spent, cancelled, optional_shot);
+        vdict! { "activate" => end.activate, "hold_fire" => end.hold_fire, "pump" => end.pump }
+    }
+
+    #[func]
     fn targeting_refusal(&self, activated: bool, owner: i64, on_turn: Variant) -> GString {
         GString::from(nml_core::activation::targeting_refusal(activated, owner, on_turn.try_to::<i64>().ok()))
     }
