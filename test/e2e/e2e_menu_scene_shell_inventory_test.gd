@@ -194,6 +194,67 @@ func test_load_game_shows_no_file_dialog_until_browse_files_is_pressed() -> void
 	dialog.hide()
 
 
+const NEWER_FILE := "user://menu_newer_save.nml"
+const LOAD_PATH := "niemandsland/pending_load_path"
+
+
+func _check_refusal() -> void:
+	await get_tree().create_timer(HudTokens.DUR_COMMIT + 0.2).timeout
+	assert_bool(_menu.entered_game).is_false()
+	assert_bool(ProjectSettings.get_setting(LOAD_PATH, null) == _saved_flags[LOAD_PATH]).is_true()
+	var notice := _menu.get_child(-1) as PromptCard
+	assert_object(notice).is_not_null()
+	if notice != null:
+		assert_str(notice._text_label.text).contains("99.9").contains("Update")
+		await _click(notice.ok_button)
+		await get_tree().create_timer(0.4).timeout
+
+
+func test_load_refuses_a_newer_save_in_place_then_accepts_a_compatible_save() -> void:
+	var dir := "user://menu_save_choice"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var good := dir.path_join("valid.nml")
+	var newer := dir.path_join("future.nml")
+	var state := {"version": SaveManager.SAVE_VERSION, "rules_version": OPRApiClient.rules_core_version("gf"),
+		"table": {}, "game_units": [], "objects": []}
+	FileAccess.open(good, FileAccess.WRITE).store_string(JSON.stringify(state))
+	state.version = "99.9"
+	FileAccess.open(newer, FileAccess.WRITE).store_string(JSON.stringify(state))
+	var browser := SaveBrowser.new()
+	browser.load_requested.connect(_menu._on_save_chosen)
+	browser.open(_menu, dir)
+	await _frames(5)
+	await _click(browser._loads[0])
+	await _check_refusal()
+	assert_bool(browser.is_visible_in_tree()).is_true()
+	await _click(browser._loads[1])
+	await get_tree().create_timer(HudTokens.DUR_COMMIT + 0.1).timeout
+	assert_bool(_menu.entered_game).is_true()
+	assert_str(ProjectSettings.get_setting(LOAD_PATH, "")).is_equal(good)
+	for path: String in [good, newer, dir]:
+		DirAccess.remove_absolute(path)
+
+
+func test_browse_files_refuses_a_newer_save_in_place() -> void:
+	FileAccess.open(NEWER_FILE, FileAccess.WRITE).store_string(JSON.stringify({"version": "99.9"}))
+	await _click(_button("Load game"))
+	var browser: SaveBrowser = _menu._save_browser
+	await _click(browser.browse_button)
+	browser.file_dialog.hide()
+	browser.file_dialog.file_selected.emit(NEWER_FILE)
+	await _check_refusal()
+	assert_bool(browser.is_visible_in_tree()).is_true()
+	DirAccess.remove_absolute(NEWER_FILE)
+
+
+func test_continue_refuses_a_newer_save_in_place() -> void:
+	FileAccess.open(NEWER_FILE, FileAccess.WRITE).store_string(JSON.stringify({"version": "99.9"}))
+	_menu._continue_path = NEWER_FILE
+	await _menu._on_continue_pressed()
+	await _check_refusal()
+	DirAccess.remove_absolute(NEWER_FILE)
+
+
 ## "Play online" opens the online hub in place of the list: no route panel, no window in the tree (red on main:
 ## the online route, then one of three windows).
 func test_play_online_opens_a_page_and_no_window() -> void:

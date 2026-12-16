@@ -450,6 +450,9 @@ func _setup_deployment_type_option() -> void:
 
 ## Handle deployment zone type selection
 func _on_deployment_type_selected(index: int) -> void:
+	# Setup also changes the deployment without a click in this dropdown.
+	if deployment_type_option:
+		deployment_type_option.select(index)
 	deployment_type = index
 	deployment_type_changed.emit(index)
 

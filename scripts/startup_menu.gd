@@ -200,9 +200,7 @@ func _on_settings_pressed() -> void:
 func _on_continue_pressed() -> void:
 	if _continue_path.is_empty():
 		return
-	ProjectSettings.set_setting("niemandsland/pending_load_path", _continue_path)
-	await _commit_beat(continue_btn)
-	_transition_to_game()
+	await _on_save_chosen(_continue_path, continue_btn)
 
 
 ## The commit beat (motion table): the commit tone, then a fill sweeps across the pressed button over
@@ -358,9 +356,14 @@ func _on_load_battle_pressed() -> void:
 
 ## A row's Load plays the commit beat on its button; a file picked through "Browse files…" loads at once.
 func _on_save_chosen(path: String, button: Button) -> void:
+	var error := str(SaveManager.read_save(path)["error"])
+	if not error.is_empty():
+		_show_notice("Cannot load game", error)
+		return
 	if button != null:
 		await _commit_beat(button)
-	_on_load_file_selected(path)
+	ProjectSettings.set_setting("niemandsland/pending_load_path", path)
+	_transition_to_game()
 
 
 ## Export an ANONYMISED diagnostics bundle (system info + scrubbed recent log) to the
@@ -716,11 +719,6 @@ func _add_loading_overlay() -> LoadingOverlay:
 	_name_the_table(overlay)
 	overlay.set_stages(PackedStringArray(TableRevealGate.STAGES))   # from the first frame: the block never jumps (06b)
 	return overlay
-
-
-func _on_load_file_selected(path: String) -> void:
-	ProjectSettings.set_setting("niemandsland/pending_load_path", path)
-	_transition_to_game()
 
 
 ## Check command-line arguments for an .nml file path.

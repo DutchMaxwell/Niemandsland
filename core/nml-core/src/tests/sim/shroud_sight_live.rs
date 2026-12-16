@@ -121,3 +121,65 @@ fn the_indirect_door_reads_the_volley_waiver() {
     statics[1].shoot = vec![ShootProfile { name: "mortar".into(), attacks: 1, count: 1, range: 30, indirect: true, ..Default::default() }];
     assert!(w(&statics, false, true) && !w(&statics, false, false), "a joined hero's mortar counts only with the chain");
 }
+
+fn darkborn_reaches(epoch: u32, carriers: i64, hero: i64, moved: bool, enhanced: bool, active: bool) {
+    let mut reg = crate::rules::Registries::new(&repo_root());
+    let (mut st, mut statics) = shrouded_with_plain_hero();
+    let mut list = st.profiles.list.clone();
+    let p = &mut list[2];
+    p.game_system = "gf".into();
+    p.faction_folder = "dark_brothers".into();
+    p.special_rules = vec!["Darkborn".into()];
+    if enhanced { p.special_rules.push("Enhanced Darkborn".into()); }
+    // Start tied for the hero-loss case so the live check must restore the penalty.
+    p.model_count = if hero == 0 { 1 } else { 2 };
+    let initial = epoch >= 153 && p.model_count == 2;
+    p.attached_hero_rules = vec![vec!["Hero".into()]];
+    statics[2] = UnitStatic::build_for(&mut reg, p, epoch);
+    st.shroud[2] = crate::unit::capture_reads_for_epoch(&mut reg, p, epoch).shroud;
+    assert_eq!(statics[2].ctx.ranged_shrouding, initial, "profile shot at {epoch}");
+    assert_eq!(st.shroud[2].is_some(), initial, "profile charge at {epoch}");
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    (st.alive[2], st.alive[3]) = (carriers, hero);
+    if moved { st.act_moved_round[2] = st.round; }
+    let shot = shoot_reach(&statics, &st, Some(0), Some(2), 12.0, false, epoch);
+    let charge = crate::activation::charge_vs(&statics, &st, 0, 2, 12.0, epoch);
+    assert_eq!(shot.shroud, if active { "Darkborn" } else { "" });
+    assert_eq!((shot.reach_in, charge.charge_band), if active { (8.0, 10.0) } else { (12.0, 12.0) },
+        "epoch {epoch}, carriers {carriers}, hero {hero}, moved {moved}, enhanced {enhanced}");
+    assert_eq!(ctx_live(statics[2].ctx, &statics, &st, 2, false, epoch).ranged_shrouding, active);
+    assert_eq!(crate::gate::melee_shroud_charge_in(7.0, &st, &statics, 2), if active { 6.0 } else { 7.0 });
+}
+
+#[test]
+fn darkborn_majority_with_plain_hero() {
+    darkborn_reaches(153, 2, 1, false, false, true);
+}
+
+#[test]
+fn darkborn_carrier_loss_leaves_a_tie() {
+    darkborn_reaches(153, 1, 1, false, false, false);
+}
+
+#[test]
+fn darkborn_hero_loss_restores_both_penalties() {
+    darkborn_reaches(153, 1, 0, false, false, true);
+}
+
+#[test]
+fn darkborn_movement_ends_both_penalties() {
+    darkborn_reaches(153, 2, 1, true, false, false);
+}
+
+#[test]
+fn darkborn_enhancement_waives_movement_only() {
+    darkborn_reaches(153, 2, 1, true, true, true);
+    darkborn_reaches(153, 1, 1, true, true, false);
+}
+
+#[test]
+fn darkborn_earlier_recordings_keep_the_all_models_gate() {
+    for epoch in [143, 152] {
+        darkborn_reaches(epoch, 2, 1, false, false, false);
+    }
+}

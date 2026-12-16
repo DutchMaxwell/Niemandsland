@@ -52,6 +52,24 @@ pub const COIN_FLIP_P: f64 = 0.5;
 /// small enough to stay under the token floor's break-even.
 pub const UNPRICED_EFFECT_VALUE: f64 = 0.01;
 
+/// GF v3.6.1 p.2 Caster and High Elf Fleets, Caster Group. Only the matching
+/// book entry can activate a printed rule. A missing map leaves both forms available.
+pub fn caster_rule_active(caster: bool, group: bool, empty_book: bool, live_caster: bool, live_group: bool) -> bool {
+    (caster && (empty_book || live_caster)) || (group && (empty_book || live_group))
+}
+
+/// The caster's side supplies friendly boosts. In solo and co-op only the AI opposes
+/// the cast. At a local table each other fielded slot gets one turn, in slot order.
+pub fn cast_sides(owner: i64, solo: Option<(i64, i64)>, slots: &[i64]) -> (i64, Vec<i64>) {
+    if let Some((human, ai)) = solo {
+        return (if owner > 0 { owner } else { human }, vec![ai]);
+    }
+    let mut foes: Vec<_> = slots.iter().copied().filter(|&s| s > 0 && s != owner).collect();
+    foes.sort_unstable();
+    foes.dedup();
+    (owner, foes)
+}
+
 /// `AiSpell.cast_success_chance(0, 0)` ai_spell.gd:112-113 with no tokens on
 /// either side — `cast_target` then reduces to the plain base target.
 #[inline]
@@ -524,6 +542,15 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caster_preflight_keeps_separate_book_entries_and_ordered_opponents() {
+        assert!(caster_rule_active(false, true, true, false, false));
+        assert!(!caster_rule_active(false, true, false, true, false));
+        assert!(caster_rule_active(true, false, false, true, false));
+        assert_eq!(cast_sides(2, None, &[3, 0, 3, 1, 2]), (2, vec![1, 3]));
+        assert_eq!(cast_sides(0, Some((1, 3)), &[]), (1, vec![3]));
+    }
 
     #[test]
     fn spell_duration_prefers_print_over_flags_and_round_over_next_time() {

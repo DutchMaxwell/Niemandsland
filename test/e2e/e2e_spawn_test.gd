@@ -65,8 +65,9 @@ func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_nam
 	var points := PackedVector3Array()
 	for model in spawned.models:
 		points.append(model.node.global_position)
-	var answer := ArrivalFacade.creation("spawn", true, 3, true, points, _main.opr_army_manager.current_round)
-	assert_that(answer).is_equal(ArrivalFacade.created_unit(spawned))
+	var round_number: int = _main.opr_army_manager.current_round
+	assert_that(ArrivalFacade.created_unit(spawned)).is_equal({"positions": points, "origin": "spawn",
+		"origin_round": round_number, "activated": false, "arrived": round_number})
 	assert_int(spawned.get_quality()).is_equal(5)
 	assert_bool(spawned.is_activated).is_false()
 	var bearer := carrier.models[0] as ModelInstance
@@ -141,6 +142,16 @@ func _wall_profile(n: int) -> OPRApiClient.OPRUnit:
 	p.game_system = "gf"
 	p.base_size_round = 25
 	return p
+
+
+func test_a_dead_spawn_anchor_cannot_commit_a_waiting_placement() -> void:
+	var carrier := _carrier()
+	var anchor := carrier.models[0] as ModelInstance
+	anchor.is_alive = false
+	var created := await ArrivalFacade.place_spawn(_main, carrier, anchor, "Spawn(Hatchlings [3])")
+	assert_bool(created).is_false()
+	assert_array(_main.opr_army_manager.get_all_game_units()).has_size(1)
+	assert_array(_spawned()).is_empty()
 
 
 func test_missing_profile_and_cancel_leave_no_new_unit() -> void:

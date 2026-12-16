@@ -416,8 +416,8 @@ static func remove_dead(main: Node, unit: GameUnit, died: Array[ModelInstance], 
 
 
 ## The Split placement every landing ends in, from `anchor` (the last model's place).
-static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance) -> void:
-	await main._solo_split_from_last_model(unit, anchor)
+static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance, damage: int) -> void:
+	await main._solo_split_from_last_model(unit, anchor, damage >= main._solo_unit_wounds_now(unit))
 
 
 ## The door's morale snapshot of a unit: its alive models with the joined heroes, and its
@@ -571,6 +571,17 @@ static func ai_casts_untaken(main: Node, unit: GameUnit, report: Dictionary) -> 
 ## Live spell / beat buff records held by `unit` on the table (`_solo_spell_mods`).
 static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
 	return (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).duplicate(true)
+
+
+## Read the reserved receiver after the same validity check the reply pump performs.
+static func coordinate_hold(main: Node) -> int:
+	main._solo_coordinate_hold_active()
+	return main._solo_coordinate_hold_id
+
+
+static func human_activation(main: Node, unit: GameUnit) -> void:
+	unit.activate(main.opr_army_manager.current_round)
+	await main._on_solo_human_activated(unit)
 
 
 ## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.

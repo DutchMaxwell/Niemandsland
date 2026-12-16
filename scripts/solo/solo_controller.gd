@@ -3337,8 +3337,11 @@ func _commander_close_order(unit: GameUnit, default_target: GameUnit, prev: Dict
 static func _caster_rule_active(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
-	return RulesRegistry.unit_rule_active(gu, "Caster") \
-		or RulesRegistry.unit_rule_active(gu, "Caster Group")
+	var system := RulesRegistry.system_of_unit(gu)
+	var faction := RulesRegistry.faction_of_unit(gu)
+	return CoreActivation.rules_core().caster_rule_active(gu.has_special_rule("Caster"), gu.has_special_rule("Caster Group"),
+		RulesRegistry.map_for(system).is_empty(), RulesRegistry.has_primitive(system, faction, "Caster"),
+		RulesRegistry.has_primitive(system, faction, "Caster Group"))
 
 
 ## Whether ANY member of the unit (itself or an attached hero) is a Caster — the caster role package.
@@ -6971,13 +6974,7 @@ static func archetype_role_label(archetype: int) -> String:
 
 
 static func alternation_next(pending_replies: int, human_eligible: int, ai_eligible: int) -> AltStep:
-	if ai_eligible <= 0:
-		return AltStep.END_ROUND if human_eligible <= 0 else AltStep.WAIT
-	if pending_replies > 0:
-		return AltStep.REPLY
-	if human_eligible <= 0:
-		return AltStep.TAIL
-	return AltStep.WAIT
+	return int(CoreActivation.rules_core().solo_turn(pending_replies, human_eligible, ai_eligible)) as AltStep
 
 
 ## The owed-AI-reply count at the START of a fresh round (field-test finding 7). Pending replies are a

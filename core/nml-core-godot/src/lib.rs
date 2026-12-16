@@ -823,6 +823,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn coordinate_hold(&self, id: i64, alive: bool, acted: bool, reserve: bool, actor: Variant) -> VarDictionary {
+        let (hold, lapsed) = nml_core::round::coordinate_hold(id, alive, acted, reserve, actor.try_to::<i64>().ok());
+        vdict! { "hold" => hold, "lapsed" => lapsed }
+    }
+
+    #[func]
+    fn coordinate_reply_debt(&self, via_coordinate: bool) -> i64 {
+        nml_core::round::coordinate_reply_debt(via_coordinate)
+    }
+
+    #[func]
     fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
         GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
@@ -1163,11 +1174,27 @@ impl NmlCore {
         nml_core::round::final_round(round, rounds_total)
     }
 
+    /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
+    #[func]
+    fn hotseat_round(&self, rows: PackedInt64Array) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        if !rest.is_empty() { return actcall::not_ok("hotseat rows"); }
+        let ([a, b], spent) = nml_core::round::hotseat_round(facts);
+        let counts = vdict! { 1 => a as i64, 2 => b as i64 };
+        vdict! { "ok" => true, "counts" => &counts, "spent" => spent }
+    }
+
     /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
     #[func]
     fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
         let n = |v: i64| usize::try_from(v).unwrap_or(0);
         nml_core::round::next_on_turn(just_acted, n(left_own), n(left_other))
+    }
+
+    /// Next solo action, with the human total including unspent passengers.
+    #[func]
+    fn solo_turn(&self, pending: i64, human: i64, ai: i64) -> i64 {
+        nml_core::round::solo_turn(pending, human, ai) as i64
     }
 
     /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
@@ -3701,6 +3728,19 @@ impl NmlCore {
     fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    #[func]
+    fn caster_rule_active(&self, caster: bool, group: bool, empty_book: bool, live_caster: bool, live_group: bool) -> bool {
+        nml_core::spell::caster_rule_active(caster, group, empty_book, live_caster, live_group)
+    }
+
+    #[func]
+    fn cast_sides(&self, owner: i64, solo: bool, human: i64, ai: i64, slots: PackedInt64Array) -> VarDictionary {
+        let (own, opponents) = nml_core::spell::cast_sides(owner, solo.then_some((human, ai)), slots.as_slice());
+        let mut foes = VarArray::new();
+        for slot in opponents { foes.push(&slot.to_variant()); }
+        vdict! { "own" => own, "foes" => &foes }
     }
 
     /// Keep the mechanical record and the token on the same duration.
