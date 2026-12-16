@@ -2242,6 +2242,13 @@ impl NmlCore {
     }
 
     #[func]
+    fn human_attack_outcome(&self, melee: bool, handled: bool, target_matches: bool) -> VarDictionary {
+        let out = nml_core::activation::human_attack_outcome(melee, handled, target_matches);
+        vdict! { "free_roll" => out.free_roll, "hold_charge" => out.hold_charge,
+            "shot" => out.shot, "complete_and_close" => out.complete_and_close }
+    }
+
+    #[func]
     fn human_attack_completion(&self, spent: bool, cancelled: bool, optional_shot: bool) -> VarDictionary {
         let end = nml_core::activation::human_attack_completion(spent, cancelled, optional_shot);
         vdict! { "activate" => end.activate, "hold_fire" => end.hold_fire, "pump" => end.pump }
