@@ -3075,9 +3075,9 @@ impl NmlCore {
     #[func]
     fn passenger_exit(&self, origin: Vector3, transport_r: f64, heading: f64, radii: PackedFloat64Array,
         blockers: PackedFloat64Array) -> PackedVector3Array {
-        let rows = blockers.as_slice().chunks_exact(4);
-        if !rows.remainder().is_empty() { return PackedVector3Array::new(); }
-        let discs: Vec<_> = rows.map(|b| ([b[0] as f32, b[1] as f32, b[2] as f32], b[3])).collect();
+        let (rows, rest) = blockers.as_slice().as_chunks::<4>();
+        if !rest.is_empty() { return PackedVector3Array::new(); }
+        let discs: Vec<_> = rows.iter().map(|b| ([b[0] as f32, b[1] as f32, b[2] as f32], b[3])).collect();
         nml_core::deployment::passenger_exit([origin.x, origin.y, origin.z], transport_r, heading, radii.as_slice(), &discs)
             .into_iter().map(|[x, y, z]| Vector3::new(x, y, z)).collect()
     }
