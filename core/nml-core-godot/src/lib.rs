@@ -2252,6 +2252,20 @@ impl NmlCore {
         GString::from(nml_core::activation::targeting_refusal(activated, owner, on_turn.try_to::<i64>().ok()))
     }
 
+    /// U23a prove-only: one drag's ordered guards, marshalled from the table's facts.
+    #[func]
+    fn drag_admission(&self, view: VarDictionary) -> VarDictionary {
+        let (f, i) = (|k: &str| plain::flag(&view.get(k).unwrap_or_default()), |k: &str| plain::int(&view.get(k).unwrap_or_default()));
+        let a = nml_core::activation::drag_admission(&nml_core::activation::DragInput {
+            playing: f("playing"), automatic: f("automatic"), on_turn: i("on_turn"), owner: i("owner"), replacing: f("replacing"),
+            finished: f("finished"), arrival: f("arrival"), lifecycle: f("lifecycle"), open_self: f("open_self"),
+            open_host: f("open_host"), activated: f("activated"), enforce: f("enforce"), for_drag: f("for_drag"),
+            name: plain::text(&view.get("name").unwrap_or_default()), in_reserve: f("in_reserve"), mission_reserve: f("mission_reserve"),
+        });
+        vdict! { "off_turn" => a.off_turn, "off_reason" => a.off_reason, "reserve" => a.reserve,
+            "blocked" => a.blocked, "drag_reason" => a.drag_reason }
+    }
+
     #[func]
     fn targeting_enemy(&self, owner: i64, other: i64, ai: bool, automatic: bool, alive: i64, reserve: bool) -> bool {
         nml_core::activation::targeting_enemy(owner, other, ai, automatic, alive, reserve)
