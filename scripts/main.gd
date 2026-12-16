@@ -15343,9 +15343,44 @@ func _on_load_file_selected(path: String) -> void:
 	# game, whether or not the tutorial goes on, so it gets its autosave back.
 	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
 		_autosave_controller.set_lesson_paused(false)
-	var error = await save_manager.load_game(path)
+	var error := await _load_player_save(path)
 	if error != OK:
 		push_error("Failed to load game: %d" % error)
+
+
+const SAVE_MODEL_NOTICE := "Miniatures unavailable. Using stand-ins. Check your connection and reload."
+
+
+## Keep the catalogue stable through the last spawn. A player can still play their
+## own save offline, even if some of its miniatures are only available online.
+func _load_player_save(path: String) -> Error:
+	var prep := {}
+	var prepare := func(state: Dictionary) -> void:
+		var specs := ScenarioLoader.model_specs(state)
+		if specs.is_empty():
+			return
+		var loading := LoadingOverlay.new()
+		loading.fade_in = false
+		loading.layer += 1  # above the startup menu's transition overlay
+		add_child(loading)
+		_army_loading_overlay = loading
+		prep.loading = loading
+		prep.ready = await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading)
+	var error: Error = await save_manager.load_game(path, prepare)
+	if prep.has("loading"):
+		if _army_loading_overlay == prep.loading:
+			_army_loading_overlay = null
+		prep.loading.queue_free()
+	if error == OK:
+		if not prep.get("ready", true):
+			# Start the notice timer only once the player can see the HUD.
+			var gate := get_node_or_null("TableRevealGate") as TableRevealGate
+			if gate != null and not $UI.visible:
+				await gate.revealed
+			_solo_show_toast(SAVE_MODEL_NOTICE, REFUSAL_TOAST_HIDE_S)
+		elif is_instance_valid(_solo_toast) and _solo_toast.text == SAVE_MODEL_NOTICE:
+			_solo_hide_toast()
+	return error
 
 
 ## Save completed callback
@@ -15454,7 +15489,8 @@ func _on_load_failed(error: String) -> void:
 func _load_pending_battle(path: String) -> void:
 	print("Loading pending battle from startup menu: %s" % path.get_file())
 	var loading: LoadingOverlay
-	if _tutorial_board_pending or _scenario_mode:
+	var practice := _tutorial_board_pending or _scenario_mode
+	if practice:
 		var state: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		var specs := ScenarioLoader.model_specs(state) if state is Dictionary else []
 		while not specs.is_empty():
@@ -15475,7 +15511,7 @@ func _load_pending_battle(path: String) -> void:
 				return
 		if _tutorial_board_pending and _tutorial_mode:
 			call_deferred("_start_tutorial")
-	var error = await save_manager.load_game(path)
+	var error: Error = await save_manager.load_game(path) if practice else await _load_player_save(path)
 	if loading != null:
 		_army_loading_overlay = null
 		loading.queue_free()
