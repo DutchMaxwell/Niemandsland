@@ -1209,6 +1209,11 @@ pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
 /// closest models' bases. Older recordings keep the model-centre measures.
 pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
 
+/// GF/AoF Core Rules v3.6.1 (Impact): a Fatigued charger rolls no Impact or Heavy Impact dice in the
+/// melee EV estimates (`combat::impact_ev`, matching `dice::impact_pools_with`). Earlier recordings
+/// keep the legacy estimate behaviour.
+pub const PENDING_EPOCH_FATIGUED_IMPACT_EV: u32 = 161;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
