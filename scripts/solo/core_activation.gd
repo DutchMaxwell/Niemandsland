@@ -4689,6 +4689,25 @@ static func range_bonus_in(sc: SoloController, unit: GameUnit) -> int:
 	return int(shoot_reach(sc, unit, null)["bonus_in"])
 
 
+## DOOR-R, the reach the shooting gates read (`NmlCore.joined_shoot_reach`; GF v3.6.1 pp.1-2 Shooting, Hero): the host,
+## then its joined heroes, each sent as alive plus [printed range in inches, living bearers] per gun (-1 bearers = no
+## per-model loadout, the gun stays). From EPOCH_73_V36 the core drops dead members and lost guns and adds each armed
+## member's own `range_bonus_in` before the maximum; below it the host's printed list plus the host's bonus. Target cuts
+## stay with `reach_vs`. Whole inches. Pure read.
+static func joined_reach_in(sc: SoloController, unit: GameUnit) -> int:
+	var members: Array = [unit] + unit.get_attached_heroes()
+	var rows: Array = []
+	for m in members:
+		var gm := m as GameUnit
+		var guns: Array = []
+		for w in (sc._unit_weapons(gm) if gm != null else []):
+			if w != null:
+				guns.append([w.range_value, SoloController.alive_bearers_of(gm, w.name)])
+		rows.append({"alive": gm != null and gm.get_alive_count() > 0, "guns": guns})
+	var bonus := func(i: int) -> int: return range_bonus_in(sc, members[i] as GameUnit)
+	return int(rules_core().joined_shoot_reach(rows, AiActRecorder.rules_epoch, bonus))
+
+
 ## A unit's range bonus read with no board (the activation recorder's `prof`, the tools' stand-in units): its Royal Legion
 ## family from the rules core (`NmlCore.royal_legion_range_in`) plus the spell range tokens stamped on it
 ## (`spell_range_mod`). On the board the live answer is `range_bonus_in`.
