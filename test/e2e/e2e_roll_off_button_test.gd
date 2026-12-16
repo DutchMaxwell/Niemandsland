@@ -212,3 +212,32 @@ func test_hotseat_rolls_off_with_the_same_button(timeout := 120000) -> void:
 	assert_array(_tray_faces()).is_equal([int(res.get("p1", 0)), int(res.get("p2", 0))])
 	assert_int(_f.deploy_first_slot()).is_equal(int(res.get("winner", 0)))
 	assert_bool(btn.disabled).is_true()
+
+
+func test_winning_the_roll_previews_both_edges_without_changing_map_settings(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	_f.tick_ai(2)
+	var overlay: Node3D = _main.terrain_overlay
+	var zone_type: int = overlay.current_deployment_type
+	assert_bool(overlay.deployment_zones_visible).is_false()
+	assert_int(overlay.deployment_zone_meshes.size()).is_equal(0)
+	await _f.press_start_deployment()
+	var fsm := _f.solo_fsm().duplicate()
+	fsm["seed"] = 0   # Human wins 6:2
+	_f.set_solo_fsm(fsm)
+	_f.press_strip()
+	await E2EBoot.settle(get_tree())
+	assert_str(_f.strip_text()).contains("Which deployment zone")
+	assert_int(overlay.current_deployment_type).is_equal(zone_type)
+	assert_int(overlay.deployment_zone_meshes.size()).is_equal(2)
+	for mesh in overlay.deployment_zone_meshes:
+		assert_bool(mesh.is_visible_in_tree()).is_true()
+	if overlay.deployment_zone_meshes.size() == 2:
+		assert_float(overlay.deployment_zone_meshes[0].position.z).is_less(0.0)
+		assert_float(overlay.deployment_zone_meshes[1].position.z).is_greater(0.0)
+	_f.press_strip()
+	await E2EBoot.settle(get_tree())
+	assert_bool(overlay.deployment_zones_visible).is_false()
+	assert_int(overlay.current_deployment_type).is_equal(zone_type)
+	assert_int(overlay.deployment_zone_meshes.size()).is_equal(0)

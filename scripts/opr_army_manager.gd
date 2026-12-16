@@ -1555,6 +1555,7 @@ signal runtime_unit_created(game_unit: GameUnit, origin: String)
 ##   "rule_descriptions" Dictionary — army-level rule texts; "" / missing falls back to the session map.
 ##   "display_suffix"    String — the " (2)" disambiguator shown on the card and in node names.
 ##   "player_color"      Color — optional; defaults to the player's army colour.
+##   "origin_round", "activated" — initial state approved for Spawn and Split before publishing the unit.
 ## `positions` are world positions, one per model, in model order. Fewer positions than the unit's
 ## size builds a SMALLER unit (the caller decides what to do about the difference — Reinforcement
 ## forfeits the rest with a log line). `origin` is a provenance stamp ("reinforcement" / "split" /
@@ -1598,7 +1599,8 @@ func create_runtime_unit(profile: Dictionary, player_id: int, positions: Array, 
 	# Provenance: which rule put this unit on the table, and when. Rides in unit_properties, so it
 	# survives save/load and the MP unit payload without a schema of its own.
 	game_unit.unit_properties["origin"] = origin
-	game_unit.unit_properties["origin_round"] = current_round
+	game_unit.unit_properties["origin_round"] = profile.get("origin_round", current_round)
+	game_unit.is_activated = profile.get("activated", game_unit.is_activated)
 
 	# Every mapping the import path fills — _spawn_unit fills two of them, spawn_army() the other
 	# three. A runtime unit that misses any of these is a half-citizen: invisible to the dock,
@@ -2445,6 +2447,30 @@ func set_game_phase(phase: int) -> void:
 ## touched here — there is no round 0), so this just opens the round. No-op if already playing.
 func start_game() -> void:
 	set_game_phase(GamePhase.PLAYING)
+
+
+## A confirmed replacement retires just this seat. Models live under the
+## object manager, so replacing the army tray alone leaves them in play.
+func retire_army(player_id: int) -> void:
+	# Loaded and remote models are registered by GameUnit, without import mappings.
+	for gu in get_game_units_for_player(player_id):
+		game_units.erase(gu.unit_id)
+		var regiment: Regiment = regiments.get(gu.unit_id)
+		if regiment != null and is_instance_valid(regiment.tray):
+			object_manager._remove_from_selection(regiment.tray)
+			regiment.tray.queue_free()
+		regiments.erase(gu.unit_id)
+		for model in gu.models:
+			if is_instance_valid(model.node):
+				model_to_unit.erase(model.node)
+				object_manager._remove_from_selection(model.node)
+				model.node.queue_free()
+	var army: OPRApiClient.OPRArmy = armies.get(player_id)
+	if army != null:
+		for unit in army.units:
+			unit_to_models.erase(unit)
+			unit_to_game_unit.erase(unit)
+	_session_spells.erase(player_id)
 
 
 ## Clear all armies and spawned models

@@ -141,6 +141,13 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	var alpha := _find("alpha")
 	assert_object(alpha).is_not_null()
 
+	var target := _find("target")
+	assert_object(target).is_not_null()
+	_main.unit_dock.present_unit(target)
+	await Boot.settle(get_tree())
+	assert_object(_main.unit_dock.get_presented_unit()).is_same(target)
+	assert_int(_lesson.current_index()).override_failure_message("Inspecting Warriors must not pass Alpha's card step").is_zero()
+
 	_main.unit_dock.present_unit(alpha)
 	assert_bool(await _wait_index(1)).is_true()   # card presented
 	assert_bool(Flow.press(_main, "Activate")).override_failure_message("no Activate button on Alpha's card").is_true()
@@ -148,11 +155,13 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 
 	var far := _find("far")
 	assert_object(far).is_not_null()
-	var target := _find("target")
-	assert_object(target).is_not_null()
 	var blocked := _find("blocked")
 	assert_object(blocked).is_not_null()
 
+	# Both names matter here: the second Warriors squad is deliberately out of range.
+	assert_object(_lesson.find_child("SquadPulse_alpha", true, false)).is_not_null()
+	assert_object(_lesson.find_child("SquadPulse_target", true, false)).is_not_null()
+	assert_object(_lesson.find_child("SquadPulse_far", true, false)).is_null()
 	# Step "shoot": arm through the radial's own "solo_shoot" id, then click. A WRONG pick first — the
 	# further Warriors squad is over 24" away, so the real targeting gate refuses it and fires no shot.
 	_press("solo_shoot", alpha)
@@ -192,6 +201,8 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	_press("solo_shoot", alpha)
 	assert_bool(await _wait_armed("unit")).is_true()
 	var shot_before := _counter("shoot:alpha")
+	assert_object(_lesson.find_child("SquadPulse_target", true, false)).is_null()
+	assert_object(_lesson.find_child("SquadPulse_blocked", true, false)).is_not_null()
 	var blocked_pt := _pick_point(blocked)
 	assert_vector(blocked_pt).override_failure_message("fixture: no clickable blocked-squad point").is_not_equal(Vector2.INF)
 	door_runs = CoreActivation.target_door_runs
@@ -214,6 +225,7 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	assert_bool(progress.is_completed("S-05")) \
 		.override_failure_message("S-05 not completed: index=%d" % _lesson.current_index()) \
 		.is_true()
+	assert_object(_lesson.find_child("SquadPulse*", true, false)).is_null()
 	await Boot.settle(get_tree())
 
 

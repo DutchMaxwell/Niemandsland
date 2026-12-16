@@ -416,3 +416,16 @@ func test_the_retired_card_lines_show_for_the_right_units(timeout := 300000) -> 
 	dock._refresh_status()
 	await _runner.simulate_frames(4)
 	assert_array(texts(dock._presented)).contains(["%d/%d" % [model.wounds_max - 5, model.wounds_max]])
+
+
+func test_spell_links_show_the_cost_in_tokens_and_keep_the_spell_key() -> void:
+	var card := CardFace.build_presented({"caster": true, "spells": [
+		{"name": "First", "threshold": 1}, {"name": "Second", "threshold": 2}]})
+	add_child(card)
+	var labels := {}
+	for button in card.find_children("*", "Button", true, false):
+		if button.has_meta("rule_meta"):
+			labels[button.get_meta("rule_meta")] = button.text
+	assert_str(labels.get("spell:First", "")).is_equal("First (1 token)")
+	assert_str(labels.get("spell:Second", "")).is_equal("Second (2 tokens)")
+	card.queue_free()

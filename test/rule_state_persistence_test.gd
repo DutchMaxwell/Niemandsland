@@ -261,3 +261,44 @@ func test_an_older_save_without_the_store_loads_as_all_fresh() -> void:
 	assert_bool(sc._redeploy_done) \
 		.override_failure_message("an old save must load as all-fresh, not crash and not carry stale state") \
 		.is_false()
+
+
+## GF Dark Elf Raiders v3.6.1, Martial Prowess: "if all models in this unit have this rule".
+func test_martial_prowess_checks_the_joined_hero_at_setup_and_after_reload() -> void:
+	var previous := AiActRecorder.rules_epoch
+	for epoch in [149, 150]:
+		for shares in [false, true]:
+			AiActRecorder.rules_epoch = epoch
+			var mgr := _mgr()
+			var carriers := _second_wind_pair(mgr, 3)
+			var host := carriers[0] as GameUnit
+			var hero := carriers[1] as GameUnit
+			carriers[2].is_activated = false  # Keep the cap open without offering another candidate.
+			host.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = host
+			if not shares:
+				hero.unit_properties["special_rules"] = []
+			mgr.start_game()
+			var eligible: bool = shares or epoch == 149
+			var count := 1 + int(eligible)
+			assert_int(mgr.rule_state.second_wind_start["2"]).is_equal(count)
+			assert_object(_controller(mgr).second_wind_candidate()).is_same(host if eligible else null)
+			var sm := _save_mgr()
+			sm.army_manager = mgr
+			var saved: Dictionary = JSON.parse_string(JSON.stringify(sm._serialize_game_state()))
+			for u in carriers:
+				mgr.game_units[u.unit_id] = GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+			mgr.rule_state.clear()
+			sm._deserialize_game_state(saved)
+			sm._restore_hero_attachments_after_load()
+			host.unit_properties["attached_heroes"].clear()
+			host = mgr.game_units[host.unit_id]
+			hero = mgr.game_units[hero.unit_id]
+			assert_object(hero.get_attached_to()).is_same(host)
+			var sc := _controller(mgr)
+			assert_object(sc.second_wind_candidate()).is_same(host if eligible else null)
+			hero.models[0].is_alive = false
+			assert_object(sc.second_wind_candidate()).is_same(host)
+			assert_int(int(mgr.rule_state.second_wind_start["2"])).is_equal(count)
+			host.unit_properties["attached_heroes"].clear()
+	AiActRecorder.rules_epoch = previous

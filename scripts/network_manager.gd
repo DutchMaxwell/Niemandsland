@@ -402,6 +402,8 @@ func _on_peer_disconnected(id: int) -> void:
 		if int(slot_to_peer.get(slot, SLOT_RESERVED_PEER)) == id:
 			slot_to_peer[slot] = SLOT_RESERVED_PEER  # vacant, still reserved to its token
 			peer_to_slot.erase(id)
+			if _is_session_host():
+				_remote_call("sync_slot_table", [peer_to_slot], 0)
 			player_names.erase(id)
 	else:
 		player_names.erase(id)
@@ -707,6 +709,8 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	_rejoined_peers[sender] = not client_token.is_empty() and token_to_slot.has(client_token) \
 		and int(token_to_slot[client_token]) != 1
 	var slot := _resolve_slot_for_token(client_token, sender)
+	# Existing guests also need the new sender before the first army frame.
+	_remote_call("sync_slot_table", [peer_to_slot], 0)
 	_remote_call("_rpc_assign_slot", [slot], sender)  # guest caches it for get_my_player_slot()
 	print("[Network] Peer %d passed handshake (%s) -> slot %d" % [sender, host_version, slot])
 	peer_version_validated.emit(sender)
@@ -1811,20 +1815,11 @@ func _publish_roster() -> void:
 	_remote_call("sync_player_roster", [player_names], 0)
 
 
-## Host: hand one freshly validated peer the WHOLE peer→slot table (called from main.gd on
-## peer_version_validated, alongside the roster). Without this a 3+-player late joiner only knows the
-## slots it happened to witness in a live _rpc_remap_peer broadcast, so the other guests fall back to
-## their raw peer_id → wrong colour, and any reconnect changes that id → colour disagreement (bus 036).
-func push_slot_table_to_peer(peer_id: int) -> void:
-	if not multiplayer.is_server() or not is_multiplayer_active():
-		return
-	_remote_call("sync_slot_table", [peer_to_slot], peer_id)
-
-
 ## RPC (host → guest, authority): adopt the host's authoritative peer→slot map, then signal so presence
 ## visuals recolour. Keys survive the transport as ints but are coerced defensively.
 @rpc("authority", "call_remote", "reliable")
 func sync_slot_table(table: Dictionary) -> void:
+	peer_to_slot.clear()
 	for k in table:
 		peer_to_slot[int(k)] = int(table[k])
 	slot_table_synced.emit()
@@ -2098,10 +2093,58 @@ signal remote_army_complete_received(player_id: int, rule_descriptions: Dictiona
 const ARMY_BATCH_DELAY_MS: int = 250
 
 
+## Never use slot_for_peer's offline fallback for an incoming army. An unmapped
+## transport id can happen to equal a real slot. Log locally, without echoing.
+func _accept_army_frame(peer: int, slot: int, valid_unit: bool = true) -> bool:
+	var mapped := int(peer_to_slot.get(peer, 0))
+	if valid_unit and slot > 0 and mapped > 0 and (mapped == slot or (
+			peer == HOST_PEER_ID and not peer_to_slot.values().has(slot))):
+		return true
+	push_warning("[Network] Refused army from peer %d for seat %d" % [peer, slot])
+	return false
+
+
+## A serialized model binds by unit id and by slot-banded network id. Neither
+## may resolve to another player's live object, including a regiment tray.
+func _army_unit_matches(slot: int, data: Dictionary, objects: Array) -> bool:
+	var props = data.get("unit_properties")
+	var uid := str(data.get("unit_id", ""))
+	if not props is Dictionary or props.get("player_id") != slot or uid.is_empty():
+		return false
+	if data.get("player_id", slot) != slot or not data.get("models", []) is Array:
+		return false
+	if army_manager != null:
+		var existing := army_manager.get_game_unit_by_id(uid)
+		if existing != null and existing.unit_properties.get("player_id") != slot:
+			return false
+	for model in data.get("models", []):
+		if not model is Dictionary or model.get("player_id", slot) != slot:
+			return false
+		var fields = model.get("properties", {})
+		if not fields is Dictionary or fields.get("player_id", slot) != slot:
+			return false
+	for obj in objects:
+		if not obj is Dictionary or obj.get("type") != "opr_unit" or obj.get("game_unit_id") != uid:
+			return false
+		if not _army_object_matches(slot, obj):
+			return false
+	return not data.has("regiment") or _army_object_matches(slot, data.regiment)
+
+
+func _army_object_matches(slot: int, obj: Variant) -> bool:
+	if not obj is Dictionary or obj.get("player_id", slot) != slot:
+		return false
+	var id = obj.get("network_id")
+	return id is int and id >= slot * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE \
+		and id < (slot + 1) * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE
+
+
 ## RPC: Army sync header — announces incoming army import
 @rpc("any_peer", "call_remote", "reliable")
 func sync_army_header(player_id: int, army_name: String, unit_count: int) -> void:
 	var sender := _get_sender()
+	if not _accept_army_frame(sender, player_id):
+		return
 	print("[Network] Army header from peer %d: '%s' (%d units, player_id=%d)" % [sender, army_name, unit_count, player_id])
 	remote_army_header_received.emit(player_id, army_name, unit_count)
 
@@ -2110,6 +2153,8 @@ func sync_army_header(player_id: int, army_name: String, unit_count: int) -> voi
 @rpc("any_peer", "call_remote", "reliable")
 func sync_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int) -> void:
 	var sender := _get_sender()
+	if not _accept_army_frame(sender, player_id, _army_unit_matches(player_id, unit_data, objects_data)):
+		return
 	var unit_name: String = unit_data.get("unit_properties", {}).get("name", "?")
 	print("[Network] Army unit from peer %d: '%s' (%d objects)" % [sender, unit_name, objects_data.size()])
 	remote_army_unit_received.emit(unit_data, objects_data, player_id)
@@ -2119,6 +2164,8 @@ func sync_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int) 
 @rpc("any_peer", "call_remote", "reliable")
 func sync_army_complete(player_id: int, rule_descriptions: Dictionary) -> void:
 	var sender := _get_sender()
+	if not _accept_army_frame(sender, player_id):
+		return
 	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions)" % [sender, player_id, rule_descriptions.size()])
 	remote_army_complete_received.emit(player_id, rule_descriptions)
 
@@ -2133,6 +2180,16 @@ func broadcast_army_batched(
 ) -> void:
 	if not is_multiplayer_active():
 		return
+	if not may_create_units_for_slot(player_id):
+		push_warning("[Network] Refused outgoing army for seat %d: this peer cannot import there" % player_id)
+		return
+	if units_data.size() != objects_per_unit.size():
+		push_warning("[Network] Refused outgoing army for seat %d: unit and object batch counts differ" % player_id)
+		return
+	for i in units_data.size():
+		if not _army_unit_matches(player_id, units_data[i], objects_per_unit[i]):
+			push_warning("[Network] Refused outgoing army unit for seat %d" % player_id)
+			return
 	if not _validate_rpc_ready("broadcast_army_header"):
 		return
 

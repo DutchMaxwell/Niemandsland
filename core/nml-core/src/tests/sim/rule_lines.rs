@@ -51,7 +51,7 @@ use super::volley_landings::volley_line;
         assert!(one.iter().any(|l| l == "Def loses a model (2/2)"), "{one:?}");
     }
 
-    /// A Deadly wound that finishes a model already wounded says so once more (the table's second line, with the rules cite).
+    /// A Deadly wound assigned to an already-wounded model names the assignment (the table's second line, with the rules cite).
     #[test]
     fn a_deadly_wound_on_a_wounded_tough_model_names_it() {
         let tune = |st: &mut State, s: &mut [UnitStatic]| {
@@ -63,7 +63,7 @@ use super::volley_landings::volley_line;
         };
         let lines = rule_lines(tune, vec![vec![6, 1, 1, 1], vec![1]]);
         assert!(lines.iter().any(|l| l == "Deadly(3): 1 unsaved ×3, no carry-over → 2 wounds dealt (Rifle)"), "{lines:?}");
-        assert!(lines.iter().any(|l| l == "Deadly(3): 1 wound finish the already-wounded Tough model first ({cite})"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "Deadly(3): 1 wound goes to the already-wounded Tough model first ({cite})"), "{lines:?}");
     }
 
     /// The extra-attack form of the unmodified-6 family (Bloodborn et al.) says its dice after the roll (`dice::surge_attack_say`).

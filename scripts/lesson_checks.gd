@@ -88,7 +88,9 @@ static func _passes_one(check_name: String, args: Dictionary, now: Dictionary, b
 				return false
 			var now_centroid: Vector2 = now_tags2[tag2].get("centroid_in", Vector2.ZERO)
 			var base_centroid: Vector2 = base_tags2[tag2].get("centroid_in", Vector2.ZERO)
-			return now_centroid.distance_to(base_centroid) >= float(args.get("inches", 0.0))
+			var moved := now_centroid.distance_to(base_centroid)
+			var limit := float(args.get("inches", 0.0))
+			return moved > limit if args.get("exclusive", false) else moved >= limit
 		"tag_flag":
 			var tag3 := String(args.get("tag", ""))
 			var now_tags3: Dictionary = now.get("tags", {})

@@ -336,3 +336,68 @@ func test_a_wire_created_unit_comes_back_in_the_full_state_sync(timeout := 12000
 	assert_int(found_nids.size()) \
 		.override_failure_message("a unit created mid-game left models MISSING from serialize_game_state()'s objects — a rejoining player would see the unit's card but an empty spot on the table (found: %s, want: %s)" % [str(found_nids), str(want_ids)]) \
 		.is_equal(2)
+
+
+func _army_frame(peer: int, method: String, args: Array) -> void:
+	_net._on_raw_command(peer, MPCommand.encode("rpc", 1, {"m": method, "a": args}))
+
+
+func test_army_stream_checks_every_frame_against_the_peer_map() -> void:
+	_net.peer_to_slot = {1: 1, 42: 2}
+	var seen := []
+	_net.remote_army_header_received.connect(func(slot, _name, _count): seen.append(["header", slot]))
+	_net.remote_army_unit_received.connect(func(_unit, _objects, slot): seen.append(["unit", slot]))
+	_net.remote_army_complete_received.connect(func(slot, _rules): seen.append(["end", slot]))
+	for pair in [[42, 1], [1, 2], [3, 3], [42, 3], [1, 0], [1, 1], [42, 2], [1, 3]]:
+		var peer: int = pair[0]
+		var seat: int = pair[1]
+		var data := {"unit_id": "test", "unit_properties": {"player_id": seat}}
+		_army_frame(peer, "sync_army_header", [seat, "Army", 1])
+		_army_frame(peer, "sync_army_unit", [data, [], seat])
+		_army_frame(peer, "sync_army_complete", [seat, {}])
+	assert_array(seen).is_equal([
+		["header", 1], ["unit", 1], ["end", 1],
+		["header", 2], ["unit", 2], ["end", 2],
+		["header", 3], ["unit", 3], ["end", 3]])
+
+
+func test_army_unit_must_own_its_models_and_tray() -> void:
+	_net.peer_to_slot = {1: 1, 42: 2}
+	var seen := []
+	_net.remote_army_unit_received.connect(func(data, _objects, _slot): seen.append(data.unit_id))
+	var u := _make_created_unit(2, "Guest")
+	var other := _make_created_unit(1, "Host")
+	var payload := _net.build_unit_created_payload(u)
+	var data: Dictionary = payload.unit
+	var objects: Array = payload.objects
+	_army_frame(42, "sync_army_unit", [data, objects, 2])
+	for bad in [{"unit_properties": {"player_id": 1}}, {"unit_id": other.unit_id},
+			{"regiment": {"network_id": 1000005}}, {"models": [{"properties": {"player_id": 1}}]}]:
+		_army_frame(42, "sync_army_unit", [data.merged(bad, true), objects, 2])
+	for bad in [{"network_id": 1000005}, {"game_unit_id": other.unit_id}, {"player_id": 1}]:
+		_army_frame(42, "sync_army_unit", [data, [objects[0].merged(bad, true)], 2])
+	assert_array(seen).is_equal([u.unit_id])
+
+
+func test_foreign_army_is_refused_before_local_import_or_send() -> void:
+	_net.peer_to_slot = {1: 1, 42: 2}
+	_net.session_host = false
+	_net.my_slot = 2
+	var army := OPRApiClient.OPRArmy.new()
+	army.name = "Other seat"
+	await _main._on_opr_army_imported(army, 1)
+	assert_bool(_main.opr_army_manager.armies.has(1)).is_false()
+	_net.sent.clear()
+	await _net.broadcast_army_batched([], [], 0, army.name, {})
+	await _net.broadcast_army_batched([], [[]], 2, army.name, {})
+	await _net.broadcast_army_batched([], [], 1, army.name, {})
+	await _net.broadcast_army_batched([{"unit_id": "foreign", "unit_properties": {"player_id": 1}}], [[]], 2, army.name, {})
+	assert_array(_net.sent).is_empty()
+	var payload := _net.build_unit_created_payload(_make_created_unit(2, "Guest"))
+	await _net.broadcast_army_batched([payload.unit], [payload.objects], 2, army.name, {})
+	# The table also broadcasts presence while the batch timer runs.
+	var frames := []
+	for frame in _net.sent:
+		if frame.m.begins_with("sync_army_"):
+			frames.append(frame.m)
+	assert_array(frames).is_equal(["sync_army_header", "sync_army_unit", "sync_army_complete"])
