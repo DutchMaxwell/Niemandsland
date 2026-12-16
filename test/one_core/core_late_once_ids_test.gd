@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## The rules core's late once-record pick (`NmlCore.late_once_ids`) against the live table ruling
 ## (`CoreActivation.land_late_once_records`) on the same inputs: the records the landing hands to the
-## table's spend per unit must be the core's pick, record for record. The live caller is not switched.
+## table's spend per unit must be the core's pick, record for record. The live caller asks the core (route witness below).
 
 
 ## Stands in for main: the table's once-records per unit and the spend the landing calls, recorded.
@@ -79,3 +79,32 @@ func test_core_pick_matches_the_live_landing() -> void:
 		r = _both(fake, {"h": hs[1], "mods": {}}, hs[0], att, [foe])
 		assert_dict(r[0]).is_empty()
 		assert_dict(r[1]).is_empty()
+
+
+## Stands in for the rules core: plants a WRONG pick (the first record, known or not) and records each ask.
+class PlantedCore:
+	extends RefCounted
+	var asks := 0
+
+	func late_once_ids(_h: int, _seen_h: int, _known: Variant, records: Variant, _sigs: Variant, _skip: Variant) -> PackedInt64Array:
+		asks += 1
+		return PackedInt64Array([0]) if not (records as Array).is_empty() else PackedInt64Array()
+
+
+## RED on a table that still rules the late pick in GDScript: nothing came after the capture, so its own difference spends nothing,
+## while a landing that asks the core hands the planted pick to the spend.
+func test_the_landing_spends_the_cores_pick() -> void:
+	var att: GameUnit = auto_free(GameUnit.new())
+	var foe: GameUnit = auto_free(GameUnit.new())
+	var fake := FakeMain.new()
+	var ward := _rec("Ward", {"def_mod": 1})
+	var mark := _rec("Shred Mark", {"grants_rule": "Shred"})
+	fake._solo_spell_mods = {att.get_instance_id(): [ward], foe.get_instance_id(): [mark]}
+	CoreActivation._once_seen = {"h": 7, "mods": CoreActivation._once_sigs(fake)}
+	var real := AiEv.core
+	var probe := PlantedCore.new()
+	AiEv.core = probe
+	CoreActivation.land_late_once_records(fake, 7, att, [foe])
+	AiEv.core = real
+	assert_int(probe.asks).override_failure_message("the landing still picks the late records in GDScript").is_greater(0)
+	assert_dict(fake.spent).is_equal({att.get_instance_id(): [ward], foe.get_instance_id(): [mark]})

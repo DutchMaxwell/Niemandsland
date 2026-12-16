@@ -3273,9 +3273,10 @@ static func _once_sigs(main) -> Dictionary:
 
 ## After a core-resolved exchange of `attacker` at `targets` (the capture is handle `h`): spend the table's once-records this exchange
 ## would spend (the attacker chain's own / grant / range, the defenders' vs_target / defense / grants) that the capture did not hold.
-## `skip` names records a cast placed (the cast lane's `buffs_gained` / `buffs_spent` own them).
+## `skip` names records a cast placed (the cast lane's `buffs_gained` / `buffs_spent` own them). The pick per unit is the rules core's
+## (`NmlCore.late_once_ids`: the occurrence-keeping difference against the capture, the stale or zero handle); the spend stays the table's.
 static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Array, skip: Array = []) -> void:
-	if not land_late_once or h == 0 or int(_once_seen["h"]) != h:
+	if not land_late_once:
 		return
 	var sides: Array = [[attacker, ["attacker_own", "grant", "range"]]]
 	for t in targets:
@@ -3288,16 +3289,11 @@ static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Ar
 			var uu := u as GameUnit
 			if uu == null:
 				continue
-			var known: Array = ((_once_seen["mods"] as Dictionary).get(uu.get_instance_id(), []) as Array).duplicate()
+			var recs: Array = main._solo_spell_mods.get(uu.get_instance_id(), [])
+			var known: Array = (_once_seen["mods"] as Dictionary).get(uu.get_instance_id(), [])
 			var late: Array = []
-			for rd in main._solo_spell_mods.get(uu.get_instance_id(), []):
-				if str((rd as Dictionary).get("duration", "")) != "once":
-					continue
-				var at := known.find(_rec_sig(rd))
-				if at >= 0:
-					known.remove_at(at)
-				elif not skip.has(str((rd as Dictionary).get("spell", ""))):
-					late.append(rd)
+			for i in rules_core().late_once_ids(h, int(_once_seen["h"]), known, recs, recs.map(rec_sig), skip):
+				late.append(recs[i])
 			if not late.is_empty():
 				main._solo_spend_once_mods(uu, side[1], false, "", unit == attacker, late)
 
