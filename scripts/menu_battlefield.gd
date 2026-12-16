@@ -24,9 +24,11 @@ const WOOD_COLOR := Color(0.16,0.10,0.065)
 ## Render layer of the wooden table top: the moon skips it, so only the spill lights reach the wood and it
 ## falls off into darkness around the board.
 const WOOD_LAYER := 2
-## Dice left on the wood by the board's near corner: edge length, then position (x, z) and yaw in degrees.
-const DIE_EDGE_M := 0.016
-const DICE := [Vector3(-0.80,0.33,20.0), Vector3(-0.835,0.285,-35.0), Vector3(-0.775,0.25,65.0)]
+## Dice left on the wood by the board's near corner: edge length (a 20 mm die, a common size: at 16 mm the pips
+## blurred into the body from the camera's height), then position (x, z) and yaw in degrees, and the face that
+## lies up. Different faces up with several pips each, so the three read as dice and not as plain cubes.
+const DIE_EDGE_M := 0.020
+const DICE := [[Vector3(-0.80,0.33,20.0),6], [Vector3(-0.835,0.285,-35.0),5], [Vector3(-0.775,0.25,65.0),3]]
 ## The terrain round the hero spot in the middle of the board: prefab and its anchor cell.
 const HERO_TERRAIN := [["ruine_9x9",Vector2i(11,9)], ["ruine_9x6",Vector2i(7,6)], ["wald_9x9",Vector2i(6,9)],
 	["wald_9x9",Vector2i(12,4)], ["wald_9x9",Vector2i(16,8)]]
@@ -255,12 +257,21 @@ func _build_board_object() -> void:
 	add_child(table_top)
 	get_node("DirectionalLight3D").light_cull_mask &= ~WOOD_LAYER
 	var look := DiceLook.current()
-	for spot: Vector3 in DICE:
+	for entry: Array in DICE:
+		var spot: Vector3 = entry[0]
 		var die := DiceVisual.body_instance(DIE_EDGE_M,look)
+		die.basis = die_basis(entry[1],spot.z)
 		die.position = Vector3(spot.x,table_top.position.y+0.5*DIE_EDGE_M,spot.y)
-		die.rotation.y = deg_to_rad(spot.z)
 		die.layers = WOOD_LAYER
 		add_child(die)
+
+
+## The turn of a die lying on the table with face `value` up (DiceD6's face normals), yawed by `yaw_deg`.
+static func die_basis(value: int, yaw_deg: float) -> Basis:
+	var face: Vector3 = DiceD6.FACE_NORMALS[value]
+	# The six lies on the bottom: the shortest arc to the top is undefined, so turn it over about x.
+	var tilt := Basis(Vector3.RIGHT,PI) if face == Vector3.DOWN else Basis(Quaternion(face,Vector3.UP))
+	return Basis(Vector3.UP,deg_to_rad(yaw_deg))*tilt
 
 
 func _build_units(table: Node3D) -> void:
@@ -324,6 +335,7 @@ func apply_night() -> void:
 	env.ssil_enabled = false
 	get_viewport().scaling_3d_scale = 1.0
 	get_viewport().use_taa = false
+	antialias(get_viewport(),GraphicsSettings.current_preset)
 	# Keep the accepted metre-scale contact shading; expensive effects follow quality.
 	env.ssao_radius = 0.035
 	env.ssao_enabled = GraphicsSettings.current_preset >= GraphicsSettings.QualityPreset.MEDIUM
@@ -331,6 +343,15 @@ func apply_night() -> void:
 	env.volumetric_fog_enabled = GraphicsSettings.current_preset >= GraphicsSettings.QualityPreset.HIGH
 	if is_instance_valid(camera):
 		camera.attributes = _depth_of_field() if GraphicsSettings.current_preset >= GraphicsSettings.QualityPreset.MEDIUM else null
+
+
+## MSAA for the backdrop's own viewport: GraphicsSettings sets the battle view's on the root viewport only, and
+## without it the wall crowns, the crumbled stones and the dice edges stair-step at the closest zoom. At most 2x:
+## the tier's 4x cost an integrated GPU 9-12 ms more per frame at Medium. No FXAA: it softened the ruins' masonry
+## visibly in the stills, MSAA alone keeps the stones sharp.
+static func antialias(viewport: Viewport, tier: int) -> void:
+	viewport.msaa_3d = mini(GraphicsSettings.PRESETS[tier]["msaa_3d"],Viewport.MSAA_2X) as Viewport.MSAA
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 
 
 func _depth_of_field() -> CameraAttributesPractical:

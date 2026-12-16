@@ -139,3 +139,35 @@ func test_low_tier_keeps_the_hero_spot_only() -> void:
 	assert_int(script.call("units_for_tier", low).size()).is_equal(2)
 	assert_int(script.call("units_for_tier", medium).size()).is_greater(2)
 	assert_int(script.call("terrain_for_tier", medium).size()).is_greater(script.call("terrain_for_tier", low).size())
+
+
+func test_dice_on_the_table_show_different_faces_up() -> void:
+	var path := "res://scripts/menu_battlefield.gd"
+	var script: GDScript = load(path)
+	assert_bool(script.has_method("die_basis")).override_failure_message(
+		"the dice on the table all lie with the one up: they read as plain cubes").is_true()
+	if not script.has_method("die_basis"):
+		return
+	var faces := {}
+	for entry: Array in _constant(path, "DICE"):
+		var turn: Basis = script.call("die_basis", entry[1], entry[0].z)
+		var up_face := 0
+		for value: int in DiceD6.FACE_NORMALS:
+			if (turn * DiceD6.FACE_NORMALS[value]).dot(Vector3.UP) > 0.99:
+				up_face = value
+		assert_int(up_face).is_equal(entry[1])
+		assert_int(up_face).override_failure_message("a single pip up reads as a blank face").is_greater(1)
+		faces[up_face] = true
+	assert_int(faces.size()).is_equal(_constant(path, "DICE").size())
+
+
+func test_backdrop_viewport_takes_the_battle_views_msaa() -> void:
+	var script: GDScript = load("res://scripts/menu_battlefield.gd")
+	assert_bool(script.has_method("antialias")).override_failure_message(
+		"the backdrop renders without antialiasing at every tier").is_true()
+	if not script.has_method("antialias"):
+		return
+	for tier: int in [GraphicsSettings.QualityPreset.LOW, GraphicsSettings.QualityPreset.ULTRA]:
+		var viewport: SubViewport = auto_free(SubViewport.new())
+		script.call("antialias", viewport, tier)
+		assert_int(viewport.msaa_3d).is_equal(Viewport.MSAA_2X)
