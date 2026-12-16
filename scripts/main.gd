@@ -9365,15 +9365,9 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 				_solo_end_targeting()
 				_solo_coordinate_decline(cb)
 				return true
-			# Automodus 1.8d/1.8f: no shot after the point move — the activation still ends (the AI is owed its reply).
-			if _solo_target_mode.has("auto_shot"):
-				var qs: GameUnit = _solo_target_mode.get("unit")
-				var qs_label := str(_solo_target_mode.get("auto_label", ""))
-				_solo_end_targeting()
-				_log_rule_event(BattleLog.Category.COMBAT, "%s: %s holds its fire" % [qs_label, qs.get_name()], true)
-				_solo_complete_human_attack(qs)
-				return true
+			var cancelled := _solo_target_mode
 			_solo_end_targeting()
+			_solo_complete_human_attack(cancelled.get("unit"), cancelled)
 			return true
 		SoloController.TargetingRoute.TRACK:
 			var hover_pos := (event as InputEventMouseMotion).position
@@ -10501,19 +10495,19 @@ func _solo_spot_click(target: GameUnit) -> void:
 
 ## The attack's activation completion (X1 double-shoot exploit) — shared by the single-target
 ## flow and #226 split fire (which completes ONCE, after its second volley).
-func _solo_complete_human_attack(attacker: GameUnit) -> void:
-	# Spotter UX (maintainer 31.07.): the HUMAN spots via the radial with a real target pick —
-	# the v1 auto-nearest after the attack is gone. The AI keeps its auto path (activation end).
-	if attacker != null and SoloController.human_attack_completes_activation(attacker.is_activated):
-		if radial_menu_controller != null:
-			radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
-			await _solo_pump()
-		else:
+func _solo_complete_human_attack(attacker: GameUnit, cancelled_pick: Dictionary = {}) -> void:
+	var completion: Dictionary = CoreActivation.rules_core().human_attack_completion(
+		attacker == null or attacker.is_activated, not cancelled_pick.is_empty(), cancelled_pick.has("auto_shot"))
+	if completion.hold_fire:
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: %s holds its fire" % [
+			cancelled_pick.get("auto_label", ""), attacker.get_name()], true)
+	if completion.activate:
+		if radial_menu_controller == null:
 			attacker.is_activated = true
 			await _on_solo_human_activated(attacker)
-	else:
-		# The AI's strike-back can destroy the human's LAST eligible unit — re-check the alternation
-		# state so the AI's remaining activations auto-continue (goal 003 P2 auto-tail).
+			return
+		radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
+	if completion.pump:
 		await _solo_pump()
 
 

@@ -386,3 +386,65 @@ func test_fight_prompts_for_an_enemy_with_the_log_closed_and_clears_on_escape() 
 	await SoloHarness.targeting_input(_main, esc)
 	await _runner.simulate_frames(2)
 	assert_object(_main.get_node_or_null("UI/FightTargetHint")).is_null()
+
+
+func test_cancel_targeting_then_decline_the_optional_shot() -> void:
+	var human := []
+	var replies := []
+	_main.radial_menu_controller.unit_activated.connect(func(u: GameUnit): human.append(u.get_name()))
+	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): replies.append(u.get_name()))
+	_main.seed_tray_rng(7)
+	var shooter: GameUnit = (await _open_window(false)).attacker
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	await SoloHarness.targeting_input(_main, esc)
+	assert_bool(shooter.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(shooter.unit_id)).is_true()
+	assert_array(human).is_empty()
+	assert_array(replies).is_empty()
+	await _main.solo_begin_auto(shooter, AiDecision.Action.ADVANCE)
+	var goal := Vector3(3.0 * INCH, 0, 0)
+	await SoloHarness.click_auto_point(_main, goal)
+	await _runner.simulate_frames(1)   # The landing preview must have been visible before committing.
+	await SoloHarness.click_auto_point(_main, goal)
+	assert_str(_log_text()).contains("Advance & Shoot — click a lit enemy")
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(shooter)
+	await SoloHarness.targeting_input(_main, esc)
+	await E2EBoot.settle(get_tree())
+	assert_str(_log_text()).contains("Riflemen holds its fire")
+	assert_array(_resolved).is_empty()
+	assert_bool(shooter.unit_properties.has("shot_round")).is_false()
+	assert_bool(shooter.is_activated).is_true()
+	assert_array(human).contains_exactly(["Riflemen"])
+	assert_array(replies).contains_exactly(["Watchers"])
+	print("ATTACK END decline ", [shooter.is_activated, human, replies, _resolved.size(), shooter.unit_properties.get("shot_round", -1)])
+
+
+func test_repeated_completion_after_strike_back_runs_only_the_remaining_tail() -> void:
+	_main.opr_army_manager.current_round = 4
+	_main.seed_tray_rng(7)
+	var charger := _armed(1, "Strikers", Vector3.ZERO, true)
+	var foe := _armed(2, "Guard", Vector3(1.5 * INCH, 0, 0), true)
+	foe.is_activated = true
+	charger.unit_properties["defense"] = 6
+	charger.source_data.weapons[0].attacks = 1
+	foe.source_data.weapons[0].attacks = 20
+	_armed(2, "Watchers", Vector3(-20 * INCH, 0, 0), false)
+	var human := []
+	var tail := []
+	_main.radial_menu_controller.unit_activated.connect(func(u: GameUnit): human.append(u.get_name()))
+	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): tail.append(u.get_name()))
+	SoloHarness.hold_ai_reply(_main)
+	await E2EBoot.start_activation(_main, charger)
+	await SoloHarness.human_charge(_main, charger, foe)
+	assert_str(_log_text()).contains("Guard strikes with CCW at Strikers")
+	assert_bool(charger.is_destroyed()).is_true()
+	assert_bool(charger.is_activated).is_true()
+	assert_array(tail).is_empty()
+	SoloHarness.hold_ai_reply(_main, false)   # Drop the reply. Only the tail can run.
+	await SoloHarness.complete_human_attack(_main, charger)
+	assert_array(human).contains_exactly(["Strikers"])
+	assert_array(tail).contains_exactly(["Watchers"])
+	assert_int(_resolved.size()).is_equal(1)
+	print("ATTACK END wipe ", [charger.is_destroyed(), charger.is_activated, human, tail, _resolved.size()])

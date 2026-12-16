@@ -683,3 +683,8 @@ static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 
 static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
 	return main._engine_enemy(attacker, target)
+
+
+## Replay the completion callback without rolling another attack.
+static func complete_human_attack(main: Node, unit: GameUnit) -> void:
+	await main._solo_complete_human_attack(unit)
