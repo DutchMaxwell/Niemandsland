@@ -1843,13 +1843,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	await _solo_finish_human_activation(gu)
 
 
-## MOVE_GAPS D4 (maintainer, 12.11.): a human unit that moved this round has used up its "+X once"
-## speed mods (Great Musician's +1"), as the AI's executed move spends its own (the twin after
-## _solo_animate_move). Runs before the Utility Buff door, so a buff the bearer hands out now for a
-## later move survives; round-long records (the human's Speed Feat) are not "once" and stay.
+## Spend before Utility Buff so a new grant survives for the next move.
 func _solo_spend_moved_speed_once(gu: GameUnit) -> void:
-	if gu != null and opr_army_manager != null \
-			and int(gu.unit_properties.get("moved_round", -1)) == opr_army_manager.current_round:
+	if gu == null or opr_army_manager == null:
+		return
+	if CoreActivation.rules_core().spend_moved_speed_once(
+			opr_army_manager.current_round, int(gu.unit_properties.get("moved_round", -1))):
 		_solo_spend_once_kind(gu, ["speed"])
 
 
