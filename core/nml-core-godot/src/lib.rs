@@ -3614,6 +3614,27 @@ impl NmlCore {
         vdict! { "destroyed" => loss.destroyed, "check_split" => loss.check_split }
     }
 
+    /// Pooled regiment landing: unique capture slots, the Split verdict before the final wound and the
+    /// wound count that keeps one anchor model.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn regiment_split_wound(&self, core_w: PackedInt64Array, models: VarArray, wounds_taken: i64,
+        pool_left: i64, alive_models: i64, joined_alive: i64, split_available: bool) -> VarDictionary {
+        let rows: Vec<_> = models.iter_shared().map(|value| {
+            let row = value.try_to::<VarDictionary>().unwrap_or_default();
+            nml_core::sim::PooledModel {
+                slot: plain::int(&row.get("slot").unwrap_or_default()),
+                dead: plain::flag(&row.get("dead").unwrap_or_default()),
+                wounds_left: plain::int(&row.get("wounds_left").unwrap_or_default()),
+            }
+        }).collect();
+        let answer = nml_core::sim::regiment_split_wound(
+            core_w.as_slice(), &rows, wounds_taken, pool_left, alive_models, joined_alive, split_available);
+        vdict! { "landed" => answer.landed, "lethal" => answer.lethal, "check_split" => answer.check_split,
+            "keep_wounds" => answer.keep_wounds, "final_taken" => answer.final_taken,
+            "core_w" => &PackedInt64Array::from(&answer.core_w[..]) }
+    }
+
     /// Ordered active members, each carrying its printed rows and resolved Split entry.
     #[func]
     fn split_entries(&self, members: Array<VarDictionary>) -> VarArray {
