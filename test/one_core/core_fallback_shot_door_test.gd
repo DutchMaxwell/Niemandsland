@@ -76,7 +76,7 @@ func _compare(shooter: GameUnit, held: bool, expected: Array) -> void:
 	for hu in enemies:
 		rows.append({"reserve": SoloController.unit_in_reserve(hu), "destroyed": hu.is_destroyed(),
 			"combined_alive": SoloController.combined_alive(hu), "attached": hu.is_attached(),
-			"reach_in": int(CoreActivation.reach_vs(sc, float(sc._gate_reach_in(shooter)), hu)),
+			"reach_in": int(CoreActivation.reach_vs(sc, float(CoreActivation.joined_reach_in(sc, shooter)), hu)),
 			"gap_in": sc.shoot_reach_gap_in(shooter, hu, MoveIntent.distance_inches(
 				sc.unit_centre(shooter), sc.unit_centre(hu))), "indirect": indirect})
 	var core: Object = CoreActivation.rules_core()
