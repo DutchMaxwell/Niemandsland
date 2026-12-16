@@ -703,7 +703,10 @@ func activate_next_ai_unit() -> GameUnit:
 ## the decision tree plans the move — otherwise a restored model would stand where its unit no longer
 ## is. The pick is CACHED, so the following activate_next_ai_unit() consumes it instead of drawing a
 ## second time: the seeded selection stream stays byte-identical to a run without any peek.
-func peek_next_ai_unit() -> GameUnit:
+func peek_next_ai_unit(restart: GameUnit = null) -> GameUnit:
+	if restart != null:
+		_peeked_unit = restart if is_eligible(restart) else null
+		return _peeked_unit
 	if _peeked_unit != null and is_eligible(_peeked_unit):
 		return _peeked_unit
 	_peeked_unit = null

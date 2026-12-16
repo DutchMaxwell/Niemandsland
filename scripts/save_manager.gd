@@ -39,6 +39,7 @@ var solo_mission_id_setter: Callable  # (mission_id: String) -> void
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
+var core_restart_id := ""
 ## P4.0-7 (D5): an activation's start snapshot ({"game_units", "game_state"}) and its unit; set at a Start, cleared at an end.
 var activation_start: Dictionary = {}
 var activation_unit := ""
@@ -354,10 +355,12 @@ const SCENARIO_RESTORE_TMP := "user://_scenario_restore.nml"
 
 
 ## P4.0-7 (D5): a Start captures the board as a load consumes it, so the snapshot restores that start exactly.
-func note_activation_start(unit_name: String) -> void:
+func note_activation_start(unit_name: String, unit_id := "") -> void:
 	if unit_name.is_empty():
 		return
 	activation_start = {"game_units": _serialize_game_units(), "game_state": _serialize_game_state()}
+	if not unit_id.is_empty():
+		activation_start.game_state["core_activation_restart_id"] = unit_id
 	activation_unit = unit_name
 
 
@@ -1145,6 +1148,7 @@ func _restore_dead_parking_after_load() -> void:
 func _deserialize_game_state(state_data: Dictionary) -> void:
 	# P4.0-7 (D5): the optional restart marker rides the game state (a save without it is an ordinary load).
 	core_restart = str(state_data.get("core_activation_restart", ""))
+	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle
