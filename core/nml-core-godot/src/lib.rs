@@ -935,6 +935,24 @@ impl NmlCore {
             "retry" => matches!(answer, Retarget | Explain), "pick" => answer == Retarget }
     }
 
+    /// A range bonus may query this instance again. Hold no borrow across the callback.
+    #[func(gd_self)]
+    fn joined_shoot_reach(_this: Gd<Self>, members: VarArray, epoch: u32, bonus: Callable) -> i64 {
+        use nml_core::sim::MemberReach;
+        let rows: Vec<_> = members.iter_shared().map(|value| {
+            let row = value.try_to::<VarDictionary>().unwrap_or_default();
+            let guns = row.get("guns").and_then(|v| v.try_to::<VarArray>().ok()).unwrap_or_default();
+            MemberReach {
+                alive: plain::flag(&row.get("alive").unwrap_or_default()),
+                guns: guns.iter_shared().filter_map(|v| {
+                    let pair = v.try_to::<VarArray>().ok()?;
+                    Some((plain::int(&pair.get(0)?), plain::int(&pair.get(1)?)))
+                }).collect(),
+            }
+        }).collect();
+        nml_core::sim::joined_shoot_reach(&rows, epoch, |i| plain::int(&bonus.call(&[(i as i64).to_variant()])))
+    }
+
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
     /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
     /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",
