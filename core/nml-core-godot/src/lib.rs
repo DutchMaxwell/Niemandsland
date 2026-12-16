@@ -3835,6 +3835,12 @@ impl NmlCore {
         d
     }
 
+    #[func]
+    fn spell_refreshed(&self, rec: VarDictionary, held: VarArray, rules_epoch: i64) -> bool {
+        let records: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
+    }
+
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
     /// or a non-dictionary entry reads nothing.

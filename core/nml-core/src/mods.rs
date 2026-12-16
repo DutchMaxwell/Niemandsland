@@ -162,6 +162,21 @@ pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
     Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })
 }
 
+/// A repeated spell keeps the original effect from epoch 95. Compare the
+/// complete records, including extension fields. Only local grant recipients
+/// and the spent flag may differ. An effect without a record still gets a token.
+pub fn spell_refreshed(rec: &serde_json::Value, held: &[serde_json::Value], rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) {
+        return false;
+    }
+    let Some(want) = rec.as_object().filter(|r| !r.is_empty()) else { return false; };
+    let mechanical = |key: &str| key != "used" && key != "granted_to";
+    held.iter().filter_map(|r| r.as_object()).any(|old| {
+        want.iter().all(|(k, v)| !mechanical(k) || old.get(k) == Some(v))
+            && old.keys().all(|k| !mechanical(k) || want.contains_key(k))
+    })
+}
+
 /// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
 pub fn table_role(name: &str) -> Option<Role> {
     Some(match name {

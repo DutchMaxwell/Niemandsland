@@ -5699,20 +5699,12 @@ func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
 ## true when `tu` already carries an identical record of the spell (the live grant's `granted_to` and the Regeneration `used` flag aside).
 ## The existing record stands (it is the refreshed one), nothing is added, the line says so.
 func _solo_spell_refreshed(tu: GameUnit, spell_name: String, rec: Dictionary) -> bool:
-	if rec.is_empty() or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_95_PARITY_BATCH:
+	var held: Array = _solo_spell_mods.get(tu.get_instance_id(), [])
+	if not CoreActivation.rules_core().spell_refreshed(rec, held, AiActRecorder.rules_epoch):
 		return false
-	var sig := func(rd: Dictionary) -> String:
-		var c := rd.duplicate()
-		c.erase("granted_to")
-		c.erase("used")
-		return JSON.stringify(c, "", true)
-	var want: String = sig.call(rec)
-	for old in _solo_spell_mods.get(tu.get_instance_id(), []):
-		if sig.call(old) == want:
-			_log_rule_event(BattleLog.Category.COMBAT, "\"%s\" on %s is already active - the same spell does not stack, the effect stands" % [
-				spell_name, tu.get_name()], true)
-			return true
-	return false
+	_log_rule_event(BattleLog.Category.COMBAT, "\"%s\" on %s is already active - the same spell does not stack, the effect stands" % [
+		spell_name, tu.get_name()], true)
+	return true
 
 
 ## The placement half of `_solo_record_spell_mod`: grant overlay, stamps, wire and the ACTIVE line.
