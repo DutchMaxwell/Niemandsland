@@ -285,6 +285,41 @@ pub fn targeting_refusal(activated: bool, owner: i64, on_turn: Option<i64>) -> &
     else { "" }
 }
 
+/// U23a prove-only: facts of one drag and the ordered answers of the table's guards.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DragInput {
+    pub playing: bool, pub automatic: bool, pub on_turn: i64, pub owner: i64, pub replacing: bool, pub finished: bool,
+    pub arrival: bool, pub lifecycle: bool, pub open_self: bool, pub open_host: bool, pub activated: bool,
+    pub enforce: bool, pub for_drag: bool, pub name: String, pub in_reserve: bool, pub mission_reserve: bool,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct DragAdmission {
+    pub off_turn: bool, pub off_reason: &'static str, pub reserve: String, pub blocked: bool, pub drag_reason: &'static str,
+}
+/// GF 3.6.1 pp. 1-2 (Playing the Game: players alternate activating one unit; Activation: only a unit that has not
+/// activated yet; Ambush: arrives at a round start). The live order stays: finished, replacement, arrival pool,
+/// lifecycle/session, turn owner, loose post-activation drag, then unopened.
+pub fn drag_admission(x: &DragInput) -> DragAdmission {
+    let off_reason = if !x.playing { "not_playing" }
+        else if x.replacing { "replacing" }
+        else if crate::round::seat_refusal(x.automatic, x.on_turn, x.owner).is_none() { "on_turn" }
+        else { "turn" };
+    let reserve = if !x.in_reserve { String::new() }
+        else if x.mission_reserve { format!("{} is a Mission Reserve — it arrives at the start of a round after a winning arrival roll", x.name) }
+        else { format!("{} is in Ambush reserve — it arrives at the start of a round, from the tray", x.name) };
+    let drag_reason = if x.finished { "finished" }
+        else if x.replacing { "replacing" }
+        else if x.for_drag && x.arrival { "arrival" }
+        else if !x.lifecycle { "not_lifecycle" }
+        else if x.open_self { "open_self" }
+        else if x.open_host { "open_host" }
+        else if x.for_drag && crate::round::seat_refusal(x.automatic, x.on_turn, x.owner).is_some() { "turn" }
+        else if x.for_drag && x.activated && !x.enforce { "loose" }
+        else { "unopened" };
+    DragAdmission { off_turn: off_reason == "turn", off_reason, reserve,
+        blocked: matches!(drag_reason, "finished" | "unopened"), drag_reason }
+}
+
 /// Membership for two distinct units, before any shot or melee validation.
 /// A designated computer target has always bypassed the human seat filters.
 pub fn targeting_enemy(owner: i64, other: i64, ai: bool, automatic: bool, alive: i64, reserve: bool) -> bool {
@@ -6248,6 +6283,10 @@ mod human_charge_tests;
 #[cfg(test)]
 #[path = "tests/activation_volley_shots.rs"]
 mod volley_shots_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_drag_admission.rs"]
+mod drag_admission_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {
