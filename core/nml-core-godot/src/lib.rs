@@ -1088,7 +1088,8 @@ impl NmlCore {
     }
 
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
-    /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..],
+    /// that finished activating first last round, 0 = none (the head count). While any reserve waits,
+    /// the opener is 0 and lines are empty. Expiry and fatigue resets still apply. Returns `{"opener", "lines": [..],
     /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "fatigue_resets": [unit_id, ...],
     /// "handle"}` (the next round's state, on a NEW handle),
     /// or `{"refused": reason}` for an unknown handle.
