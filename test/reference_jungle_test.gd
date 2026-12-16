@@ -20,6 +20,17 @@ func test_full_leaf_footprint_respects_rule_object_clearings() -> void:
 	assert_bool(jungle.clear_footprint(Vector2(0.038,0),0.003)).is_true()
 
 
+## A generated board's ground (the table's scatter_keepout) gets no fern, leaf or rubble, nor any reaching into it.
+func test_nothing_reaches_into_a_generated_boards_keepout() -> void:
+	var jungle: Node3D = auto_free(Jungle.new())
+	jungle._board_size = Vector2(1.8,1.2)
+	assert_bool(jungle.clear_footprint(Vector2(0.1,0.1),0.016)).is_true()
+	jungle._keepout = Rect2(-0.5,-0.4,1.0,0.8)
+	assert_bool(jungle.clear_footprint(Vector2(0.1,0.1),0.016)).override_failure_message("a fern on the board's floor").is_false()
+	assert_bool(jungle.clear_footprint(Vector2(0.51,0.0),0.016)).override_failure_message("a fern reaching onto the board").is_false()
+	assert_bool(jungle.clear_footprint(Vector2(0.6,0.0),0.016)).is_true()
+
+
 func test_leaf_meshes_fit_the_declared_placement_envelopes() -> void:
 	var jungle: Node3D = auto_free(Jungle.new())
 	for record: Array in [[jungle._fern_mesh(),0.016],[jungle._broadleaf_mesh(),0.013]]:

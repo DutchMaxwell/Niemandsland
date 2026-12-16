@@ -9,6 +9,7 @@ func build(presentation: Node3D,main: Node,size: Vector2) -> void:
 	_presentation = presentation
 	_board_size = size
 	_rng.seed = 21927
+	_keepout = main.get_node("Table").get_meta("scatter_keepout", Rect2()) if main.has_node("Table") else Rect2()
 	_walls = main.terrain_overlay.get_wall_segments_world()
 	for obj in main.object_manager.get_children():
 		if obj is Node3D and obj.is_in_group("selectable"):
@@ -67,10 +68,12 @@ func build(presentation: Node3D,main: Node,size: Vector2) -> void:
 	print("REFERENCE_JUNGLE ferns=",ferns.size()," broadleaves=",leaves.size()," litter=",litter.size())
 
 
-## Test the entire decorative footprint, including the maximum animated leaf reach.
+## Test the entire decorative footprint, including the maximum animated leaf reach; nothing reaches into a generated board's keepout.
 func clear_footprint(p: Vector2,radius: float) -> bool:
 	var reach := radius+0.0015
 	if absf(p.x)+reach>_board_size.x*0.5-0.008 or absf(p.y)+reach>_board_size.y*0.5-0.008:
+		return false
+	if _keepout.has_area() and _keepout.grow(reach).has_point(p):
 		return false
 	for e in _exclusions:
 		if p.distance_to(Vector2(e.x,e.y))<e.z+reach:
