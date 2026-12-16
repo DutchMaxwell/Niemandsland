@@ -2314,6 +2314,36 @@ func test_accumulator_joins_the_token_pool_within_12() -> void:
 		.is_true()
 
 
+## Closest-base measuring (GF/AoF Advanced Rulebook v3.6.0 p.5): a battery 12.5" from the caster by centre sits 11.24" away
+## base to base on the default 16 mm radius bases, so the boost choices list it from the pending closest-base epoch (159)
+## and older records keep the 12.5" centre and refuse it.
+func test_a_battery_within_twelve_by_base_joins_the_lender_choices_from_epoch_159() -> void:
+	var caster := _unit(2, [Vector3.ZERO])
+	caster.unit_id = "caster"
+	caster.unit_properties["special_rules"] = ["Caster(2)"]
+	caster.initialize_caster_points()
+	var battery := _unit(2, [Vector3(12.5 * 0.0254, 0, 0)])
+	battery.unit_id = "battery"
+	battery.unit_properties["special_rules"] = ["Spell Accumulator(3)"]
+	battery.initialize_caster_points()
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {caster.unit_id: caster, battery.unit_id: battery}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	var was := AiActRecorder.rules_epoch
+	var lenders := func(epoch: int) -> Array:
+		AiActRecorder.rules_epoch = epoch
+		return solo._aura_casters(2, caster, caster).map(func(h: Variant) -> String:
+			return ((h as Dictionary)["unit"] as GameUnit).unit_id)
+	var at_159: Array = lenders.call(159)
+	var at_158: Array = lenders.call(158)
+	AiActRecorder.rules_epoch = was
+	assert_array(at_159).override_failure_message("11.24\" by base is inside the battery's 12\": %s" % str(at_159)) \
+		.contains_exactly(["battery"])
+	assert_array(at_158).override_failure_message("older records keep the 12.5\" centre: %s" % str(at_158)).is_empty()
+
+
 func test_spell_conduit_extends_the_cast_origin() -> void:
 	# Wave B: a friendly conduit within 12" of the caster is an alternative origin — a
 	# target beyond the caster's own reach but inside the conduit's becomes legal.
