@@ -15,7 +15,7 @@ class Offers extends "res://scripts/main.gd":
 		return await _solo_try_spawn(carrier)
 
 	func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
-			reach_in: float, origin: String) -> bool:
+			reach_in: float, origin: String, pooled_casualty := false) -> bool:
 		tape.append([opr_army_manager.current_round, carrier.models.find(anchor), raw, reach_in, origin])
 		return tape.size() == 2   # decline the first, place the second, decline the retry
 
