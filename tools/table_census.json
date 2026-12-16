@@ -241,6 +241,7 @@
         "scripts/main.gd:_table_warn_deployment": "shows the refusal the core door deploy_break returned (through table_deploy_break)",
         "scripts/main.gd:_units_still_on_tray": "packs each unit's facts for the core door deploy_start_refusal and maps its answer back",
         "scripts/main.gd:_tray_names": "builds a log or prompt text from values other functions decided",
+        "scripts/main.gd:_solo_place_core_layout": "passes the board and mission to objectives_generate and syncs its positions to the table and map editor; decides nothing",
         "scripts/main.gd:core_objectives_generate": "packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing",
         "scripts/main.gd:_reinforcement_model_radius": "reads the original model's base radius (the default radius when that model is gone) for the arrival query and the placement ghost; decides nothing",
         "scripts/main.gd:_reinforcement_blockers": "packs every standing model's facts (side, base radius, position, reserve and embarked flags) for the core door reinforcement_blockers and returns its circles (which bases block the returning copy, and with which radius); decides nothing",
