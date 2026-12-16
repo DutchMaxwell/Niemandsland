@@ -86,6 +86,16 @@ static func melee_gap(a: GameUnit, b: GameUnit, in_reach := true, start_xz: Dict
 	return {"gap_in": r[0], "height_in": r[1]}
 
 
+## The flat closest-base gap in inches between two units' OWN living models (GF/AoF Advanced Rulebook v3.6.0 p.5), the
+## rules core's measure (`NmlCore.melee_gap` without the vertical reach). A unit whose own models are gone measures from
+## its joined heroes'. INF when no pair. Packs the bases, decides nothing.
+static func own_base_gap_in(a: GameUnit, b: GameUnit) -> float:
+	var rows := func(u: GameUnit) -> PackedFloat64Array:
+		var own := _contact_rows(u, {}, true)
+		return own if not own.is_empty() else _contact_rows(u, {})
+	return float(rules_core().melee_gap(rows.call(a), rows.call(b), false, AiActRecorder.rules_epoch)[0])
+
+
 ## `melee_gap`'s gap within the vertical strike reach, in inches: 0 or less = touching, INF when no pair is in reach.
 static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
@@ -125,11 +135,11 @@ static func within_melee_height(y_a_m: float, y_b_m: float) -> bool:
 
 ## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
 ## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
-static func _contact_rows(unit: GameUnit, start_xz: Dictionary) -> PackedFloat64Array:
+static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := false) -> PackedFloat64Array:
 	var rows := PackedFloat64Array()
 	if unit == null:
 		return rows
-	for m in unit.get_alive_models_with_attached():
+	for m in (unit.get_alive_models() if own_only else unit.get_alive_models_with_attached()):
 		var node := (m as ModelInstance).node
 		if node == null or not is_instance_valid(node):
 			continue
@@ -2960,7 +2970,8 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
 ## (`apply_regiment_wounds`), as the table's own pool always did, so the counter, the rearmost models and the tray
-## stay one and a later pooled wound revives nobody. `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
+## stay one and a later pooled wound revives nobody. `NmlCore.regiment_split_wound` answers the landing's unique slots,
+## landed wounds, Split verdict and anchor; `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
 ## them; a model the core picked out of the back-row order keeps its own (`_regiment_picks`, `Regiment.picked`). The models
 ## the pool took are remembered in `done` for `land_delta`.
 static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
@@ -2968,30 +2979,30 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 	if not done.has(wkey):
 		done[wkey] = by_slot.map(func(m: ModelInstance) -> int: return m.wounds_current)
 	var core_w: Array = done[wkey]
-	var landed := 0
+	var rows: Array = []
 	for lm in entry["models"]:
 		var slot := int(lm["slot"])
 		if done.has("%s:%d" % [key, slot]) or slot < 0 or slot >= core_w.size():
 			continue
 		done["%s:%d" % [key, slot]] = null
-		var now := 0 if bool(lm["dead"]) else int(lm["wounds_left"])
-		landed += int(core_w[slot]) - now
-		core_w[slot] = now
-	if landed == 0:
-		return
+		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": int(lm["wounds_left"])})
 	var alive := gu.get_alive_models()
 	var pool_left := 0
 	for m in alive:
 		pool_left += (m as ModelInstance).wounds_current
-	var final_taken := int(reg.wounds_taken) + landed
+	var answer: Dictionary = rules_core().regiment_split_wound(
+		PackedInt64Array(core_w), rows, int(reg.wounds_taken), pool_left,
+		alive.size(), main._solo_combined_alive(gu), not main._solo_split_rules(gu).is_empty())
+	core_w = Array(answer["core_w"])
+	done[wkey] = core_w
+	if int(answer["landed"]) == 0:
+		return
 	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
-	var lethal := landed >= pool_left
-	if not alive.is_empty() and lethal and main._solo_combined_alive(gu) == alive.size() \
-			and not main._solo_split_rules(gu).is_empty():   # Split before the last model leaves (Split: "before removing the last model")
-		if alive.size() > 1:
-			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
-		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, lethal)
-	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
+	if bool(answer["check_split"]):
+		if int(answer["keep_wounds"]) >= 0:
+			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]))
+		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
+	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
@@ -3273,9 +3284,10 @@ static func _once_sigs(main) -> Dictionary:
 
 ## After a core-resolved exchange of `attacker` at `targets` (the capture is handle `h`): spend the table's once-records this exchange
 ## would spend (the attacker chain's own / grant / range, the defenders' vs_target / defense / grants) that the capture did not hold.
-## `skip` names records a cast placed (the cast lane's `buffs_gained` / `buffs_spent` own them).
+## `skip` names records a cast placed (the cast lane's `buffs_gained` / `buffs_spent` own them). The pick per unit is the rules core's
+## (`NmlCore.late_once_ids`: the occurrence-keeping difference against the capture, the stale or zero handle); the spend stays the table's.
 static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Array, skip: Array = []) -> void:
-	if not land_late_once or h == 0 or int(_once_seen["h"]) != h:
+	if not land_late_once:
 		return
 	var sides: Array = [[attacker, ["attacker_own", "grant", "range"]]]
 	for t in targets:
@@ -3288,16 +3300,11 @@ static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Ar
 			var uu := u as GameUnit
 			if uu == null:
 				continue
-			var known: Array = ((_once_seen["mods"] as Dictionary).get(uu.get_instance_id(), []) as Array).duplicate()
+			var recs: Array = main._solo_spell_mods.get(uu.get_instance_id(), [])
+			var known: Array = (_once_seen["mods"] as Dictionary).get(uu.get_instance_id(), [])
 			var late: Array = []
-			for rd in main._solo_spell_mods.get(uu.get_instance_id(), []):
-				if str((rd as Dictionary).get("duration", "")) != "once":
-					continue
-				var at := known.find(_rec_sig(rd))
-				if at >= 0:
-					known.remove_at(at)
-				elif not skip.has(str((rd as Dictionary).get("spell", ""))):
-					late.append(rd)
+			for i in rules_core().late_once_ids(h, int(_once_seen["h"]), known, recs, recs.map(rec_sig), skip):
+				late.append(recs[i])
 			if not late.is_empty():
 				main._solo_spend_once_mods(uu, side[1], false, "", unit == attacker, late)
 
@@ -4864,6 +4871,13 @@ static func bounding_worst_reach_in(gu: GameUnit) -> float:
 		_roll_core = ClassDB.instantiate("NmlCore")
 	var d: Dictionary = _roll_core.bounding_place(_rules_profile(gu), AiActRecorder.rules_epoch)
 	return 0.0 if d.is_empty() else float(int(d["dice"]) * 3 + int(d["plus"]))
+
+
+## Pass the mission choice and weapons in source order. The core returns the action, shot and first trigger.
+static func solo_hold_instruction(unit: GameUnit, weapons: Array, reach_in: int, distance_in: float,
+		action: int, shoot: bool) -> Dictionary:
+	var enabled := unit == null or bool(RulesRegistry.unit_param(unit, "Indirect", "hold_and_shoot", true))
+	return rules_core().solo_hold_instruction(weapons, reach_in, distance_in, enabled, action, shoot)
 
 
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on

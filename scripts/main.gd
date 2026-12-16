@@ -1843,13 +1843,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	await _solo_finish_human_activation(gu)
 
 
-## MOVE_GAPS D4 (maintainer, 12.11.): a human unit that moved this round has used up its "+X once"
-## speed mods (Great Musician's +1"), as the AI's executed move spends its own (the twin after
-## _solo_animate_move). Runs before the Utility Buff door, so a buff the bearer hands out now for a
-## later move survives; round-long records (the human's Speed Feat) are not "once" and stay.
+## Spend before Utility Buff so a new grant survives for the next move.
 func _solo_spend_moved_speed_once(gu: GameUnit) -> void:
-	if gu != null and opr_army_manager != null \
-			and int(gu.unit_properties.get("moved_round", -1)) == opr_army_manager.current_round:
+	if gu == null or opr_army_manager == null:
+		return
+	if CoreActivation.rules_core().spend_moved_speed_once(
+			opr_army_manager.current_round, int(gu.unit_properties.get("moved_round", -1))):
 		_solo_spend_once_kind(gu, ["speed"])
 
 
@@ -3584,16 +3583,36 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 	# shooting leg only, so a melee-only activation never has it).
 	if int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round:
 		return false
-	# Lead 11:17: the Hit & Run family lets a HUMAN make its one 3" post-shot step by dragging.
-	if distance_in > 0.0 and solo_controller != null \
-			and bool(solo_controller.hit_and_run_drag_allowed(unit, distance_in, true)):
+	# Lead 11:17: the Hit & Run family lets a HUMAN make its one 3" post-shot step by dragging. The core rules the drop
+	# (the carrier, every living joined hero from 3.6, the band and the round's one use); the table spends and logs it.
+	var answer := _hit_and_run_proposal(unit, distance_in)
+	if not str(answer.get("note", "")).is_empty():
+		solo_controller.last_hit_and_run_note = str(answer["note"])   # UX-19: only some models carry the rule
+	if bool(answer.get("ok", false)) and not bool(answer["refused"]):
+		unit.unit_properties["hit_and_run_round"] = int(answer["hit_and_run_round"])   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
-			"%s: %s steps up to %.1f\" after shooting" % [solo_controller._hit_and_run_pick(unit, true), unit.get_name(), distance_in])
+			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
 		return false
 	var text := "%s has already shot this round — it cannot move now" % unit.get_name()
 	_log_rule_event(BattleLog.Category.MOVEMENT, text)
 	_show_toast(text)
 	return true
+
+
+## The core's ruling on a human drag of `unit` after its shot this round (`NmlCore.hit_and_run_proposal`, GF 3.6.1
+## p.1 Shooting with the army-book Hit & Run family): `distance_in` in inches; {} with an error when no board is there.
+func _hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
+	var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
+	var h := CoreActivation.capture(self) if core != null else 0
+	if h == 0:
+		push_error("one core: no board for the Hit & Run drag of %s" % unit.get_name())
+		return {}
+	var answer: Dictionary = core.hit_and_run_proposal(h, unit.unit_id, distance_in, opr_army_manager.current_round,
+		CoreActivation.replacing(unit))
+	core.release(h)
+	if not bool(answer.get("ok", false)):
+		push_error("one core: the Hit & Run drag of %s was not answered (%s)" % [unit.get_name(), answer])
+	return answer
 
 
 ## One-core P3 step 28: the core's move bands for an open activation of a move-path unit ({} = the table's bands).
@@ -15506,6 +15525,10 @@ func _on_load_completed(object_count: int) -> void:
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
 	if unit_dock != null:
 		unit_dock.rebuild()
+	# A file replaces the table. Its units can reuse the previous table's IDs and round,
+	# so a discarded drag must not count as movement in a restarted activation.
+	if move_trails != null:
+		move_trails.ledger = MoveLedger.new()
 	# Restored game phase drives the trail chalk + the Start-Game/Ready UI (a mid-play save resumes in
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()

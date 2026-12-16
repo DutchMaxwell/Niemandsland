@@ -4107,6 +4107,12 @@ impl NmlCore {
         out
     }
 
+    /// Whether this human activation spends the chain's once-only speed records.
+    #[func]
+    fn spend_moved_speed_once(&self, current_round: i64, moved_round: i64) -> bool {
+        nml_core::mods::spend_moved_speed_once(current_round, moved_round)
+    }
+
     /// `_solo_spend_once_mods`'s pick as ORIGINAL record indices in spend order (`mods::spend_once_ids`).
     /// A non-dictionary entry keeps its slot as a default record, so the indices stay the table's.
     #[func]
@@ -4124,6 +4130,22 @@ impl NmlCore {
         let roles: Vec<String> = plain::any_array(&roles).iter_shared().map(|v| plain::text(&v)).collect();
         nml_core::mods::spend_once_ids(&rows, &roles, melee, &keep_spell.to_string(), attacking,
             &plain::table_mods(&only), rules_epoch.max(0) as u32)
+            .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
+    }
+
+    /// `CoreActivation.land_late_once_records`' per-unit pick as ORIGINAL record indices (`mods::late_once_ids`):
+    /// the once-records the capture `seen_h` did not hold, for the current handle `h`. `known` = the capture's
+    /// signatures, `sigs` = the current records' signatures (`rec_sig`), `skip` = spells a cast placed.
+    /// A non-dictionary entry keeps its slot as a default record, so the indices stay the table's.
+    #[func]
+    fn late_once_ids(
+        &self, h: i64, seen_h: i64, known: Variant, records: Variant, sigs: Variant, skip: Variant,
+    ) -> PackedInt64Array {
+        let texts = |v: &Variant| -> Vec<String> { plain::any_array(v).iter_shared().map(|t| plain::text(&t)).collect() };
+        let rows: Vec<nml_core::mods::TableMod> = plain::any_array(&records).iter_shared()
+            .map(|v| v.try_to::<VarDictionary>().map(|d| plain::table_mod(&d)).unwrap_or_default())
+            .collect();
+        nml_core::mods::late_once_ids(h, seen_h, &texts(&known), &texts(&sigs), &rows, &texts(&skip))
             .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
     }
 
@@ -4227,6 +4249,7 @@ impl NmlCore {
                 id: plain::int(&r.get("id").unwrap_or_default()),
                 tokens: plain::int(&r.get("tokens").unwrap_or_default()),
                 d: plain::num(&r.get("d").unwrap_or_default()),
+                gap: r.get("gap").map_or(f64::INFINITY, |v| plain::num(&v)),
                 host_live: flag("host_live"), held: flag("held"), live: flag("live"),
                 caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
             }

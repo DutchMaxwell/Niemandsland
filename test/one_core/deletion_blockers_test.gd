@@ -1843,6 +1843,19 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
 
 
+func test_solo_takes_the_core_hold_instruction_before_movement_limits() -> void:
+	var src := _source(CONTROLLER)
+	var act := _span(src, "func _act(")
+	var mission := act.find("_ai_mission_overlay(")
+	var instruction := act.find("CoreActivation.solo_hold_instruction(")
+	var limits := act.find("CoreActivation.action_gate(")
+	assert_bool(mission >= 0 and mission < instruction and instruction < limits and limits < act.find("_solve_planner(")) \
+		.override_failure_message("_act must ask the core for Hold after the mission choice and before movement limits").is_true()
+	assert_bool(src.contains("hold_and_shoot_rule(")).override_failure_message("_act still has a local Hold rule").is_false()
+	var door := _span(_source(ACTIVATION), "static func solo_hold_instruction(")
+	assert_str(door).contains("rules_core().solo_hold_instruction(")
+
+
 ## DOOR-I: the AI planner, the previews, the AI volley's shot rows and the tracers ask the rules core whether a shooter
 ## may fire without line of sight (`CoreActivation.indirect_waives` / `indirect_granted`), so the table's Indirect reads
 ## are deleted. RED: bring one back.
