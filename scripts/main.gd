@@ -16522,6 +16522,7 @@ func _start_lesson(_object_count: int) -> void:
 	card.name = "LessonCard"
 	card.chapter_title = title
 	$UI.add_child(card)
+	card.bind_battle_log(battle_log_panel)
 	if _scenario_chapter == "S-02":
 		# The toolbox scrolls and the player needs every grid cell. Reserve a third
 		# column only while both the editor and the instructions are on screen.
