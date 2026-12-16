@@ -14922,9 +14922,10 @@ fn resolve_with(
                 (next.sees(si, &shoot_key) && los_clear(&next, si, ti)) || mark_indirect
             };
             // EPOCH_85_INDIRECT_GATE: a weapon's own Indirect opens the pooled gate (the per-weapon sight counts decide what fires).
+            let indirect_held = dice.as_ref().and_then(|(tray, _)| tray.indirect_held).unwrap_or(kind == HOLD);
             let sighted = sighted
                 || (seams.sighting && rule_on(sc.rules_epoch, crate::acts::EPOCH_85_INDIRECT_GATE)
-                    && indirect_waives_gate(statics, &next, si, ti, kind == HOLD, seams));
+                    && indirect_waives_gate(statics, &next, si, ti, indirect_held, seams));
             if mark_indirect && !(next.sees(si, &shoot_key) && los_clear(&next, si, ti)) {
                 trace_rule("volley", "Indirect Mark",
                     &format!("{} may target {} without line of sight", statics[pi_s].name, statics[next.roster.profile[ti]].name));
@@ -14935,7 +14936,7 @@ fn resolve_with(
                 if let Some((tray, _)) = dice.as_mut() {
                     tray.note_shot(|exact| {
                         let (reach, cut) = cut_reach_record(statics, &next, si, ti, seams);
-                        let hold_lost = kind != HOLD && statics[pi_s].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
+                        let hold_lost = !indirect_held && statics[pi_s].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
                         crate::dice::VolleyShot { target: shoot_key.clone(), member: next.roster.keys[si].clone(), weapon: String::new(),
                             index: usize::MAX, attacks: 0, models: 0, why: "no line of sight", exact, reach, cut, hold_lost }
                     });
@@ -15208,7 +15209,7 @@ fn resolve_with(
                                 };
                                 // The weapon selection is `volley_member_shots`, the one seam the volley_shots query reads too; the
                                 // rules-must-log lines below see the set before Limited drops its spent weapons.
-                                let Some((dm, hero_own_gap)) = volley_member_shots(statics, &next, si, mi, g, seams, &zones, kind == HOLD,
+                                let Some((dm, hero_own_gap)) = volley_member_shots(statics, &next, si, mi, g, seams, &zones, indirect_held,
                                     seams.range_by_base_edge || plan.is_some(), &mut msc, &mut feat_spends,
                                     |msc: &Scratch, dm: f64, hero_own_gap: bool, host_gap: f64| {
                                     if hero_own_gap && dm < g.d {
@@ -15486,7 +15487,14 @@ fn resolve_with(
                             tray.aim(None);
                             for (mi, msc, _) in &parts {
                                 let shoot = &statics[next.roster.profile[*mi]].shoot;
-                                mark_spent_limited(shoot, &msc.keep, &mut next.limited_used, *mi);
+                                // A refused Indirect profile stays in the shot report with zero attacks.
+                                for (slot, &i) in msc.keep.iter().enumerate() {
+                                    if shoot[i].indirect_los_needs_hold && !indirect_held && msc.attacks.get(slot) == Some(&0)
+                                        && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD) {
+                                        continue;
+                                    }
+                                    mark_spent_limited(shoot, &[i], &mut next.limited_used, *mi);
+                                }
                             }
                             // D1-B5a: `absorb`, not `=` — a CHARGE activation
                             // puts several sub-phases into ONE report, and the

@@ -255,7 +255,7 @@ func _draw() -> void:
 	# Draw mission objectives (always shown if any exist)
 	if map_layout.mission_objectives.size() > 0 or map_layout.objectives_editing:
 		_draw_mission_objectives(grid_rect, pixels_per_inch_x, pixels_per_inch_y)
-	if map_layout.vip_pick_active:   # D14.4: the two 6" edge bands the VIP may start in
+	if map_layout.vip_pick_active:   # D14.4: the four 6" edge bands the VIP may start in
 		for band in map_layout.vip_band_polygons():
 			var screen := PackedVector2Array()
 			for pt in band:
