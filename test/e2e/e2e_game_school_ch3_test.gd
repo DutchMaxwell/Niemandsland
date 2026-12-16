@@ -68,7 +68,7 @@ func _move_unit_to(unit: GameUnit, spot: Vector3) -> void:
 
 
 func _import_practice_army() -> void:
-	_main.left_panel_scroll.visible = true
+	_main.hamburger_button.pressed.emit()
 	assert_bool(await _wait_index(1)).is_true()
 	await _main._on_lesson_action(PRACTICE_ARMY)
 	assert_bool(await _wait_index(2)).is_true()
@@ -77,9 +77,17 @@ func _import_practice_army() -> void:
 func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	await _import_practice_army()
+	await get_tree().create_timer(0.25).timeout
+	assert_bool(_main.left_panel_scroll.visible).override_failure_message("Practice import left the tray covered").is_false()
 	for unit in _main.opr_army_manager.get_game_units_for_player(1):
 		_move_unit_to(unit, Vector3(0.0, 0.0, -18.0 * 0.0254))
 	assert_bool(await _wait_index(3)).is_true()
+	var prompt := _main.get_node("UI/LessonCard/Content/StepText") as Label
+	assert_str(prompt.text).contains("top-left menu")
+	_main.hamburger_button.pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	var start := _main.left_panel_scroll.find_child("StartGameButton", true, false) as Button
+	assert_bool(start.is_visible_in_tree()).is_true()
 	_main.opr_army_manager.set_game_phase(1)
 	var progress := SpielschuleProgress.new(TEST_CFG)
 	var deadline := Time.get_ticks_msec() + 2000
