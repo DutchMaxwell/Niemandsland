@@ -3348,6 +3348,22 @@ impl NmlCore {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
     }
 
+    /// Ordered active members, each carrying its printed rows and resolved Split entry.
+    #[func]
+    fn split_entries(&self, members: Array<VarDictionary>) -> VarArray {
+        let rows = members.iter_shared().map(|member| {
+            let rules = member.get("rules").and_then(|v| v.try_to::<PackedStringArray>().ok()).unwrap_or_default();
+            let entry = member.get("entry").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
+            (rules.as_slice().iter().map(GString::to_string).collect(), registry_entry(&entry))
+        });
+        let mut out = VarArray::new();
+        for (index, raw, reach) in nml_core::unit::split_entries(rows) {
+            let row = vdict! { "index" => index as i64, "raw" => raw.as_str(), "reach" => reach };
+            out.push(&row.to_variant());
+        }
+        out
+    }
+
     /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
     #[func]
     fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {
