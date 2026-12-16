@@ -402,15 +402,20 @@ func teardown() -> void:
 
 
 ## Observe a placement through the same facts binding as a Game School lesson.
-func placement_lesson(chapter: String) -> LessonFacts:
+func placement_lesson(chapter: String, retry := false) -> LessonFacts:
 	main._scenario_mode = true
 	main._scenario_chapter = chapter
 	var facts := LessonFacts.new()
-	facts.setup({"main": main, "army_manager": main.opr_army_manager, "deployment_practice": true})
+	facts.setup({"main": main, "army_manager": main.opr_army_manager, "deployment_practice": true, "allow_retry": retry})
 	return facts
 
 
 func offer_last_scout(placed: Array) -> void:
 	scout_phase(placed)
 	main._solo_deploy_fsm["human_scouts"] = PackedStringArray(["Pathfinders"])
+	main._solo_deploy_phase_advance()
+
+
+func offer_main_turn(placed: Array) -> void:
+	main_phase(placed)
 	main._solo_deploy_phase_advance()

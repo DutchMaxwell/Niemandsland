@@ -241,6 +241,8 @@ var _scenario_loader: ScenarioLoader = null   # holds the paused-autosave + capt
 var _scenario_chapter: String = ""
 var _lesson_game_over_logged := false
 var _lesson_pulses: LessonSquadPulses
+## Only a rejected practice placement supplies a decision before the next side acts.
+var _lesson_retry: Callable
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -4868,6 +4870,9 @@ func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
 	if _scenario_mode and not step.is_empty():
 		lesson_deploy_turn.emit(last, step)
+		if _lesson_retry.is_valid() and await _lesson_retry.call():
+			_solo_deploy_show_human_turn()
+			return
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
 	_solo_deploy_done_tail()
@@ -11102,6 +11107,8 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 				await _solo_pace_attention()
 		else:
 			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
+			while _lesson_retry.is_valid() and await _lesson_retry.call():
+				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
 			if placed.is_empty():
 				passed[hs] = true   # "None this round — keep waiting"
 			elif bool(step["refresh_blockers"]):
@@ -15328,6 +15335,7 @@ func _on_load_file_selected(path: String) -> void:
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
+		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
 		performance_label.show()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
@@ -16520,7 +16528,8 @@ func _start_lesson(_object_count: int) -> void:
 		"army_manager": opr_army_manager, "table": table,
 		"map_layout": map_layout_editor, "left_panel": left_panel_scroll, "main": self,
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
-		"range_rings": range_ring_controller, "deployment_practice": _scenario_chapter.begins_with("P-")})
+		"range_rings": range_ring_controller, "deployment_practice": _scenario_chapter.begins_with("P-"),
+		"allow_retry": _scenario_mode})
 	if _scenario_mode:
 		movement_range_controller.lesson_labels = true
 		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
