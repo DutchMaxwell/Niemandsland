@@ -449,15 +449,15 @@ func restore_state(state: Dictionary) -> Error:
 ## the periodic autosave never snapshots a half-rebuilt table. _load_game releases the lock before load_completed;
 ## when it stops on a runtime error mid-restore this wrapper releases it instead, because a stranded lock would
 ## keep every later restore (and the autosave) waiting for good.
-func load_game(path: String) -> Error:
+func load_game(path: String, prepare_models: Callable = Callable()) -> Error:
 	var held: Array = []   # the lock generation while _load_game holds it
-	var err: Error = await _load_game(path, held)
+	var err: Error = await _load_game(path, held, prepare_models)
 	if not held.is_empty():
 		end_restore(held.pop_back())
 	return err
 
 
-func _load_game(path: String, held: Array) -> Error:
+func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
 	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
 	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
@@ -517,6 +517,10 @@ func _load_game(path: String, held: Array) -> Error:
 	# own file load still finishes, because nobody else rebuilds a host's table, and end_restore then leaves the
 	# lock to whoever holds it now.
 	held.append(await begin_restore())
+	# Only player-initiated loads need downloads. Use the validated, migrated data once,
+	# before replacing the old table or resolving any of the new models.
+	if prepare_models.is_valid():
+		await prepare_models.call(state)
 
 	# Clear current state
 	if object_manager:
