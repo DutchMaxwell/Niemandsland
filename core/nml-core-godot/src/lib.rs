@@ -3801,6 +3801,28 @@ impl NmlCore {
     }
 
     #[func]
+    fn table_conduit(&self, rows: VarArray) -> VarDictionary {
+        let facts: Vec<_> = rows.iter_shared().map(|row| {
+            let d = row.try_to::<VarDictionary>().unwrap_or_default();
+            let params = d.get("params").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
+            nml_core::sim::TableConduit {
+                caster: plain::flag(&d.get("caster").unwrap_or_default()),
+                alive: plain::int(&d.get("alive").unwrap_or_default()),
+                reserve: plain::flag(&d.get("reserve").unwrap_or_default()),
+                gap_in: d.get("gap_in").map(|v| plain::num(&v)).unwrap_or(f64::INFINITY),
+                range_in: params.get("range_in").map(|v| plain::num(&v)).unwrap_or(12.0),
+                shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
+                needs_steady: params.get("requires_not_shaken").map(|v| plain::flag(&v)).unwrap_or(true),
+                casting_mod: params.get("casting_mod").map(|v| plain::int(&v)).unwrap_or(1),
+            }
+        }).collect();
+        let (source, skipped) = nml_core::sim::table_conduit(&facts);
+        let (index, bonus) = source.map_or((-1, 0), |(i, bonus)| (i as i64, bonus));
+        let shaken: PackedInt64Array = skipped.into_iter().map(|i| i as i64).collect();
+        vdict! { "source" => index, "mod" => bonus, "shaken" => &shaken }
+    }
+
+    #[func]
     fn cast_sides(&self, owner: i64, solo: bool, human: i64, ai: i64, slots: PackedInt64Array) -> VarDictionary {
         let (own, opponents) = nml_core::spell::cast_sides(owner, solo.then_some((human, ai)), slots.as_slice());
         let mut foes = VarArray::new();

@@ -4530,23 +4530,24 @@ static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictiona
 
 ## The first friendly Spell Conduit the caster may cast through, plus the Shaken ones that sat it out.
 func caster_conduit(unit: GameUnit) -> Dictionary:
-	var shaken: Array = []
 	if army_manager == null or unit == null:
-		return {"shaken": shaken}
+		return {"shaken": []}
+	var rows: Array = []
+	var sources: Array[Dictionary] = []
 	var pid := int(unit.unit_properties.get("player_id", 0))
-	for u in army_manager.get_game_units_for_player(pid):
-		var cu := u as GameUnit
-		if cu == null or cu == unit or cu.get_alive_count() == 0 or unit_in_reserve(cu):
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
-			var sp: Dictionary = (e as Dictionary).get("params", {})
-			if CoreActivation.melee_gap_in(cu, unit) > float(sp.get("range_in", 12.0)):
-				continue
-			if bool(sp.get("requires_not_shaken", true)) and cu.is_shaken:
-				shaken.append({"rule": e, "unit": cu})
-				continue
-			return {"mod": int(sp.get("casting_mod", 1)), "unit": cu, "rule": e, "shaken": shaken}
-	return {"shaken": shaken}
+	for cu: GameUnit in army_manager.get_game_units_for_player(pid):
+		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
+			sources.append({"rule": rule, "unit": cu})
+			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": unit_in_reserve(cu),
+				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {})})
+	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows)
+	var shaken: Array = []
+	for index in answer.shaken:
+		shaken.append(sources[index])
+	if answer.source < 0:
+		return {"shaken": shaken}
+	var origin := sources[answer.source]
+	return {"mod": answer.mod, "unit": origin.unit, "rule": origin.rule, "shaken": shaken}
 
 
 ## MOR-15b — the AI planner prices at the real cast target from EPOCH_73_V36; below it
