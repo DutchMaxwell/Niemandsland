@@ -3175,6 +3175,18 @@ impl NmlCore {
             .collect()
     }
 
+    /// Ordered passenger positions or an empty result if any model cannot fit.
+    /// Blockers are successive x, y, z, radius rows in metres. Heading is in radians.
+    #[func]
+    fn passenger_exit(&self, origin: Vector3, transport_r: f64, heading: f64, radii: PackedFloat64Array,
+        blockers: PackedFloat64Array) -> PackedVector3Array {
+        let (rows, rest) = blockers.as_slice().as_chunks::<4>();
+        if !rest.is_empty() { return PackedVector3Array::new(); }
+        let discs: Vec<_> = rows.iter().map(|b| ([b[0] as f32, b[1] as f32, b[2] as f32], b[3])).collect();
+        nml_core::deployment::passenger_exit([origin.x, origin.y, origin.z], transport_r, heading, radii.as_slice(), &discs)
+            .into_iter().map(|[x, y, z]| Vector3::new(x, y, z)).collect()
+    }
+
     /// Clearance in metres for the fixed deployment grid, including the largest living base.
     #[func]
     fn deploy_footprint_radius(&self, n: i64, base_r: f64) -> f64 {
