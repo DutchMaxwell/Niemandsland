@@ -2729,9 +2729,19 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 	return out
 
 
-## A hover asks only about the open activation. The actual shot still checks its target.
-static func rush_shot_refusal(main, unit: GameUnit) -> String:
+## GF 3.6.1 p. 1, Shaken. Only the acting unit must idle. A defender may still strike back.
+static func shaken_refusal(unit: GameUnit) -> String:
+	if not unit.is_shaken:
+		return ""
+	return "Shaken units must stay idle for one activation to recover (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+
+
+## Wheel and targeting entry. Only Shoot needs the additional Rush check.
+static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 	var host: GameUnit = main._solo_combat_unit(unit)
+	var reason := shaken_refusal(host)
+	if melee or not reason.is_empty():
+		return reason
 	var s: Dictionary = _sessions.get(host.unit_id, {})
 	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
 		return ""

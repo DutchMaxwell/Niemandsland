@@ -210,3 +210,15 @@ func test_declared_split_fires_each_group_at_its_target(timeout := 240000) -> vo
 	assert_str(text).not_contains("fires Rifle at FoeB")
 	assert_bool(shooter.is_activated).is_true()   # completed exactly once, after volley B
 	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
+
+
+func test_shaken_before_split_confirmation_cannot_fire_either_group() -> void:
+	var shooter := _armed(1, "Tank", Vector3.ZERO, ["Rifle", "Cannon"])
+	var a := _armed(2, "FoeA", Vector3(8 * INCH, 0, 0), [])
+	var b := _armed(2, "FoeB", Vector3(0, 0, 8 * INCH), [])
+	await E2EBoot.start_activation(_main, shooter)
+	shooter.is_shaken = true
+	await SoloHarness.split_fire(_main, shooter, a, b, ["Cannon"])
+	assert_bool(shooter.unit_properties.has("shot_round")).is_false()
+	assert_bool(shooter.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(shooter.unit_id)).is_true()

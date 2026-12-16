@@ -694,3 +694,17 @@ static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 
 static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
 	return main._engine_enemy(attacker, target)
+
+
+static func attack_wedges(main: Node, unit: GameUnit) -> Array:
+	var controller = main.radial_menu_controller
+	controller.open_menu(Vector2(400, 300), [unit.models[0].node])
+	var attacks: Array = controller.radial_menu._items.filter(
+		func(w): return w.id in ["solo_shoot", "solo_fight"]
+	)
+	controller.close_menu()
+	return attacks
+
+
+static func tray_rng_state(main: Node) -> int:
+	return main._tray_rng.state

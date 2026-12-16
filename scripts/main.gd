@@ -8774,6 +8774,15 @@ func _slot_for_peer(peer_id: int) -> int:
 	return int((network_manager.peer_to_slot as Dictionary).get(peer_id, 0))
 
 
+## The status can change while a target picker or split declaration is open.
+func _shaken_attack_refused(unit: GameUnit) -> bool:
+	var reason := CoreActivation.shaken_refusal(_solo_combat_unit(unit))
+	if reason.is_empty():
+		return false
+	_warn_table_rule(reason)
+	return true
+
+
 ## Enter targeting mode (P8): the weapon range shows as a ring, the line of sight to the hovered enemy
 ## draws live (green = clear, red = blocked); LMB on a valid AI unit resolves the attack, RMB/ESC cancels.
 func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
@@ -8795,11 +8804,10 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	if core_door_refused(unit):   # one-core P3 step 63: before any spend of the window (Utility Buff, Precision Tag)
 		return
-	if not melee:
-		var reason := CoreActivation.rush_shot_refusal(self, unit)
-		if not reason.is_empty():
-			_warn_table_rule(reason)
-			return
+	var reason := CoreActivation.attack_refusal(self, unit, melee)
+	if not reason.is_empty():
+		_warn_table_rule(reason)
+		return
 	# No activation door here (D23): opening the window commits nothing — _run_human_attack begins it.
 	# Cast-window guard (maintainer decision "Vorfrage" 2026-07-23): spells go BEFORE the attack
 	# ("at any point before attacking" — GF v3.5.1 Caster(X)) and the attack COMPLETES the
@@ -8864,6 +8872,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 				"%s has already activated this round — one activation per unit (%s)" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		return
 	if core_door_refused(unit):   # one-core P3 step 63
+		return
+	if verb == AiDecision.Action.CHARGE and _shaken_attack_refused(unit):
 		return
 	var cumbersome_why := cumbersome_refusal(unit, verb)
 	if cumbersome_why != "":
@@ -9543,6 +9553,8 @@ func _solo_auto_click(target: GameUnit) -> void:
 		return
 	_solo_end_targeting()
 	if shot_after >= 0:
+		if _shaken_attack_refused(unit):
+			return
 		if shot_after == AiDecision.Action.RUSH:
 			_log_rule_event(BattleLog.Category.COMBAT, "Quick Shot: shoots after its Rush action", true)
 		await _run_human_attack(unit, target, false, true)   # the volley, then the activation and the AI's reply
@@ -9556,6 +9568,8 @@ func _solo_auto_click(target: GameUnit) -> void:
 ## wears the highlighted one, and the pick waits for a click (Enter = the suggestion; right-click/Esc = no shot).
 ## False = no shot to pick (no Quick Shot, or nothing to light).
 func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
+	if _shaken_attack_refused(unit):
+		return false
 	if cumbersome_active(unit):   # rules 3.6: it moved, so it does not shoot
 		_log_cumbersome_no_shot(unit)
 		return false
@@ -9673,6 +9687,8 @@ func _solo_split_commit() -> void:
 	_solo_deploy_ui_hide()
 	_solo_end_targeting()
 	if attacker == null or a == null or b == null or _core_door_defect(attacker, "_solo_split_commit"):
+		return
+	if _shaken_attack_refused(attacker):
 		return
 	await begin_activation(attacker)   # the pressed Fire! is the committed action
 	for gu in [attacker, a, b]:
@@ -10394,7 +10410,7 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false) -> void:
 	if attacker == null or target == null or dice_roller_control == null:
 		return
-	if _core_door_defect(attacker, "_run_human_attack"):
+	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
 	await begin_activation(attacker)   # D23: the resolving attack is the committed action
 	_solo_log_unmodeled_rules(attacker)
