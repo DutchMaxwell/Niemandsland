@@ -416,8 +416,8 @@ static func remove_dead(main: Node, unit: GameUnit, died: Array[ModelInstance], 
 
 
 ## The Split placement every landing ends in, from `anchor` (the last model's place).
-static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance, incoming: int) -> void:
-	await main._solo_split_from_last_model(unit, anchor, incoming >= main._solo_unit_wounds_now(unit))
+static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance, damage: int) -> void:
+	await main._solo_split_from_last_model(unit, anchor, damage >= main._solo_unit_wounds_now(unit))
 
 
 ## The door's morale snapshot of a unit: its alive models with the joined heroes, and its
