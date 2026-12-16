@@ -759,3 +759,7 @@ static func attack_wedges(main: Node, unit: GameUnit) -> Array:
 
 static func tray_rng_state(main: Node) -> int:
 	return main._tray_rng.state
+
+
+static func mark_regen_grant_used(main: Node, unit: GameUnit) -> void:
+	main._solo_mark_regen_grant_used(unit)

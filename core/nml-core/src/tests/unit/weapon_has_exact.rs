@@ -198,3 +198,25 @@ fn unit_level_striker_labels_are_no_bearers_from_the_pending_epoch() {
     assert!(crate::rules::is_unlisted_striker_label("Bane Mark") && crate::rules::is_unlisted_striker_label("Unstoppable when Shooting Aura"));
     assert!(!crate::rules::is_unlisted_striker_label("Rending (spell)") && !crate::rules::is_unlisted_striker_label("Hero"));
 }
+
+#[test]
+fn solo_hold_instruction_uses_the_first_enabled_ranged_rule() {
+    use crate::sim::{ADVANCE, HOLD};
+    let rifle = |rules: &[&str]| Weapon { range: 24.0, ..weapon_with(rules) };
+    let both = rifle(&["Indirect", "Relentless"]);
+    let check = |weapons: &[Weapon], reach, distance, enabled, name: &str| {
+        let g = solo_hold_instruction(weapons, reach, distance, enabled, ADVANCE, false);
+        assert_eq!(g.rule, name);
+        assert_eq!(g.action, if name.is_empty() { ADVANCE } else { HOLD });
+        assert_eq!(g.shoot, !name.is_empty());
+    };
+    let guns = [weapon_with(&["Relentless"]), both];
+    check(&guns, 24, 24.0, true, "Indirect");
+    check(&guns, 24, 24.0, false, "Relentless");
+    check(&guns, 24, 24.0_f64.next_up(), true, "");
+    check(&guns, 0, 0.0, true, "");
+    check(&[rifle(&["Relentless (spell)", "Indirect"])], 24, 10.0, true, "Relentless");
+    check(&[rifle(&["Indirect Mark", "Relentless Mark", "Relentless Aura"])], 24, 10.0, true, "");
+    let keep = solo_hold_instruction(&[rifle(&["Indirect"])], 24, 10.0, false, ADVANCE, true);
+    assert_eq!(keep, ActionGate { action: ADVANCE, shoot: true, rule: String::new() });
+}

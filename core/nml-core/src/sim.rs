@@ -1281,6 +1281,20 @@ fn combined_alive(state: &State, i: usize, seams: Seams) -> i64 {
     crate::unit::combined_alive(state.alive[i], heroes.iter().map(|&h| state.alive[h]))
 }
 
+/// GF 3.6.1 p. 2 Hero and Daemons of Change, Split. On the final casualty
+/// of a batch, flush destruction even if no position remains for Split.
+pub struct LastLoss {
+    pub destroyed: bool,
+    pub check_split: bool,
+}
+
+/// Split entries may run only before removing the last joined model. A
+/// repeated delivery still has a node, but it is already on the dead tray.
+pub fn split_before_removal(joined_alive: i64, present: bool, parked: bool) -> LastLoss {
+    let destroyed = joined_alive == 0;
+    LastLoss { destroyed, check_split: destroyed && present && !parked }
+}
+
 /// A melee tires unit `i` (the charger after its strike phase, the defender after its strike-back). From
 /// `EPOCH_91_JOINED_HERO_FATIGUE` the tiredness reaches every hero joined to it as well — the hero is part of the unit and
 /// carries no state of its own (the table's `_solo_set_fatigued` loops the attached heroes; `ctx_of_melee` reads each
@@ -7831,6 +7845,30 @@ pub struct ShootReach {
     pub shroud: &'static str,
 }
 
+/// Host first, then joined heroes. Each gun carries its printed reach and living
+/// bearer count. Unknown loadout (-1) is not evidence that the gun was lost.
+pub struct MemberReach {
+    pub alive: bool,
+    pub guns: Vec<(i64, i64)>,
+}
+
+/// GF v3.6.1 pp. 1–2 Shooting and Hero. Apply a member's own range grants
+/// before comparing weapons. Target penalties are applied later by shoot_reach.
+pub fn joined_shoot_reach(members: &[MemberReach], epoch: u32, mut bonus: impl FnMut(usize) -> i64) -> i64 {
+    let mut best = 0;
+    let joined = rule_on(epoch, EPOCH_73_V36);
+    for (i, member) in members.iter().enumerate() {
+        if joined && !member.alive { continue; }
+        let reach = member.guns.iter()
+            .filter(|&&(_, count)| !joined || count != 0)
+            .map(|&(range, _)| range)
+            .fold(0, i64::max);
+        if !joined { return reach + bonus(i); } // legacy host, even with no gun
+        if reach > 0 { best = best.max(reach + bonus(i)); }
+    }
+    best
+}
+
 /// DOOR-R: `si`'s range bonus, and `range_in` (plus that bonus when `with_bonus`) against `ti`, on the board `state`
 /// holds. Either side may be absent. Reads only.
 pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti: Option<usize>, range_in: f64,
@@ -7866,6 +7904,24 @@ pub fn indirect_sight_waiver(members: &[UnitStatic], held: bool) -> bool {
 /// The profile uses its own Indirect waiver. A grant on either side covers every profile.
 pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
     (indirect && waiver) || own_grant || target_grant
+}
+
+/// First Solo activation aboard a transport (GF 3.6.1 pp. 1–2, Solo p. 60).
+/// Only an actual exit moves the activation origin from storage to the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PassengerAction {
+    pub disembarked: bool,
+    pub action: i64,
+    pub shoot: bool,
+}
+
+/// The AI supplies its move preference (currently Advance) and picks the foe.
+/// A squad without a target still exits if possible. The shot flag requests
+/// the normal volley checks at the exit, including range and line of sight.
+pub fn passenger_action(fits: bool, placed: bool, has_foe: bool, preferred_move: i64) -> PassengerAction {
+    let disembarked = fits && placed;
+    let action = if disembarked && has_foe { preferred_move } else { HOLD };
+    PassengerAction { disembarked, action, shoot: action == ADVANCE }
 }
 
 /// The shooting fields of the table's settled action intent.
@@ -16097,6 +16153,19 @@ mod d6a_tests {
     }
 
     #[test]
+    fn passenger_action_needs_a_real_exit_before_the_shot_window() {
+        let aboard = PassengerAction { disembarked: false, action: HOLD, shoot: false };
+        assert_eq!(passenger_action(false, false, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(false, true, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(true, false, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(true, true, false, ADVANCE), PassengerAction { disembarked: true, ..aboard });
+        assert_eq!(passenger_action(true, true, true, ADVANCE),
+            PassengerAction { disembarked: true, action: ADVANCE, shoot: true });
+        assert_eq!(passenger_action(true, true, true, RUSH),
+            PassengerAction { disembarked: true, action: RUSH, shoot: false });
+    }
+
+    #[test]
     fn post_move_fire_is_permission_before_the_volley() {
         use PostMoveFire::*;
         let gate = |kind, shoot, quick, gap_in, sight, waiver, grant, cumbersome, player| {
@@ -16535,6 +16604,20 @@ mod cast_fold_tests {
         assert_eq!(def.blast_models, Some(4), "today's book joins=true counts host + hero");
         let no_join = Book { hero_aura: low_tough, ..*book("gf") };
         assert_eq!(blast_cap_models(&st, 0, seams, &no_join), 3, "joins=false counts host models only");
+    }
+
+    #[test]
+    fn split_before_removal_waits_for_the_hero_and_a_fresh_anchor() {
+        let host_lost = crate::unit::combined_alive(0, [1]);
+        let wiped = crate::unit::combined_alive(0, [0]);
+        let waiting = split_before_removal(host_lost, true, false);
+        assert!(!waiting.destroyed && !waiting.check_split);
+        let final_loss = split_before_removal(wiped, true, false);
+        assert!(final_loss.destroyed && final_loss.check_split);
+        for (present, parked) in [(false, false), (true, true)] {
+            let unavailable = split_before_removal(wiped, present, parked);
+            assert!(unavailable.destroyed && !unavailable.check_split);
+        }
     }
 
     /// The door's sum (`NmlCore.rules_combined_alive` over `unit::combined_alive`) is the resolver's

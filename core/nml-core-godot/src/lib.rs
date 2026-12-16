@@ -912,6 +912,13 @@ impl NmlCore {
             held, ride_held.try_to::<bool>().ok(), ai)
     }
 
+    #[func]
+    fn passenger_action(&self, fits: bool, placed: bool, has_foe: bool, preferred_move: i64) -> VarDictionary {
+        let report = nml_core::sim::passenger_action(fits, placed, has_foe, preferred_move);
+        vdict! { "disembarked" => report.disembarked, "action" => report.action,
+            "shoot" => report.shoot, "can_shoot" => report.shoot }
+    }
+
     /// Ask for the same board facts lazily. Gap and sight providers can call this core
     /// again, so keep no borrow of the instance while sampling them.
     #[func(gd_self)]
@@ -957,6 +964,24 @@ impl NmlCore {
             out.push(&ok.to_variant());
         }
         out
+    }
+
+    /// A range bonus may query this instance again. Hold no borrow across the callback.
+    #[func(gd_self)]
+    fn joined_shoot_reach(_this: Gd<Self>, members: VarArray, epoch: u32, bonus: Callable) -> i64 {
+        use nml_core::sim::MemberReach;
+        let rows: Vec<_> = members.iter_shared().map(|value| {
+            let row = value.try_to::<VarDictionary>().unwrap_or_default();
+            let guns = row.get("guns").and_then(|v| v.try_to::<VarArray>().ok()).unwrap_or_default();
+            MemberReach {
+                alive: plain::flag(&row.get("alive").unwrap_or_default()),
+                guns: guns.iter_shared().filter_map(|v| {
+                    let pair = v.try_to::<VarArray>().ok()?;
+                    Some((plain::int(&pair.get(0)?), plain::int(&pair.get(1)?)))
+                }).collect(),
+            }
+        }).collect();
+        nml_core::sim::joined_shoot_reach(&rows, epoch, |i| plain::int(&bonus.call(&[(i as i64).to_variant()])))
     }
 
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
@@ -2266,6 +2291,13 @@ impl NmlCore {
     }
 
     #[func]
+    fn human_attack_outcome(&self, melee: bool, handled: bool, target_matches: bool) -> VarDictionary {
+        let out = nml_core::activation::human_attack_outcome(melee, handled, target_matches);
+        vdict! { "free_roll" => out.free_roll, "hold_charge" => out.hold_charge,
+            "shot" => out.shot, "complete_and_close" => out.complete_and_close }
+    }
+
+    #[func]
     fn human_attack_completion(&self, spent: bool, cancelled: bool, optional_shot: bool) -> VarDictionary {
         let end = nml_core::activation::human_attack_completion(spent, cancelled, optional_shot);
         vdict! { "activate" => end.activate, "hold_fire" => end.hold_fire, "pump" => end.pump }
@@ -2867,6 +2899,20 @@ impl NmlCore {
         d
     }
 
+    /// Solo Hold instruction on the ordered OPRWeapon objects, before any planner replacement.
+    #[func]
+    fn solo_hold_instruction(&self, weapons: Variant, reach_in: i64, distance_in: f64, indirect_enabled: bool,
+        action: i64, shoot: bool) -> VarDictionary {
+        let rows: Vec<_> = plain::any_array(&weapons).iter_shared()
+            .filter(|w| w.get_type() == VariantType::OBJECT).map(|w| weapon_of(&w).0).collect();
+        let g = nml_core::unit::solo_hold_instruction(&rows, reach_in, distance_in, indirect_enabled, action, shoot);
+        let mut d = VarDictionary::new();
+        d.set("action", g.action);
+        d.set("shoot", g.shoot);
+        d.set("rule", &GString::from(&g.rule));
+        d
+    }
+
     /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
     /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
     /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.
@@ -3172,6 +3218,18 @@ impl NmlCore {
             .iter()
             .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
             .collect()
+    }
+
+    /// Ordered passenger positions or an empty result if any model cannot fit.
+    /// Blockers are successive x, y, z, radius rows in metres. Heading is in radians.
+    #[func]
+    fn passenger_exit(&self, origin: Vector3, transport_r: f64, heading: f64, radii: PackedFloat64Array,
+        blockers: PackedFloat64Array) -> PackedVector3Array {
+        let (rows, rest) = blockers.as_slice().as_chunks::<4>();
+        if !rest.is_empty() { return PackedVector3Array::new(); }
+        let discs: Vec<_> = rows.iter().map(|b| ([b[0] as f32, b[1] as f32, b[2] as f32], b[3])).collect();
+        nml_core::deployment::passenger_exit([origin.x, origin.y, origin.z], transport_r, heading, radii.as_slice(), &discs)
+            .into_iter().map(|[x, y, z]| Vector3::new(x, y, z)).collect()
     }
 
     /// Clearance in metres for the fixed deployment grid, including the largest living base.
@@ -3508,6 +3566,12 @@ impl NmlCore {
     #[func]
     fn arrival_stamp(&self, origin: GString, origin_round: i64, rules_epoch: i64) -> i64 {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
+    }
+
+    #[func]
+    fn split_before_removal(&self, joined_alive: i64, present: bool, parked: bool) -> VarDictionary {
+        let loss = nml_core::sim::split_before_removal(joined_alive, present, parked);
+        vdict! { "destroyed" => loss.destroyed, "check_split" => loss.check_split }
     }
 
     /// Ordered active members, each carrying its printed rows and resolved Split entry.
@@ -3930,6 +3994,19 @@ impl NmlCore {
         d
     }
 
+    /// Keep a slot for every record so the caller can update the original dictionaries.
+    #[func]
+    fn defensive_grants(&self, records: Variant, epoch: i64) -> VarDictionary {
+        let rows = plain::any_array(&records).iter_shared().map(|v| {
+            let d = v.try_to::<VarDictionary>().unwrap_or_default();
+            let text = |k: &str| d.get(k).map(|v| plain::text(&v)).unwrap_or_default();
+            (text("grants_rule"), text("duration"))
+        }).collect::<Vec<_>>();
+        let (attacked, regen) = nml_core::mods::defensive_grants(&rows, epoch.max(0) as u32);
+        let pack = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<PackedInt64Array>();
+        vdict! { "attacked" => &pack(attacked), "regen" => &pack(regen) }
+    }
+
     #[func]
     fn spell_refreshed(&self, rec: VarDictionary, held: VarArray, rules_epoch: i64) -> bool {
         let records: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
@@ -4041,8 +4118,11 @@ impl NmlCore {
     }
 
     /// Pool indices into the supplied member walk. Only old sight checks call back into the table.
-    #[func]
-    fn spell_lenders(&self, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable) -> PackedInt64Array {
+    /// The table calls los_blockers on this same instance, so do not borrow it across the callback.
+    #[func(gd_self)]
+    fn spell_lenders(
+        _this: Gd<Self>, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable,
+    ) -> PackedInt64Array {
         let rows: Vec<_> = members.iter_shared().map(|v| {
             let r = v.try_to::<VarDictionary>().unwrap_or_default();
             let flag = |k: &str| plain::flag(&r.get(k).unwrap_or_default());

@@ -833,6 +833,9 @@ func _ready() -> void:
 	unit_dock.save_manager = save_manager
 	$UI/HUD.add_child(unit_dock)
 	unit_dock.solo_human_slot = solo_offline_human_slot
+	unit_dock.charge_hint_offered = func(unit: GameUnit) -> bool:
+		return object_manager._movement_cap == ObjectManager.MovementCap.CHARGE \
+			and _solo_target_mode.is_empty() and solo_combat_available(unit)
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
 	# Connect OPR import button
@@ -3109,11 +3112,16 @@ func _solo_show_game_summary() -> void:
 	# over 633 self-play games, 55 of the 233 round_vp ones named the LOSING side (seed 3003000: board
 	# 1:2 markers, ledger 6:5 VP, referee "p1", summary "P2 wins").
 	var summary_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
-	var winner_side: String = SoloController.winner_side(solo_controller, summary_owners,
-		_solo_side_alive(1), _solo_side_alive(2))   # the referee speaks P1/P2, never "you"/"AI"
+	var alive := {1: _solo_side_alive(1), 2: _solo_side_alive(2)}
+	var winner_side: String = SoloController.winner_side(solo_controller, summary_owners, alive[1], alive[2])
 	var human_won: bool = winner_side == ("p%d" % human_slot)
 	var ai_won: bool = winner_side == ("p%d" % ai_slot)
 	var verdict: String = win_a if human_won else (win_b if ai_won else "Draw")
+	var survivors := ""
+	if summary_owners.is_empty() and SoloController.mission_scoring == "end" and alive.has(ai_slot):
+		survivors = "No objective markers were on the table. As a fallback, this table counts surviving models." \
+			+ " OPR missions always use markers.\n  %s: %d\n  %s: %d" % [
+			side_a_label if by_name else "You", alive[human_slot], side_b_label, alive[ai_slot]]
 	# The ledger IS the rule on a progressive mission, so the player has to see it next to the markers.
 	# Read it the way the referee reads it — guarded by size. A ledger shorter than the two seats is a
 	# state NmlCore.mission_winner answers with 0, and a face-off game does not own one at all, so an
@@ -3141,6 +3149,8 @@ func _solo_show_game_summary() -> void:
 		if scored_by_vp:
 			_log_rule_event(BattleLog.Category.GENERAL, "Mission VP (decides) — %s: %d · %s: %d" % [
 				side_a_label, vp_a, side_b_label, vp_b], true)
+		if not survivors.is_empty():
+			_log_rule_event(BattleLog.Category.GENERAL, survivors.replace("\n  ", " · "), true)
 		_log_rule_event(BattleLog.Category.GENERAL, verdict, true)
 	if privacy_menu != null and game_record_collector != null:
 		privacy_menu.set_last_game_record(game_record_collector.build_record())
@@ -3153,6 +3163,8 @@ func _solo_show_game_summary() -> void:
 	var vp_block: String = ("Mission VP (decides):\n  %s: %d\n  %s: %d\n\n" % [
 		(side_a_label.capitalize() if not by_name else side_a_label), vp_a, side_b_label, vp_b]) \
 		if scored_by_vp else ""
+	if not survivors.is_empty():
+		obj_block = survivors + "\n\n"
 	GameOverPanel.open(self, "%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
 		_maybe_prompt_for_evaluation_sharing)
 
@@ -5838,11 +5850,8 @@ func _solo_consume_once_mods(attacker: GameUnit, defender: GameUnit, melee: bool
 ## G4-T10 (EPOCH_73_V36, lead ruling on the 3.6 once-grants): a "once" grant is spent the next time its effect
 ## actually applies. Evasive (and Melee Evasion) works when its bearer is ATTACKED, so the bearer own strike or
 ## volley does not spend it; the exchange that attacks the bearer does (the defender side of the same spend).
-func _solo_grant_waits_to_be_attacked(rd: Dictionary) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	var rule := RulesRegistry.base_rule_name(str(rd.get("grants_rule", "")))
-	return rule == "Evasive" or rule == "Melee Evasion"
+func _solo_defensive_grants(records: Array) -> Dictionary:
+	return CoreActivation.rules_core().defensive_grants(records, AiActRecorder.rules_epoch)
 
 
 ## F4/NML-006 — spend every once-record on ONE unit that matches `roles` (role- and scope-filtered
@@ -5855,15 +5864,20 @@ func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: 
 		return
 	var spent: Array = []
 	for role in roles:
-		for rd in AiSpell.mods_for(records, str(role), melee):
+		var matching := AiSpell.mods_for(records, str(role), melee)
+		if matching.is_empty():
+			continue
+		var grants := _solo_defensive_grants(matching)
+		for i in matching.size():
+			var rd = matching[i]
 			if keep_spell != "" and str((rd as Dictionary).get("spell", "")) == keep_spell:
 				continue
 			if not only.is_empty() and not only.has(rd):
 				continue   # one-core landing: only the records the table placed after the capture (CoreActivation.land_late_once)
-			if attacking and _solo_grant_waits_to_be_attacked(rd as Dictionary):
+			if attacking and grants.attacked.has(i):
 				continue   # G4-T10: the bearer own attack does not use an attacked-only grant
 			if str((rd as Dictionary).get("duration", "")) == "once" and not spent.has(rd):
-				if _solo_is_regen_grant(rd as Dictionary) and not bool((rd as Dictionary).get("used", false)):
+				if grants.regen.has(i) and not bool((rd as Dictionary).get("used", false)):
 					continue
 				spent.append(rd)
 	_solo_spend_records(uu, spent)
@@ -5878,7 +5892,9 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	var key := uu.get_instance_id()
 	var records: Array = _solo_spell_mods.get(key, [])
 	var said := {}   # equal records spent together say their sentence once
-	for rd in spent:
+	var regen: PackedInt64Array = _solo_defensive_grants(spent).regen
+	for i in spent.size():
+		var rd = spent[i]
 		records.erase(rd)
 		_solo_revoke_grant(rd as Dictionary)
 		var spell := str((rd as Dictionary).get("spell", ""))
@@ -5889,7 +5905,7 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 				_solo_spell_tokens_active.erase(e)
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
-			if _solo_is_regen_grant(rd as Dictionary):
+			if regen.has(i):
 				_log_rule_event(BattleLog.Category.COMBAT,
 					"Regeneration Buff: %s's Regeneration is spent by a wounding exchange" % uu.get_name(), true)
 			else:
@@ -5902,26 +5918,16 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	_solo_mirror_spell_state()   # NML-949: durable half of the record kept in step
 
 
-## DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
-## `grants_rule: "Regeneration"`; base-name match, twin of the Rust `base_rule_is`.
-func _solo_is_regen_grant(rd: Dictionary) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	var grants := str(rd.get("grants_rule", ""))
-	return str(rd.get("duration", "")) == "once" \
-			and grants.strip_edges().split("(")[0].strip_edges() == "Regeneration"
-
-
 ## DAT-17a — mark the holder's Regeneration grant spent once an exchange lands
 ## wounds on it. Called from the exchange landing path only.
 func _solo_mark_regen_grant_used(uu: GameUnit) -> void:
 	if uu == null:
 		return
 	var records: Array = _solo_spell_mods.get(uu.get_instance_id(), [])
-	for rd in records:
-		var d := rd as Dictionary
-		if _solo_is_regen_grant(d):
-			d["used"] = true
+	if records.is_empty():
+		return
+	for i in _solo_defensive_grants(records).regen:
+		records[i]["used"] = true
 
 
 ## NML-006 — the event-specific once-consumers (casting after the cast die, morale after the test
@@ -10472,27 +10478,30 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	await begin_activation(attacker)   # D23: the resolving attack is the committed action
 	_solo_log_unmodeled_rules(attacker)
 	_solo_log_unmodeled_rules(target)
-	var core_melee := melee and await CoreActivation.human_charge(self, attacker, target, auto)
-	if core_melee and CoreActivation.last_target != target:
+	var handled: bool
+	if melee:
+		handled = await CoreActivation.human_charge(self, attacker, target, auto)
+	else:
+		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto)
+	var outcome: Dictionary = CoreActivation.rules_core().human_attack_outcome(
+		melee, handled, CoreActivation.last_target == target)
+	if outcome.hold_charge:
+		CoreActivation.hold_human_charge(self, attacker, target)
+	if not outcome.complete_and_close:
 		return
-	if melee and not core_melee:
-		CoreActivation.hold_human_charge(self, attacker, target)   # OD-B1: no table melee, the activation stays open
-		return
-	if not melee and not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
+	if outcome.free_roll:
 		CoreActivation.note_legacy(self, "human_shoot", attacker, [target])
 		var why: String = CoreActivation.auto_refused if not CoreActivation.auto_refused.is_empty() \
 			else _solo_free_roll_why(attacker, [target])   # an Auto move the core refused names the core's reason
 		CoreActivation.auto_refused = ""
 		_solo_human_free_roll(attacker, target, why)
-	elif not melee and CoreActivation.last_target != target:
-		return   # the core refused the shot (it notes the target of a shot it resolved): nothing was shot, the activation stays open
 	# X1 (test game 2, double-shoot exploit): a resolved attack IS the unit's activation — it completes
 	# for SURVIVORS and wiped units alike. The old rule auto-completed only wiped attackers (finding 5);
 	# a surviving shooter stayed un-activated and the radial happily offered a second volley. The card
 	# toggle path does the full job (GameUnit.activate marks host + heroes, marker, MP broadcast, log,
 	# alternation reply via unit_activated). A pre-toggled unit falls through to the normal pump so a
 	# mis-click fix never queues a second AI answer.
-	if not melee and attacker != null:
+	if outcome.shot and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
@@ -19563,12 +19572,16 @@ func _solo_remove_dead_models(unit: GameUnit, died_models: Array[ModelInstance],
 	if opens_volley:
 		_volley_losses = {}
 	for model in died_models:
-		var combined := _solo_combat_unit(unit)
-		if model == died_models.back() and _solo_combined_alive(combined) == 0:
-			if opens_volley:   # a Split placement can wait on a click: no line may stay held meanwhile
+		if model == died_models.back():
+			var combined := _solo_combat_unit(unit)
+			var present := is_instance_valid(model.node)
+			var loss: Dictionary = CoreActivation.rules_core().split_before_removal(
+				_solo_combined_alive(combined), present, present and model.node.get_meta("deleted", false))
+			if opens_volley and loss.destroyed:   # a Split placement can wait on a click: no line may stay held meanwhile
 				_solo_flush_volley_losses()
 				opens_volley = false
-			await _solo_split_from_last_model(combined, model)
+			if loss.check_split:
+				await _solo_split_from_last_model(combined, model)
 		if model.node != null and is_instance_valid(model.node):
 			opr_army_manager.set_loose_model_dead(model.node, pid, true, unit.unit_id)
 		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):

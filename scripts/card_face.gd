@@ -94,6 +94,12 @@ static func build_presented(data: Dictionary, on_action: Callable = Callable(), 
 	col.add_child(strip)
 	if not compact and bool(data.get("activation_open", false)):   # one-core P3 step 36: End, and Cancel until the first die
 		var done := HouseStyle.button("End activation", HouseStyle.PRIMARY)
+		if bool(data.get("charge_hint", false)):
+			var hint := _label("Once in reach, right-click your unit, choose Fight, then click the enemy.", 14, HouseStyle.GOLD)
+			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			col.add_child(hint)
+			done.tooltip_text = "End now without fighting."
 		done.pressed.connect(func() -> void: on_action.call("end_activation"))
 		col.add_child(done)
 		if bool(data.get("can_place_for_me", false)):   # 27c-3: a model fell, the others stand more than 1 in off

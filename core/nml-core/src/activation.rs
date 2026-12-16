@@ -240,6 +240,28 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// GF 3.6.1 p.1, Actions. A volley spends the action even when the player
+/// rolls it by hand. A refusal leaves the action open, as does a held charge.
+pub struct HumanAttackOutcome {
+    pub free_roll: bool,
+    pub hold_charge: bool,
+    pub shot: bool,
+    pub complete_and_close: bool,
+}
+
+/// The target belongs to this attempt only if the attack was handled.
+/// A declined Auto volley follows the same manual path as an unsupported shot.
+pub fn human_attack_outcome(melee: bool, handled: bool, target_matches: bool) -> HumanAttackOutcome {
+    let free_roll = !handled && !melee;
+    let complete_and_close = free_roll || (handled && target_matches);
+    HumanAttackOutcome {
+        free_roll,
+        hold_charge: !handled && melee,
+        shot: complete_and_close && !melee,
+        complete_and_close,
+    }
+}
+
 /// GF 3.6.1 p.1: one action per activation. Cancelling an ordinary target pick
 /// spends nothing. Declining the optional shot after a move still ends that action.
 pub struct HumanAttackCompletion {
@@ -1912,6 +1934,23 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
 mod tests {
     use super::*;
     use Input::{Begin, Cancel, Faces};
+
+    #[test]
+    fn human_attack_outcome_only_stamps_resolved_or_free_shots() {
+        for melee in [false, true] {
+            let refused = human_attack_outcome(melee, true, false);
+            assert!(!refused.complete_and_close && !refused.shot && !refused.free_roll && !refused.hold_charge);
+            let resolved = human_attack_outcome(melee, true, true);
+            assert!(resolved.complete_and_close && !resolved.free_roll && !resolved.hold_charge);
+            assert_eq!(resolved.shot, !melee);
+        }
+        for last_matches in [false, true] {
+            let free = human_attack_outcome(false, false, last_matches);
+            assert!(free.free_roll && free.shot && free.complete_and_close && !free.hold_charge);
+            let hold = human_attack_outcome(true, false, last_matches);
+            assert!(hold.hold_charge && !hold.shot && !hold.complete_and_close && !hold.free_roll);
+        }
+    }
 
     #[test]
     fn human_attack_completion_keeps_cancellation_distinct_from_declining_a_shot() {

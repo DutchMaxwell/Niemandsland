@@ -218,6 +218,8 @@ class OPRArmy:
 	var id: String = ""
 	var name: String = ""
 	var game_system: String = ""  # e.g., "gf" (grimdark-future), "aof" (age-of-fantasy)
+	# A missing total and an explicit zero both cost zero internally. The sheet distinguishes them.
+	var points_known := true
 	var points: int = 0
 	var points_limit: int = 0  # Optional Army Forge list limit, for the preview only.
 	var player_id: int = 0  # Assigned player (1-4)
@@ -653,7 +655,9 @@ func build_army_offline(data: Dictionary) -> OPRArmy:
 	army.name = data.get("name", "Imported Army")
 	army.game_system_abbrev = str(data.get("gameSystem", "gf"))
 	army.game_system = _expand_game_system(army.game_system_abbrev)
-	army.points = data.get("listPoints", 0)
+	army.points_known = data.get("listPoints") != null
+	if army.points_known:
+		army.points = data.listPoints
 	var limit = data.get("pointsLimit")
 	if limit is int or limit is float:
 		army.points_limit = int(limit)

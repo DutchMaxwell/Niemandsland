@@ -261,6 +261,36 @@ func _control(melee: bool) -> void:
 	await E2EBoot.settle(get_tree())
 
 
+func _charge_hint() -> Label:
+	for label: Label in _main.unit_dock.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree() and label.text.contains("Fight"):
+			return label
+	return null
+
+
+func test_charge_card_explains_fight_before_ending_the_activation() -> void:
+	var attacker := _armed(1, "Strikers", Vector3.ZERO, true)
+	_armed(2, "Foe", Vector3(1.5 * INCH, 0, 0), true)
+	assert_bool(await E2EBoot.start_activation(_main, attacker)).is_true()
+	assert_bool(_main.solo_combat_available(attacker)).is_true()
+	_main.unit_dock.present_unit(attacker)
+	await E2EBoot.settle(get_tree())
+	assert_object(_charge_hint()).is_null()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+	_main.unit_dock.refresh_presented()
+	await E2EBoot.settle(get_tree())
+	var hint := _charge_hint()
+	assert_object(hint).override_failure_message("Explain Fight before the player ends the charge").is_not_null()
+	if hint != null:
+		assert_str(hint.text).contains("right-click").contains("your unit").contains("enemy")
+		assert_int(hint.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
+	_main.unit_dock.refresh_presented()
+	await E2EBoot.settle(get_tree())
+	assert_object(_charge_hint()).is_null()
+	CoreActivation.close_session(_main, attacker.unit_id)
+
+
 func test_shooting_window_closes_when_the_unit_activates_by_the_card(timeout := 120000) -> void:
 	await _hypothesis(false)
 
@@ -362,6 +392,57 @@ func test_coordinate_offer_esc_after_a_re_toggle_books_one_reply(timeout := 1200
 		.is_equal(before + 1)
 	_main._solo_ai_busy = false
 	await E2EBoot.settle(get_tree())
+
+
+func _attack_outcome(melee: bool, refuse: bool, manual: bool) -> void:
+	_main.seed_tray_rng(7)
+	var scene := await _open_window(melee)
+	var unit: GameUnit = scene.attacker
+	var foe: GameUnit = scene.foe
+	# The activation tail clears the target after announcing the digest to peers.
+	var targets := []
+	_main.radial_menu_controller.activation_committed.connect(func(u: GameUnit):
+		if u == unit:
+			targets.append(CoreActivation.last_target == foe))
+	var replies := []
+	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): replies.append(u.get_name()))
+	assert_bool(CoreActivation.session_open(unit.unit_id)).is_true()
+	if manual:
+		foe.unit_properties["vengeance_markers"] = 1
+	if refuse:
+		_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+	if melee:
+		await SoloHarness.human_charge(_main, unit, foe)
+	else:
+		await SoloHarness.fire(_main, unit, foe)
+	await E2EBoot.settle(get_tree())
+	var stamp := int(unit.unit_properties.get("shot_round", -1))
+	var open := CoreActivation.session_open(unit.unit_id)
+	print("ATTACK OUTCOME ", [melee, refuse, manual, stamp, targets, open, unit.is_activated, _resolved.size(), replies])
+	assert_bool(_log_text().contains("free roll:")).is_equal(manual)
+	assert_int(stamp).is_equal(-1 if melee or refuse else 1)
+	assert_array(targets).contains_exactly([] if refuse else [not manual])
+	assert_object(CoreActivation.last_target).is_null()
+	assert_bool(open).is_equal(refuse)
+	assert_bool(unit.is_activated).is_equal(not refuse)
+	assert_int(_resolved.size()).is_equal(0 if refuse else 1)
+	assert_array(replies).contains_exactly([] if refuse else ["Watchers"])
+
+
+func test_shot_during_charge_stays_open() -> void:
+	await _attack_outcome(false, true, false)
+
+
+func test_manual_shot_spends_the_action() -> void:
+	await _attack_outcome(false, false, true)
+
+
+func test_resolved_volley_stamps_the_shot() -> void:
+	await _attack_outcome(false, false, false)
+
+
+func test_resolved_melee_has_no_shot_stamp() -> void:
+	await _attack_outcome(true, false, false)
 
 
 func test_cancel_targeting_then_decline_the_optional_shot() -> void:

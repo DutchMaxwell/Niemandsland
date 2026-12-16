@@ -189,6 +189,17 @@ fn live_grant_targets_only_missing_members_in_order() {
 }
 
 #[test]
+fn defensive_grants_keep_their_indices_and_only_once_records_at_73() {
+    let rows = [
+        ("Regeneration(5+)", "once"), ("Evasive", "once"), ("Regeneration", "round"),
+        ("Melee Evasion", "once"), ("Regeneration Aura", "once"), ("Regeneration", "once"),
+        ("Evasive", "game"), ("Melee Evasion Aura", "once"),
+    ].map(|(rule, duration)| (rule.to_owned(), duration.to_owned()));
+    assert_eq!(defensive_grants(&rows, 72), (vec![], vec![]));
+    assert_eq!(defensive_grants(&rows, 73), (vec![1, 3], vec![0, 5]));
+}
+
+#[test]
 fn spell_refresh_ignores_only_live_metadata_from_epoch_95() {
     use serde_json::json;
     let rec = json!({"spell": "Mark", "hit_mod": 1, "used": true});

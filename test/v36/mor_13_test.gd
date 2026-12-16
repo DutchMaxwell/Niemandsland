@@ -165,3 +165,22 @@ func test_lending_indices_match_the_table_for_both_sides_and_sight_epochs() -> v
 					else ["hero", "helper", "cell", "dual"])
 	caster.unit_properties.erase("attached_heroes")
 	hero.unit_properties.erase("attached_to")
+
+
+func test_nearest_first_draw_keeps_equal_distance_members_in_roster_order() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var table := _hidden_table()
+	var solo: SoloController = table.solo
+	var near := _unit(2, "near", 5)
+	near.casts_current = 1
+	var held := _unit(2, "held", 1)
+	held.unit_properties.ambush_reserve = true
+	var cell := _unit(2, "cell", 12.01)
+	cell.unit_properties.special_rules = ["Spell Accumulator(2)"]
+	for u in [_unit(2, "tie", -10), near, held, cell]:
+		solo.army_manager.game_units[u.unit_id] = u
+	var pool := solo._aura_casters(2, table.caster, table.caster)
+	var paid := SoloController._draw_aura_tokens(pool, 4)
+	var balance := func(row): return [row.unit.unit_id, row.tokens]
+	assert_array(pool.map(balance)).is_equal([["near", 1], ["helper", 2], ["tie", 2]])
+	assert_array(paid.map(balance)).is_equal([["near", 1], ["helper", 2], ["tie", 1]])

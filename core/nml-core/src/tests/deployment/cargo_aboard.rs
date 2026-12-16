@@ -1,5 +1,25 @@
 use super::*;
 
+    #[test]
+    fn passenger_exit_includes_the_far_edge_at_six_inches_and_never_partially_exits() {
+        // GF 3.6.1 p.2 Transport. 12 mm formation gap + 140.4 mm diameter = 6 inches.
+        let slots = |radii: &[f64]| passenger_exit([0.0; 3], 0.016, 0.0, radii, &[]);
+        assert_eq!(slots(&[0.0702]), [[0.0982, 0.0, 0.0]]);
+        assert!(slots(&[0.07020001]).is_empty());
+        assert_eq!(slots(&[0.016]), [[0.044, 0.0, 0.0]]);
+        assert!(slots(&[0.016, 0.0705]).is_empty());
+    }
+
+    #[test]
+    fn passenger_exit_tries_the_positive_angle_first_and_respects_earlier_bases() {
+        let exit = |radii: &[f64], blocks: &[([f32; 3], f64)]| passenger_exit([0.0; 3], 0.016, 0.0, radii, blocks);
+        let pair = exit(&[0.016, 0.016], &[]);
+        assert_eq!(pair.len(), 2);
+        assert!(pair[1][2] > 0.0);
+        assert_eq!(exit(&[0.016], &[(pair[0], 0.016)]), [pair[1]]);
+        assert!(exit(&[0.016], &[([0.0; 3], 0.5)]).is_empty());
+    }
+
     // ---- EPOCH_126_DEPLOY_CARGO_ABOARD. Transport(X) (GF Core Rules v3.6.0): "May transport up to X friendly models or
     //      Heroes with up to Tough(6), and non-Heroes with up to Tough(3) which occupy 3 spaces each. Transports may
     //      deploy with units inside". The table fills each transport counting SPACES (`deploy_fill` with
