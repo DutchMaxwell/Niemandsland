@@ -4775,17 +4775,17 @@ static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, b
 ## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches. `h`: the caller's open board (it
 ## frees it), 0 = capture one here.
 static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float, gap_in: float, h := 0) -> Dictionary:
-	var nearest := sc.nearest_charge_vector(unit, target)
-	var probe: bool = float(nearest.get("gap", INF)) != INF and nearest.get("dir", Vector2.ZERO) != Vector2.ZERO
 	var own := h == 0
 	if own:
 		h = capture_sc(sc)
 	var r: Dictionary = {}
 	if h != 0:
-		r = sc._core_node_ready().charge_gate(h, unit.unit_id, target.unit_id, band_in, gap_in, sc.unit_centre(unit),
+		var core: Object = sc._core_node_ready()
+		var probe: bool = core.charge_needs_probe(h, unit.unit_id, target.unit_id)
+		r = core.charge_gate(h, unit.unit_id, target.unit_id, band_in, gap_in, sc.unit_centre(unit),
 			sc.unit_centre(target), probe, AiActRecorder.rules_epoch)
 		if own:
-			sc._core_node_ready().release(h)
+			core.release(h)
 	if not bool(r.get("ok", false)):
 		return {"ok": false, "clause": "core", "probed": false, "reachable": false, "effective_band_in": band_in,
 			"reason": str(r.get("reason", "the core could not read the board"))}
