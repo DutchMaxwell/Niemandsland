@@ -1,0 +1,21 @@
+{
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "activations",
+    0,
+    "models",
+    0,
+    "pts",
+    1
+   ],
+   "value": [
+    -0.4625,
+    -0.2471
+   ]
+  }
+ ],
+ "expect": "activation 1 model 0 point 1",
+ "fault": "Model 0 of activation 1 ends its first leg 1 inch (0.0254 m) further along x."
+}

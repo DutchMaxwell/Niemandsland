@@ -652,8 +652,8 @@ func activate_next_ai_unit() -> GameUnit:
 			_:
 				last_report = _act(unit, start)
 				if bool(start.get("idle_shaken", false)):
-					# The mandatory flight happened; a Shaken aircraft still spends the activation recovering.
-					last_report.merge({"idle_shaken": true, "shoot": false, "can_shoot": false}, true)
+					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
+					last_report["idle_shaken"] = true
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
@@ -2930,13 +2930,16 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	_move_extra = {"aircraft": true, "large": true}
 	_aircraft_move(unit, dir2, move_in)
 	_move_extra = {}
-	report["action"] = AiDecision.Action.ADVANCE
+	# The core's action limits (GF Core Rules v3.6.1 pp. 1–2, Aircraft and Shaken): Advance only, even Shaken; a
+	# Shaken aircraft stays idle after its mandatory move, so no shot.
+	var gate := CoreActivation.action_gate(unit, AiDecision.Action.ADVANCE, true, true, false)
+	report["action"] = int(gate.action)
 	report["aircraft"] = true   # main narrates "flies" and skips ground-move framing
 	report["moved"] = true
 	# Post-move targeting/shooting exactly like a ground advance: nearest valid target from the NEW
 	# position; the aircraft's own shooting suffers no penalty (the -12" applies only AGAINST it).
-	if unit.is_shaken:
-		return report   # the mandatory move happened; a Shaken aircraft still spends the turn recovering
+	if not bool(gate.shoot):
+		return report
 	var target_unit := nearest_human_unit(unit)
 	if target_unit == null:
 		return report
@@ -5018,10 +5021,11 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 ## `caster_unit`, in line of sight (v3.5.1: "Models within 18\" in line of sight of the caster's
 ## unit may spend any number of spell tokens"); from rules 3.6 (EPOCH_73_V36, lead ruling D-SPELL-LOS)
 ## the reach alone decides, seen or not. `exclude` drops the casting member itself (the ±1
-## comes from OTHER models). Returns [{unit, tokens}] nearest-first (a deterministic draw order).
+## comes from OTHER models). `priced` maps a member's instance id to the tokens the core's cast price left it
+## (`NmlCore.spell_cast_price`). Returns [{unit, tokens}] nearest-first (a deterministic draw order).
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
-func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array:
+func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced := {}) -> Array:
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
 	var from := unit_centre(caster_unit)
 	# A Shaken battery cannot lend. The core distinguishes it from a real caster's own tokens.
@@ -5045,7 +5049,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
 			var id := member.get_instance_id()
 			var centre := unit_centre(member if member.models.size() > 0 else host)
-			rows.append({"host": host, "unit": member, "id": id, "tokens": member.casts_current,
+			rows.append({"host": host, "unit": member, "id": id, "tokens": int(priced.get(id, member.casts_current)),
 				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit,
 				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
