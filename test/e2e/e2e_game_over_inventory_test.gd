@@ -72,6 +72,7 @@ func test_face_off_summary_has_rounds_objectives_and_verdict() -> void:
 	var want := ["%d rounds played." % _main.SOLO_GAME_ROUNDS, "Objectives held:", "You: 1", "NACHTMAHR: 1", "Neutral: 1"]
 	assert_array(_missing(want)).override_failure_message("summary lines missing: %s" % str(_missing(want))).is_empty()
 	assert_bool(_text().contains("Mission VP")).is_false()
+	assert_bool(_text().contains("this table counts surviving models")).is_false()
 	assert_str(_text().substr(_text().rfind("\n") + 1)).is_equal("Draw")
 
 
@@ -83,11 +84,38 @@ func test_vp_mission_shows_the_ledger_block() -> void:
 	assert_array(_missing(["Mission VP (decides):", "You: 6", "NACHTMAHR: 5", "You win"])).is_empty()
 
 
-func test_no_markers_line_when_the_table_has_none() -> void:
+func test_no_markers_line_when_the_table_has_none(
+		computer: int, ours: int, theirs: int, verdict: String,
+		test_parameters := [[2, 1, 4, "NACHTMAHR claims the field."], [1, 4, 1, "You win"]]) -> void:
+	_main.solo_ai_slots = {computer: true}
 	_main.terrain_overlay.update_objectives([], [])
 	SoloController.mission_reset("end", {})
+	var table := SkirmishTable.new()
+	table.main = _main
+	table.unit("gf", 1, "Blue", 1, 6, -8, 0)
+	var red := table.unit("gf", 2, "Red", 5, 1, 8, 0)
+	(red.models[0] as ModelInstance).is_alive = false
 	await _show()
-	assert_bool(_text().contains("No objective markers were on the table.")).is_true()
+	assert_str(_text()).contains("No objective markers were on the table.")
+	var log_lines := PackedStringArray()
+	for entry in _main.battle_log.entries():
+		log_lines.append(entry["text"])
+	for text: String in [_text(), "\n".join(log_lines)]:
+		assert_str(text).contains("No objective markers were on the table.")
+		assert_str(text).contains("this table counts surviving models")
+		assert_str(text).contains("OPR missions always use markers")
+		assert_str(text).contains("You: %d" % ours)
+		assert_str(text).contains("NACHTMAHR: %d" % theirs)
+		assert_str(text).contains(verdict)
+
+
+func test_no_markers_does_not_override_a_vp_mission() -> void:
+	_main.terrain_overlay.update_objectives([], [])
+	SoloController.mission_reset("round_vp", {})
+	SoloController.mission_vp = [4, 2]
+	await _show()
+	assert_str(_text()).contains("You win")
+	assert_bool(_text().contains("this table counts surviving models")).is_false()
 
 
 func test_ok_closes_the_summary_and_hands_over_to_the_sharing_prompt() -> void:
