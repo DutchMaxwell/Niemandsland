@@ -119,8 +119,8 @@ const _S06_STEPS := [
 		"rule": "p.9", "all": [
 			{"check": "counter_at_least", "args": {"key": "strike:target", "n": 1}},
 			{"check": "counter_grew", "args": {"key": "continue"}}]},
-	{"id": "consolidate", "text": "The winner consolidates — read the log, then press Continue.",
-		"rule": "p.10", "all": [
+	{"id": "consolidate", "text": "If both squads survive, the chargers move back until the squads are 1\" apart, if possible. Otherwise the survivor may move up to 3\". Check the Battle Log, then press Continue.",
+		"rule": "p.1", "all": [
 			{"check": "counter_at_least", "args": {"key": "log:consolidate", "n": 1}},
 			{"check": "counter_grew", "args": {"key": "continue"}}]},
 ]
