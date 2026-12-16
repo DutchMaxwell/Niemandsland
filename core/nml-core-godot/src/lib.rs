@@ -887,6 +887,13 @@ impl NmlCore {
             held, ride_held.try_to::<bool>().ok(), ai)
     }
 
+    #[func]
+    fn passenger_action(&self, fits: bool, placed: bool, has_foe: bool, preferred_move: i64) -> VarDictionary {
+        let report = nml_core::sim::passenger_action(fits, placed, has_foe, preferred_move);
+        vdict! { "disembarked" => report.disembarked, "action" => report.action,
+            "shoot" => report.shoot, "can_shoot" => report.shoot }
+    }
+
     /// Ask for the same board facts lazily. Gap and sight providers can call this core
     /// again, so keep no borrow of the instance while sampling them.
     #[func(gd_self)]

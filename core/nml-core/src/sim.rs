@@ -7780,6 +7780,24 @@ pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, targe
     (indirect && waiver) || own_grant || target_grant
 }
 
+/// First Solo activation aboard a transport (GF 3.6.1 pp. 1–2, Solo p. 60).
+/// Only an actual exit moves the activation origin from storage to the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PassengerAction {
+    pub disembarked: bool,
+    pub action: i64,
+    pub shoot: bool,
+}
+
+/// The AI supplies its move preference (currently Advance) and picks the foe.
+/// A squad without a target still exits if possible. The shot flag requests
+/// the normal volley checks at the exit, including range and line of sight.
+pub fn passenger_action(fits: bool, placed: bool, has_foe: bool, preferred_move: i64) -> PassengerAction {
+    let disembarked = fits && placed;
+    let action = if disembarked && has_foe { preferred_move } else { HOLD };
+    PassengerAction { disembarked, action, shoot: action == ADVANCE }
+}
+
 /// The shooting fields of the table's settled action intent.
 pub struct FireIntent {
     pub kind: i64,
@@ -15930,6 +15948,19 @@ mod d6a_tests {
         // RED for the whole rung: answering `alive` instead of `sighted` gives
         // the count this port drew before D6a, and it is a different number.
         assert_ne!(bearer_scaled_attacks(&rifle, 5, 5, 3, None), bearer_scaled_attacks(&rifle, 5, 5, 5, None));
+    }
+
+    #[test]
+    fn passenger_action_needs_a_real_exit_before_the_shot_window() {
+        let aboard = PassengerAction { disembarked: false, action: HOLD, shoot: false };
+        assert_eq!(passenger_action(false, false, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(false, true, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(true, false, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(true, true, false, ADVANCE), PassengerAction { disembarked: true, ..aboard });
+        assert_eq!(passenger_action(true, true, true, ADVANCE),
+            PassengerAction { disembarked: true, action: ADVANCE, shoot: true });
+        assert_eq!(passenger_action(true, true, true, RUSH),
+            PassengerAction { disembarked: true, action: RUSH, shoot: false });
     }
 
     #[test]
