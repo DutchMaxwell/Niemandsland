@@ -139,6 +139,10 @@ pub struct TableMod {
     pub grants_rule: String,
     pub scope: String,
     pub attackers: bool,
+    /// `duration` — the "once" rows are the spend pick's key; "" / "round" / "game" never spend.
+    pub duration: String,
+    /// `used` — from `EPOCH_73_V36` an unused once Regeneration grant is kept by the spend pick.
+    pub used: bool,
 }
 
 /// A mechanical table record keeps the full beneficiary and duration strings
@@ -313,6 +317,38 @@ pub fn defensive_grants(records: &[(String, String)], epoch: u32) -> (Vec<usize>
         }
     }
     (attacked, regen)
+}
+
+/// `_solo_spend_once_mods` (main.gd:5863-5886) as a pure answer: per role in order the records
+/// `AiSpell.mods_for` reads (an unknown name reads nothing), minus `keep_spell`'s own spell, minus
+/// everything outside a non-empty `only`, and — while `attacking` — the attacked-only grants and
+/// an unused Regeneration (GF 3.6.1 p.2, gated at `EPOCH_73_V36`). Only "once" rows go, equal rows
+/// once, as the ORIGINAL record indices in spend order.
+pub fn spend_once_ids(
+    records: &[TableMod], roles: &[String], melee: bool, keep_spell: &str, attacking: bool,
+    only: &[TableMod], epoch: u32,
+) -> Vec<usize> {
+    let mut spent: Vec<usize> = Vec::new();
+    for name in roles {
+        let Some(role) = table_role(name) else { continue };
+        let matching: Vec<usize> = records.iter().enumerate()
+            .filter(|(_, r)| table_matches(r, role, melee, false)).map(|(i, _)| i).collect();
+        if matching.is_empty() { continue; }
+        let rows: Vec<_> = matching.iter()
+            .map(|&i| (records[i].grants_rule.clone(), records[i].duration.clone())).collect();
+        let (attacked, regen) = defensive_grants(&rows, epoch);
+        for (mi, &i) in matching.iter().enumerate() {
+            let r = &records[i];
+            if !keep_spell.is_empty() && r.spell == keep_spell { continue; }
+            if !only.is_empty() && !only.contains(r) { continue; }
+            if attacking && attacked.contains(&mi) { continue; }
+            if r.duration == "once" && !spent.iter().any(|&s| records[s] == *r) {
+                if regen.contains(&mi) && !r.used { continue; }
+                spent.push(i);
+            }
+        }
+    }
+    spent
 }
 
 /// DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
