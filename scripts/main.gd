@@ -2459,8 +2459,7 @@ func _solo_side_has_eligible(slot: int) -> bool:
 ## table, round 1 included: below EPOCH_136 the opening sweeps once BEFORE any Rapid Ambush arrival, from 136 after
 ## them (the core's order). Below 73 the first sweep stays round 2's. The existing line names the rule per carrier.
 func _solo_growth_round_one() -> void:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		_solo_growth_round_start()
+	_solo_growth_round_start(true)
 
 
 ## EPOCH_136_ROUND_START_ORDER: the round-1 Growth sweep the human-vs-AI opening still owes after its Rapid Ambush beat.
@@ -19145,42 +19144,35 @@ func _solo_growth_markers(unit: GameUnit, rule_name: String) -> int:
 
 ## Round-start accrual: +1 marker per per_round growth rule while the unit stands and isn't Shaken
 ## (both sides — the state is deterministic bookkeeping; the log names every tick).
-func _solo_growth_round_start() -> void:
+func _solo_growth_round_start(opening := false) -> void:
 	if opr_army_manager == null:
 		return
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() == 0 or SoloController.unit_in_reserve(gu):
+	var core := CoreActivation.rules_core()
+	for gu in opr_army_manager.get_all_game_units():
+		if gu == null:
 			continue
-		# AIG-G2 R2 (EPOCH_73_V36): a living joined hero ticks the marker of his OWN rule; below 73 attached units skip.
-		if gu.has_method("is_attached") and gu.is_attached() and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-			continue
-		var host_shaken: bool = gu.is_attached() and (gu.get_attached_to() as GameUnit).is_shaken
+		var host := gu.get_attached_to() as GameUnit
+		var flags := {"alive": gu.get_alive_count() > 0, "reserve": SoloController.unit_in_reserve(gu),
+			"attached": host != null, "shaken": gu.is_shaken, "host_shaken": host != null and host.is_shaken}
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers"):
-			var ed := e as Dictionary
-			var sp: Dictionary = ed.get("params", {})
-			if not bool(sp.get("per_round", false)):
-				continue
-			var n := str(ed["name"])
+			var n := str(e["name"])
 			var key := "growth_%s" % n.to_snake_case()
-			var cur := int(gu.unit_properties.get(key, 0))
-			var cap := int(sp.get("max_markers", 4))
-			# v3.5.3: Shaken BLOCKS the round's marker, it no longer removes the ones already earned —
-			# so the skip sits here (per carrier, after the state is read) and says so, instead of
-			# skipping the unit wholesale in silence (rules-must-log: a blocked tick is a rule at work).
-			if gu.is_shaken or host_shaken:
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.GENERAL, "%s: %s is Shaken — no marker this round (keeps %d/%d)" % [
-						n, gu.get_name(), cur, cap], _solo_is_ai_unit(gu))
+			var award: Dictionary = core.growth_round_award(AiActRecorder.rules_epoch, opening, flags,
+				e.get("params", {}), int(gu.unit_properties.get(key, 0)))
+			if award.is_empty():
 				continue
-			if cur < cap:
-				gu.unit_properties[key] = cur + 1
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.GENERAL, "%s: %s gains a marker (%d/%d)" % [
-						n, gu.get_name(), cur + 1, cap], _solo_is_ai_unit(gu))
-			elif battle_log != null:
-				_log_rule_event(BattleLog.Category.GENERAL, "%s: %s is at the cap — no further marker (%d/%d)" % [
-					n, gu.get_name(), cur, cap], _solo_is_ai_unit(gu))
+			var line: String
+			match award.reason:
+				"gain":
+					gu.unit_properties[key] = award.after
+					line = "%s: %s gains a marker (%d/%d)"
+				"shaken":
+					line = "%s: %s is Shaken — no marker this round (keeps %d/%d)"
+				"cap":
+					line = "%s: %s is at the cap — no further marker (%d/%d)"
+			if battle_log != null:
+				_log_rule_event(BattleLog.Category.GENERAL,
+					line % [n, gu.get_name(), award.after, award.cap], _solo_is_ai_unit(gu))
 
 
 ## On-kill accrual (Defensive Frenzy: "place one marker when it fully destroys an enemy unit"). AIG-G2 R2
