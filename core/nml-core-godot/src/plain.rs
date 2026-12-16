@@ -249,6 +249,8 @@ pub fn table_mod(d: &VarDictionary) -> nml_core::mods::TableMod {
         grants_rule: dtext(d, "grants_rule"),
         scope: dtext(d, "scope"),
         attackers: dtext(d, "beneficiary") == "attackers",
+        duration: dtext(d, "duration"),
+        used: dflag(d, "used"),
     }
 }
 

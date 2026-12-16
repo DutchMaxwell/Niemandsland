@@ -638,27 +638,22 @@ func activate_next_ai_unit() -> GameUnit:
 		last_report = {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
 			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
 			"dist_in": INF, "dangerous_models": 0, "idle_shaken": false, "lesson_hold": true}
-	elif unit.is_shaken:
-		# OPR (p.10): a Shaken unit spends its activation idle, which lets it recover. An AIRCRAFT still
-		# makes its MANDATORY straight move first (GF v3.5.1: the move happens even Shaken, and it does
-		# not break the staying-idle requirement) — _act_aircraft skips targeting/shooting while Shaken.
-		if is_aircraft(unit):
-			last_report = _act(unit)
-			last_report["idle_shaken"] = true
-			last_report["shoot"] = false
-			last_report["can_shoot"] = false
-		else:
-			last_report = {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
-				"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
-				"dist_in": INF, "dangerous_models": 0, "idle_shaken": true}
-	elif army_manager != null and army_manager.transport_of(unit) != null:
-		# #230 (official Solo rules p.58): "units inside must always disembark on their
-		# first activation (if possible)" — the exit is an Advance move action (#209
-		# semantics), so the shot window stays open; Shaken cargo idles inside (rules
-		# priority: Shaken forbids actions — the branch above wins).
-		last_report = _act_disembark(unit)
 	else:
-		last_report = _act(unit)
+		# The rules core picks the compulsory start (CoreActivation.solo_activation_start): a Shaken unit idles to
+		# recover, a ready passenger tries its exit, an Aircraft flies even Shaken; the lesson hold above stays first.
+		var start := CoreActivation.solo_activation_start(self, unit)
+		match str(start.get("route", "")):
+			"idle":
+				last_report = {"unit": unit, "target": null, "action": int(start["action"]),
+					"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
+					"dist_in": INF, "dangerous_models": 0, "idle_shaken": true}
+			"disembark":
+				last_report = _act_disembark(unit)
+			_:
+				last_report = _act(unit, start)
+				if bool(start.get("idle_shaken", false)):
+					# The mandatory flight happened; a Shaken aircraft still spends the activation recovering.
+					last_report.merge({"idle_shaken": true, "shoot": false, "can_shoot": false}, true)
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
@@ -1663,18 +1658,17 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 	return best
 
 
-func _act(unit: GameUnit) -> Dictionary:
+func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# A charge with no travel still owns a fresh activation budget: its snap may
 	# not spend movement left by the previous unit or previous round.
 	last_move_budget_in = 0.0
 	last_move_paths.clear()
 	var report := ActIntent.blank_report(unit)   # {text, travels} rule_notes — every applied special rule surfaces in the battle log
-	if alive_positions(unit).is_empty():
-		return report
-	# Aircraft (GF v3.5.1, system-scoped): mandatory straight Advance on an EV-picked strafing lane —
-	# a completely separate action shape (no decision tree, no objectives, no charge).
-	if is_aircraft(unit):
-		return _act_aircraft(unit, report)
+	var route := str((start if not start.is_empty() else CoreActivation.solo_activation_start(self, unit, false)).route)
+	if route != "ground":   # the core's start; empty holds, flight is its own straight Advance (no tree, no charge)
+		if route != "empty" and route != "flight":
+			push_error("SoloController._act: no ground start for %s: %s" % [unit.get_name(), start])
+		return _act_aircraft(unit, report) if route == "flight" else report
 	# REGROUP (GF v3.5.1 p.7, mandatory): "If a model is not in coherency with its unit at the beginning of
 	# its activation, then you must take an action so that the model gets back into coherency." A unit torn
 	# by CASUALTIES starts its activation split (the only coherency class movement can't prevent) — its
@@ -4768,54 +4762,29 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 ## own_slot/other_slot define the perspective — side "friendly" draws from own_slot.
 func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
 	var target_spec: Dictionary = entry.get("target", {})
-	var side := str(target_spec.get("side", "enemy"))
-	var range_in := float(entry.get("range_in", 0))
-	var pool_slot: int = own_slot if side == "friendly" else other_slot
-	var from := unit_centre(unit)
-	# Wave B — Spell Conduit (army-book): "casters within 12\" that are from other friendly
-	# units may cast spells as if they were in this model's position" — every friendly
-	# conduit bearer within 12\" of the caster is an ALTERNATIVE origin for range + sight.
-	# No conduits on the table → origins = [caster] and the walk below is byte-identical.
-	var origins: Array = [unit]
-	for c0 in army_manager.get_game_units_for_player(own_slot):
-		var co := c0 as GameUnit
-		if co == null or co == unit or co.is_destroyed() or unit_in_reserve(co):
-			continue
-		if not (co.has_special_rule("Spell Conduit") \
-				or not RulesRegistry.unit_rules_of_primitive(co, "Spell Conduit").is_empty()):
-			continue
-		# Design #824 §4 PR 1: the reach comes from the rule's OWN range_in param,
-		# not the shared hardcoded battery constant (same number today, a
-		# divergence the moment the registry value moves; fallback keeps the
-		# pre-map byte-identical behaviour).
-		if CoreActivation.melee_gap_in(unit, co) <= float(RulesRegistry.unit_param(co,
-				"Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN)):
-			origins.append(co)
-	var out: Array = []
-	for c in army_manager.get_game_units_for_player(pool_slot):
-		var cu := c as GameUnit
-		if cu == null or cu.is_destroyed() or unit_in_reserve(cu):
-			continue
-		if cu.has_method("is_attached") and cu.is_attached():
-			continue   # a joined hero is part of its host unit — the unit is the target
-		# NML-206: range is measured BASE EDGE to base edge (nearest models), not centre-to-centre —
-		# the centre reading rejected legal targets on wide units (maintainer live-test finding).
-		if cu != unit:
-			# Rules 3.6 (D-SPELL-LOS): from EPOCH_73_V36 sight binds only when
-			# the entry says so; below the epoch every spell still needs it.
-			var sight_required: bool = bool(entry.get("needs_los", false)) \
-					or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36
-			var reachable := false
-			for o in origins:
-				var ou := o as GameUnit
-				if cu == ou or (CoreActivation.melee_gap_in(ou, cu) <= range_in \
-						and (not sight_required or _has_los(ou, cu))):
-					reachable = true
-					break
-			if not reachable:
-				continue
-		out.append(cu)
-	return out
+	var friendly := str(target_spec.get("side", "enemy")) == "friendly"
+	var pool_slot: int = own_slot if friendly else other_slot
+	# Roster order: the caster's side, then the pool. Every friendly Spell Conduit bearer (army book)
+	# carries its own reach as conduit_in; the core picks the origins and walks the targets.
+	var units: Array = army_manager.get_game_units_for_player(own_slot)
+	if pool_slot != own_slot:
+		units.append_array(army_manager.get_game_units_for_player(pool_slot))
+	var stray := not units.has(unit)   # a caster outside the roster is an origin, never a target
+	if stray:
+		units.append(unit)
+	var rows := []
+	for u: GameUnit in units:
+		var row := {"side": -1 if stray and u == unit else int(u.unit_properties.get("player_id", 0)),
+			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
+			"reserve": unit_in_reserve(u), "attached": u.is_attached()}
+		if u.has_special_rule("Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
+			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
+		rows.append(row)
+	var request := {"caster": units.find(unit), "own": own_slot, "other": other_slot, "friendly": friendly,
+		"range_in": float(entry.get("range_in", 0)), "needs_los": bool(entry.get("needs_los", false)),
+		"epoch": AiActRecorder.rules_epoch}
+	var sight := func(o: int, t: int) -> bool: return _has_los(units[o], units[t])
+	return Array(CoreActivation.rules_core().table_spell_targets(rows, request, sight)).map(func(i: int): return units[i])
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.

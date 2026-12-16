@@ -98,6 +98,7 @@ func test_compulsory_start_matches_the_live_activation_before_target_selection()
 		var aboard := sc.army_manager.transport_of(actor) != null
 		var placed := not SoloController.alive_positions(actor).is_empty()
 		var inches := SoloController.aircraft_move_in(actor)
+		var door := CoreActivation.solo_activation_start(sc, actor)
 		assert_object(sc.activate_next_ai_unit()).is_same(actor)
 		var report := sc.last_report
 		var flight: bool = row[4] == "flight"
@@ -116,6 +117,8 @@ func test_compulsory_start_matches_the_live_activation_before_target_selection()
 			continue
 		var answer: Dictionary = core.solo_activation_start(row[0], flying, aboard, placed, inches)
 		assert_str(answer.route).is_equal(row[4])
+		# The live caller's door packs the same inputs the observation above read.
+		assert_dict(door).override_failure_message(str(row)).is_equal(answer)
 		assert_bool(answer.idle_shaken).is_equal(report.get("idle_shaken", false))
 		assert_float(answer.flight_in).is_equal(sc.last_move_budget_in)
 		assert_bool(answer.has("action")).is_equal(row[4] not in ["ground", "disembark"])
