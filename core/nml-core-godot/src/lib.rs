@@ -3930,6 +3930,25 @@ impl NmlCore {
         out
     }
 
+    /// Pool indices into the supplied member walk. Only old sight checks call back into the table.
+    #[func]
+    fn spell_lenders(&self, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable) -> PackedInt64Array {
+        let rows: Vec<_> = members.iter_shared().map(|v| {
+            let r = v.try_to::<VarDictionary>().unwrap_or_default();
+            let flag = |k: &str| plain::flag(&r.get(k).unwrap_or_default());
+            nml_core::sim::SpellLender {
+                id: plain::int(&r.get("id").unwrap_or_default()),
+                tokens: plain::int(&r.get("tokens").unwrap_or_default()),
+                d: plain::num(&r.get("d").unwrap_or_default()),
+                host_live: flag("host_live"), held: flag("held"), live: flag("live"),
+                caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
+            }
+        }).collect();
+        nml_core::sim::spell_lenders(&rows, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
+            plain::flag(&sight.call(&[(i as i64).to_variant()]))
+        }).into_iter().map(|i| i as i64).collect()
+    }
+
     /// Defaults for callers without a per-caster registry value.
     #[func]
     fn spell_defaults(&self) -> VarDictionary {
