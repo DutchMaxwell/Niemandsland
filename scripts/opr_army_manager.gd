@@ -2447,25 +2447,27 @@ func start_game() -> void:
 	set_game_phase(GamePhase.PLAYING)
 
 
-## A confirmed local replacement retires just this seat. Models live under the
+## A confirmed replacement retires just this seat. Models live under the
 ## object manager, so replacing the army tray alone leaves them in play.
 func retire_army(player_id: int) -> void:
-	for unit in armies[player_id].units:
-		var gu := get_game_unit(unit)
-		if gu != null:
-			game_units.erase(gu.unit_id)
-			var regiment: Regiment = regiments.get(gu.unit_id)
-			if regiment != null and is_instance_valid(regiment.tray):
-				object_manager._remove_from_selection(regiment.tray)
-				regiment.tray.queue_free()
-			regiments.erase(gu.unit_id)
-		for model in unit_to_models.get(unit, []):
-			model_to_unit.erase(model)
-			if is_instance_valid(model):
-				object_manager._remove_from_selection(model)
-				model.queue_free()
-		unit_to_models.erase(unit)
-		unit_to_game_unit.erase(unit)
+	# Loaded and remote models are registered by GameUnit, without import mappings.
+	for gu in get_game_units_for_player(player_id):
+		game_units.erase(gu.unit_id)
+		var regiment: Regiment = regiments.get(gu.unit_id)
+		if regiment != null and is_instance_valid(regiment.tray):
+			object_manager._remove_from_selection(regiment.tray)
+			regiment.tray.queue_free()
+		regiments.erase(gu.unit_id)
+		for model in gu.models:
+			if is_instance_valid(model.node):
+				model_to_unit.erase(model.node)
+				object_manager._remove_from_selection(model.node)
+				model.node.queue_free()
+	var army: OPRApiClient.OPRArmy = armies.get(player_id)
+	if army != null:
+		for unit in army.units:
+			unit_to_models.erase(unit)
+			unit_to_game_unit.erase(unit)
 	_session_spells.erase(player_id)
 
 
