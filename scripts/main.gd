@@ -2848,20 +2848,22 @@ func _solo_secret_default_kinds() -> Array:
 	return SoloController.secret_assign(pts, table.table_size.x * 12.0, table.table_size.y * 12.0)
 
 
-## Smash & Grab (GF v3.5.1 p.27 / AoF v3.5.1 p.26: "the defender must set up a total of D3+2 objective markers"):
+## Smash & Grab (GF Advanced v3.6.0 p.26 / AoF v3.5.1 p.26: "the defender must set up a total of D3+2 objective markers"):
 ## the DEFENDER places ALL the markers. The hand flow lets the human place them before the roll-off, so a
 ## human who turns out to be the attacker would have placed the defender's markers. When the AI defends,
 ## the human's markers are dropped and the AI places D3+2 by the rulebook layout (the arena's own draw);
-## a human defender keeps the markers he placed.
+## a human defender keeps hand-placed markers or gets the same seeded layout on an untouched table.
 func _solo_defender_places_markers() -> void:
 	var mission: Dictionary = MissionCatalog.get_mission(_solo_mission_id) if not _solo_mission_id.is_empty() else {}
 	if str((mission.get("markers", {}) as Dictionary).get("placer", "")) != "defender" or terrain_overlay == null \
 			or table == null or map_layout_editor == null:
 		return
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	if solo_controller == null or defender != solo_controller.ai_slot:
+	if solo_controller == null:
 		return
 	var dropped: int = terrain_overlay.get_objectives().size()
+	if defender != solo_controller.ai_slot and (defender != solo_controller.human_slot or dropped > 0):
+		return
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
 	var stamp := core_objectives_generate(solo_controller._core_node_ready(), int(_solo_deploy_fsm.get("seed", 0)), mission,
 		style, terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x,

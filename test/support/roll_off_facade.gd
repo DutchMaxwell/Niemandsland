@@ -41,6 +41,10 @@ func arm_mission(mission_id: String) -> void:
 	_main._solo_mission_id = mission_id
 
 
+func choose_solo_role(role: String, human_roll: int, ai_roll: int) -> void:
+	_main._solo_roles_chosen(role, human_roll, ai_roll)
+
+
 ## The solo toast's text while it shows ("" when hidden or never shown).
 func toast_text() -> String:
 	return _main._solo_toast.text if _main._solo_toast != null and _main._solo_toast.visible else ""
