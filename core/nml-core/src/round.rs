@@ -308,6 +308,21 @@ pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
 }
 
+/// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
+/// live table rows directly. No solo passenger supplement or host folding.
+/// Each row is owner, activated, living models, held in reserve.
+pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
+    let mut left = [0; 2];
+    for &[owner, spent, alive, reserve] in rows {
+        if (1..=2).contains(&owner)
+            && crate::state::live_unit_eligible(spent != 0, alive, None, reserve != 0, None, false)
+        {
+            left[(owner - 1) as usize] += 1;
+        }
+    }
+    (left, next_on_turn(1, left[0], left[1]) == 0)
+}
+
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
 /// the Game": "Once the action has been used, their turn ends and the opposing player's turn starts. This continues until
 /// all units have activated"): the other side while it has a unit left to activate, else `just_acted` again (it keeps
@@ -551,6 +566,16 @@ mod tests {
         assert_eq!(round_opener(1, false, true), 2, "a wiped side yields the first turn");
         assert_eq!(round_opener(2, false, true), 1);
         assert_eq!(round_opener(1, false, false), 1, "nobody left: the side that finished first stays named");
+    }
+
+    #[test]
+    fn hotseat_counts_only_unspent_living_units_outside_reserve_on_the_two_seats() {
+        let mut rows = vec![[1, 0, 3, 1], [1, 1, 4, 0], [2, 0, 0, 0], [3, 0, 2, 0]];
+        assert_eq!(super::hotseat_round(&rows), ([0, 0], true));
+        rows.push([2, 0, 2, 0]);
+        assert_eq!(super::hotseat_round(&rows), ([0, 1], false));
+        rows.extend([[1, 0, 1, 0], [1, 0, 5, 0]]);
+        assert_eq!(super::hotseat_round(&rows), ([2, 1], false));
     }
 
     #[test]
