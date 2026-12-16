@@ -488,6 +488,11 @@ static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:
 	main._solo_core_ai_h = 0
 
 
+## Press a movement-cap row button (ObjectManager.MovementCap) as the player's click runs it.
+static func movement_cap(main: Node, mode: int) -> void:
+	await main._on_movement_cap_pressed(mode)
+
+
 ## A player's drop of `moves` as the drop signal hands it to main
 ## (`ObjectManager.selection_dropped`).
 static func drop(main: Node, moves: Array) -> void:

@@ -4612,19 +4612,19 @@ func clear_all_objects(broadcast: bool = true) -> void:
 	if boundary_visualizer and boundary_visualizer.has_method("clear_all"):
 		boundary_visualizer.clear_all()
 
-	# An emptied table has no moves to prove — the painted trails go with it
+	# An emptied table has no moves to prove — the painted trails and active travel go with it
 	# (single seam: covers the local button AND the remote clear).
 	if move_trails != null:
-		move_trails.clear_all()
+		move_trails.on_table_reset()
 
 
 ## Resets all units to their import positions and clears all markers/status
 ## Unlike clear_all_objects(), this preserves the models
 func sort_table(broadcast: bool = true) -> void:
 	# Sort Table teleports every model back to its import spot — the trails no longer
-	# describe any executed move, so they clear (locally and via the synced re-run).
+	# describe any executed move, so they and the active travel clear (locally and via the synced re-run).
 	if move_trails != null:
-		move_trails.clear_all()
+		move_trails.on_table_reset()
 
 	# Get reference to OPR army manager via Main. Use the absolute path (matches
 	# how this manager resolves its other siblings) instead of a recursive

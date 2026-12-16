@@ -281,13 +281,21 @@ func undo_drop(owner: int, unit_key: String, drop_id: int) -> void:
 	ledger.remove_drop(owner, unit_key, drop_id)
 
 
-## Remove every trail immediately (Shift+T) — visuals only; ledger entries persist.
+## Remove every trail immediately (Shift+T) — visuals only; ledger entries persist and
+## the active free-play travel stays until the trail ends.
 func clear_all() -> void:
 	for rec in _trails:
 		_kill_record_tweens(rec)
 		_release_ribbon(rec["mesh"] as MeshInstance3D)
 		_release_label(rec["label"] as Label3D)
 	_trails.clear()
+
+
+## Table reset (Sort Table, Clear Table, scenario load): remove every trail AND end the
+## active free-play travel so the reset units start fresh.
+func on_table_reset() -> void:
+	clear_all()
+	ledger.clear_active()
 
 
 ## Hide/show all trails (T hotkey + Settings toggle) — the "don't nag" switch from the

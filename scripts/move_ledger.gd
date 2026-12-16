@@ -403,6 +403,11 @@ func note_activation_done(unit_key: String) -> void:
 ## Round advance clears every activation (OPR bookkeeping) — all visible trails end.
 ## Ledger ENTRIES persist (round-tagged) for the later receipt/replay stages.
 func note_round_advance() -> void:
+	clear_active()
+
+
+## End every owner's active trail tracking (round advance / table reset).
+func clear_active() -> void:
 	_active.clear()
 
 
