@@ -314,8 +314,14 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
         let v = [p.bounding, p.vr, p.gs, p.feat, p.buff, p.grant, p.rapid_mark, p.cmd][i];
         if i == 7 { v > 0.0 } else { v != 0.0 }
     });
-    let widened_by = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
-    Allowance { advance: parts[0].total(), rush: parts[1].total(), charge: parts[2].total(), widened_by }
+    let mut widened_by: Vec<String> = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
+    let mut advance = parts[0].total();
+    // GF Core Rules v3.6.1 p.2, Aircraft. Add to the full Advance even when Shaken.
+    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_ADVANCE) && state.aircraft[si] {
+        advance += 30.0;
+        widened_by.push("Aircraft".into());
+    }
+    Allowance { advance, rush: parts[1].total(), charge: parts[2].total(), widened_by }
 }
 
 /// Apply one positive increment in inches to all three bands in their original numeric type.
@@ -5167,6 +5173,26 @@ mod tests {
         assert_eq!(go(ADVANCE, vec![[0.0, 9.0 * INCHES_TO_METERS, 0.0]]), OK, "height is not horizontal");
         assert_eq!(go(HOLD, east(1.0)), refusal("movement mode not declared"));
         assert_eq!(go(ADVANCE, vec![]), refusal("placement does not match the unit's models"));
+    }
+
+    #[test]
+    fn aircraft_advance_adds_thirty_even_when_shaken_from_epoch_152() {
+        let (mut st, statics) = squad_line();
+        let epoch = crate::acts::PENDING_EPOCH_AIRCRAFT_ADVANCE;
+        let fly = |st: &State, e, inches| go_at(st, &statics, &Terrain::default(), e, ADVANCE, east(inches)[0]);
+        let old = refusal("Squad: a model moved 30.0\" - the Advance allowance is 6.0\".");
+        assert_eq!(fly(&st, epoch, 30.0), old, "ordinary unit");
+        st.aircraft[0] = true;
+        assert_eq!(fly(&st, epoch - 1, 30.0), old);
+        assert_eq!(fly(&st, epoch, 36.0), OK);
+        assert_eq!(fly(&st, epoch, 37.0), refusal("Squad: a model moved 37.0\" - the Advance allowance is 36.0\"."));
+        st.shaken[0] = true;
+        assert_eq!(fly(&st, epoch, 36.0), OK);
+        assert_eq!(fly(&st, epoch - 1, 30.0), old);
+        st.bands[0] = Bands { advance: 8.0, rush: 16.0, charge: None };
+        let a = allowance(&statics, &st, 0, Seams { rules_epoch: epoch, ..seams() }, &Terrain::default());
+        assert_eq!((a.advance, a.rush, a.charge), (38.0, 16.0, 16.0));
+        assert_eq!(a.widened_by, ["Aircraft"]);
     }
 
     /// Heightfield plan step 13. A 4 x 4 board of 3 in cells (x, z from -6 to 6 in): the columns at x >= 0 are a 3 in tier, a
