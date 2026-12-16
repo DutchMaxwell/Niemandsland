@@ -4241,6 +4241,7 @@ impl NmlCore {
                 id: plain::int(&r.get("id").unwrap_or_default()),
                 tokens: plain::int(&r.get("tokens").unwrap_or_default()),
                 d: plain::num(&r.get("d").unwrap_or_default()),
+                gap: r.get("gap").map_or(f64::INFINITY, |v| plain::num(&v)),
                 host_live: flag("host_live"), held: flag("held"), live: flag("live"),
                 caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
             }

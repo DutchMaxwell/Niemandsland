@@ -5047,6 +5047,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array
 			var centre := unit_centre(member if member.models.size() > 0 else host)
 			rows.append({"host": host, "unit": member, "id": id, "tokens": member.casts_current,
 				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit,
+				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery, "blocked": blocked.has(id)})
 	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
