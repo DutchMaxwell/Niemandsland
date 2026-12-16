@@ -32,8 +32,15 @@ change. Validate both rosters again on loading the exported save.
 
 | System and books | Ordinary units | Ambush | Scout |
 | --- | --- | --- | --- |
-| Grimdark Future, Battle Brothers against Robot Legions | Battle Brothers against Warriors | Destroyers with Orbital Drop against Guardians with Teleport Jetpack | Pathfinder Snipers against Destroyer Snakes with Elite Vanguard |
-| Age of Fantasy, Wood Elves against Duchies of Vinci | Glade Defenders against Militia | Forest Watch against Assassins | Glade Scouts against Scouts |
+| Grimdark Future, Battle Brothers against Robot Legions | Battle Brothers against Warriors | Destroyers with Orbital Drop against Guardians with Teleport Jetpack | Pathfinders with Forward Sentries against Destroyer Snakes with Elite Vanguard |
+| Age of Fantasy, Saurians on both sides | Geckos on each side | Pterodactyl Riders on each side | Chameleons on each side |
+
+Pathfinder Snipers and the proposed Wood Elves and Duchies of Vinci units lack matching
+miniatures in both the bundled and live catalogues. Pathfinders with Forward Sentries
+keep the same Scout base size. Saurians keep both abilities native. Their models are in
+the live catalogue only, so check both exercises with an empty model cache online and
+offline. If downloads fail, show the connection prompt with Retry and Main menu before
+placing any figures.
 
 The first system exercises purchased grants. The second uses native abilities. Check cost,
 eligibility, formation, models and markers after a save round trip. Keep other special arrivals
