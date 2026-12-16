@@ -380,6 +380,13 @@ pub fn late_once_ids(
     late
 }
 
+/// Human activation gate for the speed role of `spend_once_ids`. GF 3.6.1 p.1 Actions:
+/// Hold does not move. AoF Ogres 3.6.1 Great Musician applies on the next move.
+/// Use the activating member's stamp for the whole chain, independent of Speed Feat.
+pub fn spend_moved_speed_once(current_round: i64, moved_round: i64) -> bool {
+    moved_round == current_round
+}
+
 /// `_solo_spend_once_mods` (main.gd:5863-5886) as a pure answer: per role in order the records
 /// `AiSpell.mods_for` reads (an unknown name reads nothing), minus `keep_spell`'s own spell, minus
 /// everything outside a non-empty `only`, and — while `attacking` — the attacked-only grants and

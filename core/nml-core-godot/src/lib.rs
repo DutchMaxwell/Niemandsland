@@ -4105,6 +4105,12 @@ impl NmlCore {
         out
     }
 
+    /// Whether this human activation spends the chain's once-only speed records.
+    #[func]
+    fn spend_moved_speed_once(&self, current_round: i64, moved_round: i64) -> bool {
+        nml_core::mods::spend_moved_speed_once(current_round, moved_round)
+    }
+
     /// `_solo_spend_once_mods`'s pick as ORIGINAL record indices in spend order (`mods::spend_once_ids`).
     /// A non-dictionary entry keeps its slot as a default record, so the indices stay the table's.
     #[func]
