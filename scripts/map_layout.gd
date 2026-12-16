@@ -196,8 +196,8 @@ var relic_drop_radius_in := 0.0
 var relic_drop_reach_in := 1.0
 signal relic_drop_chosen(world_pos: Vector3)
 signal relic_drop_refused
-## D14.4 (VIP Escort, maintainer choice B): the human defender's ONE click inside either 6" edge band
-## (top + bottom) sets the VIP's starting spot; its z sign is the deploy edge.
+## D14.4 (VIP Escort, maintainer choice B): the human defender's ONE click inside any 6" edge band
+## sets the starting spot. The rules core records the nearest edge.
 var vip_pick_active := false
 const VIP_BAND_IN := 6.0
 signal vip_spot_chosen(spot_in: Vector2)   # table-centred inches
@@ -2903,24 +2903,29 @@ func vip_table_spot(inch_pos: Vector2) -> Vector2:
 	return (inch_pos - centre).rotated(deg_to_rad(grid_rotation_degrees))
 
 
-## The two 6" bands along the table's z edges, as editor-frame polygons (for the shading).
+## Draw the entire perimeter in table coordinates. Shade the corners only once.
 func vip_band_polygons() -> Array:
-	var half_w := table_size_feet.x * 6.0
-	var half_d := table_size_feet.y * 6.0
+	var half := table_size_feet * 6.0
+	var inner := half - Vector2.ONE * VIP_BAND_IN
 	var out: Array = []
-	for z in [[-half_d, -half_d + VIP_BAND_IN], [half_d - VIP_BAND_IN, half_d]]:
+	for band: Rect2 in [
+		Rect2(-half.x, -half.y, 2.0 * half.x, VIP_BAND_IN),
+		Rect2(-half.x, inner.y, 2.0 * half.x, VIP_BAND_IN),
+		Rect2(-half.x, -inner.y, VIP_BAND_IN, 2.0 * inner.y),
+		Rect2(inner.x, -inner.y, VIP_BAND_IN, 2.0 * inner.y),
+	]:
 		var poly := PackedVector2Array()
-		for corner in [Vector2(-half_w, z[0]), Vector2(half_w, z[0]), Vector2(half_w, z[1]), Vector2(-half_w, z[1])]:
+		for corner in [band.position, Vector2(band.end.x, band.position.y), band.end, Vector2(band.position.x, band.end.y)]:
 			poly.append(_relic_world_to_inch(Vector3(corner.x, 0.0, corner.y) * 0.0254))
 		out.append(poly)
 	return out
 
 
-## A click inside either band picks the spot; anything else is refused (the spot must also lie on the table).
 func try_vip_pick(inch_pos: Vector2) -> bool:
 	var spot := vip_table_spot(inch_pos)
-	var half_d := table_size_feet.y * 6.0
-	if not vip_pick_active or not _is_valid_inch_pos(inch_pos) or absf(spot.y) < half_d - VIP_BAND_IN - 0.001:
+	var gaps := table_size_feet * 6.0 - spot.abs()
+	var nearest := minf(gaps.x, gaps.y)
+	if not vip_pick_active or not _is_valid_inch_pos(inch_pos) or nearest < -0.001 or nearest > VIP_BAND_IN + 0.001:
 		vip_pick_refused.emit()
 		return false
 	vip_spot_chosen.emit(spot)
