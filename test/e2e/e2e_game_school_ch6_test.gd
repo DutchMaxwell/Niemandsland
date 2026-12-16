@@ -216,6 +216,40 @@ func _complete_s06(tray_seed: int) -> void:
 	await Boot.settle(get_tree())
 
 
+func test_drag_advice_leaves_the_lesson_clear_and_retires_on_activate(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	_main.core_drag_refused(alpha, true)
+	await Boot.settle(get_tree())
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var advice: Label
+	for child in _main.get_node("UI").get_children():
+		if child is Label and child.text == "Activate Alpha Squad first." and child.is_visible_in_tree():
+			advice = child
+	assert_object(advice).is_not_null()
+	if advice == null:
+		return
+	assert_bool(card.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(advice.get_global_rect())).is_false()
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	assert_bool(is_instance_valid(advice) and advice.is_visible_in_tree()).is_false()
+
+
+func test_activate_preserves_a_newer_notice_for_another_unit(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	Flow.select(_main, alpha)
+	_main.core_drag_refused(alpha, true)
+	_main.core_drag_refused(_find("target"), true)
+	var notice := _main.get_node("UI/SoloActionToast") as Label
+	var replacement := notice.text
+	assert_str(replacement).is_not_equal("Activate Alpha Squad first.")
+	assert_bool(Flow.press(_main, "Activate")).is_true()
+	assert_bool(await _wait_index(1)).is_true()
+	assert_str(notice.text).is_equal(replacement)
+	assert_bool(notice.is_visible_in_tree()).is_true()
+
+
 func test_idle_s06_stays_unfinished(timeout := 60000) -> void:
 	await get_tree().create_timer(3.0).timeout
 	var progress := SpielschuleProgress.new(TEST_CFG)

@@ -3572,6 +3572,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
+	if _scenario_mode and _lesson_drag_unit == gu:
+		_solo_hide_toast()
 	if start_acted:
 		CoreActivation.note_commit(self, gu, "start")
 	_log_rule_event(BattleLog.Category.GENERAL, "%s begins its activation." % gu.get_name())
@@ -3640,7 +3642,15 @@ func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
 		_log_rule_event(BattleLog.Category.MOVEMENT, text)
 	if from_drag:
 		_drag_refusal_logged[text] = round_now
-	_show_toast(text)
+	if _scenario_mode:
+		_solo_show_toast(text, 3.0)   # One notice below the lesson card, even on repeated clicks.
+		_lesson_drag_unit = gu
+	else:
+		_show_toast(text)
+
+
+## Only a successful activation of this unit can retire the current drag advice early.
+var _lesson_drag_unit: GameUnit
 
 
 ## core_drag_refused: refusal sentence -> the round its drag refusal was last logged in.
@@ -7850,6 +7860,15 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 	return [line, lbl]
 
 
+## The first click can precede the lesson card's final text wrap.
+func _position_lesson_notice() -> void:
+	if not _scenario_mode or not is_instance_valid(_solo_toast):
+		return
+	var card := get_node_or_null("UI/LessonCard") as LessonCard
+	_solo_toast.position.y = card.get_rect().end.y + HouseStyle.GAP_ROW \
+		if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
+
+
 ## Transient top-centre toast for AI-action attribution/outcomes (below the AI-turn banner).
 ## `auto_hide_s` > 0 fades the toast on its own (UI audit 2026-07-24: only _solo_show_outcome ever
 ## hid it, so a plain notice — export path, autosave, "no AI lists" — stayed on screen until the
@@ -7869,10 +7888,8 @@ func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, expl
 		_solo_toast.gui_input.connect(_on_solo_toast_gui_input)
 		$UI.add_child(_solo_toast)
 	if _scenario_mode:
-		# The same label is reused after the player dismisses the lesson card.
-		var card := get_node_or_null("UI/LessonCard") as LessonCard
-		_solo_toast.position.y = card.get_rect().end.y + HouseStyle.GAP_ROW \
-			if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
+		_lesson_drag_unit = null   # A newer message must survive the activation.
+		_position_lesson_notice()
 	_solo_toast.text = text
 	_solo_toast.visible = true
 	_solo_toast_gen += 1
@@ -16540,6 +16557,7 @@ func _start_lesson(_object_count: int) -> void:
 		map_layout_editor.visibility_changed.connect(sync_layout)
 		card.visibility_changed.connect(sync_layout)
 		sync_layout.call()
+	card.resized.connect(_position_lesson_notice)
 	card.continue_pressed.connect(func() -> void: facts.bump("continue"))
 	card.action_pressed.connect(_on_lesson_action)
 	card.skip_pressed.connect(runner.skip_step)
