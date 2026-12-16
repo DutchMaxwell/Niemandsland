@@ -63,3 +63,20 @@ func test_the_table_ground_mist_is_off_while_a_generated_board_lies_on_the_table
 		board.free()
 		await presenter.rebuild()
 		assert_bool(main.atmospheric_clouds.visible).override_failure_message("the ground mist did not come back after the board left (%s)" % group).is_true()
+
+
+## A town board (HIDES_WORLD_GROUP) moves the table's scatter keepout: a dressing built before it arrived stood on its floor
+## (grass tufts and puddles of the biome on the town square). Its arrival and its leaving rebuild the dressing, as a Tiefwerk board's do.
+func test_a_town_board_arriving_or_leaving_rebuilds_the_dressing() -> void:
+	for group: String in [TableBiomePresenter.HIDES_LANDSCAPE_GROUP, TableBiomePresenter.HIDES_WORLD_GROUP]:
+		var table: Node3D = auto_free(TableScript.new())
+		var presenter := _presenter(table)
+		presenter.enabled = false   # the queued rebuild then builds nothing (no Main here)
+		add_child(presenter)
+		var board: Node3D = auto_free(Node3D.new())
+		board.add_to_group(group)
+		presenter._on_table_child(board)
+		assert_bool(presenter.get("_rebuild_queued")).override_failure_message("a board of %s arrived and the dressing stayed as it was" % group).is_true()
+		await await_millis(int(TableBiomePresenter.REBUILD_DELAY_S * 1000.0) + 150)
+		assert_bool(presenter.get("_rebuild_queued")).is_false()
+		remove_child(presenter)

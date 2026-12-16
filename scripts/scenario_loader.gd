@@ -175,5 +175,9 @@ func _set_autosave_paused(paused: bool) -> void:
 
 
 func _clear_trails() -> void:
-	if _move_trails != null and _move_trails.has_method("clear_all"):
+	if _move_trails == null:
+		return
+	if _move_trails.has_method("on_table_reset"):
+		_move_trails.on_table_reset()
+	elif _move_trails.has_method("clear_all"):
 		_move_trails.clear_all()

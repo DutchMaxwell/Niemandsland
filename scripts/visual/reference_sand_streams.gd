@@ -15,6 +15,7 @@ static func build(main: Node, ground: ShaderMaterial, size: Vector2) -> MeshInst
 		if model is Node3D and model.is_in_group("selectable"):
 			units.append(Vector2(model.global_position.x, model.global_position.z))
 	var walls: Array = main.terrain_overlay.get_wall_segments_world()
+	var keepout: Rect2 = main.get_node("Table").get_meta("scatter_keepout", Rect2()) if main.has_node("Table") else Rect2()   # a generated board's ground: no ribbon over it
 	var drifts: PackedVector4Array = ground.get_shader_parameter("drift_points")
 	var drift_count: int = ground.get_shader_parameter("drift_count")
 	var st := SurfaceTool.new()
@@ -32,6 +33,8 @@ static func build(main: Node, ground: ShaderMaterial, size: Vector2) -> MeshInst
 		for step in 9:
 			var p := center + direction * (float(step)/8.0-0.5)*length
 			if absf(p.x)>size.x*0.49 or absf(p.y)>size.y*0.49:
+				clear = false
+			if keepout.has_area() and keepout.grow(width).has_point(p):
 				clear = false
 			for unit in units:
 				if p.distance_to(unit)<0.040+width:
