@@ -1205,6 +1205,10 @@ pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
 /// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
 pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: range and proximity run between the closest points of the
+/// closest models' bases. Older recordings keep the model-centre measures.
+pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
