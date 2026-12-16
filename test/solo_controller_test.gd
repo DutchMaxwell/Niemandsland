@@ -22,11 +22,15 @@ func test_nearest_index_picks_the_closest_table_plane() -> void:
 	assert_int(SoloController.nearest_index(from, [Vector3(0, 100, 2), Vector3(0.5, 0, 0)])).is_equal(1)
 
 
-func test_axis_scale_clamps_a_move_at_the_table_edge() -> void:
-	assert_float(SoloController._axis_scale(0.0, 0.3, 0.6)).is_equal_approx(1.0, 0.001)   # within → full
-	assert_float(SoloController._axis_scale(0.0, 1.0, 0.6)).is_equal_approx(0.6, 0.001)   # overshoot → onto edge
-	assert_float(SoloController._axis_scale(0.5, 0.0, 0.6)).is_equal_approx(1.0, 0.001)   # no move → full
-	assert_float(SoloController._axis_scale(0.0, -1.0, 0.6)).is_equal_approx(0.6, 0.001)  # negative dir
+func test_aircraft_travel_clamps_at_either_table_edge() -> void:
+	# A 0.62 m half-table leaves 0.60 m after the edge margin.
+	var core := CoreActivation.rules_core()
+	for row in [[0.0, 0.3, 0.3], [0.0, 1.0, 0.6], [0.5, 0.0, 0.5], [0.0, -1.0, -0.6]]:
+		var starts := PackedVector3Array([Vector3(row[0], 0, 0)])
+		var travel := float(row[1])
+		var path: PackedVector3Array = core.aircraft_trails(starts, Vector2(signf(travel), 0),
+			absf(travel) / 0.0254, Vector2(0.62, 0.62))
+		assert_float(path[1].x).is_equal_approx(row[2], 0.001)
 
 
 func _unit(pid: int, positions: Array) -> GameUnit:
@@ -794,12 +798,31 @@ func test_host_move_carries_the_attached_hero() -> void:
 
 # === Auto-tail alternation state machine (goal 003 P2 — the maintainer's "how do I proceed?" gap) ===
 
+class TurnProbe:
+	var asked := []
+
+	func solo_turn(pending: int, human: int, ai: int) -> int:
+		asked.append([pending, human, ai])
+		return SoloController.AltStep.WAIT
+
+
+func test_a_withheld_reply_stays_withheld_by_the_solo_caller() -> void:
+	var real := AiEv.core
+	var probe := TurnProbe.new()
+	AiEv.core = probe
+	var step := SoloController.alternation_next(2, 0, 3)
+	AiEv.core = real
+	assert_array(probe.asked).is_equal([[2, 0, 3]])
+	assert_int(step).is_equal(SoloController.AltStep.WAIT)
+
+
 func test_alternation_next_replies_then_tails_then_ends() -> void:
 	var S := SoloController
 	assert_int(S.alternation_next(1, 3, 3)).is_equal(S.AltStep.REPLY)      # human just activated → one answer
 	assert_int(S.alternation_next(0, 3, 3)).is_equal(S.AltStep.WAIT)       # balanced → wait for the human
 	assert_int(S.alternation_next(0, 0, 3)).is_equal(S.AltStep.TAIL)       # human exhausted → AI plays on
 	assert_int(S.alternation_next(1, 0, 3)).is_equal(S.AltStep.REPLY)      # owed reply resolves before the tail
+	assert_int(S.alternation_next(1, 1, 0)).is_equal(S.AltStep.WAIT)       # no reply can be played
 	assert_int(S.alternation_next(0, 2, 0)).is_equal(S.AltStep.WAIT)       # AI exhausted → human finishes alone
 	assert_int(S.alternation_next(0, 0, 0)).is_equal(S.AltStep.END_ROUND)  # both done → round over
 	assert_int(S.alternation_next(3, 0, 0)).is_equal(S.AltStep.END_ROUND)  # stale replies never outlive the AI side
@@ -2541,6 +2564,11 @@ func test_coordinate_marker_is_a_per_round_stamp() -> void:
 ## true for both sides at once. Without that, two carriers could pass each other forever and the
 ## round would never end. The equality case is the one that closes the loop — it must refuse BOTH.
 class PassProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func delayed_action_carrier(_alive: int, _rules: Array, _alias: bool) -> bool:
 		return false
 
@@ -3159,6 +3187,10 @@ func test_teleport_only_scores_a_clear_landing_once() -> void:
 		var decision := ctl.teleport_decision(mover, false)
 		var clear: bool = obstacle in ["clear", "aircraft"]
 		assert_bool(decision.used).override_failure_message(obstacle).is_equal(clear)
+		assert_bool(decision.has("space")).is_equal(clear)
+		if clear:
+			assert_vector(decision.to).is_equal(Vector2(to.x, to.z))
+			assert_array(decision.space.walls).is_equal([[Vector2(x, -0.1), Vector2(x, 0.1)]])
 		# One cover candidate and one terrain check. Only a clear point reaches the scorer.
 		assert_int(reads.size()).override_failure_message(obstacle).is_equal(3 if clear else 2)
 		assert_vector(mover.models[0].node.global_position).is_equal(Vector3.ZERO)

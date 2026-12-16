@@ -70,6 +70,17 @@ func test_bring_nachtmahr_puts_its_list_into_the_chosen_seat() -> void:
 	assert_object(_main.find_child("TableOpponentLayer", false, false)).is_null()
 
 
+func test_unreadable_list_shows_the_picker_label() -> void:
+	FileAccess.open(CACHED, FileAccess.WRITE).store_string('{"units":[')
+	var layer := await _open()
+	if layer == null:
+		return
+	(layer.find_child("CreateTable", true, false) as Button).pressed.emit()
+	await _runner.simulate_frames(3)
+	var toast := _main.get_node("UI/SoloActionToast") as Label
+	assert_str(toast.text).contains("NACHTMAHR · Probe · 100").not_contains(".json")
+
+
 func test_opponent_replace_shows_only_the_lock_reason(playing: bool, test_parameters := [[true], [false]]) -> void:
 	var held := OPRApiClient.OPRArmy.new()
 	held.name = "Original"

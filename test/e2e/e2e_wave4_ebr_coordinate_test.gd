@@ -82,6 +82,9 @@ class CoordinateProbe:
 	var args: Array = []
 	var keep_offer := false
 
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func activation_set(ids, rows, epoch) -> Dictionary:
 		return real.activation_set(ids, rows, epoch)
 
@@ -250,6 +253,36 @@ func test_coordinate_cannot_see_a_reserve_unit() -> void:
 
 	assert_bool(hidden.is_activated).is_false()
 	assert_str(_log_text()).contains("Coordinate: Comms Team finds no un-activated friendly unit within 12\"")
+
+
+func test_only_a_bypassed_live_receiver_loses_the_stamp(ending: String,
+		test_parameters := [["receiver"], ["other"], ["dead"], ["reserve"]]) -> void:
+	_main.seed_tray_rng(7)
+	var bearer := _reg(E2EBoot.make_unit(_main, 1, "Officer", [_at(0.0)]), ["Coordinate"])
+	var receiver := _reg(E2EBoot.make_unit(_main, 1, "Riflemen", [_at(8.0)]), [])
+	var other := _reg(E2EBoot.make_unit(_main, 1, "Scouts", [_at(16.0)]), [])
+	_reg(E2EBoot.make_unit(_main, 2, "Raiders", [_at(30.0)]), [])
+	SoloHarness.hold_ai_reply(_main)
+	bearer.activate(1)
+	await _pick(bearer, receiver)
+	assert_int(SoloHarness.coordinate_hold(_main)).is_equal(receiver.get_instance_id())
+	assert_bool(receiver.was_activated_via_coordinate()).is_true()
+	assert_int(_replies()).is_equal(1)
+
+	match ending:
+		"dead": receiver.models[0].is_alive = false
+		"reserve": receiver.unit_properties["ambush_reserve"] = true
+		"receiver": await SoloHarness.human_activation(_main, receiver)
+		"other": await SoloHarness.human_activation(_main, other)
+	assert_int(SoloHarness.coordinate_hold(_main)).is_zero()
+	var bypass := ending == "other"
+	assert_bool(receiver.unit_properties.has("activated_via_coordinate")).is_equal(not bypass)
+	assert_bool(receiver.was_activated_via_coordinate()).is_equal(not bypass)
+	var line := "Coordinate: the hand-off to Riflemen lapses — Scouts activated instead"
+	assert_int(_log_text().count("lapses")).is_equal(int(bypass))
+	assert_int(_log_text().count(line)).is_equal(int(bypass))
+	assert_int(_replies()).is_equal(2 if bypass else 1)
+	SoloHarness.hold_ai_reply(_main, false)
 
 
 ## THE BOOKKEEPING CLAIM: a human hand-off is TWO activations riding ONE owed AI reply. Counting it

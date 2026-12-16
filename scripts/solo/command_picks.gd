@@ -5,8 +5,6 @@ extends RefCounted
 ## with one log line; battle start locks it (CR3 then fills only units the owner left without picks). Which units the
 ## command reaches in play is the core's (`command_picks` rides the profile); here are only the owner's two clicks.
 
-const MAX_PICKS := 2
-
 ## The rule being picked for: "" = the command group's Banner / Musician (`command_picks`), else a skirmish aura's own name
 ## (its list in `aura_picks`; each aura picks its own two units).
 static var picking_rule := ""
@@ -62,19 +60,19 @@ static func refusal(main, owner_unit: GameUnit, rule := "") -> String:
 ## refusal (toasted, nothing changes): another player's unit, the unit itself, a destroyed unit, or a third pick.
 static func toggle(main, owner_unit: GameUnit, pick: GameUnit, rule := "") -> String:
 	var why := refusal(main, owner_unit, rule)
-	if why.is_empty() and (pick == null or pick == owner_unit or pick.get_alive_count() <= 0
-			or int(pick.unit_properties.get("player_id", 0)) != int(owner_unit.unit_properties.get("player_id", 0))):
-		why = "%s's command reaches only another living friendly unit" % owner_unit.get_name()
-	var picks: Array = list_of(owner_unit, rule)
-	if why.is_empty() and not picks.has(pick.unit_id) and picks.size() >= MAX_PICKS:
-		why = "%s already reaches two units - take one back first" % owner_unit.get_name()
+	var verdict := {}
+	if why.is_empty():
+		verdict = CoreActivation.rules_core().command_recipients(
+				PackedStringArray(list_of(owner_unit, rule)), int(owner_unit.unit_properties.get("player_id", 0)),
+				pick.unit_id if pick != null else "", int(pick.unit_properties.get("player_id", 0)) if pick != null else 0,
+				pick.get_alive_count() if pick != null else 0, pick == owner_unit)
+		match verdict.get("reason", ""):
+			"target": why = "%s's command reaches only another living friendly unit" % owner_unit.get_name()
+			"full": why = "%s already reaches two units - take one back first" % owner_unit.get_name()
 	if not why.is_empty():
 		main._show_toast(why)
 		return why
-	if picks.has(pick.unit_id):
-		picks.erase(pick.unit_id)
-	else:
-		picks.append(pick.unit_id)
+	var picks: Array = verdict["picks"]
 	_store(main, owner_unit, rule, picks)
 	var names := PackedStringArray(picks.map(func(k: String) -> String:
 		var u: GameUnit = main.opr_army_manager.game_units.get(k)
@@ -121,9 +119,8 @@ static func finish(main) -> void:
 static func take_click(main, clicked: GameUnit) -> bool:
 	if picking == null:
 		return false
-	# Keep the default command guard here even for an armed aura.
 	var slot: Variant = int(clicked.unit_properties.get("player_id", 0)) if clicked != null else null
-	if not CoreActivation.rules_core().command_pick_click(refusal(main, picking).is_empty(),
+	if not CoreActivation.rules_core().command_pick_click(refusal(main, picking, picking_rule).is_empty(),
 			int(picking.unit_properties.get("player_id", 0)), slot, clicked == picking):
 		finish(main)
 		return false

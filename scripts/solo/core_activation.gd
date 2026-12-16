@@ -2008,6 +2008,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var r: Dictionary = await drive(main, h, unit, t, true, Callable(), false, beat if shows or dice > 0 else Callable(), cx)
 	_beat_actor = null
 	if str(r["step"]) == "done":
+		if r.has("volley_fired"):
+			report["volley_fired"] = r["volley_fired"]
 		if st["first"] and dice > 0:
 			_dangerous_mismatch(unit, dice, "it threw no die")
 		ai_runs += 1
@@ -2154,7 +2156,11 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	var paid_entry := {"t": "paid", "start": true, "dangerous": paid, "beats": paid}
 	if report.has("core_surprise"):
 		paid_entry["surprise"] = false   # the body left the Surprise Attack burst to this call (absent = `start`)
-	return [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}, intent]
+	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}]
+	if intent.has("teleport") and report.has("teleport_space"):
+		tape.append(report["teleport_space"])
+	tape.append(intent)
+	return tape
 
 
 ## Rule primitives of the pre-attack beats resolved by the rules core on a taken AI activation (`main.gd` beats guard).
@@ -2944,11 +2950,12 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		pool_left += (m as ModelInstance).wounds_current
 	var final_taken := int(reg.wounds_taken) + landed
 	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
-	if not alive.is_empty() and landed >= pool_left and main._solo_combined_alive(gu) == alive.size() \
+	var lethal := landed >= pool_left
+	if not alive.is_empty() and lethal and main._solo_combined_alive(gu) == alive.size() \
 			and not main._solo_split_rules(gu).is_empty():   # Split before the last model leaves (Split: "before removing the last model")
 		if alive.size() > 1:
 			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
-		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance)
+		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, lethal)
 	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():
@@ -3789,6 +3796,8 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
 	if r.is_empty() or bool(r.get("ok", false)):
+		if gu.is_shaken:
+			_sessions[gu.unit_id]["dragged_while_shaken"] = true
 		return false
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
 	main._show_toast(str(r.get("reason", "")))
@@ -4329,18 +4338,21 @@ static func regroup(main, gu: GameUnit, fell: ModelInstance) -> bool:
 ## UX-19 mixed refusal, the once-per-round stamp and the move are the core's (`sim.rs` `tray_hit_and_run`). The step's
 ## positions land with the table's own writer; the refusal line goes to `SoloController.last_hit_and_run_note`. True = the
 ## unit stepped. `after_shoot` = the trigger leg (true after a volley, false after melee).
-static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool) -> bool:
+static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, attacked := true) -> bool:
 	sc.last_hit_and_run_note = ""
 	var h := capture_sc(sc)
 	if h == 0:
 		return false
 	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.hit_and_run(h, gu.unit_id, after_shoot)
+	var r: Dictionary = core.hit_and_run(h, gu.unit_id, after_shoot, attacked)
 	core.release(h)
 	if not bool(r.get("ok", false)):
 		push_error("hit_and_run: the core refused %s: %s" % [gu.get_name(), r.get("reason", "")])
 		return false
-	if bool(r.get("mixed", false)):
+	if r.has("refusal"):
+		var rule := sc._hit_and_run_pick(gu, after_shoot)
+		sc.last_hit_and_run_note = "%s: %s stays put - %s" % [rule if not rule.is_empty() else r["rule"], gu.get_name(), r["refusal"]]
+	elif bool(r.get("mixed", false)):
 		sc.last_hit_and_run_note = "Hit & Run: %s stays put - not every model in the unit has the rule" % gu.get_name()
 	if not bool(r.get("moved", false)):
 		return false
@@ -4977,6 +4989,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	if gu == null or not _sessions.has(gu.unit_id):
 		return
 	var s: Dictionary = _sessions[gu.unit_id]
+	s.erase("dragged_while_shaken")
 	var nodes: Array[Node3D] = []
 	var at: Array[Vector3] = []
 	var rot: Array[float] = []
@@ -5008,6 +5021,16 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	s["transcript"] = (s["transcript"] as Array).filter(func(t: Dictionary) -> bool: return str(t.get("t", "")) != "placed")
 	if not line.is_empty():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, line)
+
+
+## A failed melee morale test can shake the charger after its drag. The compulsory separation is
+## a placement, so only an ordinary drag accepted while Shaken counts here. Keep free drags as before.
+static func moved_while_shaken(main, gu: GameUnit) -> bool:
+	if not gu.is_shaken:
+		return false
+	if session_open(gu.unit_id) and on_move_path(main, gu) and not _sessions[gu.unit_id].get("dragged_while_shaken", false):
+		return false
+	return has_moved(main, gu)
 
 
 ## Step 33: whether a model of `gu` moved this activation: more than the table's drop floor (0.1") from its start, or an

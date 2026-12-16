@@ -100,3 +100,52 @@ func test_freeing_single_model_during_army_drop_leaves_survivors_clean(timeout :
 	assert_bool(is_instance_valid(doomed_node)).is_false()
 	assert_bool(is_instance_valid(survivor_node)).is_true()
 	assert_float(survivor_node.global_position.y).is_equal_approx(0.0, 0.001)
+
+
+class ReloadErrors extends Logger:
+	var errors: Array[String] = []
+
+	func _log_error(fn: String, _file: String, _line: int, code: String, reason: String, _notify: bool,
+			kind: int, _trace: Array) -> void:
+		if kind == Logger.ERROR_TYPE_SCRIPT:
+			errors.append("%s: %s" % [fn, reason if not reason.is_empty() else code])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+func test_card_refresh_waits_for_the_saved_hero_links(timeout := 90000) -> void:
+	await _spawn_practice_army()
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var units := manager.get_all_game_units()
+	var host := units[0]
+	var hero := units.back() as GameUnit
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	_main.unit_dock.rebuild()
+	assert_int(_main.save_manager.save_game(SAVE_ARMY)).is_equal(OK)
+
+	# Deliver the strip timer tick between model spawns, while a saved hero ID is still a string.
+	var ticks: Array = []
+	var tick := func() -> void:
+		var loading := manager.get_game_unit_by_id(host.unit_id)
+		if not ticks.is_empty() or loading == null or not loading.get_attached_heroes().has(hero.unit_id):
+			return
+		for child in _main.unit_dock.get_children():
+			if child is Timer and not child.one_shot:
+				ticks.append(child)
+				child.timeout.emit()
+	var log := ReloadErrors.new()
+	get_tree().process_frame.connect(tick)
+	OS.add_logger(log)
+	var result: int = await _main.save_manager.load_game(SAVE_ARMY)
+	OS.remove_logger(log)
+	get_tree().process_frame.disconnect(tick)
+	assert_int(result).is_equal(OK)
+	assert_int(ticks.size()).is_equal(1)
+	assert_array(log.errors).is_empty()
+	var loaded := manager.get_game_unit_by_id(host.unit_id)
+	var joined := manager.get_game_unit_by_id(hero.unit_id)
+	assert_object(joined).is_not_null().is_not_same(hero)
+	assert_array(loaded.get_attached_heroes()).is_equal([joined])
+	assert_object(joined.get_attached_to()).is_same(loaded)
+	await Boot.settle(get_tree())

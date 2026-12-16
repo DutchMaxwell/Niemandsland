@@ -113,7 +113,7 @@ func test_bring_nachtmahr_into_a_held_seat_asks_and_keep_fetches_nothing() -> vo
 	probe.set("opr_army_manager", _manager)
 	var done := [false]
 	var run := func() -> void:
-		await probe.call("_load_ai_opponent_list", "orc_marauders_1500.json", 2)
+		await probe.call("_load_ai_opponent_list", "orc_marauders_1500.json", 2, "NACHTMAHR · Orc Marauders · 1500")
 		done[0] = true
 	run.call()
 	var card := await _card()

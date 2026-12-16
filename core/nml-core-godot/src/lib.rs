@@ -576,26 +576,8 @@ impl NmlCore {
     /// One verdict per candidate in input order. Malformed geometry returns no mask.
     #[func]
     fn teleport_clearance(&self, points: PackedVector2Array, radius: f64, walls: VarArray, discs: VarArray) -> VarArray {
-        use nml_core::sim::{TeleportClearance, TeleportObstacle};
+        let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
         let xy = |v: Vector2| [v.x, v.y];
-        let segment = |v: Variant| {
-            let w = v.try_to::<VarArray>().ok()?;
-            Some([xy(w.get(0)?.try_to::<Vector2>().ok()?), xy(w.get(1)?.try_to::<Vector2>().ok()?)])
-        };
-        let model = |v: Variant| {
-            let d = v.try_to::<VarDictionary>().ok()?;
-            let flag = |k: &str| d.get(k).and_then(|b| b.try_to::<bool>().ok()).unwrap_or(false);
-            Some(TeleportObstacle {
-                centre: xy(d.get("c")?.try_to::<Vector2>().ok()?), radius: d.get("r")?.try_to::<f64>().ok()?,
-                own: flag("own"), reserve: flag("reserve"), aircraft: flag("aircraft"), target: flag("target"),
-            })
-        };
-        let Some(walls) = walls.iter_shared().map(segment).collect::<Option<Vec<_>>>() else { return VarArray::new(); };
-        let mut table = TeleportClearance { radius, walls, discs: Vec::new() };
-        for v in discs.iter_shared() {
-            let Some(d) = model(v) else { return VarArray::new(); };
-            table.add_model(d);
-        }
         points.as_slice().iter().map(|&p| table.allows(xy(p)).to_variant()).collect()
     }
 
@@ -760,13 +742,13 @@ impl NmlCore {
     /// "move_in", "units": {key: [Vector3, ..]}}` (the unit and its living joined heroes, world metres); the table lands
     /// the positions with its own writer. Reads only.
     #[func]
-    fn hit_and_run(&mut self, h: i64, unit: GString, after_shoot: bool) -> VarDictionary {
+    fn hit_and_run(&mut self, h: i64, unit: GString, after_shoot: bool, attacked: bool) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let seams = self.seams_for_step();
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        actcall::hit_and_run_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, after_shoot)
+        actcall::hit_and_run_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, after_shoot, attacked)
     }
 
     /// The charge close-in (`nml_core::mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h` (the board after the
@@ -838,6 +820,17 @@ impl NmlCore {
             return VarDictionary::new();
         };
         vdict! { "via_coordinate" => r.via_coordinate, "hold" => r.hold, "forced" => r.forced }
+    }
+
+    #[func]
+    fn coordinate_hold(&self, id: i64, alive: bool, acted: bool, reserve: bool, actor: Variant) -> VarDictionary {
+        let (hold, lapsed) = nml_core::round::coordinate_hold(id, alive, acted, reserve, actor.try_to::<i64>().ok());
+        vdict! { "hold" => hold, "lapsed" => lapsed }
+    }
+
+    #[func]
+    fn coordinate_reply_debt(&self, via_coordinate: bool) -> i64 {
+        nml_core::round::coordinate_reply_debt(via_coordinate)
     }
 
     #[func]
@@ -1181,11 +1174,27 @@ impl NmlCore {
         nml_core::round::final_round(round, rounds_total)
     }
 
+    /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
+    #[func]
+    fn hotseat_round(&self, rows: PackedInt64Array) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        if !rest.is_empty() { return actcall::not_ok("hotseat rows"); }
+        let ([a, b], spent) = nml_core::round::hotseat_round(facts);
+        let counts = vdict! { 1 => a as i64, 2 => b as i64 };
+        vdict! { "ok" => true, "counts" => &counts, "spent" => spent }
+    }
+
     /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
     #[func]
     fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
         let n = |v: i64| usize::try_from(v).unwrap_or(0);
         nml_core::round::next_on_turn(just_acted, n(left_own), n(left_other))
+    }
+
+    /// Next solo action, with the human total including unspent passengers.
+    #[func]
+    fn solo_turn(&self, pending: i64, human: i64, ai: i64) -> i64 {
+        nml_core::round::solo_turn(pending, human, ai) as i64
     }
 
     /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
@@ -1862,6 +1871,17 @@ impl NmlCore {
     #[func]
     fn command_pick_click(&self, admitted: bool, owner: i64, clicked: Variant, same: bool) -> bool {
         nml_core::rules::command_pick_click(admitted, owner, clicked.try_to::<i64>().ok(), same)
+    }
+
+    #[func]
+    fn command_recipients(&self, picks: PackedStringArray, owner: i64, key: GString, player: i64, alive: i64, same: bool) -> VarDictionary {
+        let ids = picks.as_slice().iter().map(GString::to_string).collect();
+        let mut out = VarDictionary::new();
+        match nml_core::rules::command_recipients(ids, owner, &key.to_string(), player, alive, same) {
+            Ok(next) => out.set("picks", &next.iter().map(|k| GString::from(k.as_str()).to_variant()).collect::<VarArray>()),
+            Err(why) => out.set("reason", why),
+        }
+        out
     }
 
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty
@@ -3708,6 +3728,19 @@ impl NmlCore {
     fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    #[func]
+    fn caster_rule_active(&self, caster: bool, group: bool, empty_book: bool, live_caster: bool, live_group: bool) -> bool {
+        nml_core::spell::caster_rule_active(caster, group, empty_book, live_caster, live_group)
+    }
+
+    #[func]
+    fn cast_sides(&self, owner: i64, solo: bool, human: i64, ai: i64, slots: PackedInt64Array) -> VarDictionary {
+        let (own, opponents) = nml_core::spell::cast_sides(owner, solo.then_some((human, ai)), slots.as_slice());
+        let mut foes = VarArray::new();
+        for slot in opponents { foes.push(&slot.to_variant()); }
+        vdict! { "own" => own, "foes" => &foes }
     }
 
     /// Keep the mechanical record and the token on the same duration.

@@ -3022,21 +3022,19 @@ func _aircraft_move(unit: GameUnit, dir: Vector2, move_in: float) -> void:
 	var positions := _positions_of(models)
 	if positions.is_empty():
 		return
-	var delta := Vector3(dir.x, 0.0, dir.y) * move_in * INCHES_TO_METERS
-	# Defensive clamp only (the heading pick already guarantees the full length fits).
-	delta = _clamp_delta_to_bounds(positions, delta)
+	# GF 3.6.1 p.2 Aircraft. The core applies one edge scale to the whole formation.
+	var points: PackedVector3Array = CoreActivation.rules_core().aircraft_trails(
+		PackedVector3Array(positions), dir, move_in, _table_half_extents())
 	var new_positions: Array = []
-	for p in positions:
-		new_positions.append((p as Vector3) + delta)
-	var trails: Array = []
-	_fill_straight_trails(trails, positions, new_positions)
+	for i in models.size():
+		new_positions.append(points[2 * i + 1])
 	_apply_model_positions(models, new_positions)
 	last_move_budget_in = move_in
 	last_flow_order = []
 	var radii := _model_radius_map(models)
 	last_move_paths = []
-	for i in range(mini(models.size(), trails.size())):
-		last_move_paths.append({"model": models[i], "path": trails[i],
+	for i in models.size():
+		last_move_paths.append({"model": models[i], "path": [points[2 * i], points[2 * i + 1]],
 			"radius_m": float(radii.get(models[i], SeparationChecker.DEFAULT_BASE_RADIUS_M))})
 	var achieved_m := _achieved_m(positions, new_positions)
 	# Straight move: every model shares the same delta, so centroid == per-model arc (schema-uniform keys).
@@ -3339,8 +3337,11 @@ func _commander_close_order(unit: GameUnit, default_target: GameUnit, prev: Dict
 static func _caster_rule_active(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
-	return RulesRegistry.unit_rule_active(gu, "Caster") \
-		or RulesRegistry.unit_rule_active(gu, "Caster Group")
+	var system := RulesRegistry.system_of_unit(gu)
+	var faction := RulesRegistry.faction_of_unit(gu)
+	return CoreActivation.rules_core().caster_rule_active(gu.has_special_rule("Caster"), gu.has_special_rule("Caster Group"),
+		RulesRegistry.map_for(system).is_empty(), RulesRegistry.has_primitive(system, faction, "Caster"),
+		RulesRegistry.has_primitive(system, faction, "Caster Group"))
 
 
 ## Whether ANY member of the unit (itself or an attached hero) is a Caster — the caster role package.
@@ -6052,15 +6053,6 @@ func _config_coherent_world(models: Array, cfg: Array, max_chain: float) -> bool
 	return true
 
 
-## Straight one-leg trails for a rigid slide (start → end per model).
-static func _fill_straight_trails(world_trails: Array, from_pos: Array, to_pos: Array) -> void:
-	if world_trails == null:
-		return
-	world_trails.clear()
-	for i in range(from_pos.size()):
-		world_trails.append([from_pos[i], to_pos[i]])
-
-
 ## The log line of a Dangerous test asks once whether `unit`'s last move took it only for Unstable ruins (and forgets it).
 func take_unstable_cause(unit: GameUnit) -> bool:
 	var hit := unit != null and last_dangerous_unstable_unit == unit
@@ -6982,13 +6974,7 @@ static func archetype_role_label(archetype: int) -> String:
 
 
 static func alternation_next(pending_replies: int, human_eligible: int, ai_eligible: int) -> AltStep:
-	if ai_eligible <= 0:
-		return AltStep.END_ROUND if human_eligible <= 0 else AltStep.WAIT
-	if pending_replies > 0:
-		return AltStep.REPLY
-	if human_eligible <= 0:
-		return AltStep.TAIL
-	return AltStep.WAIT
+	return int(CoreActivation.rules_core().solo_turn(pending_replies, human_eligible, ai_eligible)) as AltStep
 
 
 ## The owed-AI-reply count at the START of a fresh round (field-test finding 7). Pending replies are a
@@ -8002,25 +7988,6 @@ func _clamp_to_bounds(p: Vector3) -> Vector3:
 		clampf(p.z, -h.y + BOUNDS_MARGIN_M, h.y - BOUNDS_MARGIN_M))
 
 
-## Shrink the move delta so no model leaves the table (crude M1 bounds — terrain avoidance is deferred).
-func _clamp_delta_to_bounds(positions: Array, delta: Vector3) -> Vector3:
-	var h := _table_half_extents()
-	var scale := 1.0
-	for p in positions:
-		var dest: Vector3 = p + delta
-		scale = min(scale, _axis_scale(p.x, delta.x, h.x - BOUNDS_MARGIN_M))
-		scale = min(scale, _axis_scale(p.z, delta.z, h.y - BOUNDS_MARGIN_M))
-	return delta * clampf(scale, 0.0, 1.0)
-
-
-static func _axis_scale(start: float, d: float, limit: float) -> float:
-	var dest := start + d
-	if absf(dest) <= limit or is_zero_approx(d):
-		return 1.0
-	var bound := limit if dest > 0.0 else -limit
-	return clampf((bound - start) / d, 0.0, 1.0)
-
-
 # === AI deployment (goal 001 P2 — OPR Solo & Co-Op v3.5.0) ===
 
 ## Deploy the whole AI army by the official rules via the pure AiDeployment core: random 3-way group
@@ -8851,7 +8818,8 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var best := {}
 	var points := PackedVector2Array(teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
 			thr, thr != Vector2.INF, cover_at))
-	var clear: Array = CoreActivation.rules_core().teleport_clearance(points, own_r, _rest_walls(), discs)
+	var walls := _rest_walls()
+	var clear: Array = CoreActivation.rules_core().teleport_clearance(points, own_r, walls, discs)
 	for i in points.size():
 		var pt := points[i]
 		if not CoreActivation.rules_core().teleport_candidate_in_range(cap_in, from, pt):
@@ -8868,7 +8836,8 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 			best = e
 	if best.is_empty():
 		return {"rule": rule, "used": false, "why": "no legal landing beats staying by the fixed margin"}
-	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met"}
+	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met",
+		"space": {"t": "teleport_space", "from": from, "radius": own_r, "walls": walls.duplicate(true), "discs": discs}}
 
 
 # === Ambush variants, wave 1 (army-book rules, GF 3.5.2 / registry-tuned) ======================

@@ -1638,6 +1638,8 @@ pub struct UnitStatic {
     /// Army books 3.6.1 (`shroud_unmoved`): the melee shrouding (the charge-band cut) holds only while the unit has not
     /// activated and moved this round (`gate::melee_shroud_charge_in`).
     pub melee_shroud_unmoved: bool,
+    /// Ordered book answers without and with a Darkborn majority. Only carriers need these.
+    pub darkborn: Option<Box<[DarkbornShroud; 2]>>,
     /// Core rules 3.6.1 Immobile ("may not move or be moved"; `"unmovable": true` on its `next` row): Mind Control and a
     /// push never move this unit.
     pub unmovable: bool,
@@ -2420,14 +2422,14 @@ fn most_models_family_on(p: &Profile, rule: &str, rules_epoch: u32) -> bool {
     on
 }
 
-/// Row W1.4b — the LIVE twin of `most_models_family_on` for the MOR-06 names:
-/// `Some(on)` from `EPOCH_73_V36` when `rule` is one of the family names, `None`
+/// Row W1.4b — the live count for MOR-06 and, from 153, Darkborn.
+/// `Some(on)` from the applicable epoch for each family name, `None`
 /// for every other name and below the gate, so the caller keeps the static
 /// stamp. Same strict-majority read as `evasion_rule_live`.
 pub(crate) fn most_models_family_live(
     host: &Profile, host_alive: i64, heroes: &[(&Profile, i64)], rule: &str, rules_epoch: u32,
 ) -> Option<bool> {
-    if !MOST_MODELS_MOR06.contains(&rule) {
+    if !MOST_MODELS_MOR06.contains(&rule) && !darkborn_majority(rule, rules_epoch) {
         return None;
     }
     evasion_rule_live(host, host_alive, heroes, rule, rules_epoch)
@@ -3210,25 +3212,60 @@ fn shroud_unmoved(reg: &mut Registries, p: &Profile) -> bool {
     rows.iter().any(|&u| u) && rows.iter().all(|&u| u)
 }
 
-/// `AiActRecorder._melee_shroud_params` act_recorder.gd:276-295 — the named rule
-/// first, then the DATA aliases of the two Shrouding primitives, in that order.
-fn melee_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<[f64; 2]> {
-    let named = most_models_family_on(p, "Melee Shrouding", rules_epoch);
-    ordered_melee_shroud(reg, p, named, |name| rule_on_all_models(p, name))
+#[derive(Debug, Clone, Copy)]
+pub struct DarkbornShroud {
+    pub melee: Option<[f64; 2]>,
+    pub ranged: Option<(&'static str, [f64; 2])>,
 }
 
-/// Live capture counts living models. Keep the named majority separate from
-/// the existing all-member gate for aliases, including the melee half of Darkborn.
+// Either side can lose a model after capture. Resolve both possibilities in the
+// usual book order so a change of majority never displaces a higher priority rule.
+fn darkborn_choices(reg: &mut Registries, p: &Profile, epoch: u32) -> Option<Box<[DarkbornShroud; 2]>> {
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY) || !unit_rule_active(reg, p, "Darkborn") {
+        return None;
+    }
+    Some(Box::new([false, true].map(|on| DarkbornShroud {
+        melee: melee_shroud_params(reg, p, epoch, Some(on)),
+        ranged: ranged_shroud_params(reg, p, epoch, Some(on)),
+    })))
+}
+
+fn darkborn_majority(name: &str, epoch: u32) -> bool {
+    name == "Darkborn" && rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY)
+}
+
+fn shroud_alias_on(p: &Profile, name: &str, epoch: u32, live: Option<bool>) -> bool {
+    if darkborn_majority(name, epoch) {
+        live.unwrap_or_else(|| rule_on_most_models(p, p.model_count.max(1), name, false))
+    } else {
+        rule_on_all_models(p, name)
+    }
+}
+
+/// `AiActRecorder._melee_shroud_params` act_recorder.gd:276-295 — the named rule
+/// first, then the DATA aliases of the two Shrouding primitives, in that order.
+fn melee_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32, darkborn: Option<bool>) -> Option<[f64; 2]> {
+    let named = most_models_family_on(p, "Melee Shrouding", rules_epoch);
+    ordered_melee_shroud(reg, p, named, |name| shroud_alias_on(p, name, rules_epoch, darkborn))
+}
+
+/// Only Darkborn changes quantifier at 153. Enhanced Darkborn retains its own gate.
 pub fn captured_melee_shroud(
     reg: &mut Registries, host: &TableMember, heroes: &[TableMember], epoch: u32,
 ) -> Option<[f64; 2]> {
     reg.set_rules_epoch(epoch);
     let named = table_rule_on(host, heroes, "Melee Shrouding", TableQuantifier::Family, epoch);
-    ordered_melee_shroud(reg, &host.p, named, |name| table_on_all(host, heroes, name))
+    ordered_melee_shroud(reg, &host.p, named, |name| {
+        if darkborn_majority(name, epoch) {
+            table_on_most(host, heroes, name)
+        } else {
+            table_on_all(host, heroes, name)
+        }
+    })
 }
 
 fn ordered_melee_shroud(
-    reg: &mut Registries, p: &Profile, named: bool, on_all: impl Fn(&str) -> bool,
+    reg: &mut Registries, p: &Profile, named: bool, eligible: impl Fn(&str) -> bool,
 ) -> Option<[f64; 2]> {
     if named {
         let map = reg.rules_for(&p.game_system);
@@ -3245,7 +3282,7 @@ fn ordered_melee_shroud(
         for hit in rules_of_primitive(reg, p, prim) {
             if hit.name == "Melee Shrouding"
                 || hit.name == "Ranged Shrouding"
-                || !on_all(&hit.name)
+                || !eligible(&hit.name)
             {
                 continue;
             }
@@ -3265,12 +3302,12 @@ fn ordered_melee_shroud(
 /// literal name first (its own entry's `range_penalty_in`/`floor_in`, the
 /// SHROUD_* constants as defaults), then the DATA aliases of the primitive
 /// (Darkborn, Shadowborn, Wild Veil and their Boosts — "-4\"/-8\" range to a
-/// min. of 6\""), each on all models like the base form. `None` = the unit
+/// min. of 6\""), each with its own quantifier. `None` = the unit
 /// carries no rule of the family. The composite aliases' melee half already
 /// rides `melee_shroud_params` above. EPOCH-GATED (`acts::rule_on`): the
 /// alias walk is wave-3 behaviour, so a record below `EPOCH_6_TABLE_RULES`
 /// keeps the pre-port reading — the bare literal with the fixed constants.
-fn ranged_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<(&'static str, [f64; 2])> {
+fn ranged_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32, darkborn: Option<bool>) -> Option<(&'static str, [f64; 2])> {
     if !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
         return rule_on_all_models(p, "Ranged Shrouding")
             .then_some(("Ranged Shrouding", [SHROUD_RANGE_PENALTY_IN, SHROUD_FLOOR_IN]));
@@ -3287,7 +3324,7 @@ fn ranged_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> 
         }));
     }
     for hit in rules_of_primitive(reg, p, "Ranged Shrouding") {
-        if hit.name == "Ranged Shrouding" || !rule_on_all_models(p, &hit.name) {
+        if hit.name == "Ranged Shrouding" || !shroud_alias_on(p, &hit.name, rules_epoch, darkborn) {
             continue;
         }
         let map = reg.rules_for(&p.game_system);
@@ -3429,7 +3466,7 @@ pub fn capture_reads_for_epoch(
         morale_bonus,
         aircraft: unit_rule_active(reg, p, "Aircraft"),
         charge_no_difficult: charge_ignores_difficult(&p.special_rules),
-        shroud: melee_shroud_params(reg, p, rules_epoch),
+        shroud: melee_shroud_params(reg, p, rules_epoch, None),
     }
 }
 
@@ -4055,7 +4092,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     } else {
         0
     };
-    let ranged_shroud = ranged_shroud_params(reg, p, rules_epoch);
+    let ranged_shroud = ranged_shroud_params(reg, p, rules_epoch, None);
     if trace73 {
         if let Some((_, [pen, floor])) = ranged_shroud {
             trace_stamp(true, "ranged-shrouding", "Ranged Shrouding",
@@ -8829,6 +8866,7 @@ impl UnitStatic {
             morale_family: banner_family_name(reg, p, rules_epoch),
             hold_only,
             melee_shroud_unmoved: shroud_unmoved(reg, p),
+            darkborn: darkborn_choices(reg, p, rules_epoch),
             unmovable: (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
                 && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable")),
             rules_epoch,

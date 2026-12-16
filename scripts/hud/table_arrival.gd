@@ -170,7 +170,7 @@ func _on_line(index: int) -> void:
 				_reopen()
 			elif PendingOpponent.who == "solo":
 				if not _main.opr_army_manager.armies.keys().any(_is_ai):   # the list failed: load it again
-					_main._load_ai_opponent_list(PendingOpponent.file, PendingOpponent.slot)
+					_main._load_ai_opponent_list(PendingOpponent.file, PendingOpponent.slot, PendingOpponent.label)
 			else:
 				_main.opr_import_dialog.set_player(2)
 				_main.opr_import_dialog.show()

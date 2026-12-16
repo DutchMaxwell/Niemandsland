@@ -68,6 +68,13 @@ func _source(path: String) -> String:
 	return src
 
 
+func test_the_registry_delegates_primitive_order_and_rating_to_the_core() -> void:
+	var body := _span(_source("res://scripts/solo/rules_registry.gd"), "static func unit_rules_of_primitive(")
+	assert_str(body).contains(".rules_primitive_rows(")
+	for gone in ["base_rule_name(", "rule_rating(", "seen.has(", "entry.get(\"primitive\")"]:
+		assert_str(body).not_contains(gone)
+
+
 ## The source of a file a later deletion may have removed whole ("" once it is gone).
 func _kept_source(path: String) -> String:
 	return _source(path) if FileAccess.file_exists(path) else ""
@@ -1367,6 +1374,8 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(pick.contains("reinforcement_spots(")).override_failure_message("Reinforcement searches itself").is_false()
 	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
+	assert_bool(create.contains(".rule_unit_creation(")).is_true()
+	assert_bool(create.contains("_solo_stamp_rule_unit_arrival(")).is_false()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
 
