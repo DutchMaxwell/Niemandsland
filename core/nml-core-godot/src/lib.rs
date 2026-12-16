@@ -2875,6 +2875,20 @@ impl NmlCore {
         d
     }
 
+    /// Solo Hold instruction on the ordered OPRWeapon objects, before any planner replacement.
+    #[func]
+    fn solo_hold_instruction(&self, weapons: Variant, reach_in: i64, distance_in: f64, indirect_enabled: bool,
+        action: i64, shoot: bool) -> VarDictionary {
+        let rows: Vec<_> = plain::any_array(&weapons).iter_shared()
+            .filter(|w| w.get_type() == VariantType::OBJECT).map(|w| weapon_of(&w).0).collect();
+        let g = nml_core::unit::solo_hold_instruction(&rows, reach_in, distance_in, indirect_enabled, action, shoot);
+        let mut d = VarDictionary::new();
+        d.set("action", g.action);
+        d.set("shoot", g.shoot);
+        d.set("rule", &GString::from(&g.rule));
+        d
+    }
+
     /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
     /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
     /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.

@@ -7718,6 +7718,24 @@ pub struct ActionGate {
     pub rule: String,
 }
 
+/// Solo p. 60, before the planner. The table checks the unit's adjusted reach once,
+/// then visits ranged weapons and their printed rules in order. A later plan may replace Hold.
+pub fn solo_hold_instruction(weapons: &[Weapon], reach_in: i64, distance_in: f64, indirect_enabled: bool,
+    action: i64, shoot: bool) -> ActionGate {
+    if reach_in > 0 && distance_in <= reach_in as f64 {
+        for weapon in weapons.iter().filter(|w| w.range > 0.0) {
+            for label in &weapon.rules {
+                // Same strip_edges and parenthesised qualifier as GameUnit.rule_name_matches.
+                let rule = crate::rules::movement_rule_base_name(label);
+                if rule == "Relentless" || (rule == "Indirect" && indirect_enabled) {
+                    return ActionGate { action: crate::sim::HOLD, shoot: true, rule: rule.to_owned() };
+                }
+            }
+        }
+    }
+    ActionGate { action, shoot, rule: String::new() }
+}
+
 /// The action limits of GF / AoF 3.5.1 p.13 (Immobile, and Artillery below `EPOCH_73_V36`: "may only use Hold
 /// actions") and rules 3.6 SHO-16 Cumbersome (only Hold or an Advance, and no shot after moving) applied to the
 /// AI's picked `action`. A hold-only carrier holds and shoots when `can_shoot` (only when `with_hold`); a Cumbersome
