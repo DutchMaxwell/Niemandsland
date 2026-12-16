@@ -19602,24 +19602,26 @@ func _solo_remove_dead_models(unit: GameUnit, died_models: Array[ModelInstance],
 		_solo_flush_volley_losses()
 
 
-func _solo_split_rules(unit: GameUnit) -> Dictionary:
-	var rules := {}
+func _solo_split_rules(unit: GameUnit) -> Array:
+	var members: Array[GameUnit] = []
+	var rows: Array[Dictionary] = []
 	for value in [unit] + unit.get_attached_heroes():
 		var member := value as GameUnit
 		if member == null or not RulesRegistry.unit_rule_active(member, "Split"):
 			continue
-		for raw in member.get_special_rules():
-			var rule := str(raw)
-			if RulesRegistry.base_rule_name(rule) == "Split" and not rules.has(rule):
-				rules[rule] = member
-	return rules
+		members.append(member)
+		rows.append({"rules": PackedStringArray(member.get_special_rules()), "entry": RulesRegistry.lookup(
+			RulesRegistry.system_of_unit(member), RulesRegistry.faction_of_unit(member), "Split")})
+	if rows.is_empty():
+		return []
+	var entries: Array = ClassDB.instantiate("NmlCore").call("split_entries", rows)
+	for entry in entries:
+		entry.member = members[entry.index]
+	return entries
 
 
 func _solo_split_from_last_model(unit: GameUnit, anchor: ModelInstance, pooled_casualty := false) -> void:
 	if unit == null or anchor.node == null or not is_instance_valid(anchor.node):
 		return
-	var rules := _solo_split_rules(unit)
-	for rule in rules:
-		var member := rules[rule] as GameUnit
-		var reach := float(RulesRegistry.unit_param(member, "Split", "place_in", 0))
-		await _solo_create_rule_unit(member, anchor, rule, reach, "split", pooled_casualty)
+	for entry in _solo_split_rules(unit):
+		await _solo_create_rule_unit(entry.member, anchor, entry.raw, entry.reach, "split", pooled_casualty)
