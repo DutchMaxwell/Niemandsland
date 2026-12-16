@@ -344,6 +344,7 @@ func test_regroup_start_matches_one_real_activation() -> void:
 		if label == "regiment":
 			sc.army_manager.regiments[u.unit_id] = null
 		var verdict: Variant = SoloHarness.regroup_start(sc, u)
+		assert_bool(CoreActivation.regroup_required(sc, u)).override_failure_message(label + " door").is_equal(expected)
 		assert_object(sc.activate_next_ai_unit()).override_failure_message(label).is_same(u)
 		var regroup: bool = sc.last_report.get("regroup", false)
 		assert_bool(regroup).override_failure_message(label + " live action").is_equal(expected)
@@ -353,3 +354,10 @@ func test_regroup_start_matches_one_real_activation() -> void:
 			assert_bool(str(actions[0].chosen).begins_with("regroup")).override_failure_message(label).is_equal(expected)
 		assert_int(sc.core_move_landed).override_failure_message(label + " landed moves").is_equal(1)
 		assert_bool(verdict == regroup).override_failure_message(label + " core decision").is_true()
+
+
+## The activation takes its Regroup verdict from the door alone: no GDScript coherency walk decides the start.
+func test_act_takes_regroup_start_only_from_the_core() -> void:
+	var body := FileAccess.get_file_as_string("res://scripts/solo/solo_controller.gd").get_slice("\nfunc _act(", 1).get_slice("\nfunc ", 0)
+	assert_bool(body.contains("if CoreActivation.regroup_required(self, unit):\n\t\treturn _act_regroup(unit, report)")).is_true()
+	assert_bool(body.contains("unit_coherent_now") or body.contains("_config_coherent_world")).is_false()

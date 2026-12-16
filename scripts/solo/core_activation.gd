@@ -46,6 +46,18 @@ static func solo_activation_start(sc: SoloController, unit: GameUnit, whole := t
 		not SoloController.alive_positions(unit).is_empty(), SoloController.aircraft_move_in(unit))
 
 
+## Must `unit` Regroup at activation start? The rules core's answer (`NmlCore.regroup_required`; GF Core 3.6.1 p.1
+## Movement, GF Advanced 3.6.0 p.7 Unit Coherency): the moving chain (own models plus a joined hero) in the table plane,
+## 1" links and the book's span (inches) at the live epoch, no slack; a rigid regiment never diverts. Packs the bases
+## as the coherency report does (`CoherencyChecker._base_row`), decides nothing.
+static func regroup_required(sc: SoloController, unit: GameUnit) -> bool:
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	return bool(rules_core().regroup_required(JSON.stringify({"bases": bases}, "", false, true),
+		str(unit.unit_properties.get("game_system", "")), AiActRecorder.rules_epoch, sc._is_regiment(unit)))
+
+
 ## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
 ## its living models' positions and base radii and the models it was built with, over the controller's board read
 ## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
