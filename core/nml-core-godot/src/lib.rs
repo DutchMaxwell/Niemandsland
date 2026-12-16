@@ -2151,6 +2151,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn delayed_action_spent(&self, stamp: i64, round: i64) -> bool {
+        nml_core::pass_turn::pass_spent(stamp, round)
+    }
+
+    #[func]
+    fn settle_pass(&self, round: i64, pending: i64, ai: bool, advance_replies: bool) -> PackedInt64Array {
+        let (stamp, replies) = nml_core::pass_turn::settle_pass(round, pending, ai, advance_replies);
+        PackedInt64Array::from(&[stamp, replies][..])
+    }
+
+    #[func]
     fn delayed_action_refusal(&self, carrier: bool, activated: bool, used: bool, opponent: i64, own: i64) -> GString {
         GString::from(nml_core::pass_turn::refusal(carrier, activated, used, opponent, own).as_str())
     }

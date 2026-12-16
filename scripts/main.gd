@@ -1866,13 +1866,18 @@ func _solo_finish_human_activation(gu: GameUnit) -> void:
 ##
 ## Bookkeeping only, no await: the caller pumps (the human path below; the AI path is already inside
 ## the pump loop, where a second pump call would re-enter).
-func _solo_pass_turn(slot: int) -> void:
+func _solo_pass_turn(slot: int, passer: GameUnit, advance_replies := true) -> void:
 	if solo_controller == null:
 		return
-	if slot == solo_controller.ai_slot:
-		_solo_pending_replies = maxi(_solo_pending_replies - 1, 0)   # the owed reply is spent on the pass
+	var ai: bool = slot == solo_controller.ai_slot
+	var settled: PackedInt64Array = CoreActivation.rules_core().settle_pass(
+		opr_army_manager.current_round, _solo_pending_replies, ai, advance_replies)
+	if ai:
+		# In co-op the next reply may run on the other human's machine, so the AI stamp rides the wire.
+		_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
 	else:
-		_solo_pending_replies += 1   # the human's turn is over — the AI owes exactly one answer
+		SoloController.delayed_action_stamp(passer, settled[0])
+	_solo_pending_replies = settled[1]
 
 
 ## The battle-log line for an applied pass. One wording for both sides (the `%s` names who passed);
@@ -1898,10 +1903,7 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 	var passer: GameUnit = choice.get("unit") as GameUnit
 	if passer == null:
 		return false
-	# MP (online co-op): the AI's next owed reply may be answered on the other human's machine, so the stamp rides the wire
-	_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, opr_army_manager.current_round)
-	if advance_replies:
-		_solo_pass_turn(solo_controller.ai_slot)
+	_solo_pass_turn(solo_controller.ai_slot, passer, advance_replies)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			_solo_delayed_action_line(passer, int(choice["opponent_left"]), int(choice["own_left"])),
@@ -1945,11 +1947,10 @@ func solo_begin_pass(unit: GameUnit) -> void:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Delayed Action: %s may not pass — %s" % [u.get_name(), refusal])
 		return
-	SoloController.delayed_action_stamp(u, round_no)
+	_solo_pass_turn(solo_controller.human_slot, u)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			_solo_delayed_action_line(u, opponent_left, own_left))
-	_solo_pass_turn(solo_controller.human_slot)
 	await _solo_pump()
 
 
