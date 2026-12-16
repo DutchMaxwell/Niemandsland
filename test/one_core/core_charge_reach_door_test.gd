@@ -294,3 +294,40 @@ func test_charge_gate_follows_core_over_table_in_both_directions() -> void:
 	assert_int(stub2.asked).override_failure_message("charge_path_probe never asked NmlCore.charge_reach").is_greater(0)
 	assert_bool(bool(probe2.get("reachable", false))).is_true()
 	assert_str(solo2.charge_illegal_why(att2, tgt2, 12.0)).is_empty()
+
+
+## Disagree with the unit's printed rules. The recorder must pass the raw entries
+## to the core, even when the table's old terrain verdict would deny the charge.
+class TerrainProbe extends GameUnit:
+	func has_special_rule(rule: String) -> bool:
+		return false if rule in ["Strider", "Flying"] else super.has_special_rule(rule)
+
+
+func test_the_recorded_charge_exemption_follows_the_current_host_rules() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var u := TerrainProbe.new()
+	u.unit_id = "u0"
+	u.unit_properties = {"hit_and_run_round": 1, "game_system": "gf", "item_grants": {"unused": ["Flying"]}}
+	var cells := []
+	for x in 24:
+		for z in 24:
+			cells.append([x, z, TerrainRules.TerrainType.FOREST])
+	var epoch := AiActRecorder.rules_epoch
+	var state := {"units": {"u0": {"unit": u}}}
+	var st := _board_state(8.0)
+	var profiles := {"u0": st.units.u0.profile, "u1": st.units.u1.profile}
+	assert_bool(core.set_game_header({"profiles": profiles, "terrain": _terrain([], cells), "knobs": {"rules_epoch": epoch}})).is_true()
+	# Live rosters also supply typed arrays, unlike the JSON round trip.
+	var roster: Array[String] = ["Strider", "Battleborn", "Fearless", "Melee Shrouding"]
+	for row in [[roster, true], [["Strider"], true], [["Flying"], true], [[], false], [["Flying Squad", "Strider Aura"], false],
+			[[{"name": "Strider (spell)"}], true]]:
+		u.unit_properties["special_rules"] = row[0]
+		AiActRecorder._stamp_gate_reads(state, st)
+		var ignores: bool = row[1]
+		assert_bool(st.units.u0.charge_no_difficult).is_equal(ignores)
+		assert_int(st.units.u0.ledger.hit_and_run_round).is_equal(1)
+		var h: int = core.capture_plain(st)
+		var reach: Dictionary = core.charge_reach(h, "u0", "u1", 12.0, epoch)
+		core.release(h)
+		assert_bool(reach.reaches).is_equal(ignores)
+		assert_float(reach.band_in_used).is_equal_approx(12.0 if ignores else 6.0, 0.01)

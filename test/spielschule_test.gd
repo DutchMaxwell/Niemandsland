@@ -49,6 +49,42 @@ func test_every_bundled_scenario_uses_volcanic_ash() -> void:
 		assert_str(biome).override_failure_message("%s uses %s" % [path, biome]).is_equal("volcanic_ash")
 
 
+func test_finale_dangerous_terrain_leaves_three_inches_around_each_objective() -> void:
+	const Overlay := preload("res://scripts/terrain_overlay.gd")
+	const CELL := Overlay.GRID_SIZE_INCHES
+	var path := String(Spielschule.chapter("S-10").scenario)
+	var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path)).table
+	# On this unrotated map the objectives and grid share the same origin in inches.
+	assert_float(table.grid_rotation).is_equal(0.0)
+	var markers: Array[Vector2] = []
+	for marker in table.mission_objectives:
+		markers.append(Vector2(marker.x, marker.y))
+	assert_array(markers).is_equal([Vector2(24, 36), Vector2(36, 36), Vector2(48, 36)])
+	var dangerous := 0
+	for key in table.grid_cells:
+		if int(table.grid_cells[key]) != Overlay.TerrainType.DANGEROUS:
+			continue
+		dangerous += 1
+		var cell := String(key).split_floats(",")
+		var corner := Vector2(cell[0], cell[1]) * CELL
+		for marker in markers:
+			var nearest := marker.clamp(corner, corner + Vector2.ONE * CELL)
+			assert_float(marker.distance_to(nearest)).override_failure_message(
+				"Dangerous cell %s encroaches on objective %s" % [key, marker]).is_greater_equal(3.0)
+	assert_int(dangerous).is_equal(12)
+	var craters := 0
+	for prop in table.placed_objects:
+		if prop.object_type != "mine":
+			continue
+		craters += 1
+		var centre := Vector2(prop.cell_x + prop.offset_x, prop.cell_y + prop.offset_y) * CELL
+		for marker in markers:
+			var clearance := marker.distance_to(centre) - Overlay.LAVA_CRATER_DIAMETER_INCHES / 2.0
+			assert_float(clearance).override_failure_message(
+				"Crater at %s encroaches on objective %s" % [centre, marker]).is_greater_equal(3.0)
+	assert_int(craters).is_equal(30)
+
+
 func test_chapter_one_is_available_because_its_scenario_ships() -> void:
 	# Chapter 1 bundles a scenario, so it is playable.
 	var s01 := Spielschule.chapter("S-01")

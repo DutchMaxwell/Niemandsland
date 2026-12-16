@@ -405,7 +405,7 @@ mod tests {
         let wm = WoundMoraleArgs { alive_before: 1, wounds_before: 3, ..Default::default() };
         match step_wound_morale(&tough_stat, &tough_st, "a", &wm, step_seams(EPOCH_73_V36), &[]) {
             Some(MoraleStep::NeedRoll { kind: "morale", target: 4, lines, .. }) => {
-                assert!(lines[0].text.contains("is at half its tough value (1/3)"), "{lines:?}");
+                assert!(lines[0].text.contains("is at half its tough value or less (1/3)"), "{lines:?}");
             }
             other => panic!("expected Tough-half NeedRoll, got {other:?}"),
         }

@@ -620,6 +620,7 @@ pub fn build_state(
         second_wind_used: vec![false; n],
         surprise_attack_used: vec![false; n],
         reinforcement_used: vec![false; n],
+        second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: 0,
         sidestep_budget: nml_core::state::SidestepBudget {

@@ -168,3 +168,29 @@ func test_standing_dangerous_matches_the_table_before_any_roll() -> void:
 	check.call(72, {"debuff": true}, 10, 10)
 	check.call(73, {"debuff": true}, 10, 12)
 	assert_dict(core.standing_dangerous(PackedFloat64Array([1]), {}, 73, Callable())).is_empty()
+
+
+class StandingProbe extends RefCounted:
+	var calls := 0
+
+	var real := AiEv.core
+
+	func printed_rule_active(printed: bool, missing: bool, registered: bool) -> bool:
+		return real.printed_rule_active(printed, missing, registered)
+
+	func standing_dangerous(_rows, _flags, _epoch, _type_at) -> Dictionary:
+		calls += 1
+		return {"models": 0, "dice": 0}
+
+
+func test_the_standing_caller_takes_both_counts_from_one_core_answer() -> void:
+	var host := _host_with_hero_clipping()
+	AiActRecorder.rules_epoch = 73
+	assert_dict(_table_counts(host)).is_equal({"models": 1, "dice": 13})
+	var real := AiEv.core
+	var probe := StandingProbe.new()
+	AiEv.core = probe
+	var clear := _table_counts(host)
+	AiEv.core = real
+	assert_int(probe.calls).is_equal(1)
+	assert_dict(clear).is_equal({"models": 0, "dice": 0})

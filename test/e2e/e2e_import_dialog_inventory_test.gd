@@ -79,6 +79,36 @@ func test_set_player_preselects_the_callers_slot() -> void:
 	assert_int(_dlg.player_option.get_selected_id()).is_equal(3)
 
 
+func test_empty_clipboard_explains_the_click_and_preserves_a_loaded_army() -> void:
+	_dlg.show()
+	_dlg.read_clipboard = func() -> String: return ""
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.link_status_label.text).is_equal("Clipboard is empty")
+	assert_str(_dlg.share_link_input.text).is_empty()
+	assert_bool(_dlg.import_btn.disabled).is_true()
+	_dlg.share_link_input.text = "Ready"
+	var army := _load_fake_army()
+	_dlg.link_status_label.text = "Loaded!"
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.link_status_label.text).is_equal("Clipboard is empty")
+	assert_str(_dlg.share_link_input.text).is_equal("Ready")
+	assert_bool(_dlg.import_btn.disabled).is_false()
+	assert_array(_imported).is_empty()
+	_button("Import army").pressed.emit()
+	assert_array(_imported).is_equal([[army, 1, false]])
+
+
+func test_a_real_paste_clears_the_blank_clipboard_warning() -> void:
+	_dlg.show()
+	_dlg.read_clipboard = func() -> String: return "   "
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.link_status_label.text).is_equal("Clipboard is empty")
+	_dlg.read_clipboard = func() -> String: return "List42"
+	_button("From clipboard").pressed.emit()
+	assert_str(_dlg.share_link_input.text).is_equal("List42")
+	assert_str(_dlg.link_status_label.text).is_empty()
+
+
 func test_load_army_without_a_link_says_so_and_touches_nothing() -> void:
 	_button("Load army").pressed.emit()
 	assert_str(_dlg.link_status_label.text).is_equal("No link entered")
@@ -102,6 +132,83 @@ func test_import_army_emits_the_army_slot_and_ai_flag_then_hides_and_resets() ->
 	assert_str(_dlg.share_link_input.text).is_empty()
 	assert_bool(_dlg.import_btn.disabled).is_true()
 	assert_bool(_dlg.ai_check.button_pressed).is_false()
+
+
+func _press_enter(code: Key, echo := false) -> void:
+	for down in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.pressed = down
+		key.echo = echo and down
+		get_viewport().push_input(key)
+
+
+class LinkClient extends OPRApiClient:
+	var requests: Array[String] = []
+
+	func import_from_share_link(link: String) -> OPRArmy:
+		requests.append(link)
+		var army := OPRArmy.new()
+		army.name = link
+		army.units.append(OPRUnit.new())
+		return army
+
+
+func test_enter_loads_a_changed_link_before_importing_it() -> void:
+	var client := LinkClient.new()
+	_dlg.add_child(client)
+	_dlg.api_client = client
+	_dlg.show()
+	await get_tree().process_frame
+	_dlg.share_link_input.text = "ListA"
+	_button("Load army").pressed.emit()
+	assert_bool(_dlg.import_btn.disabled).is_false()
+	_dlg.share_link_input.text = "ListB"
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER)
+	assert_array(client.requests).is_equal(["ListA", "ListB"])
+	assert_array(_imported).is_empty()
+	assert_bool(_dlg.visible).is_true()
+	if not _dlg.visible:
+		return
+	_dlg.share_link_input.text = " ListB "  # The same request after trimming.
+	_press_enter(KEY_ENTER)
+	assert_int(_imported.size()).is_equal(1)
+	if _imported.size() == 1:
+		assert_str(_imported[0][0].name).is_equal("ListB")
+
+
+func test_enter_in_the_link_field_imports_the_loaded_army_once() -> void:
+	_dlg.show()
+	await get_tree().process_frame
+	var army := _load_fake_army()
+	_dlg.set_player(2)
+	_dlg.ai_check.button_pressed = true
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER)
+	assert_array(_imported).is_equal([[army, 2, true]])
+	assert_bool(_dlg.visible).is_false()
+	assert_bool(_dlg.import_btn.disabled).is_true()
+
+
+func test_enter_respects_disabled_repeat_and_hidden_states() -> void:
+	_dlg.show()
+	await get_tree().process_frame
+	var army := _load_fake_army()
+	_dlg.import_btn.disabled = true
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER)
+	_dlg.import_btn.disabled = false
+	_dlg.share_link_input.grab_focus()
+	_press_enter(KEY_ENTER, true)
+	_dlg.share_link_input.release_focus()
+	_press_enter(KEY_ENTER, true)
+	_dlg.hide()
+	_press_enter(KEY_ENTER)
+	assert_array(_imported).is_empty()
+	_dlg.show()
+	_press_enter(KEY_KP_ENTER)
+	assert_array(_imported).is_equal([[army, 1, false]])
 
 
 func test_cancel_and_escape_hide_and_reset_without_importing() -> void:
@@ -129,6 +236,32 @@ func test_preview_shows_the_army_name_and_totals() -> void:
 	_dlg._update_preview()
 	var texts: Array = _dlg.army_preview.find_children("*", "Label", true, false).map(func(l: Node) -> String: return (l as Label).text)
 	assert_array(texts).contains(["Test Army", "Grimdark Future", "1000 PTS · 0 UNITS"])
+
+
+class CappedList extends OPRApiClient:
+	func import_from_share_link(link: String) -> OPRArmy:
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://test/fixtures/setup_opponent/probe_list.json"))
+		data.listPoints = 875
+		if link != "none":
+			data.pointsLimit = int(link)
+		return build_army_offline(data)
+
+
+func test_preview_warns_only_above_the_lists_own_limit_and_keeps_import_available() -> void:
+	_dlg.api_client = CappedList.new()
+	_dlg.add_child(_dlg.api_client)
+	for link in ["750", "875", "1000", "none"]:
+		_dlg.share_link_input.text = link
+		await _dlg._on_fetch_from_link()
+		assert_bool(_dlg.import_btn.disabled).is_false()
+		assert_int(_dlg._preview_army.points).is_equal(875)
+		var warning := _label("125 pts over the 750-point limit")
+		if link == "750":
+			assert_object(warning).is_not_null()
+			assert_str(_dlg.link_status_label.text).is_equal("Over limit")
+		else:
+			assert_object(warning).is_null()
+			assert_str(_dlg.link_status_label.text).is_equal("Loaded!")
 
 
 func test_the_x_cancels_and_the_sheet_is_house_style_and_owns_its_clicks() -> void:

@@ -387,3 +387,27 @@ func test_close_into_the_rail_and_a_roll_reopens_it(timeout := 120000) -> void:
 	assert_bool(_main._dice_collapsed).is_false()
 	assert_bool((_main.dice_roller_control as Control).is_visible_in_tree()).is_true()
 	await E2EBoot.settle(get_tree())
+
+
+func test_loading_another_table_clears_the_previous_roll() -> void:
+	var path := "user://dice_panel_other_table.nml"
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	_main.roll_purpose_label.text = "Reserve arrival (4+)"
+	_main.roll_purpose_label.show()
+	await _show([2, 6, 3, 5, 1, 2])
+	assert_str(_last_log_text()).is_not_empty()
+	var reroll := _find("RerollRow", "All")
+	assert_bool(reroll.disabled).is_false()
+	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(path)
+	await _runner.simulate_frames(3)
+	assert_str(_main.roll_purpose_label.text).is_empty()
+	assert_bool(_main.roll_purpose_label.visible).is_false()
+	assert_str(_last_log_text()).is_empty()
+	assert_str((_main.get_node("%DiceResultLabel") as Label).text).is_empty()
+	assert_dict(_main.dice_roller_control.per_dice_result()).is_empty()
+	assert_array(Array(_tally())).contains_exactly(["×0", "×0", "×0", "×0", "×0", "×0"])
+	assert_bool(reroll.disabled).is_true()
+	await _show([4, 4, 6, 5, 2, 3])
+	assert_str(_last_log_text()).is_not_empty()
+	assert_bool(reroll.disabled).is_false()

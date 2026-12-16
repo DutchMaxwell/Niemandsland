@@ -2722,18 +2722,21 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
     }
 }
 
-/// `RulesRegistry.unit_rule_active` rules_registry.gd:132-137 — the unit carries
-/// it AND the map fields it for this (system, faction). A MISSING map answers
-/// true (the wave-1..4 fallback).
+/// A printed rule needs an automating primitive in its own system and faction.
+/// Only a missing map permits the printed name alone (wave 1–4 fallback).
+/// Read (missing map, live primitive) lazily to keep absent rules out of registry provenance.
+pub fn printed_rule_active(printed: bool, book: impl FnOnce() -> (bool, bool)) -> bool {
+    printed && {
+        let (missing, registered) = book();
+        missing || registered
+    }
+}
+
 pub(crate) fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
-    if !has_special_rule(&p.special_rules, rule) {
-        return false;
-    }
-    let map = reg.rules_for(&p.game_system);
-    if map.empty {
-        return true;
-    }
-    map.has_primitive(&p.faction_folder, rule)
+    printed_rule_active(has_special_rule(&p.special_rules, rule), || {
+        let map = reg.rules_for(&p.game_system);
+        (map.empty, !map.empty && map.has_primitive(&p.faction_folder, rule))
+    })
 }
 
 /// The live Musician bearer gets the printed inches once. Skirmish picks are separate.
@@ -3210,7 +3213,24 @@ fn shroud_unmoved(reg: &mut Registries, p: &Profile) -> bool {
 /// `AiActRecorder._melee_shroud_params` act_recorder.gd:276-295 — the named rule
 /// first, then the DATA aliases of the two Shrouding primitives, in that order.
 fn melee_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<[f64; 2]> {
-    if most_models_family_on(p, "Melee Shrouding", rules_epoch) {
+    let named = most_models_family_on(p, "Melee Shrouding", rules_epoch);
+    ordered_melee_shroud(reg, p, named, |name| rule_on_all_models(p, name))
+}
+
+/// Live capture counts living models. Keep the named majority separate from
+/// the existing all-member gate for aliases, including the melee half of Darkborn.
+pub fn captured_melee_shroud(
+    reg: &mut Registries, host: &TableMember, heroes: &[TableMember], epoch: u32,
+) -> Option<[f64; 2]> {
+    reg.set_rules_epoch(epoch);
+    let named = table_rule_on(host, heroes, "Melee Shrouding", TableQuantifier::Family, epoch);
+    ordered_melee_shroud(reg, &host.p, named, |name| table_on_all(host, heroes, name))
+}
+
+fn ordered_melee_shroud(
+    reg: &mut Registries, p: &Profile, named: bool, on_all: impl Fn(&str) -> bool,
+) -> Option<[f64; 2]> {
+    if named {
         let map = reg.rules_for(&p.game_system);
         let e = map.lookup(&p.faction_folder, "Melee Shrouding");
         return Some(match e {
@@ -3225,7 +3245,7 @@ fn melee_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> O
         for hit in rules_of_primitive(reg, p, prim) {
             if hit.name == "Melee Shrouding"
                 || hit.name == "Ranged Shrouding"
-                || !rule_on_all_models(p, &hit.name)
+                || !on_all(&hit.name)
             {
                 continue;
             }
@@ -3369,6 +3389,12 @@ fn shielded_alias_of(
     None
 }
 
+/// GF v3.6.1 pp.1-2, Difficult Terrain, Strider and Flying. The charge
+/// gate reads the unit's own rule lines after any grants have been applied.
+pub fn charge_ignores_difficult(rules: &[String]) -> bool {
+    has_special_rule(rules, "Strider") || has_special_rule(rules, "Flying")
+}
+
 /// The four reads above for one unit profile.
 pub fn capture_reads(reg: &mut Registries, p: &Profile) -> CaptureReads {
     capture_reads_for_epoch(reg, p, 0)
@@ -3402,8 +3428,7 @@ pub fn capture_reads_for_epoch(
     CaptureReads {
         morale_bonus,
         aircraft: unit_rule_active(reg, p, "Aircraft"),
-        charge_no_difficult: has_special_rule(&p.special_rules, "Strider")
-            || has_special_rule(&p.special_rules, "Flying"),
+        charge_no_difficult: charge_ignores_difficult(&p.special_rules),
         shroud: melee_shroud_params(reg, p, rules_epoch),
     }
 }

@@ -73,9 +73,9 @@ func test_deadly_names_what_it_dealt() -> void:
 	await _door_says("deadly", DoorLines.entry("Gunners", 10, [], ["Deadly(3)"]), _target(5, ["Tough(3)"]), "Deadly(")
 
 
-## Deadly(2) against Tough(3): the first wound leaves a model at 1, the next must finish it, and the second line says so.
-func test_deadly_names_the_wounded_tough_model_it_must_finish() -> void:
-	await _door_says("deadly forced", DoorLines.entry("Gunners", 10, [], ["Deadly(2)"]), _target(5, ["Tough(3)"]), "Deadly(", {}, "finish the already-wounded")
+## Deadly(2) against Tough(3): the first wound leaves a model at 1, the next must go to that same model first.
+func test_deadly_names_the_wounded_tough_model_that_takes_the_next_wound() -> void:
+	await _door_says("deadly forced", DoorLines.entry("Gunners", 10, [], ["Deadly(2)"]), _target(5, ["Tough(3)"]), "Deadly(", {}, "to the already-wounded Tough model first")
 
 
 func test_bloodborn_names_its_extra_attacks() -> void:

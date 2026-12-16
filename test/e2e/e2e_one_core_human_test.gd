@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const INCH := 0.0254
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
 	"faction_folder": "robot_legions", "rules": []}
@@ -66,11 +67,18 @@ func test_mid_activation_save_restores_the_activation_start(timeout := 120000) -
 	assert_bool((plain["game_state"] as Dictionary).has("core_activation_restart")) \
 		.override_failure_message("a save outside an activation carried the restart marker").is_false()
 	assert_that(plain["game_units"]).is_equal(JSON.parse_string(JSON.stringify(_main.save_manager._serialize_game_units())))
+	_main.battle_log.on_round_advanced(2)
 	_main.save_manager._deserialize_game_state(saved["game_state"])
 	_main._on_load_completed(0)
 	var restart_lines: int = _main.battle_log.entries().filter(func(e: Dictionary) -> bool:
 		return str(e["text"]) == "Saver: the activation restarts from its start.").size()
 	assert_int(restart_lines).override_failure_message("the load wrote no (or not exactly one) restart line").is_equal(1)
+	assert_bool(_main.battle_log.entries().any(func(e: Dictionary) -> bool:
+		return "the activation restarts" in str(e["text"]) and e["round"] == 1)).is_true()
+	_main.battle_log.on_unit_activated("Saver", "You")
+	assert_int(_main.battle_log.entries()[-1]["round"]).is_equal(1)
+	assert_bool(_main.battle_log.entries().any(func(e: Dictionary) -> bool:
+		return "Round 2" in str(e["text"]) and e["round"] == 2)).is_true()
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("the loaded activation is still open").is_false()
 	_main.save_manager.note_activation_start("AiUnit")   # the AI body's start (no session)
 	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
@@ -78,3 +86,30 @@ func test_mid_activation_save_restores_the_activation_start(timeout := 120000) -
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	_main.save_manager.note_activation_end()
 	assert_str(str((ai["game_state"] as Dictionary).get("core_activation_restart", ""))).is_equal("AiUnit")
+
+
+## Use the autosave's signal and writer with a private path so the test cannot overwrite a player's slots.
+func test_solo_next_round_closes_the_unit_before_the_round_save(timeout := 120000) -> void:
+	var warriors := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Warriors", "models": 2, "x_in": 0.0}), RIFLE)
+	var bots := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Bots", "models": 2, "x_in": -8.0}), RIFLE)
+	ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Foe", "models": 2, "x_in": 12.0}), RIFLE)
+	RoundHarness.set_ai_took_last(_main, true)
+	await _main.core_activation_start(warriors)
+	assert_bool(CoreActivation.session_open(warriors.unit_id)).is_true()
+	var model := (warriors.models[0] as ModelInstance).node
+	model.global_position.x += INCH
+	var path := "user://solo_round_%d.nml" % Time.get_ticks_usec()
+	_main.opr_army_manager.round_advanced.connect(func(_n: int) -> void:
+		assert_int(_main.save_manager.save_game(path)).is_equal(OK), CONNECT_ONE_SHOT)
+
+	await ArrivalFacade.next_round(_main)
+	assert_int(_main.opr_army_manager.current_round).is_equal(2)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	assert_int(int(saved.game_state.current_round)).is_equal(2)
+	assert_bool(saved.game_state.has("core_activation_restart")).is_false()
+	var row: Dictionary = saved.game_units.filter(func(u: Dictionary) -> bool: return u.unit_id == warriors.unit_id)[0]
+	assert_float(float(row.model_positions[0].position[0])).is_equal_approx(INCH, 0.0001)
+	assert_bool(CoreActivation.session_open(warriors.unit_id)).is_false()
+	await _main.core_activation_start(bots)
+	assert_bool(CoreActivation.session_open(bots.unit_id)).is_true()

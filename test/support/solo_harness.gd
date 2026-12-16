@@ -63,6 +63,11 @@ static func show_explanation(main: Node, text: String) -> void:
 	main._solo_show_explain(text)
 
 
+## A temporary table message in the same lane as an action explanation.
+static func show_notice(main: Node, text: String) -> void:
+	main._show_toast(text)
+
+
 ## Shorter pacing holds and no move animation.
 static func fast(main: Node, on := true) -> void:
 	main._solo_fast = on
@@ -111,6 +116,11 @@ static func target_check(main: Node, attacker: GameUnit, target: GameUnit) -> St
 ## (false when no such point: a fixture failure for the caller to assert).
 static func targeting_unit(main: Node) -> GameUnit:
 	return main._solo_target_mode.get("unit")
+
+
+## Send a pick or a cancellation through the same handler as a click on a unit.
+static func targeting_input(main: Node, event: InputEvent) -> void:
+	await main._solo_targeting_input(event)
 
 
 static func click_target(main: Node, target: GameUnit) -> bool:
@@ -188,6 +198,10 @@ static func turn_token(main: Node, slot: int) -> void:
 ## A player's Fire! at `target`, as the target pick runs it once the target is clicked.
 static func fire(main: Node, att: GameUnit, target: GameUnit) -> void:
 	await main._run_human_attack(att, target, false)
+
+
+static func dice_panel_rect(main: Node) -> Rect2:
+	return main._dice_panel.get_global_rect()
 
 
 ## Show a fixed die on the same tray and leg as a core spell roll.
@@ -435,6 +449,14 @@ static func drop(main: Node, moves: Array) -> void:
 	await main._on_units_dropped(moves)
 
 
+static func drop_carried(main: Node, unit: GameUnit) -> void:
+	main._solo_drop_carried(unit, "shaken")
+
+
+static func skip_relic_drop(main: Node) -> void:
+	main._solo_relic_drop_timeout(main._solo_relic_drop_gen)
+
+
 ## Plan step 27-pre P3 / GEN-7: a drawn generated board of `seed_value` / `theme` on a 4 x 4 ft
 ## table, through the player's door (main.apply_generated_board): lay it before any model.
 static func generated_board(main: Node, seed_value: int, theme: String) -> void:
@@ -657,3 +679,7 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
+
+
+static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
+	return main._engine_enemy(attacker, target)

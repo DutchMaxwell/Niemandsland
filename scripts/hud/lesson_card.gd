@@ -24,10 +24,7 @@ var _stay: Button
 
 func _ready() -> void:
 	HouseStyle.apply(self)
-	anchor_left = 0.5
-	anchor_right = 0.5
-	offset_left = -210
-	offset_right = 210
+	set_beside_grid(false)
 	offset_top = 72
 	offset_bottom = 72
 	grow_vertical = Control.GROW_DIRECTION_END
@@ -74,6 +71,14 @@ func _add_button(parent: Control, node_name: String, text: String, variant: Stri
 	button.name = node_name
 	parent.add_child(button)
 	return button
+
+
+## The editor's last column ends 20 px from the right edge, below its header.
+func set_beside_grid(beside: bool) -> void:
+	anchor_left = 1.0 if beside else 0.5
+	anchor_right = anchor_left
+	offset_right = -20 if beside else 210
+	offset_left = offset_right - 420
 
 
 func show_step(index: int, total: int, step: Dictionary) -> void:

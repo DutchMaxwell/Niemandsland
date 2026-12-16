@@ -1,5 +1,30 @@
 use super::*;
 
+    #[test]
+    fn hit_and_run_needs_a_weapon_fired_but_not_a_hit() {
+        let (st, mut statics) = buff_line();
+        statics[0].hit_and_run_active = true;
+        statics[1].hit_and_run_active = true;
+        let run = |profiles: &[UnitStatic], rules_epoch| {
+            let mut tray = Tray::supplied(vec![vec![1, 1]]);
+            let (end, report) = resolve_stochastic_tray_on_board(
+                profiles, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+                Seams { rules_epoch, ..Seams::default() }, &mut crate::rng::GodotRng::new(0), &mut tray,
+            ).unwrap();
+            (end, report, tray)
+        };
+        let (miss, _, tray) = run(&statics, 151);
+        assert!(tray.shots().iter().any(|s| s.attacks > 0));
+        assert_eq!(miss.wounds[2], st.wounds[2]);
+        assert_eq!(miss.hit_and_run_round[0], st.round);
+        statics[0].shoot.clear();
+        assert_eq!(run(&statics, 150).0.hit_and_run_round[0], st.round);
+        let (held, report, _) = run(&statics, 151);
+        assert_eq!(held.positions[0], st.positions[0]);
+        assert_eq!(held.hit_and_run_round[0], st.hit_and_run_round[0]);
+        assert_eq!(report.log.iter().filter(|l| l.contains("Hit & Run: a stays put - no weapon fired")).count(), 1);
+    }
+
     // ------------------------------------------------- BLOCK B5: Hit & Run ---
 
     /// T19 door: `hit_and_run_step` reports exactly the step `tray_hit_and_run` takes on the same clone (the unit's end
@@ -11,7 +36,7 @@ use super::*;
         let terrain = crate::terrain::Terrain::default();
         let mut direct = st.clone();
         assert!(tray_hit_and_run(&statics, &mut direct, 0, Seams::default(), Cover::Board(&terrain), true));
-        let a = crate::sim::hit_and_run_step(&statics, &st, 0, Seams::default(), Cover::Board(&terrain), true).expect("a step");
+        let a = crate::sim::hit_and_run_step(&statics, &st, 0, Seams::default(), Cover::Board(&terrain), true, true).expect("a step");
         assert!(a.moved, "the door names the step the tray took");
         assert!(!a.mixed);
         assert_eq!(a.rule, "Hit & Run");
@@ -20,7 +45,7 @@ use super::*;
         let on = Seams { hero_attach: true, ..Seams::default() };
         let mut folded = st.clone();
         assert!(tray_hit_and_run(&statics, &mut folded, 0, on, Cover::Board(&terrain), true));
-        let b = crate::sim::hit_and_run_step(&statics, &st, 0, on, Cover::Board(&terrain), true).expect("a step");
+        let b = crate::sim::hit_and_run_step(&statics, &st, 0, on, Cover::Board(&terrain), true, true).expect("a step");
         assert_eq!(b.units, vec![(0, folded.positions[0].clone()), (1, folded.positions[1].clone())]);
     }
 
@@ -33,7 +58,7 @@ use super::*;
         statics[1].hit_and_run_active = false;
         let terrain = crate::terrain::Terrain::default();
         let seams = Seams { rules_epoch: crate::acts::EPOCH_73_V36, ..Seams::default() };
-        let a = crate::sim::hit_and_run_step(&statics, &st, 0, seams, Cover::Board(&terrain), true).expect("a state");
+        let a = crate::sim::hit_and_run_step(&statics, &st, 0, seams, Cover::Board(&terrain), true, true).expect("a state");
         assert!(!a.moved, "a mixed unit steps nobody");
         assert!(a.mixed, "the door names the refusal");
         assert!(a.units.is_empty());
@@ -112,4 +137,11 @@ use super::*;
         assert!(shot.rolls.is_empty(), "the charge fell short — no melee, no dice at all");
         assert!((next.positions[0][0][0] - (st.positions[0][0][0] - 3.0 * IN2M)).abs() < 1e-9);
         assert_eq!(next.hit_and_run_round[0], next.round);
+
+        statics[1].hit_and_run_active = true;
+        let (held, log) = resolve_stochastic_tray_on_board(
+            &statics, &st, &charge, &terrain, Seams { rules_epoch: 151, ..Seams::default() }, &mut rng, &mut tray,
+        ).unwrap();
+        assert_eq!(held.hit_and_run_round[0], st.hit_and_run_round[0]);
+        assert!(log.log.iter().any(|l| l.contains("Hit & Run: a stays put - no melee")));
     }

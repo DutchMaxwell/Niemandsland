@@ -65,7 +65,7 @@ var _section_air: Array[Control] = []   # before step 02 and step 03 (SECTION_AI
 var _summary: Dictionary = {}   # "System" / "Biome" / "Size" -> its value in the summary row above Create table
 var _create: Button
 var _back: Button
-var _back_wide: HBoxContainer   # from 900 px: a bordered "Back to main menu" with its Esc cap (step 84)
+var _back_wide: HBoxContainer   # from 900 px: a bordered back button with its Esc cap (step 84)
 var _wide_only: Array[Control] = []   # the breadcrumb and the eyebrow "NEW TABLE": shown from 900 px only
 var _intro: VBoxContainer
 var _headings: Array = []    # [number, name, hint] of each step heading (step 84: 22 px, mono number, hint at the right)
@@ -100,6 +100,7 @@ var _margin: MarginContainer
 var _cards: Array[TextureRect] = []
 var _card_names: Array[Label] = []
 var _valid := true
+var return_page := "main menu"   # the page underneath stays the same when the opponent changes
 var online := false:   # an online room locks the rules pick to Manual; it follows the card of step 04
 	set(value):
 		var was_online := online
@@ -199,21 +200,22 @@ func _build_ui() -> void:
 	var land := _label("LAND",27,HouseStyle.ACCENT)
 	land.add_theme_font_override("font",LOGO)
 	wordmark.add_child(land)
-	var crumb := _label("    MAIN MENU  /  PREPARE YOUR TABLE",14,HouseStyle.MUTED)
+	var crumb := _label("    %s  /  PREPARE YOUR TABLE" % return_page.to_upper(),14,HouseStyle.MUTED)
 	crumb.add_theme_font_override("font",HouseStyle.mono())
 	crumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_header.add_child(crumb)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_header.add_child(spacer)
-	_back = _button("←  Back to main menu")
+	var back_text := "Back to " + return_page
+	_back = _button("←  " + back_text)
 	_back.flat = true
 	_back.pressed.connect(_on_close)
 	_header.add_child(_back)
 	_back_wide = HBoxContainer.new()
 	_back_wide.theme = HouseStyle.menu_theme()
 	_back_wide.add_theme_constant_override("separation",HouseStyle.GAP_ROW)
-	var back := HouseStyle.back_button("Back to main menu",true)   # chevron, label and Esc cap in one bordered frame
+	var back := HouseStyle.back_button(back_text,true)   # chevron, label and Esc cap in one bordered frame
 	back.name = "BackWide"
 	back.pressed.connect(_on_close)
 	_back_wide.add_child(back)
@@ -549,9 +551,11 @@ func _add_opponent_row(column: VBoxContainer) -> void:
 	column.add_child(row)
 	opponent.changed.connect(func() -> void:
 		online = opponent.who == "online"
-		_opponent_name.text = opponent.label()
+		_opponent_name.text = opponent.summary()
+		if is_instance_valid(_step04) and _step04 is SetupLayoutStep:
+			(_step04 as SetupLayoutStep).set_opponent_summary(_opponent_name.text)
 		if _summary.has("Opponent"):
-			_summary.Opponent.text = opponent.label())
+			_summary.Opponent.text = _opponent_name.text)
 
 
 ## The inner pages: "who" (step 04) or "layout" (step 05) in place of steps 01-03 and the summary; "" is state one.
@@ -571,7 +575,7 @@ func _show_state(state: String) -> void:
 	get_child(0).add_child(_step04)
 	_step04.connect("create_requested", _confirm)
 	if state == "layout":
-		_step04.call("setup", layout, values + [opponent.label()])
+		_step04.call("setup", layout, values + [opponent.summary()])
 		_step04.connect("change_requested", func(step: int) -> void: _show_state("who" if step == 4 else ""))
 	else:
 		_step04.call("setup", opponent, values + [layout.label()])

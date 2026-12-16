@@ -166,3 +166,65 @@ func test_idle_s04_stays_unfinished(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	assert_bool(progress.is_completed("S-04")).is_false()
 	await Boot.settle(get_tree())
+
+
+func _visible_rings() -> Array[MeshInstance3D]:
+	var rings: Array[MeshInstance3D] = []
+	for ring in _lesson.find_children("SquadPulse*", "MeshInstance3D", true, false):
+		if ring.is_visible_in_tree():
+			rings.append(ring)
+	return rings
+
+
+func _assert_ring_on(unit: GameUnit) -> void:
+	var rings := _visible_rings()
+	assert_int(rings.size()).is_equal(1)
+	if rings.size() != 1:
+		return
+	var ring := rings[0]
+	var bounds := ring.global_transform * ring.get_aabb()
+	for model in unit.get_alive_models():
+		var pos: Vector3 = model.node.global_position
+		assert_bool(Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z).has_point(
+			Vector2(pos.x, pos.z))).is_true()
+
+
+func test_squad_pulse_follows_the_named_unit_and_stops_on_unnamed_steps(timeout := 180000) -> void:
+	var alpha := _find("alpha")
+	await get_tree().process_frame
+	_assert_ring_on(alpha)
+	if _visible_rings().is_empty():
+		return
+	var material := _visible_rings()[0].material_override as StandardMaterial3D
+	var previous := GraphicsSettings.reduce_motion
+	GraphicsSettings.reduce_motion = false
+	var low := 1.0
+	var high := 0.0
+	var until := Time.get_ticks_msec() + 1800
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		low = minf(low, material.albedo_color.a)
+		high = maxf(high, material.albedo_color.a)
+	GraphicsSettings.reduce_motion = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var still := material.albedo_color.a
+	GraphicsSettings.reduce_motion = previous
+	assert_float(high - low).is_greater(0.3)
+	assert_float(still).is_equal(1.0)
+	for model in alpha.get_alive_models():
+		model.node.global_position.x += 8.0 * INCH
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_assert_ring_on(alpha)
+	for i in 3:
+		_lesson.skip_step()
+	assert_int(_visible_rings().size()).is_equal(0)  # Cancel
+	_lesson.skip_step()
+	_assert_ring_on(alpha)
+	_lesson.skip_step()
+	assert_int(_visible_rings().size()).is_equal(0)  # AI reply
+	_lesson.skip_step()
+	_assert_ring_on(_find("bravo"))
+	_lesson.skip_step()
+	assert_int(_visible_rings().size()).is_equal(0)  # Next round

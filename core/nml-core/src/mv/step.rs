@@ -196,6 +196,16 @@ pub struct ChargeReach {
 }
 
 impl Landing {
+    /// GF v3.6.1 p.1, Dangerous Terrain. A stationary landing owes no crossing test.
+    /// Use the final slots after the gate, snap and close-in. The table measures a 3D
+    /// Vector3 length in f32 before comparing it to the half-millimetre tolerance.
+    /// None leaves the table untouched. Some(0) lands a move on safe ground.
+    pub fn landed_dangerous(&self, state: &State) -> Option<usize> {
+        self.movers.iter().zip(&self.end).any(|(&m, &end)| {
+            f64::from(geom::length(geom::sub(end, pos_of(state, m)))) > OVERLAP_EPS_M
+        }).then_some(self.notes.dangerous_models)
+    }
+
     pub(crate) fn spend_sidestep(&self, state: &mut State) {
         if self.sidestep_spent { state.sidestep_budget.spend(state.round); }
     }
@@ -378,6 +388,15 @@ fn clamp_delta_to_bounds(pos: &[V3], delta: V3, half: [f64; 2]) -> V3 {
         scale = scale.min(axis_scale(p[2] as f64, delta[2] as f64, half[1] - BOUNDS_MARGIN_M));
     }
     geom::mul(delta, scale.clamp(0.0, 1.0))
+}
+
+/// GF 3.6.1 p.2 Aircraft: straight Advance, ignoring units and terrain. The caller chooses
+/// the heading and flight budget. Scale the entire formation together at the table edge.
+/// Keep both vector multiplies: each rounds to f32 before the next operation.
+pub fn aircraft_trails(starts: &[V3], heading: V2, move_in: f64, half_m: [f64; 2]) -> Vec<[V3; 2]> {
+    let inches = geom::mul([heading[0], 0.0, heading[1]], move_in);
+    let delta = clamp_delta_to_bounds(starts, geom::mul(inches, IN2M), half_m);
+    starts.iter().map(|&p| [p, geom::add(p, delta)]).collect()
 }
 
 /// `MoveIntent.plan_unit_move` move_intent.gd:49 — anchor, clamp, rigid delta.
@@ -2235,6 +2254,7 @@ pub(crate) mod tests {
             growth_strike_round: vec![-1; n],
             second_wind_used: vec![false; n], surprise_attack_used: vec![false; n], teleport_used: vec![false; n],
             reinforcement_used: vec![false; n],
+            second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: 0,
             sidestep_budget: Default::default(),
@@ -2440,6 +2460,23 @@ pub(crate) mod tests {
         assert!((gap - want_gap).abs() < 1e-6, "{gap} vs {want_gap}");
         assert!((gap - 8.0).abs() < 1e-4, "{gap}");
         assert!((dir[0] - 1.0).abs() < 1e-6 && dir[1].abs() < 1e-6, "{dir:?}");
+    }
+
+    #[test]
+    fn aircraft_trails_share_one_edge_scale_and_preserve_height() {
+        let start = [[0.0, 0.1, 0.0], [0.2, 0.3, 0.1]];
+        let half = [0.62, 0.62];
+        let trails = aircraft_trails(&start, [0.8, 0.6], 30.0, half);
+        assert_eq!(trails.len(), 2);
+        for ([from, end], p) in trails.iter().zip(start) {
+            assert_eq!(*from, p);
+            assert_eq!(end[1], p[1]);
+            assert!((end[0] - p[0] - 0.4).abs() < 1e-6);
+            assert!((end[2] - p[2] - 0.3).abs() < 1e-6);
+        }
+        let full = aircraft_trails(&start, [-1.0, 0.0], 24.0, [1.0, 1.0]);
+        assert_eq!(full[0][1], [(-24.0 * IN2M) as f32, 0.1, 0.0]);
+        assert!(aircraft_trails(&[], [0.0, 1.0], 30.0, half).is_empty());
     }
 
     /// `_clamp_delta_to_bounds` :8886 — a move that would carry a model off the
@@ -3087,6 +3124,22 @@ pub(crate) mod tests {
         MoveRules { rules_epoch }
             .plain_move(state, t, 0, here, 6.0, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("the board is real and the unit has models")
+    }
+
+    #[test]
+    fn only_a_displaced_landing_pays_the_move_dangerous_count() {
+        let st = two_unit_state(vec![[0.0; 3]], vec![[0.6, 0.0, 0.0]]);
+        let mut land = stay_put(EPOCH_73_V36, &st, &dangerous_board());
+        land.notes.dangerous_models = 1;
+        let edge = 0.0005_f32;
+        // A Vector3 component is f32. Its nearest half millimetre widens just above the f64 cutoff.
+        for (x, expected) in [(0.0, None), (edge.next_down(), None), (edge, Some(1)), (edge.next_up(), Some(1))] {
+            land.end[0] = [x, 0.0, 0.0];
+            assert_eq!(land.landed_dangerous(&st), expected, "{x:?}");
+        }
+        land.end[0] = [0.0, 0.001, 0.0];
+        land.notes.dangerous_models = 0;
+        assert_eq!(land.landed_dangerous(&st), Some(0));
     }
 
     #[test]

@@ -360,6 +360,10 @@ pub struct PlainLedger {
     /// 10474), per unit, ONCE per game (no "round" derivation, unlike growth).
     #[serde(default)]
     second_wind_used: bool,
+    #[serde(default)]
+    second_wind_start: Option<i64>,
+    #[serde(default)]
+    second_wind_uses: i64,
     /// D19 (a), `EPOCH_67_MARKERS_BURSTS` — `unit_properties["surprise_attack_used"]`
     /// (`sim::tray_surprise_attack`), the "first activation" latch,
     /// per unit, ONCE per game (the `second_wind_used` shape). Absent from
@@ -1186,6 +1190,7 @@ pub(crate) fn state_of(
         second_wind_used: vec![false; n],
         surprise_attack_used: vec![false; n],
         reinforcement_used: vec![false; n],
+        second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: 0,
         sidestep_budget: plain.sidestep_budget,
@@ -1325,6 +1330,11 @@ pub fn fold_ledger(
     }
     st.vs_mark_round[ui] = ledger.vs_mark_round;
     st.second_wind_used[ui] = ledger.second_wind_used;
+    if let Some(count) = ledger.second_wind_start.filter(|_| crate::sim::tracks_second_wind_start(rules_epoch)) {
+        Rc::make_mut(&mut st.second_wind_start).insert(st.player[ui], count);
+        st.second_wind_round = st.round;
+        st.second_wind_uses = ledger.second_wind_uses;
+    }
     st.surprise_attack_used[ui] = ledger.surprise_attack_used;
     st.reinforcement_used[ui] = ledger.reinforcement_used;
     Rc::make_mut(&mut st.storm_used)[ui] = ledger.storm_used.clone();
