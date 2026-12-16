@@ -5260,7 +5260,26 @@ pub fn tracks_second_wind_start(epoch: u32) -> bool {
 #[derive(Default)]
 pub struct SecondWindPool { pub starting: i64, carriers: i64, fraction: i64 }
 
+/// GF Human Inquisition v3.6.1, Inquisitorial Agent: one extra activation per game, fatigue cleared.
+pub struct SecondWindSpend {
+    pub uses: i64,
+    pub used: bool,
+    pub activated: bool,
+    pub fatigued: bool,
+}
+
+impl SecondWindSpend {
+    fn new(uses: i64) -> Self {
+        Self { uses: uses + 1, used: true, activated: false, fatigued: false }
+    }
+}
+
 impl SecondWindPool {
+    /// Validate the chosen army index against the current offer without ranking the units again.
+    pub fn reopen(&self, uses: i64, starting: Option<i64>, eligible: &[i64], selected: i64) -> Option<SecondWindSpend> {
+        (self.open(uses, starting) && eligible.contains(&selected)).then(|| SecondWindSpend::new(uses))
+    }
+
     pub fn offer(&mut self, alive: i64, reserve: bool, attached: bool, activated: bool, used: bool, fractions: &[i64]) -> bool {
         if alive <= 0 || attached || fractions.is_empty() { return false; }
         self.starting += 1;
@@ -5313,10 +5332,11 @@ fn spend_second_wind(next: &mut State, i: usize) {
         next.second_wind_round = next.round;
         next.second_wind_uses = 0;
     }
-    next.second_wind_uses += 1;
-    next.second_wind_used[i] = true;
-    next.activated[i] = false;
-    next.fatigued[i] = false;
+    let spend = SecondWindSpend::new(next.second_wind_uses);
+    next.second_wind_uses = spend.uses;
+    next.second_wind_used[i] = spend.used;
+    next.activated[i] = spend.activated;
+    next.fatigued[i] = spend.fatigued;
 }
 
 /// `dangerous_dice` (GF/AoF v3.5.1 p.12, "Bug 23") —
