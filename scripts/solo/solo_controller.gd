@@ -7048,7 +7048,8 @@ static func delayed_action_surplus(opponent_left: int, own_left: int) -> bool:
 ## TERMINATION GUARD (b). "Once per round" per carrier unit (ruling 2): a carrier that already
 ## passed this round activates normally instead, so one carrier cannot pass a round into a loop.
 static func delayed_action_used_this_round(gu: GameUnit, round_no: int) -> bool:
-	return gu != null and int(gu.unit_properties.get(DELAYED_ACTION_STAMP, -1)) == round_no
+	return gu != null and bool(CoreActivation.rules_core().delayed_action_spent(
+		int(gu.unit_properties.get(DELAYED_ACTION_STAMP, -1)), round_no))
 
 
 ## Stamp the carrier as having spent its once-per-round pass.
