@@ -94,6 +94,30 @@ func test_identical_bearers_offer_in_slot_order_and_only_the_decline_returns() -
 	assert_dict(carrier.unit_properties.spawn_spent).is_equal({b: true})
 
 
+func test_failed_insertion_holds_only_this_round_and_success_survives_reload() -> void:
+	var carrier := _carrier()
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var scene := manager.object_manager
+	var created := []
+	manager.runtime_unit_created.connect(func(_unit: GameUnit, origin: String) -> void: created.append(origin))
+	var key := "0:Spawn(Hatchlings [3])"
+	var tape := []
+	for round_number in [1, 1, 2, 3]:
+		manager.current_round = round_number
+		if tape.is_empty():
+			manager.object_manager = null   # legal positions, but the scene cannot insert the unit
+		await _main.begin_activation(carrier)
+		manager.object_manager = scene
+		tape.append([carrier.unit_properties.spawn_offered_round.duplicate(),
+			carrier.unit_properties.spawn_spent.duplicate(), manager.get_all_game_units().size(), created.duplicate()])
+		if round_number == 2:
+			var restored := GameUnit.from_dict(JSON.parse_string(JSON.stringify(carrier.to_dict())))
+			carrier.unit_properties = restored.unit_properties
+	assert_array(tape).is_equal([
+		[{key: 1}, {}, 1, []], [{key: 1}, {}, 1, []],
+		[{key: 2}, {key: true}, 2, ["spawn"]], [{key: 2.0}, {key: true}, 2, ["spawn"]]])
+
+
 func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_named_log() -> void:
 	var carrier := _carrier()
 	assert_object(carrier).is_not_null()
