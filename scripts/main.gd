@@ -5209,6 +5209,7 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 			report["core_took_beats"] = true
 		report.erase("core_surprise")
 		report.erase("teleport_to")
+		report.erase("teleport_space")
 		report.erase("teleport_declined")
 		return true
 	var has_cast_door: bool = report.has("cast_door")
@@ -5236,6 +5237,7 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary, pre_cast_only := fa
 		return
 	if report.erase("core_beats") and not _solo_activation_unit_gone(unit):   # OD-B1: held, no table beat
 		report.erase("teleport_to")
+		report.erase("teleport_space")
 		report.erase("teleport_declined")
 		CoreActivation.hold_beats(self, unit, "refused")
 	if report.erase("core_through") and not _solo_activation_unit_gone(unit):
@@ -19066,7 +19068,8 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 				_log_rule_event(BattleLog.Category.GENERAL,
 					"%s: %s keeps its position — %s" % [unit.get_name(), rule, str(dec.get("why", ""))], true)
 		return false
-	report["teleport_to"] = dec.get("to", Vector2.ZERO)
+	report["teleport_to"] = dec["to"]
+	report["teleport_space"] = dec["space"]
 	return true
 
 

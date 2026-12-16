@@ -3168,6 +3168,10 @@ func test_teleport_only_scores_a_clear_landing_once() -> void:
 		var decision := ctl.teleport_decision(mover, false)
 		var clear: bool = obstacle in ["clear", "aircraft"]
 		assert_bool(decision.used).override_failure_message(obstacle).is_equal(clear)
+		assert_bool(decision.has("space")).is_equal(clear)
+		if clear:
+			assert_vector(decision.to).is_equal(Vector2(to.x, to.z))
+			assert_array(decision.space.walls).is_equal([[Vector2(x, -0.1), Vector2(x, 0.1)]])
 		# One cover candidate and one terrain check. Only a clear point reaches the scorer.
 		assert_int(reads.size()).override_failure_message(obstacle).is_equal(3 if clear else 2)
 		assert_vector(mover.models[0].node.global_position).is_equal(Vector3.ZERO)

@@ -30,6 +30,8 @@ pub enum Input {
     /// `no_defender_step` = the core takes no Hit & Run step for the charged unit (its player drags it; `EPOCH_117_DEFENDER_STEP`).
     /// `teleport` = optional Teleport / Ethereal landing centroid `[x, z]` (world metres) decided by the AI planner.
     Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool, no_defender_step: bool, teleport: Option<[f64; 2]> },
+    /// The original footprint, exclusions and origin for a live proposal. Absent for recorded centroids.
+    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance },
     /// One thrown face group, in the order the core asked for them.
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
@@ -165,6 +167,8 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
             Input::Consolidate(_) if rolled => Some("consolidation inputs after the first die".to_string()),
             Input::Consolidate(c) if consolidated.contains(&c.unit.as_str()) => Some(format!("consolidation inputs for {} twice", c.unit)),
             Input::Cast(c) if c.seq < last_seq.map_or(0, |p| p + 1) => Some(format!("cast seq {} is too low: seq is 0 or more and higher than the cast before", c.seq)),
+            Input::TeleportSpace { .. } if !matches!(t.get(i + 1), Some(Input::Intent { teleport: Some(_), .. })) =>
+                Some("landing geometry must precede a teleport destination".to_string()),
             Input::Intent { .. } if declared => Some("one action per activation".to_string()),
             Input::Placed { .. } if shot => Some(format!("{name} has already shot this round — it cannot move now")),
             Input::Intent { kind, .. } if *kind == REPOSITION => Some("not on the step path yet".to_string()),
@@ -1224,6 +1228,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let resolve = |tray: &mut Tray| {
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
+            }
+            if let Some(Input::TeleportSpace { from, table }) = t.get(at_intent - 1) {
+                tray.teleport_space(*from, table);
             }
             tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);
             tray.stop_after_casts(casts_alone);

@@ -576,26 +576,8 @@ impl NmlCore {
     /// One verdict per candidate in input order. Malformed geometry returns no mask.
     #[func]
     fn teleport_clearance(&self, points: PackedVector2Array, radius: f64, walls: VarArray, discs: VarArray) -> VarArray {
-        use nml_core::sim::{TeleportClearance, TeleportObstacle};
+        let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
         let xy = |v: Vector2| [v.x, v.y];
-        let segment = |v: Variant| {
-            let w = v.try_to::<VarArray>().ok()?;
-            Some([xy(w.get(0)?.try_to::<Vector2>().ok()?), xy(w.get(1)?.try_to::<Vector2>().ok()?)])
-        };
-        let model = |v: Variant| {
-            let d = v.try_to::<VarDictionary>().ok()?;
-            let flag = |k: &str| d.get(k).and_then(|b| b.try_to::<bool>().ok()).unwrap_or(false);
-            Some(TeleportObstacle {
-                centre: xy(d.get("c")?.try_to::<Vector2>().ok()?), radius: d.get("r")?.try_to::<f64>().ok()?,
-                own: flag("own"), reserve: flag("reserve"), aircraft: flag("aircraft"), target: flag("target"),
-            })
-        };
-        let Some(walls) = walls.iter_shared().map(segment).collect::<Option<Vec<_>>>() else { return VarArray::new(); };
-        let mut table = TeleportClearance { radius, walls, discs: Vec::new() };
-        for v in discs.iter_shared() {
-            let Some(d) = model(v) else { return VarArray::new(); };
-            table.add_model(d);
-        }
         points.as_slice().iter().map(|&p| table.allows(xy(p)).to_variant()).collect()
     }
 
