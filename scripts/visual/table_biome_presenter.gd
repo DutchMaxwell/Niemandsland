@@ -135,10 +135,11 @@ func should_dress() -> bool:
 	return _current_density() > 0.0
 
 
+## A board of either group rebuilds the dressing: a Tiefwerk board undresses the table, and a town board moves the table's
+## "scatter_keepout" (BoardgenGreybox._scatter_off), so scatter built before it arrived would stand on its floor.
 func _on_table_child(node: Node) -> void:
-	if node.is_in_group(HIDES_LANDSCAPE_GROUP):
-		request_rebuild("board")
 	if node.is_in_group(HIDES_LANDSCAPE_GROUP) or node.is_in_group(HIDES_WORLD_GROUP):
+		request_rebuild("board")
 		_sync_ground_mist.call_deferred()   # (after the board has arrived or left)
 
 

@@ -1752,6 +1752,7 @@
 mod aircraft;
 mod shroud_sight_live;
 mod skirmish_buff_targets;
+mod closest_base_utility;
 mod ap_def_record;
 mod ap_def_reads;
 mod band_parts;
