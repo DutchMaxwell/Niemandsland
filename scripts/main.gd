@@ -19354,9 +19354,9 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 					continue
 				var key: String = plan.key
 				offered[key] = opr_army_manager.current_round
-				if await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn"):
-					spent[key] = true
-					placed = true
+				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
+				spent.merge(core.spawn_commit(key, inserted), true)
+				placed = placed or inserted
 	return placed
 
 
