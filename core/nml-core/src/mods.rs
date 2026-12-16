@@ -141,6 +141,27 @@ pub struct TableMod {
     pub attackers: bool,
 }
 
+/// A mechanical table record keeps the full beneficiary and duration strings
+/// for save and peer round trips. Token placement is independent of this record.
+pub struct SpellRecord {
+    pub fields: TableMod,
+    pub beneficiary: String,
+    pub duration: String,
+    pub used: Option<bool>,
+    pub no_live_grant: bool,
+}
+
+/// GF 3.6.1 p.2 Caster and Dwarf Guilds Battle Rune (range alone is an effect).
+pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
+    used: bool, no_live_grant: bool, rules_epoch: u32) -> Option<SpellRecord> {
+    let values = [fields.hit_mod, fields.def_mod, fields.casting_mod, fields.morale_mod,
+        fields.range_in, fields.advance_in, fields.rush_in];
+    if fields.grants_rule.is_empty() && values == [0; 7] { return None; }
+    let track = rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && duration == "once"
+        && base_rule_is(&fields.grants_rule, "Regeneration");
+    Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })
+}
+
 /// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
 pub fn table_role(name: &str) -> Option<Role> {
     Some(match name {

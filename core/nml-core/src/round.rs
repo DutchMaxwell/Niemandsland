@@ -321,6 +321,36 @@ pub fn opening_growth_after_arrivals(rules_epoch: u32) -> bool {
     crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_136_ROUND_START_ORDER)
 }
 
+/// Snapshot at the Growth beat. Arrival order is already resolved by the round schedule.
+#[derive(Clone, Copy, Default)]
+pub struct GrowthCarrier {
+    pub alive: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub shaken: bool,
+    pub host_shaken: bool,
+}
+
+/// GF Alien Hives 3.6.1, Piercing Growth. One ordered rule entry on one carrier.
+/// The recorded table used a literal epoch comparison, including for epoch zero.
+/// No answer means no log and no award. Shaken takes precedence even at the cap.
+pub fn growth_round_award(
+    epoch: u32, opening: bool, carrier: GrowthCarrier, per_round: bool, before: i64, cap: i64,
+) -> Option<(&'static str, i64)> {
+    if !carrier.alive || carrier.reserve || !per_round
+        || ((opening || carrier.attached) && epoch < crate::acts::EPOCH_73_V36)
+    {
+        return None;
+    }
+    Some(if carrier.shaken || (carrier.attached && carrier.host_shaken) {
+        ("shaken", before)
+    } else if before >= cap {
+        ("cap", before)
+    } else {
+        ("gain", before + 1)
+    })
+}
+
 /// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
 /// count): whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does.
 pub fn final_round(round: i64, rounds_total: i64) -> bool {
@@ -671,6 +701,25 @@ mod tests {
         assert_eq!(first_turn(1, false, true), 2, "a wiped opener yields the first turn");
         assert_eq!(first_turn(2, false, true), 1);
         assert_eq!(first_turn(1, false, false), 0, "neither side has a unit: nobody is on turn");
+    }
+
+    #[test]
+    fn growth_awards_follow_carrier_presence_and_the_opening_epoch() {
+        use super::{growth_round_award, GrowthCarrier};
+        let unit = GrowthCarrier { alive: true, ..Default::default() };
+        let award = |epoch, opening, carrier| growth_round_award(epoch, opening, carrier, true, 2, 4);
+        for epoch in [0, 72] {
+            assert_eq!(award(epoch, true, unit), None);
+            assert_eq!(award(epoch, false, unit), Some(("gain", 3)));
+            assert_eq!(award(epoch, false, GrowthCarrier { attached: true, ..unit }), None);
+        }
+        assert_eq!(award(73, true, unit), Some(("gain", 3)));
+        assert_eq!(award(136, true, GrowthCarrier::default()), None);
+        assert_eq!(award(136, true, GrowthCarrier { reserve: true, ..unit }), None);
+        assert_eq!(growth_round_award(136, false, unit, false, 2, 4), None);
+        assert_eq!(growth_round_award(136, false, unit, true, 2, 2), Some(("cap", 2)));
+        let hero = GrowthCarrier { attached: true, host_shaken: true, ..unit };
+        assert_eq!(growth_round_award(136, false, hero, true, 2, 2), Some(("shaken", 2)));
     }
 
     #[test]

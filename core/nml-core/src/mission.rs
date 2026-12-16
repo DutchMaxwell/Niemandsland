@@ -498,7 +498,7 @@ pub struct Reveal {
 /// dice. Every unrevealed secret marker the ATTACKER holds (`owners`) is turned up by its nearest
 /// eligible attacker unit (`can_hold_marker`, strict `<` in capture order): a relic stays (the carry
 /// step picks it up next); a trap or an empty marker is removed (`destroyed`, owner zeroed). A trap
-/// then hits the revealing unit: one tray die, D6+1 hits, saved on the same tray and landed. Without
+/// then hits the revealing unit: 2D3 from 155, D6+1 earlier, saved on the same tray and landed. Without
 /// a tray (expected-value dice) the trap costs nothing — the tray path only, like Mend.
 pub fn apply_reveal_step(
     statics: &[crate::unit::UnitStatic],
@@ -539,10 +539,9 @@ pub fn apply_reveal_step(
             continue;
         }
         let Some(t) = tray.as_deref_mut() else { continue };
-        let die = t.roll(1);
-        let hits = i64::from(die[0]) + 1;
         let us = &statics[state.roster.profile[unit]];
-        rolls.push(crate::dice::Roll { kind: "attack", count: 1, target: 1, faces: die, owner: us.name.to_string() });
+        let (faces, hits) = crate::effect::roll_hits(t, Some(us.rules_epoch));
+        rolls.push(crate::dice::Roll { kind: "attack", count: faces.len() as i64, target: 1, faces, owner: us.name.to_string() });
         let def = crate::sim::ctx_of(us, state, unit);
         let out = crate::dice::resolve_storm_hits_with_tray(hits, 0, false, false, &def, &us.name, t);
         rolls.extend(out.rolls.iter().cloned());

@@ -1163,6 +1163,27 @@ impl NmlCore {
         nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
     }
 
+    /// One Growth Markers registry entry at the round sweep, without mutating its carrier.
+    #[func]
+    fn growth_round_award(&self, epoch: i64, opening: bool, flags: VarDictionary, params: VarDictionary, before: i64) -> VarDictionary {
+        use nml_core::round::{growth_round_award, GrowthCarrier};
+        let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let carrier = GrowthCarrier {
+            alive: flag("alive"), reserve: flag("reserve"), attached: flag("attached"),
+            shaken: flag("shaken"), host_shaken: flag("host_shaken"),
+        };
+        let per_round = plain::flag(&params.get("per_round").unwrap_or_default());
+        let cap = params.get("max_markers").map_or(4, |v| plain::int(&v));
+        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
+        let mut out = VarDictionary::new();
+        if let Some((reason, after)) = growth_round_award(epoch, opening, carrier, per_round, before, cap) {
+            out.set("reason", reason);
+            out.set("after", after);
+            out.set("cap", cap);
+        }
+        out
+    }
+
     /// Whether the round-1 opening sweeps the growth markers after the Rapid Ambush arrivals (`round::opening_growth_after_arrivals`).
     #[func]
     fn opening_growth_after_arrivals(&self, rules_epoch: i64) -> bool {
@@ -2605,16 +2626,29 @@ impl NmlCore {
         }
     }
 
-    /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
-    /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
+    /// One picking aura at battle start. Read the current grant only for its recipients.
     #[func]
-    fn nearest_friendly_picks(&self, player: i64, at: Vector2, others: VarArray) -> PackedStringArray {
+    #[allow(clippy::too_many_arguments)]
+    fn battle_aura_picks(
+        &self, bearer: GString, aura: GString, chosen: PackedStringArray, player: i64,
+        at: Vector2, others: VarArray, has: Callable,
+    ) -> VarDictionary {
         let others: Vec<(String, i64, bool, [f64; 2])> = others.iter_shared().filter_map(|v| {
             let o = v.try_to::<VarArray>().ok()?;
             let c = o.get(3)?.try_to::<Vector2>().ok()?;
             Some((o.get(0)?.to_string(), o.get(1)?.try_to::<i64>().ok()?, o.get(2)?.try_to::<bool>().ok()?, [f64::from(c.x), f64::from(c.y)]))
         }).collect();
-        nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
+        let plan = nml_core::unit::battle_aura_picks(
+            &bearer.to_string(), &aura.to_string(), chosen.as_slice().iter().map(GString::to_string).collect(),
+            player, [f64::from(at.x), f64::from(at.y)], &others,
+            |key, grant| plain::flag(&has.call(&[key.to_variant(), grant.to_variant()])),
+        );
+        let ids = |keys: &[String]| keys.iter().map(|k| k.as_str().to_variant()).collect::<VarArray>();
+        let mut out = VarDictionary::new();
+        out.set("picks", &ids(&plan.picks));
+        out.set("grant", plan.grant.as_str());
+        out.set("add", &ids(&plan.add));
+        out
     }
 
     /// One ordered registry pass. The table pairs each base name with its lookup, including misses.
@@ -3354,6 +3388,25 @@ impl NmlCore {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
     }
 
+    /// The two dictionaries belong to the same member as the model slot.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_offer(
+        &self, reserve: bool, entry: VarDictionary, slot: i64, raw: GString, round: i64,
+        spent: VarDictionary, offered: VarDictionary,
+    ) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let usage = |key: &str| (spent.contains_key(key), offered.get(key).map_or(-1, |v| plain::num(&v) as i64));
+        if let Some(plan) = nml_core::deployment::spawn_offer(
+            reserve, &registry_entry(&entry), slot, &raw.to_string(), round, usage,
+        ) {
+            out.set("key", plan.key.as_str());
+            out.set("eligible", plan.eligible);
+            out.set("reach", plan.reach);
+        }
+        out
+    }
+
     /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
     #[func]
     fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {
@@ -3692,6 +3745,31 @@ impl NmlCore {
     }
 
     // ------------------------------------------------------------ spell records --
+
+    /// Common fields arrive normalized by SpellsRegistry. Preserve the table's insertion order.
+    #[func]
+    fn spell_record(&self, fields: VarDictionary, used: bool, no_live_grant: bool, rules_epoch: i64) -> VarDictionary {
+        let text = |k: &str| fields.get(k).map(|v| plain::text(&v)).unwrap_or_default();
+        let mut d = VarDictionary::new();
+        let Some(r) = nml_core::mods::spell_record(plain::table_mod(&fields), text("beneficiary"), text("duration"),
+            used, no_live_grant, rules_epoch.max(0) as u32) else { return d; };
+        let f = r.fields;
+        d.set("spell", f.spell.as_str());
+        d.set("hit_mod", f.hit_mod);
+        d.set("def_mod", f.def_mod);
+        d.set("casting_mod", f.casting_mod);
+        d.set("morale_mod", f.morale_mod);
+        d.set("range_in", f.range_in);
+        d.set("advance_in", f.advance_in);
+        d.set("rush_in", f.rush_in);
+        d.set("grants_rule", f.grants_rule.as_str());
+        d.set("scope", f.scope.as_str());
+        d.set("beneficiary", r.beneficiary.as_str());
+        d.set("duration", r.duration.as_str());
+        if let Some(value) = r.used { d.set("used", value); }
+        if r.no_live_grant { d.set("no_live_grant", true); }
+        d
+    }
 
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
