@@ -3931,8 +3931,11 @@ impl NmlCore {
     }
 
     /// Pool indices into the supplied member walk. Only old sight checks call back into the table.
-    #[func]
-    fn spell_lenders(&self, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable) -> PackedInt64Array {
+    /// The table calls los_blockers on this same instance, so do not borrow it across the callback.
+    #[func(gd_self)]
+    fn spell_lenders(
+        _this: Gd<Self>, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable,
+    ) -> PackedInt64Array {
         let rows: Vec<_> = members.iter_shared().map(|v| {
             let r = v.try_to::<VarDictionary>().unwrap_or_default();
             let flag = |k: &str| plain::flag(&r.get(k).unwrap_or_default());
