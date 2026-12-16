@@ -15,7 +15,7 @@ extends GdUnitTestSuite
 ## - The first stats tooltip of a session is as tall as its text (it came out screen-tall).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
-const FATIGUE_HINT := "Fatigued units need 6+ to hit in melee until the next round."
+const FATIGUE_HINT := "Fatigued units hit in melee only on unmodified 6s until this round ends.\nThese hits don't count as rolls of 6 for special rules."
 const GOLDEN := "res://test/fixtures/card_text_golden.json"
 ## [key, list, player] — the AI plays the ratmen.
 const LISTS := [
