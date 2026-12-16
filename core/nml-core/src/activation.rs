@@ -6211,6 +6211,10 @@ mod human_charge_tests;
 mod volley_shots_tests;
 
 #[cfg(test)]
+#[path = "tests/activation_drag_admission.rs"]
+mod drag_admission_tests;
+
+#[cfg(test)]
 mod ruin_ledge_tests {
     use super::*;
     use crate::terrain::{CellParams, Obb, PlainTerrain, Slab, TierGrid};
