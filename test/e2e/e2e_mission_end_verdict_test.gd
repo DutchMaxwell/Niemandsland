@@ -51,3 +51,10 @@ func test_escort_is_decided_by_the_vip_at_the_target_edge() -> void:
 func test_every_other_scoring_id_keeps_the_marker_referee() -> void:
 	assert_str(_verdict("end", {}, 30.0, 0.0, [1])).is_equal("p1")
 	assert_str(_verdict("end", {}, 30.0, 0.0, [2])).is_equal("p2")
+
+
+func test_escort_checks_the_opposite_short_edge_on_a_six_by_four_table() -> void:
+	for side in [-1, 1]:
+		var vip := {"mobile": true, "deploy_edge": 2 * side}
+		assert_str(_verdict("escort", vip, -side * 30.0, 0.0)).is_equal("p2")
+		assert_str(_verdict("escort", vip, -side * 29.9, -side * 21.0)).is_equal("p1")

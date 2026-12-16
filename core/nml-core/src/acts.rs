@@ -1202,12 +1202,18 @@ pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
 /// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
 pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
 
+/// GF and AoF 3.6.1 p.2, Indirect. A stationary Advance or Rush is not a declared Hold.
+pub const PENDING_EPOCH_INDIRECT_DECLARED_HOLD: u32 = 157;
+
 /// GF and AoF Advanced v3.6.0 p.5: measure the post-flight volley between the closest bases.
 pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: range and proximity run between the closest points of the
 /// closest models' bases. Older recordings keep the model-centre measures.
 pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
+
+/// GF v3.6.1 p.2 Caster(X): spend the spell's value before rolling. Earlier casts keep their planned spend.
+pub const PENDING_EPOCH_CAST_UNDERPAID: u32 = 160;
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: models at different elevations (standing heights more than
 /// 1" apart) keep coherency within 3". The move gate and the activation's Regroup check read that link as the coherency
