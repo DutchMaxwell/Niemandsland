@@ -205,6 +205,35 @@ func test_the_escape_hatch_frees_the_drag_of_an_activated_unit_only() -> void:
 	assert_int(_lines("Activate Rifles first.")).is_equal(1)
 
 
+func _shoot_item(nodes: Array) -> RadialMenu.RadialMenuItem:
+	var controller: RadialMenuController = _main.radial_menu_controller
+	controller.open_menu(Vector2(400, 300), nodes)
+	var wheel := controller.radial_menu
+	var items := wheel._items.filter(func(item): return item.id == "solo_shoot")
+	wheel.close()
+	assert_int(items.size()).is_equal(1)
+	return items.front()
+
+
+func test_shoot_offer_reads_the_rush_before_asking_for_a_target() -> void:
+	assert_bool(await _main.core_activation_start(_att)).is_true()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
+	var nodes := _att.models.map(func(m: ModelInstance): return m.node)
+	assert_bool(_shoot_item(nodes).enabled).is_true()   # declaring Rush without moving is Hold
+	await _drag(9.0)
+	var reason := "Rifles rushed this activation - it cannot shoot."
+	for selection in [nodes, [nodes[0]]]:
+		var item := _shoot_item(selection)
+		assert_bool(item.enabled).is_false()
+		assert_str(item.tooltip).is_equal(reason)
+	assert_int(_lines(reason)).is_equal(0)
+	await _main.solo_begin_targeting(_att, false)   # already open wheel
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	assert_int(_lines(reason)).is_equal(1)
+	assert_int(_toasts(reason)).is_equal(1)
+	assert_bool(CoreActivation.session_open(_att.unit_id)).is_true()
+
+
 ## (b) Rush declared and 9" moved, then the shot: the core's O3 sentence once (log and toast), no die thrown, the unit
 ## neither stamped as having shot nor activated, its activation still open.
 func test_a_rushed_move_then_a_shot_is_refused_with_the_o3_sentence() -> void:

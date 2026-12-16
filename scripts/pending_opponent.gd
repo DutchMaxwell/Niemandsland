@@ -28,5 +28,5 @@ static func apply(main: Node) -> bool:
 	slot = int(c.get("slot", 2))
 	if who != "solo" or file.is_empty():
 		return false
-	main._load_ai_opponent_list(file, slot)
+	main._load_ai_opponent_list(file, slot, label)
 	return true

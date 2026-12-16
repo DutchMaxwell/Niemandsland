@@ -121,6 +121,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         second_wind_used: vec![false; 2],
         surprise_attack_used: vec![false; 2],
         reinforcement_used: vec![false; 2],
+        second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: 0,
         sidestep_budget: Default::default(),

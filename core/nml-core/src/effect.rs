@@ -24,13 +24,21 @@ pub struct EffectHitsArgs {
 
 impl Default for EffectHitsArgs {
     fn default() -> Self {
+        Self::mission_trap(false)
+    }
+}
+
+impl EffectHitsArgs {
+    /// Smash and Grab: keep the recorded D6+1 profile. GF Advanced v3.6.0 p.26
+    /// specifies 2D3, which requires a separate replay gate.
+    pub fn mission_trap(human_owner: bool) -> Self {
         Self {
             name: "Trap".into(),
             hits_dice: "d6+1".into(),
             hits: 0,
             ap: 0,
             melee_defense: true,
-            human_owner: false,
+            human_owner,
         }
     }
 }
@@ -160,6 +168,13 @@ pub fn step_effect_hits(
             )
         }
     }
+}
+
+/// GF Alien Hives and Human Inquisition v3.6.1, Surprise Attack. The first activation
+/// spends a living bearer's burst even if the table has to resolve it by hand.
+/// Snapshot this before the first prompt, when a captured board may not exist.
+pub fn surprise_hold_spends(alive: i64, carries: bool, spent: bool) -> bool {
+    alive > 0 && carries && !spent
 }
 
 /// One step of a standalone Surprise Attack burst (`one-core-beats` DOOR-1a): the core's own
@@ -296,6 +311,32 @@ mod tests {
     }
 
     #[test]
+    fn mission_trap_uses_both_ends_of_the_die_and_melee_defense() {
+        let (mut st, statics) = trap_board(8, 1, 4, false, false);
+        st.buffs[0].push(LiveMod {
+            hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, move_mod: 0,
+            range_in: 0, grants_rule: Rc::from(""), scope: Rc::from("shooting"),
+            attackers: false, once: false, game: false, name: Rc::from("Ranged defense"),
+        });
+        let seams = Seams { rules_epoch: EPOCH_73_V36, ..Seams::default() };
+        for face in [1, 6] {
+            let save = |args: EffectHitsArgs| {
+                let (EffectStep::NeedRoll { kind, faces, target, .. }, _) =
+                    step_effect_hits(&statics, &st, "a", &args, seams, &[vec![face]], None)
+                else { panic!("expected saves") };
+                assert_eq!(kind, "defense");
+                assert_eq!(faces, face as usize + 1);
+                target
+            };
+            let args = EffectHitsArgs::mission_trap(true);
+            assert!(args.human_owner);
+            assert_eq!(save(args.clone()), 4);
+            assert_eq!(save(EffectHitsArgs { ap: 1, ..args.clone() }), 5);
+            assert_eq!(save(EffectHitsArgs { melee_defense: false, ..args }), 3);
+        }
+    }
+
+    #[test]
     fn trap_d6_plus_1_and_shielded_and_regen_step_cleanly() {
         let (st, statics) = trap_board(5, 1, 5, false, true);
         let seams = Seams { rules_epoch: EPOCH_73_V36, hero_attach: true, ..Seams::default() };
@@ -375,6 +416,14 @@ mod tests {
             panic!("expected done");
         };
         assert_eq!((wounds_landed, spent_regen_grant, next.buffs[0].len()), (0, true, 0));
+    }
+
+    #[test]
+    fn surprise_hold_spends_only_a_ready_bearer() {
+        assert!(surprise_hold_spends(1, true, false));
+        assert!(!surprise_hold_spends(0, true, false));
+        assert!(!surprise_hold_spends(1, false, false));
+        assert!(!surprise_hold_spends(1, true, true));
     }
 
     /// DOOR-1a fixture: bearer "a" (player 0, one model, Surprise Attack(2), 6", 2+, AP(1)) at x 0; the enemy "b" (player 1,

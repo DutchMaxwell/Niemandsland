@@ -275,7 +275,7 @@ func _refresh() -> void:
 			card.remove_theme_stylebox_override(&"normal")
 		card.set_meta("chosen", id == _opponent.who)
 	_refresh_solo()
-	_opponent_row.text = _opponent.label()
+	_opponent_row.text = _opponent.summary()
 	if table_mode:
 		_create.text = TABLE_ACTIONS[_opponent.who]
 		_enter_key.text = _create.text.left(1).to_lower() + _create.text.substr(1)

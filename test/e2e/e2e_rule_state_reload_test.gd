@@ -71,6 +71,36 @@ func _reload(units: Array) -> Array:
 	return out
 
 
+## The arrival loop reads a paced AI list. After a load it must point at the new units, even
+## when the controller did not exist before the load, and never keep the previous table's list.
+func test_loaded_ai_reserves_follow_the_saved_side_and_the_new_units() -> void:
+	_main.solo_ai_slots = {1: true}
+	var scout := E2EBoot.make_unit(_main, 1, "Scout", [Vector3.ZERO])
+	var relief := E2EBoot.make_unit(_main, 1, "Relief", [Vector3.ZERO])
+	var human := E2EBoot.make_unit(_main, 2, "Human", [Vector3.ZERO])
+	var fielded := E2EBoot.make_unit(_main, 1, "Fielded", [Vector3.ZERO])
+	for unit in [scout, relief, human]:
+		unit.unit_properties["ambush_reserve"] = true
+	relief.unit_properties["mission_reserve"] = true
+	_main.opr_army_manager.rule_state["pending_replies"] = 1
+	# In the file the mission reserve comes first. Deployment queued Ambush before the leftovers.
+	var back := _reload([relief, scout, human, fielded])
+	var controller := SoloHarness.controller(_main)
+	assert_int(_main.opr_army_manager.rule_state.get("pending_replies", 0)).is_equal(1)
+	assert_array(controller.ambush_reserve).is_equal([back[1], back[0]])
+	assert_array(controller.human_reserve_units()).is_equal([back[2]])
+	assert_int(controller.ambush_reserve_ready(2)).is_equal(1)
+	back[0].unit_properties["mission_arrival_round"] = 2
+	assert_int(controller.ambush_reserve_ready(2)).is_equal(2)
+
+	back[1].unit_properties["ambush_reserve"] = false
+	var again := _reload(back)
+	assert_array(SoloHarness.controller(_main).ambush_reserve).is_equal([again[0]])
+	again[0].unit_properties["ambush_reserve"] = false
+	_reload(again)
+	assert_array(SoloHarness.controller(_main).ambush_reserve).is_empty()
+
+
 # === B1 — the round opener [state 3] ============================================================
 
 func test_the_round_opener_survives_a_reload(timeout := 120000) -> void:
@@ -79,6 +109,10 @@ func test_the_round_opener_survives_a_reload(timeout := 120000) -> void:
 	assert_bool(_main._solo_ai_took_last_activation) \
 		.override_failure_message("who opens the next round is an official rule (the side that did NOT take the last activation). A reload drops it to the class default true and hands the opening to the wrong side — save just before the round ends and you pick your opener.") \
 		.is_false()
+
+
+func _activate(unit: GameUnit) -> void:
+	await _main._on_solo_human_activated(unit)
 
 
 # === B2 — the alternation debt [state 5] ========================================================
@@ -102,7 +136,7 @@ func test_the_alternation_debt_survives_a_reload(timeout := 120000) -> void:
 
 	# Drive the REAL production write (main.gd:1326-1329) rather than poking the dict directly.
 	u1.activate(_main.opr_army_manager.current_round)
-	await _main._on_solo_human_activated(u1)
+	await _activate(u1)
 
 	assert_bool(_main._solo_replied_ids.has(u1.unit_id)) \
 		.override_failure_message("the AI's owed-reply bookkeeping is keyed by instance id, which means nothing after a reload — the same unit can earn a second answer, or lose the one it earned.") \
@@ -200,7 +234,7 @@ func test_an_apply_once_spell_is_not_silently_scrubbed_by_a_save(timeout := 1200
 
 	var back: Array = _reload([tgt])
 	var t2 := back[0] as GameUnit
-	_main._solo_expire_spell_tokens()   # a round boundary must NOT consume an apply-once spell
+	_expire_round()   # a round boundary must NOT consume an apply-once spell
 
 	assert_bool((t2.unit_properties.get("special_rules", []) as Array).has("Shred (spell)")) \
 		.override_failure_message("an apply-once spell persists until it applies (maintainer rules check 31.07.). The save path scrubbed it instead — the player's buff vanished in silence.") \
@@ -208,6 +242,43 @@ func test_an_apply_once_spell_is_not_silently_scrubbed_by_a_save(timeout := 1200
 	assert_bool(t2.unit_properties.has("spell_move_mod")) \
 		.override_failure_message("an apply-once spell persists until it applies (maintainer rules check 31.07.). The save path scrubbed it instead — the player's buff vanished in silence.") \
 		.is_true()
+
+
+func _expire_round() -> void:
+	_main._solo_expire_spell_tokens()
+
+
+func _durations(unit: GameUnit) -> Array:
+	var records := SoloHarness.spell_mods_of(_main, unit)
+	return records.map(func(r: Dictionary): return [r.spell, r.duration, unit.models[0].markers.has(r.spell)])
+
+
+func test_printed_duration_lands_with_the_token_and_survives_reload_until_use() -> void:
+	var u := E2EBoot.make_unit(_main, 1, "Runner", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	_main.opr_army_manager.merge_player_spells({1: [
+		{"name": "Shock Speed", "effect": "once (NeXt TiMe the effect would apply)"},
+		{"name": "Ward", "effect": "Next time, UNTIL THE END OF the round."}]})
+	var speed := {"modifier": {"advance_in": 2, "rush_in": 4}, "once": false, "duration": "round"}
+	var ward := {"modifier": {"def_mod": 1}, "once": true, "duration": "once"}
+	var cx := {"landed": {}, "casts": [
+		{"name": "Shock Speed", "caster": u, "targets": [u], "spell": {"effect": speed}},
+		{"name": "Ward", "caster": u, "targets": [u], "spell": {"effect": ward}}]}
+	CoreActivation.land_cast_effect(_main, cx, 0)
+	CoreActivation.land_cast_effect(_main, cx, 1)
+	var expected := [["Shock Speed", "once", true], ["Ward", "round", true]]
+	assert_array(_durations(u)).is_equal(expected)
+	var back := _reload([u])[0] as GameUnit
+	assert_array(_durations(back)).is_equal(expected)
+	_expire_round()
+	assert_array(_durations(back)).is_equal([expected[0]])
+	assert_bool(back.models[0].markers.has("Ward")).is_false()
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 2
+	back.unit_properties["moved_round"] = 2
+	await _activate(back)
+	assert_array(_durations(back)).is_empty()
+	assert_bool(back.models[0].markers.has("Shock Speed")).is_false()
 
 
 # === B6 — a record that arrived over the WIRE persists too [state 1, third half] ================

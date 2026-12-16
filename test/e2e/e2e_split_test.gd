@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _roots: Array
@@ -58,6 +59,11 @@ func _assert_split_at(anchor: Vector3, radius: float) -> void:
 		return
 	var child := units[0] as GameUnit
 	assert_int(child.get_alive_count()).is_equal(3)
+	var points := PackedVector3Array()
+	for model in child.models:
+		points.append(model.node.global_position)
+	var answer := ArrivalFacade.creation("split", false, 3, true, points, _main.opr_army_manager.current_round)
+	assert_that(answer).is_equal(ArrivalFacade.created_unit(child))
 	assert_int(child.get_quality()).is_equal(5)
 	for model in child.get_alive_models():
 		var mi := model as ModelInstance

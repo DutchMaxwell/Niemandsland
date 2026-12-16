@@ -78,7 +78,7 @@ fn a_start_asks_the_pool_and_restores() {
     };
     assert_eq!((index, faces, kind, count, target, owner_key.as_str()), (0, 5, "reanimation", 5, 5, "a"));
     assert!(lines.is_empty(), "{lines:?}");
-    let ActStep::Done { state, lines, landings, unported, revived: ids } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
+    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
         panic!("done on the pool's faces")
     };
     assert_eq!(texts(&lines), ["Reanimation: Rean rolls 5 dice (5) — 3 success(es)", "Reanimation: 1 model restored (1 wound(s) back)",
@@ -176,7 +176,7 @@ fn a_shaken_start_says_why_it_stays_idle() {
     for wounds in [&[2, 1, 2][..], &[2, 2, 2, 2, 2]] {
         let (mut st, statics) = carrier(5, 2, wounds);
         st.shaken[0] = true;
-        let ActStep::Done { state, lines, .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die when Shaken") };
+        let ActStep::Done { state, lines, reanimation_skip: Some(crate::sim::ReanimationSkip::Shaken), .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die when Shaken") };
         let got: Vec<(&str, Category, &str)> = lines.iter().map(|l| (l.rule, l.category, l.text.as_str())).collect();
         assert_eq!(got, [("reanimation", Category::General, LINE_SHAKEN)], "{wounds:?}");
         assert_eq!(restored_of(&st, &state, &[]), (vec![], vec![]));
@@ -192,7 +192,8 @@ fn a_shaken_chain_with_a_bare_joined_hero_gets_the_joined_line_only() {
         let (mut st, mut statics) = carrier(5, 2, wounds);
         join_bare_hero(&mut st, &mut statics);
         st.shaken[0] = true;
-        let ActStep::Done { lines, .. } = ask_with(&st, &statics, seams, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die") };
+        let ActStep::Done { lines, reanimation_skip: skip, .. } = ask_with(&st, &statics, seams, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die") };
+        assert_eq!(skip, (!want.is_empty()).then_some(crate::sim::ReanimationSkip::MissingRule));
         assert_eq!(texts(&lines), want, "{wounds:?}");
     }
 }

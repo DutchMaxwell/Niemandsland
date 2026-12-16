@@ -99,16 +99,30 @@ func test_the_round_two_activation_books_its_reply_before_the_pump_pays_it(timeo
 	assert_int(_main._solo_pending_replies) \
 		.override_failure_message("round 2: the activation booked no owed AI reply (the early return skipped _solo_finish_human_activation)") \
 		.is_equal(1)
+	# A second signal drains that debt without booking another answer.
+	mine.deactivate()
+	await _activate(mine)
+	assert_int(_ai_acted.size()).is_equal(2)
+	assert_int(_main.opr_army_manager.rule_state["pending_replies"]).is_equal(0)
 	await E2EBoot.settle(get_tree())
 
 
 ## The finding-5 invariant stays: re-toggling an activation marker inside ONE round grants no second answer.
 func test_a_second_activation_signal_in_the_same_round_grants_no_second_answer(timeout := 120000) -> void:
 	var mine := _table()
+	mine.unit_properties["special_rules"] = ["Precision Spotter"]
 	await _activate(mine)
 	assert_int(_ai_acted.size()).override_failure_message("fixture check").is_equal(1)
 
-	await _main._on_solo_human_activated(mine)   # the marker re-toggled, same round
+	var army: OPRArmyManager = _main.opr_army_manager
+	army.rule_state = JSON.parse_string(JSON.stringify(army.rule_state))
+	mine.deactivate()
+	await _activate(mine)
+	var beats := 0
+	for entry in _main.battle_log.entries():
+		if str(entry.text).contains("resolve Precision Spotter by hand (activation)"):
+			beats += 1
+	assert_int(beats).is_equal(1)
 
 	assert_int(_ai_acted.size()) \
 		.override_failure_message("a re-toggled marker earned the AI a second answer in the same round") \
@@ -120,6 +134,8 @@ func test_a_second_activation_signal_in_the_same_round_grants_no_second_answer(t
 func test_an_older_saves_boolean_mark_still_means_replied_this_round(timeout := 120000) -> void:
 	var mine := _table()
 	_main._solo_replied_ids[mine.unit_id] = true   # what a save written before this change holds
+	var army: OPRArmyManager = _main.opr_army_manager
+	army.rule_state = JSON.parse_string(JSON.stringify(army.rule_state))
 	mine.activate(_main.opr_army_manager.current_round)
 	await _main._on_solo_human_activated(mine)
 

@@ -298,7 +298,9 @@ func _build_indicator(model_node: Node3D) -> void:
 	root.global_position = model_node.global_position
 	_active[model_node] = root
 	# Drop the orphaned indicator if its model is freed (e.g. table clear) while still shown.
-	model_node.tree_exiting.connect(_on_model_gone.bind(model_node), CONNECT_ONE_SHOT)
+	var on_exit := _on_model_gone.bind(model_node)
+	if not model_node.tree_exiting.is_connected(on_exit):
+		model_node.tree_exiting.connect(on_exit, CONNECT_ONE_SHOT)
 
 
 func _add_band(root: Node3D, props: Dictionary, dist_inches: int, base_color: Color,

@@ -162,10 +162,47 @@ func test_refit_recenters_panel_after_early_mislayout() -> void:
 	assert_float(dock._strip_panel.position.x).is_equal_approx(expected, 1.0)
 
 
-func test_regular_table_keeps_the_presented_card_centred() -> void:
-	var dock := _dock_with_units(["Alpha"])
-	dock.present_unit(dock.army_manager.game_units["Alpha"])
-	await get_tree().create_timer(0.6).timeout
-	var card := dock.presented_rect()
-	assert_bool(card.has_area()).is_true()
-	assert_float(card.get_center().x).is_equal_approx(dock.get_viewport_rect().get_center().x, 1.0)
+func test_presented_card_leaves_the_middle_and_dice_clear_at_both_sizes() -> void:
+	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		var view: SubViewport = auto_free(SubViewport.new())
+		view.size = resolution
+		add_child(view)
+		var dice := Control.new()
+		dice.name = "DiceRollerPanel"
+		view.add_child(dice)
+		var scale_factor := resolution.y / 1080.0
+		dice.size = Vector2(405, 640) * scale_factor
+		dice.position = Vector2(1415, 60) * scale_factor
+		var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+		var caster := _opr_unit_with_weapons("Seer", ["Caster(3)", "Hero", "Fearless", "Tough(3)"],
+			[["Staff", 0, ["Reliable"]], ["Pistol", 12, ["Blast(3)"]], ["Sword", 0, []]])
+		army.game_units[caster.unit_id] = caster
+		var dock := UnitDock.new()
+		view.add_child(dock)
+		dock.setup(army, null, null, null, null)
+		dock.present_unit(caster)
+		await get_tree().create_timer(0.7).timeout
+		var card := dock.presented_rect()
+		var middle := Rect2(resolution.x / 3.0, 0, resolution.x / 3.0, resolution.y)
+		assert_bool(card.has_area()).is_true()
+		assert_bool(card.intersects(middle)).is_false()
+		assert_bool(card.intersects(dice.get_global_rect())).is_false()
+		assert_float(card.position.y).is_greater_equal(dice.get_global_rect().end.y + HouseStyle.GAP_SECTION - 0.5)
+		assert_float(card.end.x).is_equal_approx(dice.get_global_rect().end.x, 0.5)
+		assert_float(dock.tab_rect().get_center().x).is_equal_approx(resolution.x * 0.5, 0.5)
+		var scroll := dock._presented.find_child("PresentedScroll", true, false) as ScrollContainer
+		assert_object(scroll).is_not_null()
+		if scroll != null:
+			scroll.scroll_vertical = 10000
+			await get_tree().process_frame
+			assert_int(scroll.scroll_vertical).is_greater(0)
+			assert_float((scroll.get_child(0) as Control).get_global_rect().end.y).is_less_equal(card.end.y + 1.0)
+		dice.hide()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_float(dock.presented_rect().size.y).is_greater(card.size.y)
+		assert_float(dock.presented_rect().end.x).is_equal_approx(card.end.x, 0.5)
+		dice.show()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_bool(dock.presented_rect().intersects(dice.get_global_rect())).is_false()

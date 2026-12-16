@@ -7,6 +7,26 @@ func test_s01_has_six_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-01")).has_size(6)
 
 
+func test_first_camera_drag_starts_on_empty_ground() -> void:
+	var first: Dictionary = SpielschuleLessons.steps_for("S-01")[0]
+	assert_str(first.id).is_equal("camera_turn")
+	assert_str(first.text).contains("empty ground")
+
+
+func test_prompts_identify_both_squads_by_their_opening_sides() -> void:
+	for chapter in Spielschule.chapters():
+		var scenario = JSON.parse_string(FileAccess.get_file_as_string(chapter.scenario))
+		var tags: Array = scenario.game_units.map(func(unit): return unit.unit_properties.get("lesson_tag", ""))
+		if not (tags.has("alpha") and tags.has("bravo")):
+			continue
+		for step in SpielschuleLessons.steps_for(chapter.id):
+			for squad in ["Alpha Squad", "Bravo Squad"]:
+				if squad in step.text:
+					var side := "left" if squad == "Alpha Squad" else "right"
+					assert_str(step.text).override_failure_message("%s %s needs the starting side of %s" % [
+						chapter.id, step.id, squad]).contains("%s (starts on the %s)" % [squad, side])
+
+
 func test_s02_has_three_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-02")).has_size(3)
 
@@ -120,3 +140,19 @@ func test_s_spell_tokens_step_states_the_caster_x_rule() -> void:
 func test_s10_has_one_step_and_plays_live() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-10")).has_size(1)
 	assert_str(SpielschuleLessons.ai_mode("S-10")).is_equal("live")
+
+
+func test_only_named_units_get_pulse_tags_and_each_tag_exists_on_the_table() -> void:
+	var names := {"Alpha Squad": "alpha", "Bravo Squad": "bravo", "Charlie Squad": "shaken",
+		"Nachtmahr Leader": "tough", "Archivist": "alpha", "nearer Warriors": "target", "Guardians": "blocked"}
+	for chapter in Spielschule.chapters():
+		var scenario = JSON.parse_string(FileAccess.get_file_as_string(chapter.scenario))
+		var tags: Array = scenario.game_units.map(func(unit): return unit.unit_properties.get("lesson_tag", ""))
+		for step in SpielschuleLessons.steps_for(chapter.id):
+			var expected := []
+			for label in names:
+				if label in step.text:
+					expected.append(names[label])
+					assert_int(tags.count(names[label])).is_equal(1)
+			assert_array(step.get("pulse", [])).override_failure_message("%s %s" % [
+				chapter.id, step.id]).is_equal(expected)

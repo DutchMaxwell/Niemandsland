@@ -297,3 +297,33 @@ func test_repeat_round_teleport_restamps_activation_serial_and_target_when_prior
 	Harness._free_units(_main, [att, foe])
 	_main.solo_controller._peeked_unit = null
 	await _main.get_tree().process_frame
+
+
+func test_proposed_teleport_rechecks_the_original_space_before_stamping() -> void:
+	var side := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "daemons_of_change"}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 1, "x_in": 0.0, "rules": ["Teleport"]}), {})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 1, "x_in": 12.0, "rules": []}), {})
+	var h: int = CoreActivation.capture(_main, true, att)
+	var core: Object = _main.solo_controller._core_node_ready()
+	var points := PackedVector2Array([Vector2(0, 0.05), Vector2(0.05, 0), Vector2(0, -0.05)])
+	var walls := [[Vector2(0.05, -0.1), Vector2(0.05, 0.1)]]
+	var mask: Array = core.teleport_clearance(points, 0.01, walls, [])
+	assert_array(mask).is_equal([true, false, true])
+	var space := {"t": "teleport_space", "from": Vector2.ZERO, "radius": 0.01, "walls": walls, "discs": []}
+	for i in points.size():
+		var report := {"action": AiDecision.Action.ADVANCE, "teleport_to": points[i], "teleport_space": space}
+		var tape := CoreActivation.ai_transcript(_main, att, report, null)
+		var r: Dictionary = core.step_activation(h, att.unit_id, tape, true)
+		assert_str(r.step).is_equal("done")
+		if r.step != "done":
+			continue
+		assert_bool(r.delta.any(func(d): return d.teleport_used)).override_failure_message(str(points[i])).is_equal(mask[i])
+		var moves: Array = r.landings.filter(func(l): return not l.moved_to.is_empty())
+		assert_int(moves.size()).is_equal(1 if mask[i] else 0)
+		if mask[i] and not moves.is_empty():
+			assert_vector(moves[0].moved_to[0]).is_equal_approx(Vector3(points[i].x, 0, points[i].y), Vector3.ONE * 0.000001)
+		core.release(r.handle)
+	assert_vector(att.models[0].node.global_position).is_equal(Vector3.ZERO)
+	core.release(h)
+	Harness._free_units(_main, [att, foe])
+	await _main.get_tree().process_frame
