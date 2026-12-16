@@ -357,6 +357,24 @@ pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
 }
 
+/// The side to name locally and the correction to send for an off-turn activation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SeatRefusal {
+    pub side: i64,
+    pub activated: bool,
+    pub round: i64,
+}
+
+/// GF Core Rules v3.6.1 p.1, Playing the Game. The automatic two-human table
+/// alternates by the turn token. Manual play and solo have no such veto.
+pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64) -> Option<SeatRefusal> {
+    (automatic && on_turn != owner).then_some(SeatRefusal {
+        side: on_turn,
+        activated: false,
+        round: 0,
+    })
+}
+
 /// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
 /// live table rows directly. No solo passenger supplement or host folding.
 /// Each row is owner, activated, living models, held in reserve.
@@ -422,6 +440,11 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
     let has = |side: i64| (0..state.units()).any(|k| state.player[k] == side && state.alive[k] > 0 && !state.dormant[k]);
     if finished_first.is_some() {
         opener = round_opener(opener, has(opener), has(3 - opener));
+    }
+    // GF v3.6.1 pp.1-2, Playing the Game and Ambush. Arrivals can change which side has
+    // a unit to activate. Defer the opener and its announcement, keeping the refresh above.
+    if state.dormant.contains(&true) {
+        return RoundBeginOut { opener: 0, lines: Vec::new(), fatigue_resets, expired_buffs };
     }
     RoundBeginOut {
         opener,
@@ -647,6 +670,24 @@ mod tests {
     }
 
     #[test]
+    fn a_held_reserve_defers_only_the_opener_and_its_announcement() {
+        let statics = [UnitStatic::default()];
+        for first in [1, 2] {
+            let mut st = board(2, 30.0, 0);
+            st.dormant[0] = true;
+            st.alive[0] = 0;
+            st.fatigued[1] = true;
+            let out = begin_round(&statics, &mut st, Some(first));
+            assert_eq!(out.opener, 0);
+            assert!(out.lines.is_empty());
+            assert_eq!(st.round, 3);
+            assert_eq!(out.fatigue_resets, [st.key(1)]);
+            assert_eq!(first_turn(first, true, true), first);
+            assert_eq!(first_turn(first, false, true), 3 - first);
+        }
+    }
+
+    #[test]
     fn the_opener_is_the_side_that_finished_first_unless_it_has_no_unit_on_the_table() {
         assert_eq!(round_opener(1, true, true), 1);
         assert_eq!(round_opener(2, true, false), 2);
@@ -684,6 +725,19 @@ mod tests {
         assert_eq!(solo_turn(0, 0, 2), Tail);
         assert_eq!(solo_turn(0, 1, 2), Wait);
         assert_eq!(solo_turn(1, 1, 2), Reply);
+    }
+
+    #[test]
+    fn only_the_other_seat_on_an_automatic_table_gets_a_correction() {
+        use super::{seat_refusal, SeatRefusal};
+        for side in [1, 2] {
+            assert_eq!(seat_refusal(false, side, 3 - side), None);
+            assert_eq!(seat_refusal(true, side, side), None);
+            assert_eq!(
+                seat_refusal(true, side, 3 - side),
+                Some(SeatRefusal { side, activated: false, round: 0 })
+            );
+        }
     }
 
     #[test]

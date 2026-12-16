@@ -8,7 +8,7 @@ extends Node
 ## once per code (a relay reconnect re-announcing the same code does not raise it again). The top bar's ONLINE chip
 ## opens it again for host and guest alike; the game leaving deployment closes it.
 ##
-## The arrival card: a new or joined table with no army on it, during deployment (never a loaded game). Its three
+## The arrival card: a new or joined table with no army on it, during deployment (never on startup Load). Its three
 ## lines open the army import, the second army or NACHTMAHR's list (online: the invite card) and Start / Ready; it
 ## follows the armies and the players, hides under the game menu, and goes with deployment or its close box.
 
@@ -111,7 +111,6 @@ func _show_arrival() -> void:
 		return
 	_arrival = ArrivalCard.new()
 	_arrival.position = Vector2(40, 150)
-	_main.opponent_list_failed.connect(_progress)
 	_arrival.line_pressed.connect(_on_line)
 	_arrival.dismissed.connect(_arrival.queue_free)
 	_main.get_node("UI/HUD").add_child(_arrival)   # hidden with the HUD (the layout editor hides it)
@@ -121,9 +120,10 @@ func _show_arrival() -> void:
 			if is_instance_valid(_arrival):
 				_arrival.visible = not menu.visible)
 		_arrival.visible = not menu.visible
-	_main.opr_army_manager.army_spawned.connect(func(_army: Variant, _models: Variant) -> void: _progress())
-	_main.opr_army_manager.armies_cleared.connect(_progress)
-	_main.network_manager.player_connected.connect(func(_peer: int) -> void: _progress())
+	# Open clears imports first. Count the restored trays once loading completes.
+	for change: Signal in [_main.opponent_list_failed, _main.opr_army_manager.army_spawned,
+			_main.opr_army_manager.armies_cleared, _main.network_manager.player_connected, _main.save_manager.load_completed]:
+		change.connect(_progress)
 	_progress()
 
 
@@ -143,10 +143,10 @@ func _is_ai(seat: Variant) -> bool:
 
 ## Line 1 is done with an army in a seat that is not NACHTMAHR's; line 2 with NACHTMAHR's army (Solo), two armies
 ## (two players) or, online, a second player at the table.
-func _progress() -> void:
+func _progress(..._args: Array) -> void:
 	if not is_instance_valid(_arrival):
 		return
-	var seats: Array = _main.opr_army_manager.armies.keys()
+	var seats: Array = _main._solo_seat_ids()
 	var second: bool = seats.size() >= 2
 	var status_only := false
 	if _online():
@@ -169,7 +169,7 @@ func _on_line(index: int) -> void:
 			if _online():
 				_reopen()
 			elif PendingOpponent.who == "solo":
-				if not _main.opr_army_manager.armies.keys().any(_is_ai):   # the list failed: load it again
+				if not _main._solo_seat_ids().any(_is_ai):   # the list failed: load it again
 					_main._load_ai_opponent_list(PendingOpponent.file, PendingOpponent.slot, PendingOpponent.label)
 			else:
 				_main.opr_import_dialog.set_player(2)

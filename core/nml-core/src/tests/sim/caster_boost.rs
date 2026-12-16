@@ -278,3 +278,21 @@ use super::*;
         cast_phase(&statics, &mut st, 0, &los, epoch(48), None);
         assert_eq!(st.casts[0], 8, "two tokens lift 4+ -> 2+, the clamp ends the spend");
     }
+
+    #[test]
+    fn spell_lenders_mark_a_member_seen_before_reach_and_sight_but_after_host_checks() {
+        let cell = SpellLender { id: 1, tokens: 2, d: 12.0, live: true, host_live: true, battery: true, ..Default::default() };
+        let dual = SpellLender { id: 2, caster: true, blocked: true, d: 18.0, ..cell };
+        let rows = [
+            SpellLender { held: true, ..cell }, SpellLender { host_live: false, ..cell }, cell,
+            SpellLender { same: true, ..cell }, dual, SpellLender { id: 3, d: 12.01, ..cell },
+            SpellLender { id: 3, ..cell }, SpellLender { id: 4, d: 18.01, ..dual },
+            SpellLender { id: 5, blocked: true, ..cell }, SpellLender { id: 6, live: false, ..dual },
+            SpellLender { id: 7, battery: false, ..cell }, SpellLender { id: 8, tokens: 0, ..dual },
+        ];
+        let mut asked = vec![];
+        assert_eq!(spell_lenders(&rows, 0, 18.0, 72, |i| { asked.push(i); i == 4 }), [4]);
+        assert_eq!(asked, [2, 4]);
+        assert_eq!(spell_lenders(&rows, 0, 18.0, 73, |_| panic!("no sight gate")), [2, 4]);
+        assert_eq!(spell_lenders(&rows, 1, 17.0, 73, |_| false), Vec::<usize>::new());
+    }

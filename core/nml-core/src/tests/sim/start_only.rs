@@ -8,6 +8,23 @@ use crate::activation::{restored_of, step_activation, ActStep, Healed, Input};
 use crate::logline::Category;
 
 const EPOCH: u32 = crate::acts::CURRENT_RULES_EPOCH;
+
+#[test]
+fn compulsory_solo_start_precedes_an_optional_action() {
+    use crate::sim::{solo_activation_start as start, SoloStart};
+    let flight = start(true, true, false, true, 30.0);
+    assert_eq!(flight, SoloStart { route: "flight", action: Some(ADVANCE), flight_in: 30.0, idle_shaken: true });
+    assert_eq!(start(false, true, false, true, 27.5).flight_in, 27.5);
+    assert_eq!(start(true, false, true, true, 30.0),
+        SoloStart { route: "idle", action: Some(HOLD), flight_in: 0.0, idle_shaken: true });
+    assert_eq!(start(false, false, true, false, 30.0),
+        SoloStart { route: "disembark", action: None, flight_in: 0.0, idle_shaken: false });
+    assert_eq!(start(true, true, false, false, 30.0),
+        SoloStart { route: "empty", action: Some(HOLD), flight_in: 0.0, idle_shaken: true });
+    assert_eq!(start(false, false, false, true, 30.0),
+        SoloStart { route: "ground", action: None, flight_in: 0.0, idle_shaken: false });
+}
+
 const LINE_SHAKEN: &str = "Reanimation: Rean does not reanimate — Shaken (activation stays idle)";
 const LINE_JOINED: &str = "Reanimation: Rean does not reanimate — a joined model lacks the rule";
 

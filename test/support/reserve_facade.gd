@@ -112,3 +112,13 @@ static func still_on_tray(main: Node, slot: int) -> Array:
 
 static func deployed_count(main: Node, slot: int) -> int:
 	return main._deployed_count(slot, main._table_rect())
+
+
+## Why a unit (or a joined hero's host) cannot act or move now, "" = not in reserve.
+static func refusal_text(main: Node, gu: GameUnit) -> String:
+	return main._reserve_refusal_text(gu)
+
+
+## Whether the unit's host is in the open arrival prompt's pool.
+static func in_arrival_pool(main: Node, gu: GameUnit) -> bool:
+	return main._arrival_pool_ids.has(main._solo_combat_unit(gu).unit_id)

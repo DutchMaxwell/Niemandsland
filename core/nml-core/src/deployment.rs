@@ -339,6 +339,44 @@ pub fn transport_fill(capacities: &[i64], rng: &mut GodotRng) -> Vec<(usize, usi
     transport_fill_spaces(capacities, &vec![1; capacities.len()], rng)
 }
 
+/// GF 3.6.1 p.2 Transport. Each base must fit fully within 6" of the
+/// transport edge. Keep the table's slot order and spacing in metres.
+/// The caller supplies the preferred XZ heading and the live blockers.
+pub fn passenger_exit(origin: [f32; 3], transport_r: f64, heading: f64, radii: &[f64],
+    blockers: &[([f32; 3], f64)]) -> Vec<[f32; 3]>
+{
+    use crate::geom::{add, length, mul, sub};
+    use std::f64::consts::PI;
+    const GAP: f64 = 0.012;
+    let mut placed = Vec::with_capacity(radii.len());
+    for &r in radii {
+        let mut slot = None;
+        'rings: for ring in 0..6 {
+            let dist = transport_r + r + GAP + f64::from(ring) * (2.0 * r + GAP);
+            if (dist - transport_r) + r > 6.0 * crate::IN2M { break; }
+            let step = 2.0 * ((r + GAP * 0.5) / dist).clamp(0.05, 0.95).asin();
+            let mut k = 0;
+            while f64::from(k) * step < PI + step {
+                for &side in if k == 0 { &[0.0][..] } else { &[1.0, -1.0][..] } {
+                    let angle = heading + side * f64::from(k) * step;
+                    // Godot narrows both the direction and the scale before adding the offset.
+                    let p = add(origin, mul([angle.cos() as f32, 0.0, angle.sin() as f32], dist));
+                    if blockers.iter().chain(&placed).all(|&(other, radius)|
+                        f64::from(length(sub(p, other))) >= r + radius + 0.001)
+                    {
+                        slot = Some(p);
+                        break 'rings;
+                    }
+                }
+                k += 1;
+            }
+        }
+        let Some(p) = slot else { return Vec::new() };
+        placed.push((p, r));
+    }
+    placed.into_iter().map(|(p, _)| p).collect()
+}
+
 /// `transport_fill` with the engine's space count (`can_embark`,
 /// opr_army_manager.gd: `unit_embark_spaces` vs `cap - transport_used_spaces`):
 /// `needs[i]` = the spaces unit `i` takes (its models, joined heroes included;
@@ -5083,6 +5121,12 @@ pub fn spawn_offer(
     Some(SpawnOffer { key, eligible, reach: entry.param_f("place_in", 0.0) })
 }
 
+/// GF 3.6.1 Alien Hives, Spawn. The offer already holds this round. Only
+/// insertion consumes the model's use, under the key captured before placement.
+pub fn spawn_commit(offer_key: &str, inserted: bool) -> Option<&str> {
+    inserted.then_some(offer_key)
+}
+
 pub struct RuleUnitCreation<'a> {
     pub origin: &'a str,
     pub round: i64,
@@ -5171,9 +5215,17 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
         }
         DeployArea::Edge { board_d_in, neg_z } => {
             let edge_in = board_d_in / 2.0 * if *neg_z { -1.0 } else { 1.0 };
-            let far_in = unit.iter().map(|m| (m.pos.1 / crate::IN2M - edge_in).abs() + m.radius / crate::IN2M).fold(0.0, f64::max);
+            let far_in = unit.iter().map(|m| {
+                let offset = m.pos.1 / crate::IN2M - edge_in;
+                let far = offset.abs() + m.radius / crate::IN2M;
+                // At a flush rim, converting centre and radius separately can add one ulp.
+                // Restore a whole inch only if it reproduces the exact centre in metres.
+                let whole = far.round();
+                let centre = (edge_in + offset.signum() * whole) * crate::IN2M - offset.signum() * m.radius;
+                if centre == m.pos.1 { whole } else { far }
+            }).fold(0.0, f64::max);
             let limit_in = 12.0 + if scout { scout_band_in(rules_epoch) } else { 0.0 };
-            (far_in > limit_in + 0.05).then_some(DeployBreak::PastEdge { far_in, limit_in })
+            (far_in > limit_in).then_some(DeployBreak::PastEdge { far_in, limit_in })
         }
     }
 }

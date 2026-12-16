@@ -36,6 +36,16 @@ static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dic
 	return rules_core().activation_set(ids, rows, AiActRecorder.rules_epoch)
 
 
+## The compulsory start after unit selection, the rules core's (`NmlCore.solo_activation_start`; GF 3.6.1 pp.1-2
+## Shaken, Aircraft and Transport, GF Advanced 3.6.0 p.60 Solo Transport): route idle / disembark / empty / flight /
+## ground, the fixed action where there is one, the flight length in inches and the idle-recovery flag. `whole` false
+## leaves Shaken and transport to a caller that already settled them. Packs the unit, decides nothing.
+static func solo_activation_start(sc: SoloController, unit: GameUnit, whole := true) -> Dictionary:
+	var aboard := whole and sc.army_manager != null and sc.army_manager.transport_of(unit) != null
+	return rules_core().solo_activation_start(whole and unit.is_shaken, SoloController.is_aircraft(unit), aboard,
+		not SoloController.alive_positions(unit).is_empty(), SoloController.aircraft_move_in(unit))
+
+
 ## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
 ## its living models' positions and base radii and the models it was built with, over the controller's board read
 ## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
@@ -79,12 +89,13 @@ static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz:
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
 ## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
 ## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced
-## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range, "gap_in", "height_in"}: the
+## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range | aircraft, "gap_in", "height_in"}: the
 ## pair the reason names. Packs the measuring, decides nothing.
 static func melee_verdict(a: GameUnit, b: GameUnit) -> Dictionary:
 	var reach := melee_gap(a, b)
 	var flat := melee_gap(a, b, false)
-	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"])
+	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"],
+		SoloController.is_aircraft(a) or SoloController.is_aircraft(b), AiActRecorder.rules_epoch)
 
 
 ## The epoch's vertical strike reach in inches and whether two world heights (metres) are within it, the rules core's
@@ -707,7 +718,7 @@ static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array
 	return [id]
 
 
-## one-core-effects: resolve standalone effect hits (e.g. secret Trap D6+1 hits) through `NmlCore.step_effect_hits`.
+## one-core-effects: resolve standalone effect hits (e.g. secret Trap hits) through `NmlCore.step_effect_hits`.
 ## Throws dice on the table tray (host tray for effect hit count, owning player for saves/regeneration), asks the
 ## human owner for `wound_alloc:effect:<unit>:0` via `_owner_choice` (local or remote peer with drop fallback),
 ## lands all casualties via `land_step`, and releases every core handle.
@@ -747,7 +758,9 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			var target := int(r.get("target", 1))
 			var faces: Array = []
 			if kind == "effect_hits":
-				faces = await main._solo_tray_roll(count, target, label, "attack", "%s: D6+1 hits on %s" % [name, victim.get_name()])
+				var dice := "2D3" if count == 2 else "D6+1"
+				faces = await main._solo_tray_roll(count, target, label, "attack",
+					"%s: %s hits on %s" % [name, dice, victim.get_name()], opts.get("source", "") == "trap")
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
@@ -2729,9 +2742,19 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 	return out
 
 
-## A hover asks only about the open activation. The actual shot still checks its target.
-static func rush_shot_refusal(main, unit: GameUnit) -> String:
+## GF 3.6.1 p. 1, Shaken. Only the acting unit must idle. A defender may still strike back.
+static func shaken_refusal(unit: GameUnit) -> String:
+	if not unit.is_shaken:
+		return ""
+	return "Shaken units must stay idle for one activation to recover (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+
+
+## Wheel and targeting entry. Only Shoot needs the additional Rush check.
+static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 	var host: GameUnit = main._solo_combat_unit(unit)
+	var reason := shaken_refusal(host)
+	if melee or not reason.is_empty():
+		return reason
 	var s: Dictionary = _sessions.get(host.unit_id, {})
 	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
 		return ""
@@ -3592,7 +3615,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
 	_sessions[gu.unit_id] = s
 	if main.save_manager != null:
-		main.save_manager.note_activation_start(gu.get_name())   # P4.0-7 (D5): what a mid-step save stores
+		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one
 	# Step 31 (O1/O2): every activation of a move-path unit starts on Advance - unless the player pressed Rush or Charge
 	# for this very unit before its Start: that press is the declaration, and resetting it refused a Rush drag at 6".
@@ -4478,7 +4501,25 @@ static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
 ## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).
 static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	return sc._core_node_ready().unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
+	var core: Object = sc._core_node_ready()
+	var target_id := target.unit_id if target != null else ""
+	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, band_in,
+		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
+	const CAP := SoloController.DIFFICULT_MOVE_CAP_IN
+	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP:
+		return r
+	# A final detour can cross Difficult even when the original plan was clear. Ask the activation
+	# check about the actual trails (host first, as in ai_transcript) before landing anything.
+	var positions: Array = r["units"].get(unit.unit_id, [])  # A joined hero can be the sole survivor.
+	var trails := []
+	for i in positions.size():
+		trails.append(Array(r["trails"][i]).map(func(v: Vector3) -> Vector2: return Vector2(v.x, v.z)))
+	var check: Dictionary = core.move_difficult(h, unit.unit_id, {"positions": positions, "trails": trails})
+	if not check.get("ok", false):
+		return check
+	if not check["difficult"]:
+		return r
+	return core.unit_move(h, unit.unit_id, kind, goal, target_id, CAP,
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 
 
@@ -4646,6 +4687,25 @@ static func reach_vs(sc: SoloController, range_in: float, target: GameUnit) -> f
 ## `shoot_reach`'s bonus alone: `unit`'s range bonus in whole inches (the old `shooting_range_bonus` seam).
 static func range_bonus_in(sc: SoloController, unit: GameUnit) -> int:
 	return int(shoot_reach(sc, unit, null)["bonus_in"])
+
+
+## DOOR-R, the reach the shooting gates read (`NmlCore.joined_shoot_reach`; GF v3.6.1 pp.1-2 Shooting, Hero): the host,
+## then its joined heroes, each sent as alive plus [printed range in inches, living bearers] per gun (-1 bearers = no
+## per-model loadout, the gun stays). From EPOCH_73_V36 the core drops dead members and lost guns and adds each armed
+## member's own `range_bonus_in` before the maximum; below it the host's printed list plus the host's bonus. Target cuts
+## stay with `reach_vs`. Whole inches. Pure read.
+static func joined_reach_in(sc: SoloController, unit: GameUnit) -> int:
+	var members: Array = [unit] + unit.get_attached_heroes()
+	var rows: Array = []
+	for m in members:
+		var gm := m as GameUnit
+		var guns: Array = []
+		for w in (sc._unit_weapons(gm) if gm != null else []):
+			if w != null:
+				guns.append([w.range_value, SoloController.alive_bearers_of(gm, w.name)])
+		rows.append({"alive": gm != null and gm.get_alive_count() > 0, "guns": guns})
+	var bonus := func(i: int) -> int: return range_bonus_in(sc, members[i] as GameUnit)
+	return int(rules_core().joined_shoot_reach(rows, AiActRecorder.rules_epoch, bonus))
 
 
 ## A unit's range bonus read with no board (the activation recorder's `prof`, the tools' stand-in units): its Royal Legion

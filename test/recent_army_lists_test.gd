@@ -177,3 +177,35 @@ func test_replace_confirm_cannot_accept_a_different_preview() -> void:
 		assert_array(RecentArmyLists.load_all(PATH)).is_empty()
 		assert_bool(dlg.visible).is_true()
 	dlg.queue_free()
+
+
+class ListTotals extends OPRApiClient:
+	func import_from_share_link(link: String) -> OPRArmy:
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://test/fixtures/setup_opponent/probe_list.json"))
+		if link == "missing":
+			data.erase("listPoints")
+		else:
+			data.listPoints = int(link)
+		return build_army_offline(data)
+
+
+func test_preview_and_reopened_history_share_the_reported_total(
+		link: String, expected: String, test_parameters := [["missing", "PTS UNKNOWN"], ["0", "0 PTS"], ["875", "875 PTS"]]) -> void:
+	var dlg := OPRImportDialog.new()
+	dlg.recent_path = PATH
+	add_child(dlg)
+	dlg.api_client = ListTotals.new()
+	dlg.add_child(dlg.api_client)
+	dlg.share_link_input.text = link
+	await dlg._on_fetch_from_link()
+	# The unit sum differs from every declared value here.
+	assert_int(dlg._preview_army.get_total_points()).is_greater(0)
+	var labels := dlg.army_preview.find_children("*", "Label", true, false)
+	assert_bool(labels.any(func(l): return l.text.begins_with(expected + " · "))).is_true()
+	dlg.import_btn.pressed.emit()
+	dlg.show()
+	await get_tree().process_frame
+	var section := dlg.find_child("RecentLists", true, false)
+	var history := section.find_children("*", "Label", true, false)
+	assert_bool(history.any(func(l): return l.text == expected)).is_true()
+	dlg.queue_free()

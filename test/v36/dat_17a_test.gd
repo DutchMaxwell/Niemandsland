@@ -94,3 +94,53 @@ func test_the_holders_own_attack_does_not_spend_its_regeneration_grant() -> void
 	assert_array(_records_on(holder)) \
 		.override_failure_message("the holder's own attack must not spend its Regeneration grant; log: %s" % _log_text().strip_edges()) \
 		.has_size(1)
+
+
+class GrantProbe extends RefCounted:
+	var received := []
+
+	func defensive_grants(records: Array, epoch: int) -> Dictionary:
+		received.append([records.size(), epoch])
+		return {"attacked": PackedInt64Array(), "regen": PackedInt64Array([1, 3])}
+
+
+func _grants() -> Array:
+	return [
+		{"grants_rule": "Regeneration(5+)", "duration": "once"},
+		{"grants_rule": "Evasive", "duration": "once"},
+		{"grants_rule": "Regeneration", "duration": "round"},
+		{"grants_rule": "Melee Evasion", "duration": "once"},
+		{"grants_rule": "Regeneration Aura", "duration": "once"},
+		{"grants_rule": "Regeneration", "duration": "once"},
+	]
+
+
+func _used(records: Array) -> Array:
+	return records.map(func(r: Dictionary): return r.get("used", false))
+
+
+func test_the_core_names_the_original_records_to_mark() -> void:
+	var holder := _unit(2, "Holder", Vector3.ZERO)
+	var rows := _grants()
+	SoloHarness.set_spell_mods(_main, holder, rows)
+	var probe := GrantProbe.new()
+	var real := AiEv.core
+	AiActRecorder.rules_epoch = 73
+	AiEv.core = probe
+	SoloHarness.mark_regen_grant_used(_main, holder)
+	AiEv.core = real
+	assert_array(probe.received).is_equal([[6, 73]])
+	assert_array(_used(rows)).is_equal([false, true, false, true, false, false])
+
+
+
+func test_a_wounding_exchange_marks_both_once_grants_only_from_73() -> void:
+	var holder := _unit(2, "Holder", Vector3.ZERO)
+	var rows := _grants()
+	SoloHarness.set_spell_mods(_main, holder, rows)
+	AiActRecorder.rules_epoch = 72
+	SoloHarness.mark_regen_grant_used(_main, holder)
+	assert_array(_used(rows)).is_equal([false, false, false, false, false, false])
+	AiActRecorder.rules_epoch = 73
+	SoloHarness.mark_regen_grant_used(_main, holder)
+	assert_array(_used(rows)).is_equal([true, false, false, false, false, true])

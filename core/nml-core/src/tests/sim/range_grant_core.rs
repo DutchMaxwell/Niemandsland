@@ -80,3 +80,17 @@ use super::*;
         profiles_of(&off[0], 1, 27.0, &mut sc);
         assert!(sc.keep.is_empty(), "below 73: out of reach, as played");
     }
+
+    #[test]
+    fn joined_range_pairs_a_living_profile_with_its_own_bonus() {
+        let rows = [
+            MemberReach { alive: true, guns: vec![(12, -1), (24, 0)] },
+            MemberReach { alive: true, guns: vec![(10, 1)] },
+            MemberReach { alive: true, guns: vec![(0, 1)] },
+            MemberReach { alive: false, guns: vec![(36, -1)] },
+        ];
+        let bonus = |i: usize| [0, 6][i];
+        assert_eq!(joined_shoot_reach(&rows, V36 - 1, bonus), 24);
+        assert_eq!(joined_shoot_reach(&rows, V36, bonus), 16);
+        assert_eq!(joined_shoot_reach(&[], V36, bonus), 0);
+    }

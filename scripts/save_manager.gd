@@ -39,6 +39,7 @@ var solo_mission_id_setter: Callable  # (mission_id: String) -> void
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
+var core_restart_id := ""
 ## P4.0-7 (D5): an activation's start snapshot ({"game_units", "game_state"}) and its unit; set at a Start, cleared at an end.
 var activation_start: Dictionary = {}
 var activation_unit := ""
@@ -354,10 +355,12 @@ const SCENARIO_RESTORE_TMP := "user://_scenario_restore.nml"
 
 
 ## P4.0-7 (D5): a Start captures the board as a load consumes it, so the snapshot restores that start exactly.
-func note_activation_start(unit_name: String) -> void:
+func note_activation_start(unit_name: String, unit_id := "") -> void:
 	if unit_name.is_empty():
 		return
 	activation_start = {"game_units": _serialize_game_units(), "game_state": _serialize_game_state()}
+	if not unit_id.is_empty():
+		activation_start.game_state["core_activation_restart_id"] = unit_id
 	activation_unit = unit_name
 
 
@@ -449,9 +452,9 @@ func restore_state(state: Dictionary) -> Error:
 ## the periodic autosave never snapshots a half-rebuilt table. _load_game releases the lock before load_completed;
 ## when it stops on a runtime error mid-restore this wrapper releases it instead, because a stranded lock would
 ## keep every later restore (and the autosave) waiting for good.
-func load_game(path: String) -> Error:
+func load_game(path: String, prepare_models: Callable = Callable()) -> Error:
 	var held: Array = []   # the lock generation while _load_game holds it
-	var err: Error = await _load_game(path, held)
+	var err: Error = await _load_game(path, held, prepare_models)
 	if not held.is_empty():
 		end_restore(held.pop_back())
 	return err
@@ -501,7 +504,7 @@ static func read_save(path: String) -> Dictionary:
 	return {"code": OK, "error": "", "state": state, "migrated_from": migration["migrated_from"]}
 
 
-func _load_game(path: String, held: Array) -> Error:
+func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
 	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
 	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
@@ -521,6 +524,10 @@ func _load_game(path: String, held: Array) -> Error:
 	# own file load still finishes, because nobody else rebuilds a host's table, and end_restore then leaves the
 	# lock to whoever holds it now.
 	held.append(await begin_restore())
+	# Only player-initiated loads need downloads. Use the validated, migrated data once,
+	# before replacing the old table or resolving any of the new models.
+	if prepare_models.is_valid():
+		await prepare_models.call(state)
 
 	# Clear current state
 	if object_manager:
@@ -1145,6 +1152,7 @@ func _restore_dead_parking_after_load() -> void:
 func _deserialize_game_state(state_data: Dictionary) -> void:
 	# P4.0-7 (D5): the optional restart marker rides the game state (a save without it is an ordinary load).
 	core_restart = str(state_data.get("core_activation_restart", ""))
+	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle

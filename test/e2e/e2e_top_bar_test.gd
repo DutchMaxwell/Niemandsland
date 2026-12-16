@@ -167,6 +167,25 @@ func test_round_and_phase_or_turn_are_shown(timeout := 120000) -> void:
 	await _runner.simulate_frames(2)
 
 
+func test_finished_solo_table_shows_no_turn_until_play_resumes() -> void:
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.solo_ai_slots = {2: true}
+	var state: PanelContainer = _bar().items()["state"]
+	var label := state.get_node("Row/Text") as Label
+	_bar().refresh()
+	assert_str(label.text).is_equal("YOUR TURN")
+	RoundHarness.set_game_finished(_main, true)
+	for busy in [false, true]:
+		SoloHarness.hold_ai_reply(_main, busy)
+		_bar().refresh()
+		assert_str(label.text).is_equal("GAME OVER")
+		assert_str(String(state.theme_type_variation)).is_equal(String(HouseStyle.CHIP))
+	SoloHarness.hold_ai_reply(_main, false)
+	RoundHarness.set_game_finished(_main, false)
+	_bar().refresh()
+	assert_str(label.text).is_equal("YOUR TURN")
+
+
 func test_next_round_runs_the_menus_next_round(timeout := 120000) -> void:
 	var next: Button = _bar().items()["next"]
 	# From the first frame the label names the round it moves ONTO (#161) — the menu showed the

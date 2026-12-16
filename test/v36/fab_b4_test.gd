@@ -195,3 +195,13 @@ func test_a_dragged_charge_keeps_the_old_read_at_epoch_72() -> void:
 	assert_str(text).contains("Wardens takes 9 wounds")
 	assert_str(text).override_failure_message("epoch 72 has no charge distance gate: %s" % text) \
 		.not_contains("charged from over 6in")
+
+
+func test_an_aircraft_in_contact_range_is_not_a_melee_pick_from_154() -> void:
+	var charger := _unit(1, "Charger", 8.5, 4)
+	var target := _unit(2, "Fighter", 10.0, 0, ["Aircraft"])
+	assert_bool(SoloController.is_aircraft(target)).is_true()
+	AiActRecorder.rules_epoch = 153
+	assert_str(_main._solo_validate_target(charger, target, true)).is_equal("")
+	AiActRecorder.rules_epoch = 154
+	assert_str(_main._solo_validate_target(charger, target, true)).contains("Aircraft")
