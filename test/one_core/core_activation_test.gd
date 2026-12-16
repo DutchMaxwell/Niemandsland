@@ -583,11 +583,11 @@ func test_the_funnel_says_only_the_losses_the_core_did_not_say() -> void:
 
 ## Step 28 fixture: a human unit of two models on an AI-seat table; each node carries its network id and its
 ## ModelInstance, as spawned models do (the move ledger keys its models by the id, the trail radius reads the model).
-func _human(uname: String, rules: Array = []) -> GameUnit:
+func _human(uname: String, rules: Array = [], count := 2) -> GameUnit:
 	SoloHarness.start(_main, [2])
-	var u := ParityTable._make_unit(_main, {"player": 1, "name": uname, "models": 2, "x_in": 0.0, "z_step_in": 1.2,
+	var u := ParityTable._make_unit(_main, {"player": 1, "name": uname, "models": count, "x_in": 0.0, "z_step_in": 1.2,
 		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf", "faction_folder": "robot_legions", "rules": rules},
-		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 2, "rules": []})
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": count, "rules": []})
 	for i in u.models.size():
 		(u.models[i] as ModelInstance).node.set_meta("network_id", 901 + i)
 		(u.models[i] as ModelInstance).node.set_meta("model_instance", u.models[i])
@@ -2121,7 +2121,7 @@ func test_free_play_keeps_the_selected_radius_between_pickups() -> void:
 	assert_float(float(second[1])).is_equal_approx(4.0, 0.05)
 
 
-func test_a_bent_drop_within_the_soft_radius_warns_and_stands() -> void:
+func test_a_bent_drop_within_the_soft_radius_stops_at_the_path_limit() -> void:
 	var was: bool = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = false
 	var u := _human("Rifles")
@@ -2140,8 +2140,53 @@ func test_a_bent_drop_within_the_soft_radius_warns_and_stands() -> void:
 	om._stop_dragging()
 	await _runner.simulate_frames(2)
 	GraphicsSettings.enforce_movement_limit = was
-	assert_float(_xz(n.global_position).distance_to(to)).is_less(0.001)
-	assert_int(_log_lines("Rifles: a model moved 8.0\" - the Advance allowance is 6.0\".").size()).is_equal(1)
+	assert_float(_xz(n.global_position).distance_to(from + Vector2(4, 2) * 0.0254)).is_less(0.001)
+	assert_array(_lines_of("Rifles: a model moved ")).is_empty()
+
+
+## The 3" + 2" turn ends inside the remaining 4" radius, but its last inch is over budget.
+func test_bent_pickup_spends_the_remaining_path(strict: bool, count: int, whole: bool, mode: int,
+		test_parameters := [
+			[true, 1, false, ObjectManager.MovementCap.ADVANCE], [false, 1, false, ObjectManager.MovementCap.ADVANCE],
+			[true, 2, false, ObjectManager.MovementCap.ADVANCE], [false, 2, false, ObjectManager.MovementCap.ADVANCE],
+			[true, 2, true, ObjectManager.MovementCap.ADVANCE], [false, 2, true, ObjectManager.MovementCap.ADVANCE],
+			[true, 2, true, ObjectManager.MovementCap.RUSH], [false, 2, true, ObjectManager.MovementCap.RUSH],
+			[true, 2, false, ObjectManager.MovementCap.CHARGE], [false, 2, false, ObjectManager.MovementCap.CHARGE]]) -> void:
+	var was: bool = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = strict
+	var u := _human("Rifles", [], count)
+	var n := _node(u)
+	var selection := [n]
+	for i in u.models.size():
+		_node(u, i).add_to_group("miniature")
+		if whole and i > 0:
+			selection.append(_node(u, i))
+	_pick(selection)
+	assert_bool(await _main.core_activation_start(u)).is_true()
+	var om: Node3D = _main.object_manager
+	om.set_movement_cap(mode)
+	var limit := 6.0 if mode == ObjectManager.MovementCap.ADVANCE else 12.0
+	var first := await _drag_model(n, Vector2.RIGHT, limit - 4.0)
+	_pick(selection)
+	var from := _xz(n.global_position)
+	var to := from + Vector2(3, -2) * 0.0254
+	om._start_dragging(_screen(from.x, from.y))
+	om._update_drag(_screen(to.x, from.y))
+	om._update_drag(_screen(to.x, to.y))
+	await _runner.simulate_frames(1)
+	var end := _xz(n.global_position)
+	om._stop_dragging()
+	await _runner.simulate_frames(3)
+	await get_tree().create_timer(0.3).timeout
+	var third := await _drag_model(n, Vector2.RIGHT, 1.0)
+	GraphicsSettings.enforce_movement_limit = was
+	assert_float(float(first[1])).is_equal_approx(limit - 4.0, 0.05)
+	assert_float(end.distance_to(from + Vector2(3, -1) * 0.0254)).is_less(0.001)
+	var paths := CoreActivation.pickup_paths(_main, u)
+	assert_float(MoveLedger.length_inches(paths[n])).is_equal_approx(limit, 0.05)
+	if whole:
+		assert_float(MoveLedger.length_inches(paths[selection[1]])).is_equal_approx(4.0, 0.05)
+	assert_float(float(third[1])).is_equal_approx(0.0, 0.01)
 
 
 ## GF v3.5.1 p.11 (any model in or through Difficult terrain holds the whole unit's move to 6"): Rush declared, Enforce on.
