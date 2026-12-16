@@ -237,6 +237,25 @@ pub fn coordinate_reservation(offered: &[i64], chosen: i64, ai: bool) -> Option<
     Some(CoordinateReservation { via_coordinate: true, hold, forced })
 }
 
+/// GF Human Defense Force 3.6.1, Coordinate. Return the remaining hold and whether
+/// to revoke the stamp. Polls have no actor. Only bypassing a still available
+/// receiver forfeits the hand-off. Its own activation must keep the no-chain stamp.
+pub fn coordinate_hold(id: i64, alive: bool, acted: bool, reserve: bool, actor: Option<i64>) -> (i64, bool) {
+    if id == 0 || !alive || acted || reserve {
+        (0, false)
+    } else if actor.is_some_and(|other| other != id) {
+        (0, true)
+    } else {
+        (id, false)
+    }
+}
+
+/// GF 3.6.1 p. 1, alternating activations. An immediate activation rides
+/// the bearer's turn, whose reply has already been booked.
+pub fn coordinate_reply_debt(via_coordinate: bool) -> i64 {
+    i64::from(!via_coordinate)
+}
+
 /// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
 pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
     match (alive, via_coordinate, candidates) {
@@ -452,6 +471,22 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinate_only_forfeits_a_live_hold_to_another_activation() {
+        use super::{coordinate_hold, coordinate_reply_debt};
+        assert_eq!(coordinate_hold(-5, true, false, false, None), (-5, false));
+        assert_eq!(coordinate_hold(-5, true, false, false, Some(-5)), (-5, false));
+        for actor in [0, 7] {
+            assert_eq!(coordinate_hold(-5, true, false, false, Some(actor)), (0, true));
+            assert_eq!(coordinate_hold(-5, false, false, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, true, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, false, true, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(0, true, false, false, Some(actor)), (0, false));
+        }
+        assert_eq!(coordinate_reply_debt(true), 0);
+        assert_eq!(coordinate_reply_debt(false), 1);
+    }
+
     #[test]
     fn coordinate_reserves_only_the_chosen_receiver_and_stamps_both_paths() {
         use super::coordinate_reservation;
