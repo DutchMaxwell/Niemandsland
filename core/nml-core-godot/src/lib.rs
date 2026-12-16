@@ -646,10 +646,11 @@ impl NmlCore {
     #[func]
     fn move_difficult(&mut self, h: i64, unit: GString, drop: VarDictionary) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let epoch = self.seams_for_step().rules_epoch;
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        actcall::difficult_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, &drop)
+        actcall::difficult_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
     }
 
     /// FALL-REPLACE (D-27c): does a model of `unit` on handle `h` stand more than 1 in from its fallen model `model_slot`
@@ -2796,12 +2797,17 @@ impl NmlCore {
     /// epoch's vertical strike reach (`gap_in`, INF when no pair clears it, with its `height_in`) and the flat
     /// pair (`flat_gap_in`, `flat_height_in`) — against the engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF
     /// Advanced Rules v3.5.1 p.8/p.9: a charge landing within 1" of base edge snaps into contact and fights).
-    /// The epoch is folded into the measured facts, so the door takes no epoch. Answers `{"ok", "reason":
-    /// "in_range" | "above" | "out_of_range", "gap_in", "height_in"}` — the pair the reason names; the table
+    /// An Aircraft cannot engage in melee from epoch 154. Answers `{"ok", "reason":
+    /// "in_range" | "above" | "out_of_range" | "aircraft", "gap_in", "height_in"}` — the pair the reason names; the table
     /// keeps the measuring and the refusal texts only.
     #[func]
-    fn melee_engage_verdict(&self, gap_in: f64, height_in: f64, flat_gap_in: f64, flat_height_in: f64) -> VarDictionary {
-        let (ok, reason, gap, height) = nml_core::combat::melee_engage_verdict(gap_in, height_in, flat_gap_in, flat_height_in);
+    fn melee_engage_verdict(&self, gap_in: f64, height_in: f64, flat_gap_in: f64, flat_height_in: f64,
+        aircraft: bool, rules_epoch: i64) -> VarDictionary {
+        let (ok, reason, gap, height) = if nml_core::activation::aircraft_passage(aircraft, u32::try_from(rules_epoch).unwrap_or(0)) {
+            (false, "aircraft", gap_in, height_in)
+        } else {
+            nml_core::combat::melee_engage_verdict(gap_in, height_in, flat_gap_in, flat_height_in)
+        };
         let mut d = VarDictionary::new();
         d.set("ok", ok);
         d.set("reason", &GString::from(reason));
