@@ -120,6 +120,64 @@ pub fn cast_target(base_target: i64, boost_tokens: i64, interference_tokens: i64
     (base_target - boost_tokens.max(0) * CASTER_BOOST_PER_TOKEN + interference_tokens.max(0)).clamp(2, 6)
 }
 
+/// Why a planned cast cannot be paid, before any die; the caller keeps its refusal sentences.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CastPaymentError {
+    Sum { what: &'static str, want: i64, got: Option<i64> },
+    Underpaid { cost: i64, asked: i64 },
+    UnknownPayer { key: String },
+    Short { key: String, held: i64, asked: i64 },
+}
+
+impl CastPaymentError {
+    pub fn message(&self, spell: &str, name: impl Fn(&str) -> String) -> String {
+        match self {
+            Self::Sum { what, want, got } => format!("{spell} has {what} {want} but its payers give {}",
+                got.map_or_else(|| "overflow".into(), |n| n.to_string())),
+            Self::Underpaid { cost, asked } => format!("{spell} costs {cost} token(s) but the plan asks {asked}"),
+            Self::UnknownPayer { key } => format!("{key} is no unit of this game (a payer for {spell})"),
+            Self::Short { key, held, asked } => format!("{} holds {held} token(s) but {spell} asks {asked} of it", name(key)),
+        }
+    }
+}
+
+/// GF 3.6.1 pp. 1–2 Caster(X): ordered debits (threshold, boost, interference; zero spends skipped) from the
+/// spell's actual `cost` floor and selected payers against `balance`; an archived overpay keeps its recorded spend.
+pub fn cast_payment(
+    cost: i64, caster: &str, threshold: i64, boost: i64, boost_sources: &[(String, i64)],
+    interference: i64, interference_sources: &[(String, i64)], balance: impl Fn(&str) -> Option<i64>,
+) -> Result<Vec<(String, i64)>, CastPaymentError> {
+    for (what, want, payers) in [("boost", boost, boost_sources), ("interference", interference, interference_sources)] {
+        let given = payers.iter().try_fold(0i64, |acc, p| acc.checked_add(p.1));
+        if given != Some(want) {
+            return Err(CastPaymentError::Sum { what, want, got: given });
+        }
+    }
+    let pays = std::iter::once((caster.to_string(), threshold))
+        .chain(boost_sources.iter().cloned()).chain(interference_sources.iter().cloned());
+    let mut left: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    let mut debits: Vec<(String, i64)> = Vec::new();
+    for (key, n) in pays {
+        let held = match left.get(&key) {
+            Some(v) => *v,
+            None => {
+                let Some(v) = balance(&key) else { return Err(CastPaymentError::UnknownPayer { key }) };
+                left.insert(key.clone(), v);
+                v
+            }
+        };
+        if n < 0 || held < n {
+            return Err(CastPaymentError::Short { key, held, asked: n });
+        }
+        left.insert(key.clone(), held - n);
+        if n > 0 { debits.push((key, n)); }
+    }
+    if threshold >= 0 && threshold < cost {
+        return Err(CastPaymentError::Underpaid { cost, asked: threshold });
+    }
+    Ok(debits)
+}
+
 /// `AiSpell.plan_boost` ai_spell.gd:328-339, ported as-is (the caster side
 /// plans its boost BLIND to the counter — the table's own call shape,
 /// solo_controller.gd:4363, `plan_boost(boost_value, boost_pool, 0,
@@ -670,3 +728,7 @@ mod tests {
         assert_eq!(spell_ev_from(&spells, 0, &def, 12.0, e), (0.0, 0), "no token, no cast");
     }
 }
+
+#[cfg(test)]
+#[path = "tests/spell_payment.rs"]
+mod spell_payment_tests;
