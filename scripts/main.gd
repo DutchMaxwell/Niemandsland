@@ -394,6 +394,7 @@ var _solo_ai_took_last_activation: bool:
 	get: return bool(_rule_state().get("ai_took_last_activation", true))
 	set(value): _rule_state()["ai_took_last_activation"] = value
 var _lesson_return_view: Callable
+var _solo_resuming_reply := false
 var _solo_ai_busy: bool = false              # an AI activation chain is running (guards re-entry)
 var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROUNDS — no further auto-advance
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
@@ -1155,8 +1156,8 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
-func _solo_activate_one_ai() -> GameUnit:
-	var done: GameUnit = await _solo_activate_one_ai_body()
+func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
+	var done: GameUnit = await _solo_activate_one_ai_body(restart)
 	if _lesson_return_view.is_valid():
 		if _scenario_mode:
 			_lesson_return_view.call()
@@ -1171,7 +1172,7 @@ func _solo_activate_one_ai() -> GameUnit:
 	return done
 
 
-func _solo_activate_one_ai_body() -> GameUnit:
+func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# Community #163: guarantee one OS message-pump tick per unit. A run of HOLD/idle
 	# units used to await NOTHING (the pace/animate awaits are has_move-gated), so the
 	# whole AI side ran as one synchronous burst and Windows flagged the window "not
@@ -1189,15 +1190,21 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# resolve them on the real tray, THEN let the decision tree plan — so a restored model is on the
 	# table while the move is planned instead of being left behind at the unit's start position. The
 	# peek caches its draw, so the seeded unit selection stays byte-identical to a run without it.
-	var peek: GameUnit = solo_controller.peek_next_ai_unit()
-	await begin_activation(peek)
+	var peek: GameUnit = solo_controller.peek_next_ai_unit(restart)
+	if restart == null:
+		await begin_activation(peek)
+	elif peek == null:
+		return null
+	else:
+		# The saved board already includes Spawn and Reanimation. Rebuild only the wound baseline.
+		_solo_snapshot_activation_wounds(peek)
 	# One-core P3 step 42 (flag on): a plain unit's board BEFORE its move, for the core's volley (_run_ai_shooting).
 	_solo_core_ai_h = CoreActivation.capture(self, true) \
 		if peek != null and CoreActivation.applies(self) and CoreActivation.is_plain(peek) else 0
 	_solo_core_shadow_h = CoreShadow.capture(self, peek)   # C-3: 0 unless NML_CORE_SHADOW=1 (counting only)
 	# P4.0-7 (D5): the AI's activation-start snapshot for a save taken mid-volley (the body's end clears it).
 	if _solo_core_ai_h != 0:
-		save_manager.note_activation_start(peek.get_name())
+		save_manager.note_activation_start(peek.get_name(), peek.unit_id)
 	else:
 		save_manager.note_activation_end()
 	var act_t0 := Time.get_ticks_usec()
@@ -2000,7 +2007,7 @@ func solo_speed_feat_open(unit: GameUnit) -> bool:
 ## Drive the alternation state machine until it waits for the human or the round ends. TAIL activations
 ## (the AI playing out its remaining units unprompted) run with a readable pause between them and a
 ## non-blocking "NACHTMAHR is taking its turn" banner so the player stays oriented.
-func _solo_pump() -> void:
+func _solo_pump(restart: GameUnit = null) -> void:
 	if _solo_game_finished or solo_controller == null or _solo_ai_busy:
 		return
 	# Step 2.4: a geometry-only controller (hotseat Automatic, no AI seat) must never play an AI turn.
@@ -2016,12 +2023,18 @@ func _solo_pump() -> void:
 	if network_manager != null and network_manager.slot_has_human_peer(solo_controller.ai_slot):
 		return
 	_solo_ai_busy = true
+	_solo_resuming_reply = restart != null
 	_show_dream_overlay()   # centred "NACHTMAHR dreams…" for the WHOLE AI compute phase (maintainer)
 	# Community #163: pay the round-start whole-army plan on its own frame (cached — the
 	# first activation would otherwise build it lazily inside its synchronous burst).
 	solo_controller.prime_round_plan()
 	if not _solo_batch:
 		await get_tree().process_frame
+	# GF v3.6.1 p.1, Playing the Game. The snapshot follows the pass choice and reply debit.
+	# Finish that activation once before asking whose turn follows, even with zero debt.
+	if restart != null:
+		await _solo_activate_one_ai(restart)
+		_solo_flush_dev()
 	var tail_count := 0
 	while not _solo_game_finished:
 		var step: int = SoloController.alternation_next(_solo_pending_replies,
@@ -2052,6 +2065,7 @@ func _solo_pump() -> void:
 			break   # WAIT for the human, or END_ROUND (handled below)
 	_hide_solo_ai_banner()
 	_hide_dream_overlay()
+	_solo_resuming_reply = false
 	_solo_ai_busy = false
 	await _solo_after_activation()
 
@@ -3585,6 +3599,9 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 func core_activation_start(gu: GameUnit) -> bool:
 	if _solo_game_finished:
 		return true   # handled: do not fall through to a manual activation
+	if _solo_resuming_reply:
+		_solo_show_toast("Wait for the computer to finish its interrupted activation.")
+		return true
 	if _reserve_activation_refused(gu):
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
@@ -15447,7 +15464,9 @@ func _on_load_completed(object_count: int) -> void:
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
 	var restart := str(save_manager.core_restart)
+	var restart_id := str(save_manager.core_restart_id)
 	save_manager.core_restart = ""
+	save_manager.core_restart_id = ""
 	if not restart.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % restart)
 	_clear_loaded_dice_display()
@@ -15463,7 +15482,8 @@ func _on_load_completed(object_count: int) -> void:
 	_update_game_phase_ui()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
-	_solo_rebind_ai_reserves_after_load()
+	var reply := _solo_loaded_reply(restart, restart_id)
+	_solo_rebind_ai_reserves_after_load(reply != null)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
 	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
@@ -15479,11 +15499,29 @@ func _on_load_completed(object_count: int) -> void:
 		# cleanup (including spell expiry) without advancing or awarding caster points again.
 		_on_solo_round_advanced(pending_round)
 		await _solo_start_round_and_open()
+	elif reply != null:
+		await _solo_pump(reply)
+
+
+## Older saves name the unit only. Never infer an AI reply from a shared human name.
+func _solo_loaded_reply(title: String, id: String) -> GameUnit:
+	if title.is_empty() or solo_ai_slots.size() != 1 or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
+		return null
+	if not id.is_empty():
+		var unit: GameUnit = opr_army_manager.get_game_unit_by_id(id)
+		return unit if unit != null and _solo_is_ai_unit(unit) else null
+	var found: GameUnit
+	for unit in opr_army_manager.get_all_game_units():
+		if unit.get_name() == title:
+			if found != null or not _solo_is_ai_unit(unit):
+				return null
+			found = unit
+	return found
 
 
 ## Deployment normally builds the AI's arrival list. A load restores the flags and seats,
 ## but replaces every GameUnit. Keep both AI seats and leave arrival timing to the round step.
-func _solo_rebind_ai_reserves_after_load() -> void:
+func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 	var held: Array = []
 	var mission: Array = []
 	for unit in opr_army_manager.get_all_game_units():
@@ -15494,7 +15532,7 @@ func _solo_rebind_ai_reserves_after_load() -> void:
 			else:
 				held.append(unit)
 	held.append_array(mission)   # deploy_begin queues Ambush first, then mission_reserve_set adds the leftovers
-	if not held.is_empty():
+	if restarting or not held.is_empty():
 		# Building a controller for a restored seat must not reset its saved alternation debt.
 		var pending := _solo_pending_replies
 		_ensure_solo_controller()
