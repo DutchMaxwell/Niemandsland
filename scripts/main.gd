@@ -822,11 +822,7 @@ func _ready() -> void:
 	unit_dock = UnitDock.new()
 	unit_dock.save_manager = save_manager
 	$UI/HUD.add_child(unit_dock)
-	# A cold load restores the AI assignment before a solo controller exists.
-	unit_dock.solo_human_slot = func() -> int:
-		if solo_ai_slots.size() != 1:
-			return 0
-		return 2 if _solo_ai_slot() == 1 else 1
+	unit_dock.solo_human_slot = solo_offline_human_slot
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
 	# Connect OPR import button
@@ -3016,7 +3012,7 @@ func _solo_lesson_verdict() -> String:
 	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
 	var winner_side: String = SoloController.winner_side(solo_controller, owners,
 		_solo_side_alive(1), _solo_side_alive(2))
-	var human_slot := 2 if _solo_ai_slot() == 1 else 1
+	var human_slot := solo_offline_human_slot(true)
 	if winner_side == ("p%d" % human_slot):
 		return "Victory"
 	elif winner_side == ("p%d" % (2 if human_slot == 1 else 1)):
@@ -3050,7 +3046,7 @@ func _solo_show_game_summary() -> void:
 	var ai_held := 0
 	var human_held := 0
 	var neutral := 0
-	var human_slot: int = 2 if ai_slot == 1 else 1
+	var human_slot := solo_offline_human_slot(true)
 	for i in range(objectives.size()):
 		var o: int = terrain_overlay.get_objective_owner(i)
 		if o == 0:
@@ -3127,6 +3123,14 @@ func _solo_side_alive(pid: int) -> int:
 		if u != null:
 			n += u.get_alive_count()
 	return n
+
+
+## A cold load restores the AI assignment before the controller exists. The dock has no
+## single human seat with zero or two AI armies. Results still compare the two sides.
+func solo_offline_human_slot(for_result := false) -> int:
+	if not for_result and solo_ai_slots.size() != 1:
+		return 0
+	return 2 if _solo_ai_slot() == 1 else 1
 
 
 ## The slot the Solo AI plays: the first designated army, else player 2 (M1 default).
@@ -4042,8 +4046,8 @@ func _solo_points_factor() -> float:
 func _solo_points_advice_text() -> String:
 	var factor := _solo_points_factor()
 	# The panel is available before the controller assigns the human seat.
-	var human := 2 if solo_ai_slots.size() == 1 and _solo_ai_slot() == 1 else 1
-	var mine := _solo_army_points(solo_controller.human_slot if solo_controller != null else human)
+	var human := solo_controller.human_slot if solo_controller != null else maxi(1, solo_offline_human_slot())
+	var mine := _solo_army_points(human)
 	if factor <= 1.0 or mine <= 0:
 		return ""
 	var adv := SoloController.points_advice(factor, mine)
