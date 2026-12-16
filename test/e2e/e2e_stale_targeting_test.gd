@@ -307,6 +307,53 @@ func test_control_melee_pick_without_activation_resolves_an_attack(timeout := 12
 	await _control(true)
 
 
+func _reload_during_pick(melee: bool) -> void:
+	const SAVE := "user://attack_pick.nml"
+	var attacker := _pickable(1, "Strikers", Vector3.ZERO, melee)
+	var foe := _pickable(2, "Foe", Vector3((1.5 if melee else 8.0) * INCH, 0, 0), melee)
+	# Save these miniatures as army models so loading rebinds them to fresh units.
+	for unit in [attacker, foe]:
+		unit.models[0].node.add_to_group("opr_unit")
+	await _runner.simulate_frames(2)
+	assert_bool(await E2EBoot.start_activation(_main, attacker)).is_true()
+	await _main.solo_begin_targeting(attacker, melee)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(attacker)
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(attacker)
+	assert_int(await _main.save_manager.load_game(SAVE)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	await _runner.simulate_frames(4)
+
+	var restored: GameUnit = _main.opr_army_manager.get_game_unit_by_id(foe.unit_id)
+	assert_object(restored).is_not_null().is_not_same(foe)
+	if restored == null:
+		return
+	assert_bool(CoreActivation.session_open(attacker.unit_id)).is_false()
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	assert_bool(_main.solo_owns_mouse()).is_false()
+	assert_object(_main.get_node_or_null("UI/FightTargetHint")).is_null()
+	# The first click after load should inspect the restored model without needing Esc.
+	var pt := _pick_point(restored)
+	assert_vector(pt).is_not_equal(Vector2.INF)
+	if pt == Vector2.INF:
+		return
+	E2EBoot.motion_canvas(_main.get_viewport(), pt)
+	E2EBoot.click_canvas(_main.get_viewport(), pt, true)
+	await _runner.simulate_frames(2)
+	E2EBoot.click_canvas(_main.get_viewport(), pt, false)
+	await _runner.simulate_frames(8)
+	assert_object(_main.unit_dock.get_presented_unit()).is_same(restored)
+	assert_array(_resolved).is_empty()
+
+
+func test_load_while_picking_a_shot_restores_selection() -> void:
+	await _reload_during_pick(false)
+
+
+func test_load_while_picking_a_fight_restores_selection() -> void:
+	await _reload_during_pick(true)
+
+
 # === The Coordinate offer belongs to an ALREADY activated unit by design ==========================
 ##
 ## The hand-off offer (`_solo_try_coordinate_human`) is a window whose unit is the activated bearer. It
