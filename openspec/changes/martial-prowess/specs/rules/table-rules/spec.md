@@ -24,7 +24,7 @@ units, including reserves. Losses, arrivals and reloading a save SHALL leave tha
 
 ### Requirement: Martial Prowess requires every model
 
-The same entries say “if all models in this unit have this rule”. From rules epoch 148, a joined
+The same entries say “if all models in this unit have this rule”. From rules epoch 150, a joined
 unit SHALL count once toward the starting allowance only if every model qualifies at game start.
 Every model still in the unit SHALL qualify when it uses the rule. Both checks include joined heroes.
 
@@ -37,5 +37,5 @@ Every model still in the unit SHALL qualify when it uses the rule. Both checks i
 - **THEN** the unit contributes once at setup and may take one extra activation together within the cap
 
 #### Scenario: Earlier game with a mixed unit
-- **WHEN** a recording at epoch 147 replays a qualifying host joined by a hero without the rule
+- **WHEN** a recording at epoch 149 replays a qualifying host joined by a hero without the rule
 - **THEN** the host still counts and can take the extra activation

@@ -64,3 +64,24 @@ fn the_epoch_gate_and_the_origins_are_pinned() {
     assert_eq!(arrival_stamp("import", 2, EPOCH_73_V36), -1, "an import is no rule-unit arrival");
     assert_eq!(arrival_stamp("spawn", -1, EPOCH_73_V36), -1, "no origin round, no stamp");
 }
+
+#[test]
+fn creation_needs_a_full_accepted_placement_at_the_rules_anchor() {
+    use crate::deployment::rule_unit_creation;
+    let check = |origin, alive, size, accepted, placed| {
+        rule_unit_creation(origin, alive, size, accepted, placed, 3, EPOCH_73_V36)
+    };
+    assert!(check("spawn", true, 0, true, 3).is_none()); // no profile
+    assert!(check("spawn", true, 3, false, 3).is_none()); // declined
+    assert!(check("spawn", true, 3, true, 0).is_none()); // blocked or ghost cancelled
+    assert!(check("spawn", true, 3, true, 2).is_none()); // incomplete formation
+    assert!(check("spawn", false, 3, true, 3).is_none());
+    assert!(check("split", true, 3, true, 3).is_none());
+    assert!(check("other", false, 3, true, 3).is_none());
+    for (origin, alive) in [("spawn", true), ("split", false)] {
+        let unit = check(origin, alive, 3, true, 3).unwrap();
+        assert_eq!((unit.origin, unit.round, unit.arrived, unit.activated), (origin, 3, 3, false));
+        let old = rule_unit_creation(origin, alive, 3, true, 3, 3, EPOCH_72_PLAYTEST_RULES).unwrap();
+        assert_eq!(old.arrived, -1);
+    }
+}

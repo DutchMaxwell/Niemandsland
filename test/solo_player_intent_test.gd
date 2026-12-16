@@ -171,6 +171,34 @@ func test_shaken_refusal_names_the_idle_rule() -> void:
 	assert_str(refused).contains("idle")
 
 
+func test_post_move_fire_reads_the_settled_gap_and_indirect_requires_hold() -> void:
+	var shooter := _unit(2, "Gunners", [Vector3.ZERO])
+	shooter.unit_properties["game_system"] = "gf"
+	shooter.unit_properties["faction_folder"] = "human_inquisition"
+	var target := _unit(1, "Target", [Vector3(16 * IN2M, 0, 0)])
+	var solo := _controller([shooter, target])
+	var gun := OPRApiClient.OPRWeapon.new()
+	gun.name = "Mortar"
+	gun.range_value = 12
+	gun.attacks = 1
+	gun.count = 1
+	var src := OPRApiClient.OPRUnit.new()
+	src.weapons.append(gun)
+	shooter.source_type = "opr"
+	shooter.source_data = src
+	var fire := func(action: int) -> bool:
+		var report := ActIntent.blank_report(shooter)
+		report["can_shoot"] = true   # stale permission must not survive a fresh refusal
+		return solo.execute_intent(solo.player_intent(shooter, action, target), report)["can_shoot"]
+	assert_bool(fire.call(AiDecision.Action.HOLD)).is_false()
+	assert_bool(fire.call(AiDecision.Action.ADVANCE)).is_true()
+	solo.unit_los_checker = func(_from, _to): return false
+	assert_bool(fire.call(AiDecision.Action.HOLD)).is_false()
+	gun.special_rules.append("Indirect")
+	assert_bool(fire.call(AiDecision.Action.HOLD)).is_true()
+	assert_bool(fire.call(AiDecision.Action.ADVANCE)).is_false()
+
+
 ## "Target only" (Automodus 0.3.15, step 1.3): the player chose ONE target. The AI's post-move
 ## retarget (Bug 27/28) must not quietly fire on another enemy that happens to be in reach.
 func test_player_advance_does_not_retarget_to_another_enemy() -> void:

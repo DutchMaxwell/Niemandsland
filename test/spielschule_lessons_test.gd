@@ -140,3 +140,19 @@ func test_s_spell_tokens_step_states_the_caster_x_rule() -> void:
 func test_s10_has_one_step_and_plays_live() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-10")).has_size(1)
 	assert_str(SpielschuleLessons.ai_mode("S-10")).is_equal("live")
+
+
+func test_only_named_units_get_pulse_tags_and_each_tag_exists_on_the_table() -> void:
+	var names := {"Alpha Squad": "alpha", "Bravo Squad": "bravo", "Charlie Squad": "shaken",
+		"Nachtmahr Leader": "tough", "Archivist": "alpha", "nearer Warriors": "target", "Guardians": "blocked"}
+	for chapter in Spielschule.chapters():
+		var scenario = JSON.parse_string(FileAccess.get_file_as_string(chapter.scenario))
+		var tags: Array = scenario.game_units.map(func(unit): return unit.unit_properties.get("lesson_tag", ""))
+		for step in SpielschuleLessons.steps_for(chapter.id):
+			var expected := []
+			for label in names:
+				if label in step.text:
+					expected.append(names[label])
+					assert_int(tags.count(names[label])).is_equal(1)
+			assert_array(step.get("pulse", [])).override_failure_message("%s %s" % [
+				chapter.id, step.id]).is_equal(expected)

@@ -222,6 +222,40 @@ pub fn carries_command(system: &str, rules: &[String]) -> bool {
     book(system).one_command_upgrade_each && rules.iter().any(|r| r == "Banner" || r == "Musician")
 }
 
+/// AoF Skirmish 3.6.1, Banner and Musician. A named aura has its own
+/// catalogue entry. Preserve the table's reason order even on stale cards.
+pub fn command_pick_refusal(command: bool, aura: Option<bool>, deploying: bool, ai: bool, local: bool) -> &'static str {
+    match aura {
+        None if !command => "command",
+        Some(false) => "aura",
+        _ if !deploying => "phase",
+        _ if ai || !local => "owner",
+        _ => "",
+    }
+}
+
+/// A click outside the owner's friendly units closes the picker. A dead
+/// friendly still reaches the separate toggle check and leaves it open.
+pub fn command_pick_click(admitted: bool, owner: i64, clicked: Option<i64>, same: bool) -> bool {
+    admitted && !same && clicked == Some(owner)
+}
+
+/// AoF Skirmish 3.6.1 p.2: Banner and Musician reach up to two other friendly
+/// units. Named picking auras use the same toggle on their own ordered list.
+pub fn command_recipients(mut picks: Vec<String>, owner: i64, key: &str, player: i64, alive: i64, same: bool) -> Result<Vec<String>, &'static str> {
+    if same || alive <= 0 || player != owner {
+        return Err("target");
+    }
+    if let Some(i) = picks.iter().position(|k| k == key) {
+        picks.remove(i);
+    } else if picks.len() >= 2 {
+        return Err("full");
+    } else {
+        picks.push(key.to_owned());
+    }
+    Ok(picks)
+}
+
 /// The carried "<X> Aura" rules of `p` that reach picked units at `rules_epoch`: in a book whose auras pick
 /// (`Book::auras_pick_from`), every carried rule ending in " Aura" whose catalogue row says so - `aura_expand` with
 /// `max_picks` above 1 (the bearer's unit plus `max_picks - 1` picked units; the epoch-55 Fortified aura rows' keys), any
@@ -501,6 +535,34 @@ pub static LEGACY_PREFIX_RULES: AtomicBool = AtomicBool::new(false);
 /// which is why "Caster" finds "Caster(1)" but never "Caster Group".
 pub fn has_special_rule(rules: &[String], rule: &str) -> bool {
     rules.iter().any(|r| rule_name_matches(r, rule))
+}
+
+/// Ordered aliases on one member. The registry supplies an edition-specific entry by exact
+/// name. Keep its parameters intact, including nested values the table owns.
+pub fn primitive_rows<T>(
+    printed: &[String], granted: &[String], primitive: &str,
+    mut lookup: impl FnMut(&str) -> Option<(String, T)>,
+) -> Vec<(String, i64, T)> {
+    if primitive.is_empty() {
+        return Vec::new();
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::new();
+    for raw in printed.iter().chain(granted) {
+        let name = movement_rule_base_name(raw);
+        if name.is_empty() || !seen.insert(name) {
+            continue;
+        }
+        let Some((kind, params)) = lookup(name) else { continue };
+        if kind == primitive {
+            // The table strips ASCII edges and a single closing parenthesis.
+            let rating = raw.trim_end_matches(|c| c <= ' ').split_once('(').and_then(|(_, s)| {
+                s.strip_suffix(')').unwrap_or(s).trim_matches(|c| c <= ' ').parse::<i64>().ok()
+            }).unwrap_or(0);
+            rows.push((name.to_owned(), rating, params));
+        }
+    }
+    rows
 }
 
 /// `AiEv.unit_rating` ai_ev.gd:117-125 — rating X of a unit-level "Name(X)"
@@ -1046,6 +1108,20 @@ pub(crate) fn intern(name: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn primitive_rows_keep_first_rating_and_distinct_grants_in_order() {
+        let printed = [" Alpha (+3) ".into(), "Missing".into(), "Alpha(5)".into()];
+        let items = ["Alpha(9)".into(), "Other".into(), "Beta".into(), "Beta(2)".into()];
+        let rows = primitive_rows(&printed, &items, "Growth Markers", |name| match name {
+            "Alpha" => Some(("Growth Markers".into(), 4)),
+            "Beta" => Some(("Growth Markers".into(), 2)),
+            "Other" => Some(("Growth".into(), 6)),
+            _ => None,
+        });
+        assert_eq!(rows, [("Alpha".into(), 3, 4), ("Beta".into(), 0, 2)]);
+        assert!(primitive_rows::<()>(&printed, &items, "", |_| panic!("empty primitive")).is_empty());
+    }
+
 
     #[test]
     fn captured_shroud_skips_a_nonpositive_alias_before_the_first_melee_penalty() {
@@ -1402,6 +1478,34 @@ mod tests {
         for sys in ["gff", "aofs"] {
             assert_eq!(hero_join_refusal_for(sys, e, 0, 10, 0, false), Some(HERO_JOIN_REFUSED), "{sys} never joins");
         }
+    }
+
+    #[test]
+    fn command_recipient_toggle_keeps_order_and_allows_undo_at_the_limit() {
+        let two = vec!["a".to_owned(), "b".to_owned()];
+        let pick = |key, side, alive, same| command_recipients(two.clone(), 1, key, side, alive, same);
+        assert_eq!(pick("a", 1, 0, false), Err("target"));
+        assert_eq!(pick("a", 2, 1, false), Err("target"));
+        assert_eq!(pick("me", 1, 1, true), Err("target"));
+        assert_eq!(pick("c", 1, 1, false), Err("full"));
+        let one = pick("a", 1, 1, false).unwrap();
+        assert_eq!(one, ["b"]);
+        assert_eq!(command_recipients(one, 1, "a", 1, 1, false).unwrap(), ["b", "a"]);
+    }
+
+    #[test]
+    fn command_admission_keeps_reason_order_and_closes_on_other_seats() {
+        assert_eq!(command_pick_refusal(false, None, false, true, false), "command");
+        assert_eq!(command_pick_refusal(true, Some(false), false, true, false), "aura");
+        assert_eq!(command_pick_refusal(false, Some(true), false, true, false), "phase");
+        assert_eq!(command_pick_refusal(false, Some(true), true, false, true), "");
+        assert_eq!(command_pick_refusal(true, None, true, true, true), "owner");
+        assert_eq!(command_pick_refusal(true, None, true, false, false), "owner");
+        assert!(!command_pick_click(false, 1, Some(1), false));
+        assert!(!command_pick_click(true, 1, None, false));
+        assert!(!command_pick_click(true, 1, Some(2), false));
+        assert!(!command_pick_click(true, 1, Some(1), true));
+        assert!(command_pick_click(true, 1, Some(1), false));
     }
 
     /// AoF: Skirmish fields one Sergeant, one Musician and one Banner per army; a second of any one is refused by

@@ -260,8 +260,10 @@ static func _rules_list(data: Dictionary, compact: bool, inner: float) -> Array:
 		var flow := _flow("SpellsList")
 		for s in spells:
 			var sd := s as Dictionary
-			flow.add_child(RuleLink.make("%s (%d+)" % [str(sd.get("name", "")), int(sd.get("threshold", 0))],
-				"spell:" + str(sd.get("name", "")), HouseStyle.TONE_GOLD, px, inner))
+			var spell_name := str(sd.get("name", ""))
+			var cost := int(sd.get("threshold", 1))
+			var label := "%s (%d token%s)" % [spell_name, cost, "" if cost == 1 else "s"]
+			flow.add_child(RuleLink.make(label, "spell:" + spell_name, HouseStyle.TONE_GOLD, px, inner))
 		parts.append(flow)
 	return parts
 

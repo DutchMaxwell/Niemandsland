@@ -71,6 +71,53 @@ func _pair() -> Array:
 	return [att, foe]
 
 
+func test_a_real_volley_still_takes_just_one_step() -> void:
+	AiActRecorder.rules_epoch = 151
+	var result := await _door(7)
+	assert_int(result["hnr"]).is_equal(1)
+	assert_bool(result["tail"]).is_false()
+
+
+func test_a_spent_limited_weapon_cannot_trigger_harassing() -> void:
+	await _spent(151)
+
+
+func test_old_recordings_keep_the_step_on_permission_alone() -> void:
+	await _spent(150)
+
+
+func _spent(epoch: int) -> void:
+	AiActRecorder.rules_epoch = epoch
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+	var units := _pair()
+	var att: GameUnit = units[0]
+	(att.source_data as OPRApiClient.OPRUnit).weapons[0].special_rules.append("Limited")
+	att.unit_properties["limited_used"] = ["Rifle"]
+	var sc: SoloController = _main.solo_controller
+	var moved := []
+	sc.ai_unit_activated.connect(func(gu: GameUnit) -> void:
+		moved.append_array(_positions(gu))
+	, CONNECT_ONE_SHOT)
+	_main.seed_tray_rng(7)
+	var done: GameUnit = await SoloHarness.activate_one_ai(_main)
+	assert_object(done).is_same(att)
+	var notes := []
+	for line in _main.battle_log.entries():
+		notes.append(str(line["text"]))
+	var step := _centre_in(moved, _positions(att))
+	var stamp := int(att.unit_properties.get("hit_and_run_round", -1))
+	assert_int(sc.last_report["action"]).is_equal(AiDecision.Action.ADVANCE)
+	assert_bool(sc.last_report["can_shoot"]).is_true()
+	assert_array(notes).contains(["Att: no volley — no ready ranged weapon"])
+	_free(units)
+	await get_tree().process_frame
+	assert_float(absf(step - (0.0 if epoch == 151 else 3.0))).is_less(0.01)
+	assert_int(stamp).is_equal(-1 if epoch == 151 else 1)
+	assert_int(notes.count("Harassing: Att stays put - no weapon fired")).override_failure_message(
+		str(notes)).is_equal(1 if epoch == 151 else 0)
+
+
 func _positions(gu: GameUnit) -> Array:
 	var a: Array = []
 	for m in gu.get_alive_models():
@@ -152,6 +199,8 @@ func _door(s: int) -> Dictionary:
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
 	var report := {"unit": att, "moved": false, "action": AiDecision.Action.HOLD, "can_shoot": true}
 	await _main._run_ai_shooting(report)
+	if AiActRecorder.rules_epoch == 151:
+		assert_bool(report.get("volley_fired", false)).is_true()
 	var landed := _positions(att)
 	var tail: bool = CoreActivation.hit_and_run(_main.solo_controller, att, true)
 	var out := {"took": CoreActivation.ai_runs - runs, "tail": tail, "splits": CoreActivation.stamp_splits - splits, "hnr": int(att.unit_properties.get("hit_and_run_round", -1)),
