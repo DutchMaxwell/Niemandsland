@@ -102,3 +102,24 @@ func test_round_begin_expires_round_spell_records_and_keeps_once_and_game() -> v
 	assert_dict(b2.get("expired_buffs", {})).override_failure_message("expired round buff must be gone from next round handle").is_empty()
 	for handle in [_h, h, int(r["handle"]), int(b["handle"]), int(b2["handle"])]:
 		_core.release(handle)
+
+
+func test_round_begin_waits_for_reserves_without_delaying_spell_expiry(
+		held: bool, test_parameters := [[true], [false]]) -> void:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var a := _unit(1, 1.0, "a")
+	var b := _unit(2, 22.0, "b")
+	a.unit_properties["spell_records"] = [{"spell": "Ward", "def_mod": 1, "duration": "round"}]
+	b.unit_properties["ambush_reserve"] = held
+	army.game_units = {"a": a, "b": b}
+	var state := BattleSim.capture(army, Callable(), Callable(), 2, 4)
+	var plain := BattleSim.state_to_plain(state)
+	AiActRecorder._stamp_gate_reads(state, plain)
+	var h: int = _core.capture_plain(plain)
+	var end: Dictionary = _core.round_end(h, WORDS)
+	var begin: Dictionary = _core.round_begin(end.handle, 1)
+	assert_int(begin.opener).is_equal(0 if held else 1)
+	assert_int(begin.lines.size()).is_equal(0 if held else 1)
+	assert_str(begin.expired_buffs.a[0].spell).is_equal("Ward")
+	for handle in [_h, h, end.handle, begin.handle]:
+		_core.release(handle)

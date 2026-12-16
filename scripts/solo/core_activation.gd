@@ -2731,9 +2731,19 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 	return out
 
 
-## A hover asks only about the open activation. The actual shot still checks its target.
-static func rush_shot_refusal(main, unit: GameUnit) -> String:
+## GF 3.6.1 p. 1, Shaken. Only the acting unit must idle. A defender may still strike back.
+static func shaken_refusal(unit: GameUnit) -> String:
+	if not unit.is_shaken:
+		return ""
+	return "Shaken units must stay idle for one activation to recover (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+
+
+## Wheel and targeting entry. Only Shoot needs the additional Rush check.
+static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 	var host: GameUnit = main._solo_combat_unit(unit)
+	var reason := shaken_refusal(host)
+	if melee or not reason.is_empty():
+		return reason
 	var s: Dictionary = _sessions.get(host.unit_id, {})
 	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
 		return ""
@@ -3594,7 +3604,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
 	_sessions[gu.unit_id] = s
 	if main.save_manager != null:
-		main.save_manager.note_activation_start(gu.get_name())   # P4.0-7 (D5): what a mid-step save stores
+		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one
 	# Step 31 (O1/O2): every activation of a move-path unit starts on Advance - unless the player pressed Rush or Charge
 	# for this very unit before its Start: that press is the declaration, and resetting it refused a Rush drag at 6".

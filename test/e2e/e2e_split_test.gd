@@ -8,6 +8,18 @@ var _main: Node
 var _roots: Array
 
 
+class Attempts extends "res://scripts/main.gd":
+	var tape := []
+
+	func split(unit: GameUnit, anchor: ModelInstance) -> void:
+		await _solo_split_from_last_model(unit, anchor)
+
+	func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
+			reach_in: float, origin: String, pooled_casualty := false) -> bool:
+		tape.append([carrier.get_name(), raw, reach_in, origin, anchor.node.global_position, pooled_casualty])
+		return false   # declining the first entry must not hide a distinct second entry
+
+
 func before_test() -> void:
 	Boot.arm_harness_mode()
 	_roots = Boot.root_children(get_tree())
@@ -95,6 +107,26 @@ func test_split_waits_for_last_casualty_and_uses_its_table_position_once() -> vo
 	var radius := SoloController.model_base_radius_m(last)
 	await _kill(carrier, last)
 	_assert_split_at(anchor, radius)
+
+
+func test_split_keeps_first_member_for_each_raw_entry_at_the_last_position() -> void:
+	var table: Attempts = auto_free(Attempts.new())
+	var host := _carrier()
+	var hero := GameUnit.new()
+	var first := "Split(Hatchlings [3])"
+	var second := "Split(Brood [2])"
+	hero.unit_properties = {"name": "Hero", "faction_folder": "daemons_of_change", "game_system": "gf",
+		"special_rules": ["Hero", first, "Split Extra", second, second]}
+	host.unit_properties["attached_heroes"] = [hero]
+	var anchor := host.models[1] as ModelInstance
+	var last := anchor.node.global_position
+	for model in host.models:
+		model.is_alive = false
+	await table.split(host, ModelInstance.new())   # no standing node left to measure from
+	assert_array(table.tape).is_empty()
+	await table.split(host, anchor)
+	assert_array(table.tape).is_equal([
+		["Carrier", first, 6.0, "split", last, false], ["Hero", second, 6.0, "split", last, false]])
 
 
 func test_split_registry_entries_expose_the_consumed_placement_limit() -> void:

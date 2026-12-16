@@ -240,6 +240,21 @@ pub fn begin_check(open_elsewhere: Option<&str>, systems: &[&str]) -> Result<(),
 /// `<= 0.1` skip): a model that moved no more than this did not move.
 pub const DROP_FLOOR_IN: f64 = 0.1;
 
+/// GF 3.6.1 p.1: one action per activation. Cancelling an ordinary target pick
+/// spends nothing. Declining the optional shot after a move still ends that action.
+pub struct HumanAttackCompletion {
+    pub activate: bool,
+    pub hold_fire: bool,
+    pub pump: bool,
+}
+
+pub fn human_attack_completion(spent: bool, cancelled: bool, optional_shot: bool) -> HumanAttackCompletion {
+    let hold_fire = cancelled && optional_shot;
+    // Even an already marked attacker may have died to strike-back, leaving only the AI to act.
+    let pump = !cancelled || hold_fire;
+    HumanAttackCompletion { activate: pump && !spent, hold_fire, pump }
+}
+
 /// GF 3.6.1 p.1, activation order. A stale picker reports the spent activation
 /// first. Only two-human automatic tables supply a turn token.
 pub fn targeting_refusal(activated: bool, owner: i64, on_turn: Option<i64>) -> &'static str {
@@ -1897,6 +1912,20 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
 mod tests {
     use super::*;
     use Input::{Begin, Cancel, Faces};
+
+    #[test]
+    fn human_attack_completion_keeps_cancellation_distinct_from_declining_a_shot() {
+        for spent in [false, true] {
+            let cancel = human_attack_completion(spent, true, false);
+            assert!(!cancel.activate && !cancel.hold_fire && !cancel.pump);
+            for (cancelled, optional) in [(false, false), (true, true)] {
+                let end = human_attack_completion(spent, cancelled, optional);
+                assert_eq!(end.activate, !spent);
+                assert_eq!(end.hold_fire, cancelled);
+                assert!(end.pump, "a strike-back can leave only the computer to act");
+            }
+        }
+    }
 
     #[test]
     fn targeting_checks_spent_before_turn_and_keeps_the_ai_shortcut() {

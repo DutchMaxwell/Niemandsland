@@ -2754,6 +2754,25 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
     }
 }
 
+/// GF 3.6.1 Daemons of Change, Split. The host and joined Heroes are one
+/// destroyed unit. Keep the first active member and its reach for each
+/// distinct printed entry, in discovery order, even after a declined offer.
+pub fn split_entries(
+    members: impl IntoIterator<Item = (Vec<String>, crate::rules::Entry)>,
+) -> Vec<(usize, String, f64)> {
+    let mut entries = Vec::new();
+    for (index, (rules, entry)) in members.into_iter().enumerate() {
+        for raw in rules {
+            if crate::rules::movement_rule_base_name(&raw) == "Split"
+                && !entries.iter().any(|(_, key, _)| key == &raw)
+            {
+                entries.push((index, raw, entry.param_f("place_in", 0.0)));
+            }
+        }
+    }
+    entries
+}
+
 /// A printed rule needs an automating primitive in its own system and faction.
 /// Only a missing map permits the printed name alone (wave 1–4 fallback).
 /// Read (missing map, live primitive) lazily to keep absent rules out of registry provenance.

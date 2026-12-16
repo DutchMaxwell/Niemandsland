@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## yet (D14.6), so the markers are set directly.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -118,6 +119,38 @@ func _click_marker(editor: Control, index: int, offset := Vector2.ZERO) -> void:
 	E2EBoot.motion_canvas(get_viewport(), canvas_pos)
 	E2EBoot.click_canvas(get_viewport(), canvas_pos, true)
 	E2EBoot.click_canvas(get_viewport(), canvas_pos, false)
+
+
+func test_smash_and_grab_on_an_untouched_table_offers_the_defender_both_secrets() -> void:
+	SoloHarness.start(_main, [2], 1)
+	SoloHarness.instant(_main, false)
+	var roll := RollOffFacade.new(_main)
+	roll.arm_mission("smash_and_grab")
+	roll.set_solo_fsm({"seed": 1, "objectives": []})
+	_main.terrain_overlay.update_objectives([])
+	roll.choose_solo_role("defender", 6, 2)
+	await _runner.simulate_frames(2)
+	var spots: Array = _main.terrain_overlay.get_objectives()
+	var editor: Control = _main.map_layout_editor
+	assert_int(spots.size()).is_between(3, 5)
+	assert_bool(editor.marker_pick_active).is_true()
+	var displayed: Array = editor.get_objectives_for_overlay()
+	assert_int(displayed.size()).is_equal(spots.size())
+	assert_int(roll.solo_fsm().objectives.size()).is_equal(spots.size())
+	assert_int(SoloController.mission_markers.size()).is_equal(spots.size())
+	if spots.size() < 3 or not editor.marker_pick_active:
+		return
+	for i in spots.size():
+		var point := Vector2(spots[i].x, spots[i].z)
+		assert_that(roll.solo_fsm().objectives[i]).is_equal(point)
+		assert_bool((spots[i] as Vector3).is_equal_approx(displayed[i])).is_true()
+	_click_marker(editor, 1)
+	_click_marker(editor, 0)
+	assert_bool(editor.visible).is_false()
+	assert_str(SoloController.mission_markers[1].secret).is_equal("relic")
+	assert_bool(SoloController.mission_markers[1].carry).is_true()
+	assert_str(SoloController.mission_markers[0].secret).is_equal("trap")
+	assert_str(_log_text()).contains("D3+2 rolled")
 
 
 func test_the_human_defender_clicks_the_relic_then_the_trap() -> void:

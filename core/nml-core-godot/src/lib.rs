@@ -1099,7 +1099,8 @@ impl NmlCore {
     }
 
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
-    /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..],
+    /// that finished activating first last round, 0 = none (the head count). While any reserve waits,
+    /// the opener is 0 and lines are empty. Expiry and fatigue resets still apply. Returns `{"opener", "lines": [..],
     /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "fatigue_resets": [unit_id, ...],
     /// "handle"}` (the next round's state, on a NEW handle),
     /// or `{"refused": reason}` for an unknown handle.
@@ -2184,6 +2185,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn delayed_action_spent(&self, stamp: i64, round: i64) -> bool {
+        nml_core::pass_turn::pass_spent(stamp, round)
+    }
+
+    #[func]
+    fn settle_pass(&self, round: i64, pending: i64, ai: bool, advance_replies: bool) -> PackedInt64Array {
+        let (stamp, replies) = nml_core::pass_turn::settle_pass(round, pending, ai, advance_replies);
+        PackedInt64Array::from(&[stamp, replies][..])
+    }
+
+    #[func]
     fn delayed_action_refusal(&self, carrier: bool, activated: bool, used: bool, opponent: i64, own: i64) -> GString {
         GString::from(nml_core::pass_turn::refusal(carrier, activated, used, opponent, own).as_str())
     }
@@ -2204,6 +2216,12 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    #[func]
+    fn human_attack_completion(&self, spent: bool, cancelled: bool, optional_shot: bool) -> VarDictionary {
+        let end = nml_core::activation::human_attack_completion(spent, cancelled, optional_shot);
+        vdict! { "activate" => end.activate, "hold_fire" => end.hold_fire, "pump" => end.pump }
     }
 
     #[func]
@@ -3397,6 +3415,22 @@ impl NmlCore {
     #[func]
     fn arrival_stamp(&self, origin: GString, origin_round: i64, rules_epoch: i64) -> i64 {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
+    }
+
+    /// Ordered active members, each carrying its printed rows and resolved Split entry.
+    #[func]
+    fn split_entries(&self, members: Array<VarDictionary>) -> VarArray {
+        let rows = members.iter_shared().map(|member| {
+            let rules = member.get("rules").and_then(|v| v.try_to::<PackedStringArray>().ok()).unwrap_or_default();
+            let entry = member.get("entry").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
+            (rules.as_slice().iter().map(GString::to_string).collect(), registry_entry(&entry))
+        });
+        let mut out = VarArray::new();
+        for (index, raw, reach) in nml_core::unit::split_entries(rows) {
+            let row = vdict! { "index" => index as i64, "raw" => raw.as_str(), "reach" => reach };
+            out.push(&row.to_variant());
+        }
+        out
     }
 
     /// The two dictionaries belong to the same member as the model slot.

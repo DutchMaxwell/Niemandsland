@@ -584,6 +584,18 @@ static func human_activation(main: Node, unit: GameUnit) -> void:
 	await main._on_solo_human_activated(unit)
 
 
+## Apply a chosen pass without pumping the next reply.
+static func settle_pass(main: Node, slot: int, unit: GameUnit) -> int:
+	main._solo_pass_turn(slot, unit)
+	return main._solo_pending_replies
+
+
+## Offer the AI a pass in the human reply loop or the arena's own alternation.
+static func offer_ai_pass(main: Node, pending: int, advance: bool) -> int:
+	main._solo_pending_replies = pending
+	return main._solo_pending_replies if main._solo_ai_delayed_action_pass(advance) else -1
+
+
 ## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.
 static func hold_ai_reply(main: Node, on := true) -> void:
 	main._solo_ai_busy = on
@@ -696,5 +708,24 @@ static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
 
 
+## Replay the completion callback without rolling another attack.
+static func complete_human_attack(main: Node, unit: GameUnit) -> void:
+	await main._solo_complete_human_attack(unit)
+
+
 static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
 	return main._engine_enemy(attacker, target)
+
+
+static func attack_wedges(main: Node, unit: GameUnit) -> Array:
+	var controller = main.radial_menu_controller
+	controller.open_menu(Vector2(400, 300), [unit.models[0].node])
+	var attacks: Array = controller.radial_menu._items.filter(
+		func(w): return w.id in ["solo_shoot", "solo_fight"]
+	)
+	controller.close_menu()
+	return attacks
+
+
+static func tray_rng_state(main: Node) -> int:
+	return main._tray_rng.state
