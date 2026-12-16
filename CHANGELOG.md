@@ -249,6 +249,10 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   rules chip.
 
 ### Changed — startup
+- **The main menu shows the whole table.** Behind the menu the 4 x 4 ft board now lies on a wooden table as one lit
+  object in the dark: seen from above, a corner towards you, both forces deployed, dice on the wood. The view slowly
+  closes in on the squads in the middle and opens again (not with Reduce Motion). On the Low preset the board keeps
+  the two squads and the terrain round them only.
 - **A rules core that fails to load is reported at start.** Every start writes a line to the log
   saying whether the Rust rules core loaded. An exported build whose core did not load also shows a
   "Rules core missing" warning dialog that asks the player to reinstall the game. (#2619, #2623)

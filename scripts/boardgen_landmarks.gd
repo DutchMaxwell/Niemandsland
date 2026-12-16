@@ -2,7 +2,7 @@ class_name BoardgenLandmarks
 extends Node3D
 ## Procedural meshes for the landmarks of a seeded boardgen layout (NmlCore.boardgen_layout()["landmarks"]): a storage-tank
 ## cluster (cylinders and a pipe manifold), a crane (plinth, lattice tower, arm), a pump house (a raised block with flat roof
-## plates and wall-mounted pipes and louvres) and a toxic sump (flat glowing bubbles on the board's own sump water). Every part is an axis-aligned primitive in
+## plates and wall-mounted pipes and louvres); a toxic sump adds no part (the board shader draws it). Every part is an axis-aligned primitive in
 ## inches, drawn instanced: one MultiMesh per shape and look, so the whole set is a handful of draw calls.
 ##
 ## VISUAL ONLY. What the rules make of a landmark is the core's terrain class the binding hands over (`terrain`, `solid`);
@@ -56,7 +56,7 @@ static func plan(layout: Dictionary) -> Array[Dictionary]:
 			"PumpHouse":
 				_pump_house(out, layout, lm, lo, cell_in)
 			"Sump":
-				_sump(out, lo, size, int(lm["x"]) * 31 + int(lm["z"]))
+				pass   # no part: the board shader draws the liquid and its bubbles rising and bursting, BoardgenSumps the kerb and glow (the five flat glowing discs read as green discs on the pool, play-test 16.12.)
 	return out
 
 
@@ -205,14 +205,6 @@ static func _pump_house(out: Array[Dictionary], layout: Dictionary, lm: Dictiona
 				_span(out, face, t, 0.95, 0.95, base, base + 0.9, 0.35, TEAL, LOOK_PAINT)   # and a motor housing with its fan end
 				var fan := face + t * 1.3
 				_cyl(out, Vector3(fan.x, base + 0.45, fan.y), 0.3, 0.12, axis, DARK)
-
-
-## The board shader already draws a hazard cell as murky sump water with a painted rim; what a sump landmark adds is the toxic
-## glow: bubbles that burst at fixed spots, flat enough to lie in the liquid a model stands in.
-static func _sump(out: Array[Dictionary], lo: Vector2, size: Vector2, salt: int) -> void:
-	for i in 5:
-		var f := Vector2(fposmod(salt * 0.37 + i * 0.29, 0.7) + 0.15, fposmod(salt * 0.53 + i * 0.43, 0.7) + 0.15)
-		_cyl(out, Vector3(lo.x + size.x * f.x, SKIN_IN + 0.03, lo.y + size.y * f.y), 0.14 + 0.05 * (i % 3), 0.04, 1, ACID, true)
 
 
 ## One MultiMeshInstance3D per shape and look (box or cylinder, plain or glowing), a colour per instance, no colliders.

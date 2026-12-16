@@ -56,6 +56,7 @@ func rebuild_now() -> void:
 	_blockers.clear()
 	_walls.clear()
 	_marks.clear()
+	_keepout = _main.get_node("Table").get_meta("scatter_keepout", Rect2()) if _main.has_node("Table") else Rect2()   # (clear_footprint keeps the rubble off a generated board)
 	var overlay: Node3D = _main.terrain_overlay
 	var roots: Array[Node3D] = [overlay]
 	var monitored: Array[Node3D] = [overlay]
