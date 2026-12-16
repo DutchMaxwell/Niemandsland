@@ -135,6 +135,11 @@ func _second_wind_pair(mgr: OPRArmyManager, count := 2) -> Array:
 
 
 class SpendProbe:
+	var real := AiEv.core
+
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func second_wind_pool(_rows, _uses, _starting, _epoch, selected) -> Dictionary:
 		if selected != 1:
 			return {"reopen": {}}
