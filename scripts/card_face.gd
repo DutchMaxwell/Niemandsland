@@ -312,6 +312,8 @@ static func _status_chip(text: String, lit: bool, tone: StringName, compact: boo
 		return box
 	var b := Button.new()
 	b.text = text
+	if kind == "fatigued" and lit:
+		b.tooltip_text = "Fatigued units hit in melee only on unmodified 6s until this round ends.\nThese hits don't count as rolls of 6 for special rules."
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_size_override(&"font_size", px)

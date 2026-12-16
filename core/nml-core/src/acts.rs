@@ -1196,6 +1196,9 @@ pub const PENDING_EPOCH_AIRCRAFT_ADVANCE: u32 = 152;
 /// Dark Brothers 3.6.1: Darkborn requires most living models for both reach penalties.
 pub const PENDING_EPOCH_DARKBORN_MAJORITY: u32 = 153;
 
+/// GF Advanced v3.6.0 p.26: a Smash and Grab trap deals 2D3 hits. Earlier tapes draw one D6.
+pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

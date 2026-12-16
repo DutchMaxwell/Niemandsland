@@ -4,6 +4,27 @@
 use super::*;
 use crate::acts::{EPOCH_113_ZONE_LAYOUT as OLD, EPOCH_114_SKIRMISH_AURA_GRANTS as E};
 
+#[test]
+fn aura_start_preserves_choices_and_projects_only_missing_grants() {
+    let rows = vec![
+        ("self".into(), 1, true, [0., 0.]), ("foe".into(), 2, true, [1., 0.]),
+        ("dead".into(), 1, false, [1., 0.]), ("near".into(), 1, true, [3., 0.]),
+        ("alpha".into(), 1, true, [-3., 0.]), ("far".into(), 1, true, [20., 0.]),
+    ];
+    let start = |picks, marked: &[&str]| crate::unit::battle_aura_picks(
+        "self", "Piercing Charge Aura", picks, 1, [0., 0.], &rows,
+        |key, grant| marked.contains(&key) && grant == "Piercing Charge (aura)",
+    );
+    let first = start(vec!["far".into()], &["far"]);
+    assert_eq!(first.picks, ["far", "alpha"]);
+    assert_eq!(first.grant, "Piercing Charge (aura)");
+    assert_eq!(first.add, ["alpha"]);
+    let again = start(first.picks, &["far", "alpha"]);
+    assert_eq!(again.picks, ["far", "alpha"]);
+    assert!(again.add.is_empty());
+    assert_eq!(start(vec!["alpha".into()], &[]).picks, ["alpha", "near"]);
+}
+
 fn reg() -> Registries { Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))) }
 
 fn unit(system: &str, faction: &str, rules: &[&str]) -> Profile {

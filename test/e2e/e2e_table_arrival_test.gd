@@ -109,6 +109,35 @@ func test_a_loaded_game_gets_no_arrival_card() -> void:
 	assert_object(_arrival()).is_null()
 
 
+## In-game Open keeps the existing card. A save restores units and trays without importing army lists.
+func test_open_follows_the_restored_seats() -> void:
+	var card := await _arrival_with("local")
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var saves: Array[String] = []
+	for count in 3:
+		if count > 0:
+			var squad := OPRApiClient.OPRUnit.new()
+			squad.name = "Squad"
+			squad.size = 1
+			squad.base_size_round = 32
+			manager.create_runtime_unit({"opr_unit": squad}, count, [Vector3(count * 0.1, 0, 0)], "spawn")
+		saves.append("user://arrival_%d.nml" % Time.get_ticks_usec())
+		assert_int(_main.save_manager.save_game(saves[count])).is_equal(OK)
+
+	for count in [2, 1, 0]:
+		_main.load_game_dialog.call_deferred("emit_signal", &"file_selected", saves[count])
+		await _main.save_manager.load_completed
+		DirAccess.remove_absolute(saves[count])
+		await _runner.simulate_frames(2)
+		assert_int(manager.game_units.size()).is_equal(count)
+		assert_bool(manager.armies.is_empty()).is_true()
+		assert_str(String(card.call("state", count))).override_failure_message(
+			"After Open (armies present = %d), step %d should be current" % [count, count + 1]).is_equal("now")
+
+
 func _pieces() -> Array:
 	var hud := _main.get_node("UI/HUD") as Control
 	return hud.get_children().filter(func(c: Node) -> bool: return c is CanvasItem and (c as CanvasItem).visible)

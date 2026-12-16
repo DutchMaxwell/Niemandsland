@@ -2625,16 +2625,29 @@ impl NmlCore {
         }
     }
 
-    /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
-    /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
+    /// One picking aura at battle start. Read the current grant only for its recipients.
     #[func]
-    fn nearest_friendly_picks(&self, player: i64, at: Vector2, others: VarArray) -> PackedStringArray {
+    #[allow(clippy::too_many_arguments)]
+    fn battle_aura_picks(
+        &self, bearer: GString, aura: GString, chosen: PackedStringArray, player: i64,
+        at: Vector2, others: VarArray, has: Callable,
+    ) -> VarDictionary {
         let others: Vec<(String, i64, bool, [f64; 2])> = others.iter_shared().filter_map(|v| {
             let o = v.try_to::<VarArray>().ok()?;
             let c = o.get(3)?.try_to::<Vector2>().ok()?;
             Some((o.get(0)?.to_string(), o.get(1)?.try_to::<i64>().ok()?, o.get(2)?.try_to::<bool>().ok()?, [f64::from(c.x), f64::from(c.y)]))
         }).collect();
-        nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
+        let plan = nml_core::unit::battle_aura_picks(
+            &bearer.to_string(), &aura.to_string(), chosen.as_slice().iter().map(GString::to_string).collect(),
+            player, [f64::from(at.x), f64::from(at.y)], &others,
+            |key, grant| plain::flag(&has.call(&[key.to_variant(), grant.to_variant()])),
+        );
+        let ids = |keys: &[String]| keys.iter().map(|k| k.as_str().to_variant()).collect::<VarArray>();
+        let mut out = VarDictionary::new();
+        out.set("picks", &ids(&plan.picks));
+        out.set("grant", plan.grant.as_str());
+        out.set("add", &ids(&plan.add));
+        out
     }
 
     /// One ordered registry pass. The table pairs each base name with its lookup, including misses.

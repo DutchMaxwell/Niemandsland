@@ -15,8 +15,9 @@ class AuraCore:
 	func picked_auras(profile: Dictionary, _epoch: int) -> PackedStringArray:
 		return PackedStringArray(auras.get(str(profile.get("unit_id", "")), []))
 
-	func nearest_friendly_picks(player: int, at: Vector2, others: Array) -> PackedStringArray:
-		return real.nearest_friendly_picks(player, at, others)
+	func battle_aura_picks(bearer: String, aura: String, chosen: PackedStringArray, player: int,
+			at: Vector2, others: Array, has_grant: Callable) -> Dictionary:
+		return real.battle_aura_picks(bearer, aura, chosen, player, at, others, has_grant)
 
 
 func _unit(army: OPRArmyManager, uid: String, player: int, x_in: float, rules: Array) -> GameUnit:
@@ -81,6 +82,36 @@ func test_the_owners_pick_stands_and_the_rest_is_filled_once() -> void:
 	assert_array(army.game_units["Bearer"].unit_properties["aura_picks"]["Relentless Aura"]).is_equal(["Far", "Near"])
 	assert_int((army.game_units["Far"].unit_properties["special_rules"] as Array).count("Relentless (aura)")).is_equal(1)
 	assert_array(army.game_units["Mid"].unit_properties["special_rules"]).not_contains(["Relentless (aura)"])
+
+
+func test_a_partial_choice_breaks_the_tie_by_key_and_restarts_without_stacking() -> void:
+	var army := _board()
+	var aura := "Piercing Charge Aura"
+	var grant := "Piercing Charge (aura)"
+	var bearer: Dictionary = army.game_units["Bearer"].unit_properties
+	bearer.merge({"game_system": "aofs", "faction_folder": "beastmen", "special_rules": [aura],
+		"aura_picks": {aura: ["Far"]}}, true)
+	army.game_units["Far"].unit_properties["special_rules"] = [grant]
+	_unit(army, "Alpha", 1, -3.0, [])
+	var line := "Piercing Charge: Bearer's Piercing Charge Aura also reaches Far and Alpha"
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 111
+	var first := AuraPicks.at_battle_start(army)
+	# Restore the saved unit properties on a fresh board, with the same model centres.
+	var loaded := _board()
+	_unit(loaded, "Alpha", 1, -3.0, [])
+	for key in army.game_units:
+		var saved := GameUnit.from_dict(JSON.parse_string(JSON.stringify(army.game_units[key].to_dict())))
+		loaded.game_units[key].unit_properties = saved.unit_properties
+	var again := AuraPicks.at_battle_start(loaded)
+	AiActRecorder.rules_epoch = epoch
+	assert_array(first).is_equal([line + " (nearest)"])
+	assert_array(again).is_equal([line])
+	for board in [army, loaded]:
+		assert_array(board.game_units["Bearer"].unit_properties["aura_picks"][aura]).is_equal(["Far", "Alpha"])
+		assert_array(board.game_units["Far"].unit_properties["special_rules"]).is_equal([grant])
+		assert_array(board.game_units["Alpha"].unit_properties["special_rules"]).is_equal([grant])
+		assert_array(board.game_units["Near"].unit_properties["special_rules"]).is_empty()
 
 
 func test_an_aura_the_core_does_not_name_picks_nothing() -> void:

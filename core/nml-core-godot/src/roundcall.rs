@@ -236,6 +236,7 @@ pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {
     (
         EffectHitsArgs {
             name: text("name", "Trap"),
+            mission_trap: false,
             hits_dice: text("hits_dice", "d6+1"),
             hits: int("hits", 0),
             ap: int("ap", 0),

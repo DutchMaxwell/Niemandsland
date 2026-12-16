@@ -106,6 +106,9 @@ func test_s09_four_steps_complete(timeout := 120000) -> void:
 		_lesson.current_index(), _main.opr_army_manager.current_round, str(_lesson._facts.snapshot().tags["bravo"]["obj_dist_in"])]).is_true()
 	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(1)
 	assert_int(_main.terrain_overlay.get_objective_owner(2)).is_equal(0)
+	var scored: Dictionary = _lesson._facts.snapshot().get("last_score", {})
+	assert_array(scored.get("previous", [])).is_equal([0, 0, 2])
+	assert_array(scored.get("owners", [])).is_equal([1, 0, 0])
 
 	var card := _main.get_node("UI/LessonCard") as LessonCard
 	card.continue_pressed.emit()           # the seize explanation is read
