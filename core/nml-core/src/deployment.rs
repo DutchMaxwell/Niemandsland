@@ -5061,6 +5061,28 @@ pub fn arrival_stamp(origin: &str, origin_round: i64, rules_epoch: u32) -> i64 {
     origin_round
 }
 
+pub struct SpawnOffer {
+    pub key: String,
+    pub eligible: bool,
+    pub reach: f64,
+}
+
+/// GF 3.6.1 Alien Hives, Spawn: once per model, on activation. A decline
+/// suppresses the rest of this round only. Both maps belong to this member.
+/// None means this row must leave even the presence of the maps untouched.
+pub fn spawn_offer(
+    reserve: bool, entry: &crate::rules::Entry, slot: i64, raw: &str, round: i64,
+    usage: impl FnOnce(&str) -> (bool, i64),
+) -> Option<SpawnOffer> {
+    if reserve || !entry.has_primitive() || crate::rules::movement_rule_base_name(raw) != "Spawn" {
+        return None;
+    }
+    let key = format!("{slot}:{raw}");
+    let (spent, offered) = usage(&key);
+    let eligible = offered != round && !(entry.param_b_or("once_per_game", true) && spent);
+    Some(SpawnOffer { key, eligible, reach: entry.param_f("place_in", 0.0) })
+}
+
 pub struct RuleUnitCreation<'a> {
     pub origin: &'a str,
     pub round: i64,

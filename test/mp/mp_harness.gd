@@ -314,6 +314,7 @@ func _import_army() -> void:
 		return
 	# Run the REAL in-game import handler: spawn + on-demand GLB download from R2 + buff
 	# tokens + MP broadcast to the guest — identical to a player importing in a live session.
+	army.player_id = 1
 	await _main._on_opr_army_imported(army, 1)
 	_log("opr import done; host minis=%d" % get_tree().get_nodes_in_group("miniature").size())
 

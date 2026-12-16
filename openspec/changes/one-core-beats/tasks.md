@@ -28,6 +28,12 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   table Mend again in hotseat); an un-mark and re-mark does not let the core run the activation again.
 - [x] 2.4 refactor(round): ask the core for ordered unspent human passengers and the seat total.
   Preserve the automatic pool, refused sets, reserve state and replay epochs.
+- [x] 2.6 refactor(round): ask the core whether Delayed Action is available. Preserve the order of living
+  carriers and the first reason for refusal.
+- [x] 2.7 test(round): compare the ordered Coordinate receivers from the core with the live offer, including the
+  12-inch boundary. Leave the live offer unchanged.
+
+- [x] 2.5 refactor(round): get both hotseat counts and round exhaustion from the core (e2e_hotseat_round_end_test).
 
 ## 3. ai-body
 
@@ -81,6 +87,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `test/parity/golden/beats/`. The human "resolve by hand" line comes with the human doors (DOOR-2b).
   DOOR-2b: the human half - `hold_beats` says "<unit>: resolve <rules> by hand (<reason>)" for a player's unit, counted
   `human:<reason>`.
+- [x] 4.2 refactor(beats): ask the core which unused Surprise Attack bearers spend their opportunity on a manual
+  handoff. Apply the results in host and Hero order.
 
 ## 5. attack-doors
 
@@ -161,6 +169,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   Preserve joined majorities, the live book's alias order and the owner's tray.
 - [x] 11.6 refactor(round): report ordered Fatigue resets from the core at round begin and on live table flags.
   The table applies the returned marker changes and broadcasts them in order (GF 3.6.1 p.1).
+- [x] 11.7 refactor(round): use the same core verdict for round-start Shaken recovery in every owner’s tray.
+  Keep the existing die order and thresholds.
 
 ## 12. Census bookings, 13.12.
 

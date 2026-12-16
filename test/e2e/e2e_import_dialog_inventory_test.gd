@@ -59,6 +59,7 @@ func _load_fake_army() -> OPRApiClient.OPRArmy:
 	var army := OPRApiClient.OPRArmy.new()
 	army.name = "Test Army"
 	_dlg._preview_army = army
+	_dlg._preview_link = _dlg.share_link_input.text.strip_edges()
 	_dlg.import_btn.disabled = false
 	return army
 
@@ -121,6 +122,7 @@ func test_import_army_emits_the_army_slot_and_ai_flag_then_hides_and_resets() ->
 	_dlg.set_player(2)
 	_dlg.ai_check.button_pressed = true
 	_dlg.share_link_input.text = "https://example.invalid/x"
+	_dlg._preview_link = _dlg.share_link_input.text
 	_button("Import army").pressed.emit()
 	assert_int(_imported.size()).override_failure_message("IMPORT ARMY did not emit army_imported").is_equal(1)
 	if _imported.is_empty():

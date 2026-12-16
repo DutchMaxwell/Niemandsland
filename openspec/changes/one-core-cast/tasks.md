@@ -50,6 +50,8 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 
 - [ ] S1 feat(core): the core's round-begin delta expires "round" spell records and keeps "once" and "game" ones; the
   rule part of `_solo_expire_spell_tokens` goes.
+- [x] S2 refactor(cast): use one core duration for spell planning, the landed record and its marker. Keep the
+  precedence of end-of-round wording over next-use wording.
 
 ## K5. the core checks spell targets and token reach
 

@@ -2180,7 +2180,11 @@ func broadcast_army_batched(
 ) -> void:
 	if not is_multiplayer_active():
 		return
-	if not may_create_units_for_slot(player_id) or units_data.size() != objects_per_unit.size():
+	if not may_create_units_for_slot(player_id):
+		push_warning("[Network] Refused outgoing army for seat %d: this peer cannot import there" % player_id)
+		return
+	if units_data.size() != objects_per_unit.size():
+		push_warning("[Network] Refused outgoing army for seat %d: unit and object batch counts differ" % player_id)
 		return
 	for i in units_data.size():
 		if not _army_unit_matches(player_id, units_data[i], objects_per_unit[i]):

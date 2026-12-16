@@ -22,6 +22,8 @@ signal manifest_refreshed(model_count: int)
 
 ## A lesson can keep the same asset hashes from prefetch through the last spawn.
 var defer_refresh_until: Signal
+## True only while the initial catalogue request is outstanding, including a failed fetch.
+var initial_refresh_pending := false
 
 # === Constants ===
 
@@ -70,7 +72,9 @@ func _ready() -> void:
 	add_child(_idle_assets)
 	_load_label_slug_map()
 	_load_bundled_manifest()
-	_refresh_remote_manifest()  # fire-and-forget; overlays the live CDN manifest when it arrives
+	initial_refresh_pending = true
+	await _refresh_remote_manifest()
+	initial_refresh_pending = false
 
 
 ## Loads the AF option-label → part-slug map (I2). Keys starting with "_" (e.g. "_comment") are skipped.

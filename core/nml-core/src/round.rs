@@ -237,6 +237,25 @@ pub fn coordinate_reservation(offered: &[i64], chosen: i64, ai: bool) -> Option<
     Some(CoordinateReservation { via_coordinate: true, hold, forced })
 }
 
+/// GF Human Defense Force 3.6.1, Coordinate. Return the remaining hold and whether
+/// to revoke the stamp. Polls have no actor. Only bypassing a still available
+/// receiver forfeits the hand-off. Its own activation must keep the no-chain stamp.
+pub fn coordinate_hold(id: i64, alive: bool, acted: bool, reserve: bool, actor: Option<i64>) -> (i64, bool) {
+    if id == 0 || !alive || acted || reserve {
+        (0, false)
+    } else if actor.is_some_and(|other| other != id) {
+        (0, true)
+    } else {
+        (id, false)
+    }
+}
+
+/// GF 3.6.1 p. 1, alternating activations. An immediate activation rides
+/// the bearer's turn, whose reply has already been booked.
+pub fn coordinate_reply_debt(via_coordinate: bool) -> i64 {
+    i64::from(!via_coordinate)
+}
+
 /// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
 pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
     match (alive, via_coordinate, candidates) {
@@ -302,10 +321,55 @@ pub fn opening_growth_after_arrivals(rules_epoch: u32) -> bool {
     crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_136_ROUND_START_ORDER)
 }
 
+/// Snapshot at the Growth beat. Arrival order is already resolved by the round schedule.
+#[derive(Clone, Copy, Default)]
+pub struct GrowthCarrier {
+    pub alive: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub shaken: bool,
+    pub host_shaken: bool,
+}
+
+/// GF Alien Hives 3.6.1, Piercing Growth. One ordered rule entry on one carrier.
+/// The recorded table used a literal epoch comparison, including for epoch zero.
+/// No answer means no log and no award. Shaken takes precedence even at the cap.
+pub fn growth_round_award(
+    epoch: u32, opening: bool, carrier: GrowthCarrier, per_round: bool, before: i64, cap: i64,
+) -> Option<(&'static str, i64)> {
+    if !carrier.alive || carrier.reserve || !per_round
+        || ((opening || carrier.attached) && epoch < crate::acts::EPOCH_73_V36)
+    {
+        return None;
+    }
+    Some(if carrier.shaken || (carrier.attached && carrier.host_shaken) {
+        ("shaken", before)
+    } else if before >= cap {
+        ("cap", before)
+    } else {
+        ("gain", before + 1)
+    })
+}
+
 /// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
 /// count): whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does.
 pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
+}
+
+/// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
+/// live table rows directly. No solo passenger supplement or host folding.
+/// Each row is owner, activated, living models, held in reserve.
+pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
+    let mut left = [0; 2];
+    for &[owner, spent, alive, reserve] in rows {
+        if (1..=2).contains(&owner)
+            && crate::state::live_unit_eligible(spent != 0, alive, None, reserve != 0, None, false)
+        {
+            left[(owner - 1) as usize] += 1;
+        }
+    }
+    (left, next_on_turn(1, left[0], left[1]) == 0)
 }
 
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
@@ -319,6 +383,28 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
         just_acted
     } else {
         0
+    }
+}
+
+/// Stable values for SoloController.AltStep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i64)]
+pub enum SoloTurn {
+    Wait = 0,
+    Reply = 1,
+    Tail = 2,
+    EndRound = 3,
+}
+
+/// GF v3.6.1 p.1, Playing the Game. Alternate until both sides are spent.
+/// Unlike `next_on_turn`, solo can owe a reply before either side has acted
+/// (the AI opens). Pay it before the tail, but only with an eligible unit.
+pub fn solo_turn(pending: i64, human: i64, ai: i64) -> SoloTurn {
+    match (ai > 0, pending > 0, human > 0) {
+        (false, _, false) => SoloTurn::EndRound,
+        (true, true, _) => SoloTurn::Reply,
+        (true, false, false) => SoloTurn::Tail,
+        _ => SoloTurn::Wait,
     }
 }
 
@@ -415,6 +501,22 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinate_only_forfeits_a_live_hold_to_another_activation() {
+        use super::{coordinate_hold, coordinate_reply_debt};
+        assert_eq!(coordinate_hold(-5, true, false, false, None), (-5, false));
+        assert_eq!(coordinate_hold(-5, true, false, false, Some(-5)), (-5, false));
+        for actor in [0, 7] {
+            assert_eq!(coordinate_hold(-5, true, false, false, Some(actor)), (0, true));
+            assert_eq!(coordinate_hold(-5, false, false, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, true, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, false, true, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(0, true, false, false, Some(actor)), (0, false));
+        }
+        assert_eq!(coordinate_reply_debt(true), 0);
+        assert_eq!(coordinate_reply_debt(false), 1);
+    }
+
     #[test]
     fn coordinate_reserves_only_the_chosen_receiver_and_stamps_both_paths() {
         use super::coordinate_reservation;
@@ -554,6 +656,16 @@ mod tests {
     }
 
     #[test]
+    fn hotseat_counts_only_unspent_living_units_outside_reserve_on_the_two_seats() {
+        let mut rows = vec![[1, 0, 3, 1], [1, 1, 4, 0], [2, 0, 0, 0], [3, 0, 2, 0]];
+        assert_eq!(super::hotseat_round(&rows), ([0, 0], true));
+        rows.push([2, 0, 2, 0]);
+        assert_eq!(super::hotseat_round(&rows), ([0, 1], false));
+        rows.extend([[1, 0, 1, 0], [1, 0, 5, 0]]);
+        assert_eq!(super::hotseat_round(&rows), ([2, 1], false));
+    }
+
+    #[test]
     fn a_reply_mark_only_covers_its_round_unless_it_is_a_legacy_flag() {
         use super::{replied_this_round, ReplyMark};
         assert!(replied_this_round(ReplyMark::Round(2), 2));
@@ -561,6 +673,17 @@ mod tests {
         assert!(replied_this_round(ReplyMark::Legacy(true), 2));
         assert!(!replied_this_round(ReplyMark::Legacy(false), 2));
         assert!(!replied_this_round(ReplyMark::Absent, 2));
+    }
+
+    #[test]
+    fn solo_turn_only_pays_a_reply_with_an_eligible_unit() {
+        use super::{solo_turn, SoloTurn::{EndRound, Reply, Tail, Wait}};
+        assert_eq!(solo_turn(3, 0, 0), EndRound);
+        assert_eq!(solo_turn(1, 1, 0), Wait);
+        assert_eq!(solo_turn(1, 0, 2), Reply);
+        assert_eq!(solo_turn(0, 0, 2), Tail);
+        assert_eq!(solo_turn(0, 1, 2), Wait);
+        assert_eq!(solo_turn(1, 1, 2), Reply);
     }
 
     #[test]
@@ -578,6 +701,25 @@ mod tests {
         assert_eq!(first_turn(1, false, true), 2, "a wiped opener yields the first turn");
         assert_eq!(first_turn(2, false, true), 1);
         assert_eq!(first_turn(1, false, false), 0, "neither side has a unit: nobody is on turn");
+    }
+
+    #[test]
+    fn growth_awards_follow_carrier_presence_and_the_opening_epoch() {
+        use super::{growth_round_award, GrowthCarrier};
+        let unit = GrowthCarrier { alive: true, ..Default::default() };
+        let award = |epoch, opening, carrier| growth_round_award(epoch, opening, carrier, true, 2, 4);
+        for epoch in [0, 72] {
+            assert_eq!(award(epoch, true, unit), None);
+            assert_eq!(award(epoch, false, unit), Some(("gain", 3)));
+            assert_eq!(award(epoch, false, GrowthCarrier { attached: true, ..unit }), None);
+        }
+        assert_eq!(award(73, true, unit), Some(("gain", 3)));
+        assert_eq!(award(136, true, GrowthCarrier::default()), None);
+        assert_eq!(award(136, true, GrowthCarrier { reserve: true, ..unit }), None);
+        assert_eq!(growth_round_award(136, false, unit, false, 2, 4), None);
+        assert_eq!(growth_round_award(136, false, unit, true, 2, 2), Some(("cap", 2)));
+        let hero = GrowthCarrier { attached: true, host_shaken: true, ..unit };
+        assert_eq!(growth_round_award(136, false, hero, true, 2, 2), Some(("shaken", 2)));
     }
 
     #[test]

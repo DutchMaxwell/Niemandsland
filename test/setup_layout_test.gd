@@ -210,3 +210,18 @@ func test_a_board_of_another_system_is_dropped(do_skip := not ClassDB.class_exis
 	assert_str(str(layout.get("way"))).is_equal("empty")
 	assert_dict(layout.get("board")).is_empty()
 	assert_str(str(layout.get("note"))).contains("Tiefwerk")
+
+
+func test_setup_deployment_matches_the_editor_selector_after_objectives() -> void:
+	var layout := _layout() as SetupLayout
+	layout.set_deployment(1)
+	layout.open_editor("objectives")
+	layout.editor.mission_objectives.assign([Vector2(12, 24), Vector2(36, 24), Vector2(60, 24)])
+	layout.open_editor("deployment")
+	assert_bool(layout.editor.show_deployment_zones).is_true()
+	assert_int(layout.editor.deployment_type_option.selected).is_equal(1)
+	layout.set_deployment(2)
+	assert_int(layout.editor.deployment_type_option.selected).is_equal(2)
+	layout.set_deployment(0)
+	assert_int(layout.editor.deployment_type_option.selected).is_equal(0)
+	assert_int(layout.editor.mission_objectives.size()).is_equal(3)

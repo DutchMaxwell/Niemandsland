@@ -307,3 +307,34 @@ func test_a_wire_adopted_spell_record_still_expires_after_a_reload(timeout := 12
 	assert_bool(((back[0] as GameUnit).unit_properties.get("special_rules", []) as Array).has("Poison (spell)")) \
 		.override_failure_message("a record that arrived over the wire is kept in RAM only: the peer that adopted it saves the granted rule but not the bookkeeping that removes it, so after a reload the buff never ends.") \
 		.is_false()
+
+
+func test_mechanical_spell_fields_and_token_only_placement() -> void:
+	var blank := {"spell": "Ward", "hit_mod": 0, "def_mod": 0, "casting_mod": 0, "morale_mod": 0,
+			"range_in": 0, "advance_in": 0, "rush_in": 0, "grants_rule": "", "scope": "",
+			"beneficiary": "", "duration": "round"}
+	for field in ["hit_mod", "def_mod", "casting_mod", "morale_mod", "range_in", "advance_in", "rush_in"]:
+		var expected := blank.duplicate()
+		expected[field] = -2
+		var record := SoloHarness.spell_record(_main, "Ward", {"modifier": {field: -2}, "used": true})
+		assert_array(record.keys()).is_equal(expected.keys())
+		assert_dict(record).is_equal(expected)
+	var grant := {"grants_rule": "Regeneration(5+)", "duration": "once", "scope": "melee",
+			"beneficiary": "attackers", "used": false, "no_live_grant": true}
+	var granted := blank.duplicate()
+	granted.merge(grant, true)
+	var actual := SoloHarness.spell_record(_main, "Ward", grant)
+	assert_array(actual.keys()).is_equal(granted.keys())
+	assert_dict(actual).is_equal(granted)
+	var u := E2EBoot.make_unit(_main, 1, "Runner", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	SoloHarness.place_spell_tokens(_main, "Marker", [u], {"modifier": {"range_in": 0}, "no_live_grant": true})
+	assert_bool(u.models[0].markers.has("Marker")).is_true()
+	assert_array(SoloHarness.spell_mods_of(_main, u)).is_empty()
+	SoloHarness.place_spell_tokens(_main, "Reach", [u], {"modifier": {"range_in": 6}})
+	var reach := blank.duplicate()
+	reach.merge({"spell": "Reach", "range_in": 6}, true)
+	assert_array(SoloHarness.spell_mods_of(_main, u)).is_equal([reach])
+	var restored: Dictionary = JSON.parse_string(JSON.stringify(reach))
+	restored["granted_to"] = [] # the reload path rebuilds recipient metadata
+	assert_array(SoloHarness.spell_mods_of(_main, _reload([u])[0])).is_equal([restored])

@@ -823,6 +823,17 @@ impl NmlCore {
     }
 
     #[func]
+    fn coordinate_hold(&self, id: i64, alive: bool, acted: bool, reserve: bool, actor: Variant) -> VarDictionary {
+        let (hold, lapsed) = nml_core::round::coordinate_hold(id, alive, acted, reserve, actor.try_to::<i64>().ok());
+        vdict! { "hold" => hold, "lapsed" => lapsed }
+    }
+
+    #[func]
+    fn coordinate_reply_debt(&self, via_coordinate: bool) -> i64 {
+        nml_core::round::coordinate_reply_debt(via_coordinate)
+    }
+
+    #[func]
     fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
         GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
     }
@@ -1151,6 +1162,27 @@ impl NmlCore {
         nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
     }
 
+    /// One Growth Markers registry entry at the round sweep, without mutating its carrier.
+    #[func]
+    fn growth_round_award(&self, epoch: i64, opening: bool, flags: VarDictionary, params: VarDictionary, before: i64) -> VarDictionary {
+        use nml_core::round::{growth_round_award, GrowthCarrier};
+        let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let carrier = GrowthCarrier {
+            alive: flag("alive"), reserve: flag("reserve"), attached: flag("attached"),
+            shaken: flag("shaken"), host_shaken: flag("host_shaken"),
+        };
+        let per_round = plain::flag(&params.get("per_round").unwrap_or_default());
+        let cap = params.get("max_markers").map_or(4, |v| plain::int(&v));
+        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
+        let mut out = VarDictionary::new();
+        if let Some((reason, after)) = growth_round_award(epoch, opening, carrier, per_round, before, cap) {
+            out.set("reason", reason);
+            out.set("after", after);
+            out.set("cap", cap);
+        }
+        out
+    }
+
     /// Whether the round-1 opening sweeps the growth markers after the Rapid Ambush arrivals (`round::opening_growth_after_arrivals`).
     #[func]
     fn opening_growth_after_arrivals(&self, rules_epoch: i64) -> bool {
@@ -1163,11 +1195,27 @@ impl NmlCore {
         nml_core::round::final_round(round, rounds_total)
     }
 
+    /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
+    #[func]
+    fn hotseat_round(&self, rows: PackedInt64Array) -> VarDictionary {
+        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        if !rest.is_empty() { return actcall::not_ok("hotseat rows"); }
+        let ([a, b], spent) = nml_core::round::hotseat_round(facts);
+        let counts = vdict! { 1 => a as i64, 2 => b as i64 };
+        vdict! { "ok" => true, "counts" => &counts, "spent" => spent }
+    }
+
     /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
     #[func]
     fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
         let n = |v: i64| usize::try_from(v).unwrap_or(0);
         nml_core::round::next_on_turn(just_acted, n(left_own), n(left_other))
+    }
+
+    /// Next solo action, with the human total including unspent passengers.
+    #[func]
+    fn solo_turn(&self, pending: i64, human: i64, ai: i64) -> i64 {
+        nml_core::round::solo_turn(pending, human, ai) as i64
     }
 
     /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
@@ -3321,6 +3369,25 @@ impl NmlCore {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
     }
 
+    /// The two dictionaries belong to the same member as the model slot.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_offer(
+        &self, reserve: bool, entry: VarDictionary, slot: i64, raw: GString, round: i64,
+        spent: VarDictionary, offered: VarDictionary,
+    ) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let usage = |key: &str| (spent.contains_key(key), offered.get(key).map_or(-1, |v| plain::num(&v) as i64));
+        if let Some(plan) = nml_core::deployment::spawn_offer(
+            reserve, &registry_entry(&entry), slot, &raw.to_string(), round, usage,
+        ) {
+            out.set("key", plan.key.as_str());
+            out.set("eligible", plan.eligible);
+            out.set("reach", plan.reach);
+        }
+        out
+    }
+
     /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
     #[func]
     fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {
@@ -3660,6 +3727,31 @@ impl NmlCore {
 
     // ------------------------------------------------------------ spell records --
 
+    /// Common fields arrive normalized by SpellsRegistry. Preserve the table's insertion order.
+    #[func]
+    fn spell_record(&self, fields: VarDictionary, used: bool, no_live_grant: bool, rules_epoch: i64) -> VarDictionary {
+        let text = |k: &str| fields.get(k).map(|v| plain::text(&v)).unwrap_or_default();
+        let mut d = VarDictionary::new();
+        let Some(r) = nml_core::mods::spell_record(plain::table_mod(&fields), text("beneficiary"), text("duration"),
+            used, no_live_grant, rules_epoch.max(0) as u32) else { return d; };
+        let f = r.fields;
+        d.set("spell", f.spell.as_str());
+        d.set("hit_mod", f.hit_mod);
+        d.set("def_mod", f.def_mod);
+        d.set("casting_mod", f.casting_mod);
+        d.set("morale_mod", f.morale_mod);
+        d.set("range_in", f.range_in);
+        d.set("advance_in", f.advance_in);
+        d.set("rush_in", f.rush_in);
+        d.set("grants_rule", f.grants_rule.as_str());
+        d.set("scope", f.scope.as_str());
+        d.set("beneficiary", r.beneficiary.as_str());
+        d.set("duration", r.duration.as_str());
+        if let Some(value) = r.used { d.set("used", value); }
+        if r.no_live_grant { d.set("no_live_grant", true); }
+        d
+    }
+
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
     /// or a non-dictionary entry reads nothing.
@@ -3701,6 +3793,19 @@ impl NmlCore {
     fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
         nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    #[func]
+    fn caster_rule_active(&self, caster: bool, group: bool, empty_book: bool, live_caster: bool, live_group: bool) -> bool {
+        nml_core::spell::caster_rule_active(caster, group, empty_book, live_caster, live_group)
+    }
+
+    #[func]
+    fn cast_sides(&self, owner: i64, solo: bool, human: i64, ai: i64, slots: PackedInt64Array) -> VarDictionary {
+        let (own, opponents) = nml_core::spell::cast_sides(owner, solo.then_some((human, ai)), slots.as_slice());
+        let mut foes = VarArray::new();
+        for slot in opponents { foes.push(&slot.to_variant()); }
+        vdict! { "own" => own, "foes" => &foes }
     }
 
     /// Keep the mechanical record and the token on the same duration.

@@ -40,8 +40,11 @@ var _preview_link := ""
 
 ## API Client for parsing
 var api_client: OPRApiClient
+var _load_generation := 0
 ## The table's armies by seat (main sets it): an import into a held seat asks first. Null = no question.
 var army_manager: OPRArmyManager = null
+## The table can refuse a list. A standalone picker has no table admission step.
+var import_to_table: Callable
 ## Where the recent lists are kept (tests hand in a temporary file).
 var recent_path := RecentArmyLists.DEFAULT
 var read_clipboard: Callable = DisplayServer.clipboard_get
@@ -90,6 +93,7 @@ func _setup_ui() -> void:
 	vbox.add_child(link_section)
 	link_section.add_child(_eyebrow("Army Forge share link or list ID"))
 	share_link_input = LineEdit.new()
+	share_link_input.text_changed.connect(_link_changed)
 	# A focused LineEdit consumes Enter before the sheet gets unhandled keys.
 	share_link_input.gui_input.connect(_import_key)
 	share_link_input.placeholder_text = "Paste a share link or list ID here..."
@@ -357,26 +361,55 @@ func _on_paste_link() -> void:
 		_set_status(EMPTY_CLIPBOARD, HouseStyle.TONE_WARN)
 		return
 	share_link_input.text = clipboard
+	_link_changed(clipboard)   # assigning LineEdit.text does not emit text_changed
 	if link_status_label.text == EMPTY_CLIPBOARD:
 		link_status_label.text = ""
 
 
+func _link_changed(text: String) -> void:
+	if _preview_army == null or text.strip_edges() == _preview_link:
+		return
+	_clear_preview()
+
+
+func _clear_preview() -> void:
+	_preview_army = null
+	_preview_link = ""
+	fetch_btn.disabled = false
+	import_btn.disabled = true
+	link_status_label.text = ""
+	_update_preview()
+	if state_panel:
+		_show_empty_state()
+
+
 func _on_fetch_from_link() -> void:
+	if fetch_btn.disabled:
+		return
 	# Keep the requested text. The field can change while the preview is loading.
 	var link := share_link_input.text.strip_edges()
 	if link.is_empty():
 		_set_status("No link entered", HouseStyle.TONE_WARN)
 		return
 
+	_preview_army = null
+	_preview_link = ""
 	_set_status("Loading…", HouseStyle.TONE_ACCENT)
 	army_preview.visible = false
 	state_panel.show_loading("Loading army", "Fetching from the Army Forge API…")
 	import_btn.disabled = true
 	fetch_btn.disabled = true
 
-	# Fetch from API
-	_preview_army = await api_client.import_from_share_link(link)
+	var generation := _load_generation
+	var result := await api_client.import_from_share_link(link)
+	# Cancel already cleared the old load. Its reply must never reset a newer one.
+	var current := generation == _load_generation
+	if not current or link != share_link_input.text.strip_edges():
+		if current:
+			_clear_preview()
+		return
 	fetch_btn.disabled = false
+	_preview_army = result
 	if _preview_army and _preview_army.units.size() > 0:
 		_preview_link = link
 		_set_status("Loaded!", HouseStyle.TONE_OK)
@@ -495,26 +528,33 @@ func _mono(text: String, colour: Color) -> Label:
 
 
 func _on_import() -> void:
-	if not _preview_army:
+	_link_changed(share_link_input.text)
+	var army := _preview_army
+	if army == null:
 		return
 
 	var player_id = player_option.get_selected_id()
 	if army_manager != null and ArmyReplaceConfirm.occupied(army_manager.armies, player_id) \
 			and not await ArmyReplaceConfirm.ask(army_manager.armies, player_id):
 		return   # Keep: the window stays open with its list, another seat can be picked
-	if _preview_army == null:
+	# A Replace prompt authorizes only the preview and seat that opened it.
+	_link_changed(share_link_input.text)
+	if army != _preview_army or player_id != player_option.get_selected_id():
 		return
-	_preview_army.player_id = player_id
-	var army := _preview_army  # _reset_dialog() nulls _preview_army; keep a reference
+	army.player_id = player_id
 
-	# Hide + reset BEFORE emitting: the handler spawns the army synchronously (it blocks
-	# the main thread), so anything after the emit would only run once loading is done —
-	# the dialog would otherwise stay on screen over the loading overlay the whole time.
+	# Save the choice before resetting the sheet. Hide it before spawning so it
+	# never covers the loading overlay, even when the import takes several frames.
 	var ai_controlled: bool = ai_check != null and ai_check.button_pressed
-	RecentArmyLists.remember({"link": share_link_input.text, "name": army.name, "system": army.game_system_abbrev,
-		"points": army.points if army.points > 0 else army.get_total_points()}, recent_path)
+	var entry := {"link": _preview_link, "name": army.name, "system": army.game_system_abbrev,
+		"points": army.points if army.points > 0 else army.get_total_points()}
 	hide()
 	_reset_dialog()
+	if import_to_table.is_valid():
+		await import_to_table.call(army, player_id, ai_controlled)
+		if army_manager.armies.get(player_id) != army:
+			return
+	RecentArmyLists.remember(entry, recent_path)
 	army_imported.emit(army, player_id, ai_controlled)
 
 
@@ -524,16 +564,13 @@ func _on_cancel() -> void:
 
 
 func _reset_dialog() -> void:
-	_preview_army = null
-	_preview_link = ""
+	_load_generation += 1
+	if fetch_btn.disabled:
+		api_client.cancel_pending_import()
 	share_link_input.text = ""
-	link_status_label.text = ""
-	_update_preview()
-	import_btn.disabled = true
+	_clear_preview()
 	if ai_check:
 		ai_check.button_pressed = false
-	if state_panel:
-		_show_empty_state()
 
 
 ## Sets the pre-selected player for import.

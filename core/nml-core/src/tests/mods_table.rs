@@ -145,3 +145,17 @@ fn the_cast_target_is_the_tables_fold_and_the_core_chance_reads_it() {
         }
     }
 }
+
+#[test]
+fn spell_record_keeps_range_alone_and_gates_once_regeneration_at_73() {
+    let build = |fields, epoch| spell_record(fields, "attackers".into(), "once".into(), true, true, epoch);
+    assert!(build(TableMod::default(), 73).is_none());
+    let range = build(TableMod { range_in: -6, ..Default::default() }, 73).unwrap();
+    assert_eq!(range.fields.range_in, -6);
+    assert_eq!(range.used, None);
+    assert!(range.no_live_grant);
+    let grant = |name: &str| TableMod { grants_rule: name.into(), ..Default::default() };
+    assert_eq!(build(grant("Regeneration(5+)"), 72).unwrap().used, None);
+    assert_eq!(build(grant("Regeneration(5+)"), 73).unwrap().used, Some(true));
+    assert_eq!(build(grant("Greater Regeneration"), 73).unwrap().used, None);
+}

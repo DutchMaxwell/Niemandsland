@@ -157,3 +157,56 @@ func test_replacing_a_host_retires_its_joined_hero_too() -> void:
 	assert_bool(is_instance_valid(hero.models[0].node)).is_false()
 	assert_object(mgr.get_game_unit_by_id(hero.unit_id)).is_null()
 	assert_int(mgr.model_to_unit.size()).is_equal(1)
+
+
+func test_a_complete_remote_replacement_retires_only_the_previous_seat() -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	var local := _list_for(1, "Local", 1, 1)
+	await flow.accept(_main, local)
+	var observer := mgr.get_game_unit(local.units[0])
+	await flow.receive(_main, "First", 2000001)
+	var retired := mgr.get_game_unit_by_id("First")
+	assert_object(retired).is_not_null()
+	if retired == null:
+		return
+	_main.object_manager.select_objects([retired.models[0].node])
+	await flow.receive(_main, "Second", 2000002)
+	await E2EBoot.settle(get_tree())
+	assert_array(mgr.get_game_units_for_player(2)).has_size(1)
+	assert_object(mgr.get_game_unit_by_id("First")).is_null()
+	assert_bool(is_instance_valid(retired.models[0].node)).is_false()
+	assert_array(_main.object_manager.get_selected_objects()).is_empty()
+	assert_object(mgr.get_game_unit(local.units[0])).is_same(observer)
+	assert_bool(is_instance_valid(mgr.get_game_unit_by_id("Second").models[0].node)).is_true()
+
+
+func test_an_incomplete_or_locked_remote_replacement_keeps_the_old_army_and_tray(
+		mode: String, test_parameters := [["partial"], ["missing model"], ["playing"], ["deploying"]]) -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	await flow.receive(_main, "First", 2000001)
+	var tray: Node3D = mgr.army_trays[2]
+	var kept := mgr.get_game_unit_by_id("First")
+	if mode == "playing":
+		mgr.start_game()
+	elif mode == "deploying":
+		preload("res://test/support/roll_off_facade.gd").new(_main).set_solo_fsm({"phase": "rolloff"})
+	await flow.receive(_main, "Second", 2000002, 2 if mode == "partial" else 1, mode == "missing model")
+	await E2EBoot.settle(get_tree())
+	assert_bool(is_instance_valid(tray) and tray == mgr.army_trays[2]).is_true()
+	assert_object(mgr.get_game_unit_by_id("First")).is_same(kept)
+	assert_object(mgr.get_game_unit_by_id("Second")).is_null()
+	assert_str(mgr.army_trays[2].get_meta("army_name")).is_equal("First")
+
+
+func test_a_repeat_delivery_leaves_one_live_model_even_with_the_same_network_id() -> void:
+	var flow := preload("res://test/support/army_import_flow.gd")
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	await flow.receive(_main, "Repeated", 2000001)
+	await flow.receive(_main, "Repeated", 2000001)
+	await E2EBoot.settle(get_tree())
+	assert_array(mgr.get_game_units_for_player(2)).has_size(1)
+	var model: Node3D = mgr.get_game_unit_by_id("Repeated").models[0].node
+	assert_bool(is_instance_valid(model)).is_true()
+	assert_object(_main.object_manager.find_by_network_id(2000001)).is_same(model)

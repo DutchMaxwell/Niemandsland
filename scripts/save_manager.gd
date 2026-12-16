@@ -457,22 +457,16 @@ func load_game(path: String) -> Error:
 	return err
 
 
-func _load_game(path: String, held: Array) -> Error:
-	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
-	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
-	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
-	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
-		load_failed.emit("Only the host can load a saved game during a multiplayer session")
-		return ERR_UNAUTHORIZED
+## The menu can refuse a file before leaving the player’s save list. Recheck it at load time
+## in case it changed during the transition. Neither path touches the table until these checks pass.
+static func read_save(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		load_failed.emit("File not found: %s" % path)
-		return ERR_FILE_NOT_FOUND
+		return {"code": ERR_FILE_NOT_FOUND, "error": "File not found: %s" % path}
 
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file:
 		var error = FileAccess.get_open_error()
-		load_failed.emit("Failed to open file: %s" % path)
-		return error
+		return {"code": error, "error": "Failed to open file: %s" % path}
 
 	var json_string = file.get_as_text()
 	file.close()
@@ -480,37 +474,47 @@ func _load_game(path: String, held: Array) -> Error:
 	var json = JSON.new()
 	var parse_error = json.parse(json_string)
 	if parse_error != OK:
-		load_failed.emit("JSON parse error at line %d" % json.get_error_line())
-		return parse_error
+		return {"code": parse_error, "error": "JSON parse error at line %d" % json.get_error_line()}
 
 	var state = json.data
 	if not state is Dictionary:
-		load_failed.emit("Invalid save file format")
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": "Invalid save file format"}
 
 	# Versioned migration (goal 002): the current format passes through, supported older formats are
 	# lifted step by step, pre-alpha or newer-build saves fail with a CLEAR message instead of loading
 	# into silent data damage (the old code only push_warning'ed and loaded anyway).
 	var migration := SaveMigrations.migrate(state)
 	if not bool(migration["ok"]):
-		load_failed.emit(str(migration["error"]))
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": str(migration["error"])}
 	state = migration["state"]
-	if not str(migration["migrated_from"]).is_empty():
-		print("[SaveManager] migrated save from version %s to %s" % [migration["migrated_from"], SAVE_VERSION])
 	# A save from other rules (or from before saves carried them) is refused BEFORE the table is touched,
 	# never replayed on this build's rules. The multiplayer state sync does not come through here.
 	var rules_error := SaveMigrations.rules_version_error(state, OPRApiClient.rules_core_version("gf"))
 	if not rules_error.is_empty():
-		load_failed.emit(rules_error)
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": rules_error}
 	# A damaged section (missing, or of the wrong shape) is refused here as well, BEFORE the clear below: past
 	# that line the old table is gone (on a host: for every guest too), and a restore step that chokes on the
 	# section would leave the player with an empty table and no battle.
 	var payload_error := SaveMigrations.payload_error(state)
 	if not payload_error.is_empty():
-		load_failed.emit(payload_error)
-		return ERR_INVALID_DATA
+		return {"code": ERR_INVALID_DATA, "error": payload_error}
+	return {"code": OK, "error": "", "state": state, "migrated_from": migration["migrated_from"]}
+
+
+func _load_game(path: String, held: Array) -> Error:
+	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
+	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
+	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
+	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
+	var result := read_save(path)
+	if result["code"] != OK:
+		load_failed.emit(result["error"])
+		return result["code"]
+	var state: Dictionary = result["state"]
+	if not str(result["migrated_from"]).is_empty():
+		print("[SaveManager] migrated save from version %s to %s" % [result["migrated_from"], SAVE_VERSION])
 	# From the clear to the last rebuild step the load holds the restore lock: the autosave gate reads it, and a
 	# running restore (an army arriving from a peer) finishes before this load clears the table. A refused file
 	# returned above and never takes it. A connection drop may supersede the lock (reset_restore_lock); a host's

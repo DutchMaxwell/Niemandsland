@@ -2950,11 +2950,12 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		pool_left += (m as ModelInstance).wounds_current
 	var final_taken := int(reg.wounds_taken) + landed
 	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
-	if not alive.is_empty() and landed >= pool_left and main._solo_combined_alive(gu) == alive.size() \
+	var lethal := landed >= pool_left
+	if not alive.is_empty() and lethal and main._solo_combined_alive(gu) == alive.size() \
 			and not main._solo_split_rules(gu).is_empty():   # Split before the last model leaves (Split: "before removing the last model")
 		if alive.size() > 1:
 			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
-		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance)
+		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, lethal)
 	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():
@@ -3795,6 +3796,8 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
 	if r.is_empty() or bool(r.get("ok", false)):
+		if gu.is_shaken:
+			_sessions[gu.unit_id]["dragged_while_shaken"] = true
 		return false
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
 	main._show_toast(str(r.get("reason", "")))
@@ -4986,6 +4989,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	if gu == null or not _sessions.has(gu.unit_id):
 		return
 	var s: Dictionary = _sessions[gu.unit_id]
+	s.erase("dragged_while_shaken")
 	var nodes: Array[Node3D] = []
 	var at: Array[Vector3] = []
 	var rot: Array[float] = []
@@ -5017,6 +5021,16 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	s["transcript"] = (s["transcript"] as Array).filter(func(t: Dictionary) -> bool: return str(t.get("t", "")) != "placed")
 	if not line.is_empty():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, line)
+
+
+## A failed melee morale test can shake the charger after its drag. The compulsory separation is
+## a placement, so only an ordinary drag accepted while Shaken counts here. Keep free drags as before.
+static func moved_while_shaken(main, gu: GameUnit) -> bool:
+	if not gu.is_shaken:
+		return false
+	if session_open(gu.unit_id) and on_move_path(main, gu) and not _sessions[gu.unit_id].get("dragged_while_shaken", false):
+		return false
+	return has_moved(main, gu)
 
 
 ## Step 33: whether a model of `gu` moved this activation: more than the table's drop floor (0.1") from its start, or an
