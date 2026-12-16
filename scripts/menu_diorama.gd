@@ -18,14 +18,19 @@ const SKYBOX_MATERIAL_PATH := "res://materials/space_skybox.tres"
 ## A still of each finished backdrop (tools/menu_backdrop_render.gd), shown until the live scene is complete.
 const POSTER_PATH := "res://assets/ui/menu_backdrop/%s.res"
 const REVEAL_FADE_S := 0.6
-## The hero shot: the camera stands low on the near-left flank and looks across the Battle Brothers at the
-## advancing Warriors, so the faces of both forces are lit and the forces fill the frame beside the menu column.
-const CAMERA_REST := Vector3(-0.12,0.045,0.27)
-const CAMERA_LOOK := Vector3(0.17,0.030,0.09)
-## A narrow lens flattens depth and keeps the miniatures large.
+## The whole board from above: the camera stands high over the board's near corner and looks down at its
+## middle, so the table lies in the frame as one lit object with a corner towards the player.
+const CAMERA_REST := Vector3(-1.84,1.51,1.84)
+const CAMERA_LOOK := Vector3(-0.08,0.0,0.08)
+## A narrow lens flattens depth and keeps the board's far half from shrinking.
 const CAMERA_FOV := 30.0
-## Shifts the picture left so the forces sit clear of the menu column.
-const CAMERA_H_OFFSET := -0.045
+## Shifts the picture so the board sits clear of the menu column, in the right two thirds of the frame.
+const CAMERA_H_OFFSET := -0.46
+## The visit: from the whole board the lens closes in on the hero squads in the lit middle and opens again, so
+## the miniatures are more than specks for half of the time. A zoom, not a flight: the camera keeps its place.
+const VISIT_LOOK := Vector3(0.08,0.02,0.12)
+const VISIT_FOV := 12.0
+const VISIT_PERIOD_S := 100.0
 ## The backdrop breathes: the camera drifts sideways along its right vector and pushes in slowly, back and
 ## forth. The stills are taken at rest (t = 0).
 const DRIFT_M := 0.012
@@ -43,6 +48,7 @@ var _camera: Camera3D
 var _lighting: Node
 var _battlefield: Node3D
 var _diorama_built := false
+var _built_hero_spot_only := false
 var _generation := 0
 var _drift_t := 0.0
 var _fov_bias := 0.0
@@ -143,6 +149,7 @@ func _setup() -> void:
 		return
 	var stage := Battlefield.new()
 	_battlefield = stage
+	_built_hero_spot_only = Battlefield.hero_spot_only(GraphicsSettings.current_preset)
 	_viewport.add_child(stage)
 	stage.progress.connect(func(label: String, ratio: float) -> void: loading_progress.emit(label,ratio))
 	# Do not suspend this surviving menu on a scene that a later choice may free.
@@ -203,10 +210,25 @@ static func camera_position(t: float, still: bool) -> Vector3:
 	return CAMERA_REST+right*DRIFT_M*sin(TAU*t/DRIFT_PERIOD_S)+ahead*push
 
 
+## How far the visit has closed in `t` seconds into the menu: 0 = the whole board, 1 = the hero squads.
+static func visit_share(t: float, still: bool) -> float:
+	return 0.0 if still else 0.5-0.5*cos(TAU*t/VISIT_PERIOD_S)
+
+
+## Puts `lens` where the backdrop camera stands `t` seconds into the menu. The sideways shift shrinks with the
+## lens angle, so what the camera looks at keeps its place on the screen while the lens closes in.
+static func place_camera(lens: Camera3D, t: float, still: bool) -> void:
+	var share := visit_share(t,still)
+	lens.position = camera_position(t,still)
+	lens.look_at(CAMERA_LOOK.lerp(VISIT_LOOK,share))
+	lens.fov = lerpf(CAMERA_FOV,VISIT_FOV,share)
+	lens.h_offset = CAMERA_H_OFFSET*tan(deg_to_rad(lens.fov*0.5))/tan(deg_to_rad(CAMERA_FOV*0.5))
+
+
 func _place_camera() -> void:
-	_camera.position = camera_position(_drift_t,GraphicsSettings.reduce_motion)
-	_camera.look_at(CAMERA_LOOK)
-	_camera.fov = CAMERA_FOV if GraphicsSettings.reduce_motion else CAMERA_FOV+_fov_bias
+	place_camera(_camera,_drift_t,GraphicsSettings.reduce_motion)
+	if not GraphicsSettings.reduce_motion:
+		_camera.fov += _fov_bias
 
 
 func _rebuild() -> void:
@@ -226,7 +248,9 @@ func _rebuild() -> void:
 func _on_graphics_settings_applied(_preset_name: String) -> void:
 	if mode != Mode.AUTO:
 		return
-	if _diorama_built != _diorama_active():
+	# Low stands a smaller scene on the board than Medium and up: crossing that line builds the other one.
+	if _diorama_built != _diorama_active() or (_diorama_built
+			and _built_hero_spot_only != Battlefield.hero_spot_only(GraphicsSettings.current_preset)):
 		_rebuild()
 	elif is_instance_valid(_battlefield):
 		stretch_shrink = 2 if GraphicsSettings.current_preset == GraphicsSettings.QualityPreset.LOW else 1
