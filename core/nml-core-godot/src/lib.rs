@@ -3782,6 +3782,22 @@ impl NmlCore {
         out
     }
 
+    /// Member IDs and rule lines in joined order. Preserve an absent recipient list vs an empty one.
+    #[func]
+    fn spell_live_grant(&self, record: VarDictionary, members: VarDictionary) -> VarDictionary {
+        let r = plain::table_mod(&record);
+        let blocked = record.get("no_live_grant").is_some_and(|v| plain::flag(&v));
+        let rows: Vec<_> = members.iter_shared().map(|(id, rules)| {
+            (plain::int(&id), rule_names(&plain::any_array(&rules)))
+        }).collect();
+        let Some(ids) = nml_core::mods::live_grant_targets(&r, blocked, &rows) else {
+            return VarDictionary::new();
+        };
+        let mut granted_to = VarArray::new();
+        for id in ids { granted_to.push(&id.to_variant()); }
+        vdict! { "rule" => r.grants_rule.as_str(), "granted_to" => &granted_to }
+    }
+
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
     #[func]
     fn spell_bridge_flag(&self, grant: GString) -> GString {

@@ -309,6 +309,48 @@ func test_a_wire_adopted_spell_record_still_expires_after_a_reload(timeout := 12
 		.is_false()
 
 
+func test_joined_grant_rebuilds_local_recipients_and_expires_only_the_addition() -> void:
+	var host := E2EBoot.make_unit(_main, 1, "Host", [Vector3.ZERO])
+	var hero := E2EBoot.make_unit(_main, 1, "Hero", [Vector3.RIGHT])
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var printed := [{"name": "Fear(2)"}]
+	host.unit_properties["special_rules"] = printed.duplicate(true)
+	hero.unit_properties["special_rules"] = ["Fearless"]
+	for unit in [host, hero]:
+		_main.opr_army_manager.game_units[unit.unit_id] = unit
+	SoloHarness.record_spell_mod(_main, host, "Dread", {"grants_rule": "Fear(1)"})
+	var wire := SoloHarness.spell_mods_of(_main, host)
+	assert_array(wire[0].granted_to).is_equal([hero.get_instance_id()])
+	assert_array(host.get_special_rules()).is_equal(printed)
+	assert_array(hero.get_special_rules()).is_equal(["Fearless", "Fear(1) (spell)"])
+	wire[0].erase("granted_to")
+	var back := _reload([host, hero])
+	var owner := back[0] as GameUnit
+	var joined := back[1] as GameUnit
+	assert_array(SoloHarness.spell_mods_of(_main, owner)[0].granted_to).is_equal([joined.get_instance_id()])
+	_main.network_manager.remote_spell_mods_updated.emit(owner, wire)
+	assert_array(SoloHarness.spell_mods_of(_main, owner)[0].granted_to).is_equal([joined.get_instance_id()])
+	assert_array(joined.get_special_rules()).is_equal(["Fearless", "Fear(1) (spell)"])
+	SoloHarness.expire_spell_tokens(_main)
+	assert_array(owner.get_special_rules()).is_equal(printed)
+	assert_array(joined.get_special_rules()).is_equal(["Fearless"])
+
+
+func test_target_aware_records_never_stamp_joined_members() -> void:
+	var host := E2EBoot.make_unit(_main, 1, "Host", [Vector3.ZERO])
+	var hero := E2EBoot.make_unit(_main, 1, "Hero", [Vector3.RIGHT])
+	host.unit_properties["attached_heroes"] = [hero]
+	SoloHarness.record_spell_mod(_main, host, "Head Bang", {"grants_rule": "Rending", "beneficiary": "attackers"})
+	SoloHarness.record_spell_mod(_main, host, "Mark", {"grants_rule": "Bane", "no_live_grant": true})
+	var records := SoloHarness.spell_mods_of(_main, host)
+	assert_array(records).has_size(2)
+	for record in records:
+		assert_bool(record.has("granted_to")).is_false()
+	assert_array(host.get_special_rules()).is_empty()
+	assert_array(hero.get_special_rules()).is_empty()
+
+
 func test_mechanical_spell_fields_and_token_only_placement() -> void:
 	var blank := {"spell": "Ward", "hit_mod": 0, "def_mod": 0, "casting_mod": 0, "morale_mod": 0,
 			"range_in": 0, "advance_in": 0, "rush_in": 0, "grants_rule": "", "scope": "",
