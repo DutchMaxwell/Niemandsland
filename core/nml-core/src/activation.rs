@@ -3009,7 +3009,6 @@ mod tests {
             (CastInput { boost: 2, boost_sources: pay("ah", 1), ..bolt(0) }, "cast 0: Bolt has boost 2 but its payers give 1"),
             (CastInput { interference: 1, ..bolt(0) }, "cast 0: Bolt has interference 1 but its payers give 0"),
             (CastInput { threshold: -1, ..bolt(0) }, "cast 0: a holds 3 token(s) but Bolt asks -1 of it"),
-            (CastInput { threshold: 0, ..bolt(0) }, "cast 0: Bolt costs 1 token(s) but the plan asks 0"),
         ] {
             let got = ask(vec![c.clone()]);
             let ActStep::Refused { index, reason } = got else { panic!("{c:?}: {got:?}") };
@@ -3018,6 +3017,18 @@ mod tests {
         // "ah" holds ONE token: the first cast takes it, the second finds it gone (refused at ITS index, 3)
         let (first, second) = (CastInput { caster: "ah".into(), threshold: 1, ..bolt(0) }, CastInput { caster: "ah".into(), threshold: 1, ..bolt(1) });
         assert!(matches!(ask(vec![first, second]), ActStep::Refused { index: 3, reason } if reason == "cast 1: ah holds 0 token(s) but Bolt asks 1 of it"));
+    }
+
+    #[test]
+    fn refusing_a_free_cast_depends_on_the_recorded_epoch() {
+        let (st, statics) = wiped_line();
+        let t = [Begin, intent(HOLD, None), Input::Cast(CastInput { threshold: 0, ..bolt(0) })];
+        let ask = |rules_epoch| {
+            step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &t, true)
+        };
+        let pending = crate::acts::PENDING_EPOCH_CAST_UNDERPAID;
+        assert!(matches!(ask(pending - 1), ActStep::Done { .. }));
+        assert!(matches!(ask(pending), ActStep::Refused { index: 2, reason } if reason == "cast 0: Bolt costs 1 token(s) but the plan asks 0"));
     }
 
     /// The board of the cast die: "a" is the caster "Mystic" (4 tokens), "b" the target "Foe", "ah" a friendly unit "Hero" joined to "a".
