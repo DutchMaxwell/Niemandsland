@@ -410,3 +410,28 @@ func test_table_trap_uses_the_minimum_and_maximum_hit_die() -> void:
 		var faces: Array = row[0]
 		var got := await _run_golden_case({"models": 8, "defense": 4, "faces": faces})
 		assert_int(got["alive"]).is_equal(row[1])
+
+
+func test_trap_155_halves_each_die_and_logs_the_total_once() -> void:
+	var got := await _run_golden_case({"epoch": 155, "models": 8, "defense": 4, "faces": [1, 3, 1, 4, 6]})
+	assert_int(got.alive).is_equal(7)
+	assert_int(got.lines.count("Trap: Victim takes 3 hits (2D3)")).is_equal(1)
+	var old := await _run_golden_case({"epoch": 154, "models": 8, "defense": 4, "faces": [6, 4, 3, 1, 4, 1, 6, 6]})
+	assert_int(old.alive).is_equal(5)
+	assert_int(old.lines.count("Trap: Victim takes 7 hits")).is_equal(1)
+
+
+func test_trap_155_requests_two_faces_even_when_the_generic_effect_uses_one() -> void:
+	var victim: GameUnit = _make_victim({"models": 8, "defense": 4})["unit"]
+	var core: Object = _main.solo_controller._core_node_ready()
+	var h := CoreActivation.capture(_main)
+	var opts := {"ap": 1, "rules_epoch": 155}
+	var trap := opts.merged({"source": "trap"})
+	assert_int(core.step_effect_hits(h, victim.unit_id, opts, [], "").faces).is_equal(1)
+	assert_int(core.step_effect_hits(h, victim.unit_id, trap, [], "").faces).is_equal(2)
+	for row in [[[1, 1], 2], [[1, 3], 3], [[6, 6], 6]]:
+		var save: Dictionary = core.step_effect_hits(h, victim.unit_id, trap, [row[0]], "")
+		assert_str(save.get("kind", "")).is_equal("defense")
+		assert_int(save.get("faces", 0)).is_equal(row[1])
+		assert_int(save.get("target", 0)).is_equal(4)
+	core.release(h)

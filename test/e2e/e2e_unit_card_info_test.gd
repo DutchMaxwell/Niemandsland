@@ -15,6 +15,7 @@ extends GdUnitTestSuite
 ## - The first stats tooltip of a session is as tall as its text (it came out screen-tall).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const FATIGUE_HINT := "Fatigued units hit in melee only on unmodified 6s until this round ends.\nThese hits don't count as rolls of 6 for special rules."
 const GOLDEN := "res://test/fixtures/card_text_golden.json"
 ## [key, list, player] — the AI plays the ratmen.
 const LISTS := [
@@ -197,6 +198,8 @@ func _accept_allowed_changes(d: Dictionary, gu: GameUnit) -> void:
 	var dead := gu.get_alive_count() == 0
 	var opr := gu.source_data as OPRApiClient.OPRUnit
 	var allowed: Array = ["QUALITY", "DEFENSE", "MODELS"]
+	if not dead and gu.is_fatigued:
+		allowed.append("tooltip: " + FATIGUE_HINT)
 	if not dead and opr != null and not opr.weapons.is_empty():
 		allowed.append("WEAPONS")
 	var lines := UnitDock.retired_card_lines(gu)
@@ -429,3 +432,16 @@ func test_spell_links_show_the_cost_in_tokens_and_keep_the_spell_key() -> void:
 	assert_str(labels.get("spell:First", "")).is_equal("First (1 token)")
 	assert_str(labels.get("spell:Second", "")).is_equal("Second (2 tokens)")
 	card.queue_free()
+
+
+func test_fatigued_chip_explains_the_melee_target_only_while_active() -> void:
+	for fatigued in [false, true]:
+		var card := CardFace.build_presented({"fatigued": fatigued, "quality": 3}, func(_action): pass)
+		add_child(card)
+		var tips := []
+		for button in card.find_children("*", "Button", true, false):
+			if button.text == "Fatigued":
+				tips.append(button.tooltip_text)
+		assert_array(tips).is_equal([FATIGUE_HINT if fatigued else ""])
+		assert_array(texts(card)).contains(["3+"])
+		card.queue_free()

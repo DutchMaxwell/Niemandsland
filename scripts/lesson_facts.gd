@@ -16,6 +16,7 @@ var _unit_dock: Node
 var _battle_log: Node
 var _terrain_overlay: Node
 var _range_rings: Node
+var _last_score: Dictionary = {}
 var _counters: Dictionary = {}
 var _placement_turn: Dictionary = {}
 var _placements: Dictionary = {}
@@ -45,6 +46,9 @@ func setup(refs: Dictionary) -> void:
 	if _battle_log != null and _battle_log.has_signal("entry_added"):
 		if not _battle_log.entry_added.is_connected(_on_battle_log_entry):
 			_battle_log.entry_added.connect(_on_battle_log_entry)
+	if _main != null and _main.has_signal("lesson_round_scored"):
+		if not _main.lesson_round_scored.is_connected(_on_lesson_round_scored):
+			_main.lesson_round_scored.connect(_on_lesson_round_scored)
 	if _main != null and _main.has_signal("human_attack_resolved"):
 		if not _main.human_attack_resolved.is_connected(_on_human_attack_resolved):
 			_main.human_attack_resolved.connect(_on_human_attack_resolved)
@@ -170,7 +174,7 @@ func snapshot() -> Dictionary:
 		"table_size": Vector2.ZERO, "biome": "", "terrain_pieces": 0, "forest_pieces": 0,
 		"layout_pieces": 0, "deploy_type": 0, "menu_open": false,
 		"units_p1": 0, "p1_all_in_zone": false, "phase": 0,
-		"bands": false, "round": 0, "card_presented": false, "spell_preview": false,
+		"bands": false, "round": 0, "last_score": _last_score, "card_presented": false, "spell_preview": false,
 		"game_finished": false, "verdict": "", "move_mode": 0}
 	if _range_rings != null and _range_rings.has_method("has_spell_preview"):
 		facts.spell_preview = bool(_range_rings.has_spell_preview())
@@ -238,6 +242,7 @@ func snapshot() -> Dictionary:
 				positioned += 1
 			facts.tags[tag] = {"selected_whole": whole,
 				"centroid_in": sum / float(positioned) / METRES_PER_INCH if positioned > 0 else Vector2.ZERO,
+				"arrival_round": int(unit.unit_properties.get("ambush_arrived_round", 0)),
 				"alive": alive.size(), "activated": unit.is_activated, "open": CoreActivation.session_open(unit.unit_id),
 				"shaken": unit.is_shaken, "fatigued": unit.is_fatigued,
 				"card_presented": _is_card_presented(unit),
@@ -258,6 +263,12 @@ func _on_measurement_finished(_distance_inches: float) -> void:
 ## I2: a drag past the cap fired (ObjectManager.movement_capped) — the difficult-terrain cap fired.
 func _on_movement_capped(_consumed_inches: float, _cap_inches: float, _dry: bool, _reason: String = "") -> void:
 	bump("move_capped")
+
+
+## Capture the unit positions before cleanup and the next turn can move them.
+func _on_lesson_round_scored(round_number: int, previous: Array, owners: Array) -> void:
+	_last_score = {"round": round_number, "previous": previous.duplicate(),
+		"owners": owners.duplicate(), "tags": snapshot().tags}
 
 
 func _on_human_attack_resolved(attacker: GameUnit, melee: bool) -> void:

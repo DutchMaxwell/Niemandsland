@@ -25,6 +25,10 @@ static func set_ai_took_last(main: Node, took_last: bool) -> void:
 	main._solo_ai_took_last_activation = took_last
 
 
+static func finish_match(main: Node) -> void:
+	main._finish_match_once()
+
+
 static func set_game_finished(main: Node, finished: bool) -> void:
 	main._solo_game_finished = finished
 

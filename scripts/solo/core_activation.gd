@@ -79,12 +79,13 @@ static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz:
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
 ## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
 ## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced
-## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range, "gap_in", "height_in"}: the
+## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range | aircraft, "gap_in", "height_in"}: the
 ## pair the reason names. Packs the measuring, decides nothing.
 static func melee_verdict(a: GameUnit, b: GameUnit) -> Dictionary:
 	var reach := melee_gap(a, b)
 	var flat := melee_gap(a, b, false)
-	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"])
+	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"],
+		SoloController.is_aircraft(a) or SoloController.is_aircraft(b), AiActRecorder.rules_epoch)
 
 
 ## The epoch's vertical strike reach in inches and whether two world heights (metres) are within it, the rules core's
@@ -707,7 +708,7 @@ static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array
 	return [id]
 
 
-## one-core-effects: resolve standalone effect hits (e.g. secret Trap D6+1 hits) through `NmlCore.step_effect_hits`.
+## one-core-effects: resolve standalone effect hits (e.g. secret Trap hits) through `NmlCore.step_effect_hits`.
 ## Throws dice on the table tray (host tray for effect hit count, owning player for saves/regeneration), asks the
 ## human owner for `wound_alloc:effect:<unit>:0` via `_owner_choice` (local or remote peer with drop fallback),
 ## lands all casualties via `land_step`, and releases every core handle.
@@ -747,7 +748,8 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			var target := int(r.get("target", 1))
 			var faces: Array = []
 			if kind == "effect_hits":
-				faces = await main._solo_tray_roll(count, target, label, "attack", "%s: D6+1 hits on %s" % [name, victim.get_name()])
+				var dice := "2D3" if count == 2 else "D6+1"
+				faces = await main._solo_tray_roll(count, target, label, "attack", "%s: %s hits on %s" % [name, dice, victim.get_name()])
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
