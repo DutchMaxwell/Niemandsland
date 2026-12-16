@@ -7741,10 +7741,15 @@ pub fn solo_hold_instruction(weapons: &[Weapon], reach_in: i64, distance_in: f64
 /// AI's picked `action`. A hold-only carrier holds and shoots when `can_shoot` (only when `with_hold`); a Cumbersome
 /// unit keeps an Advance without its shot and any other move becomes a Hold that shoots when `can_shoot`. The
 /// carried name is read in rule order, as the table's log names it; the entry's `hold_only` param (default true)
-/// switches the limit off.
+/// switches the limit off. An Aircraft (GF Core Rules v3.6.1 p. 2: "May only use Advance actions ... (even if
+/// Shaken)") always Advances and comes first; a `shaken` one stays idle (p. 1 Shaken: "Must stay idle"), so no shot.
+#[allow(clippy::too_many_arguments)]
 pub fn action_gate(reg: &mut Registries, p: &Profile, rules_epoch: u32, action: i64, shoot: bool, can_shoot: bool,
-    with_hold: bool) -> ActionGate {
+    with_hold: bool, shaken: bool) -> ActionGate {
     use crate::sim::{ADVANCE, HOLD};
+    if unit_rule_active(reg, p, "Aircraft") {
+        return ActionGate { action: ADVANCE, shoot: shoot && !shaken, rule: "Aircraft".to_string() };
+    }
     let artillery_holds = !rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
     let hold_rule = p.special_rules.iter().find_map(|r| {
         if rule_name_matches(r, "Immobile") {

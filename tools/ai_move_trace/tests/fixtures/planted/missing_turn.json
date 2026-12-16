@@ -1,0 +1,20 @@
+{
+ "edits": [
+  {
+   "op": "delete",
+   "path": [
+    "activations",
+    13
+   ]
+  },
+  {
+   "op": "delete",
+   "path": [
+    "views",
+    13
+   ]
+  }
+ ],
+ "expect": "missing activation(s) [14]",
+ "fault": "Activation 14 (Guardians) and its view never happen."
+}

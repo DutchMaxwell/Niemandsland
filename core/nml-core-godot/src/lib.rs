@@ -454,8 +454,8 @@ impl NmlCore {
 
     /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
     #[func]
-    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
-        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool, flew: bool) -> bool {
+        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot, flew)
     }
 
     /// Mandatory start before choosing a target, heading or ground action.
@@ -940,6 +940,8 @@ impl NmlCore {
             quick: plain::flag(&intent.get("quick_shot").unwrap_or_default()),
             reach: plain::num(&intent.get("shoot_range_in").unwrap_or_default()),
             player: plain::text(&intent.get("source").unwrap_or_default()) == "player",
+            rules_epoch: intent.get("rules_epoch").and_then(|v| v.try_to::<u32>().ok()).unwrap_or(0),
+            aircraft_centre_in: intent.get("aircraft_centre_in").map(|v| plain::num(&v)),
         };
         let answer = nml_core::sim::post_move_fire(fields,
             || gap.call(&[]).try_to::<f64>().unwrap_or(f64::INFINITY),
@@ -2959,15 +2961,18 @@ impl NmlCore {
 
     /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
     /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
-    /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.
+    /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too; `shaken`: an Aircraft's
+    /// mandatory Advance keeps no shot.
     #[func]
+    #[allow(clippy::too_many_arguments)]
     fn action_gate(&mut self, profile: VarDictionary, rules_epoch: i64, action: i64, shoot: bool, can_shoot: bool,
-        with_hold: bool) -> VarDictionary {
+        with_hold: bool, shaken: bool) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let epoch = rules_epoch.max(0) as u32;
         reg.set_rules_epoch(epoch);
-        let g = nml_core::unit::action_gate(reg, &crate::plain::profile_of(&profile), epoch, action, shoot, can_shoot, with_hold);
+        let g = nml_core::unit::action_gate(reg, &crate::plain::profile_of(&profile), epoch, action, shoot, can_shoot, with_hold,
+            shaken);
         let mut d = VarDictionary::new();
         d.set("action", g.action);
         d.set("shoot", g.shoot);
@@ -4271,6 +4276,13 @@ impl NmlCore {
     #[func]
     fn spell_cast_target(&self, boost: i64, interference: i64, base_target: Variant) -> i64 {
         nml_core::spell::cast_target(cast_base(&base_target), boost, interference)
+    }
+
+    /// The price of a player's cast attempt (`spell::cast_price`): the caster's tokens left after paying `threshold`,
+    /// or -1 when it holds fewer (the attempt is refused before any die).
+    #[func]
+    fn spell_cast_price(&self, tokens: i64, threshold: i64) -> i64 {
+        nml_core::spell::cast_price(tokens, threshold).unwrap_or(-1)
     }
 
     /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).

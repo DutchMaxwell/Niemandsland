@@ -364,6 +364,50 @@ func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 12000
 	assert_str(_log_since(since)).contains("+1 boost")
 
 
+## GF v3.6.1 p.2 Caster: a declined boost pays the attempt alone (2 -> 1); the core's price
+## leaves the caster its spare token. PLANT: the caller drops the core's price -> the pool is 2.
+func test_a_declined_boost_pays_only_the_attempt(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 2)
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(1)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0])
+	var card := _card("Boost your cast?")
+	assert_object(card).override_failure_message("no boost dialog").is_not_null()
+	if card != null:
+		assert_int((card.get_parent() as InterferenceDialog)._pool).is_equal(1)
+		card.resolve(0)
+	await _until(func() -> bool: return done[0])
+	assert_int(seer.casts_current).override_failure_message("not the attempt alone").is_equal(1)
+	assert_str(_log_since(since)).not_contains("Boost:")
+
+
+## GF v3.6.1 p.2 Caster: one token short of the spell's value is refused by the core's price
+## before any activation, die or spend. PLANT: the price accepts one short -> a die is thrown.
+func test_one_token_short_is_refused_before_any_die(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var s := _started(seer)
+	var handle := int(s["handle"])
+	var before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	var dear := PSYCHIC_BLAST.duplicate(true)
+	dear["threshold"] = 2
+	await SoloHarness.cast(_main, seer, dear, [foe])
+	assert_str(_log_since(since)).contains("Seer: not enough tokens for Psychic Blast")
+	assert_int(CoreActivation.human_casts).is_equal(before)
+	assert_int(seer.casts_current).is_equal(1)
+	assert_int(int(s["handle"])).is_equal(handle)
+	assert_bool(bool(s["dice"])).override_failure_message("a refused cast rolled").is_false()
+
+
 ## GF v3.6.1 p.2, Caster: a target picked during Cast roll must not start a Declaration
 ## on the board the cast is about to replace. Fire again on the resolved board.
 func test_a_target_click_during_the_cast_roll_cannot_start_a_volley(timeout := 120000) -> void:

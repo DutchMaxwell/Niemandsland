@@ -1,0 +1,27 @@
+{
+ "edits": [
+  {
+   "op": "insert",
+   "path": [
+    "decisions",
+    25
+   ],
+   "value": {
+    "count": 2,
+    "faces": [
+     6,
+     2
+    ],
+    "kind": "dice",
+    "owner": "AI (Battle Brothers)",
+    "roll_kind": "attack",
+    "round": 1,
+    "seq": 1,
+    "side": 1,
+    "target": 3
+   }
+  }
+ ],
+ "expect": "draw stream",
+ "fault": "One more attack roll after the first dice record: the same two dice drawn again."
+}
