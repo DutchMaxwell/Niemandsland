@@ -3388,6 +3388,16 @@ impl NmlCore {
         out
     }
 
+    /// Apply this delta to the offering member's spent map after scene insertion.
+    #[func]
+    fn spawn_commit(&self, offer_key: GString, inserted: bool) -> VarDictionary {
+        let mut spent = VarDictionary::new();
+        if let Some(key) = nml_core::deployment::spawn_commit(&offer_key.to_string(), inserted) {
+            spent.set(key, true);
+        }
+        spent
+    }
+
     /// Approve the exact points from arrive_one or the accepted ghost. Empty means no unit.
     #[func]
     fn rule_unit_creation(&self, facts: VarDictionary, positions: PackedVector3Array, round: i64, rules_epoch: i64) -> VarDictionary {

@@ -22,6 +22,8 @@ fn live_spawn_keeps_the_raw_key_per_model_and_reoffers_only_unspent_models() {
     let next = offer(false, 1, raw, 2, &entry).unwrap();
     assert_eq!(next.key, "1:Spawn(Shooter Grunts [5])");
     assert!(next.eligible && next.reach == 6.0);
+    assert_eq!(crate::deployment::spawn_commit(&next.key, false), None);
+    assert_eq!(crate::deployment::spawn_commit(&next.key, true), Some("1:Spawn(Shooter Grunts [5])"));
     entry.params["once_per_game"] = false.into();
     assert!(offer(false, 0, raw, 2, &entry).unwrap().eligible);
 }
