@@ -303,6 +303,19 @@ static func release_ai_board(main: Node, h: int) -> void:
 	core.release(h)
 
 
+## Current moving chain, in the same base format as the table coherency report.
+static func regroup_start(sc: SoloController, unit: GameUnit) -> Variant:
+	var core: Object = sc._core_node_ready()
+	if not core.has_method("regroup_required"):
+		return null
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	var query := JSON.stringify({"bases": bases}, "", false, true)
+	var system := str(unit.unit_properties.get("game_system", ""))
+	return core.regroup_required(query, system, AiActRecorder.rules_epoch, sc._is_regiment(unit))
+
+
 ## Runs `CoreActivation.probe_casts` against board `h` without tests touching `_solo_core_ai_h`.
 static func probe_casts(main: Node, unit: GameUnit, report: Dictionary, h: int) -> bool:
 	var prev: int = int(main._solo_core_ai_h)

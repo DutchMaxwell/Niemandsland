@@ -2929,6 +2929,15 @@ impl NmlCore {
         d
     }
 
+    /// Are the current movers required to Regroup? Same base rows as unit_coherency, but
+    /// the activation's horizontal check uses neither the display's elevation links nor slack.
+    #[func]
+    fn regroup_required(&self, query_json: GString, system: GString, rules_epoch: i64, regiment: bool) -> bool {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let bases = coherency_bases(&q, false);
+        nml_core::coherency::regroup_required(&bases, &system.to_string(), u32::try_from(rules_epoch).unwrap_or(0), regiment)
+    }
+
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
@@ -2936,23 +2945,9 @@ impl NmlCore {
     /// [a, b, gap_in, max_in], "links": [[i, j]...] (every linked pair, i < j: the chain the visualiser draws)}`.
     #[func]
     fn unit_coherency(&self, query_json: GString) -> VarDictionary {
-        use nml_core::coherency::{linked, unit_report, Base};
-        use nml_core::geom::BaseShape;
+        use nml_core::coherency::{linked, unit_report};
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
-        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
-        let bases: Vec<Base> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
-            let (w, d) = (num(b, 4), num(b, 5));
-            Base {
-                c: [num(b, 0) / nml_core::IN2M, num(b, 1) / nml_core::IN2M],
-                y_in: num(b, 2) / nml_core::IN2M,
-                r: num(b, 3) / nml_core::IN2M,
-                shape: if w > 0.0 && d > 0.0 && w != d {
-                    BaseShape::Oval { w_mm: w, d_mm: d, yaw: num(b, 6) as f32 }
-                } else {
-                    BaseShape::Round
-                },
-            }
-        }).collect();
+        let bases = coherency_bases(&q, true);
         let slack = q["slack_in"].as_f64().unwrap_or(0.0);
         let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), slack);
         let mut out = VarDictionary::new();
@@ -5146,6 +5141,25 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+fn coherency_bases(q: &serde_json::Value, standing_height: bool) -> Vec<nml_core::coherency::Base> {
+    use nml_core::coherency::Base;
+    use nml_core::geom::BaseShape;
+    let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    q["bases"].as_array().into_iter().flatten().map(|b| {
+        let (w, d) = (num(b, 4), num(b, 5));
+        Base {
+            c: [num(b, 0) / nml_core::IN2M, num(b, 1) / nml_core::IN2M],
+            y_in: if standing_height { num(b, 2) / nml_core::IN2M } else { 0.0 },
+            r: num(b, 3) / nml_core::IN2M,
+            shape: if w > 0.0 && d > 0.0 && w != d {
+                BaseShape::Oval { w_mm: w, d_mm: d, yaw: num(b, 6) as f32 }
+            } else {
+                BaseShape::Round
+            },
+        }
+    }).collect()
 }
 
 /// Unpacks 8-number base rows `[x, y, z, oval, radius, semi_x, semi_z, yaw]` for `melee_gap` and `charge_from_in`.

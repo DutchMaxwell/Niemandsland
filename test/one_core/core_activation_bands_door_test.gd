@@ -297,3 +297,59 @@ func test_regroup_uses_only_this_activations_ethereal_placement() -> void:
 		assert_array(wire.moves).is_equal([[h, CoreActivation.CAP_ADVANCE, expected[0]],
 			[h, CoreActivation.CAP_RUSH, expected[1]]])
 	AiActRecorder.activation_serial = saved
+
+
+## GF Core 3.6.1 p.1 Movement, Advanced 3.6.0 p.7 Unit Coherency. Edge gaps on 40 mm bases.
+func test_regroup_start_matches_one_real_activation() -> void:
+	var link := 0.040 + IN2M
+	var span := 0.040 + 9.0 * IN2M
+	var line := [0.0, 0.054, 0.108, 0.162, 0.216]
+	for row in [
+		["single", [0.0], false],
+		["joined", [0.0], true],
+		["casualty", [0.0, 0.12], false],
+		["groups", [0.0, 0.05, 0.15, 0.20], true],
+		["link", [0.0, link], false],
+		["link outside", [0.0, link + 0.00001], true],
+		["span", line + [span], false],
+		["span outside", line + [span + 0.00001], true],
+		["oval", [0.0, 0.080], false],
+		["rotated", [0.0, 0.080], true],
+		["regiment", [0.0, 0.12], false],
+		["height", [0.0, 0.085], true],
+	]:
+		var label: String = row[0]
+		var expected: bool = row[2]
+		var u := _unit(2, "Escort", 0.0, [])
+		u.unit_properties.merge({"game_system": "gf", "base_size_round": 40}, true)
+		for x in row[1].slice(1):
+			_add_model(u, x / IN2M)
+		if label in ["oval", "rotated"]:
+			u.unit_properties.merge({"base_is_oval": true, "base_width_mm": 60, "base_depth_mm": 30}, true)
+			for m in u.models:
+				m.node.rotation.y = PI / 2 if label == "rotated" else 0.0
+		if label == "casualty":
+			u.models[1].is_alive = false
+		if label == "height":
+			u.models[1].node.position.y = 2 * IN2M
+			assert_bool(CoherencyChecker.check_unit_coherency(u).valid).is_true()
+		var units := [u, _unit(1, "Target", 32.0, [])]
+		if label == "joined":
+			var hero := _unit(2, "Hero", 5.0, ["Hero"])
+			u.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = u
+			units.append(hero)
+		var sc := _controller(units)
+		sc.set_difficulty(2, SoloDifficulty.new())  # use the normal decision tree without a rollout
+		if label == "regiment":
+			sc.army_manager.regiments[u.unit_id] = null
+		var verdict: Variant = SoloHarness.regroup_start(sc, u)
+		assert_object(sc.activate_next_ai_unit()).override_failure_message(label).is_same(u)
+		var regroup: bool = sc.last_report.get("regroup", false)
+		assert_bool(regroup).override_failure_message(label + " live action").is_equal(expected)
+		var actions := sc.decision_log.filter(func(d: Dictionary) -> bool: return d.kind == "action")
+		assert_int(actions.size()).override_failure_message(label + " action count").is_equal(1)
+		if actions.size() == 1:
+			assert_bool(str(actions[0].chosen).begins_with("regroup")).override_failure_message(label).is_equal(expected)
+		assert_int(sc.core_move_landed).override_failure_message(label + " landed moves").is_equal(1)
+		assert_bool(verdict == regroup).override_failure_message(label + " core decision").is_true()
