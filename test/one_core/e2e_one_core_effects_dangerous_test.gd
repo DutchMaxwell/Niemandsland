@@ -1022,7 +1022,7 @@ func test_dangerous_regeneration_replay(timeout := 120000) -> void:
 	_reset_board([2], 155)
 	var u := _make_unit(2, "Survivors", 2, 0.0, {"rules": ["Regeneration"]})
 	var grant := {"grants_rule": "Regeneration", "duration": "once", "spell": "Blessing"}
-	_main._solo_spell_mods[u.get_instance_id()] = [grant]
+	MoraleHarness.set_spell_mods(_main, u, [grant])
 	_seed_faces([1, 4, 6])
 	var r := await CoreActivation.run_dangerous(_main, u, 2, {"check_morale": true})
 	# Frozen on main before the terrain regeneration change.
@@ -1046,12 +1046,12 @@ func test_dangerous_regeneration_spends_only_on_caused_wounds(timeout := 120000)
 	var u := _make_unit(2, "Protected", 2)
 	var regen := {"grants_rule": "Regeneration", "duration": "once", "spell": "Blessing"}
 	var other := {"grants_rule": "Evasive", "duration": "once", "spell": "Dodge"}
-	_main._solo_spell_mods[u.get_instance_id()] = [regen, other]
+	MoraleHarness.set_spell_mods(_main, u, [regen, other])
 	_seed_faces([2, 6, 1, 4, 5])
 	await CoreActivation.run_dangerous(_main, u, 2)
-	assert_array(_main._solo_spell_mods[u.get_instance_id()]).is_equal([regen, other])
+	assert_array(SoloHarness.spell_mods_of(_main, u)).is_equal([regen, other])
 	var r := await CoreActivation.run_dangerous(_main, u, 2, {"check_morale": true})
-	assert_array(_main._solo_spell_mods[u.get_instance_id()]).is_equal([other])
+	assert_array(SoloHarness.spell_mods_of(_main, u)).is_equal([other])
 	assert_int(u.get_alive_count()).is_equal(2)
 	assert_bool(r["morale_checked"]).is_false()
 	assert_int(_ignored_terrain_lines()).is_equal(1)
@@ -1063,11 +1063,11 @@ func test_dangerous_regeneration_joined_host_spends_one_of_two_equal_grants(time
 	var hero := _make_unit(2, "Captain", 1, 0.6, {"rules": ["Hero"]})
 	_join_hero(host, hero)
 	var grant := {"grants_rule": "Regeneration", "duration": "once", "spell": "Blessing"}
-	_main._solo_spell_mods[host.get_instance_id()] = [grant, grant.duplicate()]
+	MoraleHarness.set_spell_mods(_main, host, [grant, grant.duplicate()])
 	_seed_faces([1, 6, 6, 5])
 	await CoreActivation.run_dangerous(_main, host, 3)
 	assert_int(_ignored_terrain_lines()).is_equal(1)
-	assert_array(_main._solo_spell_mods.get(host.get_instance_id(), [])).is_equal([grant])
+	assert_array(SoloHarness.spell_mods_of(_main, host)).is_equal([grant])
 
 
 func _ignored_terrain_lines() -> int:

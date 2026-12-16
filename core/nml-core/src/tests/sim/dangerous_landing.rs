@@ -153,8 +153,8 @@ use super::*;
         use crate::dangerous::{step_dangerous, DangerousStep, DangerousArgs};
         let (mut st, statics, seams) = dangerous_regen_line();
         assert_eq!(st.attached_to[1], Some(0));
-        let grant = mods::LiveMod { attackers: false, scope: Rc::from(""), name: Rc::from("Blessing"), ..mark("Regeneration") };
-        st.buffs[0] = vec![grant.clone(), grant.clone()];
+        let grant = || mods::LiveMod { attackers: false, scope: Rc::from(""), name: Rc::from("Blessing"), ..mark("Regeneration") };
+        st.buffs[0] = vec![grant(), grant()];
         let groups = vec![vec![1, 6, 6], vec![5]];
         let args = DangerousArgs { dice: 3, ..Default::default() };
         let DangerousStep::Done { state, regen_spent, wounds_landed, .. } =
@@ -165,7 +165,7 @@ use super::*;
             seams, &mut GodotRng::new(0), &mut tray).unwrap();
         assert_eq!(wounds_landed, 0);
         assert_eq!((regen_spent, state.buffs[0].len(), after.buffs[0].len()), (Some(vec![(0, 0)]), 1, 1));
-        assert_eq!(state.buffs[0], vec![grant]);
+        assert_eq!(state.buffs[0], vec![grant()]);
         assert_eq!(after.buffs[0], state.buffs[0]);
     }
 
@@ -176,7 +176,7 @@ use super::*;
         let (mut st, statics, seams) = dangerous_regen_line();
         Rc::make_mut(&mut st.attached)[0].clear();
         Rc::make_mut(&mut st.attached_to)[1] = None;
-        st.kits = vec![Rc::new(vec![]); 4];
+        st.kits = (0..4).map(|_| Rc::new(vec![])).collect();
         st.kits[0] = Rc::new(vec![
             Kit { wounds_max: 1, weapons: vec![1], equipment: 0 },
             Kit { wounds_max: 1, weapons: vec![2], equipment: 0 },
