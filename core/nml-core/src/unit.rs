@@ -1879,6 +1879,36 @@ pub struct UnitStatic {
     pub unimplemented: Vec<Unimplemented>,
 }
 
+/// Ordered recipients and the writes still needed for one skirmish aura.
+pub struct BattleAuraPicks {
+    pub picks: Vec<String>,
+    pub grant: String,
+    pub add: Vec<String>,
+}
+
+/// AoFS 3.6.1, Beastmen, Piercing Charge Aura and siblings: up to two friends
+/// before battle. Keep the owner's order, filling only vacancies by the same
+/// nearest/key convention as command picks. Reloading never stacks a grant.
+pub fn battle_aura_picks(
+    bearer: &str, aura: &str, mut picks: Vec<String>, player: i64, at: [f64; 2],
+    rows: &[(String, i64, bool, [f64; 2])], has: impl Fn(&str, &str) -> bool,
+) -> BattleAuraPicks {
+    let slots = 2usize.saturating_sub(picks.len());
+    if slots > 0 {
+        let rest: Vec<_> = rows.iter().filter(|o| o.0 != bearer && !picks.contains(&o.0)).cloned().collect();
+        picks.extend(crate::rules::default_command_picks_of(player, at, &rest).into_iter().take(slots));
+    }
+    let base = aura.strip_suffix(" Aura").unwrap_or(aura);
+    let grant = format!("{base}{}", crate::rules::AURA_GRANT_MARK);
+    let mut add = Vec::new();
+    for key in &picks {
+        if !add.contains(key) && !has(key, &grant) {
+            add.push(key.clone());
+        }
+    }
+    BattleAuraPicks { picks, grant, add }
+}
+
 /// `AiShooting._has_rule` ai_shooting.gd:222-226 — exact rule name or its
 /// parametrised form (`GameUnit.rule_name_matches`), never a bare prefix
 /// ("Shred in Melee", "Surge Mark", "Rending in Melee Aura" are not plain
@@ -2722,6 +2752,25 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
             &format!("Fortified Aura: {} picks -> {}", picks.len(), picks.join(", ")),
         );
     }
+}
+
+/// GF 3.6.1 Daemons of Change, Split. The host and joined Heroes are one
+/// destroyed unit. Keep the first active member and its reach for each
+/// distinct printed entry, in discovery order, even after a declined offer.
+pub fn split_entries(
+    members: impl IntoIterator<Item = (Vec<String>, crate::rules::Entry)>,
+) -> Vec<(usize, String, f64)> {
+    let mut entries = Vec::new();
+    for (index, (rules, entry)) in members.into_iter().enumerate() {
+        for raw in rules {
+            if crate::rules::movement_rule_base_name(&raw) == "Split"
+                && !entries.iter().any(|(_, key, _)| key == &raw)
+            {
+                entries.push((index, raw, entry.param_f("place_in", 0.0)));
+            }
+        }
+    }
+    entries
 }
 
 /// A printed rule needs an automating primitive in its own system and faction.

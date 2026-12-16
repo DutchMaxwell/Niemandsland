@@ -5199,7 +5199,7 @@ pub(crate) fn dangerous_dice(
     models_only: bool,
 ) -> i64 {
     let Cover::Board(t) = cover else { return 0 };
-    if !t.is_valid() || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
+    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
         return 0;
     }
     // `base_in_terrain` on this board — both halves of the trigger use it.
@@ -6464,6 +6464,51 @@ fn battery_chain_caster(
 
 /// The rule's own lend radius ("within 12\"", solo_controller.gd:4503).
 const SPELL_ACCUMULATOR_REACH_IN: f64 = 12.0;
+
+/// One occurrence in a side's host and attached member walk. A joined hero
+/// can also appear on its own row, including after its host is destroyed.
+#[derive(Clone, Copy, Default)]
+pub struct SpellLender {
+    pub id: i64,
+    pub tokens: i64,
+    pub d: f64,
+    pub host_live: bool,
+    pub held: bool,
+    pub live: bool,
+    pub caster: bool,
+    pub battery: bool,
+    pub blocked: bool,
+    pub same: bool,
+}
+
+/// GF v3.6.1 p.2 Caster and Daemons of Change Spell Accumulator.
+/// Mirror the table pool for either side. A blocked battery does not
+/// suppress a caster's own tokens. Return nearest-first input indices.
+pub fn spell_lenders(
+    rows: &[SpellLender], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
+) -> Vec<usize> {
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        if !r.host_live || r.held || !r.live || r.id == exclude || r.tokens <= 0 {
+            continue;
+        }
+        if !r.caster && (!r.battery || r.blocked) {
+            continue;
+        }
+        // The first eligible occurrence owns the measurement even if it fails.
+        let reach = if r.caster { aura_in } else { SPELL_ACCUMULATOR_REACH_IN };
+        if !seen.insert(r.id) || r.d > reach {
+            continue;
+        }
+        if !r.same && !rule_on(epoch, crate::acts::EPOCH_73_V36) && !visible(i) {
+            continue;
+        }
+        found.push(i);
+    }
+    found.sort_by(|&a, &b| rows[a].d.total_cmp(&rows[b].d));
+    found
+}
 
 /// NML-936 (GF/AoF v3.5.3): "Friendly casters may only use this rule if this unit isn't
 /// Shaken" — a Shaken `Spell Accumulator` BATTERY does not lend; a real caster's own tokens
@@ -10570,6 +10615,38 @@ fn casting_net_of(statics: &[UnitStatic], state: &State, ci: usize, seams: Seams
     net
 }
 
+/// One printed or granted rule in friendly roster order. The gap is the
+/// table's nearest base-edge measurement, including joined models.
+#[derive(Clone, Copy)]
+pub struct TableConduit {
+    pub caster: bool,
+    pub alive: i64,
+    pub reserve: bool,
+    pub gap_in: f64,
+    pub range_in: f64,
+    pub shaken: bool,
+    pub needs_steady: bool,
+    pub casting_mod: i64,
+}
+
+/// GF 3.6.1 p.2 Caster and High Elf Fleets, Spell Conduit. A committed cast
+/// uses the first qualifying source and logs earlier Shaken sources in order.
+/// Unlike the planner's cast_origins menu, the table uses the exact gap.
+pub fn table_conduit(rows: &[TableConduit]) -> (Option<(usize, i64)>, Vec<usize>) {
+    let mut skipped = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if row.caster || row.alive == 0 || row.reserve || row.gap_in > row.range_in {
+            continue;
+        }
+        if row.needs_steady && row.shaken {
+            skipped.push(i);
+            continue;
+        }
+        return (Some((i, row.casting_mod)), skipped);
+    }
+    (None, skipped)
+}
+
 /// Spell Conduit (design #824 §4 PR 2) — the conduit half of the
 /// cast-origin walk, `cast_origins`, the twin of PR 1's walk: every
 /// friendly ALIVE "Spell Conduit" bearer within the rule's OWN `range_in`
@@ -13581,6 +13658,9 @@ fn resolve_with(
     let named = state.roster.index.get(charge_key.as_str()).copied().filter(|_| !charge_key.is_empty());
     let lone = named.and_then(|c| lone_hero_of(state, c, seams).map(|h| (c, h)));
     let ci = lone.map(|(_, h)| h).or_else(|| named.map(|c| combat_unit(state, c, seams)));
+    if kind == CHARGE && crate::activation::aircraft_passage(state.aircraft[si] || ci.is_some_and(|i| state.aircraft[i]), seams.rules_epoch) {
+        return Err(Unsupported::IllegalLanding);
+    }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
     let was_shaken = next.shaken[si];
@@ -15730,20 +15810,15 @@ fn refresh_los_pairs(next: &mut State, parent: &State, terrain: &Terrain, seams:
 }
 
 /// Standalone effect hits (Trap / non-attack hit pools, `one-core-effects`): optionally rolls the
-/// D6+1 hit count, resolves saves and wound-ignore rules through `dice::resolve_breath_attack_with_tray`
+/// hit count (2D3 for traps from 155), resolves saves and wound-ignore rules through `dice::resolve_breath_attack_with_tray`
 /// with live defense context (`ctx_live`), marks/spends a once-per-game Regeneration grant at
 /// `EPOCH_73_V36+` when wounds come in, opens `choice_id` (`wound_alloc:effect:<key>:0`) when offered,
 /// and lands wounds with `EPOCH_73_V36` hero-spill and full chain reporting.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn tray_effect_hits(
     statics: &[UnitStatic],
     next: &mut State,
     ti: usize,
-    name: &str,
-    hits_dice: &str,
-    fixed_hits: i64,
-    ap: i64,
-    melee_defense: bool,
+    args: &crate::effect::EffectHitsArgs,
     choice_id: &str,
     seams: Seams,
     tray: &mut Tray,
@@ -15753,22 +15828,23 @@ pub(crate) fn tray_effect_hits(
         return (shot, 0, false);
     }
     let ut = &statics[next.roster.profile[ti]];
-    let hits = if hits_dice == "d6+1" {
+    let (name, ap, melee_defense) = (&args.name, args.ap, args.melee_defense);
+    let hits = if args.mission_trap || args.hits_dice == "d6+1" {
         tray.owner_next(Some(ti));
         tray.name_next("effect_hits");
-        let f = tray.roll(1);
-        let h = f[0] as i64 + 1;
-        shot.rolls.push(crate::dice::Roll { kind: "effect_hits", count: 1, target: 1, faces: f, owner: ut.name.clone() });
+        let (faces, h) = crate::effect::roll_hits(tray, args.mission_trap.then_some(seams.rules_epoch));
+        let count = faces.len() as i64;
+        shot.rolls.push(crate::dice::Roll { kind: "effect_hits", count, target: 1, faces, owner: ut.name.clone() });
         tray.say(|| LogLine {
             rule: "trap",
             category: Category::Combat,
             side: next.player[ti],
-            text: format!("{name}: {} takes {h} hits", ut.name),
+            text: format!("{name}: {} takes {h} hits{}", ut.name, if count == 2 { " (2D3)" } else { "" }),
             detail: None,
         });
         h
     } else {
-        fixed_hits
+        args.hits
     };
     if hits <= 0 {
         return (shot, 0, false);

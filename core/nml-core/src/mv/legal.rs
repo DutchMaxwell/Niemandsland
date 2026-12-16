@@ -35,11 +35,13 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
     let (mut out, mut hosts) = (Vec::new(), Vec::new());
     let named = |v: usize| units.iter().position(|&w| w == v);
     for (ui, &u) in units.iter().enumerate().filter(|&(_, &u)| on_table(st, u)) {
+        let airborne = crate::activation::aircraft_passage(st.aircraft[u], rules_epoch);
         let mut engaged = false;
         let mut near: Vec<Option<(f64, usize, usize)>> = vec![None; st.positions[u].len()];
         for (k, p) in st.positions[u].iter().enumerate() {
             let r = st.radii[u][k];
             for v in (0..st.units()).filter(|&v| on_table(st, v)) {
+                if u != v && (airborne || crate::activation::aircraft_passage(st.aircraft[v], rules_epoch)) { continue; }
                 for j in 0..st.positions[v].len() {
                     let g = gap_in(st, u, k, v, j);
                     let read_here = if v == u { j > k } else { named(v).is_none_or(|vi| vi > ui) };
@@ -57,8 +59,8 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
                 // a model that stands raised (it climbed); a ground model with its centre over a container is inside it.
                 let (c, w) = (t.to_inch([p[0] as f32, 0.0, p[2] as f32]), [p[0] as f32, 0.0, p[2] as f32]);
                 let roof = p[1] > RAISED_M && t.type_at(w) == crate::terrain::CONTAINER;
-                if t.solid_at(p[0] / t.in2m(), p[2] / t.in2m())
-                    || !roof && gate::rest_forbidden([f64::from(c[0]), f64::from(c[1])], r / IN2M - TOUCH_IN, t) {
+                if !airborne && (t.solid_at(p[0] / t.in2m(), p[2] / t.in2m())
+                    || !roof && gate::rest_forbidden([f64::from(c[0]), f64::from(c[1])], r / IN2M - TOUCH_IN, t)) {
                     out.push(Illegal { unit: u, model: k, kind: "forbidden_rest", other: None, by_in: 0.0 });
                 }
                 let over = (p[0].abs() + r - t.board_in()[0] * t.in2m() * 0.5).max(p[2].abs() + r - t.board_in()[1] * t.in2m() * 0.5);

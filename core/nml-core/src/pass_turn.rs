@@ -42,6 +42,24 @@ pub fn table_carrier(alive: i64, rules: &[String], alias: bool) -> bool {
     alive > 0 && (alias || rules.iter().any(|r| crate::rules::movement_rule_base_name(r) == RULE_DELAYED_ACTION))
 }
 
+/// GF Human Inquisition v3.6.1, Delayed Action: once per carrier each round.
+pub fn pass_spent(stamp: i64, round: i64) -> bool {
+    stamp == round
+}
+
+/// Settle an accepted pass without spending an activation (GF v3.6.1 p.1, Playing the Game).
+/// Return the carrier's round stamp and outstanding AI replies. The arena alternates sides itself.
+pub fn settle_pass(round: i64, pending: i64, ai: bool, advance_replies: bool) -> (i64, i64) {
+    let replies = if !advance_replies {
+        pending
+    } else if ai {
+        (pending - 1).max(0)
+    } else {
+        pending + 1
+    };
+    (round, replies)
+}
+
 /// Strict comparison prevents the two sides from passing back and forth.
 pub fn surplus(opponent: i64, own: i64) -> bool {
     opponent > own
@@ -111,7 +129,7 @@ pub fn pass_choice(statics: &[UnitStatic], state: &State, player: i64, seams: Se
     let carriers: Vec<usize> = own
         .iter()
         .copied()
-        .filter(|&i| state.delayed_action_round[i] != state.round && carries(statics, state, i))
+        .filter(|&i| !pass_spent(state.delayed_action_round[i], state.round) && carries(statics, state, i))
         .collect();
     let first = *carriers.first()?;
     let opp: Vec<usize> = (0..state.units())

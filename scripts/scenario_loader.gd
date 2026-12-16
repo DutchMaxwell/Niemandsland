@@ -36,10 +36,14 @@ var _captured: bool = false
 ## default model. Unplaced units and non-miniature objects need no download.
 static func model_specs(state: Dictionary) -> Array:
 	var units := {}
-	for unit: Dictionary in state.get("game_units", []):
+	for unit: Variant in state.get("game_units", []):
+		if not unit is Dictionary:
+			continue
 		units[unit.get("unit_id", "")] = unit.get("unit_properties", {})
 	var specs := {}
-	for obj: Dictionary in state.get("objects", []):
+	for obj: Variant in state.get("objects", []):
+		if not obj is Dictionary:
+			continue
 		var props: Dictionary = units.get(obj.get("game_unit_id", ""), {})
 		var faction := str(props.get("faction_folder", ""))
 		var model := str(obj.get("glb_name", ""))

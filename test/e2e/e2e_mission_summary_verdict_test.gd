@@ -102,19 +102,27 @@ func test_face_off_summary_still_decides_by_held_markers() -> void:
 	assert_str(_summary_dialog_text()).contains("NACHTMAHR claims the field.")
 
 
-## GUARD for the branch none of the 633 measured games entered (the corpus holds 0 sabotage games): the
-## summary now asks the mission's OWN destroy verdict (BattleSim.sabotage_winner) instead of counting
-## markers. P1's marker is wrecked, P2's stands — so NACHTMAHR takes the field, where the old marker
-## count saw 1:1 on the table and would have said "Draw".
-func test_sabotage_summary_follows_the_destroy_verdict_not_the_marker_count() -> void:
+## The same 1:1 ownership can mean a win, loss or draw. The marker states belong to their
+## original seats even when the human plays P2 or the markers arrive in reverse order.
+func test_sabotage_summary_follows_the_destroy_verdict_not_the_marker_count(
+		computer: int, lost_one: bool, lost_two: bool, ours: String, theirs: String, verdict: String,
+		test_parameters := [
+			[2, true, false, "destroyed", "intact", "NACHTMAHR claims the field."],
+			[1, true, false, "intact", "destroyed", "You win"],
+			[2, false, false, "intact", "intact", "Draw"],
+			[2, true, true, "destroyed", "destroyed", "Draw"]]) -> void:
 	_main._solo_both_ai = false
-	_main.solo_ai_slots = {2: true}
-	_main.terrain_overlay.update_objectives(MARKER_POSITIONS.slice(0, 2), [1, 2])
+	_main.solo_ai_slots = {computer: true}
+	_main.terrain_overlay.update_objectives(MARKER_POSITIONS.slice(0, 2), [2, 1])
 	SoloController.mission_reset("sabotage", {}, [
-		{"owned_by": 1, "destroyed": true}, {"owned_by": 2, "destroyed": false}])
+		{"owned_by": 2, "destroyed": lost_two}, {"owned_by": 1, "destroyed": lost_one}])
 	_main._solo_show_game_summary()
 	await _runner.simulate_frames(2)
-	assert_str(_summary_dialog_text()).contains("NACHTMAHR claims the field.")
+	for text: String in [_summary_dialog_text(), _summary_log()]:
+		assert_str(text).contains("Sabotage")
+		assert_str(text).contains("You: " + ours)
+		assert_str(text).contains("NACHTMAHR: " + theirs)
+		assert_str(text).contains(verdict)
 
 
 ## REWORK GUARD (NML-1048): NmlCore.mission_winner guards its ledger (vp.size() > 0 / > 1) — the

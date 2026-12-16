@@ -39,6 +39,9 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 			others.append([str(uid), int((army.game_units[uid] as GameUnit).unit_properties.get("player_id", 0)), true, c])
 	var uids: Array = army.game_units.keys()
 	uids.sort()
+	var has_grant := func(key: String, grant: String) -> bool:
+		var target := army.game_units.get(key) as GameUnit
+		return target != null and target.unit_properties.get("special_rules", []).has(grant)
 	for uid in uids:
 		var u := army.game_units[uid] as GameUnit
 		var at: Variant = BattleSim._living_centre(u)
@@ -47,20 +50,19 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 		var picks_by_rule: Dictionary = (u.unit_properties.get("aura_picks", {}) as Dictionary).duplicate(true)
 		for aura in core.picked_auras(BattleSim._unit_profile(u), AiActRecorder.rules_epoch):
 			var chosen: Array = picks_by_rule.get(aura, [])
-			var rest := others.filter(func(o: Array) -> bool: return o[0] != str(uid) and not chosen.has(o[0]))
-			var picks: Array = chosen + Array(core.nearest_friendly_picks(int(u.unit_properties.get("player_id", 0)), at, rest)) \
-				.slice(0, maxi(2 - chosen.size(), 0))
-			picks_by_rule[aura] = picks
+			var plan: Dictionary = core.battle_aura_picks(str(uid), aura, PackedStringArray(chosen),
+				int(u.unit_properties.get("player_id", 0)), at, others, has_grant)
+			picks_by_rule[aura] = plan.picks
+			for key in plan.add:
+				var target := army.game_units.get(key) as GameUnit
+				if target != null:
+					target.unit_properties["special_rules"] = (target.unit_properties.get("special_rules", []) as Array) + [plan.grant]
 			var base := str(aura).trim_suffix(" Aura")
 			var names := PackedStringArray()
-			for k in picks:
+			for k in plan.picks:
 				var t := army.game_units.get(k) as GameUnit
 				if t == null:
 					continue
-				var rules: Array = (t.unit_properties.get("special_rules", []) as Array).duplicate()
-				if not rules.has(base + MARK):
-					rules.append(base + MARK)
-					t.unit_properties["special_rules"] = rules
 				names.append(t.get_name() + ("" if chosen.has(k) else " (nearest)"))
 			lines.append("%s: %s's %s also reaches %s" % [base, u.get_name(), aura, " and ".join(names)] if not names.is_empty()
 				else "%s: %s's %s reaches no other unit" % [base, u.get_name(), aura])
