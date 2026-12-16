@@ -1,0 +1,15 @@
+{
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "activations",
+    2,
+    "target"
+   ],
+   "value": "Warriors"
+  }
+ ],
+ "expect": "activation 3.target",
+ "fault": "The activation 3 Battle Brothers shot at Warriors instead of Snipers."
+}

@@ -1,0 +1,29 @@
+{
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "views",
+    0,
+    "state"
+   ],
+   "value": {
+    "attacker": 1,
+    "markers_meta": [
+     {
+      "carried_by": "",
+      "carry": true,
+      "destroyed": false,
+      "destroyed_seq": 0,
+      "destructible": false,
+      "owned_by": 0,
+      "revealed": false,
+      "secret": "relic"
+     }
+    ]
+   }
+  }
+ ],
+ "expect": "hidden field leak at activation 1",
+ "fault": "Seat 1 attacks and its view keeps the unrevealed relic's secret, carry and carried_by fields that BattleSim.mask_secret_for removes."
+}
