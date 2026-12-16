@@ -4957,6 +4957,65 @@ fn tray_hit_and_run(
     true
 }
 
+/// The human post-shot lock. A replacement passes without spending. The accepted stamp belongs
+/// to the same round ledger as the automatic step, but a proposal never moves a model.
+pub struct HitAndRunProposal {
+    pub refused: bool,
+    pub hit_and_run_round: i64,
+    pub rule: String,
+    pub log: String,
+    pub note: String,
+}
+
+pub fn hit_and_run_proposal(
+    reg: &mut crate::rules::Registries, state: &State, si: usize, epoch: u32,
+    distance_in: f64, shot_round: i64, replacing: bool,
+) -> HitAndRunProposal {
+    let name = &state.profile(si).name;
+    let mut answer = HitAndRunProposal {
+        refused: false, hit_and_run_round: state.hit_and_run_round[si],
+        rule: String::new(), log: String::new(), note: String::new(),
+    };
+    if replacing || shot_round != state.round {
+        return answer;
+    }
+    // GF 3.6.1 Custodian Brothers: Shooter follows shooting. Fighter alone never qualifies.
+    let mut pick = |i| {
+        let p = state.profile(i);
+        for rule in ["Hit & Run", "Hit & Run Shooter"] {
+            if crate::unit::has_exact_rule(&p.special_rules, rule) && crate::unit::unit_rule_active(reg, p, rule) {
+                return Some(rule.to_string());
+            }
+        }
+        let book = reg.rules_for(&p.game_system);
+        crate::rules::primitive_rows(&p.special_rules, &p.item_grants, "Hit & Run", |n| {
+            let entry = book.lookup(&p.faction_folder, n)?;
+            Some((entry.primitive.clone()?, entry.param_s("after")))
+        }).into_iter().find(|(n, _, after)| !n.starts_with("Hit & Run") && matches!(*after, "" | "shoot"))
+            .map(|(n, _, _)| n)
+    };
+    let rule = (distance_in > 0.0 && state.alive[si] > 0).then(|| pick(si)).flatten();
+    if let Some(rule) = rule {
+        if rule_on(epoch, crate::acts::EPOCH_73_V36)
+            && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())
+        {
+            answer.note = format!("{rule}: {name} stays put - not every model in the unit has the rule");
+        } else {
+            // The table gives a drag 0.05 inches of measuring tolerance.
+            let band = crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN));
+            if distance_in <= band + 0.05 && answer.hit_and_run_round != state.round {
+                answer.log = format!("{rule}: {name} steps up to {distance_in:.1}\" after shooting");
+                answer.hit_and_run_round = state.round;
+                answer.rule = rule;
+                return answer;
+            }
+        }
+    }
+    answer.refused = true;
+    answer.log = format!("{name} has already shot this round — it cannot move now");
+    answer
+}
+
 /// T19 DOOR — the answer `tray_hit_and_run` gives `si` on `state`, read without a tray. `moved` false when the rule does
 /// not step (no carrier, the matching half absent, the mixed unit, used this round, no enemy or no room); `mixed` marks
 /// the refusal line UX-19 names. `units` holds the unit and every living joined hero whose models the step moved, in

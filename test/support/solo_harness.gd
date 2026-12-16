@@ -698,3 +698,16 @@ static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 
 static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
 	return main._engine_enemy(attacker, target)
+
+
+## Ask on a fresh snapshot so a previous step's round stamp is visible.
+static func hit_and_run_proposal(main: Node, unit: GameUnit, inches: float) -> Dictionary:
+	var core: Object = main.solo_controller._core_node_ready()
+	if not core.has_method("hit_and_run_proposal"):
+		return {}
+	var h := CoreActivation.capture(main)
+	var shot: int = unit.unit_properties.get("shot_round", -1)
+	var replacing := CoreActivation.replacing(unit)
+	var answer: Dictionary = core.hit_and_run_proposal(h, unit.unit_id, inches, shot, replacing)
+	core.release(h)
+	return answer
