@@ -58,6 +58,22 @@ fn the_table_reading_equals_the_core_reading_off_its_three_arms() {
 }
 
 #[test]
+fn joined_spell_stamps_fold_each_scoped_record_and_clear_channels_independently() {
+    let row = |a, b, r, scope| TableMod { advance_in: a, rush_in: b, range_in: r, ..rec(scope, false) };
+    let mut group = vec![
+        vec![row(2, 4, 6, ""), row(8, 8, 8, "melee")],
+        vec![row(-2, -3, -6, "shooting"), row(9, 9, 9, "charging")],
+    ];
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: Some((0, 1)), range: None });
+    group[1].clear();
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: Some((2, 4)), range: Some(6) });
+    group[1].push(row(-2, -4, -7, ""));
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: None, range: Some(-1) });
+    group[1].push(row(0, 0, 1, ""));
+    assert_eq!(spell_stamps(&group), SpellStamps { movement: None, range: None });
+}
+
+#[test]
 fn defense_reads_def_mod_alone_and_speed_the_records_own_inches() {
     let mut r = rec("", false);
     assert!(!table_matches(&r, Role::Defense, false, false), "a table record without def_mod is no defense record");

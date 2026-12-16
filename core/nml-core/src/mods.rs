@@ -301,6 +301,32 @@ pub fn keep_regen(r: &LiveMod, wounded: bool) -> bool {
     is_regen_grant(r) && !wounded
 }
 
+/// Live table stamps only. Captured replay bands already include movement.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SpellStamps {
+    pub movement: Option<(i64, i64)>,
+    pub range: Option<i64>,
+}
+
+/// Each member supplies its own records once. Keep the table's non-melee scope
+/// and clear each property separately when its net returns to zero.
+pub fn spell_stamps(members: &[Vec<TableMod>]) -> SpellStamps {
+    let (mut advance, mut rush, mut range) = (0_i64, 0_i64, 0_i64);
+    for r in members.iter().flatten() {
+        if table_matches(r, Role::Speed, false, false) {
+            advance = advance.wrapping_add(r.advance_in);
+            rush = rush.wrapping_add(r.rush_in);
+        }
+        if table_matches(r, Role::Range, false, false) {
+            range = range.wrapping_add(r.range_in);
+        }
+    }
+    SpellStamps {
+        movement: (advance != 0 || rush != 0).then_some((advance, rush)),
+        range: (range != 0).then_some(range),
+    }
+}
+
 /// The net of one role over the joined chain (`mods::sum`) — the unit's
 /// OWN records plus its host's, because a joined hero shares the unit's tokens.
 pub fn sum(state: &State, i: usize, role: Role, melee: bool, f: impl Fn(&LiveMod) -> i64) -> i64 {

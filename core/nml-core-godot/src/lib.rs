@@ -3790,6 +3790,17 @@ impl NmlCore {
 
     // ------------------------------------------------------------ spell records --
 
+    #[func]
+    fn spell_stamps(&self, members: VarArray) -> VarDictionary {
+        let rows: Vec<_> = members.iter_shared().map(|records| plain::table_mods(&records)).collect();
+        let stamps = nml_core::mods::spell_stamps(&rows);
+        let movement = stamps.movement.map_or_else(Variant::nil, |(advance, rush)| {
+            vdict! { "advance" => advance, "rush" => rush }.to_variant()
+        });
+        let range = stamps.range.map_or_else(Variant::nil, |inches| inches.to_variant());
+        vdict! { "movement" => &movement, "range" => &range }
+    }
+
     /// Common fields arrive normalized by SpellsRegistry. Preserve the table's insertion order.
     #[func]
     fn spell_record(&self, fields: VarDictionary, used: bool, no_live_grant: bool, rules_epoch: i64) -> VarDictionary {
