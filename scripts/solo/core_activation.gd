@@ -4876,11 +4876,13 @@ static func solo_hold_instruction(unit: GameUnit, weapons: Array, reach_in: int,
 
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
 ## the AI's picked `action`, the core's (`NmlCore.action_gate`): `{"action", "shoot", "rule"}` with `rule` the name
-## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome.
+## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome. An Aircraft
+## always Advances and, Shaken, keeps no shot (GF 3.6.1 pp. 1–2).
 static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool, with_hold: bool) -> Dictionary:
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")
-	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold)
+	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold,
+		gu.is_shaken)
 
 
 ## Relays the human move-through Strafing drop gate to `NmlCore.human_strafe_drop_open`. Decides nothing.

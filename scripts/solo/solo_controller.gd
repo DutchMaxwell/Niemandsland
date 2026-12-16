@@ -652,8 +652,8 @@ func activate_next_ai_unit() -> GameUnit:
 			_:
 				last_report = _act(unit, start)
 				if bool(start.get("idle_shaken", false)):
-					# The mandatory flight happened; a Shaken aircraft still spends the activation recovering.
-					last_report.merge({"idle_shaken": true, "shoot": false, "can_shoot": false}, true)
+					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
+					last_report["idle_shaken"] = true
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
@@ -2930,13 +2930,16 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	_move_extra = {"aircraft": true, "large": true}
 	_aircraft_move(unit, dir2, move_in)
 	_move_extra = {}
-	report["action"] = AiDecision.Action.ADVANCE
+	# The core's action limits (GF Core Rules v3.6.1 pp. 1–2, Aircraft and Shaken): Advance only, even Shaken; a
+	# Shaken aircraft stays idle after its mandatory move, so no shot.
+	var gate := CoreActivation.action_gate(unit, AiDecision.Action.ADVANCE, true, true, false)
+	report["action"] = int(gate.action)
 	report["aircraft"] = true   # main narrates "flies" and skips ground-move framing
 	report["moved"] = true
 	# Post-move targeting/shooting exactly like a ground advance: nearest valid target from the NEW
 	# position; the aircraft's own shooting suffers no penalty (the -12" applies only AGAINST it).
-	if unit.is_shaken:
-		return report   # the mandatory move happened; a Shaken aircraft still spends the turn recovering
+	if not bool(gate.shoot):
+		return report
 	var target_unit := nearest_human_unit(unit)
 	if target_unit == null:
 		return report

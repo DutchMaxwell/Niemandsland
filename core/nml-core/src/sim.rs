@@ -304,9 +304,10 @@ pub fn joined_shaken(host: bool, hero: bool) -> JoinedShaken {
 }
 
 /// GF Core Rules v3.6.1 p. 1, Shaken. Recovery requires a full idle activation.
-/// An ordinary Hold with a shot is not idle. Aircraft resolve their mandatory flight separately.
-pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool) -> bool {
-    was_shaken && kind == HOLD && !shot
+/// An ordinary Hold with a shot is not idle. `flew`: the activation was an Aircraft's
+/// mandatory Advance (p. 2 Aircraft, "even if Shaken"); without a shot it is idle too.
+pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool, flew: bool) -> bool {
+    was_shaken && !shot && (kind == HOLD || (flew && kind == ADVANCE))
 }
 
 /// First compulsory step after unit selection. Ground play and a passenger
@@ -16038,7 +16039,8 @@ fn resolve_with(
     }
 
     // --- Shaken recovery after an idle activation ---
-    if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty()) {
+    // The simulation keeps its recorded recovery: no flight counts here (a change would need a rules epoch).
+    if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty(), false) {
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {

@@ -454,8 +454,8 @@ impl NmlCore {
 
     /// The ordinary idle recovery verdict without replaying the activation or rolling dice.
     #[func]
-    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool) -> bool {
-        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
+    fn idle_shaken_recovery(&self, was_shaken: bool, kind: i64, shot: bool, flew: bool) -> bool {
+        nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot, flew)
     }
 
     /// Mandatory start before choosing a target, heading or ground action.
@@ -2959,15 +2959,18 @@ impl NmlCore {
 
     /// The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's picked `action` for the
     /// unit `profile` at `rules_epoch` (`unit::action_gate`): `{"action", "shoot", "rule"}`, `rule` "" when nothing cut
-    /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too.
+    /// it. `can_shoot`: a target is in range; `with_hold`: the hold-only limit is asked too; `shaken`: an Aircraft's
+    /// mandatory Advance keeps no shot.
     #[func]
+    #[allow(clippy::too_many_arguments)]
     fn action_gate(&mut self, profile: VarDictionary, rules_epoch: i64, action: i64, shoot: bool, can_shoot: bool,
-        with_hold: bool) -> VarDictionary {
+        with_hold: bool, shaken: bool) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let epoch = rules_epoch.max(0) as u32;
         reg.set_rules_epoch(epoch);
-        let g = nml_core::unit::action_gate(reg, &crate::plain::profile_of(&profile), epoch, action, shoot, can_shoot, with_hold);
+        let g = nml_core::unit::action_gate(reg, &crate::plain::profile_of(&profile), epoch, action, shoot, can_shoot, with_hold,
+            shaken);
         let mut d = VarDictionary::new();
         d.set("action", g.action);
         d.set("shoot", g.shoot);
