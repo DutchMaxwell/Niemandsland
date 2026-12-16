@@ -183,3 +183,47 @@ func test_the_hold_gate_opens_for_the_heros_lifted_gun_at_73() -> void:
 	var report := solo.execute_intent(intent, ActIntent.blank_report(pair[0]))
 	assert_bool(bool(report["can_shoot"])) \
 		.override_failure_message("the hero's 12\" gun + 6\" reaches the foe; the gate read the host's 12\" only").is_true()
+
+
+## GF v3.6.1 pp. 1–2 Shooting, Hero. The Alien Hives Increased Shooting Range Aura
+## contributes the +6" base rule. Isolate that bonus on the shorter gun's owner here.
+func test_joined_reach_before_the_target_cut(epoch: int, lost: bool, gun: bool, expected: int,
+		fires: bool, test_parameters := [
+			[72, false, true, 12, false],
+			[73, false, true, 16, true],
+			[72, true, false, 24, true],
+			[73, true, false, 12, false],
+			[73, true, true, 16, true],
+		]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var pair := _host_and_hero(["Increased Shooting Range"])
+	var host: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	hero.source_data.weapons[0].range_value = 10 if gun else 0
+	if lost:
+		host.source_data.weapons.append(_weapon("Lost", 24))
+		host.models[0].properties.weapons = [{"name": "Spitter"}]
+		host.models[1].properties.weapons = [{"name": "Lost"}]
+		host.models[1].is_alive = false
+	var foe := E2EBoot.make_unit(_main, 2, "Foes", [SEED + Vector3(16.5 * INCH, 0, 0)])
+	_armed(foe, _weapon("Spitter", 12), [])
+	var solo: SoloController = _main.solo_controller
+	var intent := solo.player_intent(host, AiDecision.Action.HOLD, foe)
+	assert_float(intent.shoot_range_in).is_equal(float(expected))
+	assert_bool(solo.execute_intent(intent, ActIntent.blank_report(host)).can_shoot).is_equal(fires)
+	var core := CoreActivation.rules_core()
+	assert_bool(core.has_method("joined_shoot_reach")).is_true()
+	if not core.has_method("joined_shoot_reach"):
+		return
+	var rows := []
+	for member: GameUnit in pair:
+		var guns := []
+		for w in member.source_data.weapons:
+			guns.append([w.range_value, SoloController.alive_bearers_of(member, w.name)])
+		rows.append({"alive": member.get_alive_count() > 0, "guns": guns})
+	var bonus := func(i: int): return CoreActivation.range_bonus_in(solo, pair[i])
+	var reach: int = core.joined_shoot_reach(rows, epoch, bonus)
+	assert_int(reach).is_equal(expected)
+	assert_int(core.joined_shoot_reach([], epoch, bonus)).is_equal(0)
+	intent.shoot_range_in = CoreActivation.reach_vs(solo, reach, foe)
+	assert_bool(solo.execute_intent(intent, ActIntent.blank_report(host)).can_shoot).is_equal(fires)

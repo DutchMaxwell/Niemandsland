@@ -7743,6 +7743,30 @@ pub struct ShootReach {
     pub shroud: &'static str,
 }
 
+/// Host first, then joined heroes. Each gun carries its printed reach and living
+/// bearer count. Unknown loadout (-1) is not evidence that the gun was lost.
+pub struct MemberReach {
+    pub alive: bool,
+    pub guns: Vec<(i64, i64)>,
+}
+
+/// GF v3.6.1 pp. 1–2 Shooting and Hero. Apply a member's own range grants
+/// before comparing weapons. Target penalties are applied later by shoot_reach.
+pub fn joined_shoot_reach(members: &[MemberReach], epoch: u32, mut bonus: impl FnMut(usize) -> i64) -> i64 {
+    let mut best = 0;
+    let joined = rule_on(epoch, EPOCH_73_V36);
+    for (i, member) in members.iter().enumerate() {
+        if joined && !member.alive { continue; }
+        let reach = member.guns.iter()
+            .filter(|&&(_, count)| !joined || count != 0)
+            .map(|&(range, _)| range)
+            .fold(0, i64::max);
+        if !joined { return reach + bonus(i); } // legacy host, even with no gun
+        if reach > 0 { best = best.max(reach + bonus(i)); }
+    }
+    best
+}
+
 /// DOOR-R: `si`'s range bonus, and `range_in` (plus that bonus when `with_bonus`) against `ti`, on the board `state`
 /// holds. Either side may be absent. Reads only.
 pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti: Option<usize>, range_in: f64,
