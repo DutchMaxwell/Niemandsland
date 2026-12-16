@@ -3332,6 +3332,15 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 const DISEMBARK_ZONE_IN := 6.0
 const DISEMBARK_GAP_M := 0.012   # base-edge gap inside the formation (< 1", keeps the chain linked)
 func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3 = Vector3.INF) -> Array:
+	return _exit_positions(transport, unit, exit_toward, false)
+
+
+## Solo uses the complete core formation or stays aboard. Manual exits and spills keep their placer.
+func solo_disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3) -> Array:
+	return _exit_positions(transport, unit, exit_toward, true)
+
+
+func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, solo: bool) -> Array:
 	if transport == null or unit == null:
 		return []
 	var t_model: ModelInstance = null
@@ -3361,7 +3370,7 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 	var chain: Array = [unit]
 	if unit.has_method("get_attached_heroes"):
 		chain.append_array(unit.get_attached_heroes())
-	var movers: Array = []   # [{model, r}]
+	var radii := PackedFloat64Array()
 	for c in chain:
 		var member := c as GameUnit
 		if member == null:
@@ -3371,8 +3380,8 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 			if mi.node == null or not is_instance_valid(mi.node):
 				continue
 			var sh := SeparationChecker.shape_for_model(mi)
-			movers.append({"model": mi, "r": (sh.bounding_radius() if sh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
-	if movers.is_empty():
+			radii.append(sh.bounding_radius() if sh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)
+	if radii.is_empty():
 		return []
 	var blockers: Array = []   # [{p: Vector3, r: float}] — every live base not in the moving chain
 	for g in game_units.values():
@@ -3387,11 +3396,16 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 			var osh := SeparationChecker.shape_for_model(oi)
 			blockers.append({"p": oi.node.global_position,
 				"r": (osh.bounding_radius() if osh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
+	if solo:
+		var discs := PackedFloat64Array()
+		for blocker in blockers:
+			var p: Vector3 = blocker.p
+			discs.append_array(PackedFloat64Array([p.x, p.y, p.z, blocker.r]))
+		return Array(CoreActivation.rules_core().passenger_exit(t_pos, t_r, dir_angle, radii, discs))
 	var zone_m := DISEMBARK_ZONE_IN * INCHES_TO_METERS
 	var out: Array = []
 	var placed: Array = []   # [{p, r}]
-	for mv in movers:
-		var m_r: float = float((mv as Dictionary)["r"])
+	for m_r: float in radii:
 		var found := Vector3.INF
 		var ring := 0
 		while found == Vector3.INF and ring < 6:

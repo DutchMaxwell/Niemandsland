@@ -728,7 +728,7 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	var toward: Vector3 = unit_centre(foe) if foe != null else Vector3.INF
 	# GF 3.6.1 p.2, Transport. Require a whole exit formation before unloading.
 	# The manager's fallback restores saved positions even when no formation fits.
-	var spots := army_manager.disembark_positions(tr, unit, toward)
+	var spots := army_manager.solo_disembark_positions(tr, unit, toward)
 	var ok := not spots.is_empty() and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
 	record_decision({"kind": "mission", "unit": unit.get_name(),
 		"rule": "Official Solo rules p.58: units inside transports always disembark on their first activation (if possible); the exit is an Advance move action — the shot window stays open",
