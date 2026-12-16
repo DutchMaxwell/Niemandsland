@@ -7912,11 +7912,15 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 
 ## The first click can precede the lesson card's final text wrap.
 func _position_lesson_notice() -> void:
-	if not _scenario_mode or not is_instance_valid(_solo_toast):
+	if not _scenario_mode:
 		return
 	var card := get_node_or_null("UI/LessonCard") as LessonCard
-	_solo_toast.position.y = card.get_rect().end.y + HouseStyle.GAP_ROW \
+	var lane: float = card.get_rect().end.y + HouseStyle.GAP_ROW \
 		if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
+	if is_instance_valid(_solo_toast):
+		_solo_toast.position.y = lane
+	if is_instance_valid(_plain_toast):
+		_plain_toast.position.y = lane
 
 
 ## Transient top-centre toast for AI-action attribution/outcomes (below the AI-turn banner).
@@ -11844,6 +11848,7 @@ func _show_toast(text: String) -> void:
 	label.text = text
 	_status_plate(label, STATUS_LANE_TOAST)
 	$UI.add_child(label)
+	_position_lesson_notice()
 	var tw := create_tween()
 	tw.tween_interval(3.0)
 	tw.tween_property(label, "modulate:a", 0.0, 0.7)
