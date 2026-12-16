@@ -243,3 +243,23 @@ func test_scout_phase_overlay_clears_on_phase_change_and_clear_overlay(timeout :
 	await _t.runner.simulate_frames(2)
 	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("clear_overlay must clear scout overlay").is_false()
 	assert_array(ov.scout_overlay_meshes).is_empty()
+
+
+func test_scout_phase_overlay_clear_table_dismisses_it(timeout := 120000) -> void:
+	var ov: Node3D = _t.main.terrain_overlay
+	var enemy := _t.unit("gff", 2, "Enemy", 1, 1, 0.0, 14.0)
+	var scout := _t.unit("gff", 1, "Scouts", 1, 1, 0.0, -30.0, {}, ["Scout"])
+	_t.scout_phase([enemy, scout])
+	_t.main.sync_scout_phase_overlay()
+	await _t.runner.simulate_frames(2)
+	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("Scout overlay must be active before Clear Table").is_true()
+
+	_t.main._do_clear_all()
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.game_phase)).is_equal(int(OPRArmyManager.GamePhase.DEPLOYMENT))
+	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("Clear Table must dismiss the Scout overlay").is_false()
+	assert_array(ov.scout_overlay_meshes).override_failure_message("Clear Table must remove all Scout overlay meshes").is_empty()
+
+	_t.main.sync_scout_phase_overlay()
+	await _t.runner.simulate_frames(2)
+	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("A later sync must not redraw the Scout overlay on the cleared table").is_false()

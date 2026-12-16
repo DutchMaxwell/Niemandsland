@@ -12320,6 +12320,9 @@ func _on_clear_all() -> void:
 
 func _do_clear_all() -> void:
 	object_manager.clear_all_objects()
+	_solo_deploy_fsm = {}
+	if terrain_overlay != null:
+		terrain_overlay.clear_scout_phase_overlay()
 	sync_scout_phase_overlay()
 	_clear_dice_log()
 	_solo_game_finished = false
