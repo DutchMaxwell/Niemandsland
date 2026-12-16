@@ -2260,6 +2260,13 @@ impl NmlCore {
     }
 
     #[func]
+    fn split_target_pick(&self, declared: bool, first: i64, candidate: i64) -> VarDictionary {
+        use nml_core::activation::{split_target_pick, SplitTargetPick};
+        let pick = split_target_pick(declared, first, candidate);
+        vdict! { "locked" => pick == SplitTargetPick::Locked, "duplicate_target" => pick == SplitTargetPick::Duplicate }
+    }
+
+    #[func]
     fn human_attack_outcome(&self, melee: bool, handled: bool, target_matches: bool) -> VarDictionary {
         let out = nml_core::activation::human_attack_outcome(melee, handled, target_matches);
         vdict! { "free_roll" => out.free_roll, "hold_charge" => out.hold_charge,

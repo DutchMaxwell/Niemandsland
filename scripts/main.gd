@@ -9479,14 +9479,17 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 				return true
 			# #226 SPLIT FIRE + maintainer UX (31.07.): the second pick DECLARES — both firing
 			# vectors stand on the table and the dice wait for the explicit Fire! button.
-			if _solo_target_mode.has("split_second"):
-				if battle_log != null:
-					battle_log.log_event(BattleLog.Category.GENERAL,
-						"Split fire is declared — press Fire! (or Cancel attack)")
-				return true
-			if _solo_target_mode.has("split_first"):
+			if _solo_target_mode.has("split_first") or _solo_target_mode.has("split_second"):
 				var sf: GameUnit = _solo_target_mode.get("split_first")
-				if target == sf:
+				var pick: Dictionary = CoreActivation.rules_core().split_target_pick(
+					_solo_target_mode.has("split_second"),
+					sf.get_instance_id() if is_instance_valid(sf) else 0, target.get_instance_id())
+				if pick.locked:
+					if battle_log != null:
+						battle_log.log_event(BattleLog.Category.GENERAL,
+							"Split fire is declared — press Fire! (or Cancel attack)")
+					return true
+				if pick.duplicate_target:
 					if battle_log != null:
 						battle_log.log_event(BattleLog.Category.GENERAL,
 							"Split fire: pick a DIFFERENT unit as the second target (or right-click to cancel)")
@@ -9747,12 +9750,17 @@ func _solo_split_commit() -> void:
 			"Split fire: %s fires at %s and %s (declared before rolling — %s)" % [
 			attacker.get_name(), a.get_name(), b.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))], false)
 	# The declared split through the rules core; a split the core cannot resolve becomes one free dice roll.
-	if not await CoreActivation.human_shoot_split(self, attacker, a, b, sb):
+	var handled := await CoreActivation.human_shoot_split(self, attacker, a, b, sb)
+	# If only the second group fires, the resolved target is B.
+	var outcome: Dictionary = CoreActivation.rules_core().human_attack_outcome(
+		false, handled, CoreActivation.last_target != null)
+	if not outcome.complete_and_close:
+		return
+	if outcome.free_roll:
 		CoreActivation.note_legacy(self, "human_split", attacker, [a, b])
 		_solo_human_free_roll(attacker, a, _solo_free_roll_why(attacker, [a, b]))
-	elif CoreActivation.last_target == null:
-		return   # the core refused the split: nothing was shot, the activation stays open
-	attacker.unit_properties["shot_round"] = opr_army_manager.current_round
+	if outcome.shot:
+		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
 	CoreActivation.close_session(self, attacker.unit_id)
