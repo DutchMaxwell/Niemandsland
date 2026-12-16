@@ -4479,7 +4479,25 @@ static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
 ## The core's answer for one move of `unit` on the move board `h` (`NmlCore.unit_move`, reads only; see `unit_move`).
 static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	return sc._core_node_ready().unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
+	var core: Object = sc._core_node_ready()
+	var target_id := target.unit_id if target != null else ""
+	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, band_in,
+		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
+	const CAP := SoloController.DIFFICULT_MOVE_CAP_IN
+	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP:
+		return r
+	# A final detour can cross Difficult even when the original plan was clear. Ask the activation
+	# check about the actual trails (host first, as in ai_transcript) before landing anything.
+	var positions: Array = r["units"].get(unit.unit_id, [])  # A joined hero can be the sole survivor.
+	var trails := []
+	for i in positions.size():
+		trails.append(Array(r["trails"][i]).map(func(v: Vector3) -> Vector2: return Vector2(v.x, v.z)))
+	var check: Dictionary = core.move_difficult(h, unit.unit_id, {"positions": positions, "trails": trails})
+	if not check.get("ok", false):
+		return check
+	if not check["difficult"]:
+		return r
+	return core.unit_move(h, unit.unit_id, kind, goal, target_id, CAP,
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 
 

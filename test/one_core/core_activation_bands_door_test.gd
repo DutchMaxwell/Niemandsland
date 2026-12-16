@@ -185,6 +185,8 @@ class GatherCore extends RefCounted:
 		b["rush"] = 33.0
 		return b
 
+	func move_difficult(h: int, unit: String, drop: Dictionary) -> Dictionary:
+		return real.move_difficult(h, unit, drop)
 	func unit_move(h: int, unit: String, kind: int, goal: Vector3, target: String, band: float, fast: bool,
 			guard: int, epoch: int, player: bool) -> Dictionary:
 		moves.append([h, kind, band])
