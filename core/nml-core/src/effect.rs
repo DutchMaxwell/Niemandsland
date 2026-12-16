@@ -391,10 +391,11 @@ mod tests {
             step_effect_hits(&statics, &st, "a", &args, seams, &dice, None)
         else { panic!("expected wound allocation") };
         assert_eq!(wounds, 2);
+        // Since epoch 137 the wounded Tough model must take the next wound.
         let (EffectStep::Done { wounds_landed, .. }, Some(next)) =
-            step_effect_hits(&statics, &st, "a", &args, seams, &dice, Some("slot:1,slot:2"))
+            step_effect_hits(&statics, &st, "a", &args, seams, &dice, Some("slot:1,slot:1"))
         else { panic!("expected the chosen wounds") };
-        assert_eq!((wounds_landed, &next.wounds[0]), (2, &vec![3, 2, 2]));
+        assert_eq!((wounds_landed, &next.wounds[0]), (2, &vec![3, 1, 3]));
     }
 
     #[test]
