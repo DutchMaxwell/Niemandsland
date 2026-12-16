@@ -75,12 +75,15 @@ static func warn_ambush_proximity(main: Node, gu: GameUnit) -> void:
 	main._solo_warn_ambush_proximity(gu)
 
 
-## Compare the approved formation to the actual live unit before switching the caller.
+## Enter placement with an already chosen model, as for a pending Spawn.
+static func place_spawn(main: Node, carrier: GameUnit, anchor: ModelInstance, rule: String) -> bool:
+	return await main._solo_create_rule_unit(carrier, anchor, rule, 6.0, "spawn")
+
+
+## Rejected placements have no live unit to inspect.
 static func creation(origin: String, alive: bool, size: int, accepted: bool, points: PackedVector3Array,
 		round_number: int) -> Dictionary:
 	var core := ClassDB.instantiate("NmlCore") as Object
-	if not core.has_method("rule_unit_creation"):
-		return {"missing": "rule_unit_creation"}
 	return core.call("rule_unit_creation", {"origin": origin, "anchor_alive": alive,
 		"profile_size": size, "accepted": accepted}, points, round_number, AiActRecorder.rules_epoch)
 

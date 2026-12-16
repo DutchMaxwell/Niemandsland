@@ -2946,11 +2946,12 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		pool_left += (m as ModelInstance).wounds_current
 	var final_taken := int(reg.wounds_taken) + landed
 	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
-	if not alive.is_empty() and landed >= pool_left and main._solo_combined_alive(gu) == alive.size() \
+	var lethal := landed >= pool_left
+	if not alive.is_empty() and lethal and main._solo_combined_alive(gu) == alive.size() \
 			and not main._solo_split_rules(gu).is_empty():   # Split before the last model leaves (Split: "before removing the last model")
 		if alive.size() > 1:
 			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
-		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance)
+		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, lethal)
 	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():

@@ -62,8 +62,9 @@ func _assert_split_at(anchor: Vector3, radius: float) -> void:
 	var points := PackedVector3Array()
 	for model in child.models:
 		points.append(model.node.global_position)
-	var answer := ArrivalFacade.creation("split", false, 3, true, points, _main.opr_army_manager.current_round)
-	assert_that(answer).is_equal(ArrivalFacade.created_unit(child))
+	var round_number: int = _main.opr_army_manager.current_round
+	assert_that(ArrivalFacade.created_unit(child)).is_equal({"positions": points, "origin": "split",
+		"origin_round": round_number, "activated": false, "arrived": round_number})
 	assert_int(child.get_quality()).is_equal(5)
 	for model in child.get_alive_models():
 		var mi := model as ModelInstance

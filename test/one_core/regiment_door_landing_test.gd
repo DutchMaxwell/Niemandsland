@@ -62,7 +62,7 @@ func _form(gu: GameUnit) -> Regiment:
 
 
 ## A two-model AoF:R regiment of the AI with Split(Hatchlings [3]) (the Split fixture of e2e_split_test, as a regiment).
-func _split_regiment() -> GameUnit:
+func _split_regiment(tough := false) -> GameUnit:
 	var manager: OPRArmyManager = _main.opr_army_manager
 	var army := OPRApiClient.OPRArmy.new()
 	army.army_id = "split_fixture"
@@ -80,10 +80,26 @@ func _split_regiment() -> GameUnit:
 	profile.game_system = "aofr"
 	profile.base_size_round = 25
 	profile.special_rules.assign(["Split(Hatchlings [3])"])
+	if tough:
+		profile.special_rules.append("Tough(2)")
 	var gu := manager.create_runtime_unit({"opr_unit": profile, "faction_folder": "daemons_of_change"},
 		2, [Vector3.ZERO, Vector3(0.05, 0, 0)], "fixture")
 	_form(gu)
 	return gu
+
+
+func test_a_nonlethal_hit_on_the_last_model_does_not_split(timeout := 120000) -> void:
+	var gu := _split_regiment(true)
+	SoloHarness.pooled_wounds(_main, gu, 2)
+	assert_int(gu.get_alive_count()).is_equal(1)
+	var last := gu.get_alive_models()[0] as ModelInstance
+	assert_int(last.wounds_current).is_equal(2)
+	_seed_faces([1])
+	var r: Dictionary = await CoreActivation.run_dangerous(_main, gu, 1)
+	assert_str(str(r.get("step", ""))).is_equal("done")
+	assert_int(last.wounds_current).is_equal(1)
+	assert_int(gu.get_alive_count()).is_equal(1)
+	assert_array(_main.opr_army_manager.get_all_game_units()).has_size(1)
 
 
 func test_a_dangerous_wipe_of_a_split_regiment_splits(timeout := 120000) -> void:
