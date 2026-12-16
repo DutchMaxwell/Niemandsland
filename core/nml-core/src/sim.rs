@@ -3178,7 +3178,6 @@ fn utility_targets(
 ) -> Vec<usize> {
     let own = state.player[bearer];
     let enemy = b.target == "enemy";
-    let from = geom::centre(&state.positions[bearer]);
     // The relay unit is the BUFFING hero's OWN unit (:16467, a joined hero
     // relays through its host); the waiver opens only for friendly picks at
     // the printed 12" pick range (:16469).
@@ -3205,8 +3204,7 @@ fn utility_targets(
         if b.target == "friendly_artillery" && !uc.artillery {
             continue;
         }
-        let d = (geom::length(geom::sub(from, geom::centre(&state.positions[u]))) / IN2M as f32) as f64;
-        if d > b.range_in {
+        if utility_reach_in(state, bearer, u, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
@@ -4498,8 +4496,8 @@ fn nearest_precision_target(
     best.map(|(_, u)| u)
 }
 
-/// The living enemies within the Spotter entry's range (inches, centre to
-/// centre), sight-gated by the entry's `needs_los`, in roster order with their
+/// The living enemies within the Spotter entry's range (inches,
+/// `utility_reach_in`), sight-gated by the entry's `needs_los`, in roster order with their
 /// distance - the exclusions are `utility_targets`'s own (dormant, joined).
 fn precision_candidates(
     next: &State,
@@ -4509,7 +4507,6 @@ fn precision_candidates(
     board: Option<&Terrain>,
 ) -> Vec<(f64, usize)> {
     let own = next.player[bearer];
-    let from = geom::centre(&next.positions[bearer]);
     let mut out = Vec::new();
     for u in 0..next.units() {
         if next.player[u] == own || next.alive[u] <= 0 || next.dormant[u] {
@@ -4518,7 +4515,7 @@ fn precision_candidates(
         if seams.hero_attach && next.attached_to[u].is_some() {
             continue;
         }
-        let d = (geom::length(geom::sub(from, geom::centre(&next.positions[u]))) / IN2M as f32) as f64;
+        let d = utility_reach_in(next, bearer, u, seams.rules_epoch);
         if d > b.range_in {
             continue;
         }
@@ -4599,7 +4596,6 @@ fn reposition_artillery_for(
     terrain: Option<&Terrain>,
 ) {
     let pid = next.player[bearer];
-    let from = geom::centre(&next.positions[bearer]);
     let mut arty: Option<usize> = None;
     let mut best_v = f64::NEG_INFINITY;
     for u in 0..next.units() {
@@ -4613,8 +4609,7 @@ fn reposition_artillery_for(
         if !uc.artillery {
             continue;
         }
-        let d = (geom::length(geom::sub(from, geom::centre(&next.positions[u]))) / IN2M as f32) as f64;
-        if d > REPOSITION_PICK_RANGE_IN {
+        if utility_reach_in(next, bearer, u, seams.rules_epoch) > REPOSITION_PICK_RANGE_IN {
             continue;
         }
         let v = next.alive[u] as f64 + uc.tough as f64;
@@ -5680,6 +5675,17 @@ fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f6
     } else {
         geom::dist_in(&state.positions[from], &state.positions[to])
     }
+}
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the utility
+/// buff, Precision Spotter and artillery reposition picks reach (inches) between the closest points of the two units'
+/// living bases (`range_gap_in`). Older recordings keep the unit-centre distance in f32, byte for byte.
+fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        return range_gap_in(state, &state.positions[from], from, to);
+    }
+    let d = geom::sub(geom::centre(&state.positions[from]), geom::centre(&state.positions[to]));
+    (geom::length(d) / IN2M as f32) as f64
 }
 
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
