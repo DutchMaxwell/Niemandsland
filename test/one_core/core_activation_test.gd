@@ -2107,7 +2107,7 @@ func test_free_play_rush_without_session_crosses_forest() -> void:
 	await _rush_without_session(false, true)
 
 
-func test_free_play_keeps_the_selected_radius_between_pickups() -> void:
+func test_free_play_spends_the_selected_allowance_across_pickups() -> void:
 	var was: bool = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = false
 	var u := _human("Rifles")
@@ -2117,8 +2117,8 @@ func test_free_play_keeps_the_selected_radius_between_pickups() -> void:
 	await _drag_model(_node(u), Vector2.RIGHT, 4.0)
 	var second := await _drag_model(_node(u), Vector2.UP, 4.0)
 	GraphicsSettings.enforce_movement_limit = was
-	assert_float(float(second[0])).is_equal_approx(6.0, 0.05)
-	assert_float(float(second[1])).is_equal_approx(4.0, 0.05)
+	assert_float(float(second[0])).is_equal_approx(2.0, 0.05)
+	assert_float(float(second[1])).is_equal_approx(2.0, 0.05)
 
 
 func test_a_bent_drop_within_the_soft_radius_stops_at_the_path_limit() -> void:

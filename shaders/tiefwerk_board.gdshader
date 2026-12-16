@@ -81,16 +81,27 @@ float swell(vec2 q) {
 	return 0.6 * vnoise(q * 1.5 + vec2(TIME * 0.05, TIME * 0.03)) + 0.4 * vnoise(q * 3.3 + vec2(-TIME * 0.04, TIME * 0.06));
 }
 
-// A few bubbles: a 1.25 in grid, a quarter of the cells hold one that swells, pops in a ring and flashes, then rests. x = skin and glint, y = pop ring.
-vec2 bubbles(vec2 q) {
+// A few bubbles: a 1.25 in grid, a quarter of the cells hold one. It rises out of the murk (a small dim blur that sharpens and drifts
+// to its spot, ph 0-0.3), breaks the surface as a small dome with a glint (0.3-0.45), then bursts in a thin ring that runs out and fades
+// (0.45-0.58), then rests. No filled glowing disc. x = rising blur, y = dome, z = glint, w = burst ring; tilt = the dome's normal bend.
+vec4 bubbles(vec2 q, out vec2 tilt) {
 	vec2 g = q / 1.25, id = floor(g);
 	float h = h21(id + 3.7);
 	float ph = fract(TIME * (0.12 + 0.08 * h21(id + 9.1)) + h * 7.0);
-	float d = length(g - (id + 0.3 + 0.4 * vec2(h21(id + 1.3), h21(id + 5.9)))) * 1.25;
-	float r = 0.05 + 0.13 * smoothstep(0.0, 0.45, ph);
-	float body = ph < 0.45 ? smoothstep(0.035, 0.0, abs(d - r)) + 0.5 * smoothstep(r, 0.0, d) : 0.0;
-	float pop = ph > 0.45 && ph < 0.6 ? smoothstep(0.075, 0.0, abs(d - r - (ph - 0.45) * 1.2)) * (1.0 - (ph - 0.45) / 0.15) : 0.0;
-	return step(0.75, h) * vec2(body, pop);
+	vec2 c = id + 0.3 + 0.4 * vec2(h21(id + 1.3), h21(id + 5.9));
+	float s = clamp(ph / 0.3, 0.0, 1.0);
+	vec2 v = (g - c) * 1.25 - vec2(0.06, -0.04) * (1.0 - s) * sin(TIME * 2.3 + h * 6.0);   // inches from the centre; it wobbles while it rises
+	float d = length(v);
+	float rise = ph < 0.3 ? smoothstep(0.04 + 0.08 * s, 0.0, d) * s : 0.0;
+	float r = 0.12 + 0.05 * smoothstep(0.3, 0.45, ph);
+	float dome = ph >= 0.3 && ph < 0.45 ? smoothstep(r, r * 0.8, d) : 0.0;
+	float glint = dome * smoothstep(r * 0.35, 0.0, length(v + vec2(0.3, 0.3) * r));
+	float k = (ph - 0.45) / 0.13;
+	float ring = ph >= 0.45 && ph < 0.58 ? smoothstep(0.025, 0.0, abs(d - r - k * 0.15)) * (1.0 - k) : 0.0;
+	tilt = dome * v / r;
+	float on = step(0.75, h);
+	tilt *= on;
+	return on * vec4(rise, dome, glint, ring);
 }
 
 void fragment() {
@@ -255,7 +266,9 @@ void fragment() {
 				float liquid = smoothstep(0.42, 0.8, rim + (n2 - 0.5) * 0.6);
 				float scum = smoothstep(0.5, 0.62, fbm(q * 0.9 + vec2(TIME * 0.02, TIME * 0.01) + 5.0)) * (0.5 + 0.5 * (1.0 - depth));
 				float vein = pow(1.0 - abs(2.0 * fbm(q * 1.1 + TIME * 0.03) - 1.0), 4.0);
-				vec2 bub = bubbles(q);
+				vec2 tilt;
+				vec4 bub = bubbles(q, tilt);
+				nw = normalize(nw + vec3(tilt.x, 0.0, tilt.y) * 1.2);   // the dome bends the light round it
 				vec3 bank = vec3(0.10, 0.09, 0.05) * mix(0.7, 1.3, n3);
 				vec3 deep = mix(vec3(0.04, 0.11, 0.03), vec3(0.008, 0.03, 0.02), depth);
 				alb = mix(bank, mix(deep, vec3(0.30, 0.34, 0.07) * mix(0.8, 1.2, n2), scum * 0.8), liquid);
@@ -263,7 +276,8 @@ void fragment() {
 				spec = mix(0.5, 1.0, liquid * (1.0 - scum));
 				float pulse = 0.65 + 0.35 * vnoise(q * 0.9 + TIME * 0.1);
 				emis = (mix(vec3(0.10, 0.34, 0.015), vec3(0.0, 0.05, 0.03), depth) * pulse * (1.0 - scum * 0.7) + vec3(0.1, 0.5, 0.07) * vein * 0.3) * liquid;
-				emis += (vec3(0.5, 1.0, 0.3) * bub.x * 0.5 + vec3(0.8, 1.0, 0.5) * bub.y * 0.7) * liquid;
+				alb = mix(alb, vec3(0.42, 0.50, 0.22), (bub.x * 0.7 + bub.y * 0.75) * liquid);   // a pale skin rising and on the dome
+				emis += (vec3(0.6, 1.0, 0.4) * bub.z * 1.0 + vec3(0.5, 0.9, 0.3) * bub.w * 0.35) * liquid;   // the glint and the burst ring only
 				ao = mix(0.5, 1.0, smoothstep(0.28, 0.9, rim));
 				liquid_on = true;
 			}
