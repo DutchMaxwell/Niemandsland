@@ -1,5 +1,15 @@
 use super::*;
 
+    #[test]
+    fn second_wind_rechecks_the_chosen_carrier_and_the_cap_at_commit() {
+        let pool = SecondWindPool { starting: 4, carriers: 2, fraction: 3 };
+        assert!(pool.reopen(0, None, &[2], 1).is_none());
+        assert!(pool.reopen(1, None, &[2], 2).is_none());
+        let delta = pool.reopen(1, Some(4), &[2], 2).unwrap();
+        assert_eq!(delta.uses, 2);
+        assert!(delta.used && !delta.activated && !delta.fatigued);
+    }
+
     // ------------------------------------------------- block B8: Second Wind ---
 
     /// The table's own moment: the round would otherwise CLOSE right after

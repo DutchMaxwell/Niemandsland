@@ -944,6 +944,9 @@ func test_the_table_charge_snap_is_gone() -> void:
 ## its contact-point probe end are gone, `charge_illegal_why` only words the core's clause and `_act` reads the same door.
 ## RED: bring `_charge_capped_by_difficult(` back or let either caller judge the clauses itself.
 func test_the_table_charge_gate_clauses_are_gone() -> void:
+	var gate := _span(_source(ACTIVATION), "static func charge_gate(")
+	assert_str(gate).contains(".charge_needs_probe(")
+	assert_bool(gate.contains("nearest_charge_vector(")).is_false()
 	var src := _source(CONTROLLER)
 	for gone in ["func _charge_capped_by_difficult(", "static func charge_probe_end("]:
 		assert_str(_span(src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
