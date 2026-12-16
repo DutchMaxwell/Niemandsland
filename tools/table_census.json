@@ -217,6 +217,7 @@
         "scripts/main.gd:_solo_await_resolution_idle": "waits for an open prompt to close, decides nothing",
         "scripts/main.gd:_solo_beacon_reads_of": "packs a unit's and its attached heroes' model positions and hands them with the core's beacon points to SoloController.beacon_reads_of (the core door beacon_reads); decides nothing",
         "scripts/main.gd:_solo_deploy_panel_relayout": "deployment panel: shows a prompt and relays the click",
+        "scripts/main.gd:_solo_deploy_first_hint": "formats the first mission role for the deployment prompt and log, decides nothing",
         "scripts/main.gd:_solo_deploy_side_prompt": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_drag": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_solo_deploy_ui_hide": "deployment panel: shows a prompt and relays the click",

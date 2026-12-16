@@ -4010,7 +4010,8 @@ func _on_solo_deploy_pressed() -> void:
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
-	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
+	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. Roll higher to choose a table edge. %s" %
+		_solo_deploy_first_hint(),
 		"Roll off", _solo_deploy_roll_off)
 
 
@@ -4031,18 +4032,19 @@ func _solo_deploy_roll_off() -> void:
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
-			"Deployment roll-off: you %d — NACHTMAHR %d. The winner picks a table edge and deploys first (%s) [seed %d]" % [
-			you_roll, ai_roll, OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
+			"Deployment roll-off: you %d — NACHTMAHR %d. The winner chooses a table edge. %s (%s) [seed %d]" % [
+			you_roll, ai_roll, _solo_deploy_first_hint("They deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
 	if winner_is_ai:
 		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural
-		# setup; objectives sit centre-line, so the edges are near-symmetric) and deploys first.
+		# setup; objectives sit centre-line, so the edges are near-symmetric).
 		# NACHTMAHR won: it leaves the player his own drawn zone and takes the opposite one.
 		var ai_neg_z := not _solo_human_zone_is_neg_z()
 		if _solo_mission_has_roles():
 			_solo_roles_set(solo_controller.ai_slot, SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)))
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
-				"NACHTMAHR wins %d:%d — it takes the far edge and deploys first" % [ai_roll, you_roll], true)
+				"NACHTMAHR wins %d:%d — it takes the far edge. %s" % [ai_roll, you_roll,
+				_solo_deploy_first_hint("NACHTMAHR deploys first.")], true)
 		await _solo_deploy_begin_side(ai_neg_z)
 	elif _solo_mission_has_roles():
 		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll],
@@ -4179,9 +4181,16 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 			float(_solo_army_points(atk)) / float(_solo_army_points(dfn)), _solo_points_factor()], true)
 
 
+## Mission phases override the usual roll-off order. Name the role the deployment panel will ask for.
+func _solo_deploy_first_hint(standard: String = "The winner deploys first.") -> String:
+	var phases := SoloController.deploy_phases_of(MissionCatalog.get_mission(_solo_mission_id)) if _solo_mission_has_roles() else []
+	return "The %s deploys first." % phases[0][0] if not phases.is_empty() else standard
+
+
 func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
 	# Preview the two edges while the choice is open, including on a fresh table with no zones drawn.
-	_solo_deploy_ui_show("Roll-off %d:%d — YOU win and deploy first.\nWhich deployment zone do you take?" % [you_roll, ai_roll],
+	_solo_deploy_ui_show("Roll-off %d:%d — YOU win. %s\nWhich deployment zone do you take?" % [
+		you_roll, ai_roll, _solo_deploy_first_hint("You deploy first.")],
 		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
 		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
 
@@ -17149,7 +17158,7 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.add_child(points_advice)
 	var deploy_btn := Button.new()
 	deploy_btn.text = "Start Deployment"
-	deploy_btn.tooltip_text = "%s: roll-off, the winner picks a table edge and deploys first; then alternate one unit each (hand-over by click), then the Scout phase. The roll-off winner takes round 1's first turn." % OPRApiClient.rules_cite(_solo_rules_system())
+	deploy_btn.tooltip_text = "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn." % OPRApiClient.rules_cite(_solo_rules_system())
 	deploy_btn.focus_mode = Control.FOCUS_NONE
 	deploy_btn.pressed.connect(_on_solo_deploy_pressed)
 	# Maintainer MP test: the guided deployment is a solo-game flow — in a multiplayer room
