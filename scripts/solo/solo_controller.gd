@@ -1902,12 +1902,12 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	action = int(overlay["action"])
 	do_shoot = bool(overlay["shoot"])
 	action_why = str(overlay["why"])
-	# Relentless / Indirect overlay (Solo & Co-Op AI overlays; Indirect is wave 5): a Relentless or
-	# Indirect ranged weapon with an enemy in range → Hold and shoot. The record names the trigger.
-	var hold_rule := hold_and_shoot_rule(weapons, shoot_range > 0 and enemy_dist <= float(shoot_range), unit)
+	# Keep the unit's adjusted reach for the Solo instruction (p.60). The planner can still replace this instruction.
+	var instruction := CoreActivation.solo_hold_instruction(unit, weapons, shoot_range, enemy_dist, action, do_shoot)
+	action = int(instruction["action"])
+	do_shoot = bool(instruction["shoot"])
+	var hold_rule := str(instruction["rule"])
 	if not hold_rule.is_empty():
-		action = AiDecision.Action.HOLD
-		do_shoot = true
 		action_why = "%s hold-and-shoot overlay" % hold_rule
 	# Immobile / Artillery (GF/AoF v3.5.1 p.13): "may only use Hold actions" — the tree's move is overridden
 	# to HOLD unconditionally; the unit still shoots when a target is in range (Artillery solo overlay p.57:
@@ -5047,6 +5047,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit) -> Array
 			var centre := unit_centre(member if member.models.size() > 0 else host)
 			rows.append({"host": host, "unit": member, "id": id, "tokens": member.casts_current,
 				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit,
+				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery, "blocked": blocked.has(id)})
 	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
@@ -6348,30 +6349,6 @@ static func _seg_dist(a: Vector2, b: Vector2, p: Vector2) -> float:
 		return p.distance_to(a)
 	var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
 	return p.distance_to(a + ab * t)
-
-
-## Relentless / Indirect "Hold and shoot" overlay (Solo & Co-Op AI overlays: an AI unit whose Relentless —
-## or, wave 5, Indirect — ranged weapon has an enemy in range always uses Hold and shoots instead of
-## manoeuvring). Returns the triggering rule name ("" when none) so the decision record names WHICH rule
-## overrode the tree.
-static func hold_and_shoot_rule(weapons: Array, enemy_in_range: bool, unit: GameUnit = null) -> String:
-	if not enemy_in_range:
-		return ""
-	for w in weapons:
-		var rng_in: int = int((w as Object).range_value) if (w is Object and (w as Object).get("range_value") != null) else 0
-		if rng_in <= 0:
-			continue
-		var rules: Array = (w as Object).special_rules if (w is Object and (w as Object).get("special_rules") != null) else []
-		for r in rules:
-			var s := str(r).strip_edges()
-			if GameUnit.rule_name_matches(s, "Relentless"):   # exact (NML-1112): "Relentless Mark" / "Relentless Aura" label a grant, not the rule
-				return "Relentless"
-			# The Indirect trigger's hold_and_shoot param (dead-parameter fold, twin of #1006):
-			# with no unit in scope (the pre-wave-5 callers/tests) the recorded true stands.
-			if GameUnit.rule_name_matches(s, "Indirect") and (unit == null \
-					or bool(RulesRegistry.unit_param(unit, "Indirect", "hold_and_shoot", true))):
-				return "Indirect"
-	return ""
 
 
 ## Hold-only unit rules (GF/AoF Advanced Rules v3.5.1 p.13): Immobile — "may only use Hold actions";
@@ -8287,6 +8264,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
 		"occupied": discs.call(_deploy_alt["occupied"]), "friends": discs.call(friends),
 		"enemy": discs.call(enemy_bases), "enemy_scouts": enemy_bases.map(func(o): return bool((o as Dictionary).get("scout", false))),
+		"enemy_vanguards": enemy_bases.map(func(o): return bool((o as Dictionary).get("vanguard", false))),
 		"objectives": marks, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048],
 		"rules_epoch": AiActRecorder.rules_epoch}
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -8468,9 +8446,10 @@ static func _gate_in(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, floorf(v)) else "%.1f" % v
 
 
-## Live bases of one slot's units on the table as [{"pos", "radius", "scout"}], optionally without one unit.
-## A model still on its side tray (off the table) is no deployed unit. `scout` is the core door's fact
-## (`NmlCore.deploy_scout`); filtering enemy bases for a rule belongs to the core (`NmlCore.deploy_place`).
+## Live bases of one slot's units on the table as [{"pos", "radius", "scout", "vanguard"}], optionally without one
+## unit. A model still on its side tray (off the table) is no deployed unit. `scout` and `vanguard` are the core
+## doors' facts (`NmlCore.deploy_scout`, `NmlCore.deploy_unit_kind`); filtering enemy bases for a rule belongs to
+## the core (`NmlCore.deploy_place`).
 func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
 	var out: Array = []
 	if army_manager == null:
@@ -8481,13 +8460,15 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
 		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
 			continue
 		var is_scout := unit_has_scout(gu)
+		var is_vanguard := bool(deploy_unit_kind(gu)["vanguard"])
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null and is_instance_valid(mi.node):
 				var p := mi.node.global_position
 				if absf(p.x) > half.x or absf(p.z) > half.y:
 					continue   # on the side tray
-				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi), "scout": is_scout})
+				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi), "scout": is_scout,
+						"vanguard": is_vanguard})
 	return out
 
 

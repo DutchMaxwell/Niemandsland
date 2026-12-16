@@ -5606,6 +5606,17 @@ pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> 
     )
 }
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the spell
+/// reaches (target, conduit, boost, interference, battery) run between the closest points of the two units' living
+/// bases (`range_gap_in`, inches). Older recordings keep the nearest model-centre distance (`geom::dist_in`).
+fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        range_gap_in(state, &state.positions[from], from, to)
+    } else {
+        geom::dist_in(&state.positions[from], &state.positions[to])
+    }
+}
+
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
 /// model of its whole chain, the host and its LIVING joined heroes (`gap(t)` measures one chain unit; the table's
 /// `_note_nearest_model_reach`). Older records and a lone host keep `gap(ti)`, byte for byte.
@@ -6695,7 +6706,10 @@ const SPELL_ACCUMULATOR_REACH_IN: f64 = 12.0;
 pub struct SpellLender {
     pub id: i64,
     pub tokens: i64,
+    /// Centre distance in inches, the measure below `PENDING_EPOCH_CLOSEST_BASE_MEASURING`.
     pub d: f64,
+    /// Closest-base gap in inches (GF/AoF Advanced Rulebook v3.6.0 p.5), the measure from that epoch.
+    pub gap: f64,
     pub host_live: bool,
     pub held: bool,
     pub live: bool,
@@ -6711,6 +6725,8 @@ pub struct SpellLender {
 pub fn spell_lenders(
     rows: &[SpellLender], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
 ) -> Vec<usize> {
+    let closest = rule_on(epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
+    let d = |r: &SpellLender| if closest { r.gap } else { r.d };
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
     for (i, r) in rows.iter().enumerate() {
@@ -6722,7 +6738,7 @@ pub fn spell_lenders(
         }
         // The first eligible occurrence owns the measurement even if it fails.
         let reach = if r.caster { aura_in } else { SPELL_ACCUMULATOR_REACH_IN };
-        if !seen.insert(r.id) || r.d > reach {
+        if !seen.insert(r.id) || d(r) > reach {
             continue;
         }
         if !r.same && !rule_on(epoch, crate::acts::EPOCH_73_V36) && !visible(i) {
@@ -6730,7 +6746,7 @@ pub fn spell_lenders(
         }
         found.push(i);
     }
-    found.sort_by(|&a, &b| rows[a].d.total_cmp(&rows[b].d));
+    found.sort_by(|&a, &b| d(&rows[a]).total_cmp(&d(&rows[b])));
     found
 }
 
@@ -6767,7 +6783,7 @@ fn battery_pool(
         if state.player[u] != pid || state.alive[u] <= 0 || shaken_battery_blocked(s, state.shaken[u]) || state.casts[u] <= 0 {
             continue;
         }
-        let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
+        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         if d <= SPELL_ACCUMULATOR_REACH_IN {
             found.push((u, d, state.casts[u]));
         }
@@ -6806,7 +6822,7 @@ fn caster_boost_pool(
         // only the BATTERY's lending — a Shaken real caster still lends.
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
+        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
         if d > reach {
             continue;
@@ -7186,7 +7202,7 @@ fn interference_pool(
         // its own tokens, the walk mirrors the table exactly there.
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
+        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
         if d > reach {
             continue;
@@ -10649,7 +10665,7 @@ fn best_spell_target(
             if !seen {
                 continue;
             }
-            let d = geom::dist_in(&state.positions[ou], &state.positions[ti]);
+            let d = spell_reach_in(state, ou, ti, rules_epoch);
             if d > entry.range_in + CONTROL_EPS {
                 continue;
             }
@@ -10982,7 +10998,7 @@ fn cast_origins(
         if s.spell_conduit_needs_steady && state.shaken[u] {
             continue;
         }
-        if geom::dist_in(&state.positions[si], &state.positions[u]) > s.spell_conduit_reach_in + CONTROL_EPS {
+        if spell_reach_in(state, si, u, seams.rules_epoch) > s.spell_conduit_reach_in + CONTROL_EPS {
             continue;
         }
         found.push((u, s.spell_conduit_casting_mod));
