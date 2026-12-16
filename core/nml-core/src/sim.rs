@@ -1295,6 +1295,55 @@ pub fn split_before_removal(joined_alive: i64, present: bool, parked: bool) -> L
     LastLoss { destroyed, check_split: destroyed && present && !parked }
 }
 
+/// One model of a step landing on a pooled regiment: capture slot, dead, wounds left.
+pub struct PooledModel {
+    pub slot: i64,
+    pub dead: bool,
+    pub wounds_left: i64,
+}
+
+/// GF 3.6.1 p. 1 Shooting (each wound removes one model), p. 2 Hero (the
+/// joined Hero is part of the unit) and Daemons of Change, Split ("before
+/// removing the last model"). The landing counts each capture slot once; a
+/// lethal pool keeps one model as the Split anchor until the final wound.
+/// Call once per event key with that event's rows; `core_w` is the updated
+/// per-slot baseline for the unit's next landing and its picks.
+pub struct RegimentWound {
+    pub landed: i64,
+    pub lethal: bool,
+    pub check_split: bool,
+    pub keep_wounds: i64,
+    pub final_taken: i64,
+    pub core_w: Vec<i64>,
+}
+
+pub fn regiment_split_wound(
+    core_w: &[i64], models: &[PooledModel], wounds_taken: i64, pool_left: i64,
+    alive_models: i64, joined_alive: i64, split_available: bool,
+) -> RegimentWound {
+    let mut w = core_w.to_vec();
+    let mut seen: Vec<i64> = Vec::new();
+    let mut landed = 0;
+    for model in models {
+        if seen.contains(&model.slot) || model.slot < 0 || model.slot as usize >= w.len() {
+            continue;
+        }
+        seen.push(model.slot);
+        let now = if model.dead { 0 } else { model.wounds_left };
+        landed += w[model.slot as usize] - now;
+        w[model.slot as usize] = now;
+    }
+    if landed == 0 {
+        return RegimentWound { landed, lethal: false, check_split: false, keep_wounds: -1,
+            final_taken: wounds_taken, core_w: w };
+    }
+    let lethal = landed >= pool_left;
+    let final_taken = wounds_taken + landed;
+    let check_split = alive_models > 0 && lethal && joined_alive == alive_models && split_available;
+    let keep_wounds = if check_split && alive_models > 1 { wounds_taken + pool_left - 1 } else { -1 };
+    RegimentWound { landed, lethal, check_split, keep_wounds, final_taken, core_w: w }
+}
+
 /// A melee tires unit `i` (the charger after its strike phase, the defender after its strike-back). From
 /// `EPOCH_91_JOINED_HERO_FATIGUE` the tiredness reaches every hero joined to it as well — the hero is part of the unit and
 /// carries no state of its own (the table's `_solo_set_fatigued` loops the attached heroes; `ctx_of_melee` reads each
