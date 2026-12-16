@@ -1205,6 +1205,9 @@ pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
 /// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
 pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
 
+/// GF and AoF 3.6.1 p.2, Indirect. A stationary Advance or Rush is not a declared Hold.
+pub const PENDING_EPOCH_INDIRECT_DECLARED_HOLD: u32 = 157;
+
 /// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: range and proximity run between the closest points of the
 /// closest models' bases. Older recordings keep the model-centre measures.
 pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;

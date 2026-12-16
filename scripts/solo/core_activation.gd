@@ -1990,7 +1990,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	# size or target means the core did not roll the test the table reported (a defect, reported; it then shows as a hit roll).
 	var dice := reported if owns_dangerous else 0
 	var st := {"n": 0, "open": false, "result": false, "hits": 0, "landed": 0, "announce": [], "first": dice > 0, "test": false,
-		"before": main._solo_combined_alive(target) if target != null else 0, "moved": bool(report.get("moved", false))}
+		"before": main._solo_combined_alive(target) if target != null else 0, "indirect_held": indirect_hold(kind, not bool(report.get("moved", false)))}
 	var shows := target != null and not shots.is_empty()   # a shotless activation has no volley to stage
 	var sts: Array = [st]   # split fire: one stage state per group (the first is `st`, which also holds the Dangerous test's)
 	for p in rest:
@@ -2582,10 +2582,10 @@ static func _aim_ambiguous(aim: Array) -> bool:
 ## before it skips a weapon with no attacks), and the shots that roll (attacks > 0, same order: the order of the core's
 ## hit rolls; all of them when none rolls, so the show only closes). A silent weapon has no hit roll to hang its row on,
 ## so `_present` writes them all at the first hit roll, or at the end when none rolls.
-static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, moved: bool) -> Array:
+static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, indirect_held: bool) -> Array:
 	var rolling: Array = []
 	for shot in shots:
-		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, false, moved)
+		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, indirect_uses_declaration() and indirect_granted(unit, null), indirect_held)
 		var attacks := int((d["report"] as Dictionary)["attacks"])
 		main._solo_record_shot(unit, shot["member"], target, shot["profile"], int(d["sighted"]), int(d["bearers"]),
 			int(shot["max"]), attacks, int(reach_vs(main.solo_controller, float(shot["reach"]), target)))
@@ -2657,7 +2657,7 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 	var kind := str(a.get("kind", ""))
 	# Step 42c-2: the rows at the first hit roll, or at the end; never at a refusal (the table then writes them).
 	if not st.has("rolling") and (ev == "done" or (ev == "throw" and kind == "attack")):
-		st["rolling"] = _record_shots(main, unit, target, shots, st["moved"])
+		st["rolling"] = _record_shots(main, unit, target, shots, st["indirect_held"])
 	shots = st.get("rolling", shots)
 	var n: int = st["n"]
 	var prev := str((shots[clampi(n - 1, 0, shots.size() - 1)]["profile"] as Dictionary).get("name", "weapon"))
@@ -2674,7 +2674,7 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 		# The table's own reading (`_solo_resolve_ai_volley`): Indirect fire, own or granted, tests no sight line, so its cue
 		# draws no chalk tracer (deletion blocker before PLAN_FIRST_DELETION step 35).
 		var granted := indirect_granted(unit, null)
-		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, granted, st["moved"])
+		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, granted, st["indirect_held"])
 		var pairs: Array = d["pairs"]
 		main._vfx_volley(shot["member"], target, shot["profile"],
 			pairs.slice(0, int(d["bearers"]) if int(d["bearers"]) >= 0 else pairs.size()),
@@ -4028,7 +4028,7 @@ static func note_cast(gu: GameUnit) -> void:
 ## and the transcript says the engine paid the move's Dangerous test; a placement or a shot the core refuses is not taken,
 ## its reason in `auto_refused` (the caller's free roll names it). P4.D-13c: a target with no statline is no valid
 ## target: one line, nothing shot, the session stays open (the caller returns).
-static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false) -> bool:
+static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false, declared := -1) -> bool:
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
 	auto_refused = ""
@@ -4038,7 +4038,9 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		return false
 	if main.core_door_refused(attacker):
 		return true
-	if int(main.object_manager._movement_cap) == CAP_CHARGE:
+	# Auto Hold has no movement selector button. Keep the movement mode for placement.
+	var auto_hold := auto and declared == AiDecision.Action.HOLD and indirect_uses_declaration()
+	if not auto_hold and int(main.object_manager._movement_cap) == CAP_CHARGE:
 		main._show_toast("Charge is a melee action - pick Advance or Hold to shoot.")
 		return true   # nothing was shot: the caller returns and the activation stays open
 	var mode := declared_mode(main)
@@ -4062,7 +4064,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 			t[1] = merged
 		else:
 			t.insert(1, {"t": "paid", "start": false, "dangerous": true, "beats": false})
-	t.append({"t": "intent", "kind": mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
+	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
 	var st := {"n": 0, "open": false, "result": false}
@@ -4629,6 +4631,15 @@ static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit,
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## Use the final declaration after any planner replacement. Earlier recordings keep their movement read.
+static func indirect_hold(declared: int, effective_held: bool) -> bool:
+	return bool(rules_core().indirect_hold(declared, effective_held, AiActRecorder.rules_epoch))
+
+
+static func indirect_uses_declaration() -> bool:
+	return bool(rules_core().indirect_uses_declaration(AiActRecorder.rules_epoch))
 
 
 ## DOOR-I, the rules core's Indirect sight waiver (`NmlCore.indirect_waiver`), read with no board at the live rules epoch:

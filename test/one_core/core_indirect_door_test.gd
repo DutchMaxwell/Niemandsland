@@ -60,6 +60,22 @@ func _waives(u: GameUnit, held: bool, chain := false) -> bool:
 	return CoreActivation.indirect_waives(u, held, chain)
 
 
+func test_stationary_advance_and_rush_lose_only_the_indirect_waiver() -> void:
+	var mortar := _armed(1, "human_inquisition", [], [["Mortar", 24, ["Indirect", "Limited"]]])
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 156
+	var old: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.ADVANCE)
+	AiActRecorder.rules_epoch = 157
+	var hold: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.HOLD)
+	var advance: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.ADVANCE)
+	var rush: bool = _main._solo_volley_indirect(mortar, null, AiDecision.Action.RUSH)
+	AiActRecorder.rules_epoch = epoch
+	assert_bool(old).is_true()
+	assert_bool(hold).is_true()
+	assert_bool(advance).is_false()
+	assert_bool(rush).is_false()
+
+
 ## The weapon's exact rule name waives the sight test (NML-1112); a rule that only labels a grant, a melee weapon with
 ## Indirect and a plain rifle do not.
 func test_only_a_ranged_indirect_weapon_waives_the_sight_test() -> void:

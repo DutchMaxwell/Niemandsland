@@ -7718,6 +7718,12 @@ pub struct ActionGate {
     pub rule: String,
 }
 
+/// GF and AoF 3.6.1 p.2, Indirect. Use the final declaration, including any planner
+/// replacement of the Solo instruction. Movement and other Hold rules keep their own reading.
+pub fn indirect_hold(declared: i64, rules_epoch: u32) -> Option<bool> {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD).then_some(declared == crate::sim::HOLD)
+}
+
 /// Solo p. 60, before the planner. The table checks the unit's adjusted reach once,
 /// then visits ranged weapons and their printed rules in order. A later plan may replace Hold.
 pub fn solo_hold_instruction(weapons: &[Weapon], reach_in: i64, distance_in: f64, indirect_enabled: bool,

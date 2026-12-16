@@ -1,6 +1,6 @@
 # Tasks
 
-- [ ] 1.1 After this proposal merges, first show the zero-inch Advance
+- [x] 1.1 After this proposal merges, first show the zero-inch Advance
   refusal test failing on main. Implement pending epoch 157 in the core
   and on the table without advancing either shipped epoch. Prove the
   Hold, Advance, Rush, cover and Limited cases in both games and replay

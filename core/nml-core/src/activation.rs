@@ -1364,6 +1364,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_shots = std::cell::RefCell::new(Vec::new());
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
+            tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
             }
@@ -2841,6 +2842,77 @@ mod tests {
         match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
             ActStep::Refused { index, reason } => assert_eq!((index, reason.as_str()), (2, "a rushed this activation - it cannot shoot.")),
             other => panic!("expected the O3 refusal, got {other:?}"),
+        }
+    }
+
+    fn indirect_line(reg: &mut crate::rules::Registries, system: &str, epoch: u32) -> (State, Vec<UnitStatic>) {
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.positions[1] = vec![[-0.5, 0.0, 0.0]];
+        st.positions[3] = vec![[0.6, 0.0, 0.0]];
+        st.positions[2][2][2] = 4.0 * INCHES_TO_METERS;
+        st.positions[0] = vec![[0.0; 3]];
+        let header = crate::read_act_header(&r#"{"kind":"header","knobs":{},"profiles":{
+            "a":{"unit_id":"a","name":"a","quality":2,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,
+            "caster_value":0,"base_radius":0.016,"game_system":"SYSTEM","faction_folder":"ratmen",
+            "special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},
+            "weapons":[{"name":"Mortar","range":24,"attacks":1,"count":1,"ap":0,"rules":["Indirect","Limited"]}]}}}"#
+            .replace("SYSTEM", system)).unwrap();
+        let profile = header.profiles.get("a").unwrap();
+        Rc::get_mut(&mut st.profiles).unwrap().list[0] = profile.clone();
+        statics[0] = UnitStatic::build_for(reg, profile, epoch);
+        statics[2].ctx.rules_epoch = epoch;
+        statics[0].quick_shot_active = true;
+        (st, statics)
+    }
+
+    fn indirect_screen(width: f64) -> Terrain {
+        Terrain::build(&crate::terrain::PlainTerrain {
+            sandbox: vec![crate::terrain::Obb { c: [6.0 * INCHES_TO_METERS, 0.0], he: [0.01, width],
+                yaw: 0.0, kind: crate::terrain::CONTAINER, slabs: vec![] }], ..Default::default()
+        })
+    }
+
+    // GF and AoF 3.6.1 p.2, Indirect. Exercise the table query and the actual supplied dice.
+    #[test]
+    fn indirect_requires_declared_hold_at_epoch_157() {
+        let epoch = 157;
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        for system in crate::rules::SYSTEMS {
+            let (st, statics) = indirect_line(&mut reg, system, epoch);
+            let order = crate::unit::solo_hold_instruction(&st.profile(0).weapons, 24, 8.0, true, ADVANCE, false);
+            assert_eq!((order.action, order.shoot), (HOLD, true));
+            let hidden = indirect_screen(0.2);
+            let partial = indirect_screen(0.035); // two of three models behind the container
+            let ask = |state: &State, board: &Terrain, kind, rules_epoch, hit| {
+                let mut t = vec![Begin, placed(st.positions[0].clone()), intent(kind, Some("b"))];
+                if let Some(face) = hit {
+                    t.push(Input::Faces(vec![face]));
+                }
+                volley_shots(&statics, state, "a", board,
+                    Seams { sighting: true, shelf_sight: true, moved_shoot: true, rules_epoch, ..seams() }, &t, true)
+            };
+            assert!(matches!(ask(&st, &hidden, order.action, epoch, None).0, ActStep::NeedRoll { .. }));
+            for kind in [ADVANCE, RUSH] {
+                assert!(matches!(ask(&st, &hidden, kind, epoch - 1, None).0, ActStep::NeedRoll { .. }));
+                let (step, rows) = ask(&st, &hidden, kind, epoch, None);
+                let ActStep::Done { state, volley_fired: false, .. } = step else {
+                    panic!("{system}: zero-inch action {kind} should not roll: {rows:?}");
+                };
+                assert!(rows.iter().any(|r| r.hold_lost && r.attacks == 0));
+                assert!(state.limited_used[0].is_empty());
+                let (shot, _) = ask(&state, &hidden, HOLD, epoch, Some(1));
+                let ActStep::Done { state, volley_fired: true, .. } = shot else { panic!("{system}: Hold after refusal") };
+                assert!(state.limited_used[0].contains(&"Mortar".to_string()));
+                assert!(matches!(ask(&state, &hidden, HOLD, epoch, None).0, ActStep::Done { volley_fired: false, .. }));
+            }
+            for (kind, terrain, save) in [(ADVANCE, false, 3), (RUSH, false, 3), (HOLD, false, 4), (HOLD, true, 3)] {
+                let mut visible = st.clone();
+                visible.in_cover[2] = terrain;
+                let (step, rows) = ask(&visible, &partial, kind, epoch, Some(6));
+                let ActStep::NeedRoll { target, lines, .. } = step else { panic!("{system}: visible {kind}: {rows:?}") };
+                assert_eq!(target, save, "{system}: {kind}, terrain {terrain}: {lines:?}");
+                assert_eq!(lines.iter().any(|l| l.text.contains("did not Hold")), kind != HOLD);
+            }
         }
     }
 
