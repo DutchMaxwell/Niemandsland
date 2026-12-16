@@ -16,6 +16,18 @@ use crate::combat::{block_chance_from, deadly_multiplier, deadly_regen_dealt, su
 use crate::rules::Spell;
 use crate::unit::Ctx;
 
+/// Spell text controls expiry (GF 3.6.1 Titan Lords, Shock Speed). Only missing text
+/// consults the stored fields. An explicit false overrides a stale "once" duration.
+pub fn spell_duration(text: &str, once: Option<bool>, duration: &str) -> &'static str {
+    let single_use = if text.is_empty() {
+        once.unwrap_or(duration == "once")
+    } else {
+        let lower = text.to_lowercase();
+        !lower.contains("until the end of") && lower.contains("next time")
+    };
+    if single_use { "once" } else { "round" }
+}
+
 /// Base cast roll target when the caster has no registry override.
 pub const CAST_BASE_TARGET: i64 = 4;
 
@@ -538,6 +550,19 @@ mod tests {
         assert!(caster_rule_active(true, false, false, true, false));
         assert_eq!(cast_sides(2, None, &[3, 0, 3, 1, 2]), (2, vec![1, 3]));
         assert_eq!(cast_sides(0, Some((1, 3)), &[]), (1, vec![3]));
+    }
+
+    #[test]
+    fn spell_duration_prefers_print_over_flags_and_round_over_next_time() {
+        assert_eq!(spell_duration("NeXt TiMe it applies", Some(false), "round"), "once");
+        assert_eq!(spell_duration("Next time UNTIL THE END OF the round", Some(true), "once"), "round");
+        assert_eq!(spell_duration("Target takes hits", Some(true), "once"), "round");
+        assert_eq!(spell_duration(" ", Some(true), "once"), "round");
+        assert_eq!(spell_duration("", Some(false), "once"), "round");
+        assert_eq!(spell_duration("", Some(true), "round"), "once");
+        assert_eq!(spell_duration("", None, "once"), "once");
+        assert_eq!(spell_duration("", None, "Once"), "round");
+        assert_eq!(spell_duration("", None, ""), "round");
     }
 
     /// Block B10 — the SPELL-wound regeneration leg reads

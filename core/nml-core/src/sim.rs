@@ -746,6 +746,12 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
     dealt
 }
 
+/// A wound can be assigned even when the model ignores all its damage.
+fn deadly_assignment_line(dx: i64, forced: i64) -> String {
+    let action = if forced == 1 { "wound goes" } else { "wounds go" };
+    format!("Deadly({dx}): {forced} {action} to the already-wounded Tough model first ({CITE})")
+}
+
 /// One Deadly group on `ti`: the owner's picks when the group has an allocation open, else the automatic landing.
 fn land_deadly_group(state: &mut State, ti: usize, unsaved: i64, x: i64, seams: Seams, alloc: &mut Option<AllocPicks>, forced_n: &mut i64) -> i64 {
     match alloc.as_mut() {
@@ -1009,7 +1015,7 @@ pub fn land_deadly_wounds(state: &mut State, ti: usize, unsaved: i64, deadly_x: 
     land_deadly_counted(state, ti, unsaved, deadly_x, seams, &mut 0)
 }
 
-/// `land_deadly_wounds`, plus the picks that FINISHED an already-wounded Tough model (the table's `deadly_pick` "forced"
+/// `land_deadly_wounds`, plus the picks assigned to an already-wounded Tough model (the table's `deadly_pick` "forced"
 /// flag, counted into `forced_n`): the volley line names them.
 fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64, seams: Seams, forced_n: &mut i64) -> i64 {
     let ignored = deadly_x <= 0; // an all-ignored wound (dice.rs `push_deadly_groups`): the pick happens, nothing lands
@@ -2755,6 +2761,7 @@ pub const INCREASED_SHOOTING_RANGE_MARK_IN: f64 = 6.0;
 /// "...which may immediately move by up to 9\"" (mechanics param
 /// `reposition_in: 9.0`).
 pub const REPOSITION_MOVE_IN: f32 = 9.0;
+const SHOOTING_AURA: &str = "Unstoppable when Shooting Aura";
 
 /// BLOCK B2 — the movement half of the "Utility Buff" registry primitive:
 /// Re-Position Artillery, `tray_utility_buff`,
@@ -2820,9 +2827,26 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
                 t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
             };
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA)
+                && b.name == SHOOTING_AURA
+            {
+                // An intrinsic grant. ctx_live checks the bearer at the shot, without a timed buff.
+                let unit = &statics[next.roster.profile[si]].name;
+                say(format!("{SHOOTING_AURA}: {member} grants Unstoppable to {unit} when shooting"));
+                continue;
+            }
             let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
-                say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
+                // Import already stamped the joined unit's shooting profiles. A zero-inch
+                // pick can miss the host even when its shots carry the printed grant.
+                let host = &statics[next.roster.profile[si]];
+                if bearer != si && b.name == "Rending when Shooting Aura" && b.range_in == 0.0
+                    && host.shoot.iter().any(|shot| shot.range > 0 && shot.rending)
+                {
+                    say(format!("{}: {member} grants Rending to {} when shooting", b.name, host.name));
+                } else {
+                    say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
+                }
             }
             for ti in picks {
                 let tn = statics[next.roster.profile[ti]].name.clone();
@@ -3585,13 +3609,27 @@ pub(crate) fn teleport_beat(
         && action.kind == HOLD { return false; }
     let rush_cap = rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH) && action.kind == RUSH;
     let cap_in = crate::unit::teleport_cap_in(&spec.name, rush_cap);
+    // A recorded centroid has no live mask. Only new proposals bring the original
+    // table geometry, so later placements and replay never change their clearance.
+    if let (Some([x, z]), Some(tray)) = (action.teleport, tray.as_deref_mut()) {
+        if let Some((origin, table)) = tray.feed().and_then(|f| f.teleport_space.as_deref()) {
+            let p = [x as f32, z as f32];
+            if !teleport_candidate_in_range(cap_in, *origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
+                tray.say(|| LogLine {
+                    rule: "teleport", category: Category::General, side: next.player[si], detail: None,
+                    text: format!("{}: {} keeps its position - the landing is blocked or out of range", statics[next.roster.profile[si]].name, spec.name),
+                });
+                return false;
+            }
+        }
+    }
     // REPLAY: the record's centroid, no clamp; LIVE: the probe set (the
     // ADVANCE band — a standalone Reposition act has no Rush context).
     let to = match action.teleport {
         Some(to) => Some(to),
         None if action.kind == REPOSITION => teleport_probe(
             next, si, cap_in,
-            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach),
+            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach, None),
         None => None,
     };
     let Some(to) = to else { return false; };
@@ -3643,10 +3681,50 @@ pub(crate) fn teleport_beat(
     true
 }
 
+/// Distance gate for new landings only. Preserve the probe's f32 tolerance in inches.
+/// Recorded centroids still go straight to the replay arm of teleport_beat.
+pub fn teleport_candidate_in_range(cap_in: f64, from: V3, point: V3) -> bool {
+    point != from && geom::length(geom::sub(point, from)) as f64 / IN2M <= cap_in + 1e-3
+}
+
+/// World XZ metres from the table. The provider includes ruin walls absent from
+/// the solid tier grid, which still checks each translated model independently.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TeleportClearance {
+    pub radius: f64,
+    pub walls: Vec<crate::terrain::WallSeg>,
+    pub discs: Vec<([f32; 2], f64)>,
+}
+
+pub struct TeleportObstacle {
+    pub centre: [f32; 2],
+    pub radius: f64,
+    pub own: bool,
+    pub reserve: bool,
+    pub aircraft: bool,
+    pub target: bool,
+}
+
+impl TeleportClearance {
+    /// GF 3.6.1 p.1 Movement. A charge waives only the inch, never base overlap.
+    pub fn add_model(&mut self, model: TeleportObstacle) {
+        if model.own || model.reserve || model.aircraft { return; }
+        let gap = if model.target { 0.0 } else { UNIT_SPACING_IN * IN2M };
+        self.discs.push((model.centre, model.radius + gap + self.radius));
+    }
+
+    pub fn allows(&self, p: [f32; 2]) -> bool {
+        use crate::mv::geom2::{distance_to, point_seg_distance};
+        !self.walls.iter().any(|w| point_seg_distance(p, w[0], w[1]) <= self.radius + 0.002)
+            && !self.discs.iter().any(|&(c, r)| distance_to(p, c) < r)
+    }
+}
+
 /// The bounded probe set (design §3): objective clamp, away-from-threat,
 /// first cover bearing, self-carried EV heuristic; best landing past margin.
 pub(crate) fn teleport_probe(
     next: &State, si: usize, cap_in: f64, terrain: Option<&Terrain>, hero_attach: bool,
+    table: Option<&TeleportClearance>,
 ) -> Option<[f64; 2]> {
     let from = geom::centre(&next.positions[si]);
     let chain = teleport_chain(next, si, hero_attach); // L-RF1 F7: the models the beat moves
@@ -3685,7 +3763,8 @@ pub(crate) fn teleport_probe(
     };
     let stay = ev_at(from);
     probes.iter().copied()
-        .filter(|&p| p != from && geom::length(geom::sub(p, from)) as f64 / IN2M <= cap_in + 1e-3)
+        .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
+        .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
@@ -4885,20 +4964,31 @@ fn tray_hit_and_run(
 pub struct HitAndRunAnswer {
     pub moved: bool,
     pub mixed: bool,
+    pub refusal: Option<&'static str>,
     pub rule: String,
     pub move_in: f32,
     /// (unit index, end positions in alive order) for each unit the step moved.
     pub units: Vec<(usize, Vec<[f64; 3]>)>,
 }
 
-pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> Option<HitAndRunAnswer> {
+// Harassing and the two Hit & Run halves say "after shooting" or "being in melee". An all-miss volley counts.
+fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32) -> Option<&'static str> {
+    let carries = us.hit_and_run_active || if after_shoot { us.hit_and_run_shooter_active } else { us.hit_and_run_fighter_active };
+    if attacked || !carries || !rule_on(epoch, crate::acts::PENDING_EPOCH_HIT_AND_RUN_ATTACK) {
+        return None;
+    }
+    Some(if after_shoot { "no weapon fired" } else { "no melee" })
+}
+
+pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
     if si >= state.units() {
         return None;
     }
     let us = &statics[state.roster.profile[si]];
     let mixed = hit_and_run_mixed(statics, state, si, after_shoot, seams.rules_epoch);
     let mut next = state.clone();
-    let moved = tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot);
+    let refusal = missing_attack(us, after_shoot, attacked, seams.rules_epoch);
+    let moved = refusal.is_none() && tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot);
     let (rule, move_in) = if us.hit_and_run_rule.is_empty() {
         ("Hit & Run".to_string(), HIT_AND_RUN_MOVE_IN)
     } else {
@@ -4912,7 +5002,7 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
             }
         }
     }
-    Some(HitAndRunAnswer { moved, mixed, rule, move_in, units })
+    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units })
 }
 
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
@@ -5010,34 +5100,49 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
-/// GF Human Inquisition 3.6.1, Inquisitorial Agent. Preserve the existing
-/// live host count here. The book's initial roster and all-model tests
-/// need separate replay gates.
+pub fn tracks_second_wind_start(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_START)
+}
+
+/// GF v3.6.1 Human Inquisition, Inquisitorial Agent and Martial Prowess.
+/// Reserves count at setup but cannot take the extra activation on the tray.
 #[derive(Default)]
-pub struct SecondWindPool { carriers: i64, fraction: i64 }
+pub struct SecondWindPool { pub starting: i64, carriers: i64, fraction: i64 }
 
 impl SecondWindPool {
     pub fn offer(&mut self, alive: i64, reserve: bool, attached: bool, activated: bool, used: bool, fractions: &[i64]) -> bool {
-        if alive <= 0 || reserve || attached || fractions.is_empty() { return false; }
+        if alive <= 0 || attached || fractions.is_empty() { return false; }
+        self.starting += 1;
+        if reserve { return false; }
         self.carriers += 1;
         // The largest named denominator wins, even on an already spent carrier.
         for &d in fractions { self.fraction = self.fraction.max(d); }
         activated && !used
     }
 
-    pub fn open(&self, uses: i64) -> bool {
+    pub fn open(&self, uses: i64, starting: Option<i64>) -> bool {
+        let carriers = starting.unwrap_or(self.carriers);
         let d = if self.fraction > 0 { self.fraction } else { SECOND_WIND_CAP_FRACTION };
-        uses < self.carriers / d + i64::from(self.carriers % d != 0)
+        uses < carriers / d + i64::from(carriers % d != 0)
     }
 }
 
-fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> Option<usize> {
+/// GF v3.6.1 Dark Elf Raiders, Martial Prowess: "if all models in this unit have this rule".
+/// The host's models share its profile. Check every living joined hero at setup and again at use.
+pub fn second_wind_members(epoch: u32, mut heroes: impl Iterator<Item = (i64, bool)>) -> bool {
+    !rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS)
+        || heroes.all(|(alive, carries)| alive <= 0 || carries)
+}
+
+fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epoch: u32) -> Option<usize> {
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
     for i in 0..state.units() {
         if state.player[i] != player {
             continue;
         }
+        let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
+        if !second_wind_members(epoch, heroes) { continue; }
         let fraction = statics[state.roster.profile[i]].second_wind_active.then_some(SECOND_WIND_CAP_FRACTION);
         if !pool.offer(state.alive[i], false, state.attached_to[i].is_some(), state.activated[i],
             state.second_wind_used[i], fraction.as_slice()) { continue; }
@@ -5046,7 +5151,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64) -> 
         }
     }
     let uses = if state.second_wind_round == state.round { state.second_wind_uses } else { 0 };
-    if !pool.open(uses) {
+    if !pool.open(uses, state.second_wind_start.get(&player).copied()) {
         return None;
     }
     best.map(|(i, _)| i)
@@ -5413,7 +5518,7 @@ pub(crate) fn shooting_morale_line(
     if total == 1 {
         let start = us.wounds_max.first().copied().unwrap_or(0);
         return (alive > 0 && at_or_below_half(now, start))
-            .then(|| format!("{} is at half its tough value ({now}/{start}) — morale test ({CITE})", us.name));
+            .then(|| format!("{} is at half its tough value or less ({now}/{start}) — morale test ({CITE})", us.name));
     }
     (rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES) && alive > 0 && at_or_below_half(alive, total)
         && !should_test_shooting_morale(alive_before, alive, total))
@@ -5490,7 +5595,7 @@ pub(crate) fn with_modifier_sum(mut c: Ctx, rules_epoch: u32) -> Ctx {
 }
 
 pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, melee: bool, rules_epoch: u32) -> Ctx {
-    // Exact shortcut: every grant read below needs a live record with a `grants_rule` somewhere on i's joined chain;
+    // Exact shortcut: every ledger grant read needs a live record with a `grants_rule` somewhere on i's joined chain;
     // with none, all of them answer false — walk the chain once instead of 33 times (aifix training-speed lane).
     let grants = mods::chain_has_grants(state, i);
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
@@ -5707,6 +5812,15 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // 37 — the shooting-scoped aura stops bypassing melee Regeneration).
     c.unstoppable_aura = rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA)
         && (grants && mods::granted_shooting_scoped(state, i, "Unstoppable"));
+    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA) {
+        let host = state.attached_to[i].unwrap_or(i);
+        if std::iter::once(host).chain(state.attached[host].iter().copied()).any(|u| {
+            state.alive[u] > 0 && statics[state.roster.profile[u]].utility_buffs.iter().any(|b| b.name == SHOOTING_AURA)
+        }) {
+            c.unstoppable_aura = true; // ignore outside penalties to hit
+            c.unstoppable_grant = true; // bypass Regeneration
+        }
+    }
     c.unstoppable_regen_melee = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
@@ -7600,6 +7714,37 @@ pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, targe
     (indirect && waiver) || own_grant || target_grant
 }
 
+/// The shooting fields of the table's settled action intent.
+pub struct FireIntent {
+    pub kind: i64,
+    pub shoot: bool,
+    pub quick: bool,
+    pub reach: f64,
+    pub player: bool,
+}
+
+/// Permission at the settled position, before the volley chooses weapons or rolls.
+/// A player gets the reason for a lost target but never an automatic replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostMoveFire { Direct, QuickShot, Retarget, Explain, Skip }
+
+pub fn post_move_fire(
+    intent: FireIntent,
+    gap: impl FnOnce() -> f64, sight: impl FnOnce() -> bool, waiver: impl FnOnce() -> bool,
+    granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
+) -> PostMoveFire {
+    use PostMoveFire::*;
+    let FireIntent { kind, shoot, quick, reach, player } = intent;
+    let quick_rush = quick && kind == RUSH;
+    if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
+        return if quick_rush { QuickShot } else { Direct };
+    }
+    if reach > 0.0 && !(cumbersome() && kind != HOLD) && (matches!(kind, HOLD | ADVANCE) || quick_rush) {
+        return if player { Explain } else { Retarget };
+    }
+    Skip
+}
+
 /// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolleySilence { None, NoLivingBearers, NoSighted, NoAttacks }
@@ -8560,7 +8705,7 @@ fn strike_phase_closest(
             let line = |text: String| LogLine { rule: "deadly", category: Category::Combat, side, text, detail: None };
             say_at_mark(tray, &mut at, line(format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {wdealt} wound{} dealt ({weapon})", s(wdealt))));
             if forced > 0 {
-                say_at_mark(tray, &mut at, line(format!("Deadly({dx}): {forced} wound{} finish the already-wounded Tough model first ({CITE})", s(forced))));
+                say_at_mark(tray, &mut at, line(deadly_assignment_line(dx, forced)));
             }
             if inline_on {
                 let lost: Vec<i64> = lens0.iter().zip(model_counts(next, &members)).map(|(&a, b)| a as i64 - b as i64).collect();
@@ -9831,6 +9976,16 @@ pub fn human_drop_stamps(inches: &[f64], placement: bool) -> Option<Vec<i64>> {
         rows.push(i as i64);
     }
     Some(rows)
+}
+
+/// The table already knows which models moved, including joined heroes. Stamp their owners
+/// once, in first-path order, before presentation can yield. Zero marks an unowned path.
+/// Unlike an activation, a walk can also be a pile-in. It grants no act_moved_round stamp.
+pub fn animated_move_stamps(round: i64, owners: &[i64]) -> Vec<(usize, i64)> {
+    let mut seen = std::collections::HashSet::new();
+    owners.iter().enumerate().filter_map(|(i, &owner)| {
+        (owner != 0 && seen.insert(owner)).then_some((i, round))
+    }).collect()
 }
 
 /// The table's executed-move stamp (`_solo_animate_move`): the host's `moved_round`, and from `EPOCH_94_PARITY_BATCH` the living
@@ -11145,7 +11300,7 @@ fn tray_spell_damage(
         if dealt > 0 {
             say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt)));
             if forced > 0 {
-                say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {forced} wound{} finish the already-wounded Tough model first ({CITE})", s(forced)));
+                say_rule(tray, "deadly", caster_side, || deadly_assignment_line(dx, forced));
             }
         }
     }
@@ -12111,6 +12266,11 @@ pub fn unspent_speed_feat<'a>(statics: &'a [UnitStatic], state: &State, si: usiz
     (!spent).then_some(spec)
 }
 
+/// GF Orc Marauders v3.6.1, Speed Feat. Only the final action can spend a pending feat.
+pub fn speed_feat_moves(kind: i64) -> bool {
+    matches!(kind, ADVANCE | RUSH | CHARGE)
+}
+
 /// Speed Feat (FEAT PR 1) — the band bonus THIS move earns: `+advance_mod` on
 /// an ADVANCE, `+rush_mod` on a RUSH/CHARGE (the table's `advance += adv_b;
 /// rush += rush_b; charge_reach += rush_b`, solo_controller.gd:1718-1720).
@@ -12128,14 +12288,10 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
         return 0.0;
     }
     let rounds_left = (state.rounds_total - state.round + 1).max(1);
-    if rounds_left > 2 {
+    if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }
-    match kind {
-        ADVANCE => spec.advance_mod,
-        RUSH | CHARGE => spec.rush_mod,
-        _ => 0.0,
-    }
+    if kind == ADVANCE { spec.advance_mod } else { spec.rush_mod }
 }
 
 /// Great Musician — the LIVE per-activation band bonus off this unit's own
@@ -13366,6 +13522,11 @@ pub(crate) fn band_parts(
     BandParts { base, bounding: bounding_in, vr, gs, feat, buff, grant, rapid_mark, cmd }
 }
 
+/// The printed rule (including Quick Shot Aura) or a live grant to the shooter.
+pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> bool {
+    profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resolve_with(
     statics: &[UnitStatic],
@@ -14152,8 +14313,7 @@ fn resolve_with(
     // "may shoot after using Rush actions": its move-and-shoot band becomes
     // its RUSH distance). The `moved` decline right below still applies to a
     // Quick Shot RUSH exactly as it already does to a moved ADVANCE.
-    let quick_shot_active =
-        statics[pi_s].quick_shot_active || mods::granted(&next, si, "Quick Shot");
+    let quick_shot_active = has_quick_shot(&statics[pi_s], &next, si);
     // Rules 3.6 Cumbersome (SHO-16): a unit that moved fires no volley. The key
     // is dropped here, so the Hit & Run shot leg below sees no attack either.
     let shoot_key = if fell && !shoot_key.is_empty() {
@@ -14357,10 +14517,12 @@ fn resolve_with(
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
                         if kind == RUSH && quick_shot_active {
-                            shot.log.push(format!(
-                                "Quick Shot: {} shoots after its Rush action",
-                                statics[pi_s].name
-                            ));
+                            let line = format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name);
+                            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT) {
+                                say_rule(tray, "quick_shot", next.player[si], || line.clone());
+                            }
+                            // tray twin: quick_shot
+                            shot.log.push(line);
                         }
                         if probe != si {
                             shot.log.push(format!("Hero: {} has no models left - {} fires the volley as the unit",
@@ -14795,6 +14957,8 @@ fn resolve_with(
                                 &spread.iter().map(|&(_, m)| m).collect::<Vec<i64>>(),
                                 tray,
                             );
+                            // Only the ordinary volley (including split groups), never a cast or a move-through attack.
+                            shot.volley_fired |= r.volley_fired;
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.
@@ -14883,8 +15047,7 @@ fn resolve_with(
                                     say_at_mark(tray, &mut at, line(format!(
                                         "Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt))));
                                     if forced > 0 {
-                                        say_at_mark(tray, &mut at, line(format!(
-                                            "Deadly({dx}): {forced} wound{} finish the already-wounded Tough model first ({CITE})", s(forced))));
+                                        say_at_mark(tray, &mut at, line(deadly_assignment_line(dx, forced)));
                                     }
                                     if inline_lines {
                                         let lost: Vec<i64> = lens0.iter().zip(model_counts(&next, &ia.members)).map(|(&a, b)| a as i64 - b as i64).collect();
@@ -15310,24 +15473,27 @@ fn resolve_with(
         }
     }
 
-    // --- HIT & RUN (main.gd:1075-1089), the once-per-round post-attack free
-    // move, tray path only. `hnr_attacked` mirrors main.gd's own local var
-    // exactly: computed from the DECIDED action, before it is known whether
-    // the melee actually connected — a declared CHARGE that fell short of
-    // MELEE_ENGAGE_IN still counts (main.gd never resets `report["action"]`
-    // on the early-return "falls short" branches of the former melee resolver), so this
-    // port fires on `kind == CHARGE` alone, not on a landed fight. See
-    // `tray_hit_and_run`.
+    // Hit & Run: older records step even when a declared charge fell short or a named target drew no fire.
     if dice.is_some() {
-        // BLOCK C1 — `after_shoot` is the table's own shoot leg (main.gd:
-        // 1083-1089): the SAME two terms that build `hnr_attacked`, with the
-        // melee leg (kind == CHARGE) leaving it false. No third condition.
         let shot_leg = !shoot_key.is_empty()
             && (kind == HOLD || kind == ADVANCE || (kind == RUSH && quick_shot_active));
         let hnr_attacked = shot_leg || kind == CHARGE;
         // Step 20: a human bearer's step is the player's drag (`Input::Intent { no_step }`): the core takes none.
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
-        if hnr_attacked && tray_hit_and_run(statics, &mut next, si, seams, cover, shot_leg) {
+        let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
+        let refusal = missing_attack(&statics[pi_s], shot_leg, fired || fought.is_some(), seams.rules_epoch);
+        if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[si] > 0) {
+            let us = &statics[pi_s];
+            let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
+            let text = format!("{rule}: {} stays put - {why}", us.name);
+            if let Some((tray, shot)) = dice.as_mut() {
+                shot.log.push(text.clone());
+                // The table's post-shoot call also covers activations that never reached this resolver.
+                if !shot_leg {
+                    tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
+                }
+            }
+        } else if hnr_attacked && tray_hit_and_run(statics, &mut next, si, seams, cover, shot_leg) {
             // The table's own battle-log line, main.gd:1089 — the rules-must-
             // log twin of `record_decision`'s "hit-and-run" entry. Wave 4
             // (rules-wave4-boostbases): a Boost carrier names its own spelling
@@ -15484,7 +15650,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // "arena-driver-unreachable" caveats.
     let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach, seams.rules_epoch));
     if !round_open {
-        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si]) {
+        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si], seams.rules_epoch) {
             spend_second_wind(&mut next, bi);
         }
     }
@@ -15667,6 +15833,27 @@ mod d6a_tests {
         // RED for the whole rung: answering `alive` instead of `sighted` gives
         // the count this port drew before D6a, and it is a different number.
         assert_ne!(bearer_scaled_attacks(&rifle, 5, 5, 3, None), bearer_scaled_attacks(&rifle, 5, 5, 5, None));
+    }
+
+    #[test]
+    fn post_move_fire_is_permission_before_the_volley() {
+        use PostMoveFire::*;
+        let gate = |kind, shoot, quick, gap_in, sight, waiver, grant, cumbersome, player| {
+            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player };
+            post_move_fire(intent, || gap_in, || sight, || waiver, || grant, || cumbersome)
+        };
+        assert_eq!(gate(ADVANCE, true, false, 12.0, true, false, false, false, false), Direct);
+        assert_eq!(gate(HOLD, true, false, 11.0, false, true, false, true, false), Direct);
+        assert_eq!(gate(ADVANCE, true, false, 11.0, false, false, true, false, false), Direct);
+        assert_eq!(gate(ADVANCE, true, false, 11.0, false, false, false, false, false), Retarget);
+        assert_eq!(gate(HOLD, true, false, 12.1, true, false, false, false, true), Explain);
+        assert_eq!(gate(ADVANCE, false, false, 11.0, true, false, false, true, false), Skip);
+        assert_eq!(gate(RUSH, false, true, 11.0, true, false, false, false, true), QuickShot);
+        assert_eq!(gate(RUSH, false, false, 11.0, true, false, false, false, false), Skip);
+        assert_eq!(gate(CHARGE, false, false, 11.0, true, false, false, false, false), Skip);
+        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false };
+        assert_eq!(post_move_fire(unarmed, || panic!(), || panic!(),
+            || panic!(), || panic!(), || panic!()), Skip);
     }
 
     #[test]

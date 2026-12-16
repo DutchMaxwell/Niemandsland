@@ -234,3 +234,41 @@ func _source_files(dir: String) -> Array:
 	for d in DirAccess.get_directories_at(dir):
 		out.append_array(_source_files(dir.path_join(d)))
 	return out
+
+
+class BlueOnlineSeat:
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return 1
+
+
+func test_loaded_units_tab_follows_the_human_not_the_offline_peer(ai: int, test_parameters := [[1], [2]]) -> void:
+	var profile := _profile()
+	profile.name = "Red squad"
+	var red: GameUnit = _main.opr_army_manager.create_runtime_unit({"opr_unit": profile}, 2,
+		[Vector3(-0.2, 0, 0.2), Vector3(-0.24, 0, 0.2)], "spawn")
+	var red_id := red.unit_id
+	_main.solo_ai_slots = {ai: true}
+	var blue_id := await _unit_through_save_and_fresh_load()
+	var dock: UnitDock = _main.unit_dock
+	assert_array(dock._cards.keys()).is_equal([red_id if ai == 1 else blue_id])
+	# The assigned online seat still wins even if a solo designation is present.
+	var real_net = dock.network_manager
+	dock.network_manager = BlueOnlineSeat.new()
+	dock.rebuild()
+	assert_array(dock._cards.keys()).is_equal([blue_id])
+	dock.network_manager = real_net
+	await E2EBoot.settle(get_tree())
+
+
+func test_changing_the_computer_seat_refreshes_the_units_tab() -> void:
+	var blue_id := await _unit_through_save_and_fresh_load()
+	var red: GameUnit = _main.opr_army_manager.create_runtime_unit({"opr_unit": _profile()}, 2,
+		[Vector3(-0.2, 0, 0.2), Vector3(-0.24, 0, 0.2)], "spawn")
+	var dock: UnitDock = _main.unit_dock
+	assert_bool(dock._cards.has(blue_id)).is_true()
+	preload("res://test/support/roll_off_facade.gd").new(_main).tick_ai(1)
+	await E2EBoot.settle(get_tree())
+	assert_array(dock._cards.keys()).is_equal([red.unit_id])

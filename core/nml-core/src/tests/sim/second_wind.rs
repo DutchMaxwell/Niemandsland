@@ -68,11 +68,11 @@ use super::*;
         statics[2].second_wind_active = true;
         st.activated[0] = true;
         st.activated[2] = true;
-        let picked = second_wind_candidate(&statics, &st, st.player[0]).expect("a candidate exists");
+        let picked = second_wind_candidate(&statics, &st, st.player[0], 149).expect("a candidate exists");
         assert_eq!(picked, 2, "\"b\" (alive 3) outranks \"a\" (alive 2)");
         spend_second_wind(&mut st, picked);
         assert!(
-            second_wind_candidate(&statics, &st, st.player[0]).is_none(),
+            second_wind_candidate(&statics, &st, st.player[0], 149).is_none(),
             "cap reached this round — \"a\" is still eligible and unused, but capped"
         );
     }
@@ -90,7 +90,7 @@ use super::*;
         spend_second_wind(&mut st, 0); // round 0's one grant (cap = ceil(2/3) = 1)
         st.round += 1;
         st.activated[2] = true; // "b" enters round 1 already-activated, unused
-        assert_eq!(second_wind_candidate(&statics, &st, st.player[0]), Some(2));
+        assert_eq!(second_wind_candidate(&statics, &st, st.player[0], 149), Some(2));
     }
 
     // --- TEST WAVE (2026-09-14, D-PROOF) — the alias's NUMBER pin: the
@@ -128,7 +128,7 @@ use super::*;
         assert!(next.second_wind_used[0]);
         assert_eq!(next.second_wind_uses, 1, "uses_per_game 1: the first grant");
         assert!(
-            second_wind_candidate(&statics, &next, next.player[0]).is_none(),
+            second_wind_candidate(&statics, &next, next.player[0], 149).is_none(),
             "once per GAME: the spent carrier is never picked again"
         );
     }
@@ -167,7 +167,7 @@ use super::*;
         let (next, _) = run_buff(&st, &statics, &buff_action(None), 11);
         assert!(next.second_wind_used[0], "the grant is spent by its own activation");
         assert!(
-            second_wind_candidate(&statics, &next, next.player[0]).is_none(),
+            second_wind_candidate(&statics, &next, next.player[0], 149).is_none(),
             "uses_per_game 1: the spent carrier is never picked again"
         );
 
@@ -188,16 +188,38 @@ use super::*;
             s.second_wind_active = true;
         }
         st4.activated = vec![true, true, true, true];
-        let picked = second_wind_candidate(&statics4, &st4, 0)
+        let picked = second_wind_candidate(&statics4, &st4, 0, 149)
             .expect("four carriers, cap 2: a candidate exists");
         spend_second_wind(&mut st4, picked);
-        let picked2 = second_wind_candidate(&statics4, &st4, 0)
+        let picked2 = second_wind_candidate(&statics4, &st4, 0, 149)
             .expect("ceil(4 / 3) = 2: the second grant goes");
         spend_second_wind(&mut st4, picked2);
         assert!(
-            second_wind_candidate(&statics4, &st4, 0).is_none(),
+            second_wind_candidate(&statics4, &st4, 0, 149).is_none(),
             "ceil(4 / 3) = 2 — the third grant is refused this round"
         );
+    }
+
+    #[test]
+    fn second_wind_replays_the_starting_count_only_from_147() {
+        let ledger = serde_json::from_str(r#"{"second_wind_start":4,"second_wind_uses":1,"second_wind_used":true}"#).unwrap();
+        for epoch in [146, 147] {
+            let (mut st, mut statics) = buff_line();
+            st.player.fill(0);
+            st.attached_to = Rc::new(vec![None; 4]);
+            st.activated.fill(true);
+            st.alive = vec![1, 1, 1, 0];
+            for s in &mut statics { s.second_wind_active = true; }
+            crate::io::fold_ledger(&mut st, 0, &ledger, epoch, 1, false, -1);
+            assert_eq!(st.second_wind_uses, i64::from(epoch == 147));
+            if epoch == 146 { spend_second_wind(&mut st, 0); }
+            let second = second_wind_candidate(&statics, &st, 0, epoch);
+            assert_eq!(second, if epoch == 146 { None } else { Some(1) });
+            if let Some(i) = second {
+                spend_second_wind(&mut st, i);
+                assert_eq!(second_wind_candidate(&statics, &st, 0, epoch), None);
+            }
+        }
     }
 
     #[test]
@@ -208,5 +230,24 @@ use super::*;
         assert!(pool.offer(2, false, false, true, false, &[2]));
         assert!(!pool.offer(2, true, false, true, false, &[2]));
         assert!(!pool.offer(2, false, true, true, false, &[2]));
-        assert!(pool.open(0) && !pool.open(1));
+        assert!(pool.open(0, None) && !pool.open(1, None));
+    }
+
+    #[test]
+    fn second_wind_checks_the_living_joined_hero_from_150() {
+        for rules_epoch in [149, 150] {
+            for shares in [false, true] {
+                let (mut st, mut statics) = buff_line();
+                statics[0].second_wind_active = true;
+                statics[1].second_wind_active = shares;
+                st.activated = vec![false, true, true, true];
+                let seams = Seams { rules_epoch, hero_attach: true, ..Default::default() };
+                let (next, _) = resolve_stochastic_tray_on_board(
+                    &statics, &st, &buff_action(None), &crate::terrain::Terrain::default(),
+                    seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11),
+                ).unwrap();
+                assert_eq!(next.second_wind_used[0], shares || rules_epoch == 149, "{rules_epoch} {shares}");
+                assert!(!next.second_wind_used[1]);
+            }
+        }
     }

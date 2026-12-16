@@ -230,6 +230,8 @@ func _show_table_setup(host_settings: Dictionary = {}) -> void:
 	if is_instance_valid(_table_setup):
 		return
 	_table_setup = TableSizeDialog.new()
+	if view.page_open is OnlineHub:
+		_table_setup.return_page = "Play online"
 	_table_setup.online = not host_settings.is_empty()   # Create room: online stays Manual
 	_table_setup.layout_step = true   # step 04, "Lay out the table"
 	_table_setup.selected_system = GameSystem.default_pick()   # the last pick; the dialog applies it in _ready
@@ -299,7 +301,7 @@ func _on_table_setup_cancelled() -> void:
 	_table_setup.queue_free()
 	_table_setup = null
 	view.show()
-	var hub := view.page_open as OnlineHub   # "Back to main menu" of an online setup returns to the hub
+	var hub := view.page_open as OnlineHub
 	(hub.prepare_button if hub != null else start_battle_btn).grab_focus()
 
 
@@ -687,16 +689,19 @@ func _transition_to_game() -> void:
 		get_tree().change_scene_to_file(GAME_SCENE)  # fallback: no progress, but works
 		return
 	var progress: Array = []
+	var loaded := 0.0
 	while true:
 		var status := ResourceLoader.load_threaded_get_status(GAME_SCENE, progress)
 		if status == ResourceLoader.THREAD_LOAD_LOADED:
-			overlay.set_progress(1.0)
+			overlay.set_progress(TableRevealGate.loading_progress(1.0))
 			get_tree().change_scene_to_packed(ResourceLoader.load_threaded_get(GAME_SCENE))
 			return
 		if status != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			get_tree().change_scene_to_file(GAME_SCENE)  # failed/invalid -> fallback
 			return
-		overlay.set_progress(progress[0] if progress.size() > 0 else 0.0)
+		if not progress.is_empty():
+			loaded = maxf(loaded, progress[0])
+		overlay.set_progress(TableRevealGate.loading_progress(loaded))
 		await get_tree().process_frame
 
 

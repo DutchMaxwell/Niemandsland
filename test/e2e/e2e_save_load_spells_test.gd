@@ -89,3 +89,56 @@ func test_a_loaded_save_replaces_the_previous_games_spell_lists() -> void:
 			+ "the loaded table's caster of player 1") \
 		.is_empty()
 	await E2EBoot.settle(get_tree())
+
+
+func _place(name_on_card: String, slot: int, pos: Vector3) -> GameUnit:
+	var profile := OPRApiClient.OPRUnit.new()
+	profile.name = name_on_card
+	profile.size = 1
+	profile.quality = 4
+	profile.defense = 4
+	profile.base_size_round = 32
+	profile.base_width_mm = 32
+	profile.base_depth_mm = 32
+	profile.game_system = "gf"
+	if slot == 1:
+		profile.special_rules.assign(["Caster(1)"])
+	return _main.opr_army_manager.create_runtime_unit(
+		{"opr_unit": profile, "faction_folder": "robot_legions"}, slot, [pos], "spawn")
+
+
+func test_reloading_while_aiming_releases_the_mouse_and_the_old_spell_preview(timeout := 60000) -> void:
+	SoloHarness.start(_main)
+	var mgr: OPRArmyManager = _main.opr_army_manager
+	mgr.game_phase = OPRArmyManager.GamePhase.PLAYING
+	mgr.current_round = 1
+	mgr.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var caster := _place("Caster", 1, Vector3.ZERO)
+	var tank := _place("Tank", 2, Vector3(0.18, 0, 0))
+	_place("Scout", 2, Vector3(0, 0, 0.18))
+	caster.casts_current = 1
+	await _runner.simulate_frames(3)
+	assert_bool(CoreActivation.open_session(_main, caster)).is_true()
+	_main.solo_begin_cast(caster)
+	await _runner.simulate_frames(3)
+	for button in _main.find_children("*", "Button", true, false):
+		if button.text.begins_with("Triangulation Bots") and not button.disabled:
+			button.pressed.emit()
+			break
+	await _runner.simulate_frames(3)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(caster)
+	assert_bool(_main.solo_owns_mouse()).is_true()
+	assert_bool(_main.range_ring_controller.has_spell_preview()).is_true()
+	var path := _tmp_save_path()
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	assert_bool(_main.solo_owns_mouse()).is_true()
+	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
+	await _runner.simulate_frames(4)
+	var restored: GameUnit = mgr.get_game_unit_by_id(caster.unit_id)
+	assert_object(mgr.get_game_unit_by_id(tank.unit_id)).is_not_null().is_not_same(tank)
+	assert_bool(CoreActivation.session_open(caster.unit_id)).is_false()
+	assert_int(restored.casts_current).is_equal(1)
+	assert_bool(_main.solo_owns_mouse()).is_false()
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	assert_bool(_main.range_ring_controller.has_spell_preview()).is_false()
+	await E2EBoot.settle(get_tree())

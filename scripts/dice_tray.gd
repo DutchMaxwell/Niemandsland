@@ -226,6 +226,15 @@ func set_die_color_tag(index: int, tag: int) -> void:
 func per_dice_result() -> Dictionary:
 	return _result
 
+
+## Forget a completed roll without emitting roll signals or changing the dice count.
+func clear_result() -> void:
+	if _rolling:
+		return   # a live roll still owes its caller a result
+	_result = {}
+	_show_resting_dice()
+
+
 # === Private: roll lifecycle ===
 
 func _finalize_roll() -> void:

@@ -67,11 +67,18 @@ func test_mid_activation_save_restores_the_activation_start(timeout := 120000) -
 	assert_bool((plain["game_state"] as Dictionary).has("core_activation_restart")) \
 		.override_failure_message("a save outside an activation carried the restart marker").is_false()
 	assert_that(plain["game_units"]).is_equal(JSON.parse_string(JSON.stringify(_main.save_manager._serialize_game_units())))
+	_main.battle_log.on_round_advanced(2)
 	_main.save_manager._deserialize_game_state(saved["game_state"])
 	_main._on_load_completed(0)
 	var restart_lines: int = _main.battle_log.entries().filter(func(e: Dictionary) -> bool:
 		return str(e["text"]) == "Saver: the activation restarts from its start.").size()
 	assert_int(restart_lines).override_failure_message("the load wrote no (or not exactly one) restart line").is_equal(1)
+	assert_bool(_main.battle_log.entries().any(func(e: Dictionary) -> bool:
+		return "the activation restarts" in str(e["text"]) and e["round"] == 1)).is_true()
+	_main.battle_log.on_unit_activated("Saver", "You")
+	assert_int(_main.battle_log.entries()[-1]["round"]).is_equal(1)
+	assert_bool(_main.battle_log.entries().any(func(e: Dictionary) -> bool:
+		return "Round 2" in str(e["text"]) and e["round"] == 2)).is_true()
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("the loaded activation is still open").is_false()
 	_main.save_manager.note_activation_start("AiUnit")   # the AI body's start (no session)
 	assert_int(_main.save_manager.save_game(path)).is_equal(OK)

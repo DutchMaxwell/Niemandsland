@@ -167,3 +167,74 @@ func test_below_the_skirmish_catalogue_epoch_an_aura_does_not_pick() -> void:
 	assert_str(CommandPicks.toggle(_main, cmd, a, "Piercing Assault Aura")).is_equal("Piercing Assault Aura does not pick the units it reaches")
 	assert_dict(cmd.unit_properties.get("aura_picks", {})).is_empty()
 	AiActRecorder.rules_epoch = was
+
+
+func test_deployment_owner_and_aura_only_click() -> void:
+	var aura := "Piercing Charge Aura"
+	var bearer := _unit(1, "Leader", 0.0, [aura])
+	var friend := _unit(1, "Scout", 3.0, [])
+	var cmd := _unit(1, "Herd", 5.0, ["Banner", aura])
+	var ai := _unit(2, "Guest", 8.0, ["Musician"])
+	assert_str(CommandPicks.refusal(_main, ai)).is_equal("only Guest's owner picks its command")
+	var network = _main.network_manager
+	var peer = auto_free(preload("res://test/e2e/recording_net.gd").new())
+	peer.my_slot = 2
+	_main.network_manager = peer
+	assert_str(CommandPicks.refusal(_main, cmd)).is_equal("only Herd's owner picks its command")
+	assert_str(CommandPicks.refusal(_main, bearer, aura)).is_equal("only Leader's owner picks its command")
+	_main.network_manager = network
+	assert_str(CommandPicks.refusal(_main, bearer, aura)).is_empty()
+	CommandPicks.begin(_main, bearer, aura)
+	assert_object(CommandPicks.picking).is_same(bearer)
+	# The armed aura still passes through the default command guard on a table click.
+	assert_bool(CommandPicks.take_click(_main, friend)).is_false()
+	assert_object(CommandPicks.picking).is_null()
+	assert_array(CommandPicks.list_of(bearer, aura)).is_empty()
+	CommandPicks.begin(_main, cmd, aura)
+	assert_bool(CommandPicks.take_click(_main, friend)).is_true()
+	assert_object(CommandPicks.picking).is_same(cmd)
+	assert_array(CommandPicks.list_of(cmd, aura)).is_equal([friend.unit_id])
+	assert_bool(CommandPicks.take_click(_main, cmd)).is_false()
+	assert_object(CommandPicks.picking).is_null()
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	assert_str(CommandPicks.refusal(_main, ai)).is_equal("command picks are chosen at deployment and stay for the battle")
+
+
+func test_recipient_order_reaches_the_peer_and_survives_reload() -> void:
+	var aura := "Piercing Charge Aura"
+	var cmd := _unit(1, "Herd", 0.0, ["Banner", aura])
+	var a := _unit(1, "Alpha", 3.0, [])
+	var b := _unit(1, "Beta", 6.0, [])
+	var c := _unit(1, "Gamma", 9.0, [])
+	var dead := _unit(1, "Lost", 12.0, [])
+	for model in dead.models:
+		model.is_alive = false
+	var network = _main.network_manager
+	var net = auto_free(preload("res://test/e2e/recording_net.gd").new())
+	_main.network_manager = net
+	net.army_manager = auto_free(OPRArmyManager.new())
+	var peer := GameUnit.from_dict(cmd.to_dict())
+	net.army_manager.game_units[peer.unit_id] = peer
+	for rule in ["", aura]:
+		var key := "command_picks" if rule == "" else "aura_picks"
+		for row in [[cmd, null], [dead, null], [a, [a.unit_id]], [b, [a.unit_id, b.unit_id]],
+				[c, null], [a, [b.unit_id]], [a, [b.unit_id, a.unit_id]]]:
+			net.sent.clear()
+			_lines.clear()
+			var line := CommandPicks.toggle(_main, cmd, row[0], rule)
+			var frames: Array = net.sent.filter(func(f): return f.m == "sync_unit_property")
+			if row[1] == null:
+				assert_array(frames).is_empty()
+				assert_array(_lines).is_empty()
+				assert_str(line).contains("already reaches two" if row[0] == c else "only another living friendly")
+			else:
+				assert_int(frames.size()).is_equal(1)
+				assert_array(_lines).is_equal([line])
+				assert_array(CommandPicks.list_of(cmd, rule)).is_equal(row[1])
+				for f in frames:
+					assert_str(f.a[1]).is_equal(key)
+					net.sync_unit_property.callv(f.a)
+			assert_array(CommandPicks.list_of(peer, rule)).is_equal(CommandPicks.list_of(cmd, rule))
+		var loaded := GameUnit.from_dict(JSON.parse_string(JSON.stringify(cmd.to_dict())))
+		assert_array(CommandPicks.list_of(loaded, rule)).is_equal([b.unit_id, a.unit_id])
+	_main.network_manager = network

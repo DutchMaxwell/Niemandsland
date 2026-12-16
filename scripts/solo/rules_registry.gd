@@ -214,12 +214,13 @@ static func base_rule_name(rule: String) -> String:
 ## fields it (system-scoped; no cross-system bleed). Falls back to the plain rule check when the
 ## map is absent (test/dev builds without assets).
 static func unit_rule_active(unit: GameUnit, rule_name: String) -> bool:
-	if unit == null or not unit.has_special_rule(rule_name):
+	if unit == null:
 		return false
-	var m := map_for(system_of_unit(unit))
-	if m.is_empty():
-		return true
-	return has_primitive(system_of_unit(unit), faction_of_unit(unit), rule_name)
+	# Keep the loader lazy. Unprinted rules never register a book or fold an unknown system.
+	var printed := unit.has_special_rule(rule_name)
+	var missing := printed and map_for(system_of_unit(unit)).is_empty()
+	var registered := printed and not missing and has_primitive(system_of_unit(unit), faction_of_unit(unit), rule_name)
+	return CoreActivation.rules_core().printed_rule_active(printed, missing, registered)
 
 
 ## The numeric rating of a rule string ("Retaliate(3)" -> 3; `fallback` when unrated).
@@ -239,28 +240,17 @@ static func rule_rating(rule: String, fallback: int = 0) -> int:
 ## Returns [{name, params, rating}]. Empty when the unit or map is absent (callers keep their
 ## name-based fallbacks, so missing data never breaks wave-1..6 behaviour).
 static func unit_rules_of_primitive(unit: GameUnit, primitive: String) -> Array:
-	var out: Array = []
-	if unit == null or primitive.is_empty():
-		return out
+	if unit == null:
+		return []
 	var system := system_of_unit(unit)
 	var faction := faction_of_unit(unit)
-	var seen := {}
-	var raws: Array = []
-	for r in unit.get_special_rules():
-		raws.append(str(r) if r is String else str((r as Dictionary).get("name", "")))
-	for granted_list in (unit.unit_properties.get("item_grants", {}) as Dictionary).values():
-		for granted in granted_list:
-			raws.append(str(granted))
-	for raw in raws:
-		var n := base_rule_name(str(raw))
-		if n.is_empty() or seen.has(n):
-			continue
-		seen[n] = true
-		var entry := lookup(system, faction, n)
-		var p: Variant = entry.get("primitive")
-		if p is String and str(p) == primitive:
-			out.append({"name": n, "params": entry.get("params", {}), "rating": rule_rating(str(raw))})
-	return out
+	# The binding accepts untyped arrays. Imported units may store Array[String] or typed grant lists.
+	var printed: Array = []
+	printed.assign(unit.get_special_rules())
+	var grants: Array = []
+	grants.assign((unit.unit_properties.get("item_grants", {}) as Dictionary).values())
+	var read := func(n: String) -> Dictionary: return lookup(system, faction, n)
+	return CoreActivation.rules_core().rules_primitive_rows(printed, grants, primitive, read)
 
 
 ## The BOOK entry name a unit carries for `primitive` (e.g. "Versatile Expert"), primitive when none.

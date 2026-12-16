@@ -908,7 +908,7 @@ func _slider_with_value(slider: HSlider, value_label: Label) -> HBoxContainer:
 
 ## Takes away the help line that was hung under `control` (the row carries its own).
 func _drop_help_line(control: Node) -> void:
-	var old: Variant = control.get_meta("help_line", null)
+	var old: Variant = control.get_meta("help_line", false)
 	if old is Node and is_instance_valid(old):
 		(old as Node).get_parent().remove_child(old)
 		(old as Node).queue_free()

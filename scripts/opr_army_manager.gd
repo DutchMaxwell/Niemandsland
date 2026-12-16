@@ -2435,6 +2435,8 @@ func set_game_phase(phase: int) -> void:
 	phase = clampi(phase, GamePhase.DEPLOYMENT, GamePhase.PLAYING)
 	if game_phase == phase:
 		return
+	if phase == GamePhase.PLAYING and CoreActivation.rules_core().tracks_second_wind_start(AiActRecorder.rules_epoch):
+		SoloController.capture_second_wind_start(self)
 	game_phase = phase
 	game_phase_changed.emit(phase)
 
@@ -2443,6 +2445,28 @@ func set_game_phase(phase: int) -> void:
 ## touched here — there is no round 0), so this just opens the round. No-op if already playing.
 func start_game() -> void:
 	set_game_phase(GamePhase.PLAYING)
+
+
+## A confirmed local replacement retires just this seat. Models live under the
+## object manager, so replacing the army tray alone leaves them in play.
+func retire_army(player_id: int) -> void:
+	for unit in armies[player_id].units:
+		var gu := get_game_unit(unit)
+		if gu != null:
+			game_units.erase(gu.unit_id)
+			var regiment: Regiment = regiments.get(gu.unit_id)
+			if regiment != null and is_instance_valid(regiment.tray):
+				object_manager._remove_from_selection(regiment.tray)
+				regiment.tray.queue_free()
+			regiments.erase(gu.unit_id)
+		for model in unit_to_models.get(unit, []):
+			model_to_unit.erase(model)
+			if is_instance_valid(model):
+				object_manager._remove_from_selection(model)
+				model.queue_free()
+		unit_to_models.erase(unit)
+		unit_to_game_unit.erase(unit)
+	_session_spells.erase(player_id)
 
 
 ## Clear all armies and spawned models

@@ -82,3 +82,38 @@ func test_an_own_slot_is_never_an_engine_enemy(timeout := 120000) -> void:
 	var p1 := _register(1, "Rifles", Vector3(-0.3, 0.0, 0.0))
 	_set_level(RulesAutomation.Level.AUTOMATIC)
 	assert_bool(_main._engine_enemy(p1, p1)).is_false()
+
+
+func test_target_list_and_picker_refusal_order(timeout := 120000) -> void:
+	var p1 := _register(1, "First", Vector3.ZERO)
+	var ally := _register(1, "Ally", Vector3.LEFT)
+	var p2 := _register(2, "Second", Vector3.RIGHT)
+	var dead := _register(2, "Dead", Vector3.BACK)
+	for model in dead.models:
+		model.is_alive = false
+	var reserve := _register(2, "Reserve", Vector3.FORWARD)
+	reserve.unit_properties["ambush_reserve"] = true
+	_set_level(RulesAutomation.Level.AUTOMATIC)
+	var ids := func() -> Array:
+		var result := []
+		for unit in [null, p1, ally, dead, p2, reserve]:
+			if SoloHarness.engine_enemy(_main, p1, unit):
+				result.append(unit.unit_id)
+		return result
+	p2.is_activated = true
+	assert_array(ids.call()).is_equal([p2.unit_id])
+	for spent in [true, false]:
+		p2.is_activated = spent
+		var previous: int = _main.battle_log.entries().size()
+		await _main.solo_begin_targeting(p2, true)
+		assert_object(SoloHarness.targeting_unit(_main)).is_null()
+		assert_int(_main.battle_log.entries().size()).is_greater(previous)
+		assert_str(str(_main.battle_log.entries().back().text)).contains(
+				"already activated" if spent else "It is P1's turn")
+	await _main.solo_begin_targeting(p1, true)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(p1)
+	assert_object(_main.get_node_or_null("UI/FightTargetHint")).is_not_null()
+	SoloHarness.end_targeting(_main)
+	_main.solo_ai_slots = {2: true}
+	assert_array(ids.call()).is_equal([dead.unit_id, p2.unit_id, reserve.unit_id])
+	assert_bool(SoloHarness.engine_enemy(_main, p2, p2)).is_false()
