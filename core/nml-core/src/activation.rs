@@ -962,7 +962,7 @@ const CAST_KINDS: [&str; 4] = ["damage", "buff", "debuff", "utility"];
 /// CC-5a/9c: why one planned cast cannot be taken, `None` when it can. The caster and every target are units of the roster, the caster
 /// holds a spell of that EXACT name, the spell's kind is one the core resolves, and `open` (a foe's owner may still answer) requires
 /// an interference probe or answer (`interference:<seq>:<caster>:<slot>`) in the transcript plus valid pool payers.
-fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastInput, t: &[Input]) -> Option<String> {
+fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastInput, t: &[Input], rules_epoch: u32) -> Option<String> {
     let Some(&ci) = state.roster.index.get(c.caster.as_str()) else { return Some(format!("cast {}: {} is no unit of this game", c.seq, c.caster)) };
     let caster = &statics[state.roster.profile[ci]];
     let Some(spell) = caster.spells.iter().find(|s| s.name == c.spell) else { return Some(format!("cast {}: {} has no spell named {}", c.seq, caster.name, c.spell)) };
@@ -1000,22 +1000,15 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastI
     if let Some(k) = (!c.conduit.is_empty()).then_some(&c.conduit).into_iter().chain(&c.conduit_shaken).find(|k| !state.roster.index.contains_key(k.as_str())) {
         return Some(format!("cast {}: {k} is no unit of this game (a conduit for {})", c.seq, c.spell));
     }
-    // CC-5b: the tokens as the table paid them at plan time: the threshold from the caster, boost and interference from the listed
-    // payers, each from what is left after the casts before it. The payers must give exactly the boost / interference named.
-    for (what, want, payers) in [("boost", c.boost, &c.boost_sources), ("interference", c.interference, &c.interference_sources)] {
-        let given = payers.iter().try_fold(0i64, |acc, p| acc.checked_add(p.1));
-        if given != Some(want) {
-            let got = given.map_or_else(|| "overflow".into(), |g| g.to_string());
-            return Some(format!("cast {}: {} has {what} {want} but its payers give {got}", c.seq, c.spell));
-        }
-    }
-    let pays = std::iter::once((c.caster.as_str(), c.threshold)).chain(c.boost_sources.iter().chain(&c.interference_sources).map(|(k, n)| (k.as_str(), *n)));
-    for (key, n) in pays {
-        let Some(&i) = state.roster.index.get(key) else { return Some(format!("cast {}: {key} is no unit of this game (a payer for {})", c.seq, c.spell)) };
-        if n < 0 || left[i] < n {
-            return Some(format!("cast {}: {} holds {} token(s) but {} asks {n} of it", c.seq, statics[state.roster.profile[i]].name, left[i], c.spell));
-        }
-        left[i] -= n;
+    // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
+    let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, c.boost,
+        &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
+        Ok(debits) => debits,
+        Err(err) => return Some(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
+            state.roster.index.get(key).map_or_else(|| key.to_string(), |&i| statics[state.roster.profile[i]].name.clone())))),
+    };
+    for (key, n) in debits {
+        if let Some(&i) = state.roster.index.get(key.as_str()) { left[i] -= n; }
     }
     if spell.effect_kind == "damage" {
         return damage_break(c, spell).map(|why| format!("cast {}: {why}", c.seq));
@@ -1041,9 +1034,9 @@ fn damage_break(c: &CastInput, spell: &crate::rules::Spell) -> Option<String> {
 }
 
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence).
-fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input]) -> Option<(usize, String)> {
+fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Option<(usize, String)> {
     let mut left = state.casts.clone();
-    t.iter().enumerate().find_map(|(i, x)| if let Input::Cast(c) = x { cast_break(statics, state, &mut left, c, t).map(|why| (i, why)) } else { None })
+    t.iter().enumerate().find_map(|(i, x)| if let Input::Cast(c) = x { cast_break(statics, state, &mut left, c, t, rules_epoch).map(|why| (i, why)) } else { None })
 }
 
 /// P4.0-5: the ids of the Takedown model-pick choice (`takedown_model:<shooter>:<target>`) start with this.
@@ -1141,7 +1134,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // CC-5a: the static checks come first, each break with its own sentence at its cast's index, before any resolver: so before the
     // Dangerous die and before any token is spent.
-    if let Some((index, reason)) = cast_check(statics, state, t) {
+    if let Some((index, reason)) = cast_check(statics, state, t, seams.rules_epoch) {
         return ActStep::Refused { index, reason };
     }
     if t.get(1) == Some(&Input::Start) {
@@ -2061,7 +2054,7 @@ mod tests {
 
     /// A planned cast with the given `seq` and every other field at its default.
     fn cast(seq: i64) -> Input {
-        Input::Cast(CastInput { seq, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], ..Default::default() })
+        Input::Cast(CastInput { seq, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], threshold: 1, ..Default::default() })
     }
 
     fn refused(t: &[Input], index: usize, reason: &str) {
@@ -2998,16 +2991,17 @@ mod tests {
     /// "a" holds a damage spell ("Bolt"), a kind the core does not know ("Mend All"), a buff ("Ward") and a utility spell ("Dread");
     /// everything else is `volley_line`'s.
     fn caster_line() -> (State, Vec<UnitStatic>) {
-        let (st, mut statics) = volley_line();
+        let (mut st, mut statics) = volley_line();
         let spell = |name: &str, kind: &str| crate::rules::Spell { name: name.into(), effect_kind: kind.into(), threshold: 1, target_count: 1, ..Default::default() };
         for u in [0, 1] {
             (statics[u].is_caster, statics[u].spells) = (true, vec![spell("Bolt", "damage"), spell("Mend All", "heal"), spell("Ward", "buff"), spell("Dread", "utility")]);
         }
+        st.casts = vec![3, 3, 0, 1];
         (st, statics)
     }
 
     fn bolt(seq: i64) -> CastInput {
-        CastInput { seq, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], ..Default::default() }
+        CastInput { seq, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], threshold: 1, ..Default::default() }
     }
 
     /// The buff: its effect is CC-8b's, so a hit on its die is still refused.
@@ -3095,6 +3089,18 @@ mod tests {
         // "ah" holds ONE token: the first cast takes it, the second finds it gone (refused at ITS index, 3)
         let (first, second) = (CastInput { caster: "ah".into(), threshold: 1, ..bolt(0) }, CastInput { caster: "ah".into(), threshold: 1, ..bolt(1) });
         assert!(matches!(ask(vec![first, second]), ActStep::Refused { index: 3, reason } if reason == "cast 1: ah holds 0 token(s) but Bolt asks 1 of it"));
+    }
+
+    #[test]
+    fn refusing_a_free_cast_depends_on_the_recorded_epoch() {
+        let (st, statics) = wiped_line();
+        let t = [Begin, intent(HOLD, None), Input::Cast(CastInput { threshold: 0, ..bolt(0) })];
+        let ask = |rules_epoch| {
+            step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &t, true)
+        };
+        let pending = crate::acts::PENDING_EPOCH_CAST_UNDERPAID;
+        assert!(matches!(ask(pending - 1), ActStep::Done { .. }));
+        assert!(matches!(ask(pending), ActStep::Refused { index: 2, reason } if reason == "cast 0: Bolt costs 1 token(s) but the plan asks 0"));
     }
 
     /// The board of the cast die: "a" is the caster "Mystic" (4 tokens), "b" the target "Foe", "ah" a friendly unit "Hero" joined to "a".
@@ -4592,7 +4598,8 @@ mod tests {
         let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
         statics[0] = UnitStatic::build_for(&mut reg, header.profiles.get("shooter").unwrap(), crate::acts::CURRENT_RULES_EPOCH);
         st.positions[2] = vec![[30.0 * INCHES_TO_METERS, 0.0, 0.0]; 3];
-        let cast_boon = CastInput { spell: "Lust Boon".into(), targets: vec!["a".into()], base: 2, threshold: 1, once: true, ..bolt(0) };
+        st.casts[0] = 2;
+        let cast_boon = CastInput { spell: "Lust Boon".into(), targets: vec!["a".into()], base: 2, threshold: 2, once: true, ..bolt(0) };
         let (done, asked) = drive_sight(&statics, &st, vec![Begin, intent(HOLD, Some("b")), Input::Cast(cast_boon)], &[vec![6], vec![1]]);
         let ActStep::Done { state, .. } = done else { panic!("Lust Boon: {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "attack|1x4+|Mystic"], "24 + 8 reaches 30\"");

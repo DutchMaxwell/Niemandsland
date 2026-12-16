@@ -4310,6 +4310,39 @@ impl NmlCore {
         nml_core::spell::plan_interference(effect_value, available, boost, nml_core::spell::CAST_BASE_TARGET - base_target)
     }
 
+    /// GF 3.6.1 pp. 1–2 Caster(X): the ordered cast payment (`spell::cast_payment`) from the spell's actual
+    /// `cost`, `threshold` and boost/interference payers at the requested or header epoch; answers `{"ok", "debits", "why"}`.
+    #[func]
+    fn cast_payment(&self, request: VarDictionary) -> VarDictionary {
+        let reply = |ok: bool, debits: Vec<(String, i64)>, why: String| {
+            let mut out = VarDictionary::new();
+            out.set("ok", ok);
+            out.set("debits", &debits.into_iter().map(|(k, n)| {
+                let mut pair = VarArray::new();
+                pair.push(&GString::from(&k));
+                pair.push(n);
+                pair.to_variant()
+            }).collect::<VarArray>());
+            out.set("why", &GString::from(&why));
+            out
+        };
+        let num = |k: &str| request.get(k).map_or(0, |v| plain::int(&v));
+        let (Some(tokens), Some(bs), Some(ins)) = (
+            actcall::payers_of(request.get("tokens")),
+            actcall::payers_of(request.get("boost_sources")),
+            actcall::payers_of(request.get("interference_sources")),
+        ) else { return reply(false, Vec::new(), "tokens/sources is not a payer list".into()) };
+        let caster = plain::text(&request.get("caster").unwrap_or_default());
+        let rules_epoch = request.get("rules_epoch").map_or_else(
+            || self.header.as_ref().map_or(nml_core::acts::CURRENT_RULES_EPOCH, |h| h.knobs.rules_epoch),
+            |v| u32::try_from(plain::int(&v)).unwrap_or(0));
+        match nml_core::spell::cast_payment(num("cost"), &caster, num("threshold"), num("boost"), &bs,
+            num("interference"), &ins, rules_epoch, |key| tokens.iter().find(|(k, _)| k == key).map(|(_, n)| *n)) {
+            Ok(debits) => reply(true, debits, String::new()),
+            Err(err) => reply(false, Vec::new(), err.message(&plain::text(&request.get("spell").unwrap_or_default()), str::to_string)),
+        }
+    }
+
     // ------------------------------------------------------------ combat primitives --
     // The AI estimate's save-side numbers, asked of the core (`nml_core::combat`): each door calls the core function it
     // names. The defence folds use the summed-modifier reading (`DEF_FLOOR_SUMMED`): the estimate never floors a step.

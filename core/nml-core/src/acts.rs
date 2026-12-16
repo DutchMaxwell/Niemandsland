@@ -1212,6 +1212,9 @@ pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
 /// closest models' bases. Older recordings keep the model-centre measures.
 pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
 
+/// GF v3.6.1 p.2 Caster(X): spend the spell's value before rolling. Earlier casts keep their planned spend.
+pub const PENDING_EPOCH_CAST_UNDERPAID: u32 = 160;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
