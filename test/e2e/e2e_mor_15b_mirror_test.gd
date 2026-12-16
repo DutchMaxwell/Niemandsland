@@ -1,15 +1,16 @@
 extends GdUnitTestSuite
 ## MOR-15b e2e — the durable `spell_records` mirror is never behind the live
 ## joined-chain record fold (`SoloHarness.chain_spell_records`) at epochs 72 and 73. Joins the caster to a host, records a
-## round casting modifier on the host and the real once casting debuff on the caster (Burn the
-## Heretic, blessed_sisters), spends the once record through the real resolver, and compares
+## round casting modifier on the host and the real once casting debuff on the caster (Shifting
+## Form, change_disciples), spends the once record through the real resolver, and compares
 ## `SoloController.caster_casting_net` against the fold the human cast block used. A Shaken
 ## Spell Conduit must not lower the target in either reading.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
-const SYSTEM := "gff"
-const FACTION := "blessed_sisters"
-const SPELL := "Burn the Heretic"
+const SYSTEM := "aofr"
+const FACTION := "high_elves"
+const SPELL_FACTION := "change_disciples"
+const SPELL := "Shifting Form"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -80,7 +81,7 @@ func test_the_mirror_never_lags_the_live_fold_at_72_and_73(timeout := 180000) ->
 
 	_main._solo_record_spell_mod(host, "Casting Buff",
 		{"modifier": {"casting_mod": -1}, "duration": "round"})
-	var spell := SpellsRegistry.entry_for(SYSTEM, FACTION, SPELL)
+	var spell := SpellsRegistry.entry_for(SYSTEM, SPELL_FACTION, SPELL)
 	assert_bool(spell.is_empty()).override_failure_message("spell data missing for %s" % SPELL).is_false()
 	_main._solo_record_spell_mod(caster, SPELL, spell["effect"])
 	_assert_mirror_matches(caster, 72, -4)
