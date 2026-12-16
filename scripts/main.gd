@@ -3077,11 +3077,15 @@ func _solo_show_game_summary() -> void:
 	# over 633 self-play games, 55 of the 233 round_vp ones named the LOSING side (seed 3003000: board
 	# 1:2 markers, ledger 6:5 VP, referee "p1", summary "P2 wins").
 	var summary_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
-	var winner_side: String = SoloController.winner_side(solo_controller, summary_owners,
-		_solo_side_alive(1), _solo_side_alive(2))   # the referee speaks P1/P2, never "you"/"AI"
+	var alive := {1: _solo_side_alive(1), 2: _solo_side_alive(2)}
+	var winner_side: String = SoloController.winner_side(solo_controller, summary_owners, alive[1], alive[2])
 	var human_won: bool = winner_side == ("p%d" % human_slot)
 	var ai_won: bool = winner_side == ("p%d" % ai_slot)
 	var verdict: String = win_a if human_won else (win_b if ai_won else "Draw")
+	var survivors := ""
+	if summary_owners.is_empty() and SoloController.mission_scoring == "end" and alive.has(ai_slot):
+		survivors = "Surviving models decide the result.\n  %s: %d\n  %s: %d" % [
+			side_a_label if by_name else "You", alive[human_slot], side_b_label, alive[ai_slot]]
 	# The ledger IS the rule on a progressive mission, so the player has to see it next to the markers.
 	# Read it the way the referee reads it — guarded by size. A ledger shorter than the two seats is a
 	# state NmlCore.mission_winner answers with 0, and a face-off game does not own one at all, so an
@@ -3098,6 +3102,8 @@ func _solo_show_game_summary() -> void:
 		if scored_by_vp:
 			_log_rule_event(BattleLog.Category.GENERAL, "Mission VP (decides) — %s: %d · %s: %d" % [
 				side_a_label, vp_a, side_b_label, vp_b], true)
+		if not survivors.is_empty():
+			_log_rule_event(BattleLog.Category.GENERAL, survivors.replace("\n  ", " · "), true)
 		_log_rule_event(BattleLog.Category.GENERAL, verdict, true)
 	if privacy_menu != null and game_record_collector != null:
 		privacy_menu.set_last_game_record(game_record_collector.build_record())
@@ -3108,6 +3114,8 @@ func _solo_show_game_summary() -> void:
 	var vp_block: String = ("Mission VP (decides):\n  %s: %d\n  %s: %d\n\n" % [
 		(side_a_label.capitalize() if not by_name else side_a_label), vp_a, side_b_label, vp_b]) \
 		if scored_by_vp else ""
+	if not survivors.is_empty():
+		obj_block += survivors + "\n\n"
 	GameOverPanel.open(self, "%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
 		_maybe_prompt_for_evaluation_sharing)
 
