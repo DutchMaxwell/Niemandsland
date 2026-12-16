@@ -246,16 +246,18 @@ use super::*;
     #[test]
     fn action_gate_applies_hold_only_and_cumbersome() {
         use crate::sim::{ADVANCE, CHARGE, HOLD, RUSH};
-        let gate = |rules: &[&str], epoch: u32, action: i64, shoot: bool, with_hold: bool| {
+        let gate_shaken = |rules: &[&str], epoch: u32, action: i64, shoot: bool, with_hold: bool, shaken: bool| {
             let printed = rules.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
             let tpl = BOOSTBASES2_HEADER.replace("\"special_rules\":[]", &format!("\"special_rules\":[{printed}]"));
             let header = read_act_header(&tpl).expect("BOOSTBASES2_HEADER parses");
             let mut reg = Registries::new(&repo_root());
             reg.set_rules_epoch(epoch);
             let g = crate::unit::action_gate(&mut reg, header.profiles.get("carrier").expect("carrier"), epoch, action,
-                shoot, true, with_hold);
+                shoot, true, with_hold, shaken);
             (g.action, g.shoot, g.rule)
         };
+        let gate = |rules: &[&str], epoch: u32, action: i64, shoot: bool, with_hold: bool| gate_shaken(rules, epoch,
+            action, shoot, with_hold, false);
         let v36 = crate::acts::EPOCH_73_V36;
         assert_eq!(gate(&["Immobile"], v36, RUSH, false, true), (HOLD, true, "Immobile".to_string()));
         assert_eq!(gate(&["Immobile"], v36, RUSH, false, false), (RUSH, false, String::new()), "no hold-only asked");
@@ -266,6 +268,11 @@ use super::*;
         assert_eq!(gate(&["Cumbersome"], v36, HOLD, true, true), (HOLD, true, String::new()), "a Hold is never cut");
         assert_eq!(gate(&["Cumbersome"], v36 - 1, RUSH, true, true), (RUSH, true, String::new()), "before rules 3.6");
         assert_eq!(gate(&["Fearless"], v36, CHARGE, true, true), (CHARGE, true, String::new()));
+        // GF 3.6.1 pp. 1–2 Aircraft: Advance only, even Shaken; a Shaken one stays idle and keeps no shot.
+        let air = |shaken| gate_shaken(&["Aircraft", "Cumbersome"], v36, RUSH, true, false, shaken);
+        assert_eq!(air(false), (ADVANCE, true, "Aircraft".to_string()), "a ready Aircraft may fire");
+        assert_eq!(air(true), (ADVANCE, false, "Aircraft".to_string()), "a Shaken Aircraft holds its fire");
+        assert_eq!(gate_shaken(&["Fearless"], v36, CHARGE, true, true, true), (CHARGE, true, String::new()));
     }
 
     /// `bounding_place_pick` + `bounding_roll`, the pair the table's AI asks through `NmlCore.bounding_roll`: the longest

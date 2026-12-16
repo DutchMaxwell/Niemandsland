@@ -174,6 +174,12 @@ func test_shaken_aircraft_still_makes_its_mandatory_move_and_recovers_idle() -> 
 	assert_float(start.distance_to(end) / IN2M).is_equal_approx(30.0, 0.1)
 	assert_bool(bool(sc.last_report.get("idle_shaken", false))).is_true()
 	assert_bool(bool(sc.last_report.get("can_shoot", true))).is_false()   # idle = no attacks
+	assert_bool(bool(sc.last_report.get("shoot", true))).is_false()
+	assert_object(sc.last_report.get("target")).is_null()
+	# The table's recovery verdict after the flight is the core's (GF 3.6.1 pp. 1–2): idle, unless it shot.
+	var core: Object = CoreActivation.rules_core()
+	assert_bool(core.idle_shaken_recovery(true, AiDecision.Action.ADVANCE, false, true)).is_true()
+	assert_bool(core.idle_shaken_recovery(true, AiDecision.Action.ADVANCE, false, false)).is_false()
 
 
 # === Can never seize or contest objectives ===

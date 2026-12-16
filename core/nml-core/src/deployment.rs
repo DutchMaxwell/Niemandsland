@@ -9,7 +9,7 @@
 use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_132_INFILTRATE_AURA_RING,
-    EPOCH_135_MISSION_RESERVE_BASE,
+    EPOCH_135_MISSION_RESERVE_BASE, EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -2221,18 +2221,36 @@ fn deploy_place_next(
 }
 
 /// One placed enemy base passed into `deploy_turn_for_enemies` (`NmlCore.deploy_place`): the base disc (`Occupied`)
-/// plus the core-derived `scout` flag (`deploy_scout`) of its owning unit.
+/// plus the core-derived `scout` (`deploy_scout`) and `vanguard` (`deploy_unit_kind`) facts of its owning unit.
 #[derive(Clone, Copy, Debug)]
 pub struct DeployEnemyBase {
     pub base: Occupied,
     pub scout: bool,
+    pub vanguard: bool,
 }
 
-/// Which placed enemy bases count for `spec`'s live deployment turn (`NmlCore.deploy_place`): a Scout ignores enemy
-/// Scout bases (rules-neutral door parity with the pre-door live table; Vanguard/gates alignment vs `place_turn` is
-/// tracked separately under its own rules epoch). Every non-Scout unit sees all enemy bases.
-pub fn deploy_turn_enemy_bases(spec: &UnitSpec, enemies: &[DeployEnemyBase]) -> Vec<Occupied> {
-    enemies.iter().filter(|e| !(spec.scout && e.scout)).map(|e| e.base).collect()
+/// Which placed enemy bases count for `spec`'s live deployment turn (`NmlCore.deploy_place`), `gated` = the side
+/// deploys under mission distance gates. From `EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER` the filter is `place_turn`'s: all
+/// of them under gates (GF / AoF Advanced v3.6.0 p.25), else under v3.6 a Scout ignores enemy Scouts (p.14) and a
+/// Vanguard unit enemy Vanguards (v3.6.1 army books), else none. Below it a Scout ignores enemy Scout bases and every
+/// other unit sees them all (the pre-door live table).
+pub fn deploy_turn_enemy_bases(spec: &UnitSpec, gated: bool, enemies: &[DeployEnemyBase], rules_epoch: u32) -> Vec<Occupied> {
+    if !rule_on(rules_epoch, EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER) {
+        return enemies.iter().filter(|e| !(spec.scout && e.scout)).map(|e| e.base).collect();
+    }
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    let counts = |e: &DeployEnemyBase| {
+        if gated {
+            true
+        } else if spec.scout && v36 {
+            !e.scout
+        } else if !spec.scout && v36 && spec.vanguard {
+            !e.vanguard
+        } else {
+            false
+        }
+    };
+    enemies.iter().filter(|e| counts(e)).map(|e| e.base).collect()
 }
 
 /// `deploy_turn` taking unfiltered enemy bases with their core-derived `scout` flags (`NmlCore.deploy_place`): the
@@ -2251,7 +2269,7 @@ pub fn deploy_turn_for_enemies(
     board: &Terrain,
     rules_epoch: u32,
 ) -> (Placement, Vec<DeployEvent>) {
-    let filtered = deploy_turn_enemy_bases(spec, enemies);
+    let filtered = deploy_turn_enemy_bases(spec, gates.is_some(), enemies, rules_epoch);
     deploy_turn(spec, section, zone, zones, gates, occupied, friends, &filtered, objectives, board, rules_epoch)
 }
 

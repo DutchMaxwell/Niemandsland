@@ -229,7 +229,9 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## 141 with EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT.
 ## Solo arrivals refresh all live blockers after human placement from EPOCH_142_SOLO_ARRIVAL_BLOCKERS.
 ## Two human sides alternate successful Ambush placements from EPOCH_143_AMBUSH_ALTERNATION.
-static var rules_epoch: int = 143
+## The live AI deployment door picks enemy bases as whole-side deployment does (mission gates, Scout, Vanguard)
+## from EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER.
+static var rules_epoch: int = 144
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
