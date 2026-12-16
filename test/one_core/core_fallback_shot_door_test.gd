@@ -110,7 +110,7 @@ func test_fallback_candidates_match_the_live_retarget() -> void:
 	assert_object(solo.best_shoot_target_now(shooter, true)).is_same(host)
 	_compare(shooter, true, [false, true, false, true, false, false, true])
 	assert_array(_reads).override_failure_message("mark reads").is_equal([5, 6])
-	_main._solo_consume_once_mods(shooter, marked, false)
+	SoloHarness.consume_once_mods(_main, shooter, marked, false)
 	assert_bool(CoreActivation.indirect_granted(null, marked)).is_false()
 	_compare(shooter, true, [false, true, false, true, false, false, false])
 	assert_array(_reads).override_failure_message("consumed mark reads").is_equal([5, 6])
