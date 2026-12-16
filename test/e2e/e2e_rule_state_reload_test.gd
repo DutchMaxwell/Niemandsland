@@ -71,6 +71,45 @@ func _reload(units: Array) -> Array:
 	return out
 
 
+func _check_joined_stamps(pair: Array, advance: int, rush: int, reach: int) -> void:
+	for member: GameUnit in pair:
+		var props := member.unit_properties
+		assert_bool(props.has("spell_move_mod")).is_equal(advance != 0 or rush != 0)
+		assert_bool(props.has("spell_range_mod")).is_equal(reach != 0)
+		var bands := MovementRangeController.move_bands_for_props(props)
+		assert_int(bands.advance).is_equal(6 + advance)
+		assert_int(bands.rush).is_equal(12 + rush)
+		assert_int(CoreActivation.boardless_range_bonus_in(member)).is_equal(reach)
+		assert_int(CoreActivation.range_bonus_in(SoloHarness.controller(_main), member)).is_equal(reach)
+
+
+func test_joined_spell_stamps_follow_both_members_across_reload_and_peer_replacement() -> void:
+	SoloHarness.start(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	var host := E2EBoot.make_unit(_main, 1, "Host", [Vector3.ZERO])
+	var hero := E2EBoot.make_unit(_main, 1, "Hero", [Vector3.RIGHT])
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	for unit in [host, hero]:
+		unit.unit_properties["game_system"] = "gf"
+		_main.opr_army_manager.game_units[unit.unit_id] = unit
+	SoloHarness.record_spell_mod(_main, host, "Shock Speed", {"modifier": {"advance_in": 2, "rush_in": 4}})
+	SoloHarness.record_spell_mod(_main, host, "Battle Rune", {"modifier": {"range_in": 6}})
+	_check_joined_stamps([host, hero], 2, 4, 6)
+	var slow := {"spell": "Slow", "advance_in": -2, "rush_in": -3, "range_in": -2}
+	_main.network_manager.remote_spell_mods_updated.emit(hero, [slow])
+	_check_joined_stamps([host, hero], 0, 1, 4)
+	var back := _reload([host, hero])
+	_check_joined_stamps(back, 0, 1, 4)
+	_main.network_manager.remote_spell_mods_updated.emit(back[1], [])
+	_check_joined_stamps(back, 2, 4, 6)
+	_main.network_manager.remote_spell_mods_updated.emit(back[1], [
+		{"spell": "Cancel", "advance_in": -2, "rush_in": -4, "range_in": -6},
+		{"spell": "Melee", "advance_in": 9, "range_in": 9, "scope": "melee"}])
+	_check_joined_stamps(back, 0, 0, 0)
+
+
 ## The arrival loop reads a paced AI list. After a load it must point at the new units, even
 ## when the controller did not exist before the load, and never keep the previous table's list.
 func test_loaded_ai_reserves_follow_the_saved_side_and_the_new_units() -> void:

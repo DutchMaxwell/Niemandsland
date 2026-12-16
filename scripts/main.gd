@@ -5795,22 +5795,14 @@ func _solo_refresh_spell_stamps(tu: GameUnit) -> void:
 	var chain := _solo_joined_chain(tu)
 	var records: Array = []
 	for u in chain:
-		records.append_array(_solo_spell_mods.get((u as GameUnit).get_instance_id(), []))
-	var adv := 0
-	var rush := 0
-	var rng := 0
-	for rd in AiSpell.mods_for(records, "speed", false):
-		adv += int((rd as Dictionary).get("advance_in", 0))
-		rush += int((rd as Dictionary).get("rush_in", 0))
-	for rd in AiSpell.mods_for(records, "range", false):
-		rng += int((rd as Dictionary).get("range_in", 0))
+		records.append(_solo_spell_mods.get((u as GameUnit).get_instance_id(), []))
+	var stamps: Dictionary = CoreActivation.rules_core().spell_stamps(records)
 	for u in chain:
 		var gu := u as GameUnit
 		# NML-927: the stamps are read by BOTH clients (the peer draws its own charge reach and
 		# range rings off them), so every restamp is a wire delta — see _sync_unit_property.
-		_sync_unit_property(gu, "spell_move_mod",
-			null if (adv == 0 and rush == 0) else {"advance": adv, "rush": rush})
-		_sync_unit_property(gu, "spell_range_mod", null if rng == 0 else rng)
+		_sync_unit_property(gu, "spell_move_mod", stamps.movement.duplicate() if stamps.movement != null else null)
+		_sync_unit_property(gu, "spell_range_mod", stamps.range)
 
 
 ## F4 — "once" consumption (book wording: the modifier applies to ONE attack exchange): after a
