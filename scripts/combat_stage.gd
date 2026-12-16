@@ -155,8 +155,9 @@ func _render() -> void:
 		_lines_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if _lesson_layout else TextServer.AUTOWRAP_OFF
 		_lines_label.custom_minimum_size.x = 600 if _lesson_layout else 0
 		call_deferred("_place_default")
-	elif not _lesson_layout and not _moved and is_instance_valid(_battle_log) and _battle_log.is_visible_in_tree():
-		# A wider phase may need the other side of the log.
+	elif not _lesson_layout and not _moved:
+		# A wider phase grows right over the dice tray unless we centre it again.
+		# With the log open it may need the other side of the log.
 		call_deferred("_place_default")
 
 
