@@ -266,6 +266,8 @@ func _split_attempt(manual: bool, second_only: bool) -> void:
 		await SoloHarness.choose_split(_main, tank, a, ["Cannon"], ["Rifle"])
 		assert_bool(await SoloHarness.click_target(_main, b)).is_true()
 		assert_bool(await SoloHarness.click_target(_main, a)).is_true()
+		assert_array(stamps).is_empty()
+		assert_array(commits).is_empty()
 		if manual:
 			b.unit_properties["vengeance_markers"] = 1
 		await SoloHarness.confirm_split(_main)
@@ -276,6 +278,10 @@ func _split_attempt(manual: bool, second_only: bool) -> void:
 	if not second_only:
 		assert_int(text.count("pick a DIFFERENT unit")).is_equal(1)
 		assert_int(text.count("Split fire is declared")).is_equal(1)
+	if not manual:
+		var rifle := text.find("fires Rifle at FoeB" if second_only else "fires Rifle at FoeA")
+		assert_int(rifle).is_greater(-1)
+		assert_int(text.find("fires Cannon at FoeB")).is_greater(rifle)
 	assert_int(text.count("free roll:")).is_equal(1 if manual else 0)
 	assert_array(stamps).contains_exactly([[1, false]])
 	assert_array(commits).contains_exactly([null if manual else (b if second_only else a)])
