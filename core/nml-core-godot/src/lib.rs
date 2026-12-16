@@ -1041,6 +1041,18 @@ impl NmlCore {
             &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// Whether a charge declaration on handle `h` runs its corridor probe (`CoreActivation.charge_gate`'s `probe`):
+    /// the nearest charger/target base-shape pair has a finite gap and a non-degenerate table-plane direction
+    /// (`nml_core::mv::step::charge_needs_probe`). False on an unknown handle or unit key.
+    #[func]
+    fn charge_needs_probe(&mut self, h: i64, unit: GString, target: GString) -> bool {
+        let Some(i) = self.index(h) else { return false };
+        let st = &self.slab[i].as_ref().unwrap().cap.state;
+        let (Some(&si), Some(&ti)) = (st.roster.index.get(&unit.to_string()), st.roster.index.get(&target.to_string()))
+        else { return false };
+        nml_core::mv::step::charge_needs_probe(st, si, ti)
+    }
+
     /// The charge declaration gate (`movecall::charge_gate_of`): on handle `h`, the rule clauses of `nml_core::gate::charge_clauses`
     /// for `unit` charging `target` (Aircraft, `gap_in` over `band_in`, the p.11 difficult cap between the unit centres `from` and
     /// `to`), each on its own, then - when they pass and `probe` is set - the executable corridor (`MoveRules::charge_reach`).
