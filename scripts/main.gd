@@ -1261,11 +1261,10 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
 				return unit
-		elif not bool(report.get("aircraft", false)):
-			# Clear ground needs only the verdict. A second activation could repeat start effects.
-			if not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken,
-					int(report.get("action", -1)), bool(report.get("shoot", false))):
-				return unit
+		elif not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken, int(report.get("action", -1)),
+				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
+			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
+			return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
