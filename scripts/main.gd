@@ -18178,9 +18178,7 @@ func apply_generated_board(record: Dictionary) -> bool:
 func _lay_generated_board(record: Dictionary) -> bool:
 	if _board_look != null and is_instance_valid(_board_look):
 		_board_look.queue_free()
-	var core := ClassDB.instantiate("NmlCore") as Object
-	var layout: Dictionary = core.call("boardgen_layout_of", str(record.get("layout", ""))) if bool(record.get("from_layout", false)) \
-		else core.call("boardgen_layout_themed", int(record["seed"]), str(record["theme"]))
+	var layout := GeneratedBoard.layout(record)
 	if not layout.has("cells"):   # a carried text that is no layout
 		_board_look = null
 		_board_record = {}

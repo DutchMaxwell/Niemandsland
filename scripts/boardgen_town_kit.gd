@@ -91,6 +91,8 @@ func draws_landmark(box: Dictionary) -> bool:
 			return kit.usable(BoardgenTownClutter.FOUNTAIN_MODULES)
 		"Crane":
 			return kit.usable(BoardgenTownClutter.STATUE_MODULES)
+		"Monument":
+			return kit.usable(BoardgenTownClutter.MONUMENT_MODULES)
 	return false
 
 
