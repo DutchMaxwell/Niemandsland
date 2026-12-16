@@ -106,6 +106,26 @@ pub fn apply_carry_step(state: &mut State, owners: &[i64]) {
     }
 }
 
+pub struct TableDrops {
+    pub markers: Vec<(usize, f64)>,
+    pub placer: i64,
+    pub prompt: bool,
+}
+
+/// GF Advanced 3.6.0 pp. 25–26, Capture & Hold and The Rescue.
+/// The opponent places each marker. The live table queues them in list
+/// order with individual reaches, even when several share a carrier.
+pub fn table_drops(markers: &[(bool, String, Option<f64>)], carrier: &str, side: i64,
+                   human: Option<i64>, batch: bool, both_ai: bool) -> TableDrops {
+    TableDrops {
+        markers: markers.iter().enumerate().filter_map(|(i, (carry, owner, reach))| {
+            (*carry && owner == carrier).then_some((i, reach.unwrap_or(1.0)))
+        }).collect(),
+        placer: 3 - side,
+        prompt: human.is_some_and(|slot| slot != side) && !batch && !both_ai,
+    }
+}
+
 /// Drop every relic held by a unit past its first base edge toward the nearest living opposing model,
 /// measured horizontally (plan amendment M-C1): 1 inch, or the marker's own `drop_in` (D14.5, Rescue: 6").
 /// The distance is the FIRST held marker's, one drop point serves them all.
@@ -400,6 +420,21 @@ pub fn role_winner(scoring: &str, state: &State, deploy_edge: i64, table_w_in: f
     }
 }
 
+pub struct VipSetup {
+    pub pos: (f64, f64),
+    pub deploy_edge: i64,
+    pub owner: i64,
+    pub radius_in: f64,
+}
+
+/// VIP Escort (GF Advanced Rules v3.6.0 p.26): the defender deploys within 12" of the marker.
+/// The Map Tool has already checked the band. On cancel keep the AI's chosen edge and point.
+/// A picked point on the centre line retains the table's negative-edge tie break.
+pub fn vip_setup(defender: i64, start: (f64, f64), edge: i64, picked: Option<(f64, f64)>) -> VipSetup {
+    let deploy_edge = picked.map_or(edge, |(_, z)| if z > 0.0 { 1 } else { -1 });
+    VipSetup { pos: picked.unwrap_or(start), deploy_edge, owner: defender, radius_in: 12.0 }
+}
+
 /// D10b (R10a): the z a VIP marker walks to — straight toward the edge OPPOSITE
 /// `deploy_edge` (its z sign), up to 12", stopping 6" short of that edge; x is
 /// untouched. A marker already inside the 6" stays. The table asks it through
@@ -431,6 +466,24 @@ pub fn apply_marker_move(state: &mut State, table_d_in: f64) {
         let z_in = state.objectives[i].pos[2] / IN2M;
         state.objectives[i].pos[2] = vip_walk_z(z_in, mk.deploy_edge, table_d_in) * IN2M;
     }
+}
+
+/// Smash & Grab (GF Advanced Rulebook v3.6.0 p.26): hide a trap and a relic on distinct markers.
+/// The Map Tool supplies a valid index. The defender chooses the relic first.
+pub fn secret_pick(relic: i64, index: i64) -> &'static str {
+    if relic < 0 { "relic" } else if index == relic { "duplicate" } else { "trap" }
+}
+
+/// A partial pick keeps the entire default assignment. Return only the prefix to update,
+/// with a flag to install a carryable relic and clear its carrier. Other carriers stay put.
+pub fn secret_setup(count: usize, defaults: &[String], relic: i64, trap: i64) -> Vec<(&str, bool)> {
+    if relic < 0 || trap < 0 {
+        return defaults.iter().take(count).map(|k| (k.as_str(), k == "relic")).collect();
+    }
+    (0..count).map(|i| {
+        let kind = if i == relic as usize { "relic" } else if i == trap as usize { "trap" } else { "" };
+        (kind, kind == "relic")
+    }).collect()
 }
 
 /// One secret marker turned up by `apply_reveal_step`.

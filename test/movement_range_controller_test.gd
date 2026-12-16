@@ -458,6 +458,25 @@ func test_toggle_shows_then_hides() -> void:
 	assert_bool(c.get_node_or_null(MovementRangeController.ROOT_NODE_NAME) == null).is_true()
 
 
+func test_refresh_keeps_one_exit_handler_and_still_removes_the_ring() -> void:
+	var c := _controller()
+	var m := _model()
+	var before := m.tree_exiting.get_connections().size()
+	c.toggle([m])
+	# A Speed Feat redraws the ring while the model is still on the table.
+	c.clear(m)
+	await assert_error(func() -> void: c.toggle([m])).is_success()
+	assert_int(m.tree_exiting.get_connections().size()).is_equal(before + 1)
+	c.clear_all()
+	await assert_error(func() -> void: c.toggle([m])).is_success()
+	assert_int(m.tree_exiting.get_connections().size()).is_equal(before + 1)
+	assert_int(c.active_count()).is_equal(1)
+	remove_child(m)
+	assert_int(c.active_count()).is_equal(0)
+	await get_tree().process_frame
+	assert_int(c.get_child_count()).is_equal(0)
+
+
 func test_indicator_stays_put_when_model_moves() -> void:
 	# The indicator anchors at the model's spot and must NOT follow it, so the player can drag
 	# the mini toward a band edge to judge reach.

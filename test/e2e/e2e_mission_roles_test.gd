@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## the ledger, the log line, the capture stamp and the save round trip.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -97,6 +98,23 @@ func test_the_panel_advice_shows_only_for_a_bonus_roles_mission_with_a_human_lis
 	_main.opr_army_manager.armies = {1: null, 2: null}
 	_main._solo_mission_id = "roles_fixture"
 	assert_str(_main._solo_points_advice_text()).is_equal("")
+
+
+func test_before_deployment_points_advice_uses_the_human_army_on_either_seat(
+		computer: int, defending: int, attacking: int, test_parameters := [[1, 800, 1250], [2, 400, 625]]) -> void:
+	_main.solo_controller.queue_free()
+	_main.solo_controller = null
+	_main.solo_ai_slots = {computer: true}
+	_main.opr_army_manager.armies = {1: _army(500, "Blue"), 2: _army(1000, "Red")}
+	ReserveFacade.set_mission(_main, "roles_fixture")
+	_main._refresh_solo_panel()
+	var advice: Label = _main.solo_panel_box.get_node("PointsAdvice")
+	assert_str(advice.text).contains("~%d pts" % defending).contains("~%d pts" % attacking)
+	_main.solo_mission_option.item_selected.emit(0)
+	assert_bool(advice.visible).is_false()
+	_main.solo_mission_option.item_selected.emit(_main.solo_mission_option.selected)
+	assert_str(advice.text).contains("~%d pts" % defending).contains("~%d pts" % attacking)
+	assert_object(_main.solo_controller).is_null()
 
 
 func test_the_roll_off_logs_the_real_points_ratio() -> void:

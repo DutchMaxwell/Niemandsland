@@ -112,6 +112,19 @@ func test_unit_moved() -> void:
 	assert_bool(LessonChecks.passes(step, now, base)).is_true()
 
 
+func test_bravo_rush_requires_more_than_six_inches() -> void:
+	var step: Dictionary = SpielschuleLessons.steps_for("S-04")[6]
+	assert_str(step.id).is_equal("rush_bravo")
+	var base := {"tags": {"bravo": {"centroid_in": Vector2(5, 15)}}}
+	var now := {"round": 2, "move_mode": ObjectManager.MovementCap.RUSH,
+		"tags": {"bravo": {"centroid_in": Vector2(5, 9)}}}
+	assert_bool(LessonChecks.passes(step, now, base)).is_false()
+	now.tags.bravo.centroid_in = Vector2(5, 8.75)
+	assert_bool(LessonChecks.passes(step, now, base)).is_true()
+	now.move_mode = ObjectManager.MovementCap.ADVANCE
+	assert_bool(LessonChecks.passes(step, now, base)).is_false()
+
+
 func test_tag_flag() -> void:
 	var step := _step("tag_flag", {"key": "activated", "tag": "alpha", "value": true})
 	var base := {"tags": {"alpha": {"activated": false}}}

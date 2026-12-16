@@ -219,6 +219,43 @@ pub fn coordinate_receivers(alive: bool, bearer: Option<usize>, reach: f64, gaps
         .collect()
 }
 
+pub struct CoordinateReservation {
+    pub via_coordinate: bool,
+    pub hold: i64,
+    pub forced: i64,
+}
+
+/// GF Human Defense Force v3.6.1, Coordinate. Reserve the actual pick from the offer,
+/// without another selection or die draw. Both seats stamp the receiver immediately.
+/// A human holds the reply until it acts. The AI forces its next activation within this beat.
+/// IDs are opaque and may be negative. Zero means no unit.
+pub fn coordinate_reservation(offered: &[i64], chosen: i64, ai: bool) -> Option<CoordinateReservation> {
+    if chosen == 0 || !offered.contains(&chosen) {
+        return None;
+    }
+    let (hold, forced) = if ai { (0, chosen) } else { (chosen, 0) };
+    Some(CoordinateReservation { via_coordinate: true, hold, forced })
+}
+
+/// GF Human Defense Force 3.6.1, Coordinate. Return the remaining hold and whether
+/// to revoke the stamp. Polls have no actor. Only bypassing a still available
+/// receiver forfeits the hand-off. Its own activation must keep the no-chain stamp.
+pub fn coordinate_hold(id: i64, alive: bool, acted: bool, reserve: bool, actor: Option<i64>) -> (i64, bool) {
+    if id == 0 || !alive || acted || reserve {
+        (0, false)
+    } else if actor.is_some_and(|other| other != id) {
+        (0, true)
+    } else {
+        (id, false)
+    }
+}
+
+/// GF 3.6.1 p. 1, alternating activations. An immediate activation rides
+/// the bearer's turn, whose reply has already been booked.
+pub fn coordinate_reply_debt(via_coordinate: bool) -> i64 {
+    i64::from(!via_coordinate)
+}
+
 /// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
 pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
     match (alive, via_coordinate, candidates) {
@@ -290,6 +327,21 @@ pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
 }
 
+/// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
+/// live table rows directly. No solo passenger supplement or host folding.
+/// Each row is owner, activated, living models, held in reserve.
+pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
+    let mut left = [0; 2];
+    for &[owner, spent, alive, reserve] in rows {
+        if (1..=2).contains(&owner)
+            && crate::state::live_unit_eligible(spent != 0, alive, None, reserve != 0, None, false)
+        {
+            left[(owner - 1) as usize] += 1;
+        }
+    }
+    (left, next_on_turn(1, left[0], left[1]) == 0)
+}
+
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
 /// the Game": "Once the action has been used, their turn ends and the opposing player's turn starts. This continues until
 /// all units have activated"): the other side while it has a unit left to activate, else `just_acted` again (it keeps
@@ -301,6 +353,28 @@ pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 
         just_acted
     } else {
         0
+    }
+}
+
+/// Stable values for SoloController.AltStep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i64)]
+pub enum SoloTurn {
+    Wait = 0,
+    Reply = 1,
+    Tail = 2,
+    EndRound = 3,
+}
+
+/// GF v3.6.1 p.1, Playing the Game. Alternate until both sides are spent.
+/// Unlike `next_on_turn`, solo can owe a reply before either side has acted
+/// (the AI opens). Pay it before the tail, but only with an eligible unit.
+pub fn solo_turn(pending: i64, human: i64, ai: i64) -> SoloTurn {
+    match (ai > 0, pending > 0, human > 0) {
+        (false, _, false) => SoloTurn::EndRound,
+        (true, true, _) => SoloTurn::Reply,
+        (true, false, false) => SoloTurn::Tail,
+        _ => SoloTurn::Wait,
     }
 }
 
@@ -397,6 +471,36 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinate_only_forfeits_a_live_hold_to_another_activation() {
+        use super::{coordinate_hold, coordinate_reply_debt};
+        assert_eq!(coordinate_hold(-5, true, false, false, None), (-5, false));
+        assert_eq!(coordinate_hold(-5, true, false, false, Some(-5)), (-5, false));
+        for actor in [0, 7] {
+            assert_eq!(coordinate_hold(-5, true, false, false, Some(actor)), (0, true));
+            assert_eq!(coordinate_hold(-5, false, false, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, true, false, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(-5, true, false, true, Some(actor)), (0, false));
+            assert_eq!(coordinate_hold(0, true, false, false, Some(actor)), (0, false));
+        }
+        assert_eq!(coordinate_reply_debt(true), 0);
+        assert_eq!(coordinate_reply_debt(false), 1);
+    }
+
+    #[test]
+    fn coordinate_reserves_only_the_chosen_receiver_and_stamps_both_paths() {
+        use super::coordinate_reservation;
+        for ai in [false, true] {
+            let r = coordinate_reservation(&[32, -5, 11], -5, ai).unwrap();
+            assert!(r.via_coordinate);
+            assert_eq!(r.hold, if ai { 0 } else { -5 });
+            assert_eq!(r.forced, if ai { -5 } else { 0 });
+            assert!(coordinate_reservation(&[32, 11], -5, ai).is_none());
+            assert!(coordinate_reservation(&[], -5, ai).is_none());
+            assert!(coordinate_reservation(&[0], 0, ai).is_none());
+        }
+    }
+
     #[test]
     fn coordinate_keeps_eligible_order_and_checks_the_bearer_first() {
         use super::{coordinate_receivers, coordinate_refusal};
@@ -522,6 +626,16 @@ mod tests {
     }
 
     #[test]
+    fn hotseat_counts_only_unspent_living_units_outside_reserve_on_the_two_seats() {
+        let mut rows = vec![[1, 0, 3, 1], [1, 1, 4, 0], [2, 0, 0, 0], [3, 0, 2, 0]];
+        assert_eq!(super::hotseat_round(&rows), ([0, 0], true));
+        rows.push([2, 0, 2, 0]);
+        assert_eq!(super::hotseat_round(&rows), ([0, 1], false));
+        rows.extend([[1, 0, 1, 0], [1, 0, 5, 0]]);
+        assert_eq!(super::hotseat_round(&rows), ([2, 1], false));
+    }
+
+    #[test]
     fn a_reply_mark_only_covers_its_round_unless_it_is_a_legacy_flag() {
         use super::{replied_this_round, ReplyMark};
         assert!(replied_this_round(ReplyMark::Round(2), 2));
@@ -529,6 +643,17 @@ mod tests {
         assert!(replied_this_round(ReplyMark::Legacy(true), 2));
         assert!(!replied_this_round(ReplyMark::Legacy(false), 2));
         assert!(!replied_this_round(ReplyMark::Absent, 2));
+    }
+
+    #[test]
+    fn solo_turn_only_pays_a_reply_with_an_eligible_unit() {
+        use super::{solo_turn, SoloTurn::{EndRound, Reply, Tail, Wait}};
+        assert_eq!(solo_turn(3, 0, 0), EndRound);
+        assert_eq!(solo_turn(1, 1, 0), Wait);
+        assert_eq!(solo_turn(1, 0, 2), Reply);
+        assert_eq!(solo_turn(0, 0, 2), Tail);
+        assert_eq!(solo_turn(0, 1, 2), Wait);
+        assert_eq!(solo_turn(1, 1, 2), Reply);
     }
 
     #[test]

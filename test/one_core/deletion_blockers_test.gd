@@ -68,6 +68,13 @@ func _source(path: String) -> String:
 	return src
 
 
+func test_the_registry_delegates_primitive_order_and_rating_to_the_core() -> void:
+	var body := _span(_source("res://scripts/solo/rules_registry.gd"), "static func unit_rules_of_primitive(")
+	assert_str(body).contains(".rules_primitive_rows(")
+	for gone in ["base_rule_name(", "rule_rating(", "seen.has(", "entry.get(\"primitive\")"]:
+		assert_str(body).not_contains(gone)
+
+
 ## The source of a file a later deletion may have removed whole ("" once it is gone).
 func _kept_source(path: String) -> String:
 	return _source(path) if FileAccess.file_exists(path) else ""
@@ -1367,6 +1374,8 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(pick.contains("reinforcement_spots(")).override_failure_message("Reinforcement searches itself").is_false()
 	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
+	assert_bool(create.contains(".rule_unit_creation(")).is_true()
+	assert_bool(create.contains("_solo_stamp_rule_unit_arrival(")).is_false()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
 
@@ -1443,6 +1452,17 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
+## A carrier and its receiver can both have Coordinate. Keep the chain veto and reach in the core.
+func test_coordinate_offers_use_the_core_before_ranking() -> void:
+	var solo := _source("res://scripts/solo/solo_controller.gd")
+	var offer := _span(solo, "func coordinate_candidates(")
+	assert_str(offer).contains(".coordinate_receivers(")
+	assert_str(offer).not_contains("<= range_in")
+	var refusal := _span(solo, "static func coordinate_refusal(")
+	assert_str(refusal).contains(".coordinate_refusal(")
+	assert_str(refusal).not_contains("if bearer_via_coordinate")
+
+
 ## Round flow: the game length, the side on turn at a round start and the walking mission markers are the rules core's
 ## (`NmlCore.final_round`, `first_turn`, `marker_walks`); the table only asks. RED: the table's own `current_round >=`
 ## game-end compare, its `opener if ... else NONE` start, or its mobile/edge/defender marker filter back.
@@ -1456,7 +1476,10 @@ func test_the_round_flow_asks_the_core() -> void:
 		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
 		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
 			.override_failure_message("%s keeps its own game end" % fn).is_false()
-	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
+	for caller in ["func _solo_end_round(", "func _on_load_completed("]:
+		assert_bool(_span(mn, caller).contains("await _solo_start_round_and_open()")) \
+			.override_failure_message("%s bypasses the awaited solo round start" % caller).is_true()
+	assert_bool(_span(mn, "func _solo_start_round_and_open(").contains("\"first_turn\"")) \
 		.override_failure_message("the solo round start does not ask first_turn").is_true()
 	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \
 		.override_failure_message("the dead round gate is back").is_false()

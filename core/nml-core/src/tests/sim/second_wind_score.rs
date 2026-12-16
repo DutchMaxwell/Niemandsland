@@ -12,7 +12,7 @@ use super::*;
         st.attached_to = Rc::new(vec![None, Some(0), None, None]);
         statics[1].second_wind_active = true;
         st.activated[1] = true;
-        assert_eq!(second_wind_candidate(&statics, &st, 0), None);
+        assert_eq!(second_wind_candidate(&statics, &st, 0, 149), None);
     }
 
     /// Nor is an ENEMY unit, however eligible it looks: the player mismatch
@@ -22,7 +22,7 @@ use super::*;
         let (mut st, mut statics) = buff_line();
         statics[2].second_wind_active = true;
         st.activated[2] = true;
-        assert_eq!(second_wind_candidate(&statics, &st, 0), None);
+        assert_eq!(second_wind_candidate(&statics, &st, 0, 149), None);
     }
 
     /// The pick is strictly-greater: two carriers at 2 alive each, the FIRST
@@ -37,7 +37,7 @@ use super::*;
         st.alive[1] = st.alive[0];
         st.activated[0] = true;
         st.activated[1] = true;
-        assert_eq!(second_wind_candidate(&statics, &st, 0), Some(0));
+        assert_eq!(second_wind_candidate(&statics, &st, 0, 149), Some(0));
     }
 
     /// The round cap: ceil(3 carriers / 3) = 1 grant, so one spent use
@@ -57,5 +57,5 @@ use super::*;
         st.second_wind_used[1] = true; // spent, but still a carrier for the cap
         st.second_wind_round = st.round;
         st.second_wind_uses = 1;
-        assert_eq!(second_wind_candidate(&statics, &st, 0), None);
+        assert_eq!(second_wind_candidate(&statics, &st, 0, 149), None);
     }

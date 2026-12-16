@@ -242,3 +242,13 @@ file).
   Record it per activation and verify the difficult cap, charge reach and unchanged ledger.
 - [x] 5.12 refactor(move): classify individual Difficult samples with `terrain::is_difficult` when a drag
   has no session verdict. Keep the existing session checks, free-play radius and bend warning.
+- [x] 5.13 refactor(move): share the Melee Shrouding penalty and distance floor between static profiles and live
+  charge capture. Preserve the order of grants and use living models for the live count.
+- [x] 5.14 refactor(move): use the final model positions after snapping and charge close-in to decide placement
+  and Dangerous Terrain crossings. Keep the separate test for starting in the terrain.
+- [x] 5.15 refactor(move): check Speed Feat against the final AI action in the core. Preserve the human spending
+  window and the earlier replay behaviour.
+- [x] 5.16 refactor(move): use the core to stamp each animated path owner once in execution order before
+  presentation. Ignore unowned paths.
+- [x] 5.17 refactor(move): share the Teleport and Ethereal distance check between the simulation and proposed
+  landings. Preserve the tolerance and exclude staying put.

@@ -15,6 +15,18 @@ var _root_before: Array
 var _setup_backup: Variant
 
 
+class DockErrors extends Logger:
+	var errors: Array[String] = []
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String,
+			_editor_notify: bool, _error_type: int, _script_backtrace: Array) -> void:
+		if "unit_dock.gd" in code or "unit_dock.gd" in rationale:
+			errors.append(code + " " + rationale)
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
 func before_test() -> void:
 	_setup_backup = ProjectSettings.get_setting(SETUP_KEY, null)
 	_root_before = E2EBoot.root_children(get_tree())
@@ -129,10 +141,14 @@ func test_an_aofs_table_follows_its_system_from_setup_to_save_to_a_late_joiner()
 	assert_int(loaded.size()).override_failure_message("CONTINUE never finished its load").is_equal(1)
 	assert_str(_main.opr_army_manager.table_system).is_equal("aofs")
 	assert_str(_main._table_system()).is_equal("aofs")
+	var dock_log := DockErrors.new()
+	OS.add_logger(dock_log)
 	# --- a late joiner: a fresh table on the default system is handed the host's key and adopts it
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	ProjectSettings.set_setting("niemandsland/pending_load_path", "")
 	await _boot({})
+	OS.remove_logger(dock_log)
+	assert_array(dock_log.errors).is_empty()
 	assert_str(_main._table_system()).is_equal("gf")
 	_main._on_remote_table_settings_changed({"game_system": "aofs"})
 	assert_str(_main._table_system()).is_equal("aofs")

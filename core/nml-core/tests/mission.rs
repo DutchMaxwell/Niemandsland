@@ -300,6 +300,18 @@ fn mobile_flags_round_trip_and_stay_out_of_older_records() {
 }
 
 #[test]
+fn secret_objectives_refuse_a_duplicate_and_keep_defaults_until_both_are_picked() {
+    use nml_core::mission::{secret_pick, secret_setup};
+    let defaults = ["trap".into(), "relic".into()];
+    assert_eq!(secret_pick(-1, 0), "relic");
+    assert_eq!(secret_pick(0, 0), "duplicate");
+    assert_eq!(secret_pick(0, 2), "trap");
+    assert_eq!(secret_setup(3, &defaults, 0, -1), [("trap", false), ("relic", true)]);
+    assert_eq!(secret_setup(1, &defaults, -1, -1), [("trap", false)]);
+    assert_eq!(secret_setup(3, &defaults, 0, 2), [("relic", true), ("", false), ("trap", false)]);
+}
+
+#[test]
 fn secret_flags_round_trip_and_stay_out_of_older_records() {
     let mut st = vip_state(1, 0.0);
     st.markers_meta[0].secret = Some(String::new());
@@ -379,4 +391,16 @@ fn the_marker_that_walks_is_the_defenders_mobile_marker_with_an_edge() {
     assert!(!marker_walks(false, false, 1, 2, 1), "not mobile");
     assert!(!marker_walks(true, true, 1, 2, 1), "destroyed");
     assert!(!marker_walks(true, false, 1, 2, 0), "no roles");
+}
+
+#[test]
+fn vip_setup_uses_the_pick_or_keeps_the_defenders_default_edge() {
+    for (defender, edge) in [(1, -1), (2, 1)] {
+        let start = (0.0, 21.0 * edge as f64);
+        for (picked, expected) in [(None, edge), (Some((7.5, 20.25)), 1), (Some((-4.0, -19.0)), -1), (Some((1.0, 0.0)), -1)] {
+            let setup = nml_core::mission::vip_setup(defender, start, edge, picked);
+            assert_eq!(setup.pos, picked.unwrap_or(start));
+            assert_eq!((setup.deploy_edge, setup.owner, setup.radius_in), (expected, defender, 12.0));
+        }
+    }
 }
