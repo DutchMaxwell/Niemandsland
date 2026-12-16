@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## GF Core Rules v3.6.1 pp. 1–2 Shooting, Hero, Indirect and the Indirect Mark. Compare the AI's
-## post-move fallback scan with the additive core query on identical board facts. No caller switches.
+## post-move fallback scan with the core query on identical board facts; the scan takes its verdict from the core.
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 var _runner: GdUnitSceneRunner
@@ -15,6 +15,9 @@ class Probe extends SoloController:
 		picks.append([held, pick])
 		return pick
 	func _aircraft_heading(_u: GameUnit, _c: Vector3, _m: float, _w: Array) -> Dictionary: return {"dir": Vector2.RIGHT}
+class PlantedProbe extends Probe:
+	var planted: Array = []   # a planted core verdict per candidate
+	func _fallback_shot_verdicts(_rows: Array, _sight: Callable, _granted: Callable) -> Array: return planted
 func before_test() -> void:
 	_epoch_before = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
@@ -48,8 +51,7 @@ func _enemy(shooter: GameUnit, name: String, gap: float, angle: float) -> GameUn
 	var u := _arm(Boot.make_unit(_main, 1, name, [Vector3.ZERO]), [], 0)
 	_place(shooter, u, gap, angle)
 	return u
-func _probe() -> Probe:
-	var p := Probe.new()
+func _probe(p: Probe = Probe.new()) -> Probe:
 	_main.add_child(p)
 	p.setup(_main.opr_army_manager, null, null, 1, 2)
 	_main.solo_controller = p
@@ -74,7 +76,7 @@ func _compare(shooter: GameUnit, held: bool, expected: Array) -> void:
 	for hu in enemies:
 		rows.append({"reserve": SoloController.unit_in_reserve(hu), "destroyed": hu.is_destroyed(),
 			"combined_alive": SoloController.combined_alive(hu), "attached": hu.is_attached(),
-			"reach_in": int(CoreActivation.reach_vs(sc, float(sc._gate_reach_in(shooter)), hu)),
+			"reach_in": int(CoreActivation.reach_vs(sc, float(CoreActivation.joined_reach_in(sc, shooter)), hu)),
 			"gap_in": sc.shoot_reach_gap_in(shooter, hu, MoveIntent.distance_inches(
 				sc.unit_centre(shooter), sc.unit_centre(hu))), "indirect": indirect})
 	var core: Object = CoreActivation.rules_core()
@@ -165,3 +167,19 @@ func test_retry_entries_match_the_eligible_pool_on_all_three_callers() -> void:
 	var closed_air := p._act_aircraft(plane, ActIntent.blank_report(plane))
 	assert_array(p.picks).override_failure_message("empty Aircraft pool").is_equal([[false, null]])
 	assert_bool(bool(closed_air.get("can_shoot", false))).is_false()
+func test_the_retarget_takes_the_core_verdict() -> void:
+	var p := _probe(PlantedProbe.new()) as PlantedProbe
+	var shooter := _arm(Boot.make_unit(_main, 2, "Shooter", [Vector3.ZERO]), [], 24)
+	var blocked := _enemy(shooter, "Blocked", 12.0, 0.8)
+	var _alternate := _enemy(shooter, "Alternate", 10.0, -0.8)
+	p.unit_los_checker = func(_s, t): return t != blocked
+	p.planted = [true, false]   # a wrong verdict: only the unsighted enemy may be shot
+	assert_object(p.best_shoot_target_now(shooter, true)).override_failure_message("planted pick").is_same(blocked)
+	p.planted = [false, false]
+	assert_object(p.best_shoot_target_now(shooter, true)).override_failure_message("planted empty pool").is_null()
+	var intent := p.player_intent(shooter, AiDecision.Action.HOLD, blocked)
+	intent["source"] = "ai"
+	p.picks.clear()
+	var closed := p.execute_intent(intent, ActIntent.blank_report(shooter))
+	assert_array(p.picks).override_failure_message("planted ordinary retry entry").is_equal([[true, null]])
+	assert_bool(bool(closed.can_shoot)).is_false()

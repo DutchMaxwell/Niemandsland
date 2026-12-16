@@ -103,18 +103,61 @@ func test_untransportable_and_non_transport_gates() -> void:
 	assert_str(str(_mgr.can_embark(grunt, small_bus).get("reason"))).contains("itself embarked")
 
 
+class BoundaryExit extends RefCounted:
+	var core := CoreActivation.rules_core()
+	var radius_m := 0.07020001
+	var calls := 0
+
+	func passenger_exit(origin: Vector3, transport_r: float, heading: float,
+			radii: PackedFloat64Array, blockers: PackedFloat64Array) -> PackedVector3Array:
+		calls += 1
+		# Scene bases have whole millimetres. Supply the fractional boundary at the core call.
+		radii[0] = radius_m
+		return core.passenger_exit(origin, transport_r, heading, radii, blockers)
+
+	func passenger_action(fits: bool, placed: bool, has_foe: bool, preferred_move: int) -> Dictionary:
+		return core.passenger_action(fits, placed, has_foe, preferred_move)
+
+
+func test_solo_uses_the_complete_core_exit_at_the_six_inch_boundary() -> void:
+	var apc := _unit("apc", 1, ["Transport(6)"], 2)
+	var squad := _unit("squad", 1, [], 2)
+	assert_bool(_mgr.set_unit_embarked(squad, apc, true)).is_true()
+	var sc: SoloController = auto_free(SoloController.new())
+	sc.setup(_mgr, null, null, 1, 2)
+	var probe := BoundaryExit.new()
+	AiEv.core = probe
+	var refused := sc._act_disembark(squad)
+	AiEv.core = probe.core
+	assert_int(probe.calls).is_equal(1)
+	assert_bool(refused.disembarked).is_false()
+	assert_object(_mgr.transport_of(squad)).is_same(apc)
+	assert_bool(squad.models[0].node.get_meta("embarked", false)).is_true()
+	# GF 3.6.1 p.2 Transport. Diameter 140.4 mm plus the 12 mm gap is exactly 6 inches.
+	probe.radius_m = 0.0702
+	AiEv.core = probe
+	var allowed := sc._act_disembark(squad)
+	AiEv.core = probe.core
+	assert_int(probe.calls).is_equal(2)
+	assert_bool(allowed.disembarked).is_true()
+	assert_vector(squad.models[0].node.global_position).is_equal_approx(Vector3.FORWARD * 0.0982, Vector3.ONE * 0.000001)
+
+
 func test_passenger_exit_matches_the_ordered_slots_around_a_blocker() -> void:
 	var apc := _unit("apc", 1, ["Transport(11)"])
 	var squad := _unit("squad", 10, [])
-	var obstacle := _unit("blocker", 1, [], 2)
+	var obstacle := _unit("blocker", 1, [])
 	var centre := Vector3(0.25, 0.1, -0.5)
 	apc.models[0].node.global_position = centre
-	assert_bool(_mgr.set_unit_embarked(squad, apc, true)).is_true()
+	_unit("target", 1, [], 2).models[0].node.global_position = centre + Vector3.RIGHT
+	var sc: SoloController = auto_free(SoloController.new())
+	sc.setup(_mgr, null, null, 2, 1)
 	var core := CoreActivation.rules_core()
 	var radii := PackedFloat64Array()
 	radii.resize(10)
 	radii.fill(0.016)
 	for block in [false, true]:
+		assert_bool(_mgr.set_unit_embarked(squad, apc, true)).is_true()
 		var pos := centre + Vector3(0.044, 0, 0) if block else centre + Vector3.UP
 		obstacle.models[0].node.global_position = pos
 		var live := _mgr.disembark_positions(apc, squad, centre + Vector3.RIGHT)
@@ -125,6 +168,9 @@ func test_passenger_exit_matches_the_ordered_slots_around_a_blocker() -> void:
 			var blockers := PackedFloat64Array([centre.x, centre.y, centre.z, 0.016, pos.x, pos.y, pos.z, 0.016])
 			var slots: PackedVector3Array = core.passenger_exit(centre, 0.016, 0.0, radii, blockers)
 			assert_array(Array(slots)).is_equal(live)
+		assert_bool(sc._act_disembark(squad).disembarked).is_true()
+		for i in live.size():
+			assert_vector(squad.models[i].node.global_position).is_equal(live[i])
 
 
 func test_a_joined_model_without_an_exit_keeps_the_whole_unit_aboard() -> void:

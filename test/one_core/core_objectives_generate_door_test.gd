@@ -61,16 +61,24 @@ func _ints(v: Variant) -> Variant:
 	return int(v)
 
 
-## The game's caller asks the door; the table's own layout is not drawn for a defender's markers any more.
-## RED: put `ObjectiveLayout.generate(` back into `_solo_defender_places_markers`.
+## Both guided placements must use the shared layout, which asks the rules core.
+## RED: bypass the helper in either caller or replace its core call with a table layout.
 func test_the_defender_markers_come_from_the_core() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/main.gd")
-	var at := src.find("func _solo_defender_places_markers(")
-	assert_int(at).override_failure_message("caller not found: the scan is blind").is_greater(-1)
+	for caller in ["_solo_defender_places_markers", "_solo_apply_mission_if_chosen"]:
+		var body := _function_body(src, caller)
+		assert_str(body).contains("_solo_place_core_layout(")
+		assert_bool(body.contains("core_objectives_generate(")).override_failure_message("%s bypasses the shared layout" % caller).is_false()
+	assert_str(_function_body(src, "_solo_place_core_layout")).contains("core_objectives_generate(")
+
+
+func _function_body(src: String, name: String) -> String:
+	var at := src.find("func %s(" % name)
+	assert_int(at).override_failure_message("caller not found: %s" % name).is_greater(-1)
 	var end := src.find("\nfunc ", at + 1)
 	var body := src.substr(at, end - at)
-	assert_bool(body.contains("core_objectives_generate(")).override_failure_message("the markers do not ask the core").is_true()
 	assert_bool(body.contains("ObjectiveLayout.generate(")).override_failure_message("the table draws the markers itself").is_false()
+	return body
 
 
 func _main_script() -> GDScript:

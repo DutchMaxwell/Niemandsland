@@ -638,27 +638,22 @@ func activate_next_ai_unit() -> GameUnit:
 		last_report = {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
 			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
 			"dist_in": INF, "dangerous_models": 0, "idle_shaken": false, "lesson_hold": true}
-	elif unit.is_shaken:
-		# OPR (p.10): a Shaken unit spends its activation idle, which lets it recover. An AIRCRAFT still
-		# makes its MANDATORY straight move first (GF v3.5.1: the move happens even Shaken, and it does
-		# not break the staying-idle requirement) — _act_aircraft skips targeting/shooting while Shaken.
-		if is_aircraft(unit):
-			last_report = _act(unit)
-			last_report["idle_shaken"] = true
-			last_report["shoot"] = false
-			last_report["can_shoot"] = false
-		else:
-			last_report = {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
-				"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
-				"dist_in": INF, "dangerous_models": 0, "idle_shaken": true}
-	elif army_manager != null and army_manager.transport_of(unit) != null:
-		# #230 (official Solo rules p.58): "units inside must always disembark on their
-		# first activation (if possible)" — the exit is an Advance move action (#209
-		# semantics), so the shot window stays open; Shaken cargo idles inside (rules
-		# priority: Shaken forbids actions — the branch above wins).
-		last_report = _act_disembark(unit)
 	else:
-		last_report = _act(unit)
+		# The rules core picks the compulsory start (CoreActivation.solo_activation_start): a Shaken unit idles to
+		# recover, a ready passenger tries its exit, an Aircraft flies even Shaken; the lesson hold above stays first.
+		var start := CoreActivation.solo_activation_start(self, unit)
+		match str(start.get("route", "")):
+			"idle":
+				last_report = {"unit": unit, "target": null, "action": int(start["action"]),
+					"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
+					"dist_in": INF, "dangerous_models": 0, "idle_shaken": true}
+			"disembark":
+				last_report = _act_disembark(unit)
+			_:
+				last_report = _act(unit, start)
+				if bool(start.get("idle_shaken", false)):
+					# The mandatory flight happened; a Shaken aircraft still spends the activation recovering.
+					last_report.merge({"idle_shaken": true, "shoot": false, "can_shoot": false}, true)
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
@@ -733,20 +728,27 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	var toward: Vector3 = unit_centre(foe) if foe != null else Vector3.INF
 	# GF 3.6.1 p.2, Transport. Require a whole exit formation before unloading.
 	# The manager's fallback restores saved positions even when no formation fits.
-	var spots := army_manager.disembark_positions(tr, unit, toward)
-	var ok := not spots.is_empty() and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
+	var spots := army_manager.solo_disembark_positions(tr, unit, toward)
+	var fits := not spots.is_empty()
+	var placed := fits and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
+	# The rules core reports the exit and its shot window (`NmlCore.passenger_action`; GF 3.6.1 pp.1-2, Solo p.60).
+	# Advance is the AI's move preference; range and sight stay with the volley checks.
+	var answer: Dictionary = CoreActivation.rules_core().passenger_action(fits, placed, foe != null,
+		AiDecision.Action.ADVANCE)
+	var ok := bool(answer.get("disembarked", false))
+	if ok != placed:
+		push_error("passenger_action: core exit %s disagrees with the placement %s for %s" % [ok, placed, unit.get_name()])
 	record_decision({"kind": "mission", "unit": unit.get_name(),
 		"rule": "Official Solo rules p.58: units inside transports always disembark on their first activation (if possible); the exit is an Advance move action — the shot window stays open",
 		"candidates": [],
 		"chosen": ("disembarks from %s" % (tr.get_name() if tr != null else "transport")) if ok else "no room — stays inside",
 		"why": "cargo first-activation disembark" if ok else "no legal exit spot", "data": {}})
-	if not ok or foe == null:
-		return {"unit": unit, "target": null, "action": AiDecision.Action.HOLD, "disembarked": ok,
-			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
-			"dist_in": INF, "dangerous_models": 0}
-	return {"unit": unit, "target": foe, "action": AiDecision.Action.ADVANCE, "disembarked": true,
-		"toward": AiDecision.Toward.ENEMY, "shoot": true, "can_shoot": true,
-		"dist_in": CoreActivation.melee_gap_in(unit, foe), "dangerous_models": 0}
+	var action := int(answer.get("action", AiDecision.Action.HOLD))
+	var moved := action != AiDecision.Action.HOLD and foe != null
+	return {"unit": unit, "target": foe if moved else null, "action": action, "disembarked": ok,
+		"toward": AiDecision.Toward.ENEMY, "shoot": bool(answer.get("shoot", false)),
+		"can_shoot": bool(answer.get("can_shoot", false)),
+		"dist_in": CoreActivation.melee_gap_in(unit, foe) if moved else INF, "dangerous_models": 0}
 
 
 func eligible_ai_units() -> Array:
@@ -1286,38 +1288,47 @@ func _held_now(unit: GameUnit) -> bool:
 	return int(unit.unit_properties.get("moved_round", -1)) != army_manager.current_round
 
 
+## The rules core's verdict per fallback shot candidate (`NmlCore.fallback_shot_eligible`), in `rows` order. Packs
+## the epoch, decides nothing.
+func _fallback_shot_verdicts(rows: Array, sight: Callable, granted: Callable) -> Array:
+	return CoreActivation.rules_core().fallback_shot_eligible(rows, AiActRecorder.rules_epoch, sight, granted)
+
+
 func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	if army_manager == null:
 		return null
 	var weapons := _unit_weapons(ai_unit)
-	var base_range: int = _gate_reach_in(ai_unit)
+	var base_range: int = CoreActivation.joined_reach_in(self, ai_unit)
 	if base_range <= 0:
 		return null
 	var indirect := CoreActivation.indirect_waives(ai_unit, held)
 	var from := unit_centre(ai_unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.profiles_in_range(weapons, 0.0)), ai_unit)
 	var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), counter_models_of(ai_unit), held)
-	var best: GameUnit = null
-	var best_ev := 0.0
+	var pool: Array[GameUnit] = []
+	var rows: Array = []
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(ai_unit)):
 		var hu := h as GameUnit
-		if hu == null or unit_in_reserve(hu):
+		if hu == null:
 			continue
-		# G4R5 R8 (EPOCH_73_V36, Hero rule): a chain whose host models are all dead but whose joined hero lives is
-		# not destroyed - the hero IS the unit now and stays a target through its host.
-		if hu.is_destroyed() and not (AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and combined_alive(hu) > 0):
+		pool.append(hu)
+		rows.append({"reserve": unit_in_reserve(hu), "destroyed": hu.is_destroyed(), "combined_alive": combined_alive(hu),
+			"attached": hu.is_attached(), "reach_in": int(CoreActivation.reach_vs(self, float(base_range), hu)),
+			"gap_in": shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu))), "indirect": indirect})
+	# GF v3.6.1 pp. 1-2 Shooting, Hero, Aircraft, Indirect and the Indirect Mark: the rules core says which candidates
+	# may be shot (`NmlCore.fallback_shot_eligible`, in pool order; sight, then the once-grant, asked only when needed).
+	var ok := _fallback_shot_verdicts(rows, func(i: int) -> bool: return _has_los(ai_unit, pool[i]),
+		func(i: int) -> bool: return CoreActivation.indirect_granted(null, pool[i]))
+	if ok.size() != pool.size():
+		push_error("best_shoot_target_now: %d core verdicts for %d candidates" % [ok.size(), pool.size()])
+		return null
+	var best: GameUnit = null
+	var best_ev := 0.0
+	for i in pool.size():
+		if not bool(ok[i]):
 			continue
-		if hu.has_method("is_attached") and hu.is_attached():
-			continue
-		var reach: int = int(CoreActivation.reach_vs(self, float(base_range), hu))   # Aircraft -12" + Ranged Shrouding
-		if reach <= 0:
-			continue
-		var d := shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
-		if d > float(reach):
-			continue
-		if not indirect and not _has_los(ai_unit, hu) \
-				and not CoreActivation.indirect_granted(null, hu):   # wave 6 — the Indirect Mark's once-grant
-			continue
+		var hu := pool[i]
+		var d: float = rows[i]["gap_in"]
 		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), counter_models_of(hu), _held_now(hu))
 		var ev: float = AiEv.shoot_ev(profiles, us, them, d) if not profiles.is_empty() else (100.0 - d)
 		if best == null or ev > best_ev:
@@ -1663,23 +1674,20 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 	return best
 
 
-func _act(unit: GameUnit) -> Dictionary:
+func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# A charge with no travel still owns a fresh activation budget: its snap may
 	# not spend movement left by the previous unit or previous round.
 	last_move_budget_in = 0.0
 	last_move_paths.clear()
 	var report := ActIntent.blank_report(unit)   # {text, travels} rule_notes — every applied special rule surfaces in the battle log
-	if alive_positions(unit).is_empty():
-		return report
-	# Aircraft (GF v3.5.1, system-scoped): mandatory straight Advance on an EV-picked strafing lane —
-	# a completely separate action shape (no decision tree, no objectives, no charge).
-	if is_aircraft(unit):
-		return _act_aircraft(unit, report)
-	# REGROUP (GF v3.5.1 p.7, mandatory): "If a model is not in coherency with its unit at the beginning of
-	# its activation, then you must take an action so that the model gets back into coherency." A unit torn
-	# by CASUALTIES starts its activation split (the only coherency class movement can't prevent) — its
-	# action this activation is to GATHER, overriding fight/objective. Shooting after is still allowed.
-	if not _is_regiment(unit) and _moving_models(unit).size() > 1 and not unit_coherent_now(unit):
+	var route := str((start if not start.is_empty() else CoreActivation.solo_activation_start(self, unit, false)).route)
+	if route != "ground":   # the core's start; empty holds, flight is its own straight Advance (no tree, no charge)
+		if route != "empty" and route != "flight":
+			push_error("SoloController._act: no ground start for %s: %s" % [unit.get_name(), start])
+		return _act_aircraft(unit, report) if route == "flight" else report
+	# REGROUP: the rules core rules whether the unit starts torn (GF Advanced 3.6.0 p.7, see the door). Its action this
+	# activation is to GATHER, overriding fight/objective. Shooting after is still allowed.
+	if CoreActivation.regroup_required(self, unit):
 		return _act_regroup(unit, report)
 	var target_unit := _ai_pick_move_target(unit, report)
 	if target_unit == null:
@@ -1761,7 +1769,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	var centre := unit_centre(unit)
 	var tcentre := unit_centre(target_unit)
 	var enemy_dist := MoveIntent.distance_inches(centre, tcentre)
-	var shoot_range := _gate_reach_in(unit)   # +Royal Legion (wave 4); the living chain's longest gun from 73
+	var shoot_range := CoreActivation.joined_reach_in(self, unit)   # +Royal Legion (wave 4); the living chain's longest gun from 73
 	# Targeting an Aircraft costs -12" of range (GF v3.5.1, system-scoped) and Ranged Shrouding another
 	# -6" floored at 6" — every range gate below measures against THIS target, so both fold into the
 	# working range once, here.
@@ -1803,7 +1811,7 @@ func _act(unit: GameUnit) -> Dictionary:
 			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
 		elif shoot_range > 0:
 			shoot_range = int(CoreActivation.reach_vs(self,
-				float(_gate_reach_in(unit)) + vr_range_in, target_unit))
+				float(CoreActivation.joined_reach_in(self, unit)) + vr_range_in, target_unit))
 			if not vr_unlocks:
 				record_decision({"kind": "target", "unit": unit.get_name(),
 					"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
@@ -2575,12 +2583,10 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target)) if target != null else INF
 	report["dist_in"] = d2
 	report["charge_from_in"] = charge_from   # pre-move distance — the charge gates' measure (edge gap from 73)
-	report["moved"] = action != AiDecision.Action.HOLD   # Indirect's -1 to hit fires when shooting after moving
-	# Not moving is a Hold (the human drop floor; the core's `effective_kind` reads the placement, not the declaration): an Advance or
-	# Rush the planner clamped to nothing left every model in place, so the volley after it is a held one on the table too.
-	if bool(report["moved"]) and (action == AiDecision.Action.ADVANCE or action == AiDecision.Action.RUSH) \
-			and not chain_moved_since(unit, chain_before):
-		report["moved"] = false
+	# The rules core's movement report (GF 3.6.1 pp. 1-2): Hold never moved, an Advance or Rush moved only when a model of
+	# its chain shifted, every other action moved. It is a movement fact; Regroup and Aircraft write their own reports.
+	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
+		PackedVector3Array(chain_positions(unit))))
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
 	if bool(report["moved"]):
 		var widened := MovementRangeController.move_band_rule_names_for_props(unit.unit_properties)
@@ -2712,7 +2718,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 		var rushes := verb == AiDecision.Action.RUSH
 		return ActIntent.make(unit, verb, null, point, rush if rushes else advance, false, {"to_objective": true,
 			"source": "player", "why": "player intent: rushes to a point" if rushes else "player intent: advances to a point"})
-	var shoot_range_in := CoreActivation.reach_vs(self, float(_gate_reach_in(unit)), target)
+	var shoot_range_in := CoreActivation.reach_vs(self, float(CoreActivation.joined_reach_in(self, unit)), target)
 	var enemy_dist_in := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target))
 	var quick_shot := CoreActivation.quick_shot(unit, target)
 	var extra := {"shoot_range_in": shoot_range_in, "enemy_dist_in": enemy_dist_in, "quick_shot": quick_shot,
@@ -2940,12 +2946,19 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit))   # Aircraft + Shrouding
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target_unit))
 	report["dist_in"] = d2
-	report["shoot"] = shoot_range > 0
-	report["can_shoot"] = shoot_range > 0 and d2 <= float(shoot_range) \
-		and (_has_los(unit, target_unit) or CoreActivation.indirect_waives(unit, false))
+	# Pre-volley permission from the core's post-move fire answer (GF Core Rules v3.6.1 pp. 1–2, Advance,
+	# Shooting, Aircraft and Indirect): an Advance with the aircraft's centre gap, sight or the moving
+	# Indirect waiver, and no Indirect grant or Cumbersome veto on this path.
+	var no := func() -> bool: return false
+	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(
+		{"action": AiDecision.Action.ADVANCE, "shoot": true, "shoot_range_in": shoot_range},
+		func() -> float: return d2, _has_los.bind(unit, target_unit),
+		CoreActivation.indirect_waives.bind(unit, false), no, no)
+	report["shoot"] = bool(fire.direct) or bool(fire.retry)
+	report["can_shoot"] = bool(fire.direct)
 	# Post-move retarget for the strafing aircraft too (Bug 27/28): after the mandatory straight run its
 	# decided target may be out of arc — fire on whatever it CAN now reach.
-	if not bool(report["can_shoot"]) and shoot_range > 0 and best_shoot_target_now(unit, false) != null:
+	if bool(fire.pick) and best_shoot_target_now(unit, false) != null:
 		report["can_shoot"] = true
 	var casts := _plan_casts(unit, report)
 	if not casts.is_empty():
@@ -3275,24 +3288,6 @@ func _living_member_weapons(gm: GameUnit) -> Array:
 			continue
 		out.append(ow)
 	return out
-
-
-## G4R2 F-T-SLACK (EPOCH_73_V36): the reach the shooting gates read — the longest gun of the LIVING chain (host
-## plus joined heroes), the list the volley itself fires (main._solo_all_weapons). Below 73 the host's own list.
-## AIG-G2 R4 (EPOCH_73_V36): each member's gun carries that MEMBER's own range bonus (the pairing the volley fires),
-## so a joined hero's own Increased Shooting Range lifts the gate for his gun and never for the host's.
-func _gate_reach_in(unit: GameUnit) -> int:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return AiArchetype.max_range_inches(_unit_weapons(unit)) + CoreActivation.range_bonus_in(self, unit)
-	var best := 0
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for mem in members:
-		var own_in := AiArchetype.max_range_inches(_living_member_weapons(mem as GameUnit))
-		if own_in > 0:
-			best = maxi(best, own_in + CoreActivation.range_bonus_in(self, mem as GameUnit))
-	return best
 
 
 ## Rules-must-log (Hero): when ONLY a joined hero's gun puts `target` in reach — the unit's own guns stop short of
@@ -4768,54 +4763,29 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 ## own_slot/other_slot define the perspective — side "friendly" draws from own_slot.
 func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
 	var target_spec: Dictionary = entry.get("target", {})
-	var side := str(target_spec.get("side", "enemy"))
-	var range_in := float(entry.get("range_in", 0))
-	var pool_slot: int = own_slot if side == "friendly" else other_slot
-	var from := unit_centre(unit)
-	# Wave B — Spell Conduit (army-book): "casters within 12\" that are from other friendly
-	# units may cast spells as if they were in this model's position" — every friendly
-	# conduit bearer within 12\" of the caster is an ALTERNATIVE origin for range + sight.
-	# No conduits on the table → origins = [caster] and the walk below is byte-identical.
-	var origins: Array = [unit]
-	for c0 in army_manager.get_game_units_for_player(own_slot):
-		var co := c0 as GameUnit
-		if co == null or co == unit or co.is_destroyed() or unit_in_reserve(co):
-			continue
-		if not (co.has_special_rule("Spell Conduit") \
-				or not RulesRegistry.unit_rules_of_primitive(co, "Spell Conduit").is_empty()):
-			continue
-		# Design #824 §4 PR 1: the reach comes from the rule's OWN range_in param,
-		# not the shared hardcoded battery constant (same number today, a
-		# divergence the moment the registry value moves; fallback keeps the
-		# pre-map byte-identical behaviour).
-		if CoreActivation.melee_gap_in(unit, co) <= float(RulesRegistry.unit_param(co,
-				"Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN)):
-			origins.append(co)
-	var out: Array = []
-	for c in army_manager.get_game_units_for_player(pool_slot):
-		var cu := c as GameUnit
-		if cu == null or cu.is_destroyed() or unit_in_reserve(cu):
-			continue
-		if cu.has_method("is_attached") and cu.is_attached():
-			continue   # a joined hero is part of its host unit — the unit is the target
-		# NML-206: range is measured BASE EDGE to base edge (nearest models), not centre-to-centre —
-		# the centre reading rejected legal targets on wide units (maintainer live-test finding).
-		if cu != unit:
-			# Rules 3.6 (D-SPELL-LOS): from EPOCH_73_V36 sight binds only when
-			# the entry says so; below the epoch every spell still needs it.
-			var sight_required: bool = bool(entry.get("needs_los", false)) \
-					or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36
-			var reachable := false
-			for o in origins:
-				var ou := o as GameUnit
-				if cu == ou or (CoreActivation.melee_gap_in(ou, cu) <= range_in \
-						and (not sight_required or _has_los(ou, cu))):
-					reachable = true
-					break
-			if not reachable:
-				continue
-		out.append(cu)
-	return out
+	var friendly := str(target_spec.get("side", "enemy")) == "friendly"
+	var pool_slot: int = own_slot if friendly else other_slot
+	# Roster order: the caster's side, then the pool. Every friendly Spell Conduit bearer (army book)
+	# carries its own reach as conduit_in; the core picks the origins and walks the targets.
+	var units: Array = army_manager.get_game_units_for_player(own_slot)
+	if pool_slot != own_slot:
+		units.append_array(army_manager.get_game_units_for_player(pool_slot))
+	var stray := not units.has(unit)   # a caster outside the roster is an origin, never a target
+	if stray:
+		units.append(unit)
+	var rows := []
+	for u: GameUnit in units:
+		var row := {"side": -1 if stray and u == unit else int(u.unit_properties.get("player_id", 0)),
+			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
+			"reserve": unit_in_reserve(u), "attached": u.is_attached()}
+		if u.has_special_rule("Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
+			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
+		rows.append(row)
+	var request := {"caster": units.find(unit), "own": own_slot, "other": other_slot, "friendly": friendly,
+		"range_in": float(entry.get("range_in", 0)), "needs_los": bool(entry.get("needs_los", false)),
+		"epoch": AiActRecorder.rules_epoch}
+	var sight := func(o: int, t: int) -> bool: return _has_los(units[o], units[t])
+	return Array(CoreActivation.rules_core().table_spell_targets(rows, request, sight)).map(func(i: int): return units[i])
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
@@ -5128,24 +5098,10 @@ func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_cont
 	return _door_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)
 
 
-## Where the unit's models (host + joined heroes) stand now — the "before" of `chain_moved_since`.
+## Where the unit's living models (host + joined heroes, in table order) stand now, in metres: the before and
+## after of the rules core's movement report (`intent_moved`).
 func chain_positions(unit: GameUnit) -> Array:
 	return _positions_of(_moving_models(unit))
-
-
-## True when any model of the unit's chain stands somewhere else than in `before` (taken with `chain_positions`;
-## the move executor's own 0.0005 m "nothing moved" threshold). `_execute_move` publishes its route in
-## `last_move_paths` even when the placement gate then hands every model back to its start (a dense rank has no
-## legal end spot for the per-model flow), so "a route was published" does not mean "the unit moved": the
-## consolidation log reads this instead and says what really happened.
-func chain_moved_since(unit: GameUnit, before: Array) -> bool:
-	var now := _positions_of(_moving_models(unit))
-	if now.size() != before.size():
-		return true
-	for i in range(now.size()):
-		if ((now[i] as Vector3) - (before[i] as Vector3)).length() > 0.0005:
-			return true
-	return false
 
 
 # === AI coordination — friendly line-of-fire yielding (round 7, finding 6, FIRST SLICE) =============
@@ -9577,7 +9533,7 @@ static func capture_second_wind_start(army: OPRArmyManager) -> void:
 	army.rule_state["second_wind_start"] = starts
 
 
-static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) -> Dictionary:
+static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, selected := -1) -> Dictionary:
 	var rows: Array = []
 	for gu in units:
 		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
@@ -9590,16 +9546,20 @@ static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) 
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Second Wind"):
 			row.append(int(e.get("params", {}).get("army_cap_fraction", 0)))
 		rows.append(row)
-	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch)
+	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch, selected)
+
+
+func _live_second_wind_pool(units: Array[GameUnit], selected := -1) -> Dictionary:
+	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
+	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
+	return _second_wind_pool(units, uses, starting, selected)
 
 
 func second_wind_candidate() -> GameUnit:
 	if army_manager == null:
 		return null
 	var units := army_manager.get_game_units_for_player(ai_slot)
-	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
-	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
-	var pool := _second_wind_pool(units, uses, starting)
+	var pool := _live_second_wind_pool(units)
 	# Rank even at the cap. Target selection records the decisions and may draw for ties.
 	var best: GameUnit = null
 	var best_v := -1.0
@@ -9613,11 +9573,16 @@ func second_wind_candidate() -> GameUnit:
 
 
 func spend_second_wind(unit: GameUnit) -> String:
-	var round_no := _second_wind_round_no()
-	_second_wind_round_uses[str(round_no)] = int(_second_wind_round_uses.get(str(round_no), 0)) + 1
-	_sync_unit_latch(unit, "second_wind_used", true)
-	unit.is_activated = false
-	unit.is_fatigued = false   # "stops being fatigued when activated for the second time"
+	if army_manager == null or unit == null:
+		return ""
+	var units := army_manager.get_game_units_for_player(ai_slot)
+	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit)).get("reopen", {})
+	if spend.is_empty():
+		return ""
+	_second_wind_round_uses[str(_second_wind_round_no())] = spend.uses
+	_sync_unit_latch(unit, "second_wind_used", spend.used)
+	unit.is_activated = spend.activated
+	unit.is_fatigued = spend.fatigued
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
 		return str((e as Dictionary)["name"])
 	return "Second Wind"

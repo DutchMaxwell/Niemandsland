@@ -182,6 +182,19 @@ static func cast(
 	await main._run_human_cast(caster, member if member != null else caster, entry, targets)
 
 
+## The player's answer to the weapon dialog, then the Fire button after the second pick.
+static func choose_split(
+	main: Node, att: GameUnit, first: GameUnit, names: Array, rest: Array
+) -> void:
+	await main._solo_attack_after_split_choice(
+		att, first, false, {"split": true, "names": names, "rest": rest}
+	)
+
+
+static func confirm_split(main: Node) -> void:
+	await main._solo_split_commit()
+
+
 ## A player's declared split, as the Fire! button of the split prompt runs it: `att` fires
 ## the `b_names` weapons at `b` and the rest at `a`.
 static func split_fire(main: Node, att: GameUnit, a: GameUnit, b: GameUnit, b_names: Array) -> void:
@@ -775,3 +788,19 @@ static func mark_regen_grant_used(main: Node, unit: GameUnit) -> void:
 static func volley_target(main: Node, unit: GameUnit, profile: Dictionary, moved: bool) -> GameUnit:
 	var overlay := AiTargeting.weapon_overlay(profile.get("rules", []))
 	return main._solo_pick_overlay_target(unit, overlay, profile.range_in, profile, not moved)
+
+
+static func spend_once_mods(
+	main: Node,
+	unit: GameUnit,
+	roles: Array,
+	melee: bool,
+	keep_spell := "",
+	attacking := false,
+	only: Array = []
+) -> void:
+	main._solo_spend_once_mods(unit, roles, melee, keep_spell, attacking, only)
+
+
+static func spend_once_kind(main: Node, member: GameUnit, roles: Array, keep_spell := "") -> void:
+	main._solo_spend_once_kind(member, roles, keep_spell)

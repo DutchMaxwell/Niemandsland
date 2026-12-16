@@ -1214,7 +1214,7 @@ impl NmlCore {
 
     /// Army order. After the five unit facts come the hero count, (alive, rule count) pairs and host fractions.
     #[func]
-    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64) -> VarDictionary {
+    fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64, selected: i64) -> VarDictionary {
         let epoch = u32::try_from(epoch).unwrap_or(0);
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
@@ -1231,8 +1231,12 @@ impl NmlCore {
                 eligible.push(i as i64);
             }
         }
+        let start = (starting >= 0).then_some(starting);
+        let reopen = pool.reopen(uses, start, eligible.as_slice(), selected).map(|d| {
+            vdict! { "uses" => d.uses, "used" => d.used, "activated" => d.activated, "fatigued" => d.fatigued }
+        }).unwrap_or_default();
         vdict! { "ok" => true, "eligible" => &eligible, "starting" => pool.starting,
-            "open" => pool.open(uses, (starting >= 0).then_some(starting)) }
+            "open" => pool.open(uses, start), "reopen" => &reopen }
     }
 
     /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
@@ -2307,6 +2311,13 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    #[func]
+    fn split_target_pick(&self, declared: bool, first: i64, candidate: i64) -> VarDictionary {
+        use nml_core::activation::{split_target_pick, SplitTargetPick};
+        let pick = split_target_pick(declared, first, candidate);
+        vdict! { "locked" => pick == SplitTargetPick::Locked, "duplicate_target" => pick == SplitTargetPick::Duplicate }
     }
 
     #[func]
@@ -3607,6 +3618,27 @@ impl NmlCore {
         vdict! { "destroyed" => loss.destroyed, "check_split" => loss.check_split }
     }
 
+    /// Pooled regiment landing: unique capture slots, the Split verdict before the final wound and the
+    /// wound count that keeps one anchor model.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn regiment_split_wound(&self, core_w: PackedInt64Array, models: VarArray, wounds_taken: i64,
+        pool_left: i64, alive_models: i64, joined_alive: i64, split_available: bool) -> VarDictionary {
+        let rows: Vec<_> = models.iter_shared().map(|value| {
+            let row = value.try_to::<VarDictionary>().unwrap_or_default();
+            nml_core::sim::PooledModel {
+                slot: plain::int(&row.get("slot").unwrap_or_default()),
+                dead: plain::flag(&row.get("dead").unwrap_or_default()),
+                wounds_left: plain::int(&row.get("wounds_left").unwrap_or_default()),
+            }
+        }).collect();
+        let answer = nml_core::sim::regiment_split_wound(
+            core_w.as_slice(), &rows, wounds_taken, pool_left, alive_models, joined_alive, split_available);
+        vdict! { "landed" => answer.landed, "lethal" => answer.lethal, "check_split" => answer.check_split,
+            "keep_wounds" => answer.keep_wounds, "final_taken" => answer.final_taken,
+            "core_w" => &PackedInt64Array::from(&answer.core_w[..]) }
+    }
+
     /// Ordered active members, each carrying its printed rows and resolved Split entry.
     #[func]
     fn split_entries(&self, members: Array<VarDictionary>) -> VarArray {
@@ -4046,6 +4078,16 @@ impl NmlCore {
         nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
     }
 
+    /// The copies of `requested` (table records built from `step_activation`'s `beat_buffs_left`) still to land on a
+    /// unit holding `held` (`mods::beat_buffs_to_land`), as indices into `requested`.
+    #[func]
+    fn beat_buffs_to_land(&self, requested: VarArray, held: VarArray, rules_epoch: i64) -> PackedInt64Array {
+        let req: Vec<_> = requested.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        let got: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::beat_buffs_to_land(&req, &got, rules_epoch.max(0) as u32)
+            .into_iter().map(|i| i as i64).collect()
+    }
+
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
     /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
     /// or a non-dictionary entry reads nothing.
@@ -4061,6 +4103,26 @@ impl NmlCore {
             }
         }
         out
+    }
+
+    /// `_solo_spend_once_mods`'s pick as ORIGINAL record indices in spend order (`mods::spend_once_ids`).
+    /// A non-dictionary entry keeps its slot as a default record, so the indices stay the table's.
+    #[func]
+    #[allow(clippy::too_many_arguments)] // the GDScript loop's exact signature; splitting it would un-mirror the table
+    fn spend_once_ids(
+        &self, records: Variant, roles: Variant, melee: bool, keep_spell: GString, attacking: bool,
+        only: Variant, rules_epoch: i64,
+    ) -> PackedInt64Array {
+        let rows: Vec<nml_core::mods::TableMod> = plain::any_array(&records).iter_shared()
+            .map(|v| match v.try_to::<VarDictionary>() {
+                Ok(d) => plain::table_mod(&d),
+                Err(_) => nml_core::mods::TableMod::default(),
+            })
+            .collect();
+        let roles: Vec<String> = plain::any_array(&roles).iter_shared().map(|v| plain::text(&v)).collect();
+        nml_core::mods::spend_once_ids(&rows, &roles, melee, &keep_spell.to_string(), attacking,
+            &plain::table_mods(&only), rules_epoch.max(0) as u32)
+            .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
     }
 
     /// Member IDs and rule lines in joined order. Preserve an absent recipient list vs an empty one.

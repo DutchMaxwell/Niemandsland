@@ -1913,6 +1913,7 @@ mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
 mod split_fire;
+mod regiment_split_wound;
 mod strafing;
 mod terrain_debuff;
 mod traversal;

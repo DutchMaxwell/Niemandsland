@@ -214,3 +214,57 @@ fn spell_refresh_ignores_only_live_metadata_from_epoch_95() {
         assert!(!spell_refreshed(&changed, &held, 95), "{field}");
     }
 }
+
+#[test]
+fn beat_buff_copies_reconcile_requested_and_held_multisets_from_epoch_95() {
+    use serde_json::json;
+    let rec = json!({"spell": "Courage Buff", "morale_mod": 1});
+    let held = [json!({"spell": "Courage Buff", "morale_mod": 1, "granted_to": [17], "used": false})];
+    let three = [rec.clone(), rec.clone(), rec.clone()];
+    assert_eq!(beat_buffs_to_land(&three, &held, 94), vec![0, 0], "one held, three requested at 94 adds two copies");
+    assert_eq!(beat_buffs_to_land(&three, &held, 95), Vec::<usize>::new(), "at 95 the held copy refreshes");
+    let mut after = held.to_vec();
+    after.extend([rec.clone(), rec.clone()]);
+    assert_eq!(beat_buffs_to_land(&three, &after, 94), Vec::<usize>::new(), "a replay adds no copy");
+    assert_eq!(beat_buffs_to_land(&three, &held[..0], 95), vec![0, 0, 0], "no held copy lands the requested count");
+    let mut changed = rec.clone();
+    changed["morale_mod"] = json!(2);
+    assert_eq!(beat_buffs_to_land(&[changed], &held, 95), vec![0], "a changed value is a different record");
+    assert_eq!(beat_buffs_to_land(&[json!({})], &held, 95), Vec::<usize>::new(), "an empty record is skipped");
+}
+
+#[test]
+fn spend_once_ids_mirror_the_tables_spend_loop() {
+    let once = |spell: &str, rule: &str| TableMod {
+        spell: spell.into(), grants_rule: rule.into(), duration: "once".into(), ..Default::default()
+    };
+    let grant_role = vec!["grant".to_string()];
+    // Role-major walk, an unknown role reads nothing, equal rows spend once.
+    let rows = [
+        TableMod { hit_mod: 1, grants_rule: "Bane".into(), duration: "once".into(), ..Default::default() },
+        once("Hex", "Fear"),
+        TableMod { hit_mod: -1, duration: "once".into(), ..Default::default() },
+    ];
+    let roles = ["attacker_own", "grant", "ap"].iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(spend_once_ids(&rows, &roles, true, "", false, &[], 73), vec![0, 2, 1]);
+    // Scope splits the pool the reads see: a melee-scoped row matches a melee exchange only.
+    let scoped = [
+        TableMod { grants_rule: "Furious".into(), scope: "melee".into(), duration: "once".into(), ..Default::default() },
+        TableMod { grants_rule: "Relentless".into(), scope: "shooting".into(), duration: "once".into(), ..Default::default() },
+    ];
+    assert_eq!(spend_once_ids(&scoped, &grant_role, true, "", false, &[], 73), vec![0]);
+    assert_eq!(spend_once_ids(&scoped, &grant_role, false, "", false, &[], 73), vec![1]);
+    // keep_spell keeps the caster's own spell; only keeps deep-equal rows only.
+    let named = [once("Great Banner", "Furious"), once("Hex", "Fear"), once("Hex 2", "Fear")];
+    assert_eq!(spend_once_ids(&named, &grant_role, true, "Great Banner", false, &[], 73), vec![1, 2]);
+    assert_eq!(spend_once_ids(&named, &grant_role, true, "", false, &[once("Hex 2", "Fear")], 73), vec![2]);
+    // From EPOCH_73_V36 the bearer's own strike keeps attacked-only grants and an unused Regeneration.
+    let grants = [
+        once("", "Evasive"), once("", "Melee Evasion"), once("", "Regeneration"),
+        TableMod { grants_rule: "Regeneration".into(), duration: "once".into(), used: true, ..Default::default() },
+        TableMod { grants_rule: "Regeneration".into(), duration: "round".into(), ..Default::default() },
+    ];
+    assert_eq!(spend_once_ids(&grants, &grant_role, true, "", true, &[], 73), vec![3]);
+    assert_eq!(spend_once_ids(&grants, &grant_role, true, "", false, &[], 73), vec![0, 1, 3]);
+    assert_eq!(spend_once_ids(&grants, &grant_role, true, "", true, &[], 72), vec![0, 1, 2, 3]);
+}

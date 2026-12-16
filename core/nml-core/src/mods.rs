@@ -139,6 +139,10 @@ pub struct TableMod {
     pub grants_rule: String,
     pub scope: String,
     pub attackers: bool,
+    /// `duration` — the "once" rows are the spend pick's key; "" / "round" / "game" never spend.
+    pub duration: String,
+    /// `used` — from `EPOCH_73_V36` an unused once Regeneration grant is kept by the spend pick.
+    pub used: bool,
 }
 
 /// A mechanical table record keeps the full beneficiary and duration strings
@@ -162,6 +166,14 @@ pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
     Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })
 }
 
+/// Two complete spell records are the same effect when every field agrees
+/// except the live grant recipients and the spent flag.
+fn same_spell_record(want: &serde_json::Map<String, serde_json::Value>, old: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let mechanical = |key: &str| key != "used" && key != "granted_to";
+    want.iter().all(|(k, v)| !mechanical(k) || old.get(k) == Some(v))
+        && old.keys().all(|k| !mechanical(k) || want.contains_key(k))
+}
+
 /// A repeated spell keeps the original effect from epoch 95. Compare the
 /// complete records, including extension fields. Only local grant recipients
 /// and the spent flag may differ. An effect without a record still gets a token.
@@ -170,11 +182,36 @@ pub fn spell_refreshed(rec: &serde_json::Value, held: &[serde_json::Value], rule
         return false;
     }
     let Some(want) = rec.as_object().filter(|r| !r.is_empty()) else { return false; };
-    let mechanical = |key: &str| key != "used" && key != "granted_to";
-    held.iter().filter_map(|r| r.as_object()).any(|old| {
-        want.iter().all(|(k, v)| !mechanical(k) || old.get(k) == Some(v))
-            && old.keys().all(|k| !mechanical(k) || want.contains_key(k))
-    })
+    held.iter().filter_map(|r| r.as_object()).any(|old| same_spell_record(want, old))
+}
+
+/// GF 3.6.1 p.2 Caster ("on 4+ resolve the spell's effect") and the epoch 95
+/// SPELL_NO_STACK boundary: the copies in `requested` (the table records built
+/// from `step_activation`'s `beat_buffs_left`) still to land on a unit holding
+/// `held`. From epoch 95 an identical record already held refreshes in place
+/// and adds no copy; below it the missing copies are added up to the requested
+/// count. Returns the first index of each identical requested record, repeated
+/// as often as copies remain to land, in request order.
+pub fn beat_buffs_to_land(requested: &[serde_json::Value], held: &[serde_json::Value], rules_epoch: u32) -> Vec<usize> {
+    let wanted: Vec<(usize, &serde_json::Map<String, serde_json::Value>)> = requested.iter().enumerate()
+        .filter_map(|(i, r)| r.as_object().filter(|o| !o.is_empty()).map(|o| (i, o))).collect();
+    let got: Vec<&serde_json::Map<String, serde_json::Value>> = held.iter()
+        .filter_map(|r| r.as_object().filter(|o| !o.is_empty())).collect();
+    let mut out = Vec::new();
+    let mut seen: Vec<&serde_json::Map<String, serde_json::Value>> = Vec::new();
+    for &(i, want) in &wanted {
+        if seen.iter().any(|old| same_spell_record(old, want)) {
+            continue;
+        }
+        seen.push(want);
+        let want_n = wanted.iter().filter(|(_, r)| same_spell_record(r, want)).count();
+        let held_n = got.iter().filter(|r| same_spell_record(r, want)).count();
+        if held_n >= want_n || (held_n > 0 && rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH)) {
+            continue;
+        }
+        out.extend(std::iter::repeat_n(i, want_n - held_n));
+    }
+    out
 }
 
 /// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
@@ -313,6 +350,38 @@ pub fn defensive_grants(records: &[(String, String)], epoch: u32) -> (Vec<usize>
         }
     }
     (attacked, regen)
+}
+
+/// `_solo_spend_once_mods` (main.gd:5863-5886) as a pure answer: per role in order the records
+/// `AiSpell.mods_for` reads (an unknown name reads nothing), minus `keep_spell`'s own spell, minus
+/// everything outside a non-empty `only`, and — while `attacking` — the attacked-only grants and
+/// an unused Regeneration (GF 3.6.1 p.2, gated at `EPOCH_73_V36`). Only "once" rows go, equal rows
+/// once, as the ORIGINAL record indices in spend order.
+pub fn spend_once_ids(
+    records: &[TableMod], roles: &[String], melee: bool, keep_spell: &str, attacking: bool,
+    only: &[TableMod], epoch: u32,
+) -> Vec<usize> {
+    let mut spent: Vec<usize> = Vec::new();
+    for name in roles {
+        let Some(role) = table_role(name) else { continue };
+        let matching: Vec<usize> = records.iter().enumerate()
+            .filter(|(_, r)| table_matches(r, role, melee, false)).map(|(i, _)| i).collect();
+        if matching.is_empty() { continue; }
+        let rows: Vec<_> = matching.iter()
+            .map(|&i| (records[i].grants_rule.clone(), records[i].duration.clone())).collect();
+        let (attacked, regen) = defensive_grants(&rows, epoch);
+        for (mi, &i) in matching.iter().enumerate() {
+            let r = &records[i];
+            if !keep_spell.is_empty() && r.spell == keep_spell { continue; }
+            if !only.is_empty() && !only.contains(r) { continue; }
+            if attacking && attacked.contains(&mi) { continue; }
+            if r.duration == "once" && !spent.iter().any(|&s| records[s] == *r) {
+                if regen.contains(&mi) && !r.used { continue; }
+                spent.push(i);
+            }
+        }
+    }
+    spent
 }
 
 /// DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
