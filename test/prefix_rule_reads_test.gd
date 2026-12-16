@@ -18,11 +18,11 @@ func _weapon(rng: int, rules: Array, count := 1) -> OPRApiClient.OPRWeapon:
 
 
 func test_hold_and_shoot_reads_the_exact_names() -> void:
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Relentless"])], true)).is_equal("Relentless")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], true)).is_equal("Indirect")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Relentless (spell)"])], true)).override_failure_message("a grant mark is the rule").is_equal("Relentless")
-	for label in ["Relentless Mark", "Relentless Aura", "Indirect Mark", "Indirect when Shooting Aura"]:
-		assert_str(SoloController.hold_and_shoot_rule([_weapon(24, [label])], true)).override_failure_message("%s only labels a grant" % label).is_empty()
+	for row in [["Relentless", "Relentless"], ["Indirect", "Indirect"], ["Relentless (spell)", "Relentless"],
+			["Relentless Mark", ""], ["Relentless Aura", ""], ["Indirect Mark", ""], ["Indirect when Shooting Aura", ""]]:
+		var answer := CoreActivation.solo_hold_instruction(null, [_weapon(24, [row[0]])], 24, 18,
+			AiDecision.Action.ADVANCE, false)
+		assert_str(answer.rule).override_failure_message(row[0]).is_equal(row[1])
 
 
 func test_the_target_overlay_reads_the_exact_names() -> void:

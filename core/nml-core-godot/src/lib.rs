@@ -4125,6 +4125,22 @@ impl NmlCore {
             .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
     }
 
+    /// `CoreActivation.land_late_once_records`' per-unit pick as ORIGINAL record indices (`mods::late_once_ids`):
+    /// the once-records the capture `seen_h` did not hold, for the current handle `h`. `known` = the capture's
+    /// signatures, `sigs` = the current records' signatures (`rec_sig`), `skip` = spells a cast placed.
+    /// A non-dictionary entry keeps its slot as a default record, so the indices stay the table's.
+    #[func]
+    fn late_once_ids(
+        &self, h: i64, seen_h: i64, known: Variant, records: Variant, sigs: Variant, skip: Variant,
+    ) -> PackedInt64Array {
+        let texts = |v: &Variant| -> Vec<String> { plain::any_array(v).iter_shared().map(|t| plain::text(&t)).collect() };
+        let rows: Vec<nml_core::mods::TableMod> = plain::any_array(&records).iter_shared()
+            .map(|v| v.try_to::<VarDictionary>().map(|d| plain::table_mod(&d)).unwrap_or_default())
+            .collect();
+        nml_core::mods::late_once_ids(h, seen_h, &texts(&known), &texts(&sigs), &rows, &texts(&skip))
+            .into_iter().map(|i| i as i64).collect::<PackedInt64Array>()
+    }
+
     /// Member IDs and rule lines in joined order. Preserve an absent recipient list vs an empty one.
     #[func]
     fn spell_live_grant(&self, record: VarDictionary, members: VarDictionary) -> VarDictionary {

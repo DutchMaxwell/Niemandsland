@@ -2960,7 +2960,8 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
 ## (`apply_regiment_wounds`), as the table's own pool always did, so the counter, the rearmost models and the tray
-## stay one and a later pooled wound revives nobody. `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
+## stay one and a later pooled wound revives nobody. `NmlCore.regiment_split_wound` answers the landing's unique slots,
+## landed wounds, Split verdict and anchor; `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
 ## them; a model the core picked out of the back-row order keeps its own (`_regiment_picks`, `Regiment.picked`). The models
 ## the pool took are remembered in `done` for `land_delta`.
 static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
@@ -2968,30 +2969,30 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 	if not done.has(wkey):
 		done[wkey] = by_slot.map(func(m: ModelInstance) -> int: return m.wounds_current)
 	var core_w: Array = done[wkey]
-	var landed := 0
+	var rows: Array = []
 	for lm in entry["models"]:
 		var slot := int(lm["slot"])
 		if done.has("%s:%d" % [key, slot]) or slot < 0 or slot >= core_w.size():
 			continue
 		done["%s:%d" % [key, slot]] = null
-		var now := 0 if bool(lm["dead"]) else int(lm["wounds_left"])
-		landed += int(core_w[slot]) - now
-		core_w[slot] = now
-	if landed == 0:
-		return
+		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": int(lm["wounds_left"])})
 	var alive := gu.get_alive_models()
 	var pool_left := 0
 	for m in alive:
 		pool_left += (m as ModelInstance).wounds_current
-	var final_taken := int(reg.wounds_taken) + landed
+	var answer: Dictionary = rules_core().regiment_split_wound(
+		PackedInt64Array(core_w), rows, int(reg.wounds_taken), pool_left,
+		alive.size(), main._solo_combined_alive(gu), not main._solo_split_rules(gu).is_empty())
+	core_w = Array(answer["core_w"])
+	done[wkey] = core_w
+	if int(answer["landed"]) == 0:
+		return
 	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
-	var lethal := landed >= pool_left
-	if not alive.is_empty() and lethal and main._solo_combined_alive(gu) == alive.size() \
-			and not main._solo_split_rules(gu).is_empty():   # Split before the last model leaves (Split: "before removing the last model")
-		if alive.size() > 1:
-			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
-		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, lethal)
-	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
+	if bool(answer["check_split"]):
+		if int(answer["keep_wounds"]) >= 0:
+			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]))
+		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
+	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
@@ -4866,6 +4867,13 @@ static func bounding_worst_reach_in(gu: GameUnit) -> float:
 	return 0.0 if d.is_empty() else float(int(d["dice"]) * 3 + int(d["plus"]))
 
 
+## Pass the mission choice and weapons in source order. The core returns the action, shot and first trigger.
+static func solo_hold_instruction(unit: GameUnit, weapons: Array, reach_in: int, distance_in: float,
+		action: int, shoot: bool) -> Dictionary:
+	var enabled := unit == null or bool(RulesRegistry.unit_param(unit, "Indirect", "hold_and_shoot", true))
+	return rules_core().solo_hold_instruction(weapons, reach_in, distance_in, enabled, action, shoot)
+
+
 ## The hold-only (GF / AoF 3.5.1 p.13 Immobile; Artillery before rules 3.6) and rules 3.6 SHO-16 Cumbersome limits on
 ## the AI's picked `action`, the core's (`NmlCore.action_gate`): `{"action", "shoot", "rule"}` with `rule` the name
 ## that cut it ("" = untouched). `can_shoot`: a target is in range; `with_hold` false asks only Cumbersome.
@@ -5598,6 +5606,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		if st != "need_roll": break
 		var kind := str(r["kind"]); var tgt := int(r["target"])
 		var meta: Array = {"dangerous": ["Dangerous terrain: %s (a 1 wounds)" % unit.get_name(), "Dangerous terrain test"],
+			"regeneration": ["Regeneration: %s (%d+)" % [unit.get_name(), tgt], "Regeneration"],
 			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
@@ -5636,8 +5645,19 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
 		var w := int(r.get("wounds_landed", 0))
-		if w > 0:
+		if r.has("regen_spent"):
+			for member in [unit, unit.get_attached_to()] + unit.get_attached_heroes():
+				if member == null:
+					continue
+				var spent: Array = []
+				for row in r["regen_spent"]:
+					if row[0] == member.unit_id:
+						spent.append([row[1], row[2]])
+				if not spent.is_empty():
+					_land_buffs(main, member, {"buffs_spent": spent})
+		elif w > 0:
 			main._solo_mark_regen_grant_used(unit)
+		if w > 0:
 			if reg == null and unit.is_destroyed() and main.radial_menu_controller != null:
 				for hu in unit.get_attached_heroes():
 					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:

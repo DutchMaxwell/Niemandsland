@@ -157,6 +157,12 @@ class RegimentProbe extends "res://scripts/main.gd":
 		offers.append([carrier.get_alive_count(), pooled_casualty])
 		return false
 
+	func watch_regiment_wounds() -> void:
+		opr_army_manager.regiment_wounds_applied.connect(_on_battle_log_regiment_wounds)
+
+	func unwatch_regiment_wounds() -> void:
+		opr_army_manager.regiment_wounds_applied.disconnect(_on_battle_log_regiment_wounds)
+
 
 func _landing_case(probe: RegimentProbe, gu: GameUnit, models: Array, all_start := false) -> Dictionary:
 	var reg: Regiment = probe.opr_army_manager.regiments[gu.unit_id]
@@ -228,3 +234,56 @@ func test_regiment_split_wound_matches_the_live_landing() -> void:
 	gu = _split_regiment()
 	_check_landing("duplicate slot", await _landing_case(probe, gu, [dead.call(0), dead.call(0)]),
 		[1, false, false, -1, 1], [1], 0)
+
+
+## The live landing takes its Split verdict from the rules core; no GDScript landing loop decides it.
+func test_live_regiment_landing_takes_the_split_verdict_from_the_rules_core() -> void:
+	var body := FileAccess.get_file_as_string("res://scripts/solo/core_activation.gd") \
+		.get_slice("\nstatic func _land_regiment(", 1).get_slice("\nstatic func ", 0)
+	assert_bool(body.contains("rules_core().regiment_split_wound(")) \
+		.override_failure_message("the live regiment landing still derives the Split verdict in GDScript").is_true()
+	assert_bool(body.contains("landed +=") or body.contains("var lethal :=") \
+		or body.contains("core_w[slot] = now")) \
+		.override_failure_message("the old GDScript landing ruling is still in _land_regiment").is_false()
+
+
+## The caller witness tape: back-row losses, final wound pool, one creation, quiet loss line and no repeated delta.
+func test_live_regiment_landing_keeps_the_witness_tape() -> void:
+	var probe := auto_free(RegimentProbe.new()) as RegimentProbe
+	var log := BattleLog.new()
+	add_child(log)
+	auto_free(log)
+	probe.opr_army_manager = _main.opr_army_manager
+	probe.battle_log = log
+	probe.watch_regiment_wounds()
+	var gu := _split_regiment(false, 3)
+	var reg: Regiment = probe.opr_army_manager.regiments[gu.unit_id]
+	var start_models: Array = []
+	for m in gu.get_alive_models():
+		start_models.append({"model": m, "at": (m as ModelInstance).node.global_position})
+	var dead := func(slot: int) -> Dictionary: return {"slot": slot, "dead": true, "wounds_left": 0}
+	var entry := {"unit": gu.unit_id, "models": [dead.call(0), dead.call(1), dead.call(2)],
+		"loss_line": true, "moved_to": []}
+	var done := {}
+	var applied: Array = []
+	var running := [0]
+	var record := func(_name: String, delta: int, _remaining: int, _pool: int) -> void:
+		running[0] += delta
+		applied.append(running[0])
+	probe.opr_army_manager.regiment_wounds_applied.connect(record)
+	var said: Array = []
+	var tap := func(e: Dictionary) -> void: said.append(str(e["text"]))
+	probe.battle_log.entry_added.connect(tap)
+	probe.offers.clear()
+	await CoreActivation.land_step(probe, gu, [entry], start_models, done)
+	await CoreActivation.land_step(probe, gu, [entry], start_models, done)
+	probe.opr_army_manager.regiment_wounds_applied.disconnect(record)
+	probe.battle_log.entry_added.disconnect(tap)
+	probe.unwatch_regiment_wounds()
+	assert_array(applied).override_failure_message("anchor then final wound, no repeated delta").is_equal([2, 3])
+	assert_int(int(reg.wounds_taken)).override_failure_message("the final wound pool").is_equal(3)
+	assert_int(gu.get_alive_count()).override_failure_message("the back row left the tray").is_equal(0)
+	assert_array(probe.offers).override_failure_message("one creation before the last model leaves") \
+		.is_equal([[1, true]])
+	assert_array(said.filter(func(l: String) -> bool: return l.contains(gu.get_name()))) \
+		.override_failure_message("the core's loss line stays quiet").is_empty()

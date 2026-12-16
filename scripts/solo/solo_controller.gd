@@ -1902,12 +1902,12 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	action = int(overlay["action"])
 	do_shoot = bool(overlay["shoot"])
 	action_why = str(overlay["why"])
-	# Relentless / Indirect overlay (Solo & Co-Op AI overlays; Indirect is wave 5): a Relentless or
-	# Indirect ranged weapon with an enemy in range → Hold and shoot. The record names the trigger.
-	var hold_rule := hold_and_shoot_rule(weapons, shoot_range > 0 and enemy_dist <= float(shoot_range), unit)
+	# Keep the unit's adjusted reach for the Solo instruction (p.60). The planner can still replace this instruction.
+	var instruction := CoreActivation.solo_hold_instruction(unit, weapons, shoot_range, enemy_dist, action, do_shoot)
+	action = int(instruction["action"])
+	do_shoot = bool(instruction["shoot"])
+	var hold_rule := str(instruction["rule"])
 	if not hold_rule.is_empty():
-		action = AiDecision.Action.HOLD
-		do_shoot = true
 		action_why = "%s hold-and-shoot overlay" % hold_rule
 	# Immobile / Artillery (GF/AoF v3.5.1 p.13): "may only use Hold actions" — the tree's move is overridden
 	# to HOLD unconditionally; the unit still shoots when a target is in range (Artillery solo overlay p.57:
@@ -6350,30 +6350,6 @@ static func _seg_dist(a: Vector2, b: Vector2, p: Vector2) -> float:
 	return p.distance_to(a + ab * t)
 
 
-## Relentless / Indirect "Hold and shoot" overlay (Solo & Co-Op AI overlays: an AI unit whose Relentless —
-## or, wave 5, Indirect — ranged weapon has an enemy in range always uses Hold and shoots instead of
-## manoeuvring). Returns the triggering rule name ("" when none) so the decision record names WHICH rule
-## overrode the tree.
-static func hold_and_shoot_rule(weapons: Array, enemy_in_range: bool, unit: GameUnit = null) -> String:
-	if not enemy_in_range:
-		return ""
-	for w in weapons:
-		var rng_in: int = int((w as Object).range_value) if (w is Object and (w as Object).get("range_value") != null) else 0
-		if rng_in <= 0:
-			continue
-		var rules: Array = (w as Object).special_rules if (w is Object and (w as Object).get("special_rules") != null) else []
-		for r in rules:
-			var s := str(r).strip_edges()
-			if GameUnit.rule_name_matches(s, "Relentless"):   # exact (NML-1112): "Relentless Mark" / "Relentless Aura" label a grant, not the rule
-				return "Relentless"
-			# The Indirect trigger's hold_and_shoot param (dead-parameter fold, twin of #1006):
-			# with no unit in scope (the pre-wave-5 callers/tests) the recorded true stands.
-			if GameUnit.rule_name_matches(s, "Indirect") and (unit == null \
-					or bool(RulesRegistry.unit_param(unit, "Indirect", "hold_and_shoot", true))):
-				return "Indirect"
-	return ""
-
-
 ## Hold-only unit rules (GF/AoF Advanced Rules v3.5.1 p.13): Immobile — "may only use Hold actions";
 ## Artillery — "May only use Hold actions." (its solo overlay p.57 adds "If they are in range of enemies,
 ## they always use Hold and shoot", which the caller honours by keeping the shoot flag). Pure predicate on
@@ -8644,30 +8620,6 @@ func _hit_and_run_pick(unit: GameUnit, after_shoot: bool) -> String:
 ## `last_hit_and_run_note` for main.gd's battle log. Below it the host's own rules decide alone, as before.
 ## The core's twin: sim.rs `hit_and_run_mixed`.
 var last_hit_and_run_note: String = ""
-## Rules 3.6 (A6b, lead 11:17): a HUMAN bearer makes the post-shoot step by dragging, so the table
-## needs the same permission test without the AI's automatic move. True = this drag IS the one
-## per-round Hit & Run step (stamps the round); the caller logs and lets the drop stand.
-func hit_and_run_drag_allowed(unit: GameUnit, distance_in: float, after_shoot := true) -> bool:
-	if unit == null or army_manager == null or unit.is_destroyed() or unit.get_alive_count() <= 0:
-		return false
-	var rule := _hit_and_run_pick(unit, after_shoot)
-	if rule.is_empty():
-		return false
-	# UX-19 rule, human side: from 73 every model (living joined heroes included) must carry it.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		for h in unit.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0 and _hit_and_run_pick(hero, after_shoot).is_empty():
-				last_hit_and_run_note = "%s: %s stays put - not every model in the unit has the rule" % [rule, unit.get_name()]
-				return false
-	var move_in := float(RulesRegistry.unit_param(unit, rule, "move_in", HIT_AND_RUN_MOVE_IN))
-	if distance_in > move_in + 0.05:
-		return false
-	var round_no := _current_round()
-	if int(unit.unit_properties.get("hit_and_run_round", -1)) == round_no:
-		return false   # one shared per-round use, same stamp the AI step writes
-	unit.unit_properties["hit_and_run_round"] = round_no
-	return true
 
 
 # === Teleport / Ethereal — the before-attack reposition (design #816, PR 1, table side) =========
