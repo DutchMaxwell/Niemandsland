@@ -2609,7 +2609,7 @@ func _solo_relic_drop_timeout(gen: int) -> void:
 
 ## D10a: round start of a mission with a mobile (VIP) marker. While the DEFENDER controls it, it
 ## moves up to 12": a human defender clicks the point (the relic-drop click flow, 12" reach), the AI
-## and a skipped prompt take R10a (the rules core's `vip_walk_z`). The attacker holding it = no move.
+## and a skipped prompt take R10a (the rules core's `vip_walk`). The attacker holding it = no move.
 func _solo_mobile_marker_round_start() -> void:
 	if terrain_overlay == null or not SoloController.mission_roles.has("defender"):
 		return
@@ -2625,8 +2625,7 @@ func _solo_mobile_marker_round_start() -> void:
 				bool(mk.get("destroyed", false)), edge, int(owners[i]), attacker)):
 			continue   # the rules core names the markers that walk (mission::marker_walks)
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
-		var depth_in: float = table.table_size.y * 12.0
-		var to := Vector3(from.x, from.y, float(ClassDB.instantiate("NmlCore").call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
+		var to: Vector3 = CoreActivation.rules_core().vip_walk(from, edge, table.table_size * 12.0)
 		var entry := {"move": true, "index": i, "default": to, "centre": from, "radius": 0.0,
 			"placer": "P%d" % defender}
 		if human_moves:
@@ -2906,7 +2905,7 @@ func _solo_vip_setup() -> void:
 	var defender := int(SoloController.mission_roles.get("defender", 0))
 	if solo_controller != null and defender == solo_controller.human_slot and not _solo_batch \
 			and not _solo_both_ai and map_layout_editor != null:
-		# Maintainer choice B: the Map Tool shades both 6" edge bands, ONE click picks the spot.
+		# Maintainer choice B: the Map Tool shades all four 6" edge bands, ONE click picks the spot.
 		_solo_vip_pick = {"spot": null}
 		_on_map_layout_pressed()
 		map_layout_editor.begin_vip_pick()
@@ -2919,7 +2918,7 @@ func _solo_vip_setup() -> void:
 func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked)
+	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked, table.table_size * 12.0)
 	var pos: Vector2 = setup.pos
 	SoloController.mission_markers = SoloController.marker_metadata(spec)
 	for mk in SoloController.mission_markers:
@@ -2927,8 +2926,9 @@ func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	terrain_overlay.update_objectives([Vector3(pos.x, 0.0, pos.y) * SoloController.INCHES_TO_METERS], [setup.owner])
 	_solo_sync_relic_map()
 	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, setup.radius_in))
+	var gaps: Vector2 = table.table_size * 6.0 - pos.abs()
 	_log_rule_event(BattleLog.Category.GENERAL, MissionCatalog.vip_text("set") % [
-		_solo_player_label(setup.owner), table.table_size.y * 6.0 - absf(pos.y)], true)
+		_solo_player_label(setup.owner), minf(gaps.x, gaps.y)], true)
 
 
 ## The human defender's click: the spot is taken, the Map Tool closes, and the close handler applies it.

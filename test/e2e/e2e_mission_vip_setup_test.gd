@@ -76,7 +76,7 @@ func test_a_mission_without_a_mobile_marker_is_left_alone() -> void:
 	assert_bool(DeploymentCatalog.style_ids().has("marker_disc_12")).is_false()
 
 
-## Maintainer choice B: a HUMAN VIP defender gets the Map Tool with both 6" bands and ONE click places the
+## Maintainer choice B: a HUMAN VIP defender gets the Map Tool with all four 6" bands and ONE click places the
 ## marker AND sets deploy_edge. RED (the parent): the human defender silently got the AI's edge.
 func _human_defender_opens_the_pick(defender := 1) -> Control:
 	_main._solo_mission_id = "vip_escort"
@@ -142,7 +142,7 @@ func test_vip_pick_or_cancel_installs_one_owned_disc(defender: int, picked: Vari
 
 
 class VipSetupProbe:
-	func vip_setup(_defender, _start, _edge, _picked) -> Dictionary:
+	func vip_setup(_defender, _start, _edge, _picked, _board) -> Dictionary:
 		return {"pos": Vector2(6, -20), "deploy_edge": -1, "owner": 2, "radius_in": 9.0}
 
 
@@ -158,3 +158,12 @@ func test_the_table_applies_the_cores_marker_owner_edge_and_radius() -> void:
 	var disc: Dictionary = DeploymentCatalog.get_style("marker_disc_12").zones["2"][0].disc
 	assert_array(disc.c).is_equal([6.0, -20.0])
 	assert_float(disc.r_in).is_equal(9.0)
+
+
+func test_a_short_edge_pick_records_the_original_side(side: int, test_parameters := [[-1], [1]]) -> void:
+	var editor := _human_defender_opens_the_pick()
+	await _runner.simulate_frames(2)
+	_click_table_spot(editor, side * 33.0, 0.0)
+	assert_bool(editor.visible).is_false()
+	assert_int(SoloController.mission_markers[0].deploy_edge).is_equal(2 * side)
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(1)
