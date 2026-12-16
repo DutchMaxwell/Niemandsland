@@ -138,6 +138,7 @@ signal dice_controls_changed(kind: StringName, value: int)
 signal human_attack_resolved(attacker: GameUnit, melee: bool)
 ## Lesson seam: a human cast has finished resolving (tokens spent, effects applied).
 signal human_cast_resolved(unit: GameUnit)
+signal lesson_round_scored(round_number: int, previous: Array, owners: Array)
 signal opponent_list_failed
 
 var _dice_count: int = DEFAULT_DICE_COUNT
@@ -2721,6 +2722,8 @@ func _solo_core_round_end() -> int:
 	if not r.has("handle"):
 		push_error("one core: the round end was refused (%s)" % r)
 		return 0
+	if _scenario_mode:
+		lesson_round_scored.emit(opr_army_manager.current_round, terrain_overlay.get_objective_owners(), r["owners"])
 	var rm: Array = r.get("markers", [])
 	for i in range(mini(rm.size(), SoloController.mission_markers.size())):
 		var src: Dictionary = rm[i]
