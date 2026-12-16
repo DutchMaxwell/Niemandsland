@@ -5199,7 +5199,7 @@ pub(crate) fn dangerous_dice(
     models_only: bool,
 ) -> i64 {
     let Cover::Board(t) = cover else { return 0 };
-    if !t.is_valid() || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
+    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
         return 0;
     }
     // `base_in_terrain` on this board — both halves of the trigger use it.
@@ -13581,6 +13581,9 @@ fn resolve_with(
     let named = state.roster.index.get(charge_key.as_str()).copied().filter(|_| !charge_key.is_empty());
     let lone = named.and_then(|c| lone_hero_of(state, c, seams).map(|h| (c, h)));
     let ci = lone.map(|(_, h)| h).or_else(|| named.map(|c| combat_unit(state, c, seams)));
+    if kind == CHARGE && crate::activation::aircraft_passage(state.aircraft[si] || ci.is_some_and(|i| state.aircraft[i]), seams.rules_epoch) {
+        return Err(Unsupported::IllegalLanding);
+    }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
     let was_shaken = next.shaken[si];

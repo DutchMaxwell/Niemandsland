@@ -79,12 +79,13 @@ static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz:
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
 ## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
 ## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced
-## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range, "gap_in", "height_in"}: the
+## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range | aircraft, "gap_in", "height_in"}: the
 ## pair the reason names. Packs the measuring, decides nothing.
 static func melee_verdict(a: GameUnit, b: GameUnit) -> Dictionary:
 	var reach := melee_gap(a, b)
 	var flat := melee_gap(a, b, false)
-	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"])
+	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"],
+		SoloController.is_aircraft(a) or SoloController.is_aircraft(b), AiActRecorder.rules_epoch)
 
 
 ## The epoch's vertical strike reach in inches and whether two world heights (metres) are within it, the rules core's

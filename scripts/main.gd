@@ -10014,6 +10014,8 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		var verdict := CoreActivation.melee_verdict(attacker, target)
 		if bool(verdict["ok"]):
 			return ""
+		if str(verdict["reason"]) == "aircraft":
+			return "Aircraft cannot charge or be charged."
 		if str(verdict["reason"]) == "above":
 			return "%.1f\" above — melee reaches %.0f\" up (%s)" \
 				% [verdict["height_in"], CoreActivation.melee_vertical_reach(0.0, 0.0)[0], OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
