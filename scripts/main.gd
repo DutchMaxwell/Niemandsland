@@ -2796,8 +2796,6 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	core.release(int(r.get("handle", 0)))
 	core.release(h)
 	_solo_expire_spell_tokens(r.get("expired_buffs", {}), true)
-	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.unit_in_reserve(u)):
-		return 0
 	for line in r.get("lines", []):
 		if battle_log != null:
 			battle_log.log_event(int(line["category"]), str(line["text"]), true)
