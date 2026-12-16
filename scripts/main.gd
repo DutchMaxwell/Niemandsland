@@ -139,6 +139,10 @@ signal human_attack_resolved(attacker: GameUnit, melee: bool)
 ## Lesson seam: a human cast has finished resolving (tokens spent, effects applied).
 signal human_cast_resolved(unit: GameUnit)
 signal opponent_list_failed
+## The lesson observes the departing side before the next placement can move a model.
+signal lesson_deploy_turn(previous: int, step: Dictionary)
+signal lesson_placement_turn(stage: String, slot: int, round_number: int, ready: Array)
+signal lesson_placement_result(stage: String, unit: GameUnit, ruling: Dictionary)
 
 var _dice_count: int = DEFAULT_DICE_COUNT
 var _dice_preset_buttons: Array[Button] = []
@@ -4862,6 +4866,8 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 ## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the tail runs.
 func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
+	if _scenario_mode and not step.is_empty():
+		lesson_deploy_turn.emit(last, step)
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
 	_solo_deploy_done_tail()
@@ -11072,6 +11078,8 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
 		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
 		var slot := int(step.get("slot", 0))
+		if _scenario_mode:
+			lesson_placement_turn.emit("ambush", slot, round_number, Array(step.get("ready", [])))
 		if slot == 0:
 			break
 		last = slot
@@ -11083,6 +11091,8 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 			if unit == null:
 				passed[ai_slot] = true   # no legal spot for any AI reserve right now
 			else:
+				if _scenario_mode:
+					lesson_placement_result.emit("ambush", unit, {})
 				_solo_set_unit_visible(unit, true)   # reveal — this arrival is its ONE placement (finding 4)
 				_solo_focus_on_unit(unit)
 				_solo_show_explain("%s ambushes in from reserve" % unit.get_name())
@@ -11404,6 +11414,8 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	var reads: Dictionary = _solo_beacon_reads_of(gu)
 	var cover: Dictionary = reads["cover"]
 	var warning: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_warning", own_in, enemies, not cover.is_empty())
+	if _scenario_mode:
+		lesson_placement_result.emit("ambush", gu, warning)
 	if warning.is_empty():
 		return
 	var worst := float(warning["gap_in"])
@@ -16508,7 +16520,7 @@ func _start_lesson(_object_count: int) -> void:
 		"army_manager": opr_army_manager, "table": table,
 		"map_layout": map_layout_editor, "left_panel": left_panel_scroll, "main": self,
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
-		"range_rings": range_ring_controller})
+		"range_rings": range_ring_controller, "deployment_practice": _scenario_chapter.begins_with("P-")})
 	if _scenario_mode:
 		movement_range_controller.lesson_labels = true
 		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
@@ -17437,7 +17449,7 @@ func _deployment_gate_refuses_start() -> bool:
 ## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
 ## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
-func table_deploy_break(gu: GameUnit) -> String:
+func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var neg_z := (slot == 1) != flipped
@@ -17468,6 +17480,8 @@ func table_deploy_break(gu: GameUnit) -> String:
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
 		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 else []}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
+	if observe.is_valid():
+		observe.call(why)
 	match str(why.get("kind", "")):
 		"scout_gap":
 			return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
