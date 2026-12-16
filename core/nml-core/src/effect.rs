@@ -1,5 +1,5 @@
 //! Standalone non-activation effect resolvers (`one-core-effects`):
-//! Trap (`D6+1` hits) and generic effect hit pools routed through `sim::tray_effect_hits`,
+//! Trap (`2D3` hits from epoch 155) and generic effect hit pools routed through `sim::tray_effect_hits`,
 //! sharing the `step_with` request/supply pattern with `round::step_morale` and `activation::step`.
 
 use crate::dice::{Tray, WoundChoice};
@@ -15,6 +15,7 @@ use std::cell::RefCell;
 #[derive(Debug, Clone)]
 pub struct EffectHitsArgs {
     pub name: String,
+    pub mission_trap: bool,
     pub hits_dice: String,
     pub hits: i64,
     pub ap: i64,
@@ -29,17 +30,31 @@ impl Default for EffectHitsArgs {
 }
 
 impl EffectHitsArgs {
-    /// Smash and Grab: keep the recorded D6+1 profile. GF Advanced v3.6.0 p.26
-    /// specifies 2D3, which requires a separate replay gate.
+    /// Only a Smash and Grab trap switches dice with the recording epoch.
     pub fn mission_trap(human_owner: bool) -> Self {
         Self {
             name: "Trap".into(),
-            hits_dice: "d6+1".into(),
+            mission_trap: true,
+            hits_dice: String::new(),
             hits: 0,
             ap: 0,
             melee_defense: true,
             human_owner,
         }
+    }
+}
+
+/// GF Advanced v3.6.0 pp.4,26: halve each D6 separately, rounding up. A generic
+/// D6+1 effect has no mission epoch and keeps its die even in a new recording.
+pub(crate) fn roll_hits(tray: &mut Tray, trap_epoch: Option<u32>) -> (Vec<u8>, i64) {
+    if trap_epoch.is_some_and(|e| crate::acts::rule_on(e, crate::acts::PENDING_EPOCH_TRAP_HITS)) {
+        let faces = tray.roll(2);
+        let hits = faces.iter().copied().map(crate::sim::mend_d3).sum();
+        (faces, hits)
+    } else {
+        let faces = tray.roll(1);
+        let hits = i64::from(faces[0]) + 1;
+        (faces, hits)
     }
 }
 
@@ -118,11 +133,7 @@ pub fn step_effect_hits(
             statics,
             &mut next,
             ti,
-            &args.name,
-            &args.hits_dice,
-            args.hits,
-            args.ap,
-            args.melee_defense,
+            args,
             &choice_id,
             seams,
             tray,
@@ -368,6 +379,22 @@ mod tests {
             panic!("expected done");
         };
         assert_eq!((wounds_landed, next.alive[0], landings.len()), (1, 4, 1));
+    }
+
+    #[test]
+    fn two_d3_trap_keeps_the_human_wound_choice() {
+        let (st, statics) = trap_board(3, 3, 4, false, false);
+        let seams = Seams { rules_epoch: 155, hero_attach: true, ..Seams::default() };
+        let args = EffectHitsArgs::mission_trap(true);
+        let dice = [vec![1, 3], vec![1, 2, 6]];
+        let (EffectStep::NeedChoice { wounds, .. }, _) =
+            step_effect_hits(&statics, &st, "a", &args, seams, &dice, None)
+        else { panic!("expected wound allocation") };
+        assert_eq!(wounds, 2);
+        let (EffectStep::Done { wounds_landed, .. }, Some(next)) =
+            step_effect_hits(&statics, &st, "a", &args, seams, &dice, Some("slot:1,slot:2"))
+        else { panic!("expected the chosen wounds") };
+        assert_eq!((wounds_landed, &next.wounds[0]), (2, &vec![3, 2, 2]));
     }
 
     #[test]
