@@ -70,7 +70,6 @@ enum DeploymentType {
 
 # Custom zone editing state
 var custom_zone_editing := false
-var custom_zone_symmetric := true
 var _custom_zone_stale_p1 := false  ## an old zone is kept on screen until the first new vertex replaces it
 var _custom_zone_stale_p2 := false
 var custom_zone_current_player := 1  # 1 or 2
@@ -90,7 +89,13 @@ var grid_rotation_degrees := 0.0
 var grid_cells := {}  # Dictionary[Vector2i, TerrainType]
 var selected_terrain_type := TerrainType.RUINS  # the eraser is never pre-selected
 var is_painting := false
-var point_symmetry_enabled := false  # Mirror placement across center
+## Mirror placement across the table centre: terrain, objectives and custom deployment zones.
+## One state shown by the toggle on each of the three tabs; a set from anywhere updates all of them.
+var point_symmetry_enabled := false:
+	set(value):
+		point_symmetry_enabled = value
+		_sync_symmetry_checks()
+var _symmetry_checks: Array[CheckBox] = []  # the Terrain / Objectives / Deployment toggles
 
 # ==============================================================================
 # WALL & OBJECT DATA (modulares Terrain)
@@ -403,12 +408,18 @@ func _setup_tabs() -> void:
 
 	# Missionsziele: objectives (the ObjectivesCheck was replaced by this panel)
 	into.call(ziele, _objectives_panel)
+	ziele.add_child(_symmetry_check_copy("SymmetryCheckObjectives"))
 
 	# Aufstellung: deployment zones + custom zone editor
 	into.call(aufstellung, left_panel.get_node_or_null("DeploymentLabel"))
 	into.call(aufstellung, left_panel.get_node_or_null("DeploymentTypeRow"))
 	into.call(aufstellung, left_panel.get_node_or_null("DeploymentCheck"))
+	aufstellung.add_child(_symmetry_check_copy("SymmetryCheckDeployment"))
 	into.call(aufstellung, _custom_zone_panel)
+
+	if symmetry_check:
+		_symmetry_checks.push_front(symmetry_check)
+	_sync_symmetry_checks()
 
 	# Drop the now-loose separators left behind in the panel
 	for child in left_panel.get_children():
@@ -477,7 +488,6 @@ func _on_deployment_type_selected(index: int) -> void:
 # ============================================================================
 
 var _custom_zone_panel: VBoxContainer = null
-var _custom_zone_symmetric_check: CheckBox = null
 var _custom_zone_start_btn: Button = null
 var _custom_zone_confirm_btn: Button = null
 var _custom_zone_cancel_btn: Button = null
@@ -501,13 +511,6 @@ func _setup_custom_zone_ui() -> void:
 	var deploy_check_idx = deployment_check.get_index()
 	left_panel.add_child(_custom_zone_panel)
 	left_panel.move_child(_custom_zone_panel, deploy_check_idx + 1)
-
-	# Symmetric mode checkbox
-	_custom_zone_symmetric_check = CheckBox.new()
-	_custom_zone_symmetric_check.text = "Symmetric (point-mirrored)"
-	_custom_zone_symmetric_check.button_pressed = true
-	_custom_zone_symmetric_check.toggled.connect(func(v): custom_zone_symmetric = v)
-	_custom_zone_panel.add_child(_custom_zone_symmetric_check)
 
 	# Status label
 	_custom_zone_status_label = HouseStyle.label("Click grid to add zone vertices", HouseStyle.CAPTION)
@@ -543,15 +546,15 @@ func _on_custom_zone_start() -> void:
 	custom_zone_editing = true
 	custom_zone_current_player = 1
 	_custom_zone_stale_p1 = true
-	_custom_zone_stale_p2 = custom_zone_symmetric
+	_custom_zone_stale_p2 = point_symmetry_enabled
 
-	if custom_zone_symmetric:
+	if point_symmetry_enabled:
 		_custom_zone_status_label.text = "Drawing zones (symmetric)... (at least 3 points)"
 	else:
 		_custom_zone_status_label.text = "Drawing Player 1 zone... (at least 3 points)"
 
 	_custom_zone_start_btn.disabled = true
-	_custom_zone_symmetric_check.disabled = true
+	_sync_symmetry_checks()  # the toggles are locked exactly while a zone is drawn
 	_custom_zone_confirm_btn.disabled = true
 
 	grid_container.queue_redraw()
@@ -559,7 +562,7 @@ func _on_custom_zone_start() -> void:
 
 ## Vertices the zone being drawn really has (a kept old zone does not count until replaced).
 func _custom_zone_current_count() -> int:
-	if custom_zone_symmetric or custom_zone_current_player == 1:
+	if point_symmetry_enabled or custom_zone_current_player == 1:
 		return 0 if _custom_zone_stale_p1 else custom_zone_vertices_p1.size()
 	return 0 if _custom_zone_stale_p2 else custom_zone_vertices_p2.size()
 
@@ -569,7 +572,7 @@ func _on_custom_zone_confirm() -> void:
 	if _custom_zone_current_count() < 3:
 		_custom_zone_status_label.text = "Need at least 3 points"
 		return
-	if custom_zone_symmetric:
+	if point_symmetry_enabled:
 		# Symmetric mode - both zones done at once
 		custom_zone_editing = false
 		_custom_zone_status_label.text = "Custom zones defined!"
@@ -594,7 +597,7 @@ func _on_custom_zone_confirm() -> void:
 ## Finish custom zone editing
 func _finish_custom_zone_editing() -> void:
 	_custom_zone_start_btn.disabled = false
-	_custom_zone_symmetric_check.disabled = false
+	_sync_symmetry_checks()  # the toggles are locked exactly while a zone is drawn
 	_custom_zone_confirm_btn.disabled = true
 
 	# Emit signal to update terrain_overlay with custom zones
@@ -611,7 +614,7 @@ func _on_custom_zone_clear() -> void:
 	_custom_zone_stale_p2 = false
 	_custom_zone_status_label.text = "Click grid to add zone vertices"
 	_custom_zone_start_btn.disabled = false
-	_custom_zone_symmetric_check.disabled = false
+	_sync_symmetry_checks()  # the toggles are locked exactly while a zone is drawn
 	_custom_zone_confirm_btn.disabled = true
 	grid_container.queue_redraw()
 	# The 3D table must drop the cleared zones too (it only hears about zones through this signal)
@@ -625,7 +628,7 @@ func _handle_custom_zone_click(cell: Vector2) -> void:
 		return
 	_push_undo()  # one undo step per vertex
 
-	if custom_zone_symmetric:
+	if point_symmetry_enabled:
 		if _custom_zone_stale_p1:
 			custom_zone_vertices_p1.clear()
 			custom_zone_vertices_p2.clear()
@@ -1171,6 +1174,25 @@ func _on_rotation_changed(value: float) -> void:
 func _on_symmetry_toggled(enabled: bool) -> void:
 	point_symmetry_enabled = enabled
 	grid_container.queue_redraw()
+
+
+## A second view of the Terrain tab's "Point Symmetry (Mirror)" toggle for another tab (same state).
+func _symmetry_check_copy(node_name: String) -> CheckBox:
+	var check := CheckBox.new()
+	check.name = node_name
+	check.text = symmetry_check.text if symmetry_check else "Point Symmetry (Mirror)"
+	check.toggled.connect(_on_symmetry_toggled)
+	_symmetry_checks.append(check)
+	return check
+
+
+## Show point_symmetry_enabled on every toggle without re-emitting; locked while a custom zone is drawn,
+## because the zone being drawn follows the setting it started with.
+func _sync_symmetry_checks() -> void:
+	for check in _symmetry_checks:
+		if is_instance_valid(check):
+			check.set_pressed_no_signal(point_symmetry_enabled)
+			check.disabled = custom_zone_editing
 
 
 func _on_close_pressed() -> void:
@@ -2737,7 +2759,7 @@ func _move_vertex_to_screen_pos(screen_pos: Vector2) -> void:
 		if not _is_valid_inch_pos(new_cell):
 			return
 
-	if custom_zone_symmetric:
+	if point_symmetry_enabled:
 		# In symmetric mode, moving P1 vertex updates P2 mirror, and vice versa
 		if _dragging_player == 1:
 			if _dragging_index < custom_zone_vertices_p1.size():
@@ -2939,27 +2961,30 @@ func _toggle_objective_at_position(inch_pos: Vector2) -> void:
 	var existing_idx = _find_objective_near_position(inch_pos)
 
 	if existing_idx >= 0:
-		# Remove existing objective
+		# Remove existing objective, and its mirror partner if symmetry is enabled
+		var removed: Vector2 = mission_objectives[existing_idx]
 		mission_objectives.remove_at(existing_idx)
-		# Also remove mirrored if symmetry enabled
-		if point_symmetry_enabled:
-			var mirrored = _get_mirrored_cell(inch_pos)
-			var mirrored_idx = _find_objective_near_position(mirrored)
+		if point_symmetry_enabled and not _is_own_mirror(removed):
+			var mirrored_idx = _find_objective_near_position(_get_mirrored_cell(removed))
 			if mirrored_idx >= 0:
 				mission_objectives.remove_at(mirrored_idx)
 	else:
 		# Add new objective at the snapped position
 		mission_objectives.append(inch_pos)
-		# Also add mirrored if symmetry enabled
-		if point_symmetry_enabled:
-			var mirrored = _get_mirrored_cell(inch_pos)
-			mission_objectives.append(mirrored)
+		# Also add mirrored if symmetry enabled (an objective at the table centre is its own mirror)
+		if point_symmetry_enabled and not _is_own_mirror(inch_pos):
+			mission_objectives.append(_get_mirrored_cell(inch_pos))
 
 	_update_objectives_status()
 	grid_container.queue_redraw()
 	_emit_layout_update()
 	# Update 3D view immediately
 	objectives_changed.emit(mission_objectives)
+
+
+## True when the point-symmetric mirror of an objective at inch_pos would sit on it (the table centre).
+func _is_own_mirror(inch_pos: Vector2) -> bool:
+	return _get_mirrored_cell(inch_pos).distance_to(inch_pos) < OBJECTIVE_SNAP_TOLERANCE
 
 
 ## Find index of objective near the given position, returns -1 if none found

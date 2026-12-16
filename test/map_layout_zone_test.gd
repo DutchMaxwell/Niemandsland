@@ -15,7 +15,7 @@ func _editor() -> Control:
 
 func test_confirm_needs_three_points() -> void:
 	var ed := _editor()
-	ed.custom_zone_symmetric = false
+	ed.point_symmetry_enabled = false
 	ed._on_custom_zone_start()
 	ed._handle_custom_zone_click(Vector2(1, 1))
 	ed._handle_custom_zone_click(Vector2(5, 1))
@@ -28,7 +28,7 @@ func test_confirm_needs_three_points() -> void:
 
 func test_confirm_with_no_points_does_not_claim_zones_defined() -> void:
 	var ed := _editor()
-	ed.custom_zone_symmetric = false
+	ed.point_symmetry_enabled = false
 	ed._on_custom_zone_start()
 	ed._on_custom_zone_confirm()
 	assert_str(ed._custom_zone_status_label.text) \
@@ -39,7 +39,7 @@ func test_confirm_with_no_points_does_not_claim_zones_defined() -> void:
 
 func test_start_drawing_keeps_existing_zone_until_first_new_vertex() -> void:
 	var ed := _editor()
-	ed.custom_zone_symmetric = false
+	ed.point_symmetry_enabled = false
 	ed.custom_zone_vertices_p1.assign([Vector2(1, 1), Vector2(5, 1), Vector2(5, 5)])
 	ed._on_custom_zone_start()
 	assert_int(ed.custom_zone_vertices_p1.size()) \

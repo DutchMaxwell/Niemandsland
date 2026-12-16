@@ -12,7 +12,7 @@ use super::*;
         let (mut st, mut statics) = buff_line();
         statics[0].growth = mixed_growth();
         st.growth_regenerative_strength[0] = 1;
-        let seams = hero_seams(crate::acts::PENDING_EPOCH_GROWTH_BALANCES);
+        let seams = hero_seams(crate::acts::EPOCH_145_GROWTH_BALANCES);
         let mut tray = Tray::supplied(Vec::new());
         for kills in [1, 2, 2] {
             growth_credit_kill(&statics, &mut st, 0, seams, &mut tray);
@@ -33,6 +33,21 @@ use super::*;
         assert_eq!(melee_parts(&statics, &st, 0, 2, hero_seams(144))[0].2.growth_wound_dice, 2);
     }
 
+    /// The release of epoch 145: two kills and one ignored wound pay out from their own balances at the live epoch,
+    /// while a 144 recording still pays the shared balance as attacks and rolls no item-granted wound dice.
+    #[test]
+    fn growth_balances_are_live_from_epoch_145_and_shared_at_144() {
+        const _: () = assert!(crate::acts::CURRENT_RULES_EPOCH >= crate::acts::EPOCH_145_GROWTH_BALANCES);
+        let (mut st, mut statics) = buff_line();
+        statics[0].growth = mixed_growth();
+        st.growth_markers[0] = 2;
+        st.growth_regenerative_strength[0] = 1;
+        let live = melee_parts(&statics, &st, 0, 2, hero_seams(crate::acts::EPOCH_145_GROWTH_BALANCES));
+        assert_eq!((live[0].2.growth_ap_mod, live[0].2.growth_wound_dice), (2, 1));
+        let legacy = melee_parts(&statics, &st, 0, 2, hero_seams(crate::acts::EPOCH_145_GROWTH_BALANCES - 1));
+        assert_eq!((legacy[0].2.growth_ap_mod, legacy[0].2.growth_wound_dice), (2, 0));
+    }
+
     #[test]
     fn separate_growth_a_fifth_ignored_wound_keeps_the_kill_cap_intact() {
         let (mut st, mut statics) = buff_line();
@@ -43,7 +58,7 @@ use super::*;
         statics[0].shoot = vec![gun("Rifle", 20, 24)];
         st.growth_markers[2] = 2;
         st.growth_regenerative_strength[2] = 4;
-        let seams = hero_seams(crate::acts::PENDING_EPOCH_GROWTH_BALANCES);
+        let seams = hero_seams(crate::acts::EPOCH_145_GROWTH_BALANCES);
         let (next, shot) = resolve_stochastic_tray_on_board(
             &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
             seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(27),

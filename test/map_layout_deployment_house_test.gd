@@ -45,7 +45,7 @@ func test_a8_zone_buttons_use_house_variants() -> void:
 
 
 func test_a8_no_paint_overrides_on_the_deployment_controls() -> void:
-	for c: Control in [_ed.deployment_check, _ed.deployment_type_option, _ed._custom_zone_symmetric_check]:
+	for c: Control in [_ed.deployment_check, _ed.deployment_type_option, _ed.find_child("SymmetryCheckDeployment", true, false)]:
 		assert_bool(c.has_theme_color_override("font_color")) \
 			.override_failure_message("A8 — %s still has a font_color override" % c.name).is_false()
 	for n in ["DeploymentLabel", "DeploymentTypeOption", "DeploymentCheck", "ObjectivesCheck"]:

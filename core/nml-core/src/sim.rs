@@ -1256,8 +1256,8 @@ pub(crate) fn tray_mend(
         return;
     }
     // The bearer models' positions (:5330-5340) — the reach any patient must
-    // fall into. Model-centre distance, planar on the table
-    // (MoveIntent.distance_inches zeroes Y); the corpus records y = 0.
+    // fall into (`mend_reach_in`: base to base from epoch 159, model centre
+    // below, planar on the table; the corpus records y = 0).
     let mut bearer_pos: Vec<[f64; 3]> = Vec::new();
     for &b in &bearers {
         bearer_pos.extend(next.positions[b].iter().copied());
@@ -1286,7 +1286,7 @@ pub(crate) fn tray_mend(
             if wmax <= 1 || cur >= wmax {
                 continue;
             }
-            if geom::dist_in(&bearer_pos, &[next.positions[u][m]]) > MEND_RANGE_IN {
+            if mend_reach_in(next, &bearers, &bearer_pos, (u, m), seams.rules_epoch) > MEND_RANGE_IN {
                 continue;
             }
             let key = (wmax - cur) * 2 + i64::from(um.is_hero);
@@ -1324,6 +1324,21 @@ pub(crate) fn tray_mend(
             text: format!("Mend: {name} heals {healed} wound{} (D3 rolled {f0}) — patient now {now}/{wmax}",
                 if healed == 1 { "" } else { "s" }) });
     }
+}
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` Mend's
+/// reach (inches) runs between the closest points of any bearer model's base and the patient model's OWN base, so a
+/// closer squadmate never stands in for the patient. Older recordings keep the nearest bearer model-centre distance.
+fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu, pm): (usize, usize), rules_epoch: u32) -> f64 {
+    let at = [state.positions[pu][pm]];
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        return geom::dist_in(bearer_pos, &at);
+    }
+    let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
+    let radius: Vec<f64> = state.radii[pu].get(pm).copied().into_iter().collect();
+    bearers.iter().map(|&b| geom::edge_gap_shaped_in(
+        &state.positions[b], &state.radii[b], shape(b), &at, &radius, shape(pu), DEFAULT_BASE_RADIUS_M,
+    )).fold(f64::INFINITY, f64::min)
 }
 
 /// The breath primitive's shape, uniform across all 17 AoF carriers
@@ -3163,7 +3178,6 @@ fn utility_targets(
 ) -> Vec<usize> {
     let own = state.player[bearer];
     let enemy = b.target == "enemy";
-    let from = geom::centre(&state.positions[bearer]);
     // The relay unit is the BUFFING hero's OWN unit (:16467, a joined hero
     // relays through its host); the waiver opens only for friendly picks at
     // the printed 12" pick range (:16469).
@@ -3190,8 +3204,7 @@ fn utility_targets(
         if b.target == "friendly_artillery" && !uc.artillery {
             continue;
         }
-        let d = (geom::length(geom::sub(from, geom::centre(&state.positions[u]))) / IN2M as f32) as f64;
-        if d > b.range_in {
+        if utility_reach_in(state, bearer, u, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
@@ -4483,8 +4496,8 @@ fn nearest_precision_target(
     best.map(|(_, u)| u)
 }
 
-/// The living enemies within the Spotter entry's range (inches, centre to
-/// centre), sight-gated by the entry's `needs_los`, in roster order with their
+/// The living enemies within the Spotter entry's range (inches,
+/// `utility_reach_in`), sight-gated by the entry's `needs_los`, in roster order with their
 /// distance - the exclusions are `utility_targets`'s own (dormant, joined).
 fn precision_candidates(
     next: &State,
@@ -4494,7 +4507,6 @@ fn precision_candidates(
     board: Option<&Terrain>,
 ) -> Vec<(f64, usize)> {
     let own = next.player[bearer];
-    let from = geom::centre(&next.positions[bearer]);
     let mut out = Vec::new();
     for u in 0..next.units() {
         if next.player[u] == own || next.alive[u] <= 0 || next.dormant[u] {
@@ -4503,7 +4515,7 @@ fn precision_candidates(
         if seams.hero_attach && next.attached_to[u].is_some() {
             continue;
         }
-        let d = (geom::length(geom::sub(from, geom::centre(&next.positions[u]))) / IN2M as f32) as f64;
+        let d = utility_reach_in(next, bearer, u, seams.rules_epoch);
         if d > b.range_in {
             continue;
         }
@@ -4584,7 +4596,6 @@ fn reposition_artillery_for(
     terrain: Option<&Terrain>,
 ) {
     let pid = next.player[bearer];
-    let from = geom::centre(&next.positions[bearer]);
     let mut arty: Option<usize> = None;
     let mut best_v = f64::NEG_INFINITY;
     for u in 0..next.units() {
@@ -4598,8 +4609,7 @@ fn reposition_artillery_for(
         if !uc.artillery {
             continue;
         }
-        let d = (geom::length(geom::sub(from, geom::centre(&next.positions[u]))) / IN2M as f32) as f64;
-        if d > REPOSITION_PICK_RANGE_IN {
+        if utility_reach_in(next, bearer, u, seams.rules_epoch) > REPOSITION_PICK_RANGE_IN {
             continue;
         }
         let v = next.alive[u] as f64 + uc.tough as f64;
@@ -5616,6 +5626,17 @@ fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f6
     } else {
         geom::dist_in(&state.positions[from], &state.positions[to])
     }
+}
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the utility
+/// buff, Precision Spotter and artillery reposition picks reach (inches) between the closest points of the two units'
+/// living bases (`range_gap_in`). Older recordings keep the unit-centre distance in f32, byte for byte.
+fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        return range_gap_in(state, &state.positions[from], from, to);
+    }
+    let d = geom::sub(geom::centre(&state.positions[from]), geom::centre(&state.positions[to]));
+    (geom::length(d) / IN2M as f32) as f64
 }
 
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
@@ -6647,7 +6668,7 @@ fn growth_on_ignore_wound(
     let Some(rule) = us.growth.iter().find(|g| g.on_ignore_wound) else {
         return;
     };
-    let (balance, gain) = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES)
+    let (balance, gain) = if rule_on(rules_epoch, crate::acts::EPOCH_145_GROWTH_BALANCES)
         && rule.name == "Regenerative Strength"
     {
         (&mut next.growth_regenerative_strength[si], ignored)
@@ -8083,6 +8104,13 @@ pub struct FireIntent {
     pub quick: bool,
     pub reach: f64,
     pub player: bool,
+    pub rules_epoch: u32,
+    /// Only a completed Aircraft flight has a legacy centre measurement.
+    pub aircraft_centre_in: Option<f64>,
+}
+
+pub(crate) fn aircraft_volley_by_edge(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP)
 }
 
 /// Permission at the settled position, before the volley chooses weapons or rolls.
@@ -8096,7 +8124,11 @@ pub fn post_move_fire(
     granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
 ) -> PostMoveFire {
     use PostMoveFire::*;
-    let FireIntent { kind, shoot, quick, reach, player } = intent;
+    let FireIntent { kind, shoot, quick, reach, player, rules_epoch, aircraft_centre_in } = intent;
+    let gap = || match aircraft_centre_in {
+        Some(centre) if !aircraft_volley_by_edge(rules_epoch) => centre,
+        _ => gap(),
+    };
     let quick_rush = quick && kind == RUSH;
     if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
         return if quick_rush { QuickShot } else { Direct };
@@ -8526,7 +8558,7 @@ fn melee_parts(statics: &[UnitStatic], state: &State, i: usize, ti: usize, seams
         // so its attack share is subtracted and every other Growth Markers
         // rule keeps its own payout.
         let markers = state.growth_markers[mi];
-        let split = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES);
+        let split = rule_on(seams.rules_epoch, crate::acts::EPOCH_145_GROWTH_BALANCES);
         let wounds = if split { state.growth_regenerative_strength[mi] } else { markers };
         if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) && (markers > 0 || wounds > 0) {
             // The resolved Growth entries include item grants as well as printed rules.
@@ -12389,6 +12421,7 @@ fn split_plan(
     si: usize,
     shoot_key: &str,
     seams: Seams,
+    aircraft_edge: bool,
 ) -> (Option<Vec<SplitGroup>>, Vec<&'static str>) {
     let mut marks: Vec<&'static str> = Vec::new();
     let Some(list) = split.filter(|l| !l.is_empty()) else { return (None, marks) };
@@ -12415,7 +12448,9 @@ fn split_plan(
         // from every pair distance. The group exists because the TABLE's own
         // test fired, so every gate below runs on that EDGE gap.
         let radius = |u: usize| state.radii[u].first().copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-        let d = chain_gap_in(state, ti, seams, |t| {
+        let d = chain_gap_in(state, ti, seams, |t| if aircraft_edge {
+            range_gap_in(state, &state.positions[si], si, t)
+        } else {
             (geom::dist_in(&state.positions[si], &state.positions[t]) - (radius(si) + radius(t)) / IN2M).max(0.0)
         });
         // Epoch 66 follows the table's nearest-base modifier measure; older
@@ -14832,12 +14867,15 @@ fn resolve_with(
                 statics[next.roster.profile[hero]].name, statics[pi_s].name, statics[next.roster.profile[host]].name));
         }
         if let Some(ti) = lone_shot.map(|(_, h)| h).or_else(|| named.map(|t| combat_unit(&next, t, seams))) {
+            // Use the settled flight (including a supplied landing) for this volley only.
+            let aircraft_edge = aircraft_volley_by_edge(seams.rules_epoch) && moved && next.aircraft[si];
+            let seams = Seams { range_by_base_edge: seams.range_by_base_edge || aircraft_edge, ..seams };
             // NML-1150: the split plan is decided BEFORE the recorded target's
             // gate — a split act may aim at units the recorded key does not
             // name, and then validity is gated PER GROUP below (main.gd
             // :2963-2984). The EV half keeps the one-target gate.
             let (plan, split_marks) = match dice.as_mut() {
-                Some(_) => split_plan(action.split.as_ref(), statics, &next, si, &shoot_key, seams),
+                Some(_) => split_plan(action.split.as_ref(), statics, &next, si, &shoot_key, seams, aircraft_edge),
                 None => (None, Vec::new()),
             };
             // W1: a MOVED shooter's sight is not in the recorded rows — `sees`
@@ -16351,7 +16389,7 @@ mod d6a_tests {
     fn post_move_fire_is_permission_before_the_volley() {
         use PostMoveFire::*;
         let gate = |kind, shoot, quick, gap_in, sight, waiver, grant, cumbersome, player| {
-            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player };
+            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player, rules_epoch: 0, aircraft_centre_in: None };
             post_move_fire(intent, || gap_in, || sight, || waiver, || grant, || cumbersome)
         };
         assert_eq!(gate(ADVANCE, true, false, 12.0, true, false, false, false, false), Direct);
@@ -16363,9 +16401,19 @@ mod d6a_tests {
         assert_eq!(gate(RUSH, false, true, 11.0, true, false, false, false, true), QuickShot);
         assert_eq!(gate(RUSH, false, false, 11.0, true, false, false, false, false), Skip);
         assert_eq!(gate(CHARGE, false, false, 11.0, true, false, false, false, false), Skip);
-        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false };
+        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false, rules_epoch: 0, aircraft_centre_in: None };
         assert_eq!(post_move_fire(unarmed, || panic!(), || panic!(),
             || panic!(), || panic!(), || panic!()), Skip);
+    }
+
+    #[test]
+    fn earlier_aircraft_retarget_without_sampling_the_edge_or_sight() {
+        for rules_epoch in 0..158 {
+            let intent = FireIntent { kind: ADVANCE, shoot: true, quick: false, reach: 18.0, player: false,
+                rules_epoch, aircraft_centre_in: Some(18.5) };
+            assert_eq!(post_move_fire(intent, || panic!(), || panic!(), || panic!(), || panic!(), || false),
+                PostMoveFire::Retarget);
+        }
     }
 
     #[test]

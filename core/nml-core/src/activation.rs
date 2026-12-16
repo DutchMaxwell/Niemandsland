@@ -1861,7 +1861,7 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
 pub fn growth_by_rule<'a>(
     statics: &'a [UnitStatic], state: &State, key: &str, rules_epoch: u32,
 ) -> Vec<(&'a str, i64)> {
-    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES) {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_145_GROWTH_BALANCES) {
         return Vec::new();
     }
     let Some(&i) = state.roster.index.get(key) else { return Vec::new() };

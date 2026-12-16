@@ -940,6 +940,8 @@ impl NmlCore {
             quick: plain::flag(&intent.get("quick_shot").unwrap_or_default()),
             reach: plain::num(&intent.get("shoot_range_in").unwrap_or_default()),
             player: plain::text(&intent.get("source").unwrap_or_default()) == "player",
+            rules_epoch: intent.get("rules_epoch").and_then(|v| v.try_to::<u32>().ok()).unwrap_or(0),
+            aircraft_centre_in: intent.get("aircraft_centre_in").map(|v| plain::num(&v)),
         };
         let answer = nml_core::sim::post_move_fire(fields,
             || gap.call(&[]).try_to::<f64>().unwrap_or(f64::INFINITY),
@@ -4285,6 +4287,13 @@ impl NmlCore {
     #[func]
     fn spell_cast_target(&self, boost: i64, interference: i64, base_target: Variant) -> i64 {
         nml_core::spell::cast_target(cast_base(&base_target), boost, interference)
+    }
+
+    /// The price of a player's cast attempt (`spell::cast_price`): the caster's tokens left after paying `threshold`,
+    /// or -1 when it holds fewer (the attempt is refused before any die).
+    #[func]
+    fn spell_cast_price(&self, tokens: i64, threshold: i64) -> i64 {
+        nml_core::spell::cast_price(tokens, threshold).unwrap_or(-1)
     }
 
     /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).

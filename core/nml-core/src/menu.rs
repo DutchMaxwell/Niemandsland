@@ -1205,6 +1205,7 @@ pub fn candidates_tuned(
             let moved: Vec<[f64; 3]> = state.positions[unit].iter().map(|p| geom::to_f64(geom::add(geom::to_f32(*p), d))).collect();
             let mut c = Candidate::new(key, ADVANCE);
             c.dest = Some(geom::to_f64(geom::add(geom::centre(&state.positions[unit]), d)));
+            let tuning = Tuning { range_edge: tuning.range_edge || crate::sim::aircraft_volley_by_edge(rules_epoch), ..tuning };
             c.shoot = best_shoot_from(state, statics, unit, &moved, sc, tuning).map(|e| state.key(e).to_string());
             return vec![c];
         }

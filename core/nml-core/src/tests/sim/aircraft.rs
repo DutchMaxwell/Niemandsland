@@ -116,3 +116,33 @@ use crate::rules::Registries;
             "the ground twin holds the very same marker"
         );
     }
+
+    #[test]
+    fn aircraft_volley_after_flight_checks_the_nearest_base() {
+        let board = small_board();
+        for (epoch, gap, allowed) in [(157, 17.5, false), (158, 17.5, true), (158, 18.0, true), (158, 18.1, false)] {
+            let (mut st, mut statics) = buff_line();
+            st.aircraft[0] = true;
+            statics[0].rules_epoch = epoch;
+            statics[0].shoot = vec![gun("Cannon", 1, 18)];
+            st.attached = Rc::new(vec![vec![]; 4]);
+            st.attached_to = Rc::new(vec![None; 4]);
+            // Fly 30" east to x=5. At 17.5" all three targets are abreast, otherwise only one is nearest.
+            let x = (5.0 + gap + 1.0) * IN2M;
+            let rear = if gap == 17.5 { x } else { x + IN2M };
+            st.positions[0] = vec![[-25.0 * IN2M, 0.0, 0.0]];
+            st.alive[0] = 1;
+            st.wounds[0] = vec![1];
+            st.positions[2] = vec![[x, 0.0, 0.0], [rear, 0.0, IN2M], [rear, 0.0, -IN2M]];
+            st.radii = Rc::new(vec![vec![IN2M / 2.0], vec![IN2M], vec![IN2M / 2.0; 3], vec![]]);
+            let menu = crate::menu::candidates_in(&st, &board, &statics, 0, &mut Scratch::default());
+            // Force the chosen target independently of the menu to exercise actual dice permission.
+            let action = Action { kind: ADVANCE, ..buff_action(Some("b")) };
+            let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &board,
+                Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, ..Seams::default() },
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+            assert!((range_gap_in(&st, &after.positions[0], 0, 2) - gap).abs() < 0.0001);
+            let rolled = shot.rolls.iter().any(|r| r.kind == "attack");
+            assert_eq!((menu[0].shoot.is_some(), rolled), (allowed, allowed), "epoch {epoch}, gap {gap}");
+        }
+    }
