@@ -2189,8 +2189,8 @@ func _solo_after_activation() -> void:
 	# Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): before the round closes,
 	# a carrier may buy a SECOND activation (once per game, 1/3-of-carriers cap per round).
 	var sw := solo_controller.second_wind_candidate()
-	if sw != null:
-		var sw_rule := solo_controller.spend_second_wind(sw)
+	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
+	if not sw_rule.is_empty():
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
@@ -2424,6 +2424,8 @@ func _solo_run_both_ai_round(opener: int) -> int:
 		if sw == null:
 			break
 		var sw_rule := solo_controller.spend_second_wind(sw)
+		if sw_rule.is_empty():
+			break
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)

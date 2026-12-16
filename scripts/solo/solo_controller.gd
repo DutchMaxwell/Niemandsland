@@ -9595,7 +9595,7 @@ static func capture_second_wind_start(army: OPRArmyManager) -> void:
 	army.rule_state["second_wind_start"] = starts
 
 
-static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) -> Dictionary:
+static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, selected := -1) -> Dictionary:
 	var rows: Array = []
 	for gu in units:
 		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
@@ -9608,16 +9608,20 @@ static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int) 
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Second Wind"):
 			row.append(int(e.get("params", {}).get("army_cap_fraction", 0)))
 		rows.append(row)
-	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch)
+	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch, selected)
+
+
+func _live_second_wind_pool(units: Array[GameUnit], selected := -1) -> Dictionary:
+	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
+	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
+	return _second_wind_pool(units, uses, starting, selected)
 
 
 func second_wind_candidate() -> GameUnit:
 	if army_manager == null:
 		return null
 	var units := army_manager.get_game_units_for_player(ai_slot)
-	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
-	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
-	var pool := _second_wind_pool(units, uses, starting)
+	var pool := _live_second_wind_pool(units)
 	# Rank even at the cap. Target selection records the decisions and may draw for ties.
 	var best: GameUnit = null
 	var best_v := -1.0
@@ -9631,11 +9635,16 @@ func second_wind_candidate() -> GameUnit:
 
 
 func spend_second_wind(unit: GameUnit) -> String:
-	var round_no := _second_wind_round_no()
-	_second_wind_round_uses[str(round_no)] = int(_second_wind_round_uses.get(str(round_no), 0)) + 1
-	_sync_unit_latch(unit, "second_wind_used", true)
-	unit.is_activated = false
-	unit.is_fatigued = false   # "stops being fatigued when activated for the second time"
+	if army_manager == null or unit == null:
+		return ""
+	var units := army_manager.get_game_units_for_player(ai_slot)
+	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit)).get("reopen", {})
+	if spend.is_empty():
+		return ""
+	_second_wind_round_uses[str(_second_wind_round_no())] = spend.uses
+	_sync_unit_latch(unit, "second_wind_used", spend.used)
+	unit.is_activated = spend.activated
+	unit.is_fatigued = spend.fatigued
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
 		return str((e as Dictionary)["name"])
 	return "Second Wind"
