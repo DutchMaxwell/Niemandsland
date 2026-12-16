@@ -1190,7 +1190,7 @@ pub const PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS: u32 = 150;
 /// Hit & Run requires a weapon to fire or a melee to take place. Older records keep the declared action.
 pub const PENDING_EPOCH_HIT_AND_RUN_ATTACK: u32 = 151;
 
-/// Aircraft add 30 inches to Advance even when Shaken. Older recordings keep the ordinary allowance.
+/// Aircraft add 30 inches to Advance, or fly only those 30 when Shaken. Older recordings keep the ordinary allowance.
 pub const PENDING_EPOCH_AIRCRAFT_ADVANCE: u32 = 152;
 
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.

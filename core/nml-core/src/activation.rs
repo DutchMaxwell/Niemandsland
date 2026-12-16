@@ -316,9 +316,9 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     });
     let mut widened_by: Vec<String> = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
     let mut advance = parts[0].total();
-    // GF Core Rules v3.6.1 p.2, Aircraft. Add to the full Advance even when Shaken.
+    // GF Core Rules v3.6.1 pp.1–2, Shaken and Aircraft. Idle contributes no ordinary movement.
     if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_ADVANCE) && state.aircraft[si] {
-        advance += 30.0;
+        advance = if state.shaken[si] { 30.0 } else { advance + 30.0 };
         widened_by.push("Aircraft".into());
     }
     Allowance { advance, rush: parts[1].total(), charge: parts[2].total(), widened_by }
@@ -5186,13 +5186,16 @@ mod tests {
         assert_eq!(fly(&st, epoch - 1, 30.0), old);
         assert_eq!(fly(&st, epoch, 36.0), OK);
         assert_eq!(fly(&st, epoch, 37.0), refusal("Squad: a model moved 37.0\" - the Advance allowance is 36.0\"."));
-        st.shaken[0] = true;
-        assert_eq!(fly(&st, epoch, 36.0), OK);
-        assert_eq!(fly(&st, epoch - 1, 30.0), old);
         st.bands[0] = Bands { advance: 8.0, rush: 16.0, charge: None };
         let a = allowance(&statics, &st, 0, Seams { rules_epoch: epoch, ..seams() }, &Terrain::default());
         assert_eq!((a.advance, a.rush, a.charge), (38.0, 16.0, 16.0));
         assert_eq!(a.widened_by, ["Aircraft"]);
+
+        st.bands[0] = Bands { advance: 6.0, rush: 12.0, charge: None };
+        st.shaken[0] = true;
+        assert_eq!(fly(&st, epoch - 1, 30.0), old);
+        assert_eq!(fly(&st, epoch, 30.0), OK);
+        assert_eq!(fly(&st, epoch, 31.0), refusal("Squad: a model moved 31.0\" - the Advance allowance is 30.0\"."));
     }
 
     /// Heightfield plan step 13. A 4 x 4 board of 3 in cells (x, z from -6 to 6 in): the columns at x >= 0 are a 3 in tier, a
