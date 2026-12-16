@@ -159,3 +159,19 @@ fn spell_record_keeps_range_alone_and_gates_once_regeneration_at_73() {
     assert_eq!(build(grant("Regeneration(5+)"), 73).unwrap().used, Some(true));
     assert_eq!(build(grant("Greater Regeneration"), 73).unwrap().used, None);
 }
+
+#[test]
+fn spell_refresh_ignores_only_live_metadata_from_epoch_95() {
+    use serde_json::json;
+    let rec = json!({"spell": "Mark", "hit_mod": 1, "used": true});
+    let held = [json!({"hit_mod": 1, "granted_to": [17], "spell": "Mark", "used": false})];
+    assert!(!spell_refreshed(&rec, &held, 94));
+    assert!(spell_refreshed(&rec, &held, 95));
+    assert!(!spell_refreshed(&json!({}), &[json!({})], 95));
+    for (field, value) in [("hit_mod", json!(2)), ("spell", json!("Other")),
+        ("no_live_grant", json!(false)), ("extra", json!({"used": true}))] {
+        let mut changed = rec.clone();
+        changed[field] = value;
+        assert!(!spell_refreshed(&changed, &held, 95), "{field}");
+    }
+}
