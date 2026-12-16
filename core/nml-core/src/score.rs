@@ -364,10 +364,12 @@ fn role_term(state: &State, player: i64) -> Option<f64> {
         if edge == 0 {
             return Some(0.5);
         }
+        let axis = crate::mission::vip_axis(edge);
+        let span = [table_w_in, table_d_in][axis];
         let target = -(edge.signum() as f64);
         let defender_value = live
             .iter()
-            .map(|(p, r, _)| (1.0 - (table_d_in / 2.0 - target * p[1] - r) / table_d_in).clamp(0.0, 1.0))
+            .map(|(p, r, _)| (1.0 - (span / 2.0 - target * p[axis] - r) / span).clamp(0.0, 1.0))
             .fold(0.0f64, f64::max);
         return Some(if attacker_side { 1.0 - defender_value } else { defender_value });
     }
@@ -1350,6 +1352,14 @@ mod tests {
         assert_eq!(hand(&centre, 2), 0.5, "mid-table: even");
         let home = role_state("escort", 1, 0.0, 20.0, vip);
         assert!(hand(&home, 2) < 0.5 && hand(&home, 1) > 0.5, "still at home: the attacker leads");
+    }
+
+    #[test]
+    fn escort_prices_progress_across_the_width() {
+        let vip = crate::state::Marker { mobile: true, deploy_edge: -2, ..Default::default() };
+        let near = role_state("escort", 1, 27.0, 0.0, vip);
+        assert_eq!(hand(&near, 2), 0.5 * 0.875 + 0.25);
+        assert_eq!(hand(&near, 1), 0.5 * 0.125 + 0.25);
     }
 
     /// extract: attacker value `1 - dist(relic, nearest edge) / half depth`; the relic marker is the

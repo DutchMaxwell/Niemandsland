@@ -400,7 +400,7 @@ pub struct Marker {
     /// D10a: the VIP marker, moved at every round start while the defender controls it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mobile: bool,
-    /// D10a: the z sign (+1/-1) of the edge the defender deployed on; 0 = unset.
+    /// D10a: original edge (+/-1 for z, +/-2 for x), 0 = unset.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub deploy_edge: i64,
     /// D12a: `Some("trap" | "relic" | "")` marks a secret marker (Smash & Grab); `None` = not secret.

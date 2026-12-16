@@ -437,7 +437,7 @@
       "adapters": {
         "scripts/main.gd:_solo_end_round": "books round_end and round_begin, ends the game on the core door final_round and checkpoints the pending start for the round autosave; decides nothing",
         "scripts/main.gd:_solo_final_round_active": "names the final round on the Next Round button from the core door final_round; UI text, decides nothing",
-        "scripts/main.gd:_solo_mobile_marker_round_start": "asks the core door marker_walks which mission markers walk and vip_walk_z where to, then hands the point to the defender's click prompt or applies the core's point; decides nothing",
+        "scripts/main.gd:_solo_mobile_marker_round_start": "asks the core door marker_walks which mission markers walk and vip_walk where to, then hands the point to the defender's click prompt or applies the core's point; decides nothing",
         "scripts/main.gd:_solo_round_start": "runs the round-start beats of the solo and the both-AI table in the order the core door round_start_beats names (SoloController.round_start_beats); each beat is its own function; decides nothing",
         "scripts/main.gd:_solo_start_round_and_open": "awaits the round-start beats on advance and resume, then asks first_turn for the opener and runs the AI pump; decides nothing",
         "scripts/solo/core_activation.gd:activation_pool": "packs one owner's on-table facts for activation_set, declining unrepresented sets as a whole; decides no eligibility",

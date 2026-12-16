@@ -397,10 +397,40 @@ fn the_marker_that_walks_is_the_defenders_mobile_marker_with_an_edge() {
 fn vip_setup_uses_the_pick_or_keeps_the_defenders_default_edge() {
     for (defender, edge) in [(1, -1), (2, 1)] {
         let start = (0.0, 21.0 * edge as f64);
-        for (picked, expected) in [(None, edge), (Some((7.5, 20.25)), 1), (Some((-4.0, -19.0)), -1), (Some((1.0, 0.0)), -1)] {
-            let setup = nml_core::mission::vip_setup(defender, start, edge, picked);
+        for (picked, expected) in [(Some((33.0, 21.0)), 1), (Some((-35.0, 20.0)), -2),
+            (Some((33.0, 0.0)), 2), (None, edge), (Some((7.5, 20.25)), 1), (Some((-4.0, -19.0)), -1), (Some((1.0, 0.0)), -1)] {
+            let setup = nml_core::mission::vip_setup(defender, start, edge, picked, (72.0, 48.0));
             assert_eq!(setup.pos, picked.unwrap_or(start));
             assert_eq!((setup.deploy_edge, setup.owner, setup.radius_in), (expected, defender, 12.0));
         }
+    }
+}
+
+#[test]
+fn vip_opposite_short_edge_uses_the_full_width() {
+    for edge in [-2_i64, 2] {
+        let dir = -(edge.signum() as f64);
+        let mut st = vip_state(2, 0.0);
+        st.markers_meta[0].deploy_edge = edge;
+        let result = |st: &nml_core::State| nml_core::mission::role_winner("escort", st, edge, 72.0, 48.0);
+        st.objectives[0].pos[0] = dir * 30.0 * 0.0254;
+        assert_eq!(result(&st), Some("p2"), "exactly 6 inches from the opposite short edge");
+        st.objectives[0].pos[0] = dir * 29.99 * 0.0254;
+        assert_eq!(result(&st), Some("p1"), "just over 6 inches away");
+        st.objectives[0].pos[0] = -dir * 33.0 * 0.0254;
+        st.objectives[0].pos[2] = dir * 22.0 * 0.0254;
+        assert_eq!(result(&st), Some("p1"), "neither the start nor a long edge counts");
+    }
+}
+
+#[test]
+fn vip_defaults_walk_across_the_width_and_stop_six_inches_short() {
+    let mut st = vip_state(2, 4.0);
+    st.markers_meta[0].deploy_edge = -2;
+    st.objectives[0].pos[0] = -33.0 * 0.0254;
+    for x in [-21.0, -9.0, 3.0, 15.0, 27.0, 30.0] {
+        apply_marker_move(&mut st, 48.0);
+        assert!((st.objectives[0].pos[0] / 0.0254 - x).abs() < 1e-9);
+        assert!((z_in(&st) - 4.0).abs() < 1e-9);
     }
 }
