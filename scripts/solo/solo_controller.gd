@@ -638,27 +638,22 @@ func activate_next_ai_unit() -> GameUnit:
 		last_report = {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
 			"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
 			"dist_in": INF, "dangerous_models": 0, "idle_shaken": false, "lesson_hold": true}
-	elif unit.is_shaken:
-		# OPR (p.10): a Shaken unit spends its activation idle, which lets it recover. An AIRCRAFT still
-		# makes its MANDATORY straight move first (GF v3.5.1: the move happens even Shaken, and it does
-		# not break the staying-idle requirement) — _act_aircraft skips targeting/shooting while Shaken.
-		if is_aircraft(unit):
-			last_report = _act(unit)
-			last_report["idle_shaken"] = true
-			last_report["shoot"] = false
-			last_report["can_shoot"] = false
-		else:
-			last_report = {"unit": unit, "target": null, "action": AiDecision.Action.HOLD,
-				"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
-				"dist_in": INF, "dangerous_models": 0, "idle_shaken": true}
-	elif army_manager != null and army_manager.transport_of(unit) != null:
-		# #230 (official Solo rules p.58): "units inside must always disembark on their
-		# first activation (if possible)" — the exit is an Advance move action (#209
-		# semantics), so the shot window stays open; Shaken cargo idles inside (rules
-		# priority: Shaken forbids actions — the branch above wins).
-		last_report = _act_disembark(unit)
 	else:
-		last_report = _act(unit)
+		# The rules core picks the compulsory start (CoreActivation.solo_activation_start): a Shaken unit idles to
+		# recover, a ready passenger tries its exit, an Aircraft flies even Shaken; the lesson hold above stays first.
+		var start := CoreActivation.solo_activation_start(self, unit)
+		match str(start.get("route", "")):
+			"idle":
+				last_report = {"unit": unit, "target": null, "action": int(start["action"]),
+					"toward": AiDecision.Toward.ENEMY, "shoot": false, "can_shoot": false,
+					"dist_in": INF, "dangerous_models": 0, "idle_shaken": true}
+			"disembark":
+				last_report = _act_disembark(unit)
+			_:
+				last_report = _act(unit, start)
+				if bool(start.get("idle_shaken", false)):
+					# The mandatory flight happened; a Shaken aircraft still spends the activation recovering.
+					last_report.merge({"idle_shaken": true, "shoot": false, "can_shoot": false}, true)
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
@@ -1663,18 +1658,26 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 	return best
 
 
-func _act(unit: GameUnit) -> Dictionary:
+## `start` is the core's compulsory start; a direct caller has already settled Shaken and transport.
+func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# A charge with no travel still owns a fresh activation budget: its snap may
 	# not spend movement left by the previous unit or previous round.
 	last_move_budget_in = 0.0
 	last_move_paths.clear()
 	var report := ActIntent.blank_report(unit)   # {text, travels} rule_notes — every applied special rule surfaces in the battle log
-	if alive_positions(unit).is_empty():
-		return report
-	# Aircraft (GF v3.5.1, system-scoped): mandatory straight Advance on an EV-picked strafing lane —
-	# a completely separate action shape (no decision tree, no objectives, no charge).
-	if is_aircraft(unit):
-		return _act_aircraft(unit, report)
+	if start.is_empty():
+		start = CoreActivation.solo_activation_start(self, unit, false)
+	# No placed model stops play; an Aircraft takes its own straight Advance shape (no tree, objectives or charge).
+	match str(start.get("route", "")):
+		"empty":
+			return report
+		"flight":
+			return _act_aircraft(unit, report)
+		"ground":
+			pass
+		_:
+			push_error("SoloController._act: no ground start for %s: %s" % [unit.get_name(), start])
+			return report
 	# REGROUP (GF v3.5.1 p.7, mandatory): "If a model is not in coherency with its unit at the beginning of
 	# its activation, then you must take an action so that the model gets back into coherency." A unit torn
 	# by CASUALTIES starts its activation split (the only coherency class movement can't prevent) — its

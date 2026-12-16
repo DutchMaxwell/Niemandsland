@@ -36,6 +36,16 @@ static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dic
 	return rules_core().activation_set(ids, rows, AiActRecorder.rules_epoch)
 
 
+## The compulsory start after unit selection, the rules core's (`NmlCore.solo_activation_start`; GF 3.6.1 pp.1-2
+## Shaken, Aircraft and Transport, GF Advanced 3.6.0 p.60 Solo Transport): route idle / disembark / empty / flight /
+## ground, the fixed action where there is one, the flight length in inches and the idle-recovery flag. `whole` false
+## leaves Shaken and transport to a caller that already settled them. Packs the unit, decides nothing.
+static func solo_activation_start(sc: SoloController, unit: GameUnit, whole := true) -> Dictionary:
+	var aboard := whole and sc.army_manager != null and sc.army_manager.transport_of(unit) != null
+	return rules_core().solo_activation_start(whole and unit.is_shaken, SoloController.is_aircraft(unit), aboard,
+		not SoloController.alive_positions(unit).is_empty(), SoloController.aircraft_move_in(unit))
+
+
 ## Cover Terrain (GF/AoF Advanced Rulebook v3.6.0 p.12) of `unit`, the rules core's answer (`NmlCore.cover_majority_in`):
 ## its living models' positions and base radii and the models it was built with, over the controller's board read
 ## (`sc.terrain_type_at`). Packs the models, decides nothing. The capture's cover read is `unit_in_cover.bind(sc)`.
