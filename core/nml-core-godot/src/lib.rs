@@ -3544,6 +3544,12 @@ impl NmlCore {
         nml_core::deployment::arrival_stamp(&origin.to_string(), origin_round, rules_epoch.max(0) as u32)
     }
 
+    #[func]
+    fn split_before_removal(&self, joined_alive: i64, present: bool, parked: bool) -> VarDictionary {
+        let loss = nml_core::sim::split_before_removal(joined_alive, present, parked);
+        vdict! { "destroyed" => loss.destroyed, "check_split" => loss.check_split }
+    }
+
     /// Ordered active members, each carrying its printed rows and resolved Split entry.
     #[func]
     fn split_entries(&self, members: Array<VarDictionary>) -> VarArray {

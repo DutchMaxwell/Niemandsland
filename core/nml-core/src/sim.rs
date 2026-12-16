@@ -1281,6 +1281,20 @@ fn combined_alive(state: &State, i: usize, seams: Seams) -> i64 {
     crate::unit::combined_alive(state.alive[i], heroes.iter().map(|&h| state.alive[h]))
 }
 
+/// GF 3.6.1 p. 2 Hero and Daemons of Change, Split. On the final casualty
+/// of a batch, flush destruction even if no position remains for Split.
+pub struct LastLoss {
+    pub destroyed: bool,
+    pub check_split: bool,
+}
+
+/// Split entries may run only before removing the last joined model. A
+/// repeated delivery still has a node, but it is already on the dead tray.
+pub fn split_before_removal(joined_alive: i64, present: bool, parked: bool) -> LastLoss {
+    let destroyed = joined_alive == 0;
+    LastLoss { destroyed, check_split: destroyed && present && !parked }
+}
+
 /// A melee tires unit `i` (the charger after its strike phase, the defender after its strike-back). From
 /// `EPOCH_91_JOINED_HERO_FATIGUE` the tiredness reaches every hero joined to it as well — the hero is part of the unit and
 /// carries no state of its own (the table's `_solo_set_fatigued` loops the attached heroes; `ctx_of_melee` reads each
@@ -16562,6 +16576,20 @@ mod cast_fold_tests {
         assert_eq!(def.blast_models, Some(4), "today's book joins=true counts host + hero");
         let no_join = Book { hero_aura: low_tough, ..*book("gf") };
         assert_eq!(blast_cap_models(&st, 0, seams, &no_join), 3, "joins=false counts host models only");
+    }
+
+    #[test]
+    fn split_before_removal_waits_for_the_hero_and_a_fresh_anchor() {
+        let host_lost = crate::unit::combined_alive(0, [1]);
+        let wiped = crate::unit::combined_alive(0, [0]);
+        let waiting = split_before_removal(host_lost, true, false);
+        assert!(!waiting.destroyed && !waiting.check_split);
+        let final_loss = split_before_removal(wiped, true, false);
+        assert!(final_loss.destroyed && final_loss.check_split);
+        for (present, parked) in [(false, false), (true, true)] {
+            let unavailable = split_before_removal(wiped, present, parked);
+            assert!(unavailable.destroyed && !unavailable.check_split);
+        }
     }
 
     /// The door's sum (`NmlCore.rules_combined_alive` over `unit::combined_alive`) is the resolver's
