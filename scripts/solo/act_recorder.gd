@@ -231,7 +231,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Two human sides alternate successful Ambush placements from EPOCH_143_AMBUSH_ALTERNATION.
 ## The live AI deployment door picks enemy bases as whole-side deployment does (mission gates, Scout, Vanguard)
 ## from EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER.
-static var rules_epoch: int = 144
+## Piercing Frenzy and Regenerative Strength keep separate Growth balances from EPOCH_145_GROWTH_BALANCES.
+static var rules_epoch: int = 145
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -373,8 +374,9 @@ const EPOCH_114_DELAYED_ACTION := 114
 ## The core's `EPOCH_136_ROUND_START_ORDER` (acts.rs): from it the round start runs recovery and the arrivals before the
 ## growth sweep (`NmlCore.round_start_beats`), round 1 included (`NmlCore.opening_growth_after_arrivals`).
 const EPOCH_136_ROUND_START_ORDER := 136
-## Preserve the model's share of the total for the rules core.
-const PENDING_EPOCH_GROWTH_BALANCES := 145
+## The core's `EPOCH_145_GROWTH_BALANCES` (acts.rs): from it the model's ignored-wound share is kept apart from the
+## unit's Growth markers for the rules core.
+const EPOCH_145_GROWTH_BALANCES := 145
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
@@ -1223,7 +1225,7 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 		var rule_name := str((e as Dictionary)["name"])
 		var count := int(u.unit_properties.get("growth_%s" % rule_name.to_snake_case(), 0))
 		markers += count
-		if rules_epoch >= PENDING_EPOCH_GROWTH_BALANCES and rule_name == "Regenerative Strength" and count > 0:
+		if rules_epoch >= EPOCH_145_GROWTH_BALANCES and rule_name == "Regenerative Strength" and count > 0:
 			ledger["growth_regenerative_strength"] = count
 	if markers > 0:
 		ledger["growth"] = markers

@@ -1352,7 +1352,7 @@ pub fn fold_ledger(
         st.act_moved_round[ui] = r;
     }
     st.teleport_used[ui] = ledger.teleport.as_ref().map(|t| t.used).unwrap_or(false);
-    let wounds = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GROWTH_BALANCES) {
+    let wounds = if rule_on(rules_epoch, crate::acts::EPOCH_145_GROWTH_BALANCES) {
         ledger.growth_regenerative_strength.min(ledger.growth).max(0)
     } else {
         0
@@ -1847,7 +1847,7 @@ mod tests {
         ).unwrap();
         super::fold_ledger(&mut st, 1, &mixed, 144, 1, false, -1);
         assert_eq!((st.growth_markers[1], st.growth_regenerative_strength[1]), (3, 0));
-        let epoch = crate::acts::PENDING_EPOCH_GROWTH_BALANCES;
+        let epoch = crate::acts::EPOCH_145_GROWTH_BALANCES;
         super::fold_ledger(&mut st, 1, &mixed, epoch, 1, false, -1);
         assert_eq!(st.growth_markers[1], 2);
         assert_eq!(st.growth_regenerative_strength[1], 1);
