@@ -386,3 +386,72 @@ func test_fight_prompts_for_an_enemy_with_the_log_closed_and_clears_on_escape() 
 	await SoloHarness.targeting_input(_main, esc)
 	await _runner.simulate_frames(2)
 	assert_object(_main.get_node_or_null("UI/FightTargetHint")).is_null()
+
+
+func test_shaken_unit_can_end_idle_but_cannot_open_an_attack() -> void:
+	var unit := _pickable(1, "Shaken unit", Vector3.ZERO, false)
+	unit.models[0].node.set_meta("model_instance", unit.models[0])
+	_armed(1, "Reserves", Vector3(50 * INCH, 0, 0), false)
+	_armed(2, "Watchers", Vector3(-50 * INCH, 0, 0), false)
+	unit.is_shaken = true
+	await E2EBoot.start_activation(_main, unit)
+	await _main.solo_begin_auto(unit, AiDecision.Action.CHARGE)
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	assert_str(_log_text()).contains("must stay idle")
+	var attacks := SoloHarness.attack_wedges(_main, unit)
+	assert_int(attacks.size()).is_equal(2)
+	for wedge in attacks:
+		assert_bool(wedge.enabled).is_false()
+		assert_str(wedge.tooltip).contains("Shaken").contains("idle")
+	for melee in [false, true]:
+		await _main.solo_begin_targeting(unit, melee)
+		assert_object(SoloHarness.targeting_unit(_main)).is_null()
+		SoloHarness.end_targeting(_main)
+	assert_str(_log_text()).contains("must stay idle")
+	assert_bool(CoreActivation.session_open(unit.unit_id)).is_true()
+	assert_bool(unit.is_shaken).is_true()
+	await _activate_like_the_card(unit)
+	assert_bool(unit.is_shaken).is_false()
+	assert_array(_resolved).is_empty()
+
+
+func _shaken_after_pick(melee: bool) -> void:
+	var pair := await _open_window(melee)
+	var unit: GameUnit = pair.attacker
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(unit)
+	unit.is_shaken = true
+	_main.seed_tray_rng(2)   # Without the guard the rifle hits twice and the first save fails.
+	var before := SoloHarness.tray_rng_state(_main)
+	await _click_target(_pick_point(pair.foe))
+	if _attack_line_logged(unit, melee):
+		await _wait_resolved(1, 15000)
+	await E2EBoot.settle(get_tree())
+	assert_str(_log_text()).contains("must stay idle")
+	assert_int(SoloHarness.tray_rng_state(_main)).is_equal(before)
+	assert_int(pair.foe.get_alive_count()).is_equal(1)
+	assert_array(_resolved).is_empty()
+	assert_bool(unit.unit_properties.has("shot_round")).is_false()
+	assert_bool(unit.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(unit.unit_id)).is_true()
+
+
+func test_shaken_after_opening_shoot_cannot_fire() -> void:
+	await _shaken_after_pick(false)
+
+
+func test_shaken_after_opening_fight_cannot_strike() -> void:
+	await _shaken_after_pick(true)
+
+
+func test_shaken_defender_still_strikes_back_on_sixes() -> void:
+	var attacker := _armed(1, "Strikers", Vector3.ZERO, true)
+	var defender := _armed(2, "Guard", Vector3(1.5 * INCH, 0, 0), true)
+	defender.is_shaken = true
+	attacker.source_data.weapons[0].attacks = 1
+	_main.seed_tray_rng(2)
+	SoloHarness.hold_ai_reply(_main)
+	await E2EBoot.start_activation(_main, attacker)
+	await SoloHarness.human_charge(_main, attacker, defender)
+	assert_str(_log_text()).contains("Shaken: Guard strikes back counting as fatigued (6+)")
+	assert_str(_log_text()).contains("Guard strikes with CCW at Strikers")
+	assert_int(_resolved.size()).is_equal(1)

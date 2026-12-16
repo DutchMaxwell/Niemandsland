@@ -2688,8 +2688,9 @@ func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 ## the plan's step 5 field list, but PR 3's Quick-Shot-after-Rush test needs it wired here to fire).
 ## Opening the picker and hovering build the same intent. Only the confirmed action logs the movement verdict.
 func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null, log_verdict := false) -> Dictionary:
-	if unit.is_shaken:
-		return {"refused": "Shaken — spends its activation idle (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))}
+	var idle := CoreActivation.shaken_refusal(unit)
+	if not idle.is_empty():
+		return {"refused": idle}
 	if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and verb != AiDecision.Action.HOLD:
 		return {"refused": "may only use Hold actions (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))}
 	if cumbersome_active(unit) and verb != AiDecision.Action.HOLD and verb != AiDecision.Action.ADVANCE:
