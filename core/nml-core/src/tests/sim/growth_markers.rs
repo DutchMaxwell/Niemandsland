@@ -34,7 +34,7 @@ use super::*;
     }
 
     /// The release of epoch 145: two kills and one ignored wound pay out from their own balances at the live epoch,
-    /// while a 144 recording still reads the shared balance for the wound dice.
+    /// while a 144 recording still pays the shared balance as attacks and rolls no item-granted wound dice.
     #[test]
     fn growth_balances_are_live_from_epoch_145_and_shared_at_144() {
         assert!(crate::acts::CURRENT_RULES_EPOCH >= crate::acts::EPOCH_145_GROWTH_BALANCES);
@@ -45,7 +45,7 @@ use super::*;
         let live = melee_parts(&statics, &st, 0, 2, hero_seams(crate::acts::EPOCH_145_GROWTH_BALANCES));
         assert_eq!((live[0].2.growth_ap_mod, live[0].2.growth_wound_dice), (2, 1));
         let legacy = melee_parts(&statics, &st, 0, 2, hero_seams(crate::acts::EPOCH_145_GROWTH_BALANCES - 1));
-        assert_eq!((legacy[0].2.growth_ap_mod, legacy[0].2.growth_wound_dice), (2, 2));
+        assert_eq!((legacy[0].2.growth_ap_mod, legacy[0].2.growth_wound_dice), (2, 0));
     }
 
     #[test]
