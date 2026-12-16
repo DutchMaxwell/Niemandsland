@@ -23,6 +23,7 @@ var undo_manager: UndoManager = null
 
 ## Reference to the OPR army manager
 var army_manager: OPRArmyManager = null
+var match_finished: Callable = func() -> bool: return false
 
 ## Reference to OPR stats tooltip
 var stats_tooltip: Node = null
@@ -184,7 +185,7 @@ func initialize(p_object_manager: Node, p_army_manager: OPRArmyManager) -> void:
 
 ## Opens the radial menu for the current selection at the given position.
 func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
-	if not radial_menu:
+	if not radial_menu or match_finished.call():
 		return
 
 	_current_selection = selected_objects
@@ -361,6 +362,8 @@ func is_menu_open() -> bool:
 # ===== Action Handlers =====
 
 func _on_action_selected(action_id: String, context: Dictionary) -> void:
+	if match_finished.call():
+		return
 	# Objective owner actions are dynamic ("set_owner_<player_id>").
 	if action_id.begins_with("set_owner_"):
 		_set_objective_owner(context, action_id)
@@ -565,6 +568,8 @@ func _open_marker_dialog(context: Dictionary) -> void:
 
 
 func _toggle_activation(context: Dictionary, marker_correction := false) -> void:
+	if match_finished.call():
+		return
 	var game_unit = context.get("game_unit") as GameUnit
 	if not game_unit:
 		return
@@ -1101,7 +1106,7 @@ func card_toggle_activation(unit: GameUnit) -> void:
 
 ## The primary action starts a player's turn. The separate Activated chip corrects a marker.
 func card_can_start_activation(unit: GameUnit) -> bool:
-	return unit != null and not unit.is_activated and not _is_ai_unit(unit)
+	return unit != null and not unit.is_activated and not match_finished.call() and not _is_ai_unit(unit)
 
 
 ## D23 stage 2: the card's "Activate" button — the committed start (main.begin_activation, then the unit

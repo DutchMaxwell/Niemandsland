@@ -1175,6 +1175,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# is skipped in batch, so every headless harness stays byte-identical.
 	if not _solo_batch:
 		await get_tree().process_frame
+	if _solo_game_finished:
+		return null
 	# #162: the AI's activation is "the next activation" — open take-backs expire.
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
@@ -1994,7 +1996,7 @@ func solo_speed_feat_open(unit: GameUnit) -> bool:
 ## (the AI playing out its remaining units unprompted) run with a readable pause between them and a
 ## non-blocking "NACHTMAHR is taking its turn" banner so the player stays oriented.
 func _solo_pump() -> void:
-	if solo_controller == null or _solo_ai_busy:
+	if _solo_game_finished or solo_controller == null or _solo_ai_busy:
 		return
 	# Step 2.4: a geometry-only controller (hotseat Automatic, no AI seat) must never play an AI turn.
 	if solo_ai_slots.is_empty():
@@ -2016,7 +2018,7 @@ func _solo_pump() -> void:
 	if not _solo_batch:
 		await get_tree().process_frame
 	var tail_count := 0
-	while true:
+	while not _solo_game_finished:
 		var step: int = SoloController.alternation_next(_solo_pending_replies,
 			solo_controller.units_left_for(solo_controller.human_slot),
 			solo_controller.eligible_ai_units().size())
@@ -2171,7 +2173,7 @@ func _solo_alternation_ready(gu: GameUnit) -> bool:
 ## objectives, then advance the round (or end the game after SOLO_GAME_ROUNDS).
 func _solo_after_activation() -> void:
 	_solo_clear_announce(_solo_live_announce)   # leak sweep (the AI's set only): an aborted await path leaves rings behind
-	if solo_controller == null or _solo_ai_busy or not _solo_alternation_active():
+	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active():
 		return
 	if not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty():
 		return
@@ -3036,6 +3038,15 @@ func _finish_match_once() -> void:
 				_log_rule_event(BattleLog.Category.GENERAL, "Game over suppressed while the practice lesson is active.")
 			return
 	_solo_game_finished = true
+	# Keep the board and cards inspectable. Retire orders opened before the result.
+	if radial_menu_controller != null:
+		radial_menu_controller.close_menu()
+	if not _solo_target_mode.is_empty():
+		_solo_end_targeting()
+	for unit in opr_army_manager.get_all_game_units():
+		CoreActivation.close_session(self, unit.unit_id)
+	if unit_dock != null:
+		unit_dock.refresh_presented()
 	if _solo_alternation_active():
 		_update_round_button()
 	_solo_show_game_summary()
@@ -3552,6 +3563,8 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 ## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
 ## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
 func core_activation_start(gu: GameUnit) -> bool:
+	if _solo_game_finished:
+		return true   # handled: do not fall through to a manual activation
 	if _reserve_activation_refused(gu):
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
@@ -3613,6 +3626,8 @@ var _arrival_pool_ids := {}
 ## Step 40b: `for_drag` (the drag machine's gate) lets a unit that already activated through while "Enforce Movement Limit"
 ## is off - the escape hatch of O1/O2; the doors keep the lock.
 func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
+	if _solo_game_finished:
+		return true
 	if CoreActivation.replacing(gu):
 		return false   # step 29e-2a: the owner places the rest after a push
 	if for_drag and _arrival_pool_ids.has(_solo_combat_unit(gu).unit_id):
@@ -3630,6 +3645,8 @@ func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 ## other table. `from_drag` (live test 24.11.: every plain click on a unit that was not started is a drag attempt, so the log
 ## filled with the same sentence): the toast shows every time, the log line once per sentence and round.
 func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
+	if _solo_game_finished:
+		return   # selecting a model for inspection must not prompt "Activate first"
 	var text := "%s has already been activated this round." % gu.get_name()   # step 40b: it cannot start again, so no "Activate first"
 	if _reserve_refusal_text(gu) != "":
 		text = _reserve_refusal_text(gu)   # Activate refuses a reserve unit too, so "Activate first" would mislead
@@ -3719,6 +3736,8 @@ func core_activation_ended(gu: GameUnit, ended: bool) -> void:
 ## Step 63: the resolving doors behind a window repeat the window's gate. A refusal there means a window let the unit
 ## through: a defect, so it is refused AND reported (push_error), never silent.
 func _core_door_defect(gu: GameUnit, door: String) -> bool:
+	if _solo_game_finished:
+		return true   # a late pick after the result is stale, even with a valid Start
 	if not core_door_refused(gu):
 		return false
 	push_error("%s: %s has no open activation - a window door let it through" % [door, gu.get_name()])
@@ -6357,6 +6376,8 @@ func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 ## manual activation toggle, embark/disembark, the AI's peeked pick. Opening a window and cancelling
 ## it starts nothing (it used to bank a free Reanimation). Stage 2's "Activate" button calls this too.
 func begin_activation(unit: GameUnit) -> bool:
+	if _solo_game_finished:
+		return false
 	_solo_snapshot_activation_wounds(unit)
 	if unit == null or opr_army_manager == null or solo_controller == null:
 		return false
@@ -8617,7 +8638,7 @@ func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
 ## per round is the alternation's whole currency, and the open radial was the double-shoot exploit.
 func solo_combat_available(unit: GameUnit) -> bool:
 	var u := _solo_combat_unit(unit)
-	if u == null or opr_army_manager == null or _solo_is_ai_unit(u):
+	if _solo_game_finished or u == null or opr_army_manager == null or _solo_is_ai_unit(u):
 		return false
 	if u.is_activated:
 		return false
@@ -8795,7 +8816,7 @@ func _slot_for_peer(peer_id: int) -> int:
 ## draws live (green = clear, red = blocked); LMB on a valid AI unit resolves the attack, RMB/ESC cancels.
 func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	unit = _solo_combat_unit(unit)   # X1: a joined hero's intent belongs to its host unit
-	if unit == null:
+	if _solo_game_finished or unit == null:
 		return
 	# X1 belt-and-braces for a stale radial: the menu may have been built before the unit activated.
 	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
@@ -18362,6 +18383,7 @@ func _check_separation_for_selected_units(proactive: bool = false) -> void:
 
 func _init_radial_menu() -> void:
 	radial_menu_controller = RadialMenuController.new()
+	radial_menu_controller.match_finished = func() -> bool: return _solo_game_finished
 	radial_menu_controller.name = "RadialMenuController"
 	add_child(radial_menu_controller)
 	radial_menu_controller.initialize(object_manager, opr_army_manager)

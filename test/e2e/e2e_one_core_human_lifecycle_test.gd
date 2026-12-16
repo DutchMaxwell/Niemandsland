@@ -157,6 +157,47 @@ func _press(label: String) -> void:
 	assert_bool(false).override_failure_message("no %s button on the card: %s" % [label, _card_buttons()]).is_true()
 
 
+func test_finished_table_keeps_cards_but_closes_unused_orders() -> void:
+	var wheel: Node = _main.radial_menu_controller
+	await _present(_a)
+	assert_array(_card_buttons()).is_equal(["Activate"])
+	assert_bool(_main.solo_combat_available(_a)).is_true()
+	wheel.open_menu(Vector2(640, 360), [_a.models[0].node])
+	assert_bool(wheel.is_menu_open()).is_true()
+	RoundHarness.finish_match(_main)
+	await E2EBoot.settle(get_tree())
+	assert_bool(wheel.is_menu_open()).is_false()
+	assert_array(_card_buttons()).is_empty()
+	await _present(_b)
+	assert_object(_main.unit_dock.get_presented_unit()).is_same(_b)
+	assert_array(_card_buttons()).is_empty()
+	wheel.open_menu(Vector2(640, 360), [_b.models[0].node])
+	assert_bool(wheel.is_menu_open()).is_false()
+	assert_bool(_main.solo_combat_available(_b)).is_false()
+	await wheel.card_start_activation(_b)
+	assert_bool(CoreActivation.session_open(_b.unit_id)).is_false()
+	await _main.core_activation_start(_a)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+	await _main.solo_begin_targeting(_a, false)
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+
+
+func test_finished_table_refuses_a_late_shot_and_an_ai_reply() -> void:
+	await _main.core_activation_start(_a)
+	await _main.solo_begin_targeting(_a, false)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(_a)
+	RoundHarness.finish_match(_main)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+	assert_object(SoloHarness.targeting_unit(_main)).is_null()
+	await SoloHarness.fire(_main, _a, _foe)
+	assert_bool(_a.is_activated).is_false()
+	assert_int(_foe.get_alive_count()).is_equal(5)
+	_foe.is_activated = false
+	var reply := await SoloHarness.activate_one_ai(_main)
+	assert_object(reply).is_null()
+	assert_bool(_foe.is_activated).is_false()
+
+
 func test_a_computer_card_cannot_spend_its_reply_with_activate() -> void:
 	await _present(_foe)
 	_press("Activated")   # the separate marker can still undo a spent flag
