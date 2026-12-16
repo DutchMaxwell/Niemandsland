@@ -326,6 +326,17 @@ pub fn targeting_enemy(owner: i64, other: i64, ai: bool, automatic: bool, alive:
     ai || (automatic && owner != other && alive > 0 && !reserve)
 }
 
+/// GF Core 3.6.1 p.1, Shooting. A split needs distinct targets.
+/// Once declared, neither pick changes until the player cancels.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SplitTargetPick { Locked, Duplicate, Accept }
+
+pub fn split_target_pick(declared: bool, first: i64, candidate: i64) -> SplitTargetPick {
+    if declared { SplitTargetPick::Locked }
+    else if first == candidate { SplitTargetPick::Duplicate }
+    else { SplitTargetPick::Accept }
+}
+
 /// A foreign save can lack either printed stat (zero). The table accepts only 2+ through 6+ for both.
 pub fn has_statline(quality: i64, defense: i64) -> bool {
     (2..=6).contains(&quality) && (2..=6).contains(&defense)
@@ -1999,6 +2010,15 @@ mod tests {
                 assert!(end.pump, "a strike-back can leave only the computer to act");
             }
         }
+    }
+
+    #[test]
+    fn split_target_pick_locks_both_targets_after_declaration() {
+        use SplitTargetPick::*;
+        assert_eq!(split_target_pick(false, 7, 7), Duplicate);
+        assert_eq!(split_target_pick(false, 7, 8), Accept);
+        assert_eq!(split_target_pick(true, 7, 7), Locked);
+        assert_eq!(split_target_pick(true, 7, 8), Locked);
     }
 
     #[test]

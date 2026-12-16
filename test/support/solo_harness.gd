@@ -182,6 +182,19 @@ static func cast(
 	await main._run_human_cast(caster, member if member != null else caster, entry, targets)
 
 
+## The player's answer to the weapon dialog, then the Fire button after the second pick.
+static func choose_split(
+	main: Node, att: GameUnit, first: GameUnit, names: Array, rest: Array
+) -> void:
+	await main._solo_attack_after_split_choice(
+		att, first, false, {"split": true, "names": names, "rest": rest}
+	)
+
+
+static func confirm_split(main: Node) -> void:
+	await main._solo_split_commit()
+
+
 ## A player's declared split, as the Fire! button of the split prompt runs it: `att` fires
 ## the `b_names` weapons at `b` and the rest at `a`.
 static func split_fire(main: Node, att: GameUnit, a: GameUnit, b: GameUnit, b_names: Array) -> void:
