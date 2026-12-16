@@ -940,6 +940,8 @@ impl NmlCore {
             quick: plain::flag(&intent.get("quick_shot").unwrap_or_default()),
             reach: plain::num(&intent.get("shoot_range_in").unwrap_or_default()),
             player: plain::text(&intent.get("source").unwrap_or_default()) == "player",
+            rules_epoch: intent.get("rules_epoch").and_then(|v| v.try_to::<u32>().ok()).unwrap_or(0),
+            aircraft_centre_in: intent.get("aircraft_centre_in").map(|v| plain::num(&v)),
         };
         let answer = nml_core::sim::post_move_fire(fields,
             || gap.call(&[]).try_to::<f64>().unwrap_or(f64::INFINITY),

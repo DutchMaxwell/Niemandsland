@@ -2946,13 +2946,13 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit))   # Aircraft + Shrouding
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target_unit))
 	report["dist_in"] = d2
-	# Pre-volley permission from the core's post-move fire answer (GF Core Rules v3.6.1 pp. 1–2, Advance,
-	# Shooting, Aircraft and Indirect): an Advance with the aircraft's centre gap, sight or the moving
-	# Indirect waiver, and no Indirect grant or Cumbersome veto on this path.
+	# The core chooses the post-flight gap. Keep the centre for the report and earlier recordings.
+	# An Aircraft advances with the moving Indirect waiver and no grant or Cumbersome veto.
 	var no := func() -> bool: return false
 	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(
-		{"action": AiDecision.Action.ADVANCE, "shoot": true, "shoot_range_in": shoot_range},
-		func() -> float: return d2, _has_los.bind(unit, target_unit),
+		{"action": AiDecision.Action.ADVANCE, "shoot": true, "shoot_range_in": shoot_range,
+			"rules_epoch": AiActRecorder.rules_epoch, "aircraft_centre_in": d2},
+		shoot_reach_gap_in.bind(unit, target_unit, d2), _has_los.bind(unit, target_unit),
 		CoreActivation.indirect_waives.bind(unit, false), no, no)
 	report["shoot"] = bool(fire.direct) or bool(fire.retry)
 	report["can_shoot"] = bool(fire.direct)

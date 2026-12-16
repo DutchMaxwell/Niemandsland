@@ -266,7 +266,7 @@ func test_ready_aircraft_matches_post_move_fire(distance: int, sight: bool, alte
 	if primary == null:
 		return
 	assert_float(live.dist_in).is_equal_approx(float(distance), 0.001)
-	# Aircraft use centre distance and a moving waiver, without the ground path's
+	# The shipped rules use centre distance and a moving waiver, without the ground path's
 	# indirect grant or Cumbersome veto. The retry never replaces the narrated target.
 	var no := func(): return false
 	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(
@@ -276,3 +276,42 @@ func test_ready_aircraft_matches_post_move_fire(distance: int, sight: bool, alte
 	assert_bool(fire.direct or fire.retry).is_equal(live.shoot)
 	assert_bool(fire.pick).is_equal(retry)
 	assert_bool(fire.direct or (fire.pick and other != null)).is_equal(live.can_shoot)
+
+
+func test_aircraft_direct_permission_after_flight(epoch: int, gap: float, direct: bool, test_parameters := [
+		[158, 17.5, true], [157, 17.5, false], [158, 18.0, true], [158, 18.1, false],
+	]) -> void:
+	var pilot := Pilot.new()
+	_main.add_child(pilot)
+	pilot.setup(_main.opr_army_manager, null, null, 1, 2)
+	pilot.unit_los_checker = func(_from, _to): return true
+	_main.solo_controller = pilot
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	SoloHarness.instant(_main)
+	SoloHarness.auto_saves(_main)
+	var landing := Vector3.RIGHT * 15 * IN2M
+	var plane := _armed(2, "Gunship", [-landing], [{"range": 18}])
+	plane.unit_properties.special_rules = ["Aircraft"]
+	# Two 25 mm bases across the line of fire, with a unit centre exactly 18.5" away.
+	var near := sqrt(pow(gap + 0.025 / IN2M, 2) - 1.0)
+	var positions := [Vector3(1, 0, near), Vector3(-1, 0, 37.0 - near)] if gap == 17.5 else [
+		Vector3(0, 0, gap + 0.025 / IN2M), Vector3(0, 0, gap + 2.0)]
+	var target := _armed(1, "Target", [landing + positions[0] * IN2M, landing + positions[1] * IN2M], [])
+	plane.unit_properties.base_size_round = 25
+	target.unit_properties.base_size_round = 25
+	var saved := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var tray: DiceTray = _main.dice_roller_control
+	_main.dice_roller_control = null
+	var activated := await SoloHarness.activate_one_ai(_main)
+	_main.dice_roller_control = tray
+	var live := pilot.settled
+	var measured := pilot.shoot_reach_gap_in(plane, target, live.dist_in)
+	AiActRecorder.rules_epoch = saved
+	assert_object(activated).is_same(plane)
+	assert_bool(not pilot.last_report.has("volley_fired")).is_equal(gap <= 18.0)
+	if gap == 17.5:
+		assert_float(live.dist_in).is_equal_approx(18.5, 0.0001)
+	assert_float(measured).is_equal_approx(gap, 0.0001)
+	assert_bool(pilot.retries.is_empty()).override_failure_message("Direct permission before fallback").is_equal(direct)
+	assert_bool(live.can_shoot).is_equal(gap <= 18.0)
