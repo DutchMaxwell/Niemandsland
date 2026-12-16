@@ -3,9 +3,9 @@
 From an imported checkout with a release extension, run once per case
 (gf-ab, gf-ba, aof-ab, aof-ba) with a fresh external output directory.
 
-    python3 tools/ai_port/turn_replay.py record gf-ab OUT --lists LISTS --books BOOKS --stamp STAMP
-    python3 tools/ai_port/turn_replay.py replay gf-ab OUT --lists LISTS --books BOOKS --stamp STAMP
-    python3 tools/ai_port/turn_replay.py check gf-ab OUT [--trace COPY]
+    python3 tools/ai_port/tests/turn_replay.py record gf-ab OUT --lists LISTS --books BOOKS --stamp STAMP
+    python3 tools/ai_port/tests/turn_replay.py replay gf-ab OUT --lists LISTS --books BOOKS --stamp STAMP
+    python3 tools/ai_port/tests/turn_replay.py check gf-ab OUT [--trace COPY]
 
 LISTS contains gf_a.json, gf_b.json and the corresponding aof files.
 BOOKS is a local snapshot with _manifest.json. STAMP identifies the installed
@@ -27,7 +27,7 @@ import struct
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 SETTINGS = dict(AI_P1="planner_v0", AI_P2="planner_v0", AI_SEED="7", AI_DICE_SEED="7",
                 TOP_K="10", HORIZON="3", TRACE="1", AI_TRACE="1", ACT_WALL="1",
                 CAPTURE_ACTS="1", SKIP_REMOTE_MANIFEST="1", REQUIRE_RULE_TEXT="1",
@@ -84,7 +84,7 @@ def pins(args, armies):
 
 def launch(directory, env, script, *paths):
     log = directory / (script + ".log")
-    cmd = ["godot", "--headless", "--path", ".", "-s", f"res://tools/ai_port/{script}.gd"]
+    cmd = ["godot", "--headless", "--path", ".", "-s", f"res://tools/ai_port/tests/{script}.gd"]
     if paths:
         cmd.extend(["--", *paths])
     with log.open("w") as stream:
