@@ -214,3 +214,21 @@ fn spell_refresh_ignores_only_live_metadata_from_epoch_95() {
         assert!(!spell_refreshed(&changed, &held, 95), "{field}");
     }
 }
+
+#[test]
+fn beat_buff_copies_reconcile_requested_and_held_multisets_from_epoch_95() {
+    use serde_json::json;
+    let rec = json!({"spell": "Courage Buff", "morale_mod": 1});
+    let held = [json!({"spell": "Courage Buff", "morale_mod": 1, "granted_to": [17], "used": false})];
+    let three = [rec.clone(), rec.clone(), rec.clone()];
+    assert_eq!(beat_buffs_to_land(&three, &held, 94), vec![0, 0], "one held, three requested at 94 adds two copies");
+    assert_eq!(beat_buffs_to_land(&three, &held, 95), Vec::<usize>::new(), "at 95 the held copy refreshes");
+    let mut after = held.to_vec();
+    after.extend([rec.clone(), rec.clone()]);
+    assert_eq!(beat_buffs_to_land(&three, &after, 94), Vec::<usize>::new(), "a replay adds no copy");
+    assert_eq!(beat_buffs_to_land(&three, &held[..0], 95), vec![0, 0, 0], "no held copy lands the requested count");
+    let mut changed = rec.clone();
+    changed["morale_mod"] = json!(2);
+    assert_eq!(beat_buffs_to_land(&[changed], &held, 95), vec![0], "a changed value is a different record");
+    assert_eq!(beat_buffs_to_land(&[json!({})], &held, 95), Vec::<usize>::new(), "an empty record is skipped");
+}
