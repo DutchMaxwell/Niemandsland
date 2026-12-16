@@ -935,6 +935,30 @@ impl NmlCore {
             "retry" => matches!(answer, Retarget | Explain), "pick" => answer == Retarget }
     }
 
+    /// Eligibility per enemy candidate of the post-move fallback scan. `reach_in` and `gap_in`
+    /// are the core's reach and gap answers; `sight` and `granted` are asked only when needed.
+    #[func(gd_self)]
+    fn fallback_shot_eligible(_this: Gd<Self>, candidates: VarArray, epoch: u32, sight: Callable, granted: Callable) -> VarArray {
+        let rows: Vec<_> = candidates.iter_shared().map(|value| {
+            let row = value.try_to::<VarDictionary>().unwrap_or_default();
+            let flag = |key: &str| plain::flag(&row.get(key).unwrap_or_default());
+            nml_core::sim::ShotCandidate {
+                reserve: flag("reserve"), destroyed: flag("destroyed"),
+                combined_alive: plain::int(&row.get("combined_alive").unwrap_or_default()),
+                attached: flag("attached"), reach_in: plain::int(&row.get("reach_in").unwrap_or_default()),
+                gap_in: plain::num(&row.get("gap_in").unwrap_or_default()), indirect: flag("indirect"),
+            }
+        }).collect();
+        let verdicts = nml_core::sim::fallback_shot_eligible(&rows, epoch,
+            |i| plain::flag(&sight.call(&[(i as i64).to_variant()])),
+            |i| plain::flag(&granted.call(&[(i as i64).to_variant()])));
+        let mut out = VarArray::new();
+        for ok in verdicts {
+            out.push(&ok.to_variant());
+        }
+        out
+    }
+
     /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
     /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
     /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",

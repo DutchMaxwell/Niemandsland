@@ -7899,6 +7899,34 @@ pub fn post_move_fire(
     Skip
 }
 
+/// GF v3.6.1 pp. 1–2 Shooting, Hero, Indirect and the Indirect Mark: which candidates the
+/// post-move retarget may shoot, in input order. Scores and stable ties stay in the AI.
+pub fn fallback_shot_eligible(
+    candidates: &[ShotCandidate], epoch: u32,
+    mut sight: impl FnMut(usize) -> bool, mut granted: impl FnMut(usize) -> bool,
+) -> Vec<bool> {
+    let v36 = rule_on(epoch, crate::acts::EPOCH_73_V36);
+    candidates.iter().enumerate().map(|(i, c)| {
+        if c.reserve || c.attached { return false; }
+        if c.destroyed && !(v36 && c.combined_alive > 0) { return false; }
+        if c.reach_in <= 0 || c.gap_in > c.reach_in as f64 { return false; }
+        c.indirect || sight(i) || granted(i)
+    }).collect()
+}
+
+/// One enemy candidate of the post-move fallback scan (`SoloController.best_shoot_target_now`).
+/// `reach_in` and `gap_in` are the core's reach and gap answers; `sight` and `granted` are asked
+/// lazily, in that order, only when the aim is not already Indirect.
+pub struct ShotCandidate {
+    pub reserve: bool,
+    pub destroyed: bool,
+    pub combined_alive: i64,
+    pub attached: bool,
+    pub reach_in: i64,
+    pub gap_in: f64,
+    pub indirect: bool,
+}
+
 /// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolleySilence { None, NoLivingBearers, NoSighted, NoAttacks }
