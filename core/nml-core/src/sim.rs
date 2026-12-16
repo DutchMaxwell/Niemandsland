@@ -309,6 +309,35 @@ pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool) -> bool {
     was_shaken && kind == HOLD && !shot
 }
 
+/// First compulsory step after unit selection. Ground play and a passenger
+/// exit leave the action open until the move or placement is known.
+#[derive(Debug, PartialEq)]
+pub struct SoloStart {
+    pub route: &'static str,
+    pub action: Option<i64>,
+    pub flight_in: f64,
+    pub idle_shaken: bool,
+}
+
+/// GF 3.6.1 pp. 1–2 (Shaken, Aircraft, Transport), Solo Transport p. 60.
+/// A Shaken passenger stays aboard. A ready passenger can leave storage
+/// before the table checks for positioned models. Aircraft fly even when
+/// Shaken. The configured solo flight length is distinct from the legal cap.
+pub fn solo_activation_start(shaken: bool, aircraft: bool, aboard: bool, placed: bool, solo_move_in: f64) -> SoloStart {
+    let (route, action, flight_in) = if shaken && !aircraft {
+        ("idle", Some(HOLD), 0.0)
+    } else if !shaken && aboard {
+        ("disembark", None, 0.0)
+    } else if !placed {
+        ("empty", Some(HOLD), 0.0)
+    } else if aircraft {
+        ("flight", Some(ADVANCE), solo_move_in)
+    } else {
+        ("ground", None, 0.0)
+    };
+    SoloStart { route, action, flight_in, idle_shaken: shaken }
+}
+
 /// G4R4 C-LONEHERO-SHAKEN (`EPOCH_73_V36`): the Shaken a morale test reads. A lone joined hero (its host has no models
 /// left) is the host's unit and the table keeps the flag on that unit, so the dead host's Shaken is the hero's; every
 /// other unit reads its own flag, and below 73 every unit does.
@@ -4955,6 +4984,65 @@ fn tray_hit_and_run(
     next.hit_and_run_round[si] = next.round;
     next.moved_round[si] = next.round;
     true
+}
+
+/// The human post-shot lock. A replacement passes without spending. The accepted stamp belongs
+/// to the same round ledger as the automatic step, but a proposal never moves a model.
+pub struct HitAndRunProposal {
+    pub refused: bool,
+    pub hit_and_run_round: i64,
+    pub rule: String,
+    pub log: String,
+    pub note: String,
+}
+
+pub fn hit_and_run_proposal(
+    reg: &mut crate::rules::Registries, state: &State, si: usize, epoch: u32,
+    distance_in: f64, shot_round: i64, replacing: bool,
+) -> HitAndRunProposal {
+    let name = &state.profile(si).name;
+    let mut answer = HitAndRunProposal {
+        refused: false, hit_and_run_round: state.hit_and_run_round[si],
+        rule: String::new(), log: String::new(), note: String::new(),
+    };
+    if replacing || shot_round != state.round {
+        return answer;
+    }
+    // GF 3.6.1 Custodian Brothers: Shooter follows shooting. Fighter alone never qualifies.
+    let mut pick = |i| {
+        let p = state.profile(i);
+        for rule in ["Hit & Run", "Hit & Run Shooter"] {
+            if crate::unit::has_exact_rule(&p.special_rules, rule) && crate::unit::unit_rule_active(reg, p, rule) {
+                return Some(rule.to_string());
+            }
+        }
+        let book = reg.rules_for(&p.game_system);
+        crate::rules::primitive_rows(&p.special_rules, &p.item_grants, "Hit & Run", |n| {
+            let entry = book.lookup(&p.faction_folder, n)?;
+            Some((entry.primitive.clone()?, entry.param_s("after")))
+        }).into_iter().find(|(n, _, after)| !n.starts_with("Hit & Run") && matches!(*after, "" | "shoot"))
+            .map(|(n, _, _)| n)
+    };
+    let rule = (distance_in > 0.0 && state.alive[si] > 0).then(|| pick(si)).flatten();
+    if let Some(rule) = rule {
+        if rule_on(epoch, crate::acts::EPOCH_73_V36)
+            && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())
+        {
+            answer.note = format!("{rule}: {name} stays put - not every model in the unit has the rule");
+        } else {
+            // The table gives a drag 0.05 inches of measuring tolerance.
+            let band = crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN));
+            if distance_in <= band + 0.05 && answer.hit_and_run_round != state.round {
+                answer.log = format!("{rule}: {name} steps up to {distance_in:.1}\" after shooting");
+                answer.hit_and_run_round = state.round;
+                answer.rule = rule;
+                return answer;
+            }
+        }
+    }
+    answer.refused = true;
+    answer.log = format!("{name} has already shot this round — it cannot move now");
+    answer
 }
 
 /// T19 DOOR — the answer `tray_hit_and_run` gives `si` on `state`, read without a tray. `moved` false when the rule does
@@ -10681,6 +10769,54 @@ fn cast_origins(
         found.push((u, s.spell_conduit_casting_mod));
     }
     found
+}
+
+/// One table unit in roster order. Bases include its living joined models.
+#[derive(Default)]
+pub struct SpellUnit {
+    pub side: i64,
+    pub alive: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub conduit_in: Option<f64>,
+    pub bases: Vec<crate::combat::ContactBase>,
+}
+
+pub struct TableCast {
+    pub caster: usize,
+    pub own: i64,
+    pub other: i64,
+    pub friendly: bool,
+    pub range_in: f64,
+    pub needs_los: bool,
+    pub epoch: u32,
+}
+
+/// GF 3.6.1 p.2 Caster, High Elf Fleets Spell Conduit. Preserve the table's
+/// target walk: all origins, even Shaken or attached bearers. The separate
+/// casting bonus checks steadiness. Sight is sampled only for reachable pairs.
+pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
+    use crate::combat::{contact_gap_in, melee_reach_in};
+    let Some(caster) = units.get(cast.caster) else { return Vec::new() };
+    let vertical = Some(melee_reach_in(cast.epoch).1);
+    let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(&a.bases, &b.bases, vertical).0;
+    let mut origins = vec![cast.caster];
+    for (i, u) in units.iter().enumerate() {
+        if i != cast.caster && u.side == cast.own && u.alive && !u.reserve
+            && u.conduit_in.is_some_and(|reach| gap(caster, u) <= reach) {
+            origins.push(i);
+        }
+    }
+    let pool = if cast.friendly { cast.own } else { cast.other };
+    let needs_sight = cast.needs_los || !rule_on(cast.epoch, EPOCH_73_V36);
+    let mut out = Vec::new();
+    for (i, u) in units.iter().enumerate() {
+        if u.side != pool || !u.alive || u.reserve || u.attached { continue; }
+        if origins.iter().any(|&o| o == i || (gap(&units[o], u) <= cast.range_in && (!needs_sight || sight(o, i)))) {
+            out.push(i);
+        }
+    }
+    out
 }
 
 /// `cast_phase` — after the move, before ANY

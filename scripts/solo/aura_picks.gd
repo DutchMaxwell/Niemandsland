@@ -71,38 +71,32 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 	return lines
 
 
-## The aura grants `u` has lost because the aura's bearer fell ("If this model is killed, picked models that are deployed
-## lose the rule"): every "<X> (aura)" a picking aura handed it, once no living member of the bearer's chain carries
-## "<X> Aura". Only the PICKED units lose it (the book's wording); the bearer's own unit keeps its imported <X>. Only auras
-## that picked (an `aura_picks` entry, written from the skirmish catalogue epoch on) count, so earlier records read as before.
-static func lost_grants(u: GameUnit, army: OPRArmyManager) -> Array:
-	var lost: Array = []
-	if u == null or army == null:
-		return lost
-	for b in army.game_units.values():
-		var bearer := b as GameUnit
+## The live table only packs the source chains and reports each loss once.
+static func live_rules(u: GameUnit, rules: Array) -> Array:
+	var army := army_ref()
+	if army == null or u == null:
+		return rules
+	var sources := []
+	for value in army.game_units.values():
+		var bearer := value as GameUnit
 		if bearer == null:
 			continue
-		for aura in (bearer.unit_properties.get("aura_picks", {}) as Dictionary):
-			if _bearer_alive(bearer, str(aura)):
-				continue
-			var base := str(aura).trim_suffix(" Aura")
-			var picks: Array = (bearer.unit_properties["aura_picks"] as Dictionary)[aura]
-			if picks.has(u.unit_id) and u.get_special_rules().has(base + MARK) and not lost.has(base + MARK):
-				lost.append(base + MARK)
-	return lost
-
-
-## `rules` (a unit's rule list) without the aura grants `u` has lost; the first time each loss is read it is logged.
-static func live_rules(u: GameUnit, rules: Array) -> Array:
-	# The table that started the battle may be gone (a new scene, a test): a freed table grants and takes nothing.
-	var army := army_ref()
-	if army == null:
+		var picks: Dictionary = bearer.unit_properties.get("aura_picks", {})
+		if picks.is_empty():
+			continue
+		var members := []
+		for item in [bearer] + bearer.get_attached_heroes():
+			var member := item as GameUnit
+			if member != null:
+				members.append([member.get_alive_count(), member.get_special_rules()])
+		for aura in picks:
+			sources.append([str(aura), picks[aura], members])
+	if sources.is_empty():
 		return rules
-	var lost := lost_grants(u, army)
-	if lost.is_empty():
+	var plan: Dictionary = CoreActivation.rules_core().live_aura_rules(u.unit_id, u.get_special_rules(), rules, sources)
+	if plan.is_empty():
 		return rules
-	for r in lost:
+	for r in plan.lost:
 		var key := "%s|%s" % [u.unit_id, r]
 		if not _said.has(key):
 			_said[key] = true
@@ -111,16 +105,4 @@ static func live_rules(u: GameUnit, rules: Array) -> Array:
 			var main = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
 			if main != null and main.get("battle_log") != null:
 				main.battle_log.log_event(BattleLog.Category.GENERAL, line)
-	return rules.filter(func(r) -> bool: return not lost.has(r))
-
-
-## A living member of `bearer`'s chain (the unit itself, or a living hero joined to it) still carries `aura`.
-static func _bearer_alive(bearer: GameUnit, aura: String) -> bool:
-	if bearer.get_alive_count() > 0 and bearer.get_special_rules().has(aura):
-		return true
-	if bearer.has_method("get_attached_heroes"):
-		for h in bearer.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0 and hero.get_special_rules().has(aura):
-				return true
-	return false
+	return plan.rules

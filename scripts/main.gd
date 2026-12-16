@@ -242,6 +242,8 @@ var _scenario_loader: ScenarioLoader = null   # holds the paused-autosave + capt
 var _scenario_chapter: String = ""
 var _lesson_game_over_logged := false
 var _lesson_pulses: LessonSquadPulses
+## Only a rejected practice placement supplies a decision before the next side acts.
+var _lesson_retry: Callable
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -2478,8 +2480,7 @@ func _solo_side_has_eligible(slot: int) -> bool:
 ## table, round 1 included: below EPOCH_136 the opening sweeps once BEFORE any Rapid Ambush arrival, from 136 after
 ## them (the core's order). Below 73 the first sweep stays round 2's. The existing line names the rule per carrier.
 func _solo_growth_round_one() -> void:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		_solo_growth_round_start()
+	_solo_growth_round_start(true)
 
 
 ## EPOCH_136_ROUND_START_ORDER: the round-1 Growth sweep the human-vs-AI opening still owes after its Rapid Ambush beat.
@@ -3278,11 +3279,12 @@ const HOTSEAT_TURN_MESSAGE := "It is P%d's turn"
 ## agreed online Automatic room (3.3a) alternate; Manual and solo-vs-AI tables are untouched (an AI
 ## seat keeps the SoloController alternation, step 2.4).
 func hotseat_turn_refusal(slot: int) -> String:
-	if not _solo_engine_automatic():
-		return ""
-	if slot == _hotseat_side_on_turn():
-		return ""
-	return HOTSEAT_TURN_MESSAGE % _hotseat_side_on_turn()
+	var refusal := _seat_refusal(slot)
+	return "" if refusal.is_empty() else HOTSEAT_TURN_MESSAGE % refusal.side
+
+
+func _seat_refusal(slot: int) -> Dictionary:
+	return CoreActivation.rules_core().seat_refusal(_solo_engine_automatic(), _hotseat_side_on_turn(), slot)
 
 
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
@@ -4919,6 +4921,9 @@ func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
 	if _scenario_mode and not step.is_empty():
 		lesson_deploy_turn.emit(last, step)
+		if _lesson_retry.is_valid() and await _lesson_retry.call():
+			_solo_deploy_show_human_turn()
+			return
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
 	_solo_deploy_done_tail()
@@ -5693,20 +5698,12 @@ func _solo_spell_rec(spell_name: String, effect: Dictionary) -> Dictionary:
 ## true when `tu` already carries an identical record of the spell (the live grant's `granted_to` and the Regeneration `used` flag aside).
 ## The existing record stands (it is the refreshed one), nothing is added, the line says so.
 func _solo_spell_refreshed(tu: GameUnit, spell_name: String, rec: Dictionary) -> bool:
-	if rec.is_empty() or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_95_PARITY_BATCH:
+	var held: Array = _solo_spell_mods.get(tu.get_instance_id(), [])
+	if not CoreActivation.rules_core().spell_refreshed(rec, held, AiActRecorder.rules_epoch):
 		return false
-	var sig := func(rd: Dictionary) -> String:
-		var c := rd.duplicate()
-		c.erase("granted_to")
-		c.erase("used")
-		return JSON.stringify(c, "", true)
-	var want: String = sig.call(rec)
-	for old in _solo_spell_mods.get(tu.get_instance_id(), []):
-		if sig.call(old) == want:
-			_log_rule_event(BattleLog.Category.COMBAT, "\"%s\" on %s is already active - the same spell does not stack, the effect stands" % [
-				spell_name, tu.get_name()], true)
-			return true
-	return false
+	_log_rule_event(BattleLog.Category.COMBAT, "\"%s\" on %s is already active - the same spell does not stack, the effect stands" % [
+		spell_name, tu.get_name()], true)
+	return true
 
 
 ## The placement half of `_solo_record_spell_mod`: grant overlay, stamps, wire and the ACTIVE line.
@@ -11144,6 +11141,8 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 				await _solo_pace_attention()
 		else:
 			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
+			while _lesson_retry.is_valid() and await _lesson_retry.call():
+				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
 			if placed.is_empty():
 				passed[hs] = true   # "None this round — keep waiting"
 			elif bool(step["refresh_blockers"]):
@@ -15370,6 +15369,7 @@ func _on_load_file_selected(path: String) -> void:
 		unit_dock.set_lesson_margin(null)
 		object_manager.lesson_drag_readout = false
 		_scenario_mode = false
+		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
 		performance_label.show()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
@@ -16644,7 +16644,8 @@ func _start_lesson(_object_count: int) -> void:
 		"army_manager": opr_army_manager, "table": table,
 		"map_layout": map_layout_editor, "left_panel": left_panel_scroll, "main": self,
 		"unit_dock": unit_dock, "battle_log": battle_log, "terrain_overlay": terrain_overlay,
-		"range_rings": range_ring_controller, "deployment_practice": _scenario_chapter.begins_with("P-")})
+		"range_rings": range_ring_controller, "deployment_practice": _scenario_chapter.begins_with("P-"),
+		"allow_retry": _scenario_mode})
 	if _scenario_mode:
 		movement_range_controller.lesson_labels = true
 		_set_dice_collapsed(true)  # Keep the board clear until the player opens Dice or a roll starts.
@@ -18831,23 +18832,21 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 		move_trails.on_activation_done(game_unit.unit_id)
 		if undo_manager != null:
 			undo_manager.expire_move_takebacks()   # #162: the game moved on
-	# 3.3a fix: on the host a REMOTE activation FACT for the side on turn advances the token and
-	# broadcasts it — the guest's own hotseat_record_activation early-returns by design, so without
-	# this the turn froze on the guest's activation. Only the on-turn owner advances (3.3c will reject
-	# out-of-turn facts); the local (own) activation already advanced in its own door.
-	if _online_turn_room() and _turn_is_host() and game_unit != null and game_unit.is_activated \
-			and unit_owner_slot(game_unit.unit_properties) == _hotseat_side_on_turn():
-		await hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))
-	elif _online_turn_room() and _turn_is_host() and game_unit != null and game_unit.is_activated \
-			and unit_owner_slot(game_unit.unit_properties) != _hotseat_side_on_turn():
+	# Only the host settles an incoming activation. Guests mirror its token and corrections.
+	if not _online_turn_room() or not _turn_is_host() or game_unit == null or not game_unit.is_activated:
+		return
+	var slot := unit_owner_slot(game_unit.unit_properties)
+	var refusal := _seat_refusal(slot)
+	if refusal.is_empty():
+		await hotseat_record_activation(slot)
+	else:
 		# 3.3c: the token is authoritative — an OUT-OF-TURN activation fact is refused. The token
 		# stays put, the offending unit is un-activated again on the acting machine, and the off-turn
 		# line shows on both screens. Effects the acting machine already resolved and mirrored (e.g.
 		# wounds) are NOT rolled back — that is plan 3.7 (owner-allocated wounds).
-		_log_rule_event(BattleLog.Category.GENERAL,
-			hotseat_turn_refusal(unit_owner_slot(game_unit.unit_properties)), true)
-		game_unit.is_activated = false
-		game_unit.activation_round = 0
+		_log_rule_event(BattleLog.Category.GENERAL, HOTSEAT_TURN_MESSAGE % refusal.side, true)
+		game_unit.is_activated = refusal.activated
+		game_unit.activation_round = refusal.round
 		if network_manager != null and network_manager.has_method("broadcast_unit_activation"):
 			network_manager.broadcast_unit_activation(game_unit)
 
@@ -19185,42 +19184,35 @@ func _solo_growth_markers(unit: GameUnit, rule_name: String) -> int:
 
 ## Round-start accrual: +1 marker per per_round growth rule while the unit stands and isn't Shaken
 ## (both sides — the state is deterministic bookkeeping; the log names every tick).
-func _solo_growth_round_start() -> void:
+func _solo_growth_round_start(opening := false) -> void:
 	if opr_army_manager == null:
 		return
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() == 0 or SoloController.unit_in_reserve(gu):
+	var core := CoreActivation.rules_core()
+	for gu in opr_army_manager.get_all_game_units():
+		if gu == null:
 			continue
-		# AIG-G2 R2 (EPOCH_73_V36): a living joined hero ticks the marker of his OWN rule; below 73 attached units skip.
-		if gu.has_method("is_attached") and gu.is_attached() and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-			continue
-		var host_shaken: bool = gu.is_attached() and (gu.get_attached_to() as GameUnit).is_shaken
+		var host := gu.get_attached_to() as GameUnit
+		var flags := {"alive": gu.get_alive_count() > 0, "reserve": SoloController.unit_in_reserve(gu),
+			"attached": host != null, "shaken": gu.is_shaken, "host_shaken": host != null and host.is_shaken}
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers"):
-			var ed := e as Dictionary
-			var sp: Dictionary = ed.get("params", {})
-			if not bool(sp.get("per_round", false)):
-				continue
-			var n := str(ed["name"])
+			var n := str(e["name"])
 			var key := "growth_%s" % n.to_snake_case()
-			var cur := int(gu.unit_properties.get(key, 0))
-			var cap := int(sp.get("max_markers", 4))
-			# v3.5.3: Shaken BLOCKS the round's marker, it no longer removes the ones already earned —
-			# so the skip sits here (per carrier, after the state is read) and says so, instead of
-			# skipping the unit wholesale in silence (rules-must-log: a blocked tick is a rule at work).
-			if gu.is_shaken or host_shaken:
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.GENERAL, "%s: %s is Shaken — no marker this round (keeps %d/%d)" % [
-						n, gu.get_name(), cur, cap], _solo_is_ai_unit(gu))
+			var award: Dictionary = core.growth_round_award(AiActRecorder.rules_epoch, opening, flags,
+				e.get("params", {}), int(gu.unit_properties.get(key, 0)))
+			if award.is_empty():
 				continue
-			if cur < cap:
-				gu.unit_properties[key] = cur + 1
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.GENERAL, "%s: %s gains a marker (%d/%d)" % [
-						n, gu.get_name(), cur + 1, cap], _solo_is_ai_unit(gu))
-			elif battle_log != null:
-				_log_rule_event(BattleLog.Category.GENERAL, "%s: %s is at the cap — no further marker (%d/%d)" % [
-					n, gu.get_name(), cur, cap], _solo_is_ai_unit(gu))
+			var line: String
+			match award.reason:
+				"gain":
+					gu.unit_properties[key] = award.after
+					line = "%s: %s gains a marker (%d/%d)"
+				"shaken":
+					line = "%s: %s is Shaken — no marker this round (keeps %d/%d)"
+				"cap":
+					line = "%s: %s is at the cap — no further marker (%d/%d)"
+			if battle_log != null:
+				_log_rule_event(BattleLog.Category.GENERAL,
+					line % [n, gu.get_name(), award.after, award.cap], _solo_is_ai_unit(gu))
 
 
 ## On-kill accrual (Defensive Frenzy: "place one marker when it fully destroys an enemy unit"). AIG-G2 R2

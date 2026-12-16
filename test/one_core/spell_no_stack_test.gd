@@ -69,3 +69,42 @@ func test_three_casts_of_one_spell_leave_one_record_from_the_pending_epoch() -> 
 	assert_int(int(old["refreshed"])).is_equal(0)
 	var one := await _run(gate, 1)
 	assert_dict(one).is_equal({"records": 1, "left": 0, "consumed": 1, "refreshed": 0, "placed": 1, "active": 1})
+
+
+func test_refresh_ignores_recipient_and_used_but_preserves_a_new_value(epoch: int,
+		test_parameters := [[94], [95]]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var tgt := E2EBoot.make_unit(_main, 1, "Recipient", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[tgt.unit_id] = tgt
+	var lines: Array[String] = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e.text))
+	_main.battle_log.entry_added.connect(tap)
+	var effect := {"modifier": {"hit_mod": 1}, "duration": "round"}
+	SoloHarness.place_spell_tokens(_main, "Mark", [tgt], effect)
+	var held := SoloHarness.spell_mods_of(_main, tgt)
+	held[0]["granted_to"] = [tgt.get_instance_id()]
+	held[0]["used"] = true
+	SoloHarness.set_spell_mods(_main, tgt, held)
+	SoloHarness.place_spell_tokens(_main, "Mark", [tgt], effect)
+	var copies := 1 if epoch == 95 else 2
+	assert_array(SoloHarness.spell_mods_of(_main, tgt)).has_size(copies)
+	assert_int(lines.filter(func(s): return s.contains("does not stack")).size()).is_equal(2 - copies)
+	assert_int(lines.filter(func(s): return s.contains("token placed")).size()).is_equal(copies)
+	effect.modifier.hit_mod = 2
+	SoloHarness.place_spell_tokens(_main, "Mark", [tgt], effect)
+	var mods := SoloHarness.spell_mods_of(_main, tgt)
+	assert_array(mods).has_size(copies + 1)
+	assert_int(mods.back().hit_mod).is_equal(2)
+	_main.battle_log.entry_added.disconnect(tap)
+
+
+func test_token_failure_still_registers_the_mechanical_record() -> void:
+	AiActRecorder.rules_epoch = 95
+	var tgt := E2EBoot.make_unit(_main, 1, "Recipient", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[tgt.unit_id] = tgt
+	var library: TokenLibrary = _main.radial_menu_controller.token_library
+	_main.radial_menu_controller.token_library = null
+	SoloHarness.place_spell_tokens(_main, "Mark", [tgt], MARK)
+	_main.radial_menu_controller.token_library = library
+	assert_bool(tgt.models[0].markers.has("Mark")).is_false()
+	assert_array(SoloHarness.spell_mods_of(_main, tgt)).has_size(1)

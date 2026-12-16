@@ -67,6 +67,62 @@ func test_is_aircraft_requires_the_named_rule_in_each_system() -> void:
 
 # === Rulebook example: the mandatory straight move — full 30", even Shaken ===
 
+func test_compulsory_start_matches_the_live_activation_before_target_selection() -> void:
+	# GF 3.6.1 pp.1–2 Shaken, Aircraft and Transport. GF Advanced p.60 Solo Transport.
+	var core := CoreActivation.rules_core()
+	for row in [
+		# Shaken, Aircraft, embarked, placed, expected start
+		[true, false, false, true, "idle"],
+		[true, false, true, true, "idle"],
+		[false, false, true, true, "disembark"],
+		[true, true, false, true, "flight"],
+		[false, true, false, true, "flight"],
+		[false, true, false, false, "empty"],
+		[true, true, false, false, "empty"],
+		[false, false, false, true, "ground"],
+	]:
+		var actor := _unit(2, [Vector3(-0.45, 0, 0)], ["Aircraft"] if row[1] else [], "Actor")
+		actor.unit_properties["game_system"] = "gf"
+		actor.is_shaken = row[0]
+		if not row[3]:
+			actor.models[0].node = null
+		var units := [actor]
+		if row[2]:
+			var ride := _unit(2, [Vector3.ZERO], ["Transport(6)"], "Ride")
+			ride.is_activated = true
+			actor.unit_properties["embarked_in"] = ride.unit_id
+			units.append(ride)
+			units.append(_unit(1, [Vector3(0.45, 0, 0)], [], "Target"))
+		var sc := _controller(units)
+		var flying := SoloController.is_aircraft(actor)
+		var aboard := sc.army_manager.transport_of(actor) != null
+		var placed := not SoloController.alive_positions(actor).is_empty()
+		var inches := SoloController.aircraft_move_in(actor)
+		assert_object(sc.activate_next_ai_unit()).is_same(actor)
+		var report := sc.last_report
+		var flight: bool = row[4] == "flight"
+		var exited: bool = row[4] == "disembark"
+		assert_bool(report.get("aircraft", false)).is_equal(flight)
+		assert_bool(report.get("disembarked", false)).is_equal(exited)
+		assert_bool(sc.army_manager.transport_of(actor) != null).is_equal(aboard and not exited)
+		assert_bool(report.get("idle_shaken", false)).is_equal(row[0])
+		if row[4] in ["ground", "empty"]:
+			assert_bool(str(report.rule_notes).contains("no enemy unit to act against")).is_equal(row[4] == "ground")
+		assert_int(report.action).is_equal(AiDecision.Action.ADVANCE if flight or exited else AiDecision.Action.HOLD)
+		assert_int(sc.last_move_paths.size()).is_equal(1 if flight else 0)
+		assert_float(sc.last_move_budget_in).is_equal(30.0 if flight else 0.0)
+		assert_bool(core.has_method("solo_activation_start")).override_failure_message(str(row)).is_true()
+		if not core.has_method("solo_activation_start"):
+			continue
+		var answer: Dictionary = core.solo_activation_start(row[0], flying, aboard, placed, inches)
+		assert_str(answer.route).is_equal(row[4])
+		assert_bool(answer.idle_shaken).is_equal(report.get("idle_shaken", false))
+		assert_float(answer.flight_in).is_equal(sc.last_move_budget_in)
+		assert_bool(answer.has("action")).is_equal(row[4] not in ["ground", "disembark"])
+		if answer.has("action"):
+			assert_int(answer.action).is_equal(report.action)
+
+
 func test_aircraft_flies_its_full_straight_lane() -> void:
 	# Aircraft at mid-west of the default 48"x48" table; one enemy to the east. The activation must
 	# displace the model by EXACTLY the fixed 30" (the mandatory move), in a straight line.

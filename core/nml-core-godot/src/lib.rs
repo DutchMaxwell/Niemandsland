@@ -458,6 +458,17 @@ impl NmlCore {
         nml_core::sim::idle_shaken_recovery(was_shaken, kind, shot)
     }
 
+    /// Mandatory start before choosing a target, heading or ground action.
+    #[func]
+    fn solo_activation_start(&self, shaken: bool, aircraft: bool, aboard: bool, placed: bool, solo_move_in: f64) -> VarDictionary {
+        let start = nml_core::sim::solo_activation_start(shaken, aircraft, aboard, placed, solo_move_in);
+        let mut out = vdict! { "route" => start.route, "idle_shaken" => start.idle_shaken, "flight_in" => start.flight_in };
+        if let Some(action) = start.action {
+            out.set("action", action);
+        }
+        out
+    }
+
     /// Ask about Rush before picking a shooting target. An empty reason leaves the offer alone.
     #[func]
     fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
@@ -750,6 +761,20 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
         actcall::hit_and_run_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, after_shoot, attacked)
+    }
+
+    /// Read the human post-shot drag lock without running the automatic move or spending its stamp.
+    #[func]
+    fn hit_and_run_proposal(&mut self, h: i64, unit: GString, distance_in: f64, shot_round: i64, replacing: bool) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let epoch = self.seams_for_step().rules_epoch;
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let state = &self.slab[i].as_ref().unwrap().cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
+        let a = nml_core::sim::hit_and_run_proposal(reg, state, si, epoch, distance_in, shot_round, replacing);
+        vdict! { "ok" => true, "refused" => a.refused, "hit_and_run_round" => a.hit_and_run_round,
+            "rule" => a.rule.as_str(), "log" => a.log.as_str(), "note" => a.note.as_str() }
     }
 
     /// The charge close-in (`nml_core::mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h` (the board after the
@@ -1195,6 +1220,15 @@ impl NmlCore {
     #[func]
     fn final_round(&self, round: i64, rounds_total: i64) -> bool {
         nml_core::round::final_round(round, rounds_total)
+    }
+
+    /// Empty when the owner may act. The host mirrors the correction to its peers.
+    #[func]
+    fn seat_refusal(&self, automatic: bool, on_turn: i64, owner: i64) -> VarDictionary {
+        let Some(r) = nml_core::round::seat_refusal(automatic, on_turn, owner) else {
+            return VarDictionary::new();
+        };
+        vdict! { "side" => r.side, "activated" => r.activated, "round" => r.round }
     }
 
     /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
@@ -2669,6 +2703,28 @@ impl NmlCore {
         out
     }
 
+    /// Ordered [aura, picks, [[alive count, printed rules], ...]] per picking source.
+    #[func]
+    fn live_aura_rules(&self, target: GString, granted: Variant, rules: Variant, sources: VarArray) -> VarDictionary {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let rows = sources.iter_shared().filter_map(|v| {
+            let row = v.try_to::<VarArray>().ok()?;
+            let members = plain::any_array(&row.get(2)?).iter_shared().filter_map(|value| {
+                let pair = value.try_to::<VarArray>().ok()?;
+                Some((plain::int(&pair.get(0)?) > 0, names(&pair.get(1)?)))
+            }).collect();
+            Some(nml_core::unit::AuraSource { aura: plain::text(&row.get(0)?), picks: names(&row.get(1)?), members })
+        });
+        let (lost, keep) = nml_core::unit::live_aura_rules(&target.to_string(), &names(&granted), &names(&rules), rows);
+        let mut out = VarDictionary::new();
+        if !lost.is_empty() {
+            let all = plain::any_array(&rules);
+            out.set("lost", &lost.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
+            out.set("rules", &keep.into_iter().filter_map(|i| all.get(i)).collect::<VarArray>());
+        }
+        out
+    }
+
     /// One ordered registry pass. The table pairs each base name with its lookup, including misses.
     /// An absent terrain sample must not overwrite an earlier placement trace.
     #[func]
@@ -2844,6 +2900,35 @@ impl NmlCore {
         nml_core::combat::charge_from_distance_in(&contact_bases(&a), &contact_bases(&b), centre_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// Roster indices in target order. Sight may re-enter this core, so do not borrow it across the call.
+    #[func(gd_self)]
+    fn table_spell_targets(_this: Gd<Self>, rows: VarArray, request: VarDictionary, sight: Callable) -> PackedInt64Array {
+        use nml_core::sim::{SpellUnit, TableCast, table_spell_targets};
+        let units: Vec<_> = rows.iter_shared().map(|row| {
+            let d = row.try_to::<VarDictionary>().unwrap_or_default();
+            let bases = d.get("bases").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default();
+            SpellUnit {
+                side: plain::int(&d.get("side").unwrap_or_default()),
+                alive: plain::flag(&d.get("alive").unwrap_or_default()),
+                reserve: plain::flag(&d.get("reserve").unwrap_or_default()),
+                attached: plain::flag(&d.get("attached").unwrap_or_default()),
+                conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
+                bases: contact_bases(&bases),
+            }
+        }).collect();
+        let cast = TableCast {
+            caster: request.get("caster").and_then(|v| usize::try_from(plain::int(&v)).ok()).unwrap_or(usize::MAX),
+            own: plain::int(&request.get("own").unwrap_or_default()),
+            other: plain::int(&request.get("other").unwrap_or_default()),
+            friendly: plain::flag(&request.get("friendly").unwrap_or_default()),
+            range_in: plain::num(&request.get("range_in").unwrap_or_default()),
+            needs_los: plain::flag(&request.get("needs_los").unwrap_or_default()),
+            epoch: plain::int(&request.get("epoch").unwrap_or_default()).max(0) as u32,
+        };
+        table_spell_targets(&units, &cast, |o, t| plain::flag(&sight.call(&[(o as i64).to_variant(), (t as i64).to_variant()])))
+            .into_iter().map(|i| i as i64).collect()
+    }
+
     /// The melee target verdict of the table's target gate (`main._solo_validate_target`'s melee leg, through
     /// `CoreActivation.melee_verdict`): the two gap facts [`melee_gap`] measures — the nearest pair within the
     /// epoch's vertical strike reach (`gap_in`, INF when no pair clears it, with its `height_in`) and the flat
@@ -2884,6 +2969,15 @@ impl NmlCore {
         d
     }
 
+    /// Are the current movers required to Regroup? Same base rows as unit_coherency, but
+    /// the activation's horizontal check uses neither the display's elevation links nor slack.
+    #[func]
+    fn regroup_required(&self, query_json: GString, system: GString, rules_epoch: i64, regiment: bool) -> bool {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let bases = coherency_bases(&q, false);
+        nml_core::coherency::regroup_required(&bases, &system.to_string(), u32::try_from(rules_epoch).unwrap_or(0), regiment)
+    }
+
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
@@ -2891,23 +2985,9 @@ impl NmlCore {
     /// [a, b, gap_in, max_in], "links": [[i, j]...] (every linked pair, i < j: the chain the visualiser draws)}`.
     #[func]
     fn unit_coherency(&self, query_json: GString) -> VarDictionary {
-        use nml_core::coherency::{linked, unit_report, Base};
-        use nml_core::geom::BaseShape;
+        use nml_core::coherency::{linked, unit_report};
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
-        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
-        let bases: Vec<Base> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
-            let (w, d) = (num(b, 4), num(b, 5));
-            Base {
-                c: [num(b, 0) / nml_core::IN2M, num(b, 1) / nml_core::IN2M],
-                y_in: num(b, 2) / nml_core::IN2M,
-                r: num(b, 3) / nml_core::IN2M,
-                shape: if w > 0.0 && d > 0.0 && w != d {
-                    BaseShape::Oval { w_mm: w, d_mm: d, yaw: num(b, 6) as f32 }
-                } else {
-                    BaseShape::Round
-                },
-            }
-        }).collect();
+        let bases = coherency_bases(&q, true);
         let slack = q["slack_in"].as_f64().unwrap_or(0.0);
         let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), slack);
         let mut out = VarDictionary::new();
@@ -3837,6 +3917,12 @@ impl NmlCore {
         let (attacked, regen) = nml_core::mods::defensive_grants(&rows, epoch.max(0) as u32);
         let pack = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<PackedInt64Array>();
         vdict! { "attacked" => &pack(attacked), "regen" => &pack(regen) }
+    }
+
+    #[func]
+    fn spell_refreshed(&self, rec: VarDictionary, held: VarArray, rules_epoch: i64) -> bool {
+        let records: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
     }
 
     /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
@@ -5108,6 +5194,25 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+fn coherency_bases(q: &serde_json::Value, standing_height: bool) -> Vec<nml_core::coherency::Base> {
+    use nml_core::coherency::Base;
+    use nml_core::geom::BaseShape;
+    let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    q["bases"].as_array().into_iter().flatten().map(|b| {
+        let (w, d) = (num(b, 4), num(b, 5));
+        Base {
+            c: [num(b, 0) / nml_core::IN2M, num(b, 1) / nml_core::IN2M],
+            y_in: if standing_height { num(b, 2) / nml_core::IN2M } else { 0.0 },
+            r: num(b, 3) / nml_core::IN2M,
+            shape: if w > 0.0 && d > 0.0 && w != d {
+                BaseShape::Oval { w_mm: w, d_mm: d, yaw: num(b, 6) as f32 }
+            } else {
+                BaseShape::Round
+            },
+        }
+    }).collect()
 }
 
 /// Unpacks 8-number base rows `[x, y, z, oval, radius, semi_x, semi_z, yaw]` for `melee_gap` and `charge_from_in`.
