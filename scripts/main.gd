@@ -11269,7 +11269,7 @@ func _solo_await_resolution_idle(what: String) -> void:
 
 
 ## The human's Ambush turn (maintainer flow: SAME hand-over procedure as deployment): he places
-## ONE reserve unit HIMSELF (drag from the tray, >9" from enemies — his measure) and hands over by
+## ONE reserve unit HIMSELF (drag from the tray, keeping its enemy clearance) and hands over by
 ## click; "Keine mehr" keeps the rest waiting this round. The ✓ click detects which reserve units
 ## newly stand on the table and clears their flags. Returns the placed units ([] = waiting).
 func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
@@ -11277,12 +11277,10 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	# question — and its ANSWER — landed between "Custodian Brothers saves on 6+" and the defender's
 	# dice, so the reserve step interleaved with a shot that had not been resolved yet.
 	await _solo_await_resolution_idle("Ambush arrival")
-	var names: PackedStringArray = []
-	for u in pool:
-		names.append((u as GameUnit).get_name())
+	var distance := func(unit: GameUnit) -> String:
+		return ">%d\"" % roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
 	var outcome: Array = []
-	# Ambush Beacon: name the circles that waive the 9" (and an enemy's Repel Ambushers 12") so the
-	# player can use his own rule — the arrival distance stays his measure (honor system).
+	# Friendly Ambush Beacons can waive both the unit's own clearance and an enemy's Repel Ambushers.
 	var beacon_hint := ""
 	for b in solo_controller.beacon_points(solo_controller.human_slot):
 		var bd := b as Dictionary
@@ -11290,13 +11288,13 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			beacon_hint += ("" if beacon_hint.is_empty() else ", ") + str(bd["unit"])
 	if not beacon_hint.is_empty():
 		beacon_hint = "\nAmbush Beacon: within 6\" of %s no enemy distance restriction applies." % beacon_hint
-	# NML-1085: the question is about the RESERVE units, so only they may be touched while it stands.
-	# Without this the player could move his other units during the arrival step — a free move outside
-	# any activation, and _solo_reserve_table_presence cannot tell that from a placement.
+	# NML-1085: lock all other units to prevent free moves during the placement prompt.
 	_solo_lock_table_to_units(pool)
+	var names: PackedStringArray = []
 	for u in pool:
 		_arrival_pool_ids[(u as GameUnit).unit_id] = true   # cleared by _solo_unlock_table on every exit
-	_solo_deploy_ui_show("Ambush — round %d: place ONE reserve unit from the tray (>9\" from enemies), then hand over.\nIn reserve: %s%s" % [
+		names.append("%s (%s)" % [(u as GameUnit).get_name(), distance.call(u)])
+	_solo_deploy_ui_show("Ambush — round %d: place ONE reserve unit from the tray, then hand over.\nDefault distance from enemies: %s%s" % [
 			round_number, ", ".join(names), beacon_hint],
 		"✓ Unit placed", func() -> void: outcome.append("placed"),
 		"None this round — keep waiting", func() -> void: outcome.append("wait"))
@@ -11342,7 +11340,8 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			_solo_set_unit_visible(gu, true)
 			if battle_log != null:
 				_log_rule_event(BattleLog.Category.GENERAL,
-					"You deploy %s from Ambush reserve (>9\" from enemies) — it may act this round, no seizing (%s)" % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
+					"You deploy %s from Ambush reserve (default distance: %s from enemies) — it may act this round, no seizing (%s)" % [
+						gu.get_name(), distance.call(gu), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
 			solo_controller.last_arrival_note = ""   # the human placed by hand — only the checks below speak
 			_solo_log_ambush_variant_lines(gu, round_number, false)
 			_solo_warn_ambush_proximity(gu)
@@ -11423,7 +11422,7 @@ func _solo_reserve_table_presence() -> Dictionary:
 	return res
 
 
-## #190 — the >9"-from-enemies arrival rule stays the player's own measure (honor system,
+## #190 — the arrival distance stays the player's own measure (honor system,
 ## like the physical table), but a violation is NAMED instead of silent: rules-must-log.
 func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	if solo_controller == null or battle_log == null or opr_army_manager == null:
