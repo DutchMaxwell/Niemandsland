@@ -113,3 +113,96 @@ func test_solo_next_round_closes_the_unit_before_the_round_save(timeout := 12000
 	assert_bool(CoreActivation.session_open(warriors.unit_id)).is_false()
 	await _main.core_activation_start(bots)
 	assert_bool(CoreActivation.session_open(bots.unit_id)).is_true()
+
+
+func _reply_unit(slot: int, title: String, x: float) -> GameUnit:
+	var u := OPRApiClient.OPRUnit.new()
+	u.name = title
+	u.size = 1
+	u.quality = 4
+	u.defense = 4
+	u.base_size_round = 32
+	u.base_width_mm = 32
+	u.base_depth_mm = 32
+	u.game_system = "gf"
+	return _main.opr_army_manager.create_runtime_unit({"opr_unit": u, "faction_folder": "ratmen_clans"},
+		slot, [Vector3(x * INCH, 0, 0)], "spawn")
+
+
+## A periodic save caught the computer after it spent the reply, before resolving the attack.
+## The original save format named the unit but carried no remaining debt for that activation.
+func test_loading_an_interrupted_reply_plays_the_named_unit_exactly_once(timeout := 120000) -> void:
+	await _reload_reply(false)
+
+
+func test_loading_the_saved_id_distinguishes_matching_army_names(timeout := 120000) -> void:
+	await _reload_reply(true)
+
+
+func _reload_reply(same_name: bool) -> void:
+	var mgr = _main.opr_army_manager
+	var acted := _reply_unit(1, "Scout", -12.0)
+	var next := _reply_unit(1, "Tank" if same_name else "Walker", -6.0)
+	var other := _reply_unit(2, "Guard", 6.0)
+	var tank := _reply_unit(2, "Tank", 14.0)
+	await _runner.simulate_frames(2)
+	acted.activate(1)
+	RoundHarness.set_ai_took_last(_main, false)
+	mgr.rule_state["replied_ids"] = {acted.unit_id: 1}
+	if same_name:
+		_main.save_manager.note_activation_start(tank.get_name(), tank.unit_id)
+	else:
+		_main.save_manager.note_activation_start(tank.get_name())
+	var path := "user://interrupted_reply_%d.nml" % Time.get_ticks_usec()
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	_main.save_manager.note_activation_end()
+	RoundHarness.clear_controller(_main)
+	SoloHarness.instant(_main, false)   # keep the first frame of the reply open for a click
+	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var waiting: GameUnit = mgr.get_game_unit_by_id(next.unit_id)
+	assert_bool(await E2EBoot.start_activation(_main, waiting)).is_false()
+	SoloHarness.instant(_main)
+	var turns = preload("res://test/support/roll_off_facade.gd").new(_main)
+	for i in 120:
+		if not turns.ai_busy():
+			break
+		await get_tree().process_frame
+	assert_bool(mgr.get_game_unit_by_id(tank.unit_id).is_activated).is_true()
+	assert_bool(mgr.rule_state.ai_took_last_activation).is_true()
+	assert_int(int(mgr.rule_state.get("pending_replies", 0))).is_zero()
+	_main.save_manager.load_completed.emit(0)
+	assert_bool(mgr.get_game_unit_by_id(other.unit_id).is_activated).is_false()
+	assert_bool(mgr.get_game_unit_by_id(acted.unit_id).is_activated).is_true()
+	assert_bool(mgr.get_game_unit_by_id(next.unit_id).is_activated).is_false()
+	assert_bool(await E2EBoot.start_activation(_main, waiting)).is_true()
+
+
+func test_restarting_a_saved_charge_forgets_the_discarded_move(timeout := 90000) -> void:
+	const Flow := preload("res://test/e2e/school_flow.gd")
+	assert_int(await _main.save_manager.load_game("res://assets/tutorial/scenarios/s06_melee.nml")).is_equal(OK)
+	var army: OPRArmyManager = _main.opr_army_manager
+	var unit := army.get_game_units_for_player(1)[0]
+	var start: Vector3 = unit.models[0].node.global_position
+	Flow.select(_main, unit)
+	assert_bool(await _main.core_activation_start(unit)).is_true()
+	Flow.set_mode(_main, ObjectManager.MovementCap.CHARGE)
+	await Flow.drag(_main, get_tree(), unit, 0.0, -3.0)
+	var path := "user://saved_charge_%d.nml" % Time.get_ticks_usec()
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	_main.move_trails.clear_all()   # Hiding the chalk alone must keep the live movement guard.
+	assert_array(_main.move_trails.ledger.entries_for_unit(unit.unit_id)).is_not_empty()
+	assert_bool(CoreActivation.has_moved(_main, unit)).is_true()
+
+	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var restored := army.get_game_unit_by_id(unit.unit_id)
+	assert_object(restored).is_not_null()
+	Flow.select(_main, restored)
+	assert_bool(await _main.core_activation_start(restored)).is_true()
+	assert_vector(restored.models[0].node.global_position).is_equal_approx(start, Vector3.ONE * 0.0001)
+	assert_bool(CoreActivation.has_moved(_main, restored)).override_failure_message(
+		"Charge asks to reset a move already undone by loading the activation start").is_false()
+	await Flow.drag(_main, get_tree(), restored, 0.0, -2.0)
+	assert_array(_main.move_trails.ledger.entries_for_unit(restored.unit_id)).is_not_empty()
+	assert_bool(CoreActivation.has_moved(_main, restored)).is_true()

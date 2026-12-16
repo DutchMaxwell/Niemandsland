@@ -167,3 +167,30 @@ func test_a_short_edge_pick_records_the_original_side(side: int, test_parameters
 	assert_bool(editor.visible).is_false()
 	assert_int(SoloController.mission_markers[0].deploy_edge).is_equal(2 * side)
 	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(1)
+
+
+func test_vip_zone_choice_waits_for_the_marker_picker(close: bool, test_parameters := [[false], [true]]) -> void:
+	var panel := preload("res://test/support/roll_off_facade.gd").new(_main)
+	panel.arm_mission("vip_escort")
+	await panel.press_start_deployment()
+	panel.set_solo_fsm({"phase": "rolloff", "seed": 0})   # 6 to 2
+	SoloHarness.instant(_main)
+	panel.press_strip()
+	SoloHarness.instant(_main, false)
+	assert_str(panel.strip_button().text).is_equal("Attack")
+	var defend := panel.strip_button().get_parent().get_child(1) as Button
+	assert_str(defend.text).is_equal("Defend")
+	defend.pressed.emit()
+	await _runner.simulate_frames(2)
+	var editor: Control = _main.map_layout_editor
+	assert_bool(editor.vip_pick_active).is_true()
+	assert_bool(panel.strip_button().is_visible_in_tree()).is_false()
+	if close:
+		editor._on_close_pressed()
+	else:
+		_click_table_spot(editor, 12.0, 21.0)
+	assert_bool(editor.visible).is_false()
+	assert_int(_main.terrain_overlay.get_objectives().size()).is_equal(1)
+	assert_bool(panel.strip_button().is_visible_in_tree()).is_true()
+	assert_str(panel.strip_button().text).is_equal("Keep my zone")
+	assert_str(panel.strip_text()).contains("6:2")

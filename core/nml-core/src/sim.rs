@@ -304,9 +304,39 @@ pub fn joined_shaken(host: bool, hero: bool) -> JoinedShaken {
 }
 
 /// GF Core Rules v3.6.1 p. 1, Shaken. Recovery requires a full idle activation.
-/// An ordinary Hold with a shot is not idle. Aircraft resolve their mandatory flight separately.
-pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool) -> bool {
-    was_shaken && kind == HOLD && !shot
+/// An ordinary Hold with a shot is not idle. `flew`: the activation was an Aircraft's
+/// mandatory Advance (p. 2 Aircraft, "even if Shaken"); without a shot it is idle too.
+pub fn idle_shaken_recovery(was_shaken: bool, kind: i64, shot: bool, flew: bool) -> bool {
+    was_shaken && !shot && (kind == HOLD || (flew && kind == ADVANCE))
+}
+
+/// First compulsory step after unit selection. Ground play and a passenger
+/// exit leave the action open until the move or placement is known.
+#[derive(Debug, PartialEq)]
+pub struct SoloStart {
+    pub route: &'static str,
+    pub action: Option<i64>,
+    pub flight_in: f64,
+    pub idle_shaken: bool,
+}
+
+/// GF 3.6.1 pp. 1–2 (Shaken, Aircraft, Transport), Solo Transport p. 60.
+/// A Shaken passenger stays aboard. A ready passenger can leave storage
+/// before the table checks for positioned models. Aircraft fly even when
+/// Shaken. The configured solo flight length is distinct from the legal cap.
+pub fn solo_activation_start(shaken: bool, aircraft: bool, aboard: bool, placed: bool, solo_move_in: f64) -> SoloStart {
+    let (route, action, flight_in) = if shaken && !aircraft {
+        ("idle", Some(HOLD), 0.0)
+    } else if !shaken && aboard {
+        ("disembark", None, 0.0)
+    } else if !placed {
+        ("empty", Some(HOLD), 0.0)
+    } else if aircraft {
+        ("flight", Some(ADVANCE), solo_move_in)
+    } else {
+        ("ground", None, 0.0)
+    };
+    SoloStart { route, action, flight_in, idle_shaken: shaken }
 }
 
 /// G4R4 C-LONEHERO-SHAKEN (`EPOCH_73_V36`): the Shaken a morale test reads. A lone joined hero (its host has no models
@@ -1108,6 +1138,66 @@ pub(crate) fn dangerous_wounds(faces: &[u8]) -> i64 {
     faces.iter().filter(|&&f| f == 1).count() as i64
 }
 
+/// Recount the living members for each named rule just as for an incoming attack.
+fn live_regen_family(statics: &[UnitStatic], state: &State, i: usize, host: &crate::state::Profile,
+    c: &Ctx, rules_epoch: u32) -> Option<(i64, i64, bool)> {
+    let heroes: Vec<_> = state.attached[i].iter().filter(|&&h| state.alive[h] > 0)
+        .filter_map(|&h| {
+            let hpi = state.roster.profile[h];
+            let hc = &statics[hpi].ctx;
+            Some((state.profiles.list.get(hpi)?, state.alive[h], (hc.regen_target, hc.regen_target_spell)))
+        }).collect();
+    crate::unit::regen_family_live(host, state.alive[i],
+        (c.regen_target, c.regen_target_spell), &heroes, rules_epoch)
+}
+
+/// Only the named rule (or a grant of it) protects against terrain. Return the remaining pool
+/// and the original grant records to spend on the table. None preserves the earlier table protocol.
+pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i: usize, caused: i64,
+    epoch: u32, tray: &mut Tray, shot: &mut ShootResult) -> (i64, Option<Vec<(usize, usize)>>) {
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DANGEROUS_REGENERATION) {
+        return (caused, None);
+    }
+    let mut spent = Vec::new();
+    if caused == 0 { return (0, Some(spent)); }
+    let pi = next.roster.profile[i];
+    let us = &statics[pi];
+    let mut def = ctx_of(us, next, i);
+    let granted = mods::granted(next, i, "Regeneration");
+    let named = next.profiles.list.get(pi)
+        .and_then(|host| live_regen_family(statics, next, i, host, &def, epoch))
+        .is_some_and(|(_, _, named)| named);
+    if !named && !granted { return (caused, Some(spent)); }
+    def.regeneration = true;
+    let left = crate::dice::roll_ignore_group(caused, REGENERATION_TARGET, "", &def, &us.name, tray, &mut shot.rolls);
+    for _ in left..caused {
+        let text = format!("Regeneration: {} ignores 1 wound from dangerous terrain", us.name);
+        tray.say(|| LogLine { rule: "regeneration", category: Category::Combat, side: next.player[i], text: text.clone(), detail: None });
+        shot.log.push(text);
+    }
+    if granted {
+        // Walk the same chain as granted(). Equal grants on one bearer spend once per test.
+        for member in std::iter::once(i).chain(next.attached_to[i]).chain(next.attached[i].iter().copied()) {
+            let records = &next.buffs[member];
+            for (idx, r) in records.iter().enumerate() {
+                if mods::is_regen_grant(r) && mods::matches(r, mods::Role::Grant, false)
+                    && !spent.iter().any(|&(u, k)| u == member && &records[k] == r) {
+                    spent.push((member, idx));
+                }
+            }
+        }
+        // The table needs the original indices. Remove from the back and track same-activation spends.
+        for &(member, idx) in spent.iter().rev() {
+            let removed = next.buffs[member].remove(idx);
+            if let Some(entry) = next.cast_buffs.iter_mut().chain(&mut next.beat_buffs)
+                .find(|(u, r, used)| *u == member && !*used && *r == removed) {
+                entry.2 = true;
+            }
+        }
+    }
+    (left, Some(spent))
+}
+
 /// `tray_mend`'s D3, counted off ONE tray face (`mend_d3` maps
 /// 1-2→1, 3-4→2, 5-6→3 — `(face + 1) / 2` in integer arithmetic).
 #[inline]
@@ -1166,8 +1256,8 @@ pub(crate) fn tray_mend(
         return;
     }
     // The bearer models' positions (:5330-5340) — the reach any patient must
-    // fall into. Model-centre distance, planar on the table
-    // (MoveIntent.distance_inches zeroes Y); the corpus records y = 0.
+    // fall into (`mend_reach_in`: base to base from epoch 159, model centre
+    // below, planar on the table; the corpus records y = 0).
     let mut bearer_pos: Vec<[f64; 3]> = Vec::new();
     for &b in &bearers {
         bearer_pos.extend(next.positions[b].iter().copied());
@@ -1196,7 +1286,7 @@ pub(crate) fn tray_mend(
             if wmax <= 1 || cur >= wmax {
                 continue;
             }
-            if geom::dist_in(&bearer_pos, &[next.positions[u][m]]) > MEND_RANGE_IN {
+            if mend_reach_in(next, &bearers, &bearer_pos, (u, m), seams.rules_epoch) > MEND_RANGE_IN {
                 continue;
             }
             let key = (wmax - cur) * 2 + i64::from(um.is_hero);
@@ -1236,6 +1326,21 @@ pub(crate) fn tray_mend(
     }
 }
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` Mend's
+/// reach (inches) runs between the closest points of any bearer model's base and the patient model's OWN base, so a
+/// closer squadmate never stands in for the patient. Older recordings keep the nearest bearer model-centre distance.
+fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu, pm): (usize, usize), rules_epoch: u32) -> f64 {
+    let at = [state.positions[pu][pm]];
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        return geom::dist_in(bearer_pos, &at);
+    }
+    let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
+    let radius: Vec<f64> = state.radii[pu].get(pm).copied().into_iter().collect();
+    bearers.iter().map(|&b| geom::edge_gap_shaped_in(
+        &state.positions[b], &state.radii[b], shape(b), &at, &radius, shape(pu), DEFAULT_BASE_RADIUS_M,
+    )).fold(f64::INFINITY, f64::min)
+}
+
 /// The breath primitive's shape, uniform across all 17 AoF carriers
 /// (rules_mechanics_aof.json `primitive: "Breath Attack"` — one params block:
 /// `{trigger_target: 2, range_in: 6.0, blast: 3, ap: 1}`). Consts, not a
@@ -1250,6 +1355,69 @@ pub const BREATH_TRIGGER: i64 = 2;
 fn combined_alive(state: &State, i: usize, seams: Seams) -> i64 {
     let heroes: &[usize] = if seams.hero_attach { &state.attached[i] } else { &[] };
     crate::unit::combined_alive(state.alive[i], heroes.iter().map(|&h| state.alive[h]))
+}
+
+/// GF 3.6.1 p. 2 Hero and Daemons of Change, Split. On the final casualty
+/// of a batch, flush destruction even if no position remains for Split.
+pub struct LastLoss {
+    pub destroyed: bool,
+    pub check_split: bool,
+}
+
+/// Split entries may run only before removing the last joined model. A
+/// repeated delivery still has a node, but it is already on the dead tray.
+pub fn split_before_removal(joined_alive: i64, present: bool, parked: bool) -> LastLoss {
+    let destroyed = joined_alive == 0;
+    LastLoss { destroyed, check_split: destroyed && present && !parked }
+}
+
+/// One model of a step landing on a pooled regiment: capture slot, dead, wounds left.
+pub struct PooledModel {
+    pub slot: i64,
+    pub dead: bool,
+    pub wounds_left: i64,
+}
+
+/// GF 3.6.1 p. 1 Shooting (each wound removes one model), p. 2 Hero (the
+/// joined Hero is part of the unit) and Daemons of Change, Split ("before
+/// removing the last model"). The landing counts each capture slot once; a
+/// lethal pool keeps one model as the Split anchor until the final wound.
+/// Call once per event key with that event's rows; `core_w` is the updated
+/// per-slot baseline for the unit's next landing and its picks.
+pub struct RegimentWound {
+    pub landed: i64,
+    pub lethal: bool,
+    pub check_split: bool,
+    pub keep_wounds: i64,
+    pub final_taken: i64,
+    pub core_w: Vec<i64>,
+}
+
+pub fn regiment_split_wound(
+    core_w: &[i64], models: &[PooledModel], wounds_taken: i64, pool_left: i64,
+    alive_models: i64, joined_alive: i64, split_available: bool,
+) -> RegimentWound {
+    let mut w = core_w.to_vec();
+    let mut seen: Vec<i64> = Vec::new();
+    let mut landed = 0;
+    for model in models {
+        if seen.contains(&model.slot) || model.slot < 0 || model.slot as usize >= w.len() {
+            continue;
+        }
+        seen.push(model.slot);
+        let now = if model.dead { 0 } else { model.wounds_left };
+        landed += w[model.slot as usize] - now;
+        w[model.slot as usize] = now;
+    }
+    if landed == 0 {
+        return RegimentWound { landed, lethal: false, check_split: false, keep_wounds: -1,
+            final_taken: wounds_taken, core_w: w };
+    }
+    let lethal = landed >= pool_left;
+    let final_taken = wounds_taken + landed;
+    let check_split = alive_models > 0 && lethal && joined_alive == alive_models && split_available;
+    let keep_wounds = if check_split && alive_models > 1 { wounds_taken + pool_left - 1 } else { -1 };
+    RegimentWound { landed, lethal, check_split, keep_wounds, final_taken, core_w: w }
 }
 
 /// A melee tires unit `i` (the charger after its strike phase, the defender after its strike-back). From
@@ -4957,6 +5125,65 @@ fn tray_hit_and_run(
     true
 }
 
+/// The human post-shot lock. A replacement passes without spending. The accepted stamp belongs
+/// to the same round ledger as the automatic step, but a proposal never moves a model.
+pub struct HitAndRunProposal {
+    pub refused: bool,
+    pub hit_and_run_round: i64,
+    pub rule: String,
+    pub log: String,
+    pub note: String,
+}
+
+pub fn hit_and_run_proposal(
+    reg: &mut crate::rules::Registries, state: &State, si: usize, epoch: u32,
+    distance_in: f64, shot_round: i64, replacing: bool,
+) -> HitAndRunProposal {
+    let name = &state.profile(si).name;
+    let mut answer = HitAndRunProposal {
+        refused: false, hit_and_run_round: state.hit_and_run_round[si],
+        rule: String::new(), log: String::new(), note: String::new(),
+    };
+    if replacing || shot_round != state.round {
+        return answer;
+    }
+    // GF 3.6.1 Custodian Brothers: Shooter follows shooting. Fighter alone never qualifies.
+    let mut pick = |i| {
+        let p = state.profile(i);
+        for rule in ["Hit & Run", "Hit & Run Shooter"] {
+            if crate::unit::has_exact_rule(&p.special_rules, rule) && crate::unit::unit_rule_active(reg, p, rule) {
+                return Some(rule.to_string());
+            }
+        }
+        let book = reg.rules_for(&p.game_system);
+        crate::rules::primitive_rows(&p.special_rules, &p.item_grants, "Hit & Run", |n| {
+            let entry = book.lookup(&p.faction_folder, n)?;
+            Some((entry.primitive.clone()?, entry.param_s("after")))
+        }).into_iter().find(|(n, _, after)| !n.starts_with("Hit & Run") && matches!(*after, "" | "shoot"))
+            .map(|(n, _, _)| n)
+    };
+    let rule = (distance_in > 0.0 && state.alive[si] > 0).then(|| pick(si)).flatten();
+    if let Some(rule) = rule {
+        if rule_on(epoch, crate::acts::EPOCH_73_V36)
+            && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())
+        {
+            answer.note = format!("{rule}: {name} stays put - not every model in the unit has the rule");
+        } else {
+            // The table gives a drag 0.05 inches of measuring tolerance.
+            let band = crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN));
+            if distance_in <= band + 0.05 && answer.hit_and_run_round != state.round {
+                answer.log = format!("{rule}: {name} steps up to {distance_in:.1}\" after shooting");
+                answer.hit_and_run_round = state.round;
+                answer.rule = rule;
+                return answer;
+            }
+        }
+    }
+    answer.refused = true;
+    answer.log = format!("{name} has already shot this round — it cannot move now");
+    answer
+}
+
 /// T19 DOOR — the answer `tray_hit_and_run` gives `si` on `state`, read without a tray. `moved` false when the rule does
 /// not step (no carrier, the matching half absent, the mixed unit, used this round, no enemy or no room); `mixed` marks
 /// the refusal line UX-19 names. `units` holds the unit and every living joined hero whose models the step moved, in
@@ -5109,7 +5336,26 @@ pub fn tracks_second_wind_start(epoch: u32) -> bool {
 #[derive(Default)]
 pub struct SecondWindPool { pub starting: i64, carriers: i64, fraction: i64 }
 
+/// GF Human Inquisition v3.6.1, Inquisitorial Agent: one extra activation per game, fatigue cleared.
+pub struct SecondWindSpend {
+    pub uses: i64,
+    pub used: bool,
+    pub activated: bool,
+    pub fatigued: bool,
+}
+
+impl SecondWindSpend {
+    fn new(uses: i64) -> Self {
+        Self { uses: uses + 1, used: true, activated: false, fatigued: false }
+    }
+}
+
 impl SecondWindPool {
+    /// Validate the chosen army index against the current offer without ranking the units again.
+    pub fn reopen(&self, uses: i64, starting: Option<i64>, eligible: &[i64], selected: i64) -> Option<SecondWindSpend> {
+        (self.open(uses, starting) && eligible.contains(&selected)).then(|| SecondWindSpend::new(uses))
+    }
+
     pub fn offer(&mut self, alive: i64, reserve: bool, attached: bool, activated: bool, used: bool, fractions: &[i64]) -> bool {
         if alive <= 0 || attached || fractions.is_empty() { return false; }
         self.starting += 1;
@@ -5162,10 +5408,11 @@ fn spend_second_wind(next: &mut State, i: usize) {
         next.second_wind_round = next.round;
         next.second_wind_uses = 0;
     }
-    next.second_wind_uses += 1;
-    next.second_wind_used[i] = true;
-    next.activated[i] = false;
-    next.fatigued[i] = false;
+    let spend = SecondWindSpend::new(next.second_wind_uses);
+    next.second_wind_uses = spend.uses;
+    next.second_wind_used[i] = spend.used;
+    next.activated[i] = spend.activated;
+    next.fatigued[i] = spend.fatigued;
 }
 
 /// `dangerous_dice` (GF/AoF v3.5.1 p.12, "Bug 23") —
@@ -5199,7 +5446,7 @@ pub(crate) fn dangerous_dice(
     models_only: bool,
 ) -> i64 {
     let Cover::Board(t) = cover else { return 0 };
-    if !t.is_valid() || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
+    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
         return 0;
     }
     // `base_in_terrain` on this board — both halves of the trigger use it.
@@ -5373,6 +5620,17 @@ pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> 
         &state.positions[ti], &state.radii[ti], shape(ti),
         DEFAULT_BASE_RADIUS_M,
     )
+}
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the spell
+/// reaches (target, conduit, boost, interference, battery) run between the closest points of the two units' living
+/// bases (`range_gap_in`, inches). Older recordings keep the nearest model-centre distance (`geom::dist_in`).
+fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        range_gap_in(state, &state.positions[from], from, to)
+    } else {
+        geom::dist_in(&state.positions[from], &state.positions[to])
+    }
 }
 
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
@@ -5961,14 +6219,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Row W1.4b — the family's "most models" majority reads the LIVING models; below 73 unchanged.
     if rule_on(rules_epoch, EPOCH_73_V36) {
         if let Some(host) = state.profiles.list.get(state.roster.profile[i]) {
-            let heroes: Vec<_> = state.attached[i].iter().filter(|&&h| state.alive[h] > 0)
-                .filter_map(|&h| {
-                    let hpi = state.roster.profile[h];
-                    let hc = &statics[hpi].ctx;
-                    Some((state.profiles.list.get(hpi)?, state.alive[h], (hc.regen_target, hc.regen_target_spell)))
-                }).collect();
-            match crate::unit::regen_family_live(host, state.alive[i],
-                (c.regen_target, c.regen_target_spell), &heroes, rules_epoch) {
+            match live_regen_family(statics, state, i, host, &c, rules_epoch) {
                 Some((target, spell, regen_named)) => {
                     c.regeneration = true;
                     c.regen_named = c.regen_named || regen_named;
@@ -6465,6 +6716,56 @@ fn battery_chain_caster(
 /// The rule's own lend radius ("within 12\"", solo_controller.gd:4503).
 const SPELL_ACCUMULATOR_REACH_IN: f64 = 12.0;
 
+/// One occurrence in a side's host and attached member walk. A joined hero
+/// can also appear on its own row, including after its host is destroyed.
+#[derive(Clone, Copy, Default)]
+pub struct SpellLender {
+    pub id: i64,
+    pub tokens: i64,
+    /// Centre distance in inches, the measure below `PENDING_EPOCH_CLOSEST_BASE_MEASURING`.
+    pub d: f64,
+    /// Closest-base gap in inches (GF/AoF Advanced Rulebook v3.6.0 p.5), the measure from that epoch.
+    pub gap: f64,
+    pub host_live: bool,
+    pub held: bool,
+    pub live: bool,
+    pub caster: bool,
+    pub battery: bool,
+    pub blocked: bool,
+    pub same: bool,
+}
+
+/// GF v3.6.1 p.2 Caster and Daemons of Change Spell Accumulator.
+/// Mirror the table pool for either side. A blocked battery does not
+/// suppress a caster's own tokens. Return nearest-first input indices.
+pub fn spell_lenders(
+    rows: &[SpellLender], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
+) -> Vec<usize> {
+    let closest = rule_on(epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
+    let d = |r: &SpellLender| if closest { r.gap } else { r.d };
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        if !r.host_live || r.held || !r.live || r.id == exclude || r.tokens <= 0 {
+            continue;
+        }
+        if !r.caster && (!r.battery || r.blocked) {
+            continue;
+        }
+        // The first eligible occurrence owns the measurement even if it fails.
+        let reach = if r.caster { aura_in } else { SPELL_ACCUMULATOR_REACH_IN };
+        if !seen.insert(r.id) || d(r) > reach {
+            continue;
+        }
+        if !r.same && !rule_on(epoch, crate::acts::EPOCH_73_V36) && !visible(i) {
+            continue;
+        }
+        found.push(i);
+    }
+    found.sort_by(|&a, &b| d(&rows[a]).total_cmp(&d(&rows[b])));
+    found
+}
+
 /// NML-936 (GF/AoF v3.5.3): "Friendly casters may only use this rule if this unit isn't
 /// Shaken" — a Shaken `Spell Accumulator` BATTERY does not lend; a real caster's own tokens
 /// are not this rule's and stay unaffected. The one reading the battery pool, the boost
@@ -6498,7 +6799,7 @@ fn battery_pool(
         if state.player[u] != pid || state.alive[u] <= 0 || shaken_battery_blocked(s, state.shaken[u]) || state.casts[u] <= 0 {
             continue;
         }
-        let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
+        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         if d <= SPELL_ACCUMULATOR_REACH_IN {
             found.push((u, d, state.casts[u]));
         }
@@ -6537,7 +6838,7 @@ fn caster_boost_pool(
         // only the BATTERY's lending — a Shaken real caster still lends.
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
+        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
         if d > reach {
             continue;
@@ -6917,7 +7218,7 @@ fn interference_pool(
         // its own tokens, the walk mirrors the table exactly there.
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let d = geom::dist_in(&state.positions[ci], &state.positions[u]);
+        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
         if d > reach {
             continue;
@@ -7698,6 +7999,30 @@ pub struct ShootReach {
     pub shroud: &'static str,
 }
 
+/// Host first, then joined heroes. Each gun carries its printed reach and living
+/// bearer count. Unknown loadout (-1) is not evidence that the gun was lost.
+pub struct MemberReach {
+    pub alive: bool,
+    pub guns: Vec<(i64, i64)>,
+}
+
+/// GF v3.6.1 pp. 1–2 Shooting and Hero. Apply a member's own range grants
+/// before comparing weapons. Target penalties are applied later by shoot_reach.
+pub fn joined_shoot_reach(members: &[MemberReach], epoch: u32, mut bonus: impl FnMut(usize) -> i64) -> i64 {
+    let mut best = 0;
+    let joined = rule_on(epoch, EPOCH_73_V36);
+    for (i, member) in members.iter().enumerate() {
+        if joined && !member.alive { continue; }
+        let reach = member.guns.iter()
+            .filter(|&&(_, count)| !joined || count != 0)
+            .map(|&(range, _)| range)
+            .fold(0, i64::max);
+        if !joined { return reach + bonus(i); } // legacy host, even with no gun
+        if reach > 0 { best = best.max(reach + bonus(i)); }
+    }
+    best
+}
+
 /// DOOR-R: `si`'s range bonus, and `range_in` (plus that bonus when `with_bonus`) against `ti`, on the board `state`
 /// holds. Either side may be absent. Reads only.
 pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti: Option<usize>, range_in: f64,
@@ -7735,6 +8060,37 @@ pub fn profile_waives_sight(indirect: bool, waiver: bool, own_grant: bool, targe
     (indirect && waiver) || own_grant || target_grant
 }
 
+/// First Solo activation aboard a transport (GF 3.6.1 pp. 1–2, Solo p. 60).
+/// Only an actual exit moves the activation origin from storage to the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PassengerAction {
+    pub disembarked: bool,
+    pub action: i64,
+    pub shoot: bool,
+}
+
+/// The AI supplies its move preference (currently Advance) and picks the foe.
+/// A squad without a target still exits if possible. The shot flag requests
+/// the normal volley checks at the exit, including range and line of sight.
+pub fn passenger_action(fits: bool, placed: bool, has_foe: bool, preferred_move: i64) -> PassengerAction {
+    let disembarked = fits && placed;
+    let action = if disembarked && has_foe { preferred_move } else { HOLD };
+    PassengerAction { disembarked, action, shoot: action == ADVANCE }
+}
+
+/// The ordinary intent's movement report for Indirect sight (GF 3.6.1 pp. 1–2).
+/// Preserve the table's stationary Advance/Rush reading over the living joined chain.
+/// Widen the Vector3 length before comparing it to the table's f64 cutoff.
+pub fn intent_moved(kind: i64, before: &[V3], after: &[V3]) -> bool {
+    match kind {
+        HOLD => false,
+        ADVANCE | RUSH => before.len() != after.len() || before.iter().zip(after).any(|(&start, &end)| {
+            f64::from(geom::length(geom::sub(end, start))) > 0.0005
+        }),
+        _ => true,
+    }
+}
+
 /// The shooting fields of the table's settled action intent.
 pub struct FireIntent {
     pub kind: i64,
@@ -7742,6 +8098,13 @@ pub struct FireIntent {
     pub quick: bool,
     pub reach: f64,
     pub player: bool,
+    pub rules_epoch: u32,
+    /// Only a completed Aircraft flight has a legacy centre measurement.
+    pub aircraft_centre_in: Option<f64>,
+}
+
+pub(crate) fn aircraft_volley_by_edge(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP)
 }
 
 /// Permission at the settled position, before the volley chooses weapons or rolls.
@@ -7755,7 +8118,11 @@ pub fn post_move_fire(
     granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
 ) -> PostMoveFire {
     use PostMoveFire::*;
-    let FireIntent { kind, shoot, quick, reach, player } = intent;
+    let FireIntent { kind, shoot, quick, reach, player, rules_epoch, aircraft_centre_in } = intent;
+    let gap = || match aircraft_centre_in {
+        Some(centre) if !aircraft_volley_by_edge(rules_epoch) => centre,
+        _ => gap(),
+    };
     let quick_rush = quick && kind == RUSH;
     if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
         return if quick_rush { QuickShot } else { Direct };
@@ -7764,6 +8131,34 @@ pub fn post_move_fire(
         return if player { Explain } else { Retarget };
     }
     Skip
+}
+
+/// GF v3.6.1 pp. 1–2 Shooting, Hero, Indirect and the Indirect Mark: which candidates the
+/// post-move retarget may shoot, in input order. Scores and stable ties stay in the AI.
+pub fn fallback_shot_eligible(
+    candidates: &[ShotCandidate], epoch: u32,
+    mut sight: impl FnMut(usize) -> bool, mut granted: impl FnMut(usize) -> bool,
+) -> Vec<bool> {
+    let v36 = rule_on(epoch, crate::acts::EPOCH_73_V36);
+    candidates.iter().enumerate().map(|(i, c)| {
+        if c.reserve || c.attached { return false; }
+        if c.destroyed && !(v36 && c.combined_alive > 0) { return false; }
+        if c.reach_in <= 0 || c.gap_in > c.reach_in as f64 { return false; }
+        c.indirect || sight(i) || granted(i)
+    }).collect()
+}
+
+/// One enemy candidate of the post-move fallback scan (`SoloController.best_shoot_target_now`).
+/// `reach_in` and `gap_in` are the core's reach and gap answers; `sight` and `granted` are asked
+/// lazily, in that order, only when the aim is not already Indirect.
+pub struct ShotCandidate {
+    pub reserve: bool,
+    pub destroyed: bool,
+    pub combined_alive: i64,
+    pub attached: bool,
+    pub reach_in: i64,
+    pub gap_in: f64,
+    pub indirect: bool,
 }
 
 /// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
@@ -10297,7 +10692,7 @@ fn best_spell_target(
             if !seen {
                 continue;
             }
-            let d = geom::dist_in(&state.positions[ou], &state.positions[ti]);
+            let d = spell_reach_in(state, ou, ti, rules_epoch);
             if d > entry.range_in + CONTROL_EPS {
                 continue;
             }
@@ -10570,6 +10965,38 @@ fn casting_net_of(statics: &[UnitStatic], state: &State, ci: usize, seams: Seams
     net
 }
 
+/// One printed or granted rule in friendly roster order. The gap is the
+/// table's nearest base-edge measurement, including joined models.
+#[derive(Clone, Copy)]
+pub struct TableConduit {
+    pub caster: bool,
+    pub alive: i64,
+    pub reserve: bool,
+    pub gap_in: f64,
+    pub range_in: f64,
+    pub shaken: bool,
+    pub needs_steady: bool,
+    pub casting_mod: i64,
+}
+
+/// GF 3.6.1 p.2 Caster and High Elf Fleets, Spell Conduit. A committed cast
+/// uses the first qualifying source and logs earlier Shaken sources in order.
+/// Unlike the planner's cast_origins menu, the table uses the exact gap.
+pub fn table_conduit(rows: &[TableConduit]) -> (Option<(usize, i64)>, Vec<usize>) {
+    let mut skipped = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if row.caster || row.alive == 0 || row.reserve || row.gap_in > row.range_in {
+            continue;
+        }
+        if row.needs_steady && row.shaken {
+            skipped.push(i);
+            continue;
+        }
+        return (Some((i, row.casting_mod)), skipped);
+    }
+    (None, skipped)
+}
+
 /// Spell Conduit (design #824 §4 PR 2) — the conduit half of the
 /// cast-origin walk, `cast_origins`, the twin of PR 1's walk: every
 /// friendly ALIVE "Spell Conduit" bearer within the rule's OWN `range_in`
@@ -10598,12 +11025,60 @@ fn cast_origins(
         if s.spell_conduit_needs_steady && state.shaken[u] {
             continue;
         }
-        if geom::dist_in(&state.positions[si], &state.positions[u]) > s.spell_conduit_reach_in + CONTROL_EPS {
+        if spell_reach_in(state, si, u, seams.rules_epoch) > s.spell_conduit_reach_in + CONTROL_EPS {
             continue;
         }
         found.push((u, s.spell_conduit_casting_mod));
     }
     found
+}
+
+/// One table unit in roster order. Bases include its living joined models.
+#[derive(Default)]
+pub struct SpellUnit {
+    pub side: i64,
+    pub alive: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub conduit_in: Option<f64>,
+    pub bases: Vec<crate::combat::ContactBase>,
+}
+
+pub struct TableCast {
+    pub caster: usize,
+    pub own: i64,
+    pub other: i64,
+    pub friendly: bool,
+    pub range_in: f64,
+    pub needs_los: bool,
+    pub epoch: u32,
+}
+
+/// GF 3.6.1 p.2 Caster, High Elf Fleets Spell Conduit. Preserve the table's
+/// target walk: all origins, even Shaken or attached bearers. The separate
+/// casting bonus checks steadiness. Sight is sampled only for reachable pairs.
+pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
+    use crate::combat::{contact_gap_in, melee_reach_in};
+    let Some(caster) = units.get(cast.caster) else { return Vec::new() };
+    let vertical = Some(melee_reach_in(cast.epoch).1);
+    let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(&a.bases, &b.bases, vertical).0;
+    let mut origins = vec![cast.caster];
+    for (i, u) in units.iter().enumerate() {
+        if i != cast.caster && u.side == cast.own && u.alive && !u.reserve
+            && u.conduit_in.is_some_and(|reach| gap(caster, u) <= reach) {
+            origins.push(i);
+        }
+    }
+    let pool = if cast.friendly { cast.own } else { cast.other };
+    let needs_sight = cast.needs_los || !rule_on(cast.epoch, EPOCH_73_V36);
+    let mut out = Vec::new();
+    for (i, u) in units.iter().enumerate() {
+        if u.side != pool || !u.alive || u.reserve || u.attached { continue; }
+        if origins.iter().any(|&o| o == i || (gap(&units[o], u) <= cast.range_in && (!needs_sight || sight(o, i)))) {
+            out.push(i);
+        }
+    }
+    out
 }
 
 /// `cast_phase` — after the move, before ANY
@@ -11940,6 +12415,7 @@ fn split_plan(
     si: usize,
     shoot_key: &str,
     seams: Seams,
+    aircraft_edge: bool,
 ) -> (Option<Vec<SplitGroup>>, Vec<&'static str>) {
     let mut marks: Vec<&'static str> = Vec::new();
     let Some(list) = split.filter(|l| !l.is_empty()) else { return (None, marks) };
@@ -11966,7 +12442,9 @@ fn split_plan(
         // from every pair distance. The group exists because the TABLE's own
         // test fired, so every gate below runs on that EDGE gap.
         let radius = |u: usize| state.radii[u].first().copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-        let d = chain_gap_in(state, ti, seams, |t| {
+        let d = chain_gap_in(state, ti, seams, |t| if aircraft_edge {
+            range_gap_in(state, &state.positions[si], si, t)
+        } else {
             (geom::dist_in(&state.positions[si], &state.positions[t]) - (radius(si) + radius(t)) / IN2M).max(0.0)
         });
         // Epoch 66 follows the table's nearest-base modifier measure; older
@@ -13166,6 +13644,7 @@ fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: 
     let faces = tray.roll(n as usize);
     let w = dangerous_wounds(&faces);
     shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
+    let (w, _) = dangerous_regeneration(statics, next, winner, w, seams.rules_epoch, tray, shot);
     if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
 }
 
@@ -13581,6 +14060,9 @@ fn resolve_with(
     let named = state.roster.index.get(charge_key.as_str()).copied().filter(|_| !charge_key.is_empty());
     let lone = named.and_then(|c| lone_hero_of(state, c, seams).map(|h| (c, h)));
     let ci = lone.map(|(_, h)| h).or_else(|| named.map(|c| combat_unit(state, c, seams)));
+    if kind == CHARGE && crate::activation::aircraft_passage(state.aircraft[si] || ci.is_some_and(|i| state.aircraft[i]), seams.rules_epoch) {
+        return Err(Unsupported::IllegalLanding);
+    }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
     let was_shaken = next.shaken[si];
@@ -14115,6 +14597,7 @@ fn resolve_with(
                     faces,
                     owner: statics[pi_s].name.clone(),
                 });
+                let (w, _) = dangerous_regeneration(statics, &mut next, si, w, seams.rules_epoch, tray, shot);
                 if w > 0 {
                     // main.gd:1042-1043 — the snapshot for that later test, taken
                     // BEFORE these wounds land.
@@ -14378,12 +14861,15 @@ fn resolve_with(
                 statics[next.roster.profile[hero]].name, statics[pi_s].name, statics[next.roster.profile[host]].name));
         }
         if let Some(ti) = lone_shot.map(|(_, h)| h).or_else(|| named.map(|t| combat_unit(&next, t, seams))) {
+            // Use the settled flight (including a supplied landing) for this volley only.
+            let aircraft_edge = aircraft_volley_by_edge(seams.rules_epoch) && moved && next.aircraft[si];
+            let seams = Seams { range_by_base_edge: seams.range_by_base_edge || aircraft_edge, ..seams };
             // NML-1150: the split plan is decided BEFORE the recorded target's
             // gate — a split act may aim at units the recorded key does not
             // name, and then validity is gated PER GROUP below (main.gd
             // :2963-2984). The EV half keeps the one-target gate.
             let (plan, split_marks) = match dice.as_mut() {
-                Some(_) => split_plan(action.split.as_ref(), statics, &next, si, &shoot_key, seams),
+                Some(_) => split_plan(action.split.as_ref(), statics, &next, si, &shoot_key, seams, aircraft_edge),
                 None => (None, Vec::new()),
             };
             // W1: a MOVED shooter's sight is not in the recorded rows — `sees`
@@ -15601,7 +16087,8 @@ fn resolve_with(
     }
 
     // --- Shaken recovery after an idle activation ---
-    if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty()) {
+    // The simulation keeps its recorded recovery: no flight counts here (a change would need a rules epoch).
+    if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty(), false) {
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
@@ -15853,10 +16340,42 @@ mod d6a_tests {
     }
 
     #[test]
+    fn passenger_action_needs_a_real_exit_before_the_shot_window() {
+        let aboard = PassengerAction { disembarked: false, action: HOLD, shoot: false };
+        assert_eq!(passenger_action(false, false, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(false, true, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(true, false, true, ADVANCE), aboard);
+        assert_eq!(passenger_action(true, true, false, ADVANCE), PassengerAction { disembarked: true, ..aboard });
+        assert_eq!(passenger_action(true, true, true, ADVANCE),
+            PassengerAction { disembarked: true, action: ADVANCE, shoot: true });
+        assert_eq!(passenger_action(true, true, true, RUSH),
+            PassengerAction { disembarked: true, action: RUSH, shoot: false });
+    }
+
+    #[test]
+    fn movement_report_uses_the_settled_chain_only_for_advance_and_rush() {
+        let start = [[0.0; 3], [0.1, 0.0, 0.0]];
+        let edge = 0.0005_f32;
+        let shifted = |y| [start[0], [0.1, y, 0.0]];
+        for action in [ADVANCE, RUSH] {
+            assert!(!intent_moved(action, &start, &start));
+            assert!(!intent_moved(action, &start, &shifted(edge.next_down())));
+            assert!(intent_moved(action, &start, &shifted(edge)));
+            assert!(intent_moved(action, &start, &shifted(edge.next_up())));
+            assert!(intent_moved(action, &start, &start[..1]));
+            assert!(intent_moved(action, &start[..1], &start));
+            assert!(intent_moved(action, &start, &[[0.0004, 0.0, 0.0004], start[1]]));
+        }
+        assert!(!intent_moved(HOLD, &start, &shifted(0.1)));
+        assert!(intent_moved(CHARGE, &start, &start));
+        assert!(intent_moved(4, &start, &start)); // Kite
+    }
+
+    #[test]
     fn post_move_fire_is_permission_before_the_volley() {
         use PostMoveFire::*;
         let gate = |kind, shoot, quick, gap_in, sight, waiver, grant, cumbersome, player| {
-            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player };
+            let intent = FireIntent { kind, shoot, quick, reach: 12.0, player, rules_epoch: 0, aircraft_centre_in: None };
             post_move_fire(intent, || gap_in, || sight, || waiver, || grant, || cumbersome)
         };
         assert_eq!(gate(ADVANCE, true, false, 12.0, true, false, false, false, false), Direct);
@@ -15868,9 +16387,19 @@ mod d6a_tests {
         assert_eq!(gate(RUSH, false, true, 11.0, true, false, false, false, true), QuickShot);
         assert_eq!(gate(RUSH, false, false, 11.0, true, false, false, false, false), Skip);
         assert_eq!(gate(CHARGE, false, false, 11.0, true, false, false, false, false), Skip);
-        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false };
+        let unarmed = FireIntent { kind: HOLD, shoot: true, quick: false, reach: 0.0, player: false, rules_epoch: 0, aircraft_centre_in: None };
         assert_eq!(post_move_fire(unarmed, || panic!(), || panic!(),
             || panic!(), || panic!(), || panic!()), Skip);
+    }
+
+    #[test]
+    fn earlier_aircraft_retarget_without_sampling_the_edge_or_sight() {
+        for rules_epoch in 0..158 {
+            let intent = FireIntent { kind: ADVANCE, shoot: true, quick: false, reach: 18.0, player: false,
+                rules_epoch, aircraft_centre_in: Some(18.5) };
+            assert_eq!(post_move_fire(intent, || panic!(), || panic!(), || panic!(), || panic!(), || false),
+                PostMoveFire::Retarget);
+        }
     }
 
     #[test]
@@ -16291,6 +16820,20 @@ mod cast_fold_tests {
         assert_eq!(def.blast_models, Some(4), "today's book joins=true counts host + hero");
         let no_join = Book { hero_aura: low_tough, ..*book("gf") };
         assert_eq!(blast_cap_models(&st, 0, seams, &no_join), 3, "joins=false counts host models only");
+    }
+
+    #[test]
+    fn split_before_removal_waits_for_the_hero_and_a_fresh_anchor() {
+        let host_lost = crate::unit::combined_alive(0, [1]);
+        let wiped = crate::unit::combined_alive(0, [0]);
+        let waiting = split_before_removal(host_lost, true, false);
+        assert!(!waiting.destroyed && !waiting.check_split);
+        let final_loss = split_before_removal(wiped, true, false);
+        assert!(final_loss.destroyed && final_loss.check_split);
+        for (present, parked) in [(false, false), (true, true)] {
+            let unavailable = split_before_removal(wiped, present, parked);
+            assert!(unavailable.destroyed && !unavailable.check_split);
+        }
     }
 
     /// The door's sum (`NmlCore.rules_combined_alive` over `unit::combined_alive`) is the resolver's

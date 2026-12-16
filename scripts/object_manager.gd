@@ -2735,18 +2735,15 @@ func _update_drag(screen_pos: Vector2) -> void:
 		if Input.is_key_pressed(KEY_SHIFT) and anchor is RegimentTray:
 			delta_xz = RegimentTray.project_drag_onto_facing(delta_xz, (anchor as RegimentTray).facing_dir())
 
-		# Movement cap (opt-in, legacy straight-line delta clamp) — only when the STRICT arc cap
-		# below is NOT governing, so the two never fight. Composes after the axis-lock (direction).
-		if _session_cap and _movement_cap_meters == 0.0:
+		# An open move spends its remaining allowance along the painted path in either mode.
+		# Only a soft drag outside an activation still uses the selected straight-line radius.
+		var arc_cap := _movement_cap_meters if _session_cap else _strict_cap_meters
+		if _session_cap and arc_cap == 0.0:
 			delta_xz = Vector3.ZERO
-		elif _strict_cap_meters <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
+		elif arc_cap <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
 			delta_xz = delta_xz.normalized() * _movement_cap_meters
 
-		# Path painting + STRICT "dry brush" cap: the anchor model's NET traversed ARC is the
-		# measured travel; when Strict is on it HARD-STOPS at the model's max legal band. Retrace
-		# (backtrack-erase) frees budget, so pulling back lets the brush paint forward again. The
-		# capped head becomes the anchor's target; the whole formation follows by that (shortened)
-		# delta. Non-model drags skip this — `head` stays unused and delta_xz is left as-is.
+		# Retracing refunds distance. The whole formation follows the capped anchor.
 		var head := Vector2.ZERO
 		var have_path := _drag_anchor_object != null and is_instance_valid(_drag_anchor_object)
 		var climb_reason := ""
@@ -2755,26 +2752,25 @@ func _update_drag(screen_pos: Vector2) -> void:
 			# Erase whatever the cursor walked back over (refunds budget), keeping the path sparse.
 			var committed := MoveLedger.retrace(_drag_path_points, desired, _retrace_tolerance_m())
 			head = desired
-			if _strict_cap_meters > 0.0:
+			if arc_cap > 0.0:
 				var used_m := MoveLedger.length_meters(committed)
 				var from_pt: Vector2 = committed[committed.size() - 1] if not committed.is_empty() else desired
-				var remaining := _strict_cap_meters - used_m
+				var remaining := arc_cap - used_m
 				if remaining <= 0.0:
 					# Already at/over the cap even after retrace — hold at the budget boundary.
-					committed = MoveLedger.truncate_to_length(committed, _strict_cap_meters)
+					committed = MoveLedger.truncate_to_length(committed, arc_cap)
 					head = committed[committed.size() - 1]
 				elif from_pt.distance_to(desired) > remaining:
 					# The brush runs dry mid-stroke: stop the head at the max-reach point.
 					head = from_pt + (desired - from_pt).normalized() * remaining
-				# Climb cost (GF p.11): the STRICT cap compares flat + climb together. A
-				# candidate that climbs over 3" in one step, or whose climb alone would blow
-				# what the flat cost left of the cap, holds at the last committed point (D5a:
-				# a hard stop only under Strict — non-strict never blocks here).
+				# Charge climb against the same budget, keeping the impassable-step rule strict only.
 				var candidate := MoveLedger.with_final(committed, head)
 				var climb := _climb_report(candidate, _drag_anchor_object)
-				var cap_in := _strict_cap_meters * METERS_TO_INCHES
+				var cap_in := arc_cap * METERS_TO_INCHES
 				var remaining_in := cap_in - MoveLedger.length_inches(candidate)
-				climb_reason = MoveLedger.climb_blocks(climb, remaining_in, true)
+				climb_reason = MoveLedger.climb_blocks(climb, remaining_in, _strict_cap_meters > 0.0)
+				if climb_reason.is_empty() and float(climb["climb_in"]) > maxf(0.0, remaining_in):
+					climb_reason = "over budget"
 				if not climb_reason.is_empty():
 					head = from_pt
 				# MOVE_GAPS D2: the first touch of Difficult terrain shrinks the cap to 6" for the
@@ -2782,20 +2778,14 @@ func _update_drag(screen_pos: Vector2) -> void:
 				# when it was painted, and retrace only erases. Ticket 12: an open core activation
 				# asks the core instead (the whole unit, every drop of this move, the debuff).
 				var difficult_m := _difficult_left()
-				if not _drag_hit_difficult and _strict_cap_meters > difficult_m:
+				if not _drag_hit_difficult and arc_cap > difficult_m:
 					_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
-				if _drag_hit_difficult and _strict_cap_meters > difficult_m:
-					_strict_cap_meters = difficult_m
+				if _drag_hit_difficult and arc_cap > difficult_m:
+					if _strict_cap_meters > 0.0:
+						_strict_cap_meters = difficult_m
 					_movement_cap_meters = difficult_m
 					committed = MoveLedger.truncate_to_length(MoveLedger.with_final(committed, head), difficult_m)
 					head = committed[committed.size() - 1]
-			elif _session_cap and _movement_cap_meters > _difficult_left() \
-					and _drag_touches_difficult(committed, committed[-1], head):
-				_drag_hit_difficult = true
-				_movement_cap_meters = _difficult_left()
-				var origin := Vector2(_drag_anchor_position.x, _drag_anchor_position.z)
-				head = origin + (head - origin).limit_length(_movement_cap_meters)
-				committed = MoveLedger.retrace(_drag_path_points, head, _retrace_tolerance_m())
 			# Commit the (capped) head forward once it has advanced a sample step.
 			if committed.is_empty():
 				committed = PackedVector2Array([head])

@@ -16,6 +16,7 @@ class StubReachCore extends RefCounted:
 	var real: Object = ClassDB.instantiate("NmlCore")
 	var reaches := false
 	var band_in_used := 6.0
+	var invert_probe := false
 	var asked := 0
 	var last_unit := ""
 	var last_target := ""
@@ -39,6 +40,8 @@ class StubReachCore extends RefCounted:
 		return real.charge_vs_board(u, t, band, e)
 	func last_error() -> String: return real.last_error()
 	func plan_unit_step(c: Dictionary, fast: bool, guard: int) -> Dictionary: return real.plan_unit_step(c, fast, guard)
+	func move_difficult(h: int, unit: String, drop: Dictionary) -> Dictionary:
+		return real.move_difficult(h, unit, drop)
 	func unit_move(h: int, unit: String, kind: int, dest: Vector3, target: String, band: float, fast: bool, guard: int,
 			epoch: int, player := false) -> Dictionary:
 		return real.unit_move(h, unit, kind, dest, target, band, fast, guard, epoch, player)
@@ -53,6 +56,9 @@ class StubReachCore extends RefCounted:
 		return {"ok": true, "reaches": false, "band_in_used": band_in_used, "arc_in": band_in_used,
 			"remaining_in": 0.0, "residual_in": 2.0, "failed_clauses": "residual_over_engage",
 			"reason": "executable corridor cannot reach base contact within %.1f\"" % band_in_used}
+	func charge_needs_probe(h: int, unit: String, target: String) -> bool:
+		var needs_probe: bool = real.charge_needs_probe(h, unit, target)
+		return not needs_probe if invert_probe else needs_probe
 	## The gate door: the real core's rule clauses, the corridor from the scripted `charge_reach` verdict above.
 	func charge_gate(h: int, unit: String, target: String, band_in: float, gap_in: float, from: Vector3, to: Vector3,
 			probe: bool, epoch: int) -> Dictionary:
@@ -254,6 +260,29 @@ func test_core_reach_capped_door_judges_the_move_to_point_cap() -> void:
 	var h0: int = core.capture_plain(_board_state(20.0))
 	assert_bool(bool((core.reach_capped(h0, "nobody", 8.0, Vector3.ZERO, Vector3.ONE) as Dictionary).get("ok", true))).is_false()
 	core.release(h0)
+
+
+## Disagree with the nearest pair in both directions. Exercise a borrowed board and a fresh capture.
+func test_charge_gate_passes_the_core_probe_permission_through() -> void:
+	for coincident in [false, true]:
+		var attacker := _unit(2, "Raiders", [Vector3.ZERO])
+		var target := _unit(1, "Guards", [Vector3.ZERO if coincident else Vector3(0.1, 0, 0)])
+		var solo := _controller([attacker, target])
+		var stub := StubReachCore.new()
+		stub.invert_probe = true
+		solo._core_node = stub
+		var h := CoreActivation.capture_sc(solo)
+		assert_int(h).is_not_equal(0)
+		var gap := CoreActivation.melee_gap_in(attacker, target)
+		var gate := CoreActivation.charge_gate(solo, attacker, target, 12.0, gap, h)
+		stub.release(h)
+		assert_bool(gate["ok"]).is_true()
+		assert_bool(gate["probed"]).is_equal(coincident)
+		assert_bool(gate["reachable"]).is_equal(not coincident)
+		assert_str(gate["clause"]).is_equal("corridor" if coincident else "")
+		var why := solo.charge_illegal_why(attacker, target, 12.0)
+		assert_bool(why.contains("corridor")).is_equal(coincident)
+		assert_int(stub.asked).is_equal(2 if coincident else 0)
 
 
 func test_charge_gate_follows_core_over_table_in_both_directions() -> void:

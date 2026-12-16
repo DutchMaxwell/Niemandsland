@@ -210,3 +210,92 @@ func test_declared_split_fires_each_group_at_its_target(timeout := 240000) -> vo
 	assert_str(text).not_contains("fires Rifle at FoeB")
 	assert_bool(shooter.is_activated).is_true()   # completed exactly once, after volley B
 	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
+
+
+func test_shaken_before_split_confirmation_cannot_fire_either_group() -> void:
+	var shooter := _armed(1, "Tank", Vector3.ZERO, ["Rifle", "Cannon"])
+	var a := _armed(2, "FoeA", Vector3(8 * INCH, 0, 0), [])
+	var b := _armed(2, "FoeB", Vector3(0, 0, 8 * INCH), [])
+	await E2EBoot.start_activation(_main, shooter)
+	shooter.is_shaken = true
+	await SoloHarness.split_fire(_main, shooter, a, b, ["Cannon"])
+	assert_bool(shooter.unit_properties.has("shot_round")).is_false()
+	assert_bool(shooter.is_activated).is_false()
+	assert_bool(CoreActivation.session_open(shooter.unit_id)).is_true()
+
+
+func _split_attempt(manual: bool, second_only: bool) -> void:
+	_main.seed_tray_rng(7)
+	_main.opr_army_manager.current_round = 1
+	SoloHarness.fast(_main)
+	SoloHarness.instant(_main)
+	var tank := _armed(1, "Tank", Vector3.ZERO, ["Rifle", "Cannon"])
+	var a := _armed(2, "FoeA", Vector3(8 * INCH, 0, 0), [])
+	var b := _armed(2, "FoeB", Vector3(0, 0, 8 * INCH), [])
+	for foe in [a, b]:
+		foe.is_activated = true
+		var m := foe.models[0] as ModelInstance
+		var body: Node3D = _main.object_manager.spawn_miniature(m.node.global_position, false)
+		body.set_meta("game_unit", foe)
+		m.node.queue_free()
+		m.node = body
+	_armed(1, "Reserves", Vector3(50 * INCH, 0, 0), [])
+	_armed(2, "Watchers", Vector3(-50 * INCH, 0, 0), ["Rifle"])
+	await _runner.simulate_frames(1)
+	await E2EBoot.start_activation(_main, tank)
+	var stamps := []
+	var commits := []
+	_main.human_attack_resolved.connect(func(u: GameUnit, _melee: bool):
+		stamps.append([u.unit_properties.get("shot_round"), u.is_activated]))
+	_main.radial_menu_controller.activation_committed.connect(func(u: GameUnit):
+		if u == tank:
+			commits.append(CoreActivation.last_target))
+	if second_only:
+		await SoloHarness.split_fire(_main, tank, a, b, ["Rifle", "Cannon"])
+	else:
+		await SoloHarness.choose_split(_main, tank, a, ["Cannon"], ["Rifle"])
+		assert_bool(await SoloHarness.click_target(_main, a)).is_true()
+		var esc := InputEventKey.new()
+		esc.keycode = KEY_ESCAPE
+		esc.pressed = true
+		await SoloHarness.targeting_input(_main, esc)
+		assert_object(SoloHarness.targeting_unit(_main)).is_null()
+		assert_bool(CoreActivation.session_open(tank.unit_id)).is_true()
+		assert_array(stamps).is_empty()
+		assert_bool(tank.unit_properties.has("shot_round")).is_false()
+		await SoloHarness.choose_split(_main, tank, a, ["Cannon"], ["Rifle"])
+		assert_bool(await SoloHarness.click_target(_main, b)).is_true()
+		assert_bool(await SoloHarness.click_target(_main, a)).is_true()
+		assert_array(stamps).is_empty()
+		assert_array(commits).is_empty()
+		if manual:
+			b.unit_properties["vengeance_markers"] = 1
+		await SoloHarness.confirm_split(_main)
+	await E2EBoot.settle(get_tree())
+	var text := ""
+	for e in _main.battle_log.entries():
+		text += str(e.text) + "\n"
+	if not second_only:
+		assert_int(text.count("pick a DIFFERENT unit")).is_equal(1)
+		assert_int(text.count("Split fire is declared")).is_equal(1)
+	if not manual:
+		var rifle := text.find("fires Rifle at FoeB" if second_only else "fires Rifle at FoeA")
+		assert_int(rifle).is_greater(-1)
+		assert_int(text.find("fires Cannon at FoeB")).is_greater(rifle)
+	assert_int(text.count("free roll:")).is_equal(1 if manual else 0)
+	assert_array(stamps).contains_exactly([[1, false]])
+	assert_array(commits).contains_exactly([null if manual else (b if second_only else a)])
+	assert_bool(tank.is_activated).is_true()
+	assert_bool(CoreActivation.session_open(tank.unit_id)).is_false()
+
+
+func test_split_pick_cancel_and_confirm() -> void:
+	await _split_attempt(false, false)
+
+
+func test_unsupported_split_gives_one_free_roll() -> void:
+	await _split_attempt(true, false)
+
+
+func test_only_second_group_fires_and_completes() -> void:
+	await _split_attempt(false, true)

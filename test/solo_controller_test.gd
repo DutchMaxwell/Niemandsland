@@ -1303,8 +1303,8 @@ func test_human_attack_completes_activation_unless_pretoggled() -> void:
 	# un-activated and the radial offered a second volley — the double-shoot exploit. Now any resolved
 	# attack consumes the activation; only a pre-toggled unit (AI already replied) is never
 	# double-counted.
-	assert_bool(SoloController.human_attack_completes_activation(false)).is_true()   # survivor OR wiped → complete
-	assert_bool(SoloController.human_attack_completes_activation(true)).is_false()   # pre-toggled → no double count
+	assert_bool(CoreActivation.rules_core().human_attack_completion(false, false, false).activate).is_true()   # survivor OR wiped → complete
+	assert_bool(CoreActivation.rules_core().human_attack_completion(true, false, false).activate).is_false()   # pre-toggled → no double count
 
 
 # === Field-test round 6, finding 6: terrain rest checks use the base OUTER EDGE, not the centre ===
@@ -1338,12 +1338,11 @@ func _weapon(rng: int, rules: Array) -> OPRApiClient.OPRWeapon:
 func test_hold_and_shoot_overlay_names_relentless_or_indirect() -> void:
 	# Solo AI overlays: a Relentless — or (wave 5) Indirect — ranged weapon with an enemy in range
 	# forces Hold-and-shoot; the returned label names the trigger for the decision record.
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Relentless"])], true)).is_equal("Relentless")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], true)).is_equal("Indirect")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["AP(1)"])], true)).is_equal("")
-	# Out of range → no overlay; melee Indirect (range 0) never counts.
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], false)).is_equal("")
-	assert_str(SoloController.hold_and_shoot_rule([_weapon(0, ["Indirect"])], true)).is_equal("")
+	for row in [["Relentless", 24, 24, "Relentless"], ["Indirect", 24, 18, "Indirect"], ["AP(1)", 24, 18, ""],
+			["Indirect", 24, 25, ""], ["Indirect", 0, 18, ""]]:
+		var answer := CoreActivation.solo_hold_instruction(null, [_weapon(row[1], [row[0]])], 24, row[2],
+			AiDecision.Action.ADVANCE, false)
+		assert_str(answer.rule).is_equal(row[3])
 
 
 func test_musician_grants_one_inch_on_move_bands() -> void:
@@ -2313,6 +2312,36 @@ func test_accumulator_joins_the_token_pool_within_12() -> void:
 	assert_bool(names.has("battery")) \
 		.override_failure_message("Spell Accumulator within 12\" must lend its tokens (pool: %s)" % str(names)) \
 		.is_true()
+
+
+## Closest-base measuring (GF/AoF Advanced Rulebook v3.6.0 p.5): a battery 12.5" from the caster by centre sits 11.24" away
+## base to base on the default 16 mm radius bases, so the boost choices list it from the pending closest-base epoch (159)
+## and older records keep the 12.5" centre and refuse it.
+func test_a_battery_within_twelve_by_base_joins_the_lender_choices_from_epoch_159() -> void:
+	var caster := _unit(2, [Vector3.ZERO])
+	caster.unit_id = "caster"
+	caster.unit_properties["special_rules"] = ["Caster(2)"]
+	caster.initialize_caster_points()
+	var battery := _unit(2, [Vector3(12.5 * 0.0254, 0, 0)])
+	battery.unit_id = "battery"
+	battery.unit_properties["special_rules"] = ["Spell Accumulator(3)"]
+	battery.initialize_caster_points()
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {caster.unit_id: caster, battery.unit_id: battery}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	var was := AiActRecorder.rules_epoch
+	var lenders := func(epoch: int) -> Array:
+		AiActRecorder.rules_epoch = epoch
+		return solo._aura_casters(2, caster, caster).map(func(h: Variant) -> String:
+			return ((h as Dictionary)["unit"] as GameUnit).unit_id)
+	var at_159: Array = lenders.call(159)
+	var at_158: Array = lenders.call(158)
+	AiActRecorder.rules_epoch = was
+	assert_array(at_159).override_failure_message("11.24\" by base is inside the battery's 12\": %s" % str(at_159)) \
+		.contains_exactly(["battery"])
+	assert_array(at_158).override_failure_message("older records keep the 12.5\" centre: %s" % str(at_158)).is_empty()
 
 
 func test_spell_conduit_extends_the_cast_origin() -> void:

@@ -130,6 +130,30 @@ func test_ai_placement_shows_single_top_bar_handoff_with_pulse_and_no_toast(time
 	assert_bool(toast_announces).override_failure_message("separate SoloActionToast still shown: %s" % (toast.text if toast != null else "")).is_false()
 
 
+func _order_warnings() -> Array:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool:
+		return str(e.text).contains("Alternate one unit each"))
+
+
+func test_two_placements_in_one_handoff_warn_once_and_stand(timeout := 120000) -> void:
+	_unit(2, "Battle Tank")
+	_unit(2, "Warriors")
+	var walker := _unit(1, "Tripod Walker")
+	var heavy := _unit(1, "Heavy Annihilator")
+	await _begin_solo_deploy(false)
+	_place_on_table(walker, 2.0, -17.0)
+	_place_on_table(heavy, -8.0, -17.0)
+	await _press_deploy_button("✓ Unit placed")
+	assert_int(_main.solo_controller.deploy_pending()).is_equal(1)
+	assert_int(_order_warnings().size()).is_equal(1)
+	assert_bool(_main.get_node("UI").get_children().any(func(c: Node) -> bool:
+		return c is Label and c.is_visible_in_tree() and c.text.contains("You placed 2 units"))).is_true()
+	await _press_deploy_button("✓ Unit placed")
+	assert_str(_toast().text).contains("Nothing new on the table")
+	assert_int(_main.solo_controller.deploy_pending()).is_equal(1)
+	assert_int(_order_warnings().size()).is_equal(1)
+
+
 func test_consecutive_alternating_and_burst_ai_placements_update_and_pulse(timeout := 120000) -> void:
 	# Part 1: Alternating placements — second AI placement replaces the line and pulses again.
 	var _ai1 := _unit(2, "Warriors")
@@ -149,6 +173,7 @@ func test_consecutive_alternating_and_burst_ai_placements_update_and_pulse(timeo
 	# Valid human placement hands to AI -> AI places its second unit -> top bar updates and pulses again.
 	_place_on_table(hu1, -10.0, 18.0)
 	await _press_deploy_button("✓")
+	assert_array(_order_warnings()).is_empty()
 	var second := _last_placed_ai_name()
 	assert_str(second).is_not_equal(first)
 	assert_str(_state_text()).is_equal("NACHTMAHR placed %s - your turn" % second)

@@ -65,6 +65,43 @@ func test_the_reserve_unit_can_be_dragged_while_the_arrival_prompt_stands() -> v
 	await E2EBoot.settle(get_tree())
 
 
+## GF 3.6.1 p.2 Ambush requires over 9". Robot Legions 3.6.1 Infiltrate allows over 3".
+## At the same 5" gap only the ordinary arrival should warn. Neither log can claim a measured clearance.
+func test_a_mixed_reserve_prompt_and_history_give_each_unit_its_own_distance() -> void:
+	var flesh := _reserve_unit("Flesh-Eaters")
+	flesh.unit_properties["special_rules"] = ["Infiltrate"]
+	var lord := E2EBoot.make_unit(_main, 1, "Tri-Scorpion Lord", [Vector3(5, 0, 0)])
+	lord.unit_properties["special_rules"] = ["Hero", "Infiltrate"]
+	lord.unit_properties["attached_to"] = flesh
+	flesh.unit_properties["attached_heroes"] = [lord]
+	var guard := _reserve_unit("Guard")
+	guard.unit_properties["special_rules"] = ["Ambush"]
+	var enemy := E2EBoot.make_unit(_main, 2, "Enemy", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[enemy.unit_id] = enemy
+	var offset := 5.0 * 0.0254 + 2.0 * SeparationChecker.shape_for_model(enemy.models[0]).radius
+	Reserve.open_human_ambush_prompt(_main, 2, [flesh, guard])
+	await _runner.simulate_frames(4)
+	assert_str(Reserve.prompt_text(_main)).contains("Flesh-Eaters (>3\")")
+	assert_str(Reserve.prompt_text(_main)).contains("Guard (>9\")")
+	assert_str(Reserve.prompt_text(_main)).not_contains("tray (>9\"")
+	(flesh.models[0] as ModelInstance).node.global_position = Vector3(offset, 0, 0)
+	(lord.models[0] as ModelInstance).node.global_position = Vector3(offset + 0.05, 0, 0)
+	assert_float(CoreActivation.melee_gap_in(flesh, enemy)).is_equal_approx(5.0, 0.01)
+	Reserve.confirm_placed(_main)
+	await _runner.simulate_frames(4)
+	assert_str(_log_text()).contains("You deploy Flesh-Eaters from Ambush reserve (default distance: >3\"")
+	assert_str(_log_text()).not_contains("Ambush arrivals must be")
+	assert_bool(SoloController.unit_in_reserve(guard)).is_true()
+	Reserve.open_human_ambush_prompt(_main, 2, [guard])
+	await _runner.simulate_frames(4)
+	(guard.models[0] as ModelInstance).node.global_position = Vector3(-offset, 0, 0)
+	Reserve.confirm_placed(_main)
+	await _runner.simulate_frames(4)
+	assert_str(_log_text()).contains("You deploy Guard from Ambush reserve (default distance: >9\"")
+	assert_str(_log_text()).contains("Ambush arrivals must be >9\"")
+	await E2EBoot.settle(get_tree())
+
+
 func test_activate_refuses_a_unit_in_reserve() -> void:
 	var held := _reserve_unit("Flesh-Eaters")
 	var handled: bool = await _main.core_activation_start(held)

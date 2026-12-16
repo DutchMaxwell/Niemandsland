@@ -201,3 +201,117 @@ func test_shrouded_real_volley_gate() -> void:
 	target.unit_properties["faction_folder"] = "dark_brothers"
 	target.unit_properties["special_rules"] = ["Shrouded"]
 	assert_array(_volley_weapons(gunner, target)).not_contains(["Rifle"])
+
+
+## GF Core Rules v3.6.1 pp. 1–2, Advance, Shooting, Aircraft and Indirect.
+## Fix the heading and sight answers, keeping the real flight, retry search and attack dispatch.
+class Pilot extends SoloController:
+	var retries: Array = []
+	var settled: Dictionary
+
+	func _aircraft_heading(_unit: GameUnit, _centre: Vector3, _move_in: float, _weapons: Array) -> Dictionary:
+		return {"dir": Vector2.RIGHT}
+
+	func best_shoot_target_now(unit: GameUnit, held: bool = true) -> GameUnit:
+		var pick := super.best_shoot_target_now(unit, held)
+		retries.append([held, pick])
+		return pick
+
+	func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
+		var live := super._act_aircraft(unit, report)
+		settled = live.duplicate()
+		# _run_ai_shooting erases the previous outcome on entry, before checking the tray.
+		live["volley_fired"] = false
+		return live
+
+
+func test_ready_aircraft_matches_post_move_fire(distance: int, sight: bool, alternate: bool,
+		reach: int, shoot: bool, retry: bool, allowed: bool, test_parameters := [
+			[18, true, false, 18, true, false, true],
+			[20, true, false, 18, true, true, false],
+			[8, false, true, 18, true, true, true],
+			[8, false, false, 18, true, true, false],
+			[8, true, false, 0, false, false, false],
+			[0, true, false, 18, false, false, false],
+		]) -> void:
+	var pilot := Pilot.new()
+	_main.add_child(pilot)
+	pilot.setup(_main.opr_army_manager, null, null, 1, 2)
+	_main.solo_controller = pilot
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	SoloHarness.instant(_main)
+	SoloHarness.auto_saves(_main)
+	var landing := Vector3.RIGHT * 15 * IN2M
+	var plane := _armed(2, "Gunship", [-landing], [{"range": reach}] if reach else [])
+	plane.unit_properties.special_rules = ["Aircraft"]
+	if not sight:
+		plane.source_data.weapons[0].special_rules.append("Indirect")
+	var primary: GameUnit
+	if distance:
+		primary = _armed(1, "Nearest", [landing + Vector3.BACK * distance * IN2M], [])
+	var other := _armed(1, "Other", [landing + Vector3.FORWARD * 12 * IN2M], []) if alternate else null
+	pilot.unit_los_checker = func(_from, to): return sight or to == other
+	# Stop at volley entry. The later flight allowance and passage checks have their own epochs.
+	var tray: DiceTray = _main.dice_roller_control
+	_main.dice_roller_control = null
+	var activated := await SoloHarness.activate_one_ai(_main)
+	_main.dice_roller_control = tray
+	assert_object(activated).is_same(plane)
+	var live := pilot.settled
+	assert_bool(live.shoot).is_equal(shoot)
+	assert_bool(live.can_shoot).is_equal(allowed)
+	assert_bool(live.target == primary).is_true()
+	assert_array(pilot.retries).is_equal([[false, other]] if retry else [])
+	assert_bool(not pilot.last_report.has("volley_fired")).is_equal(allowed)
+	if primary == null:
+		return
+	assert_float(live.dist_in).is_equal_approx(float(distance), 0.001)
+	# The shipped rules use centre distance and a moving waiver, without the ground path's
+	# indirect grant or Cumbersome veto. The retry never replaces the narrated target.
+	var no := func(): return false
+	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(
+		{"action": AiDecision.Action.ADVANCE, "shoot": true, "shoot_range_in": reach},
+		func(): return live.dist_in, pilot.unit_los_checker.bind(plane, primary),
+		CoreActivation.indirect_waives.bind(plane, false), no, no)
+	assert_bool(fire.direct or fire.retry).is_equal(live.shoot)
+	assert_bool(fire.pick).is_equal(retry)
+	assert_bool(fire.direct or (fire.pick and other != null)).is_equal(live.can_shoot)
+
+
+func test_aircraft_direct_permission_after_flight(epoch: int, gap: float, direct: bool, test_parameters := [
+		[158, 17.5, true], [157, 17.5, false], [158, 18.0, true], [158, 18.1, false],
+	]) -> void:
+	var pilot := Pilot.new()
+	_main.add_child(pilot)
+	pilot.setup(_main.opr_army_manager, null, null, 1, 2)
+	pilot.unit_los_checker = func(_from, _to): return true
+	_main.solo_controller = pilot
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	SoloHarness.instant(_main)
+	SoloHarness.auto_saves(_main)
+	var landing := Vector3.RIGHT * 15 * IN2M
+	var plane := _armed(2, "Gunship", [-landing], [{"range": 18}])
+	plane.unit_properties.special_rules = ["Aircraft"]
+	# Two 25 mm bases across the line of fire, with a unit centre exactly 18.5" away.
+	var near := sqrt(pow(gap + 0.025 / IN2M, 2) - 1.0)
+	var positions := [Vector3(1, 0, near), Vector3(-1, 0, 37.0 - near)] if gap == 17.5 else [
+		Vector3(0, 0, gap + 0.025 / IN2M), Vector3(0, 0, gap + 2.0)]
+	var target := _armed(1, "Target", [landing + positions[0] * IN2M, landing + positions[1] * IN2M], [])
+	plane.unit_properties.base_size_round = 25
+	target.unit_properties.base_size_round = 25
+	var saved := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var tray: DiceTray = _main.dice_roller_control
+	_main.dice_roller_control = null
+	var activated := await SoloHarness.activate_one_ai(_main)
+	_main.dice_roller_control = tray
+	var live := pilot.settled
+	var measured := pilot.shoot_reach_gap_in(plane, target, live.dist_in)
+	AiActRecorder.rules_epoch = saved
+	assert_object(activated).is_same(plane)
+	assert_bool(not pilot.last_report.has("volley_fired")).is_equal(gap <= 18.0)
+	if gap == 17.5:
+		assert_float(live.dist_in).is_equal_approx(18.5, 0.0001)
+	assert_float(measured).is_equal_approx(gap, 0.0001)
+	assert_bool(pilot.retries.is_empty()).override_failure_message("Direct permission before fallback").is_equal(direct)
+	assert_bool(live.can_shoot).is_equal(gap <= 18.0)

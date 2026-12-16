@@ -1879,6 +1879,34 @@ pub struct UnitStatic {
     pub unimplemented: Vec<Unimplemented>,
 }
 
+pub struct AuraSource {
+    pub aura: String,
+    pub picks: Vec<String>,
+    pub members: Vec<(bool, Vec<String>)>,
+}
+
+/// AoFS 3.6.1 Beastmen, Piercing Charge Aura. Project the live table without
+/// mutating imported rules. Keep indices so unmarked table values stay intact.
+pub fn live_aura_rules(
+    target: &str, granted: &[String], rules: &[String], sources: impl IntoIterator<Item = AuraSource>,
+) -> (Vec<String>, Vec<usize>) {
+    let mut lost = Vec::new();
+    for source in sources {
+        if !source.picks.iter().any(|id| id == target)
+            || source.members.iter().any(|(alive, names)| *alive && names.contains(&source.aura))
+        {
+            continue;
+        }
+        let base = source.aura.strip_suffix(" Aura").unwrap_or(&source.aura);
+        let mark = format!("{base}{}", crate::rules::AURA_GRANT_MARK);
+        if granted.contains(&mark) && !lost.contains(&mark) {
+            lost.push(mark);
+        }
+    }
+    let keep = (0..rules.len()).filter(|&i| !lost.contains(&rules[i])).collect();
+    (lost, keep)
+}
+
 /// Ordered recipients and the writes still needed for one skirmish aura.
 pub struct BattleAuraPicks {
     pub picks: Vec<String>,
@@ -2752,6 +2780,25 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
             &format!("Fortified Aura: {} picks -> {}", picks.len(), picks.join(", ")),
         );
     }
+}
+
+/// GF 3.6.1 Daemons of Change, Split. The host and joined Heroes are one
+/// destroyed unit. Keep the first active member and its reach for each
+/// distinct printed entry, in discovery order, even after a declined offer.
+pub fn split_entries(
+    members: impl IntoIterator<Item = (Vec<String>, crate::rules::Entry)>,
+) -> Vec<(usize, String, f64)> {
+    let mut entries = Vec::new();
+    for (index, (rules, entry)) in members.into_iter().enumerate() {
+        for raw in rules {
+            if crate::rules::movement_rule_base_name(&raw) == "Split"
+                && !entries.iter().any(|(_, key, _)| key == &raw)
+            {
+                entries.push((index, raw, entry.param_f("place_in", 0.0)));
+            }
+        }
+    }
+    entries
 }
 
 /// A printed rule needs an automating primitive in its own system and faction.
@@ -7671,15 +7718,38 @@ pub struct ActionGate {
     pub rule: String,
 }
 
+/// Solo p. 60, before the planner. The table checks the unit's adjusted reach once,
+/// then visits ranged weapons and their printed rules in order. A later plan may replace Hold.
+pub fn solo_hold_instruction(weapons: &[Weapon], reach_in: i64, distance_in: f64, indirect_enabled: bool,
+    action: i64, shoot: bool) -> ActionGate {
+    if reach_in > 0 && distance_in <= reach_in as f64 {
+        for weapon in weapons.iter().filter(|w| w.range > 0.0) {
+            for label in &weapon.rules {
+                // Same strip_edges and parenthesised qualifier as GameUnit.rule_name_matches.
+                let rule = crate::rules::movement_rule_base_name(label);
+                if rule == "Relentless" || (rule == "Indirect" && indirect_enabled) {
+                    return ActionGate { action: crate::sim::HOLD, shoot: true, rule: rule.to_owned() };
+                }
+            }
+        }
+    }
+    ActionGate { action, shoot, rule: String::new() }
+}
+
 /// The action limits of GF / AoF 3.5.1 p.13 (Immobile, and Artillery below `EPOCH_73_V36`: "may only use Hold
 /// actions") and rules 3.6 SHO-16 Cumbersome (only Hold or an Advance, and no shot after moving) applied to the
 /// AI's picked `action`. A hold-only carrier holds and shoots when `can_shoot` (only when `with_hold`); a Cumbersome
 /// unit keeps an Advance without its shot and any other move becomes a Hold that shoots when `can_shoot`. The
 /// carried name is read in rule order, as the table's log names it; the entry's `hold_only` param (default true)
-/// switches the limit off.
+/// switches the limit off. An Aircraft (GF Core Rules v3.6.1 p. 2: "May only use Advance actions ... (even if
+/// Shaken)") always Advances and comes first; a `shaken` one stays idle (p. 1 Shaken: "Must stay idle"), so no shot.
+#[allow(clippy::too_many_arguments)]
 pub fn action_gate(reg: &mut Registries, p: &Profile, rules_epoch: u32, action: i64, shoot: bool, can_shoot: bool,
-    with_hold: bool) -> ActionGate {
+    with_hold: bool, shaken: bool) -> ActionGate {
     use crate::sim::{ADVANCE, HOLD};
+    if unit_rule_active(reg, p, "Aircraft") {
+        return ActionGate { action: ADVANCE, shoot: shoot && !shaken, rule: "Aircraft".to_string() };
+    }
     let artillery_holds = !rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
     let hold_rule = p.special_rules.iter().find_map(|r| {
         if rule_name_matches(r, "Immobile") {

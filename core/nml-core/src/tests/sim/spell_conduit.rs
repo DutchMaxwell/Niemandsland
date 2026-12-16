@@ -21,6 +21,39 @@ use crate::spell::cast_success_chance;
     use crate::acts::{EPOCH_7_TABLE_RULES, EPOCH_8_PLANNER_MENU};
     use crate::rules::{Spell, SpellModifier};
 
+    #[test]
+    fn table_spell_targets_follow_roster_order_and_sample_only_required_sight() {
+        use crate::combat::ContactBase;
+        use crate::sim::{TableCast, SpellUnit, table_spell_targets};
+        let radius = (0.375 - 12.0 * crate::IN2M) / 2.0;
+        let unit = |side, x| SpellUnit { side, alive: true,
+            bases: vec![ContactBase { at: [x, 0.0, 0.0], foot: crate::geom::Footprint::Round(radius) }],
+            ..Default::default() };
+        let mut rows = vec![unit(2, 0.75), unit(1, 0.0), unit(1, 0.375), unit(2, -0.375),
+            unit(2, 0.751), unit(1, -0.375), unit(2, 0.2), unit(2, 0.1), unit(2, 0.0)];
+        let edge = crate::combat::contact_gap_in(&rows[1].bases, &rows[2].bases, Some(3.0)).0;
+        rows[2].conduit_in = Some(edge);
+        rows[5].conduit_in = Some(12.0);
+        rows[5].reserve = true;
+        rows[6].attached = true;
+        rows[7].reserve = true;
+        rows[8].alive = false;
+        let mut cast = TableCast { caster: 1, own: 1, other: 2, friendly: false, range_in: edge, needs_los: false, epoch: 72 };
+        let mut seen = Vec::new();
+        assert_eq!(table_spell_targets(&rows, &cast, |o, t| { seen.push((o, t)); o == 2 }), [0]);
+        assert_eq!(seen, [(2, 0), (1, 3)]);
+        cast.epoch = 73;
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| panic!("sight waived")), [0, 3]);
+        cast.needs_los = true;
+        assert!(table_spell_targets(&rows, &cast, |_, _| false).is_empty());
+        rows[2].conduit_in = Some(11.999);
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [3]);
+        rows[2].conduit_in = Some(edge);
+        cast.friendly = true;
+        cast.range_in = 0.0;
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| panic!("self")), [1, 2]);
+    }
+
     /// One 12" damage bolt, threshold 2 — the PR 1 fixture's damage spell.
     fn bolt() -> Spell {
         Spell {
@@ -295,3 +328,44 @@ use crate::spell::cast_success_chance;
             "at rules_epoch 8 the eligible conduit is the only cast origin"
         );
     }
+
+#[test]
+fn table_conduit_takes_the_first_ready_source_at_the_exact_base_gap() {
+    let edge = TableConduit {
+        caster: false, alive: 1, reserve: false, gap_in: 12.0, range_in: 12.0,
+        shaken: true, needs_steady: true, casting_mod: 1,
+    };
+    let ready = TableConduit { shaken: false, casting_mod: 2, ..edge };
+    let rows = [
+        TableConduit { caster: true, ..edge }, TableConduit { alive: 0, ..edge },
+        TableConduit { reserve: true, ..edge }, TableConduit { gap_in: 12.000001, ..edge },
+        edge, edge, ready, edge, ready,
+    ];
+    assert_eq!(table_conduit(&rows), (Some((6, 2)), vec![4, 5]));
+    assert_eq!(table_conduit(&rows[..6]), (None, vec![4, 5]));
+    let optional = TableConduit { needs_steady: false, ..edge };
+    assert_eq!(table_conduit(&[optional, ready]), (Some((0, 1)), vec![]));
+}
+
+/// Spec "Cast origin through a conduit": only a steady conduit reaches the enemy, and the conduit is R + 0.5 from the
+/// caster by centre and R - 0.5 by base (GF/AoF Advanced Rulebook v3.6.0 p.5, 0.5" radius bases). From
+/// `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the caster casts through it; the epoch below keeps the centre and casts
+/// nothing.
+#[test]
+fn a_conduit_within_its_reach_by_base_is_a_cast_origin_from_epoch_159() {
+    use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+    let reach = conduit_bearer("c1", CLOSEST).spell_conduit_reach_in;
+    assert!(reach > 0.0, "the registry gives Spell Conduit a reach");
+    let board = |epoch: u32| {
+        let at = reach + 0.5;
+        let (mut st, statics) = conduit_line(at + 12.0, Some((at, true)), None, epoch);
+        st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);
+        (st, statics)
+    };
+    let (st, statics) = board(CLOSEST);
+    let next = run(&st, &statics, CLOSEST);
+    assert!(damage(&next) > 0.0 && logged(&next, "c1"), "the conduit is the origin: {:?}", next.cast_events);
+    let (st, statics) = board(CLOSEST - 1);
+    let next = run(&st, &statics, CLOSEST - 1);
+    assert_eq!((next.casts[0], damage(&next)), (2, 0.0), "older records keep the centre: no origin, no cast");
+}

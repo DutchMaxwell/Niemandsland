@@ -82,19 +82,21 @@ func test_detector_flags_text_and_passes_empty() -> void:
 
 
 func test_the_guard_sees_the_shipped_files() -> void:
-	# Not vacuous: all 12 boards, the 3 army files and the 4 arena lists are in scope.
+	# Count the original boards here. The deployment suite requires each practice path.
+	# The content check below still scans every shipped file.
 	var files := _shipped_files()
-	var boards := 0
+	var classic_boards := 0
 	var armies := 0
 	var arenas := 0
 	for f in files:
 		if (f as String).begins_with(ARENA_DIR):
 			arenas += 1
 		elif (f as String).ends_with(".nml"):
-			boards += 1
+			if not (f as String).get_file().begins_with("p_"):
+				classic_boards += 1
 		else:
 			armies += 1
-	assert_int(boards).is_equal(12)
+	assert_int(classic_boards).is_equal(12)
 	assert_int(armies).is_equal(3)
 	assert_int(arenas).is_equal(4)
 

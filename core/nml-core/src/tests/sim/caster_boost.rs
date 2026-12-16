@@ -278,3 +278,82 @@ use super::*;
         cast_phase(&statics, &mut st, 0, &los, epoch(48), None);
         assert_eq!(st.casts[0], 8, "two tokens lift 4+ -> 2+, the clamp ends the spend");
     }
+
+    #[test]
+    fn spell_lenders_mark_a_member_seen_before_reach_and_sight_but_after_host_checks() {
+        let cell = SpellLender { id: 1, tokens: 2, d: 12.0, live: true, host_live: true, battery: true, ..Default::default() };
+        let dual = SpellLender { id: 2, caster: true, blocked: true, d: 18.0, ..cell };
+        let rows = [
+            SpellLender { held: true, ..cell }, SpellLender { host_live: false, ..cell }, cell,
+            SpellLender { same: true, ..cell }, dual, SpellLender { id: 3, d: 12.01, ..cell },
+            SpellLender { id: 3, ..cell }, SpellLender { id: 4, d: 18.01, ..dual },
+            SpellLender { id: 5, blocked: true, ..cell }, SpellLender { id: 6, live: false, ..dual },
+            SpellLender { id: 7, battery: false, ..cell }, SpellLender { id: 8, tokens: 0, ..dual },
+        ];
+        let mut asked = vec![];
+        assert_eq!(spell_lenders(&rows, 0, 18.0, 72, |i| { asked.push(i); i == 4 }), [4]);
+        assert_eq!(asked, [2, 4]);
+        assert_eq!(spell_lenders(&rows, 0, 18.0, 73, |_| panic!("no sight gate")), [2, 4]);
+        assert_eq!(spell_lenders(&rows, 1, 17.0, 73, |_| false), Vec::<usize>::new());
+    }
+
+    /// Closest-base measuring (GF/AoF Advanced Rulebook v3.6.0 p.5): every model on a 0.5" radius base, so a
+    /// centre distance of 18.5" is a base gap of 17.5".
+    fn half_inch_bases(st: &mut State) {
+        st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);
+    }
+
+    /// Spec "Spell target": the only enemy in reach is 18.5" from the caster by centre and 17.5" by base, so the
+    /// 18" bolt targets it from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and
+    /// finds no target.
+    #[test]
+    fn an_enemy_within_reach_by_base_but_not_by_centre_is_a_spell_target_from_epoch_159() {
+        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        let board = || {
+            let (mut st, statics) = lone_caster();
+            half_inch_bases(&mut st);
+            st.positions[2] = vec![[40.0 * IN2M, 0.0, 0.0]];
+            st.positions[3] = vec![[18.5 * IN2M, 0.0, 0.0]];
+            (st, statics)
+        };
+        let targets = |st: &State| st.cast_events.iter().filter_map(|e| e["target"].as_str().map(String::from)).collect::<Vec<_>>();
+        let (mut st, statics) = board();
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST), None);
+        assert_eq!(targets(&st), ["bh"], "17.5\" by base is inside the 18\" reach: {:?}", st.cast_events);
+        let (mut st, statics) = board();
+        cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST - 1), None);
+        assert!(targets(&st).is_empty(), "older records keep the 18.5\" centre: {:?}", st.cast_events);
+    }
+
+    /// Spec "Caster boost": an allied caster holding a token 18.5" from the caster by centre and 17.5" by base
+    /// spends it on the boost from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`, and keeps it below.
+    #[test]
+    fn an_allied_caster_within_the_aura_by_base_boosts_from_epoch_159() {
+        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        let board = || {
+            let (mut st, mut statics) = caster_and_battery();
+            half_inch_bases(&mut st);
+            st.positions[1] = vec![[-18.5 * IN2M, 0.0, 0.0]];
+            statics[1] = UnitStatic { is_caster: true, casts_per_round: 2, ..UnitStatic::default() };
+            (st, statics)
+        };
+        let (mut st, statics) = board();
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST), None);
+        assert_eq!(st.casts[1], 1, "the helper 17.5\" away by base lends its token: {:?}", st.casts);
+        let (mut st, statics) = board();
+        cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST - 1), None);
+        assert_eq!(st.casts[1], 2, "older records keep the 18.5\" centre: {:?}", st.casts);
+    }
+
+    /// Spec "Table lender choices": the table sends both measures per row; a battery 12.5" away by centre and 11.5"
+    /// by base lends from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` and not below, and nearest-first follows the gap.
+    #[test]
+    fn spell_lenders_measure_the_base_gap_from_epoch_159() {
+        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        let cell = SpellLender { id: 1, tokens: 1, d: 12.5, gap: 11.5, live: true, host_live: true, battery: true, ..Default::default() };
+        let near = SpellLender { id: 2, d: 12.0, gap: 11.9, ..cell };
+        assert_eq!(spell_lenders(&[near, cell], 0, 18.0, CLOSEST, |_| true), [1, 0]);
+        assert_eq!(spell_lenders(&[near, cell], 0, 18.0, CLOSEST - 1, |_| true), [0]);
+    }
