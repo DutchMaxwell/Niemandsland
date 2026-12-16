@@ -281,6 +281,9 @@ struct PlaceQuery {
     /// Per-base Scout flags (`NmlCore.deploy_scout`), parallel to `enemy` (empty = all `false`; mismatched length fails closed).
     #[serde(default)]
     enemy_scouts: Vec<bool>,
+    /// Per-base Vanguard flags (`NmlCore.deploy_unit_kind`), parallel to `enemy` (empty = all `false`; mismatched length fails closed).
+    #[serde(default)]
+    enemy_vanguards: Vec<bool>,
     objectives: Vec<[f64; 2]>,
     /// The table's size in feet: the board's extent when no terrain line rides along.
     table_ft: [f64; 2],
@@ -329,8 +332,15 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
     if !q.enemy_scouts.is_empty() && q.enemy_scouts.len() != q.enemy.len() {
         return Err(format!("enemy_scouts length {} != enemy length {}", q.enemy_scouts.len(), q.enemy.len()));
     }
+    if !q.enemy_vanguards.is_empty() && q.enemy_vanguards.len() != q.enemy.len() {
+        return Err(format!("enemy_vanguards length {} != enemy length {}", q.enemy_vanguards.len(), q.enemy.len()));
+    }
     let enemies: Vec<DeployEnemyBase> = q.enemy.iter().enumerate()
-        .map(|(i, b)| DeployEnemyBase { base: disc(b), scout: q.enemy_scouts.get(i).copied().unwrap_or(false) })
+        .map(|(i, b)| DeployEnemyBase {
+            base: disc(b),
+            scout: q.enemy_scouts.get(i).copied().unwrap_or(false),
+            vanguard: q.enemy_vanguards.get(i).copied().unwrap_or(false),
+        })
         .collect();
     let objectives: Vec<(f64, f64)> = q.objectives.iter().map(|o| (o[0], o[1])).collect();
     let (p, events) = deploy_turn_for_enemies(&spec, q.section, &Rect::new(q.zone[0], q.zone[1], q.zone[2], q.zone[3]),

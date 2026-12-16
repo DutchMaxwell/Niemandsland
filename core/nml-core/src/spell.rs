@@ -179,6 +179,13 @@ pub fn cast_payment(
     Ok(debits)
 }
 
+/// GF v3.6.1 p.2, Caster(X): "spend as many tokens as the spell's value to try casting". The price of one attempt
+/// before the picker or the boost pool opens: the caster's tokens left after paying `threshold` (the spell's value),
+/// or `None` when it holds fewer. The left tokens are what the caster itself can still lend to its own boost.
+pub fn cast_price(tokens: i64, threshold: i64) -> Option<i64> {
+    (tokens >= threshold).then(|| tokens - threshold)
+}
+
 /// `AiSpell.plan_boost` ai_spell.gd:328-339, ported as-is (the caster side
 /// plans its boost BLIND to the counter — the table's own call shape,
 /// solo_controller.gd:4363, `plan_boost(boost_value, boost_pool, 0,
@@ -609,6 +616,15 @@ mod tests {
         assert!(caster_rule_active(true, false, false, true, false));
         assert_eq!(cast_sides(2, None, &[3, 0, 3, 1, 2]), (2, vec![1, 3]));
         assert_eq!(cast_sides(0, Some((1, 3)), &[]), (1, vec![3]));
+    }
+
+    /// GF v3.6.1 p.2 Caster: one token short refuses, an exact pool leaves nothing to lend, a spare token stays.
+    #[test]
+    fn cast_price_refuses_one_short_and_leaves_the_rest() {
+        assert_eq!(cast_price(1, 2), None);
+        assert_eq!(cast_price(2, 2), Some(0));
+        assert_eq!(cast_price(3, 1), Some(2));
+        assert_eq!(cast_price(0, 0), Some(0));
     }
 
     #[test]
