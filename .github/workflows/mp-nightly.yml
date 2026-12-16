@@ -15,13 +15,46 @@ env:
   GODOT_VERSION: "4.6"
 
 jobs:
+  core-linux:
+    name: Build core for the MP job
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build core extension (NmlCore)
+        uses: ./.github/actions/build-core-extension
+        with:
+          target: linux
+          debug-symbols: "false"
+          cache-shared-key: export-linux
+
+      - name: Upload the core library for the MP job
+        uses: actions/upload-artifact@v4
+        with:
+          name: nml-core-linux-mp
+          path: core/target/release/libnml_core_godot.so
+          retention-days: 1
+          if-no-files-found: error
+
   soak:
+    needs: core-linux
     name: Headless 2-client soak + fault matrix
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Download the core library (Build core for the MP job)
+        uses: actions/download-artifact@v4
+        with:
+          name: nml-core-linux-mp
+          path: core/target/release
+
+      - name: Install the core extension manifest
+        run: touch core/target/.gdignore && bash core/install_gdextension.sh && test -f core/nml_core.gdextension
 
       - name: Setup Godot
         uses: ./.github/actions/setup-godot
@@ -37,7 +70,21 @@ jobs:
         run: pip install -r relay/requirements.txt
 
       - name: Import project (generates .godot/)
-        run: godot --headless --editor --quit --path . || true
+        run: godot --headless --editor --quit --path .
+
+      # The peers must have NmlCore: fail here, before the long run, when the class is absent.
+      - name: Gate - NmlCore loads in the MP job
+        run: |
+          godot --headless --path . -s res://tools/core_dormant_check.gd 2>&1 | tee /tmp/core_load.log
+          python3 - <<'PY'
+          import json, sys
+          lines = [l for l in open("/tmp/core_load.log") if "NML_DORMANT_CHECK " in l]
+          data = json.loads(lines[0].split("NML_DORMANT_CHECK ", 1)[1]) if lines else {}
+          if data.get("class_present") is not True:
+              print("::error::NmlCore did not load in the MP job")
+              sys.exit(1)
+          print("OK: NmlCore loaded in the MP job (class_present True)")
+          PY
 
       - name: Soak — synthetic happy-path (no faults)
         run: python test/mp/run_soak.py --godot godot --duration 120 --workload synthetic

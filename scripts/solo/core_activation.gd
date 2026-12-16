@@ -446,6 +446,7 @@ const MAX_STEPS := 64
 ## on purpose: naming the ObjectManager class here made every `-s` tool that reaches this file (arena_match,
 ## core_dormant_check) compile object_manager.gd and its scene-side chain before the autoloads exist, which died with
 ## "Identifier not found: GraphicsSettings". test/one_core/core_activation_object_manager_parity_test.gd pins the match.
+const CAP_OFF := 0
 const CAP_ADVANCE := 1
 const CAP_RUSH := 2
 const CAP_CHARGE := 3
@@ -2007,6 +2008,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var r: Dictionary = await drive(main, h, unit, t, true, Callable(), false, beat if shows or dice > 0 else Callable(), cx)
 	_beat_actor = null
 	if str(r["step"]) == "done":
+		if r.has("volley_fired"):
+			report["volley_fired"] = r["volley_fired"]
 		if st["first"] and dice > 0:
 			_dangerous_mismatch(unit, dice, "it threw no die")
 		ai_runs += 1
@@ -2153,7 +2156,11 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	var paid_entry := {"t": "paid", "start": true, "dangerous": paid, "beats": paid}
 	if report.has("core_surprise"):
 		paid_entry["surprise"] = false   # the body left the Surprise Attack burst to this call (absent = `start`)
-	return [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}, intent]
+	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}]
+	if intent.has("teleport") and report.has("teleport_space"):
+		tape.append(report["teleport_space"])
+	tape.append(intent)
+	return tape
 
 
 ## Rule primitives of the pre-attack beats resolved by the rules core on a taken AI activation (`main.gd` beats guard).
@@ -2621,6 +2628,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 	var prev := str((shots[clampi(n - 1, 0, shots.size() - 1)]["profile"] as Dictionary).get("name", "weapon"))
 	if ev == "throw" and kind == "attack":
 		if n == 0:
+			# One snapshot per target, after any opening effects. Failed saves can multiply or be ignored.
+			st["wounds_before"] = main._solo_unit_wounds_now(target)
 			st["announce"] = main._solo_show_attack_announce(unit, target, "fires at", false)
 			main._solo_show_fan_for_unit(unit)
 			await main._solo_stage_phase("Declaration", SoloController.Pace.ANNOUNCE)
@@ -2649,7 +2658,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 			st["result"] = true
 			main._solo_clear_announce(st["announce"])
 			main._solo_clear_auto_fan()
-			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], st["landed"],
+			var dealt := maxi(0, int(st.get("wounds_before", 0)) - int(main._solo_unit_wounds_now(target)))
+			await main._solo_show_outcome(CoreActivation.volley_outcome(target, st["hits"], dealt,
 				int(st["before"]) - main._solo_combined_alive(target)))
 			await main._solo_stage_phase("Result")
 		if ev == "done" and int(st["landed"]) > 0:
@@ -2665,8 +2675,8 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 ## P4.D-41: the outcome sentence the AI volley toast shows, moved verbatim out of the table so the core door owns it.
 ## DN-2: the table's wrapper is gone; the AI volley resolver asks this sentence itself.
 static func volley_outcome(target: GameUnit, hits: int, wounds: int, lost: int) -> String:
-	return "%s: %d hit%s → %d wound%s land — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
-		wounds, ("" if wounds == 1 else "s"), target.get_name(), lost, ("" if lost == 1 else "s")]
+	return "%s: %d hit%s → %d %s — %s loses %d model%s" % [target.get_name(), hits, ("" if hits == 1 else "s"),
+		wounds, ("wound lands" if wounds == 1 else "wounds land"), target.get_name(), lost, ("" if lost == 1 else "s")]
 
 
 ## Step 38b / volley_shots DOOR: the weapons of a human volley as `_present_human` shows them, {member, profile}, in the
@@ -2717,6 +2727,20 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 		profile["attacks"] = int(shot["attacks"])
 		out.append({"member": member, "profile": profile, "attacks": int(shot["attacks"]), "why": str(shot["why"])})
 	return out
+
+
+## A hover asks only about the open activation. The actual shot still checks its target.
+static func rush_shot_refusal(main, unit: GameUnit) -> String:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	var s: Dictionary = _sessions.get(host.unit_id, {})
+	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
+		return ""
+	var core: Object = main.solo_controller._core_node_ready()
+	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), s["transcript"])
+	if not verdict.get("ok", false):
+		push_error("rush_shot_refusal: %s" % verdict.get("reason", "missing verdict"))
+		return ""
+	return str(verdict["reason"])
 
 
 ## Shoot-target DOOR: whether `unit` may shoot `target` is the core's answer - the volley_shots record of the unit's open
@@ -4311,18 +4335,21 @@ static func regroup(main, gu: GameUnit, fell: ModelInstance) -> bool:
 ## UX-19 mixed refusal, the once-per-round stamp and the move are the core's (`sim.rs` `tray_hit_and_run`). The step's
 ## positions land with the table's own writer; the refusal line goes to `SoloController.last_hit_and_run_note`. True = the
 ## unit stepped. `after_shoot` = the trigger leg (true after a volley, false after melee).
-static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool) -> bool:
+static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, attacked := true) -> bool:
 	sc.last_hit_and_run_note = ""
 	var h := capture_sc(sc)
 	if h == 0:
 		return false
 	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.hit_and_run(h, gu.unit_id, after_shoot)
+	var r: Dictionary = core.hit_and_run(h, gu.unit_id, after_shoot, attacked)
 	core.release(h)
 	if not bool(r.get("ok", false)):
 		push_error("hit_and_run: the core refused %s: %s" % [gu.get_name(), r.get("reason", "")])
 		return false
-	if bool(r.get("mixed", false)):
+	if r.has("refusal"):
+		var rule := sc._hit_and_run_pick(gu, after_shoot)
+		sc.last_hit_and_run_note = "%s: %s stays put - %s" % [rule if not rule.is_empty() else r["rule"], gu.get_name(), r["refusal"]]
+	elif bool(r.get("mixed", false)):
 		sc.last_hit_and_run_note = "Hit & Run: %s stays put - not every model in the unit has the rule" % gu.get_name()
 	if not bool(r.get("moved", false)):
 		return false

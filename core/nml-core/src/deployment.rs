@@ -5061,6 +5061,27 @@ pub fn arrival_stamp(origin: &str, origin_round: i64, rules_epoch: u32) -> i64 {
     origin_round
 }
 
+pub struct RuleUnitCreation<'a> {
+    pub origin: &'a str,
+    pub round: i64,
+    pub arrived: i64,
+    pub activated: bool,
+}
+
+/// GF v3.6.1 Alien Hives, Spawn (living model) and Daemons of Change, Split (last casualty).
+/// The placement solver or hand ghost already checked the 6" circle. A missing profile has
+/// size zero. Only a complete, accepted formation can enter play and receive an arrival stamp.
+pub fn rule_unit_creation(
+    origin: &str, anchor_alive: bool, profile_size: i64, accepted: bool, placed: usize, round: i64, rules_epoch: u32,
+) -> Option<RuleUnitCreation<'_>> {
+    if !matches!((origin, anchor_alive), ("spawn", true) | ("split", false))
+        || !accepted || profile_size <= 0 || placed != profile_size as usize
+    {
+        return None;
+    }
+    Some(RuleUnitCreation { origin, round, arrived: arrival_stamp(origin, round, rules_epoch), activated: false })
+}
+
 /// One placed base for `deploy_break`: world metres, its scalar radius (the zone and edge tests) and its true shape
 /// (round, or an oval's semi-axes and yaw: the Scout gap is measured base edge to base edge).
 #[derive(Debug, Clone, Copy)]
@@ -5156,6 +5177,15 @@ pub fn deploy_order_break(scout: bool, waiting_non_scouts: u32, slot: u8, first_
     }
     let ahead = u32::from(slot == first_slot);
     (mine > theirs + ahead && other_waiting).then_some(OrderBreak::OutOfTurn { mine, theirs })
+}
+
+/// GF 3.6.1 p. 1, Deployment. The table distinguishes a tray from a
+/// placed formation by its live centre. Rect2 includes only the low edges.
+/// Without a spawned living model there is no evidence to hold the start.
+pub fn formation_off_table(pts: &[[f32; 2]], origin: [f32; 2], size: [f32; 2]) -> bool {
+    if pts.is_empty() { return false; }
+    let centre = anchor_of(pts);
+    !(0..2).all(|i| centre[i] >= origin[i] && centre[i] < origin[i] + size[i])
 }
 
 /// One unit as the start gate sees it (`deploy_start_refusal`).
@@ -5558,8 +5588,8 @@ pub struct ArrivalBreach {
     pub repel: bool,
 }
 
-/// D7 (M5) — which ring a human Ambush arrival breaches worst. `own_in` is the arriver's ring (GF v3.6 p.13 Ambush
-/// "over 9" away from enemy units", Infiltrate "over 3""), `enemies` one `(gap_in, repel_in)` per enemy unit on the
+/// D7 (M5) — which ring a human Ambush arrival breaches worst. `own_in` is the arriver's ring (GF/AoF Core Rules 3.6.1 p.2
+/// Ambush "over 9" away from enemy units", Infiltrate "over 3""), `enemies` one `(gap_in, repel_in)` per enemy unit on the
 /// table: its nearest base-to-base gap (infinite = no pair) and its Repel Ambushers ring ("Enemy units using Ambush
 /// must be set up over 12" away from this model's unit"; 0 = none). Each enemy needs the wider of the two rings; the
 /// breach that falls shortest of its ring wins, the first on a tie. `None` = no ring breached. A human breach is
@@ -5567,9 +5597,13 @@ pub struct ArrivalBreach {
 pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBreach> {
     let mut worst: Option<ArrivalBreach> = None;
     for &(gap_in, repel_in) in enemies {
-        let need = own_in.max(repel_in);
+        let ring = own_in.max(repel_in);
+        // The table converts metres back to inches. Restore a whole-inch ring only on an exact
+        // round trip (e.g. 12 becomes 11.999999999999998). Never round the measured gap.
+        let whole = ring.round();
+        let need = if whole * crate::IN2M / crate::IN2M == ring { whole } else { ring };
         let deeper = worst.is_none_or(|w| need - gap_in > w.ring_in - w.gap_in);
-        if gap_in < need && deeper {
+        if gap_in <= need && deeper {
             worst = Some(ArrivalBreach { gap_in, ring_in: need, repel: repel_in > own_in });
         }
     }

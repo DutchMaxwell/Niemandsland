@@ -6,6 +6,7 @@ extends RefCounted
 
 ## Step shape: {id: String, text: String, rule: String ("p.5" or ""), all: Array} — `all` is the
 ## LessonChecks.passes() check list that completes this step.
+## Optional pulse tags name the focus unit first and the explicit target, if any, second.
 const _S01_STEPS := [
 	{"id": "camera_turn", "text": "Hold the right mouse button on empty ground and drag to turn the camera.",
 		"rule": "", "all": [{"check": "camera_turned", "args": {"deg": 20}}]},
@@ -50,22 +51,27 @@ const _S03_STEPS := [
 
 const _S04_STEPS := [
 	{"id": "bands", "text": "Select Alpha Squad (starts on the left) and press M. The rings show Advance 6\" and Rush 12\".",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "flag", "args": {"key": "bands"}}]},
 	{"id": "activate_alpha", "text": "Select Alpha Squad (starts on the left). Press Activate on its card before moving.",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
 	{"id": "advance_alpha", "text": "Press Advance in the Movement row, then drag Alpha Squad (starts on the left) up to 6\".",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 1}},
 			{"check": "unit_moved", "args": {"tag": "alpha", "inches": 1.0}}]},
 	{"id": "cancel_alpha", "text": "Changed your mind? Press Cancel on the card: until you roll a die, the unit goes back to where it started.",
 		"rule": "", "all": [{"check": "counter_grew", "args": {"key": "log:cancel"}}]},
 	{"id": "end_alpha", "text": "Activate Alpha Squad (starts on the left) again. Advance up to 6\" and press End activation. The unit has now acted.",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [
 			{"check": "unit_moved", "args": {"tag": "alpha", "inches": 1.0}},
 			{"check": "tag_flag", "args": {"key": "activated", "tag": "alpha", "value": true}}]},
 	{"id": "ai_turn", "text": "Now NACHTMAHR activates one unit — turns alternate, one unit each.",
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "activated", "tag": "target", "value": true}}]},
 	{"id": "rush_bravo", "text": "Activate Bravo Squad (starts on the right). Press Rush in the Movement row, drag it more than 6\" (up to 12\") and press End activation. A rushing unit may not shoot.",
+		"pulse": ["bravo"],
 		"rule": "", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 2}},
 			{"check": "unit_moved", "args": {"tag": "bravo", "inches": 6.5}},
@@ -77,26 +83,33 @@ const _S04_STEPS := [
 
 const _S05_STEPS := [
 	{"id": "card", "text": "Right-click Alpha Squad and open its card: the Heavy Rifle shoots 18\".",
+		"pulse": ["alpha"],
 		"rule": "p.5", "all": [{"check": "flag", "args": {"key": "card_presented"}}]},
 	{"id": "activate_alpha", "text": "Shooting is part of an activation: press Activate on Alpha Squad's card.",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
 	{"id": "shoot", "text": "Right-click Alpha Squad, choose Shoot, click the nearer Warriors squad: the Heavy Rifle reaches 18\". The volley ends the activation.",
+		"pulse": ["alpha", "target"],
 		"rule": "p.5", "all": [{"check": "counter_grew", "args": {"key": "shoot:alpha"}}]},
 	{"id": "read_log", "text": "Read the log: hits roll against Quality, the enemy blocks with Defense.",
 		"rule": "p.8", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
 	{"id": "blocked", "text": "Activate Alpha Squad again and try to shoot the Guardians behind the containers. The Guardians are in range, but the containers block line of sight.",
+		"pulse": ["alpha", "blocked"],
 		"rule": "p.5", "all": [{"check": "counter_grew", "args": {"key": "log:nolos"}}]},
 ]
 
 
 const _S06_STEPS := [
 	{"id": "activate_alpha", "text": "A charge is part of an activation: select Alpha Squad and press Activate on its card.",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
 	{"id": "charge", "text": "Charge: press Charge in the Movement row, then drag Alpha Squad into base contact with the enemy squad (within 1\").",
+		"pulse": ["alpha"],
 		"rule": "p.9", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 3}},
 			{"check": "gap_at_most", "args": {"tag": "target", "inches": 1.0}}]},
 	{"id": "fight", "text": "Right-click Alpha Squad, choose Fight, click the enemy squad. The fight ends the activation.",
+		"pulse": ["alpha"],
 		"rule": "", "all": [{"check": "counter_grew", "args": {"key": "melee:alpha"}}]},
 	{"id": "pile_in", "text": "The charged squad piles in up to 3\" — read the log, then press Continue.",
 		"rule": "p.9", "all": [
@@ -115,8 +128,10 @@ const _S06_STEPS := [
 
 const _S08_STEPS := [
 	{"id": "activate_alpha", "text": "Moving is part of an activation: select Alpha Squad and press Activate on its card.",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
 	{"id": "move_forest", "text": "Advance: press Advance in the Movement row, then drag Alpha Squad into the forest ahead. Forests are difficult terrain: no model moves more than 6\".",
+		"pulse": ["alpha"],
 		"rule": "p.12", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 1}},
 			{"check": "tag_terrain_is", "args": {"tag": "alpha", "type": 2}}]},
@@ -125,6 +140,7 @@ const _S08_STEPS := [
 	{"id": "cover", "text": "The enemy stands inside a forest: most of it is in cover, so it gets +1 to its Defense rolls against shooting, then press Continue.",
 		"rule": "p.12", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
 	{"id": "shoot_cover", "text": "Alpha Squad's activation is still open, so shoot the enemy in cover and watch the +1 in the log.",
+		"pulse": ["alpha"],
 		"rule": "p.12", "all": [{"check": "counter_grew", "args": {"key": "shoot:alpha"}}]},
 	{"id": "dangerous", "text": "Dangerous terrain is a hazard on the table: the whole unit takes one test, rolling one die per wound it has left, and a 1 wounds it. Read the rule, then press Continue.",
 		"rule": "p.12", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
@@ -135,17 +151,21 @@ const _S08_STEPS := [
 
 const _S07_STEPS := [
 	{"id": "shaken_idle", "text": "Charlie Squad carries an S token: Shaken units must spend their activation idle.",
+		"pulse": ["shaken"],
 		"rule": "p.10", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
 	{"id": "tough_half", "text": "Open the Nachtmahr Leader card: a single Tough(3) model with 2 of 3 wounds lost counts as at half strength, then press Continue.",
+		"pulse": ["tough"],
 		"rule": "p.10", "all": [
 			{"check": "tag_flag", "args": {"tag": "tough", "key": "card_presented", "value": true}},
 			{"check": "counter_grew", "args": {"key": "continue"}}]},
 	{"id": "recover", "text": "Select Charlie Squad, press Activate and then End activation: it idles and recovers — if the S token stays, remove it from the right-click menu (Shaken) — then press Continue.",
+		"pulse": ["shaken"],
 		"rule": "p.10", "all": [
 			{"check": "tag_flag", "args": {"tag": "shaken", "key": "activated", "value": true}},
 			{"check": "tag_flag", "args": {"tag": "shaken", "key": "shaken", "value": false}},
 			{"check": "counter_grew", "args": {"key": "continue"}}]},
 	{"id": "morale_test", "text": "The enemy squad is at half strength. Activate Alpha Squad and shoot it: at the end of the activation it takes a morale test.",
+		"pulse": ["alpha"],
 		"rule": "p.10", "all": [{"check": "counter_grew", "args": {"key": "shoot:alpha"}}]},
 	{"id": "outcome", "text": "Read the log: a failed shooting morale test leaves the unit Shaken — only a melee failure can Rout it, then press Continue.",
 		"rule": "p.10", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
@@ -154,11 +174,13 @@ const _S07_STEPS := [
 
 const _S09_STEPS := [
 	{"id": "left_marker", "text": "Activate Alpha Squad (starts on the left). Press Rush in the Movement row, drag it within 3\" of the left marker and press End activation.",
+		"pulse": ["alpha"],
 		"rule": "p.6", "all": [
 			{"check": "value_is", "args": {"key": "move_mode", "value": 2}},
 			{"check": "obj_within", "args": {"tag": "alpha", "index": 0, "inches": 3.0}},
 			{"check": "tag_flag", "args": {"key": "activated", "tag": "alpha", "value": true}}]},
 	{"id": "right_marker", "text": "Repeat with Bravo Squad (starts on the right) at the right marker. The enemy is there too. The last End activation ends the round automatically.",
+		"pulse": ["bravo"],
 		"rule": "p.6", "all": [
 			{"check": "obj_within", "args": {"tag": "bravo", "index": 2, "inches": 3.0}},
 			{"check": "at_least", "args": {"key": "round", "n": 2}}]},
@@ -171,12 +193,16 @@ const _S09_STEPS := [
 
 const _SSPELL_STEPS := [
 	{"id": "preview", "text": "Open the Archivist's card and hover a spell: a ring shows its range.",
+		"pulse": ["alpha"],
 		"rule": "p.13", "all": [{"check": "flag", "args": {"key": "spell_preview"}}]},
 	{"id": "activate_archivist", "text": "Casting is part of an activation: press Activate on the Archivist's card.",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "tag_flag", "args": {"key": "open", "tag": "alpha", "value": true}}]},
 	{"id": "cast", "text": "Right-click the Archivist, choose Cast, then pick the spell and a squad.",
+		"pulse": ["alpha"],
 		"rule": "p.13", "all": [{"check": "counter_grew", "args": {"key": "cast:alpha"}}]},
 	{"id": "end_archivist", "text": "A cast does not end the activation by itself: press End activation on the Archivist's card.",
+		"pulse": ["alpha"],
 		"rule": "p.7", "all": [{"check": "counter_grew", "args": {"key": "activated:alpha"}}]},
 	{"id": "tokens", "text": "Explained, nothing to do here: a Caster(X) gains X spell tokens every round (at most 6) and spends as many tokens as the spell costs; the cast succeeds on a 4+. Read it, then press Continue.",
 		"rule": "p.13", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},

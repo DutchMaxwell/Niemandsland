@@ -7,7 +7,7 @@ supplies roster facts and keeps the existing choice among eligible units.
 
 Adding the starting count is reversible for new matches. Older recordings lack that fact and
 retain the live count. A save without the starting count must preserve its previous allowance
-calculation across reloads. Joined membership affects both setup and activation at epoch 148.
+calculation across reloads. Joined membership affects both setup and activation at epoch 150.
 
 Each released epoch is permanent for recordings. Gate the two corrections separately under ADR
 0002 and advance the recorder with the core. Keep earlier results reproducible in both play and

@@ -78,12 +78,12 @@ func test_a_mission_without_a_mobile_marker_is_left_alone() -> void:
 
 ## Maintainer choice B: a HUMAN VIP defender gets the Map Tool with both 6" bands and ONE click places the
 ## marker AND sets deploy_edge. RED (the parent): the human defender silently got the AI's edge.
-func _human_defender_opens_the_pick() -> Control:
+func _human_defender_opens_the_pick(defender := 1) -> Control:
 	_main._solo_mission_id = "vip_escort"
 	_main._solo_apply_mission_if_chosen()
 	SoloHarness.instant(_main, false)
-	SoloHarness.start(_main, [2], 1)
-	_main._solo_roles_set(2, "attacker")   # NACHTMAHR attacks, the human defends
+	SoloHarness.start(_main, [3 - defender], defender)
+	_main._solo_roles_set(3 - defender, "attacker")   # NACHTMAHR attacks, the human defends
 	return _main.map_layout_editor
 
 
@@ -118,3 +118,43 @@ func test_a_click_outside_the_bands_keeps_the_pick_open_and_escape_takes_the_ai_
 	editor._on_close_pressed()   # Esc / close
 	assert_int(int(SoloController.mission_markers[0]["deploy_edge"])).is_equal(-1)   # P1's own edge
 	assert_float((_main.terrain_overlay.get_objectives()[0] as Vector3).z / 0.0254).is_equal_approx(-21.0, 0.001)
+
+
+## The Map Tool filters clicks. Exercise its accepted-spot signal directly to pin the y == 0 tie too.
+func test_vip_pick_or_cancel_installs_one_owned_disc(defender: int, picked: Variant, expected: Vector2, edge: int,
+		test_parameters := [[1, null, Vector2(0, -21), -1], [2, null, Vector2(0, 21), 1],
+			[2, Vector2(3, -19), Vector2(3, -19), -1], [1, Vector2(-4, 20), Vector2(-4, 20), 1],
+			[2, Vector2(1, 0), Vector2(1, 0), -1]]) -> void:
+	var editor := _human_defender_opens_the_pick(defender)
+	await _runner.simulate_frames(2)
+	assert_bool(editor.vip_pick_active).is_true()
+	if picked == null:
+		editor._on_close_pressed()
+	else:
+		editor.vip_spot_chosen.emit(picked)
+	var spot: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	assert_vector(spot).is_equal_approx(Vector3(expected.x, 0, expected.y) * 0.0254, Vector3.ONE * 0.0001)
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(defender)
+	assert_int(SoloController.mission_markers[0].deploy_edge).is_equal(edge)
+	var disc: Dictionary = DeploymentCatalog.get_style("marker_disc_12").zones[str(defender)][0].disc
+	assert_array(disc.c).is_equal([expected.x, expected.y])
+	assert_float(disc.r_in).is_equal(12.0)
+
+
+class VipSetupProbe:
+	func vip_setup(_defender, _start, _edge, _picked) -> Dictionary:
+		return {"pos": Vector2(6, -20), "deploy_edge": -1, "owner": 2, "radius_in": 9.0}
+
+
+func test_the_table_applies_the_cores_marker_owner_edge_and_radius() -> void:
+	var editor := _human_defender_opens_the_pick()
+	await _runner.simulate_frames(2)
+	var real := AiEv.core
+	AiEv.core = VipSetupProbe.new()
+	editor.vip_spot_chosen.emit(Vector2(4, 20))
+	AiEv.core = real
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(2)
+	assert_int(SoloController.mission_markers[0].deploy_edge).is_equal(-1)
+	var disc: Dictionary = DeploymentCatalog.get_style("marker_disc_12").zones["2"][0].disc
+	assert_array(disc.c).is_equal([6.0, -20.0])
+	assert_float(disc.r_in).is_equal(9.0)

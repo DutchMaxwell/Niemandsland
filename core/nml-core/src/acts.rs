@@ -1178,6 +1178,20 @@ pub const PENDING_EPOCH_GROWTH_BALANCES: u32 = 145;
 pub const PENDING_EPOCH_POST_MELEE_SEPARATION: u32 = 146;
 /// GF v3.6.1 Martial Prowess counts qualifying units at game start, including reserves.
 pub const PENDING_EPOCH_MARTIAL_PROWESS_START: u32 = 147;
+/// Robot Legions 3.6.1: the shooting aura covers the bearer and its unit without a range pick.
+pub const PENDING_EPOCH_JOINED_SHOOTING_AURA: u32 = 148;
+
+/// Human Rush intents allow a shot with Quick Shot. Earlier sessions keep the blanket refusal.
+pub const PENDING_EPOCH_HUMAN_QUICK_SHOT: u32 = 149;
+
+/// GF v3.6.1 Martial Prowess also requires every living joined hero to carry the rule.
+pub const PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS: u32 = 150;
+
+/// Hit & Run requires a weapon to fire or a melee to take place. Older records keep the declared action.
+pub const PENDING_EPOCH_HIT_AND_RUN_ATTACK: u32 = 151;
+
+/// Aircraft add 30 inches to Advance, or fly only those 30 when Shaken. Older recordings keep the ordinary allowance.
+pub const PENDING_EPOCH_AIRCRAFT_ADVANCE: u32 = 152;
 
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
