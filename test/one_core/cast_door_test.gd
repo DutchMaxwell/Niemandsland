@@ -21,10 +21,10 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rule
 const TERROR_SEEKER := {"name": "Terror Seeker", "threshold": 1, "range_in": 12,
 	"target": {"side": "friendly", "count": 1, "kind": "unit"},
 	"effect": {"kind": "buff", "grants_rule": "Hit & Run Fighter", "duration": "once"}}
-const BLOODTHIRST := {"name": "Infuse Bloodthirst", "threshold": 1, "range_in": 12,
+const BLOODTHIRST := {"name": "Infuse Bloodthirst", "threshold": 3, "range_in": 24, "needs_los": true,
 	"target": {"side": "enemy", "count": 3, "kind": "unit"},
 	"effect": {"kind": "debuff", "grants_rule": "Unpredictable Fighter", "duration": "once", "beneficiary": "attackers"}}
-const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 3, "range_in": 18, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}}
 ## A spell the core's spell book does not hold: its probe refuses it before any die, and the door holds the cast.
@@ -125,7 +125,7 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		dangerous = OPRArmyManager.dangerous_dice_for(caster)
 	var on_self: bool = str((spell["target"] as Dictionary)["side"]) == "friendly"
 	var cast := {"caster": caster, "caster_unit": caster, "name": str(spell["name"]), "spell": spell,
-		"targets": [caster] if on_self else [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": 1,
+		"targets": [caster] if on_self else [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": int(spell["threshold"]),
 		"owner_label": "AI (Mystic)", "interference_open": false, "boost_sources": [], "interference_sources": [],
 		"conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
@@ -145,9 +145,9 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 			shots.append({"member": caster, "quality": caster.get_quality(), "alive": caster.get_alive_count(),
 				"max": caster.models.size(), "reach": float(RIFLE["range_in"]), "profile": pr})
 	_main._solo_spell_tokens_active.clear()
-	caster.casts_current = 1 if shoot else 3   # a spare token would feed the core's modelled spell rider on the volley (#3110, pending epoch 93)
+	caster.casts_current = maxi(1 if shoot else 3, int(spell["threshold"]))   # a spare token would feed the core's modelled spell rider on the volley (#3110, pending epoch 93)
 	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
-	caster.spend_caster_points(1)   # the planner pays the attempt at plan time
+	caster.spend_caster_points(int(spell["threshold"]))   # the planner pays the attempt at plan time
 	if bool(opts.get("rush", false)):
 		for m in caster.models:
 			(m as ModelInstance).node.global_position += Vector3(-8.0 * 0.0254, 0.0, 0.0)
@@ -370,12 +370,12 @@ func test_a_living_joined_caster_hero_of_a_wiped_host_still_casts(timeout := 300
 	hero.unit_properties["attached_to"] = host
 	host.unit_properties["attached_heroes"] = [hero]
 	hero.casts_current = 3
-	hero.spend_caster_points(1)   # the planner pays the attempt at plan time
+	hero.spend_caster_points(3)   # the planner pays the attempt at plan time
 	Harness._kill_models(host, host.models.size())   # the host's own Dangerous test took every model of the host
 	assert_bool(host.is_destroyed() and not SoloHarness.unit_gone(_main, host)) \
 		.override_failure_message("fixture: the host must be down and the unit must go on with its hero").is_true()
 	var cast := {"caster": hero, "caster_unit": host, "name": "Psychic Blast", "spell": PSYCHIC_BLAST, "targets": [foe],
-		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Shaman)", "interference_open": false,
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": int(PSYCHIC_BLAST["threshold"]), "owner_label": "AI (Shaman)", "interference_open": false,
 		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"action": AiDecision.Action.CHARGE, "moved": false, "target": foe, "casts": [cast]}
 	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
@@ -400,11 +400,11 @@ func test_a_living_joined_caster_hero_of_a_wiped_host_still_casts(timeout := 300
 			dice.size(), held.size(), counted, str(lines)]).is_true()
 	assert_int(dice.size()).override_failure_message("the core did not throw the hero's cast die: %s" % str(lines)).is_equal(1)
 	var declarations := lines.filter(func(line: String) -> bool: return line.contains(" casts Psychic Blast at "))
-	assert_array(declarations).is_equal(["COMBAT|Shaman (with Boyz) casts Psychic Blast at Foe — needs 4+ (1 token)"])
+	assert_array(declarations).is_equal(["COMBAT|Shaman (with Boyz) casts Psychic Blast at Foe — needs 4+ (3 tokens)"])
 	assert_int(lines.filter(func(line: String) -> bool: return line.contains("Psychic Blast: cast roll ")).size()).is_equal(1)
 	assert_int(CoreActivation.cast_sub_taken - taken_before).override_failure_message("the casts-alone call did not take it").is_equal(1)
 	assert_int(held.size() + counted).override_failure_message("a resolved cast is not held as well: %s" % str(lines)).is_equal(0)
-	assert_int(tokens).override_failure_message("the attempt is paid once, at plan time").is_equal(2)
+	assert_int(tokens).override_failure_message("the attempt is paid once, at plan time").is_equal(0)
 
 
 ## Round 3 (R3-3): the cast-leg tail (`_casts_tail`) for a caster that DIES to the Dangerous test the table pays after a refused
@@ -441,8 +441,8 @@ func test_a_held_cast_list_leaves_the_cast_leg_tail(timeout := 300000) -> void:
 		if left <= 0 or left >= 3:
 			continue   # unhurt or dead: not the case under test
 		seen = true
-		_assert_held(door, held_before, "no_roller", "no tray")
-		_assert_tail(door, left)
+		_assert_held(door, held_before, "no_roller", "no tray", 0)
+		_assert_tail(door, left, 0)
 		break
 	assert_bool(seen).override_failure_message("fixture: no seed wounded the caster without killing it").is_true()
 
@@ -468,8 +468,8 @@ func test_a_core_refusal_writes_the_pre_block(timeout := 300000) -> void:
 
 ## The cast-leg tail of one run: ONE `pre` line whose block names the caster with what the Dangerous test left of it
 ## (`wounds_left` = 0: dead, `alive` 0), the hand-over flags are used up, and the caster's disc shows the tokens after the
-## planner's spend (2 of 3).
-func _assert_tail(door: Dictionary, wounds_left: int) -> void:
+## planner's spend (`tokens_after`).
+func _assert_tail(door: Dictionary, wounds_left: int, tokens_after: int = 2) -> void:
 	var pre: Array = door["pre"]
 	assert_int(pre.size()).override_failure_message("one pre line per cast leg: %s" % str(pre)).is_equal(1)
 	if pre.is_empty():
@@ -482,7 +482,7 @@ func _assert_tail(door: Dictionary, wounds_left: int) -> void:
 	assert_array(wounds).override_failure_message("pre: %s" % str(rec)).is_equal([wounds_left] if wounds_left > 0 else [])
 	assert_int(int(door["flags_left"])).override_failure_message("the hand-over flags were not used up").is_equal(0)
 	if wounds_left > 0:
-		assert_str(str(door["marker"])).override_failure_message("the caster disc was not refreshed").is_equal("2")
+		assert_str(str(door["marker"])).override_failure_message("the caster disc was not refreshed").is_equal(str(tokens_after))
 
 
 ## R-RULES F1: a planned burst of casts that fails the casts-alone call's opening guard must not vanish: the door holds the
@@ -499,13 +499,13 @@ func test_a_cast_without_a_dice_roller_is_held() -> void:
 
 
 ## The F1 invariants of one held cast list: one held line naming the reason, one `held_cast` count, no cast die, the planned
-## spend unspent by the door (`tokens` = 2: the planner paid its attempt at plan time).
-func _assert_held(door: Dictionary, held_before: int, why: String, note: String) -> void:
+## spend unspent by the door (`tokens_after`: the planner paid its attempt at plan time).
+func _assert_held(door: Dictionary, held_before: int, why: String, note: String, tokens_after: int = 2) -> void:
 	var lines: Array = door["lines"]
 	var held := lines.filter(func(l: Variant) -> bool: return str(l).contains("the rules core cannot resolve its cast (%s) - held" % why))
 	assert_int(held.size()).override_failure_message("%s: no held line with %s: %s" % [note, why, str(lines)]).is_equal(1)
 	assert_bool((door["rolls"] as Array).any(func(r: String) -> bool: return r.begins_with("cast|"))) 		.override_failure_message("%s: a cast die was thrown: %s" % [note, str(door["rolls"])]).is_false()
-	assert_int(int(door["tokens"])).override_failure_message("%s: the door spent tokens" % note).is_equal(2)
+	assert_int(int(door["tokens"])).override_failure_message("%s: the door spent tokens" % note).is_equal(tokens_after)
 	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) 		.override_failure_message("%s: the hold is not counted" % note).is_equal(held_before + 1)
 	assert_bool(bool(door["takes"])).override_failure_message("%s: an activation with the door off was taken" % note).is_false()
 
@@ -672,12 +672,12 @@ func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void
 	(mender.models[1] as ModelInstance).wounds_current = 1
 	mender.casts_current = 2
 	var cast := {"caster": mender, "caster_unit": mender, "name": str(spell["name"]), "spell": spell,
-		"targets": [mender], "boost": 0, "interference": 0, "base_target": 4, "threshold": 1,
+		"targets": [mender], "boost": 0, "interference": 0, "base_target": 4, "threshold": int(spell["threshold"]),
 		"owner_label": "AI (Mender)", "interference_open": false, "boost_sources": [], "interference_sources": [],
 		"conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
 	var h := CoreActivation.capture(_main)
-	mender.spend_caster_points(1)
+	mender.spend_caster_points(int(spell["threshold"]))
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -720,15 +720,15 @@ func _run_note(seed: int) -> Array:
 	var caster := ParityTable._make_unit(_main, MYSTIC, MORTAR)
 	var foe := ParityTable._make_unit(_main, FOE, {})
 	var cast := {"caster": caster, "caster_unit": caster, "name": str(BLOODTHIRST["name"]), "spell": BLOODTHIRST, "targets": [foe],
-		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Mystic)", "interference_open": false,
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": int(BLOODTHIRST["threshold"]), "owner_label": "AI (Mystic)", "interference_open": false,
 		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"unit": caster, "action": AiDecision.Action.ADVANCE, "moved": true, "can_shoot": true, "casts": [cast]}
 	_main.solo_controller.ai_slot = 1   # the caster (player 1) is the AI's: `_run_ai_shooting` picks the other side's Foe as its target
 	_main.solo_controller.human_slot = 2
 	_main._solo_spell_tokens_active.clear()
-	caster.casts_current = 1
+	caster.casts_current = 3
 	var h := CoreActivation.capture(_main)
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	_main._solo_act_flags = _main._solo_unit_flags()
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
