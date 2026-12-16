@@ -576,26 +576,8 @@ impl NmlCore {
     /// One verdict per candidate in input order. Malformed geometry returns no mask.
     #[func]
     fn teleport_clearance(&self, points: PackedVector2Array, radius: f64, walls: VarArray, discs: VarArray) -> VarArray {
-        use nml_core::sim::{TeleportClearance, TeleportObstacle};
+        let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
         let xy = |v: Vector2| [v.x, v.y];
-        let segment = |v: Variant| {
-            let w = v.try_to::<VarArray>().ok()?;
-            Some([xy(w.get(0)?.try_to::<Vector2>().ok()?), xy(w.get(1)?.try_to::<Vector2>().ok()?)])
-        };
-        let model = |v: Variant| {
-            let d = v.try_to::<VarDictionary>().ok()?;
-            let flag = |k: &str| d.get(k).and_then(|b| b.try_to::<bool>().ok()).unwrap_or(false);
-            Some(TeleportObstacle {
-                centre: xy(d.get("c")?.try_to::<Vector2>().ok()?), radius: d.get("r")?.try_to::<f64>().ok()?,
-                own: flag("own"), reserve: flag("reserve"), aircraft: flag("aircraft"), target: flag("target"),
-            })
-        };
-        let Some(walls) = walls.iter_shared().map(segment).collect::<Option<Vec<_>>>() else { return VarArray::new(); };
-        let mut table = TeleportClearance { radius, walls, discs: Vec::new() };
-        for v in discs.iter_shared() {
-            let Some(d) = model(v) else { return VarArray::new(); };
-            table.add_model(d);
-        }
         points.as_slice().iter().map(|&p| table.allows(xy(p)).to_variant()).collect()
     }
 
@@ -1862,6 +1844,17 @@ impl NmlCore {
     #[func]
     fn command_pick_click(&self, admitted: bool, owner: i64, clicked: Variant, same: bool) -> bool {
         nml_core::rules::command_pick_click(admitted, owner, clicked.try_to::<i64>().ok(), same)
+    }
+
+    #[func]
+    fn command_recipients(&self, picks: PackedStringArray, owner: i64, key: GString, player: i64, alive: i64, same: bool) -> VarDictionary {
+        let ids = picks.as_slice().iter().map(GString::to_string).collect();
+        let mut out = VarDictionary::new();
+        match nml_core::rules::command_recipients(ids, owner, &key.to_string(), player, alive, same) {
+            Ok(next) => out.set("picks", &next.iter().map(|k| GString::from(k.as_str()).to_variant()).collect::<VarArray>()),
+            Err(why) => out.set("reason", why),
+        }
+        out
     }
 
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty

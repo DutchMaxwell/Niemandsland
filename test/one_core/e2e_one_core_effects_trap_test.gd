@@ -382,3 +382,31 @@ func test_online_host_authority_remote_wound_alloc_and_peer_drop(timeout := 1200
 	assert_array(_wounds_of(u_drop)).override_failure_message("peer-drop fallback must land core automatic order [1, 3, 3]").is_equal([1, 3, 3])
 	assert_int(int(core.live_handles())).is_equal(0)
 	await E2EBoot.settle(get_tree())
+
+
+func test_trap_source_owns_hits_and_ap_even_with_stale_options() -> void:
+	var victim: GameUnit = _make_victim({"models": 8, "defense": 4})["unit"]
+	var core: Object = _main.solo_controller._core_node_ready()
+	var h := CoreActivation.capture(_main)
+	# The generic effect still honours AP. The mission supplies its own profile.
+	var opts := {"ap": 1, "name": "Other", "rules_epoch": AiActRecorder.rules_epoch}
+	var generic: Dictionary = core.step_effect_hits(h, victim.unit_id, opts, [[1]], "")
+	assert_int(generic["target"]).is_equal(5)
+	var trap := opts.merged({"source": "trap"})
+	var stale := trap.merged({"hits_dice": "", "hits": 9})
+	var start: Dictionary = core.step_effect_hits(h, victim.unit_id, stale, [], "")
+	assert_str(start["kind"]).is_equal("effect_hits")
+	for face in [1, 6]:
+		var r: Dictionary = core.step_effect_hits(h, victim.unit_id, trap, [[face]], "")
+		assert_str(r["step"]).is_equal("need_roll")
+		assert_int(r.get("faces", 0)).is_equal(face + 1)
+		assert_int(r.get("target", 0)).is_equal(4)
+	core.release(h)
+
+
+func test_table_trap_uses_the_minimum_and_maximum_hit_die() -> void:
+	# First die 1 or 6, followed by two or seven saves. A 4 saves at AP 0.
+	for row in [[[1, 1, 4], 7], [[6, 4, 3, 1, 4, 1, 6, 6], 5]]:
+		var faces: Array = row[0]
+		var got := await _run_golden_case({"models": 8, "defense": 4, "faces": faces})
+		assert_int(got["alive"]).is_equal(row[1])

@@ -414,6 +414,22 @@ func test_the_board_card_does_not_repeat_the_startup_check() -> void:
 	assert_bool(source.contains("core_loaded") or source.contains('class_exists("NmlCore")')).is_false()
 
 
+func test_fresh_layout_clears_the_size_warning_after_an_edit() -> void:
+	var step := _step(Vector2(6, 4))
+	_way(step, "generated").pressed.emit()
+	_layout.editor.layout_closed.emit()
+	_layout.set_table(Vector2(4, 4), "gf")
+	var note := step.get("_note") as Label
+	assert_str(note.text).contains("another table size")
+	_way(step, "generated").pressed.emit()
+	assert_int(_layout.facts().pieces).is_greater(0)
+	assert_str(note.text).is_empty()
+	(step.get("_file") as FileDialog).file_selected.emit("res://test/fixtures/setup_layout/three_pieces_6x4.json")
+	assert_str(note.text).contains("6 × 4")
+	_layout.set_deployment(1)
+	assert_str(note.text).contains("6 × 4")
+
+
 func test_theme_rail_counts_the_ready_made_pieces_without_an_empty_grid_percentage() -> void:
 	var step := _step(Vector2(6, 4))
 	_way(step, "theme").pressed.emit()

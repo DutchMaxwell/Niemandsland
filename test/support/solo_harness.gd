@@ -63,6 +63,11 @@ static func show_explanation(main: Node, text: String) -> void:
 	main._solo_show_explain(text)
 
 
+## A temporary table message in the same lane as an action explanation.
+static func show_notice(main: Node, text: String) -> void:
+	main._show_toast(text)
+
+
 ## Shorter pacing holds and no move animation.
 static func fast(main: Node, on := true) -> void:
 	main._solo_fast = on

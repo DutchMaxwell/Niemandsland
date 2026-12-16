@@ -114,15 +114,16 @@ func test_printed_then_granted_growth_keeps_the_first_rating_and_both_aliases() 
 	att.unit_properties["item_grants"] = {"first": ["Piercing Growth(9)", "Regenerative Strength"],
 		"second": ["Regenerative Strength(4)"]}
 	att.unit_properties["growth_piercing_growth"] = 3
-	var read := func(n: String) -> Dictionary: return RulesRegistry.lookup("gf", "alien_hives", n)
-	var grants: Array = att.unit_properties.item_grants.values()
-	var rows: Array = _core.rules_primitive_rows(att.get_special_rules(), grants, "Growth Markers", read)
-	assert_array(rows).is_equal(RulesRegistry.unit_rules_of_primitive(att, "Growth Markers"))
+	var rows := RulesRegistry.unit_rules_of_primitive(att, "Growth Markers")
 	assert_array(rows).has_size(2)
+	if rows.size() != 2:
+		return
 	assert_array([rows[0].name, rows[0].rating, rows[1].name, rows[1].rating]).is_equal(
 		["Piercing Growth", 3, "Regenerative Strength", 0])
-	assert_bool(rows[1].params.on_ignore_wound).is_true()
-	assert_array(_core.rules_primitive_rows(att.get_special_rules(), grants, "", read)).is_empty()
+	assert_dict(rows[0].params).is_equal({"per_round": true, "max_markers": 4.0, "ap_per_two": 1.0})
+	assert_dict(rows[1].params).is_equal({"on_ignore_wound": true, "attacks_per_marker": 1.0, "scope": "one_melee_weapon"})
+	assert_array(RulesRegistry.unit_rules_of_primitive(att, "")).is_empty()
+	assert_array(RulesRegistry.unit_rules_of_primitive(null, "Growth Markers")).is_empty()
 	# Alien Hives 3.6.1, Piercing Growth gives AP(+1) per two tokens.
 	var bonus := Growth.attack_bonus(_main, att)
 	assert_array(bonus.ap_names).is_equal(["Piercing Growth"])
