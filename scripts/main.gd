@@ -4742,6 +4742,10 @@ func _solo_deploy_human_done_one() -> void:
 				return
 	if not _solo_deploy_fsm.has("phases"):   # the main and Scout phases warn (a phased mission refuses outside its zone)
 		_table_warn_deployment(placed)
+		# Only the alternating panel asks for one unit. The "Done" button for an unopposed side uses human_out.
+		if placed.size() > 1:
+			_warn_table_rule("⚠ You placed %d units. All stay. NACHTMAHR places only one. Alternate one unit each (%s)." % [
+				placed.size(), OPRApiClient.rules_cite(_solo_rules_system())])
 	for gu in placed:
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
 	var slot: int = solo_controller.human_slot
