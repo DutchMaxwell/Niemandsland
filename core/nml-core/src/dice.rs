@@ -3272,7 +3272,7 @@ pub(crate) fn regen_batch(
 }
 
 /// One ignore roll: a die per wound of `w`, each `target`+ ignoring it; the wounds that survive come back.
-fn roll_ignore_group(w: i64, target: i64, name: &str, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>) -> i64 {
+pub(crate) fn roll_ignore_group(w: i64, target: i64, name: &str, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>) -> i64 {
     if w <= 0 || !def.regeneration || target <= 0 {
         return w.max(0);
     }

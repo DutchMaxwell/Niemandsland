@@ -5598,6 +5598,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		if st != "need_roll": break
 		var kind := str(r["kind"]); var tgt := int(r["target"])
 		var meta: Array = {"dangerous": ["Dangerous terrain: %s (a 1 wounds)" % unit.get_name(), "Dangerous terrain test"],
+			"regeneration": ["Regeneration: %s (%d+)" % [unit.get_name(), tgt], "Regeneration"],
 			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
@@ -5636,8 +5637,19 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
 		var w := int(r.get("wounds_landed", 0))
-		if w > 0:
+		if r.has("regen_spent"):
+			for member in [unit, unit.get_attached_to()] + unit.get_attached_heroes():
+				if member == null:
+					continue
+				var spent: Array = []
+				for row in r["regen_spent"]:
+					if row[0] == member.unit_id:
+						spent.append([row[1], row[2]])
+				if not spent.is_empty():
+					_land_buffs(main, member, {"buffs_spent": spent})
+		elif w > 0:
 			main._solo_mark_regen_grant_used(unit)
+		if w > 0:
 			if reg == null and unit.is_destroyed() and main.radial_menu_controller != null:
 				for hu in unit.get_attached_heroes():
 					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
