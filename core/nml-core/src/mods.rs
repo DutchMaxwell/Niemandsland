@@ -226,6 +226,22 @@ pub fn bridge_flag(grant: &str) -> &'static str {
     BRIDGE_FLAGS.iter().find(|(b, _)| !g.is_empty() && named(b)).map_or("", |(_, f)| f)
 }
 
+/// GF 3.6.1 Hero and Caster. A grant to the unit goes on each missing member.
+/// None leaves the record untouched (e.g. Head Bang grants Rending to attackers).
+/// Some([]) records a live grant that added nothing. IDs are local to this table.
+pub fn live_grant_targets(
+    r: &TableMod, no_live_grant: bool, members: &[(i64, Vec<String>)],
+) -> Option<Vec<i64>> {
+    if r.grants_rule.is_empty() || r.attackers || no_live_grant {
+        return None;
+    }
+    // Both sides use the table's strip_edges and exact name before a qualifier.
+    let base = crate::rules::movement_rule_base_name;
+    let rule = base(&r.grants_rule);
+    Some(members.iter().filter(|(_, rules)| !rules.iter().any(|name| base(name) == rule))
+        .map(|(id, _)| *id).collect())
+}
+
 /// `AiSpell.attacker_grants_from_target`: the rules a target's records hand whoever attacks it (beneficiary
 /// "attackers", a non-empty `grants_rule`), in placement order, scope-blind.
 pub fn table_grants_vs(records: &[TableMod]) -> Vec<&str> {

@@ -612,6 +612,10 @@ static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: 
 	main._solo_record_spell_mod(unit, spell, effect)
 
 
+static func expire_spell_tokens(main: Node) -> void:
+	main._solo_expire_spell_tokens()
+
+
 ## Sets `unit`'s live spell records to `records` as given (none erases them), without the
 ## placement seam's log.
 static func set_spell_mods(main: Node, unit: GameUnit, records: Array) -> void:

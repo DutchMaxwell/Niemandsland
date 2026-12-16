@@ -159,3 +159,15 @@ fn spell_record_keeps_range_alone_and_gates_once_regeneration_at_73() {
     assert_eq!(build(grant("Regeneration(5+)"), 73).unwrap().used, Some(true));
     assert_eq!(build(grant("Greater Regeneration"), 73).unwrap().used, None);
 }
+
+#[test]
+fn live_grant_targets_only_missing_members_in_order() {
+    let members = [(12, vec!["Fear(2)".into()]), (21, vec!["Fearless".into()]), (8, vec![])];
+    let mut r = TableMod { grants_rule: "Fear(1)".into(), ..Default::default() };
+    assert_eq!(live_grant_targets(&r, false, &members), Some(vec![21, 8]));
+    assert_eq!(live_grant_targets(&r, false, &members[..1]), Some(vec![]));
+    assert_eq!(live_grant_targets(&r, true, &members), None);
+    r.attackers = true;
+    assert_eq!(live_grant_targets(&r, false, &members), None);
+    assert_eq!(live_grant_targets(&TableMod::default(), false, &members), None);
+}
