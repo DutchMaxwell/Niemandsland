@@ -15900,18 +15900,35 @@ func _army_replace_locked(slot: int) -> bool:
 	return _army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase())
 
 
-## Handle army imported from dialog
-func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> void:
+func _army_import_allowed(player_id: int) -> bool:
 	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.may_create_units_for_slot(player_id):
 		var message := "Cannot import an army for another player's seat (P%d)." % player_id
 		_solo_show_toast(message)
 		battle_log.log_event(BattleLog.Category.GENERAL, message)
-		return
-	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
+		return false
 	if _army_replace_locked(player_id):
 		_show_toast(ARMY_LOCK_REASON)
 		_log_rule_event(BattleLog.Category.GENERAL, ARMY_LOCK_REASON)
+		return false
+	return true
+
+
+## Handle army imported from dialog
+func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> void:
+	if not _army_import_allowed(player_id):
 		return
+	# Named lists already went through Replace in the dialog or the Opponent panel.
+	var held := opr_army_manager.get_game_units_for_player(player_id)
+	var unnamed := not held.is_empty() and not ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id)
+	if unnamed:
+		var count := 0
+		for unit in held:
+			count += unit.models.size()
+		if not await ArmyReplaceConfirm.ask_models(player_id, count):
+			return
+		if not _army_import_allowed(player_id) or held != opr_army_manager.get_game_units_for_player(player_id):
+			return
+	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
@@ -15932,21 +15949,6 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	if ai_controlled and network_manager != null and network_manager.slot_has_human_peer(player_id):
 		ai_controlled = false
 		_solo_show_toast("P%d is a connected human player — AI designation refused" % player_id)
-	# Solo (goal 001): remember the designation; the Solo panel + F11 read it. Re-importing the slot
-	# without the checkbox clears a stale designation.
-	var was_designated: bool = solo_ai_slots.has(player_id)
-	if ai_controlled:
-		solo_ai_slots[player_id] = true
-	else:
-		solo_ai_slots.erase(player_id)
-	# #673 co-op: the designation is per-client state — broadcast it on an actual CHANGE so the
-	# peers adopt it (and so the other clients' own imports never clobber a live designation).
-	if was_designated != ai_controlled:
-		_solo_broadcast_ai_slots()
-	_rebuild_roster()
-	_solo_sync_difficulty()   # give the AI slot its grade → position solver + knobs run (not the naive baseline)
-	_refresh_solo_panel.call_deferred()   # deferred: the synchronous army spawn below blocks first
-
 	# Full-screen loading overlay for the whole import — visible above the (now hidden)
 	# import window and present even when the models are already cached. Model caching,
 	# if any, drives its bar (see _on_model_caching_progress); otherwise it creeps.
@@ -15970,10 +15972,33 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# two simultaneous mid-session imports would clobber each other's network_ids and lose models
 	# (the headless stress-test finding). The restore-lock makes the two builds mutually exclusive.
 	var import_gen: int = await save_manager.begin_restore()
-	if ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
+	# A different army can arrive while the confirmation or the restore lock is pending.
+	if held != opr_army_manager.get_game_units_for_player(player_id) or not _army_import_allowed(player_id):
+		save_manager.end_restore(import_gen)
+		network_manager.broadcast_peer_busy(false)
+		if is_instance_valid(_army_loading_overlay):
+			_army_loading_overlay.complete_and_free()
+			_army_loading_overlay = null
+		return
+	# Solo (goal 001): remember the designation; the Solo panel + F11 read it. Re-importing the slot
+	# without the checkbox clears a stale designation.
+	var was_designated: bool = solo_ai_slots.has(player_id)
+	if ai_controlled:
+		solo_ai_slots[player_id] = true
+	else:
+		solo_ai_slots.erase(player_id)
+	# #673 co-op: the designation is per-client state — broadcast it on an actual CHANGE so the
+	# peers adopt it (and so the other clients' own imports never clobber a live designation).
+	if was_designated != ai_controlled:
+		_solo_broadcast_ai_slots()
+	_rebuild_roster()
+	_solo_sync_difficulty()   # give the AI slot its grade → position solver + knobs run (not the naive baseline)
+	_refresh_solo_panel.call_deferred()
+
+	if unnamed or ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id):
 		opr_army_manager.retire_army(player_id)
 	opr_army_manager.armies[player_id] = army
-	_refresh_solo_panel()   # the deferred refresh above ran before the store
+	_refresh_solo_panel()
 	var spawned = await opr_army_manager.spawn_army(army)
 	save_manager.end_restore(import_gen)
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
