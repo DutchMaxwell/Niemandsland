@@ -92,19 +92,26 @@ func test_a_partial_choice_breaks_the_tie_by_key_and_restarts_without_stacking()
 	bearer.merge({"game_system": "aofs", "faction_folder": "beastmen", "special_rules": [aura],
 		"aura_picks": {aura: ["Far"]}}, true)
 	army.game_units["Far"].unit_properties["special_rules"] = [grant]
-	var alpha := _unit(army, "Alpha", 1, -3.0, [])
+	_unit(army, "Alpha", 1, -3.0, [])
 	var line := "Piercing Charge: Bearer's Piercing Charge Aura also reaches Far and Alpha"
 	var epoch := AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = 111
 	var first := AuraPicks.at_battle_start(army)
-	var again := AuraPicks.at_battle_start(army)
+	# Restore the saved unit properties on a fresh board, with the same model centres.
+	var loaded := _board()
+	_unit(loaded, "Alpha", 1, -3.0, [])
+	for key in army.game_units:
+		var saved := GameUnit.from_dict(JSON.parse_string(JSON.stringify(army.game_units[key].to_dict())))
+		loaded.game_units[key].unit_properties = saved.unit_properties
+	var again := AuraPicks.at_battle_start(loaded)
 	AiActRecorder.rules_epoch = epoch
 	assert_array(first).is_equal([line + " (nearest)"])
 	assert_array(again).is_equal([line])
-	assert_array(bearer["aura_picks"][aura]).is_equal(["Far", "Alpha"])
-	assert_array(army.game_units["Far"].unit_properties["special_rules"]).is_equal([grant])
-	assert_array(alpha.unit_properties["special_rules"]).is_equal([grant])
-	assert_array(army.game_units["Near"].unit_properties["special_rules"]).is_empty()
+	for board in [army, loaded]:
+		assert_array(board.game_units["Bearer"].unit_properties["aura_picks"][aura]).is_equal(["Far", "Alpha"])
+		assert_array(board.game_units["Far"].unit_properties["special_rules"]).is_equal([grant])
+		assert_array(board.game_units["Alpha"].unit_properties["special_rules"]).is_equal([grant])
+		assert_array(board.game_units["Near"].unit_properties["special_rules"]).is_empty()
 
 
 func test_an_aura_the_core_does_not_name_picks_nothing() -> void:
