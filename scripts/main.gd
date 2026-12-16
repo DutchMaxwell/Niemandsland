@@ -2883,23 +2883,27 @@ func _solo_defender_places_markers() -> void:
 	var dropped: int = terrain_overlay.get_objectives().size()
 	if defender != solo_controller.ai_slot and (defender != solo_controller.human_slot or dropped > 0):
 		return
-	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
-	var stamp := core_objectives_generate(solo_controller._core_node_ready(), int(_solo_deploy_fsm.get("seed", 0)), mission,
-		style, terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x,
-		table.table_size.x * 12.0, table.table_size.y * 12.0)
-	var world: Array = []
-	var fsm_spots: Array = []
-	for rp in (stamp["positions"] as Array):
-		var spot := Vector3(float(rp[0]), 0.0, float(rp[1])) * SoloController.INCHES_TO_METERS
-		world.append(spot)
-		fsm_spots.append(Vector2(spot.x, spot.z))
-	terrain_overlay.update_objectives(world, [])
+	var stamp := _solo_place_core_layout(mission, int(_solo_deploy_fsm.get("seed", 0)))
+	var world: Array = terrain_overlay.get_objectives()
 	if _solo_deploy_fsm.has("objectives"):
-		_solo_deploy_fsm["objectives"] = fsm_spots   # the deployment gates read the NEW markers
-	_solo_sync_relic_map()
+		_solo_deploy_fsm["objectives"] = world.map(func(spot: Vector3) -> Vector2: return Vector2(spot.x, spot.z))
 	_log_rule_event(BattleLog.Category.GENERAL,
 		"Defender (%s) places the %d markers (D3+2 rolled %d)%s" % [_solo_player_label(defender), world.size(),
 		int(stamp["count_roll"]), (" - the %d you placed were removed" % dropped) if dropped > 0 else ""], true)
+
+
+## Draw the core layout once and give both the overlay and the editor the same positions.
+func _solo_place_core_layout(mission: Dictionary, layout_seed: int) -> Dictionary:
+	var board := _deploy_board_in()
+	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
+	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission,
+		style, terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y)
+	var world: Array = []
+	for pos in stamp["positions"]:
+		world.append(Vector3(float(pos[0]), 0.0, float(pos[1])) * SoloController.INCHES_TO_METERS)
+	terrain_overlay.update_objectives(world)
+	_solo_sync_relic_map()
+	return stamp
 
 
 ## One-core D2: the rulebook objective layout from the rules core (`NmlCore.objectives_generate`): the count, the
@@ -3914,7 +3918,7 @@ func _solo_total_rounds() -> int:
 	return _solo_mission_rounds(_solo_mission_id)
 
 
-func _solo_apply_mission_if_chosen() -> void:
+func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 	# D-MISSIONS: the recorder learns the table's choice BEFORE the early
 	# return — an empty choice RESETS the stamp (the fresh-file contract
 	# closes on every game end; the next game must not inherit this one).
@@ -3928,18 +3932,25 @@ func _solo_apply_mission_if_chosen() -> void:
 	var mmeta: Array = SoloController.marker_metadata(mk)
 	SoloController.mission_reset(str(mission.get("scoring", "end")), (mission.get("vp", {}) as Dictionary), mmeta)
 	if terrain_overlay != null and table != null:
-		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
-		var resolved: Array = mission_markers(mission, style)
-		if not resolved.is_empty():
-			var obj_world: Array = []
-			for rp in resolved:
-				obj_world.append(Vector3((rp as Vector2).x * SoloController.INCHES_TO_METERS, 0.0,
-					(rp as Vector2).y * SoloController.INCHES_TO_METERS))
-			# The Map Layout editor owns the objective list (its window close and the save both read
-			# it), so the mission's markers go through it too (audit S6-U1); the overlay is drawn as before.
-			if map_layout_editor != null:
-				map_layout_editor.set_objectives_from_table_inches(resolved)
-			terrain_overlay.update_objectives(obj_world)
+		if _solo_mission_id == "duel" and terrain_overlay.get_objectives().is_empty() \
+				and map_layout_editor != null and solo_controller != null:
+			var stamp := _solo_place_core_layout(mission, layout_seed)
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"Duel: D3+2 rolled %d. Placed %d objectives automatically, alternating from %s." % [
+				int(stamp["count_roll"]), stamp["positions"].size(), _solo_player_label(int(stamp["first_placer"]))], true)
+		else:
+			var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
+			var resolved: Array = mission_markers(mission, style)
+			if not resolved.is_empty():
+				var obj_world: Array = []
+				for rp in resolved:
+					obj_world.append(Vector3((rp as Vector2).x * SoloController.INCHES_TO_METERS, 0.0,
+						(rp as Vector2).y * SoloController.INCHES_TO_METERS))
+				# The Map Layout editor owns the objective list (its window close and the save both read
+				# it), so the mission's markers go through it too (audit S6-U1); the overlay is drawn as before.
+				if map_layout_editor != null:
+					map_layout_editor.set_objectives_from_table_inches(resolved)
+				terrain_overlay.update_objectives(obj_world)
 	# Maintainer policy (2026-07-19): every applied rule surfaces in the battle log.
 	_log_rule_event(BattleLog.Category.GENERAL, "Mission: %s" % MissionCatalog.display_name(_solo_mission_id), true)
 
@@ -3981,15 +3992,15 @@ func _on_solo_deploy_pressed() -> void:
 	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
 	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
 		return   # deployment already running — the panel drives it
-	_solo_apply_mission_if_chosen()   # BEFORE objectives is read — an armed mission may have just placed them
+	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
+	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
+	_solo_apply_mission_if_chosen(seed_value)   # BEFORE objectives is read — an armed mission may have just placed them
 	# The AI's zone edge is chosen AFTER the roll-off (winner picks a side — GF v3.5.1 p.6);
 	# _solo_deploy_begin_side builds the zone from the choice.
 	var objectives: Array = []
 	if terrain_overlay != null:
 		for o in terrain_overlay.get_objectives():
 			objectives.append(Vector2(o.x, o.z))
-	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
-	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	# "Start Deployment" (maintainer flow 2026-07-23, GF v3.5.1 p.6 verbatim): roll-off → the WINNER
 	# picks a long table edge and MUST deploy first → players alternate one unit each, every human
 	# placement handed over by CLICK ("Einheit aufgestellt") — no drop guessing. "Keine Einheiten
@@ -3999,7 +4010,8 @@ func _on_solo_deploy_pressed() -> void:
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
-	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
+	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. Roll higher to choose a table edge. %s" %
+		_solo_deploy_first_hint(),
 		"Roll off", _solo_deploy_roll_off)
 
 
@@ -4020,18 +4032,19 @@ func _solo_deploy_roll_off() -> void:
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
-			"Deployment roll-off: you %d — NACHTMAHR %d. The winner picks a table edge and deploys first (%s) [seed %d]" % [
-			you_roll, ai_roll, OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
+			"Deployment roll-off: you %d — NACHTMAHR %d. The winner chooses a table edge. %s (%s) [seed %d]" % [
+			you_roll, ai_roll, _solo_deploy_first_hint("They deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
 	if winner_is_ai:
 		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural
-		# setup; objectives sit centre-line, so the edges are near-symmetric) and deploys first.
+		# setup; objectives sit centre-line, so the edges are near-symmetric).
 		# NACHTMAHR won: it leaves the player his own drawn zone and takes the opposite one.
 		var ai_neg_z := not _solo_human_zone_is_neg_z()
 		if _solo_mission_has_roles():
 			_solo_roles_set(solo_controller.ai_slot, SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)))
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
-				"NACHTMAHR wins %d:%d — it takes the far edge and deploys first" % [ai_roll, you_roll], true)
+				"NACHTMAHR wins %d:%d — it takes the far edge. %s" % [ai_roll, you_roll,
+				_solo_deploy_first_hint("NACHTMAHR deploys first.")], true)
 		await _solo_deploy_begin_side(ai_neg_z)
 	elif _solo_mission_has_roles():
 		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll],
@@ -4044,6 +4057,13 @@ func _solo_deploy_roll_off() -> void:
 ## NML-1010 D2a: the human roll-off winner picked a role; the zone choice follows as usual.
 func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int) -> void:
 	_solo_roles_set(solo_controller.human_slot, role)
+	if not _solo_vip_pick.is_empty():
+		# The map owns clicks across the entire band until it applies the spot or its default.
+		_solo_deploy_ui_hide()
+		var deployment := _solo_deploy_fsm
+		await map_layout_editor.layout_closed
+		if not is_same(deployment, _solo_deploy_fsm) or deployment.get("phase") != "side":
+			return
 	_solo_deploy_side_prompt(you_roll, ai_roll)
 
 
@@ -4161,9 +4181,16 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 			float(_solo_army_points(atk)) / float(_solo_army_points(dfn)), _solo_points_factor()], true)
 
 
+## Mission phases override the usual roll-off order. Name the role the deployment panel will ask for.
+func _solo_deploy_first_hint(standard: String = "The winner deploys first.") -> String:
+	var phases := SoloController.deploy_phases_of(MissionCatalog.get_mission(_solo_mission_id)) if _solo_mission_has_roles() else []
+	return "The %s deploys first." % phases[0][0] if not phases.is_empty() else standard
+
+
 func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
 	# Preview the two edges while the choice is open, including on a fresh table with no zones drawn.
-	_solo_deploy_ui_show("Roll-off %d:%d — YOU win and deploy first.\nWhich deployment zone do you take?" % [you_roll, ai_roll],
+	_solo_deploy_ui_show("Roll-off %d:%d — YOU win. %s\nWhich deployment zone do you take?" % [
+		you_roll, ai_roll, _solo_deploy_first_hint("You deploy first.")],
 		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
 		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
 
@@ -4742,6 +4769,10 @@ func _solo_deploy_human_done_one() -> void:
 				return
 	if not _solo_deploy_fsm.has("phases"):   # the main and Scout phases warn (a phased mission refuses outside its zone)
 		_table_warn_deployment(placed)
+		# Only the alternating panel asks for one unit. The "Done" button for an unopposed side uses human_out.
+		if placed.size() > 1:
+			_warn_table_rule("⚠ You placed %d units. All stay. NACHTMAHR places only one. Alternate one unit each (%s)." % [
+				placed.size(), OPRApiClient.rules_cite(_solo_rules_system())])
 	for gu in placed:
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
 	var slot: int = solo_controller.human_slot
@@ -17127,7 +17158,7 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.add_child(points_advice)
 	var deploy_btn := Button.new()
 	deploy_btn.text = "Start Deployment"
-	deploy_btn.tooltip_text = "%s: roll-off, the winner picks a table edge and deploys first; then alternate one unit each (hand-over by click), then the Scout phase. The roll-off winner takes round 1's first turn." % OPRApiClient.rules_cite(_solo_rules_system())
+	deploy_btn.tooltip_text = "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn." % OPRApiClient.rules_cite(_solo_rules_system())
 	deploy_btn.focus_mode = Control.FOCUS_NONE
 	deploy_btn.pressed.connect(_on_solo_deploy_pressed)
 	# Maintainer MP test: the guided deployment is a solo-game flow — in a multiplayer room
