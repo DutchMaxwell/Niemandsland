@@ -143,6 +143,7 @@ impl CastPaymentError {
 
 /// GF 3.6.1 pp. 1–2 Caster(X): ordered debits (threshold, boost, interference; zero spends skipped) from the
 /// spell's actual `cost` floor and selected payers against `balance`; an archived overpay keeps its recorded spend.
+#[allow(clippy::too_many_arguments)] // ordered payer lists and balance are the contract; a struct hides them at each call site
 pub fn cast_payment(
     cost: i64, caster: &str, threshold: i64, boost: i64, boost_sources: &[(String, i64)],
     interference: i64, interference_sources: &[(String, i64)], balance: impl Fn(&str) -> Option<i64>,
