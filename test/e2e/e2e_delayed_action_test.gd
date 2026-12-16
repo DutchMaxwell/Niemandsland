@@ -423,12 +423,11 @@ func test_both_passers_take_the_stamp_and_reply_count_from_the_core() -> void:
 	if not spent:
 		return
 	AiEv.core = PassProbe.new()
-	_main._solo_pass_turn(1, human)
-	var owed: int = _main._solo_pending_replies
-	_main._solo_pass_turn(2, guard)
+	var owed := SoloHarness.settle_pass(_main, 1, human)
+	var left := SoloHarness.settle_pass(_main, 2, guard)
 	AiEv.core = real
 	assert_int(owed).is_equal(8)
-	assert_int(_main._solo_pending_replies).is_equal(15)
+	assert_int(left).is_equal(15)
 	for unit in [human, guard]:
 		assert_int(unit.unit_properties.get("delayed_action_round", -1)).is_equal(2)
 
@@ -438,8 +437,6 @@ func test_ai_pass_at_zero_and_in_the_arena_preserves_the_counter(
 	var guard := _carrier(2, "Guard", AI_LINE)
 	_register(1, "Threat", AI_LINE + Vector3(0.15, 0.0, 0.0))
 	_row(1, "Scouts", 2, HUMAN_LINE)
-	_main._solo_pending_replies = pending
-	assert_bool(_main._solo_ai_delayed_action_pass(pump)).is_true()
-	assert_int(_main._solo_pending_replies).is_equal(pending)
+	assert_int(SoloHarness.offer_ai_pass(_main, pending, pump)).is_equal(pending)
 	assert_bool(guard.is_activated).is_false()
 	assert_bool(SoloController.delayed_action_used_this_round(guard, 1)).is_true()

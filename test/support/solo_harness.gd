@@ -591,6 +591,18 @@ static func hold_ai_reply(main: Node, on := true) -> void:
 		main._solo_pending_replies = 0
 
 
+## Apply a chosen pass without pumping the next reply.
+static func settle_pass(main: Node, slot: int, unit: GameUnit) -> int:
+	main._solo_pass_turn(slot, unit)
+	return main._solo_pending_replies
+
+
+## Offer the AI a pass in the human reply loop or the arena's own alternation.
+static func offer_ai_pass(main: Node, pending: int, advance: bool) -> int:
+	main._solo_pending_replies = pending
+	return main._solo_pending_replies if main._solo_ai_delayed_action_pass(advance) else -1
+
+
 ## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
 static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: Dictionary) -> void:
 	main._solo_record_spell_mod(unit, spell, effect)
