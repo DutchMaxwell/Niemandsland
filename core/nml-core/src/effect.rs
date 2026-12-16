@@ -24,13 +24,21 @@ pub struct EffectHitsArgs {
 
 impl Default for EffectHitsArgs {
     fn default() -> Self {
+        Self::mission_trap(false)
+    }
+}
+
+impl EffectHitsArgs {
+    /// Smash and Grab: keep the recorded D6+1 profile. GF Advanced v3.6.0 p.26
+    /// specifies 2D3, which requires a separate replay gate.
+    pub fn mission_trap(human_owner: bool) -> Self {
         Self {
             name: "Trap".into(),
             hits_dice: "d6+1".into(),
             hits: 0,
             ap: 0,
             melee_defense: true,
-            human_owner: false,
+            human_owner,
         }
     }
 }
@@ -300,6 +308,32 @@ mod tests {
             ..Default::default()
         };
         (st, vec![us])
+    }
+
+    #[test]
+    fn mission_trap_uses_both_ends_of_the_die_and_melee_defense() {
+        let (mut st, statics) = trap_board(8, 1, 4, false, false);
+        st.buffs[0].push(LiveMod {
+            hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, move_mod: 0,
+            range_in: 0, grants_rule: Rc::from(""), scope: Rc::from("shooting"),
+            attackers: false, once: false, game: false, name: Rc::from("Ranged defense"),
+        });
+        let seams = Seams { rules_epoch: EPOCH_73_V36, ..Seams::default() };
+        for face in [1, 6] {
+            let save = |args: EffectHitsArgs| {
+                let (EffectStep::NeedRoll { kind, faces, target, .. }, _) =
+                    step_effect_hits(&statics, &st, "a", &args, seams, &[vec![face]], None)
+                else { panic!("expected saves") };
+                assert_eq!(kind, "defense");
+                assert_eq!(faces, face as usize + 1);
+                target
+            };
+            let args = EffectHitsArgs::mission_trap(true);
+            assert!(args.human_owner);
+            assert_eq!(save(args.clone()), 4);
+            assert_eq!(save(EffectHitsArgs { ap: 1, ..args.clone() }), 5);
+            assert_eq!(save(EffectHitsArgs { melee_defense: false, ..args }), 3);
+        }
     }
 
     #[test]
