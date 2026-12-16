@@ -240,6 +240,22 @@ pub fn command_pick_click(admitted: bool, owner: i64, clicked: Option<i64>, same
     admitted && !same && clicked == Some(owner)
 }
 
+/// AoF Skirmish 3.6.1 p.2: Banner and Musician reach up to two other friendly
+/// units. Named picking auras use the same toggle on their own ordered list.
+pub fn command_recipients(mut picks: Vec<String>, owner: i64, key: &str, player: i64, alive: i64, same: bool) -> Result<Vec<String>, &'static str> {
+    if same || alive <= 0 || player != owner {
+        return Err("target");
+    }
+    if let Some(i) = picks.iter().position(|k| k == key) {
+        picks.remove(i);
+    } else if picks.len() >= 2 {
+        return Err("full");
+    } else {
+        picks.push(key.to_owned());
+    }
+    Ok(picks)
+}
+
 /// The carried "<X> Aura" rules of `p` that reach picked units at `rules_epoch`: in a book whose auras pick
 /// (`Book::auras_pick_from`), every carried rule ending in " Aura" whose catalogue row says so - `aura_expand` with
 /// `max_picks` above 1 (the bearer's unit plus `max_picks - 1` picked units; the epoch-55 Fortified aura rows' keys), any
@@ -1462,6 +1478,19 @@ mod tests {
         for sys in ["gff", "aofs"] {
             assert_eq!(hero_join_refusal_for(sys, e, 0, 10, 0, false), Some(HERO_JOIN_REFUSED), "{sys} never joins");
         }
+    }
+
+    #[test]
+    fn command_recipient_toggle_keeps_order_and_allows_undo_at_the_limit() {
+        let two = vec!["a".to_owned(), "b".to_owned()];
+        let pick = |key, side, alive, same| command_recipients(two.clone(), 1, key, side, alive, same);
+        assert_eq!(pick("a", 1, 0, false), Err("target"));
+        assert_eq!(pick("a", 2, 1, false), Err("target"));
+        assert_eq!(pick("me", 1, 1, true), Err("target"));
+        assert_eq!(pick("c", 1, 1, false), Err("full"));
+        let one = pick("a", 1, 1, false).unwrap();
+        assert_eq!(one, ["b"]);
+        assert_eq!(command_recipients(one, 1, "a", 1, 1, false).unwrap(), ["b", "a"]);
     }
 
     #[test]

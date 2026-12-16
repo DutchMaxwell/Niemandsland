@@ -82,6 +82,9 @@ class CoordinateProbe:
 	var args: Array = []
 	var keep_offer := false
 
+	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
+		return real.rules_primitive_rows(printed, grants, primitive, lookup)
+
 	func activation_set(ids, rows, epoch) -> Dictionary:
 		return real.activation_set(ids, rows, epoch)
 

@@ -442,6 +442,7 @@ var solo_activation_done: Callable = Callable()
 ## forget, and the loop runs on while the grab waits for its frame). Unset in the shipped game:
 ## is_valid() is false, nothing is awaited. Argument: the round that just ENDED.
 var solo_round_done: Callable = Callable()
+var _plain_toast: Label   # shares the status lane with the current action
 var _solo_toast: Label = null                # transient AI-action attribution/outcome toast
 var _solo_live_announce: Array = []          # the AI's announce rings/line currently on the board (leak sweep)
 var _solo_live_announce_human: Array = []    # a HUMAN's: its resolver runs detached, so no AI sweep may touch it
@@ -822,6 +823,11 @@ func _ready() -> void:
 	unit_dock = UnitDock.new()
 	unit_dock.save_manager = save_manager
 	$UI/HUD.add_child(unit_dock)
+	# A cold load restores the AI assignment before a solo controller exists.
+	unit_dock.solo_human_slot = func() -> int:
+		if solo_ai_slots.size() != 1:
+			return 0
+		return 2 if _solo_ai_slot() == 1 else 1
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
 	# Connect OPR import button
@@ -2799,9 +2805,9 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	return int(r.get("opener", 0))
 
 
-## Trap: D6+1 hits on the seizing unit, resolved through the rules core (`NmlCore.step_effect_hits`).
+## The core supplies the Trap profile for the unit seizing the secret marker.
 func _solo_secret_trap_hits(victim: GameUnit) -> void:
-	await CoreActivation.run_effect_hits(self, victim, {"name": "Trap", "hits_dice": "d6+1", "ap": 0, "melee_defense": true})
+	await CoreActivation.run_effect_hits(self, victim, {"source": "trap"})
 
 
 ## D12a: the defender assigns trap and relic when the roles are known. The human's two clicks are
@@ -5209,6 +5215,7 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 			report["core_took_beats"] = true
 		report.erase("core_surprise")
 		report.erase("teleport_to")
+		report.erase("teleport_space")
 		report.erase("teleport_declined")
 		return true
 	var has_cast_door: bool = report.has("cast_door")
@@ -5236,6 +5243,7 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary, pre_cast_only := fa
 		return
 	if report.erase("core_beats") and not _solo_activation_unit_gone(unit):   # OD-B1: held, no table beat
 		report.erase("teleport_to")
+		report.erase("teleport_space")
 		report.erase("teleport_declined")
 		CoreActivation.hold_beats(self, unit, "refused")
 	if report.erase("core_through") and not _solo_activation_unit_gone(unit):
@@ -7841,6 +7849,8 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 ##
 ## `explain` marks the toast as an AI EXPLANATION (NML-955) — see _solo_show_explain.
 func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, explain: bool = false) -> void:
+	if is_instance_valid(_plain_toast):
+		_plain_toast.hide()   # its fade still frees just that label
 	if not is_instance_valid(_solo_toast):
 		_solo_toast = Label.new()
 		_solo_toast.name = "SoloActionToast"
@@ -11727,7 +11737,11 @@ func _redress_table_layout() -> void:
 
 ## Brief, non-blocking on-screen message that auto-fades (there was no toast system before).
 func _show_toast(text: String) -> void:
+	_solo_hide_toast(true)
+	if is_instance_valid(_plain_toast):
+		_plain_toast.hide()
 	var label := Label.new()
+	_plain_toast = label
 	label.text = text
 	_status_plate(label, STATUS_LANE_TOAST)
 	$UI.add_child(label)
@@ -16925,6 +16939,8 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
 	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
+	if unit_dock != null:
+		unit_dock.rebuild()
 	_refresh_solo_panel.call_deferred()   # the grade picker follows the AI seat's row
 
 
@@ -19066,7 +19082,8 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 				_log_rule_event(BattleLog.Category.GENERAL,
 					"%s: %s keeps its position — %s" % [unit.get_name(), rule, str(dec.get("why", ""))], true)
 		return false
-	report["teleport_to"] = dec.get("to", Vector2.ZERO)
+	report["teleport_to"] = dec["to"]
+	report["teleport_space"] = dec["space"]
 	return true
 
 

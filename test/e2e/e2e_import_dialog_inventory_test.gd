@@ -238,6 +238,32 @@ func test_preview_shows_the_army_name_and_totals() -> void:
 	assert_array(texts).contains(["Test Army", "Grimdark Future", "1000 PTS · 0 UNITS"])
 
 
+class CappedList extends OPRApiClient:
+	func import_from_share_link(link: String) -> OPRArmy:
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://test/fixtures/setup_opponent/probe_list.json"))
+		data.listPoints = 875
+		if link != "none":
+			data.pointsLimit = int(link)
+		return build_army_offline(data)
+
+
+func test_preview_warns_only_above_the_lists_own_limit_and_keeps_import_available() -> void:
+	_dlg.api_client = CappedList.new()
+	_dlg.add_child(_dlg.api_client)
+	for link in ["750", "875", "1000", "none"]:
+		_dlg.share_link_input.text = link
+		await _dlg._on_fetch_from_link()
+		assert_bool(_dlg.import_btn.disabled).is_false()
+		assert_int(_dlg._preview_army.points).is_equal(875)
+		var warning := _label("125 pts over the 750-point limit")
+		if link == "750":
+			assert_object(warning).is_not_null()
+			assert_str(_dlg.link_status_label.text).is_equal("Over limit")
+		else:
+			assert_object(warning).is_null()
+			assert_str(_dlg.link_status_label.text).is_equal("Loaded!")
+
+
 func test_the_x_cancels_and_the_sheet_is_house_style_and_owns_its_clicks() -> void:
 	var root := _dlg.get_child(0) as Control
 	assert_int(root.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)

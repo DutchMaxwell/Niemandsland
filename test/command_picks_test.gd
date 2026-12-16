@@ -198,3 +198,43 @@ func test_deployment_owner_and_aura_only_click() -> void:
 	assert_object(CommandPicks.picking).is_null()
 	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
 	assert_str(CommandPicks.refusal(_main, ai)).is_equal("command picks are chosen at deployment and stay for the battle")
+
+
+func test_recipient_order_reaches_the_peer_and_survives_reload() -> void:
+	var aura := "Piercing Charge Aura"
+	var cmd := _unit(1, "Herd", 0.0, ["Banner", aura])
+	var a := _unit(1, "Alpha", 3.0, [])
+	var b := _unit(1, "Beta", 6.0, [])
+	var c := _unit(1, "Gamma", 9.0, [])
+	var dead := _unit(1, "Lost", 12.0, [])
+	for model in dead.models:
+		model.is_alive = false
+	var network = _main.network_manager
+	var net = auto_free(preload("res://test/e2e/recording_net.gd").new())
+	_main.network_manager = net
+	net.army_manager = auto_free(OPRArmyManager.new())
+	var peer := GameUnit.from_dict(cmd.to_dict())
+	net.army_manager.game_units[peer.unit_id] = peer
+	for rule in ["", aura]:
+		var key := "command_picks" if rule == "" else "aura_picks"
+		for row in [[cmd, null], [dead, null], [a, [a.unit_id]], [b, [a.unit_id, b.unit_id]],
+				[c, null], [a, [b.unit_id]], [a, [b.unit_id, a.unit_id]]]:
+			net.sent.clear()
+			_lines.clear()
+			var line := CommandPicks.toggle(_main, cmd, row[0], rule)
+			var frames: Array = net.sent.filter(func(f): return f.m == "sync_unit_property")
+			if row[1] == null:
+				assert_array(frames).is_empty()
+				assert_array(_lines).is_empty()
+				assert_str(line).contains("already reaches two" if row[0] == c else "only another living friendly")
+			else:
+				assert_int(frames.size()).is_equal(1)
+				assert_array(_lines).is_equal([line])
+				assert_array(CommandPicks.list_of(cmd, rule)).is_equal(row[1])
+				for f in frames:
+					assert_str(f.a[1]).is_equal(key)
+					net.sync_unit_property.callv(f.a)
+			assert_array(CommandPicks.list_of(peer, rule)).is_equal(CommandPicks.list_of(cmd, rule))
+		var loaded := GameUnit.from_dict(JSON.parse_string(JSON.stringify(cmd.to_dict())))
+		assert_array(CommandPicks.list_of(loaded, rule)).is_equal([b.unit_id, a.unit_id])
+	_main.network_manager = network

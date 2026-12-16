@@ -92,3 +92,27 @@ func test_stage_keeps_the_open_battle_log_readable_until_dragged() -> void:
 	assert_vector(card.position).is_equal(moved)
 	stage.skip()
 	await E2EBoot.settle(get_tree())
+
+
+func test_wider_melee_result_clears_the_open_dice_tray_with_the_log_closed() -> void:
+	_main.battle_log_panel.set_open(false)
+	var stage: CombatStage = _main.combat_stage
+	stage.force_for_tests = true
+	stage.hold_s = 0.0
+	stage.activation_begin("Tripod Walker charges Heavy Exo-Suit")
+	stage.collect("Tripod Walker strikes")
+	await stage.phase("Declaration")
+	await _runner.simulate_frames(6)
+	var card := stage.get_node("CombatStageCard") as Control
+	var dice := _main.get_node("UI/HUD/DiceRollerPanel") as Control
+	assert_bool(card.is_visible_in_tree() and dice.is_visible_in_tree()).is_true()
+	assert_bool(card.get_global_rect().intersects(dice.get_global_rect())).is_false()
+	stage.collect("Melee result: Tripod Walker took 3 (Fear: 1), "
+		+ "Heavy Exo-Suit took 1 (Fear: 1) — Tripod Walker loses the melee")
+	await stage.phase("Result")
+	await _runner.simulate_frames(6)
+	var result := card.get_global_rect()
+	assert_bool(result.intersects(dice.get_global_rect())).override_failure_message(
+		"Melee result %s covers dice controls %s" % [result, dice.get_global_rect()]).is_false()
+	assert_bool(card.get_viewport_rect().encloses(result)).is_true()
+	assert_float(result.position.y).is_equal(CombatStage.DEFAULT_TOP)
