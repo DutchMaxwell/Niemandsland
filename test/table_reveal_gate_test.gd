@@ -152,14 +152,14 @@ func test_a_join_past_the_cap_opens_with_one_line_of_notice() -> void:
 ## Step 65.1: only a new table takes the setup's layout; a load leaves a pending one alone (red before: the
 ## gate knew no layout - this case stays green, its partner is e2e_setup_layout_handover_test).
 func test_a_load_applies_no_pending_layout() -> void:
-	ProjectSettings.set_setting("niemandsland/pending_table_layout", {"theme": "ruined_borderland"})
+	ProjectSettings.set_setting("niemandsland/pending_table_layout", {"path": "user://pending.json"})
 	var gate := _start("load")
 	if gate == null:
 		return
 	_main.save_manager.load_completed.emit(30)
 	var left: Variant = ProjectSettings.get_setting("niemandsland/pending_table_layout", null)
 	ProjectSettings.set_setting("niemandsland/pending_table_layout", null)
-	assert_dict(left).is_equal({"theme": "ruined_borderland"})
+	assert_dict(left).is_equal({"path": "user://pending.json"})
 
 
 func test_continue_counts_the_loaded_scene_before_the_four_table_steps() -> void:

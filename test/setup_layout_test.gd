@@ -66,22 +66,6 @@ func test_commit_writes_a_file_a_second_editor_loads_with_the_same_pieces() -> v
 	DirAccess.remove_absolute(str(choice.path))
 
 
-## Step 65.3: the ready-made table, a layout file, the mirror and the deployment zones (red before: no such ways).
-func test_the_ready_made_table_needs_6_by_4() -> void:
-	var layout := _layout()
-	if layout == null:
-		return
-	layout.call("set_table", Vector2(4, 4), "gf")
-	assert_bool(layout.call("choose", "theme")).is_false()
-	assert_str(str(layout.get("way"))).is_equal("empty")
-	layout.call("set_table", Vector2(6, 4), "gf")
-	assert_bool(layout.call("choose", "theme")).is_true()
-	layout.call("commit")
-	assert_dict(ProjectSettings.get_setting(KEY, null)).is_equal({"theme": "ruined_borderland"})
-	layout.call("set_table", Vector2(4, 4), "gf")   # the size rules the theme out: back to the default
-	assert_str(str(layout.get("way"))).is_equal("empty")
-
-
 func test_a_file_for_another_size_is_refused_and_changes_nothing() -> void:
 	var layout := _layout()
 	if layout == null or not layout.has_method("load_file"):

@@ -338,6 +338,10 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   terrain, lay out the table and pick a deployment type, and the tutorial chapter "Casual
   terrain" starts with Terrain Mode. (#4253)
 
+### Removed
+- **The Ruined Borderland ready-made table** is no longer offered in the table setup or the map layout editor; a
+  saved setup that named it opens an auto-generated table instead and says so once in the log.
+
 ### Internal
 - CI and test groundwork for running the tests against the Rust core: a new job "All required
   checks" passes when every gating job is green or skipped, the core build action takes two inputs

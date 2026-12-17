@@ -1,11 +1,10 @@
 class_name LayoutPreview
 extends Control
 ## The picture on step 04's rail: the table top-down on a 3-inch grid, the terrain cells in the layout editor's own
-## colours, the deployment bands of Front Line and the objective marks; for the ready-made table the theme's picture;
-## for a generated board (GEN-18) its levels top-down, its cover cells and ladders.
+## colours, the deployment bands of Front Line and the objective marks; for a generated board (GEN-18) its levels
+## top-down, its cover cells and ladders.
 ## Draws from a SetupLayout and redraws on its `changed`.
 
-const THEME_PICTURE := "res://assets/whats_new/borderland.webp"
 const INCH := 12.0
 const GRID := 3.0
 const FRONT_LINE := 12.0   # inches from each long edge
@@ -92,9 +91,6 @@ func _draw() -> void:
 	tagline.reset_size()
 	tagline.position = board.position + Vector2(HouseStyle.GAP_ROW, board.size.y - tagline.size.y - HouseStyle.GAP_ROW)
 	shows_render = false
-	if layout.way == "theme":
-		draw_texture_rect(load(THEME_PICTURE), board, false)
-		return
 	var picture := renderer.picture(layout.preview_spec()) if renderer != null else null
 	if picture != null:
 		shows_render = true

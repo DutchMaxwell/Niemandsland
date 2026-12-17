@@ -55,8 +55,6 @@ func test_small_systems_lay_out_with_one_generate_card_and_no_biome_row() -> voi
 		assert_array(texts).override_failure_message("%s: %s" % [system, texts]) \
 			.contains(["02", "Table size", "03", "Opponent", "04", "SIZE"])
 		assert_array(_generate_cards(page)).override_failure_message(system).is_equal(["board"])
-		var theme := page.find_child("Way_theme", true, false) as Control
-		assert_bool(theme.is_visible_in_tree()).override_failure_message("%s offers Ruined Borderland" % system).is_false()
 
 
 func test_the_full_size_system_keeps_its_biome_step() -> void:
