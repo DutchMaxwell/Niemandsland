@@ -626,3 +626,62 @@ func test_caster_payment_refuses_over_budget_interference_and_a_free_attempt() -
 	var free: Dictionary = AiEv.core.cast_payment(attempt)
 	assert_bool(bool(free.get("ok", true))).is_false()
 	assert_str(str(free.get("why", ""))).contains("High Tempest costs 2 token(s) but the plan asks 0")
+
+class PaymentProbe extends NmlCore:
+	var answer: Dictionary = {}
+	var requests: Array = []
+	@warning_ignore("native_method_override")
+	func cast_payment(request):
+		requests.append(request.duplicate(true))
+		return answer
+func test_caller_asks_the_core_and_applies_its_payment_debits() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var probe := PaymentProbe.new()
+	probe.answer = {"ok": true, "debits": [["Mage", 2], ["Acolyte", 1], ["Witch", 1]], "why": ""}
+	var real := AiEv.core
+	AiEv.core = probe
+	var plan := solo._plan_member_cast(caster, caster)
+	AiEv.core = real
+	assert_str(str(plan.get("name", ""))).is_equal("High Tempest")
+	assert_array(probe.requests).has_size(1)
+	if probe.requests.is_empty():
+		return
+	var req: Dictionary = probe.requests[0]
+	assert_int(int(req.get("cost", 0))).is_equal(2)
+	assert_str(str(req.get("spell", ""))).is_equal("High Tempest")
+	assert_str(str(req.get("caster", ""))).is_equal("Mage")
+	assert_int(int(req.get("threshold", 0))).is_equal(2)
+	assert_int(int(req.get("boost", 0))).is_equal(2)
+	assert_array(req.get("boost_sources", [])).is_equal([["Acolyte", 2]])
+	assert_int(int(req.get("interference", 0))).is_equal(2)
+	assert_array(req.get("interference_sources", [])).is_equal([["Witch", 2]])
+	assert_array(req.get("tokens", [])).is_equal([["Mage", 2], ["Acolyte", 3], ["Witch", 2]])
+	assert_int(int(req.get("rules_epoch", 0))).is_equal(AiActRecorder.rules_epoch)
+	assert_int(caster.casts_current).is_zero()
+	assert_int((units[1] as GameUnit).casts_current).is_equal(2)
+	assert_int((units[2] as GameUnit).casts_current).is_equal(1)
+func test_caller_holds_tokens_when_the_core_refuses_the_payment() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var probe := PaymentProbe.new()
+	probe.answer = {"ok": false, "debits": [], "why": "Witch holds 1 token(s) but High Tempest asks 2 of it"}
+	var real := AiEv.core
+	AiEv.core = probe
+	var hold: Array = []
+	var plan := solo._plan_member_cast(caster, caster, hold)
+	AiEv.core = real
+	assert_bool(plan.is_empty()).is_true()
+	assert_array(probe.requests).has_size(1)
+	assert_int(caster.casts_current).is_equal(2)
+	assert_int((units[1] as GameUnit).casts_current).is_equal(3)
+	assert_int((units[2] as GameUnit).casts_current).is_equal(2)
+	assert_array(hold).is_equal(["cast payment refused: Witch holds 1 token(s) but High Tempest asks 2 of it"])
+	var rec := _last_record(solo, "cast_skip")
+	assert_str(str(rec.get("why", ""))).is_equal("Witch holds 1 token(s) but High Tempest asks 2 of it")
