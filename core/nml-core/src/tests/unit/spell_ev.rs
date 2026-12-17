@@ -1,6 +1,7 @@
 use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::spell::{self, CAST_BASE_TARGET, TOKEN_VALUE_EPS};
-use crate::{spell_ev, unit::Ctx};
+use crate::spell_ev::{self, EvProfile, SpellEffect};
+use crate::unit::{Ctx, ShootProfile};
 
 #[test]
 fn grant_facet_and_pick_order_match_script_vectors() {
@@ -66,5 +67,75 @@ fn spell_damage_ev_matches_epoch_and_regen_script_vectors() {
         let owned: Vec<String> = rules.iter().map(|r| (*r).to_string()).collect();
         let got = spell_ev::spell_damage_ev(hits, &def, &spell::spell_facets(&owned, epoch));
         assert!((got - want).abs() <= 1e-12, "{label}: got {got}, want {want}");
+    }
+}
+
+#[test]
+fn spell_modifier_delta_and_side_ev_match_script_vectors() {
+    let ctx = |ep: u32| Ctx {
+        quality: 4, defense: 4, models: 1, tough: 1, held: true,
+        rules_epoch: ep, v36_rules: ep >= EPOCH_73_V36, playtest_rules: ep >= EPOCH_72_PLAYTEST_RULES,
+        modifier_sum: true, regen_target: 5, regen_target_spell: 5,
+        ranged_shroud_penalty_in: 6.0, ranged_shroud_floor_in: 6.0, ..Ctx::default()
+    };
+    let ep = |p: ShootProfile| EvProfile { profile: p, ..EvProfile::default() };
+    let melee = || vec![ep(ShootProfile { attacks: 6, range: 0, ..ShootProfile::default() })];
+    let ranged = || vec![ep(ShootProfile { attacks: 4, range: 18, ..ShootProfile::default() })];
+    let eff = |scope: &str, hm: Option<i64>, dm: Option<i64>, g: &str| SpellEffect {
+        scope: scope.into(), hit_mod: hm, def_mod: dm, grants_rule: g.into(),
+    };
+    let reg = |e: u32| Ctx { regeneration: true, ..ctx(e) };
+    let nobypass = vec![EvProfile {
+        profile: ShootProfile { attacks: 6, ..ShootProfile::default() },
+        explicit_bypass_regen: Some(false), ..EvProfile::default()
+    }];
+    let mixed = || vec![
+        ep(ShootProfile { attacks: 4, range: 18, ..ShootProfile::default() }),
+        ep(ShootProfile { attacks: 6, range: 0, ap: 1, ..ShootProfile::default() }),
+    ];
+    type ModCase = (&'static str, Vec<EvProfile>, Ctx, Ctx, SpellEffect, bool, f64, bool, f64, f64);
+    let cases: Vec<ModCase> = vec![
+        ("empty", vec![], ctx(148), ctx(148), eff("", Some(1), None, ""), true, 12.0, false, 0.0, 0.0),
+        ("scope_ml", ranged(), ctx(148), ctx(148), eff("melee", Some(1), None, ""), true, 12.0, false, 0.0, 1.0),
+        ("scope_sh", melee(), ctx(148), ctx(148), eff("shooting", Some(1), None, ""), false, 0.0, true, 0.0, 1.5),
+        ("scope_ch0", melee(), ctx(148), ctx(148), eff("charging", Some(1), None, ""), false, 0.0, false, 0.0, 1.5),
+        ("scope_ch1", melee(), ctx(148), ctx(148), eff("charging", Some(1), None, ""), false, 0.0, true, 0.5, 1.5),
+        ("hit+1", melee(), ctx(148), ctx(148), eff("", Some(1), None, ""), false, 0.0, false, 0.5, 1.5),
+        ("hit-1", melee(), ctx(148), ctx(148), eff("", Some(-1), None, ""), false, 0.0, false, -0.5, 1.5),
+        ("hit_stk", melee(), Ctx { hit_mod: 1, ..ctx(148) }, ctx(148), eff("", Some(1), None, ""), false, 0.0, false, 0.5, 2.0),
+        ("hit_fat", melee(), Ctx { fatigued: true, ..ctx(148) }, ctx(148), eff("", Some(2), None, ""), false, 0.0, false, 0.0, 0.5),
+        ("def+1", melee(), ctx(148), ctx(148), eff("", None, Some(1), ""), false, 0.0, false, -0.5, 1.5),
+        ("def-1_imp", melee(), Ctx { models: 3, impact: 2, ..ctx(148) }, ctx(148), eff("", None, Some(-1), ""), false, 0.0, true, 4.0 / 3.0, 4.0),
+        ("def_cl2", melee(), ctx(148), Ctx { defense: 2, ..ctx(148) }, eff("", None, Some(2), ""), false, 0.0, false, 0.0, 0.5),
+        ("def_cl6", melee(), ctx(148), Ctx { defense: 6, ..ctx(148) }, eff("", None, Some(-2), ""), false, 0.0, false, 0.0, 2.5),
+        ("g_bane", melee(), ctx(148), ctx(148), eff("", None, None, "Bane"), false, 0.0, false, 0.25, 1.5),
+        ("g_bane_reg", melee(), ctx(148), reg(148), eff("", None, None, "Bane"), false, 0.0, false, 0.75, 1.0),
+        ("g_bane_nb", nobypass, ctx(148), reg(148), eff("", None, None, "Bane"), false, 0.0, false, 1.0 / 6.0, 1.0),
+        ("g_shred", melee(), ctx(148), ctx(148), eff("", None, None, "Shred"), false, 0.0, false, 0.5, 1.5),
+        ("g_fur_ch", melee(), ctx(148), ctx(148), eff("", None, None, "Furious"), false, 0.0, true, 0.5, 1.5),
+        ("g_fur_no", melee(), ctx(148), ctx(148), eff("", None, None, "Furious"), false, 0.0, false, 0.0, 1.5),
+        ("g_fur_rng", ranged(), ctx(148), ctx(148), eff("", None, None, "Furious"), true, 12.0, false, 0.0, 1.0),
+        ("g_rel_12", ranged(), ctx(148), ctx(148), eff("", None, None, "Relentless"), true, 12.0, false, 1.0 / 3.0, 1.0),
+        ("g_rel_9", ranged(), ctx(148), ctx(148), eff("", None, None, "Relentless"), true, 9.0, false, 0.0, 1.0),
+        ("g_srg_72", melee(), Ctx { fatigued: true, ..ctx(72) }, ctx(72), eff("", None, None, "Surge"), false, 0.0, false, 0.5, 0.5),
+        ("g_srg_73", melee(), Ctx { fatigued: true, ..ctx(73) }, ctx(73), eff("", None, None, "Surge"), false, 0.0, false, 0.0, 0.5),
+        ("g_rnd_reg", melee(), ctx(148), reg(148), eff("", None, None, "Rending"), false, 0.0, false, 5.0 / 6.0, 1.0),
+        ("g_ind_cov", ranged(), ctx(148), Ctx { in_cover: true, ..ctx(148) }, eff("", None, None, "Indirect"), true, 12.0, false, 1.0 / 3.0, 2.0 / 3.0),
+        ("g_ind_no", ranged(), ctx(148), ctx(148), eff("", None, None, "Indirect"), true, 12.0, false, 0.0, 1.0),
+        ("g_unpr", melee(), ctx(148), ctx(148), eff("", None, None, "Primal Boost"), false, 0.0, true, 0.0, 1.5),
+        ("combo", ranged(), ctx(148), Ctx { in_cover: true, ..ctx(148) }, eff("", Some(1), Some(-1), "Indirect"), true, 12.0, false, 10.0 / 9.0, 2.0 / 3.0),
+        ("shroud_in", vec![ep(ShootProfile { attacks: 6, range: 14, ..ShootProfile::default() })], ctx(148), Ctx { ranged_shrouding: true, ..ctx(148) }, eff("", Some(1), None, ""), true, 8.0, false, 0.5, 1.5),
+        ("shroud_out", vec![ep(ShootProfile { attacks: 6, range: 14, ..ShootProfile::default() })], ctx(148), Ctx { ranged_shrouding: true, ..ctx(148) }, eff("", Some(1), None, ""), true, 8.1, false, 0.0, 0.0),
+        ("parry", melee(), ctx(148), Ctx { parry_dice: 2, ..ctx(148) }, eff("", Some(1), None, ""), false, 0.0, false, 0.5, 4.0 / 3.0),
+        ("d3_reg71", vec![ep(ShootProfile { attacks: 6, deadly: 3, ..ShootProfile::default() })], ctx(71), reg(71), eff("", Some(1), None, ""), false, 0.0, false, 1.0 / 3.0, 1.0),
+        ("d3_reg72", vec![ep(ShootProfile { attacks: 6, deadly: 3, ..ShootProfile::default() })], ctx(72), reg(72), eff("", Some(1), None, ""), false, 0.0, false, 13.0 / 27.0, 13.0 / 9.0),
+        ("mix_rng", mixed(), ctx(148), ctx(148), eff("", Some(1), None, ""), true, 12.0, false, 1.0 / 3.0, 1.0),
+        ("mix_ml", mixed(), ctx(148), ctx(148), eff("", Some(1), None, ""), false, 0.0, false, 2.0 / 3.0, 2.0),
+    ];
+    for (lbl, ps, att, def, e, r, d, ch, want_d, want_s) in cases {
+        let got_d = spell_ev::spell_modifier_delta(&ps, &att, &def, &e, r, d, ch);
+        let got_s = spell_ev::side_ev(&ps, &att, &def, r, d, ch);
+        assert!((got_d - want_d).abs() <= 1e-12, "{lbl} delta: got {got_d}, want {want_d}");
+        assert!((got_s - want_s).abs() <= 1e-12, "{lbl} side: got {got_s}, want {want_s}");
     }
 }

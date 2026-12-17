@@ -109,62 +109,18 @@ static func spell_damage_ev(hits: int, def_ctx: Dictionary, facets: Dictionary =
 
 # ===== P3 — buff/debuff EV delta =====
 
-## P3: the expected-wounds DELTA a spell modifier/grant is worth on one side's attack: EV(with the
-## effect) − EV(without), over the SAME AiEv chain the targeting/decision layer already uses. The
-## parametrised buff/debuff building block of the wave-6 design:
-##   effect.modifier.hit_mod  — ±N to hit rolls (folds into the profile_ev to-hit composition via
-##                              the att ctx "spell_hit_mod" seam),
-##   effect.modifier.def_mod  — ±N to defense rolls (a save target N better/worse, clamped [2,6]),
-##   effect.grants_rule       — every grant whose flag is in PRICED_GRANT_FACETS (facets profile_ev already
-##                              reads: Bane / Shred / Furious / Relentless / Rending / Surge /
-##                              Indirect); scope-gated, and each worth exactly what the same facet
-##                              is worth on a weapon that carries it natively,
-##   anything else            — 0.0 (movement/range/morale/casting modifiers, defensive grants and
-##                              the "<X> Boost" upgrade rules carry no EV in this chain — the honest
-##                              boundary: none of them has a term in profile_ev to reuse).
-## `ranged` picks the shoot_ev (at dist_in) vs melee_ev (charging) side; a scoped effect that does
-## not apply to that side ("in melee" vs a shooting evaluation) is worth 0 by definition.
+## P3: expected-wounds delta of a spell modifier/grant (`NmlCore.spell_ev_modifier_delta`, `spell_ev::spell_modifier_delta`).
 static func spell_modifier_delta(profiles: Array, att: Dictionary, def_ctx: Dictionary,
 		effect: Dictionary, ranged: bool, dist_in: float, charging: bool = false) -> float:
-	if profiles.is_empty():
-		return 0.0
-	var scope := str(effect.get("scope", ""))
-	if (scope == "melee" and ranged) or (scope == "shooting" and not ranged) \
-			or (scope == "charging" and not charging):
-		return 0.0
-	var att2 := att.duplicate()
-	var def2 := def_ctx.duplicate()
-	var profiles2: Array = profiles
-	var modifier: Dictionary = effect.get("modifier", {})
-	var grant := str(effect.get("grants_rule", ""))
-	var changed := false
-	if modifier.has("hit_mod"):
-		att2["spell_hit_mod"] = int(att.get("spell_hit_mod", 0)) + int(modifier["hit_mod"])
-		changed = true
-	if modifier.has("def_mod"):
-		# +1 to defense rolls = a save target one BETTER (lower), the shielded_defense arithmetic;
-		# negative = worse. Clamped to [2,6] (natural 1 fails, natural 6 blocks).
-		def2["defense"] = AiEv.core.combat_modified_hit_target(int(def_ctx.get("defense", 4)), int(modifier["def_mod"]))
-		changed = true
-	var flag := grant_facet(grant)
-	if not flag.is_empty():
-		profiles2 = []
-		for p in profiles:
-			var copy := (p as Dictionary).duplicate()
-			copy[flag] = true
-			profiles2.append(copy)
-		changed = true
-	if not changed:
-		return 0.0
-	return _side_ev(profiles2, att2, def2, ranged, dist_in, charging) \
-		- _side_ev(profiles, att, def_ctx, ranged, dist_in, charging)
+	return AiEv.core.spell_ev_modifier_delta(profiles, att, def_ctx, effect, ranged, dist_in,
+		charging, AiActRecorder.rules_epoch)
 
 
+## Attack-side EV for `spell_modifier_delta` (`NmlCore.spell_ev_side`, `spell_ev::side_ev`).
 static func _side_ev(profiles: Array, att: Dictionary, def_ctx: Dictionary, ranged: bool,
 		dist_in: float, charging: bool) -> float:
-	if ranged:
-		return AiEv.shoot_ev(profiles, att, def_ctx, dist_in)
-	return AiEv.melee_ev(profiles, att, def_ctx, charging)
+	return AiEv.core.spell_ev_side(profiles, att, def_ctx, ranged, dist_in, charging,
+		AiActRecorder.rules_epoch)
 
 
 # ===== The official Solo v3.5.0 spell pick =====
