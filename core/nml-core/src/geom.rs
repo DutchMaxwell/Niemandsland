@@ -520,7 +520,7 @@ mod nearest_model_gap_tests {
         assert!((nearest_model_gap_in(&ps, [0.0, 0.0, 0.0]) - 1.0).abs() < 1e-6);
         let point = [0.0, 0.0, 0.0254];
         let diag = nearest_model_gap_in(&ps, point);
-        assert!((diag - 1.4142135).abs() < 1e-6, "{diag}");
+        assert!((diag - std::f64::consts::SQRT_2).abs() < 1e-6, "{diag}");
         assert_eq!(nearest_model_gap_in(&[], point), f64::INFINITY);
         let a = edge_gap_in(&ps, &[], &[point], &[], 0.0);
         assert_eq!(nearest_model_gap_in(&ps, point).to_bits(), a.to_bits());
