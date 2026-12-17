@@ -10,6 +10,9 @@ same pull request; do not invent a synonym for a term that already exists.
 | table | The Godot game (`scripts/`): what the player sees and touches - board, models, dialogs, battle log. It asks the rules core and presents the answer. | "frontend", "client" |
 | table resolver | The GDScript code that still resolves a rule itself instead of asking the rules core. Legacy; removed step by step. | "old engine", "GD rules" |
 | door | `CoreActivation` (`scripts/solo/core_activation.gd`): the seam where the table hands an activation to the rules core and receives the result. See ADR 0001. | "bridge", "adapter" |
+| UI scale | The factor the player sets in Settings > Display (0.8 to 2.0) that multiplies every menu and HUD size. One UI-scale unit is one pixel at UI scale 1.0 in a 1920 x 1080 window. | "zoom", "DPI" |
+| sheet | A framed overlay that holds menu pages, such as Settings: modal over a scrim in the menu, see-through at the table. | "popup", "dialog window" |
+| menu page | One screen of the main menu: the main menu itself, a route such as Help, the lesson page, Play online, Load, each step of the table setup, Credits and Quit. | "screen", "view" |
 | activation | One unit's turn step: its action (Hold, Advance, Rush, Charge), movement, shooting or melee and the rolls that follow. | "move" for the whole step |
 | volley | All shooting of one unit in one activation against its target(s), resolved as one batch of rolls. | "attack" for shooting only |
 | held volley | A volley the rules core cannot resolve and the table no longer resolves: it is not fired, and one battle-log line names the unit and the reason. | "skipped shot", "dropped volley" |
