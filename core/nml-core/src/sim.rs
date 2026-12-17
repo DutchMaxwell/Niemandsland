@@ -5467,7 +5467,7 @@ impl SecondWindPool {
 /// GF v3.6.1 Dark Elf Raiders, Martial Prowess: "if all models in this unit have this rule".
 /// The host's models share its profile. Check every living joined hero at setup and again at use.
 pub fn second_wind_members(epoch: u32, mut heroes: impl Iterator<Item = (i64, bool)>) -> bool {
-    !rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS)
+    !rule_on(epoch, crate::acts::EPOCH_150_MARTIAL_PROWESS_MEMBERS)
         || heroes.all(|(alive, carries)| alive <= 0 || carries)
 }
 

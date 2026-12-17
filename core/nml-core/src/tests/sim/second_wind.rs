@@ -286,9 +286,10 @@ use super::*;
 
     #[test]
     fn second_wind_checks_the_living_joined_hero_from_150() {
-        for rules_epoch in [149, 150] {
+        let epoch = crate::acts::EPOCH_150_MARTIAL_PROWESS_MEMBERS;
+        for rules_epoch in [epoch - 1, epoch] {
             for shares in [false, true] {
-                assert_eq!(joined_second_wind_used(rules_epoch, shares), shares || rules_epoch == 149, "{rules_epoch} {shares}");
+                assert_eq!(joined_second_wind_used(rules_epoch, shares), shares || rules_epoch < epoch, "{rules_epoch} {shares}");
             }
         }
     }
@@ -296,8 +297,8 @@ use super::*;
     /// Release pin: a joined hero without Martial Prowess blocks the extra activation at 150 and at the live epoch.
     #[test]
     fn martial_prowess_members_are_live_from_epoch_150_and_open_at_149() {
-        assert!(joined_second_wind_used(149, false), "recordings through 149 ignore the joined hero's rules");
-        assert!(!joined_second_wind_used(150, false), "from 150 every living joined hero must carry the rule");
+        assert!(joined_second_wind_used(crate::acts::EPOCH_150_MARTIAL_PROWESS_MEMBERS - 1, false), "recordings through 149 ignore the joined hero's rules");
+        assert!(!joined_second_wind_used(crate::acts::EPOCH_150_MARTIAL_PROWESS_MEMBERS, false), "from 150 every living joined hero must carry the rule");
         assert!(!joined_second_wind_used(CURRENT_RULES_EPOCH, false), "the live epoch checks every joined hero");
         assert!(joined_second_wind_used(CURRENT_RULES_EPOCH, true), "a joined hero with the rule keeps the use");
     }
