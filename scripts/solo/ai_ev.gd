@@ -76,49 +76,19 @@ static func lacerate_only(profile: Dictionary) -> bool:
 ## prints `bypass_regen`. A profile that already banes keeps its own ungated window. The core's twin:
 ## stamp_weapon_bane_alias.
 static func _stamp_weapon_bane_alias(fpd: Dictionary, unit: GameUnit) -> void:
-	if bool(fpd.get("bane", false)):
-		return
-	for r in fpd.get("rules", []):
-		var n := RulesRegistry.base_rule_name(str(r))
-		var e := RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n)
-		var p: Dictionary = e.get("params", {})
-		if str(e.get("primitive", "")) != "Bane" or not bool(p.get("reroll_save_sixes", false)) \
-				or n.begins_with("Bane") or n.ends_with("Aura") or not core.rules_facet_applies(p, int(fpd.get("range", 0))):
-			continue
-		fpd["bane"] = true
-		fpd["bypass_regen"] = bool(fpd.get("bypass_regen", false)) or bool(p.get("bypass_regen", false))
-		fpd["bane_alias"] = n
-		if p.has("condition"):
-			fpd["bane_condition"] = {"condition": str(p["condition"]), "threshold": int(p.get("threshold", 0))}
-		# Reap's widened window: successful saves from the entry's own `reroll_save_low` re-roll too.
-		var low := maxi(int(p.get("reroll_save_low", 0)), int(p.get("reroll_save_from", 0)))
-		if low > 1:
-			fpd["bane_low"] = low
-			fpd["bane_over_in"] = over_in_gate(p)
-		return
+	var system := RulesRegistry.system_of_unit(unit)
+	var faction := RulesRegistry.faction_of_unit(unit)
+	var read := func(n: String) -> Dictionary: return RulesRegistry.lookup(system, faction, n)
+	core.estimate_stamp_weapon_bane_alias(fpd, AiActRecorder.rules_epoch, read)
 
 
 ## AI-08a (EPOCH_73_V36): a weapon rule read through its map entry, not its 3.5 name (the core's
 ## stamp_map_cover_regen twin); the profile keeps the rule's name for the log line, a unit's cover-only rule too.
 static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
-	var rng := int(fpd.get("range", 0))
-	for r in fpd.get("rules", []):
-		var n := RulesRegistry.base_rule_name(str(r))
-		var e := RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n)
-		var p: Dictionary = e.get("params", {})
-		var prim := str(e.get("primitive", "")) if core.rules_facet_applies(p, rng) else ""
-		if prim == "Indirect" and n != "Indirect" and rng > 0 and p.get("cover_only", false) and p.get("ignores_cover", false):
-			fpd["ignores_cover"] = true
-			fpd["cover_rule"] = n
-		elif prim == "Lacerate" and not n.begins_with("Lacerate") and bool(p.get("bypass_regen", false)):
-			fpd["bypass_regen"] = true
-			fpd["regen_bypass_rule"] = n
-	if str(fpd.get("cover_rule", "")).is_empty() and bool(fpd.get("ignores_cover", false)) and rng > 0:
-		for e in RulesRegistry.unit_rules_of_primitive(unit, "Indirect"):
-			var ep: Dictionary = (e as Dictionary).get("params", {})
-			if str(e["name"]) != "Indirect" and ep.get("cover_only", false) and ep.get("ignores_cover", false):
-				fpd["cover_rule"] = str(e["name"])
-				break
+	var system := RulesRegistry.system_of_unit(unit)
+	var faction := RulesRegistry.faction_of_unit(unit)
+	var read := func(n: String) -> Dictionary: return RulesRegistry.lookup(system, faction, n)
+	core.estimate_stamp_map_cover_regen(fpd, _facts_view(unit), read)
 
 
 ## Rules 3.6 (`EPOCH_73_V36`) — the expected hits a Parry(X) defender cancels from a strike:
