@@ -104,7 +104,7 @@ func _cast_with_one_boost(seer: GameUnit, brutes: GameUnit) -> String:
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or _boost_card() != null)
 	var card := _boost_card()
@@ -221,7 +221,7 @@ func test_a_refused_cast_payment_spends_nothing_and_throws_no_die(timeout := 120
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)
-		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or _boost_card() != null)
 	var card := _boost_card()
@@ -263,7 +263,7 @@ func test_a_failed_cast_is_paid_once_across_prompt_replay_and_reload(timeout := 
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)
-		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or _boost_card() != null)
 	var card := _boost_card()
@@ -281,7 +281,7 @@ func test_a_failed_cast_is_paid_once_across_prompt_replay_and_reload(timeout := 
 	# Replay the prompt: the caster holds no token, so no second attempt and no second debit.
 	var replay := [false]
 	(func() -> void:
-		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
 		replay[0] = true).call()
 	await _wait(func() -> bool: return replay[0])
 	assert_int(seer.casts_current).override_failure_message("a replayed prompt debited the caster twice").is_equal(0)
@@ -295,7 +295,7 @@ func test_a_failed_cast_is_paid_once_across_prompt_replay_and_reload(timeout := 
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	_main.save_manager._deserialize_game_state(saved["game_state"])
-	_main._on_load_completed(0)
+	SoloHarness.finish_load(_main)
 	var seer2: GameUnit = _main.opr_army_manager.get_game_unit_by_id(seer.unit_id)
 	var acolyte2: GameUnit = _main.opr_army_manager.get_game_unit_by_id(acolyte.unit_id)
 	var brutes2: GameUnit = _main.opr_army_manager.get_game_unit_by_id(brutes.unit_id)
@@ -307,7 +307,7 @@ func test_a_failed_cast_is_paid_once_across_prompt_replay_and_reload(timeout := 
 	assert_int(acolyte2.casts_current).override_failure_message("a reload after payment lost the booster's paid token").is_equal(1)
 	var again := [false]
 	(func() -> void:
-		await _main._run_human_cast(seer2, seer2, {"name": "Rune of Spite", "threshold": 1}, [brutes2])
+		await SoloHarness.cast(_main, seer2, {"name": "Rune of Spite", "threshold": 1}, [brutes2])
 		again[0] = true).call()
 	await _wait(func() -> bool: return again[0])
 	assert_int(seer2.casts_current).override_failure_message("replaying the cast after the reload debited the caster twice").is_equal(0)
