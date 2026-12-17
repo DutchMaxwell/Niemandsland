@@ -8,6 +8,8 @@ const OPRMgrScript := preload("res://scripts/opr_army_manager.gd")
 
 ## Measured ctex mesh footprint of `havoc_brothers/havoc_bikers` (raw GLB units; X is the longest).
 const BIKE_SIZE := Vector3(0.8521, 0.6051, 0.4953)
+## Its mesh sits off the model origin (raw GLB AABB centre), so placement must recentre the footprint.
+const BIKE_MESH_OFFSET := Vector3(-0.07406, 0.0, -0.06735)
 ## Measured winged-steed footprint: X = wingspan, Z = horse body facing (+Z), X is the longest.
 const STEED_SIZE := Vector3(5.3847, 4.5465, 3.6587)
 ## OPR oval bases of the affected options (metres, long side on Z as the AF parse delivers them).
@@ -21,7 +23,7 @@ func _mgr() -> Object:
 	return auto_free(OPRMgrScript.new())
 
 
-func _fixture(size: Vector3) -> Node3D:
+func _fixture(size: Vector3, mesh_offset: Vector3 = Vector3.ZERO) -> Node3D:
 	var root := Node3D.new()
 	add_child(root)
 	auto_free(root)
@@ -29,6 +31,7 @@ func _fixture(size: Vector3) -> Node3D:
 	var box := BoxMesh.new()
 	box.size = size
 	mesh.mesh = box
+	mesh.position = mesh_offset
 	root.add_child(mesh)
 	return root
 
@@ -50,16 +53,26 @@ func _lib_with_live_manifest() -> ModelLibrary:
 func test_havoc_bike_turns_lengthwise_on_its_oval_base() -> void:
 	var lib := _lib_with_live_manifest()
 	var mgr := _mgr()
-	var glb := _fixture(BIKE_SIZE)
+	var glb := _fixture(BIKE_SIZE, BIKE_MESH_OFFSET)
 	var aabb: AABB = mgr._get_model_aabb(glb)
 	assert_float(aabb.size.x).is_greater(aabb.size.z)
 	var axis: String = lib.long_axis_override("havoc_brothers", "Havoc Bikers")
 	assert_str(axis).is_equal("x")
+	var fit: Dictionary = mgr._compute_model_fit(aabb, int(BIKE_BASE_D * 1000.0), 0, 0.0,
+		int(BIKE_BASE_W * 1000.0), false, AABB(), true, 1.0)
+	var s: float = float(fit["scale"])
+	glb.scale = Vector3(s, s, s)
+	glb.position.y = float(fit["y_offset"])
 	mgr._align_to_oval_long_axis(glb, aabb, true, BIKE_BASE_W, BIKE_BASE_D, false, axis)
 	assert_float(absf(glb.rotation.y)).is_equal_approx(PI / 2.0, 0.001)
 	var placed: AABB = glb.transform * mgr._get_model_aabb(glb)
 	# The mesh AABB long axis now runs along the base's long axis (Z).
 	assert_float(placed.size.z).is_greater(placed.size.x)
+	# Translation only (scale unchanged) and the footprint centre sits on the base centre (1 mm).
+	var centre: Vector3 = placed.get_center()
+	assert_float(absf(centre.x)).is_less_equal(0.001)
+	assert_float(absf(centre.z)).is_less_equal(0.001)
+	assert_float(glb.scale.x).is_equal_approx(s, 0.0001)
 
 
 func test_winged_steed_is_pinned_z_and_faces_along_its_oval_base() -> void:
@@ -76,3 +89,6 @@ func test_winged_steed_is_pinned_z_and_faces_along_its_oval_base() -> void:
 	assert_float(glb.rotation.y).is_equal_approx(0.0, 0.001)
 	var placed: AABB = glb.transform * mgr._get_model_aabb(glb)
 	assert_float(placed.size.x).is_greater(placed.size.z)
+	var centre: Vector3 = placed.get_center()
+	assert_float(absf(centre.x)).is_less_equal(0.001)
+	assert_float(absf(centre.z)).is_less_equal(0.001)
