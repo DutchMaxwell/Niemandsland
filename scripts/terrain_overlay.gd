@@ -114,6 +114,7 @@ const PHASE_OVERLAY_RIM_RISE_M := 0.0003
 const PLACEMENT_SCOUT_ZONE := &"scout_zone"   # the Scout band: the allowed area
 const PLACEMENT_SCOUT_GAP := &"scout_gap"     # the Scout gap around enemy units that are not Scouts: a no-go area
 const PLACEMENT_AMBUSH_NO_GO := &"ambush_no_go"   # the arrival rings around enemy units during an Ambush placement
+const PLACEMENT_AMBUSH_WAIVER := &"ambush_waiver"   # own Ambush Beacon circles: no enemy distance restriction inside
 const SCOUT_EXCLUSION_SEGMENTS := 48
 
 # ==============================================================================
@@ -3938,11 +3939,20 @@ func clear_placement_layer(layer: StringName) -> void:
 
 ## Draw the Ambush no-go area (deploy-zone-overlays, the maintainer's look: red tint plus red rim, as the Scout gap):
 ## the union of `contours` (world XZ metres, AmbushNoGoOverlay builds them from the rules core's rings) clipped to the
-## table. Returns the drawn geometry ({"fills", "rims"}).
-func show_ambush_no_go(contours: Array) -> Dictionary:
-	var geom := union_and_clip_polygons(contours, _table_rect_polygon_m())
+## table. Each own Ambush Beacon of `beacons` ({pos: Vector2, radius_m}, the rules core's circles, centre to centre)
+## is cut out of it and outlined in `player`'s zone colour. Returns the drawn geometry ({"fills", "rims"}).
+func show_ambush_no_go(contours: Array, beacons: Array = [], player := 1) -> Dictionary:
+	var table_poly := _table_rect_polygon_m()
+	var circles: Array = []
+	for b in beacons:
+		circles.append(_circle_poly((b as Dictionary)["pos"] as Vector2, float((b as Dictionary)["radius_m"]), SCOUT_EXCLUSION_SEGMENTS))
+	var geom := union_and_clip_polygons(contours, table_poly, circles)
 	show_placement_layer(PLACEMENT_AMBUSH_NO_GO, geom, "AmbushNoGo", SCOUT_EXCLUSION_FILL_COLOR, SCOUT_EXCLUSION_RIM_COLOR,
 		PHASE_OVERLAY_RIM_RISE_M * 2.0, SEIZE_RING_RENDER_PRIORITY)
+	var rim := _zone_color("player%d" % player)
+	rim.a = SCOUT_EXCLUSION_RIM_COLOR.a
+	show_placement_layer(PLACEMENT_AMBUSH_WAIVER, {"fills": [], "rims": union_and_clip_polygons(circles, table_poly)["rims"]},
+		"AmbushWaiver", Color.TRANSPARENT, rim, PHASE_OVERLAY_RIM_RISE_M * 3.0, SEIZE_RING_RENDER_PRIORITY + 1)
 	return geom
 
 
@@ -3994,7 +4004,8 @@ static func exclusion_contour_for_shape(shape: SeparationChecker.BaseShape, gap_
 ## Union overlapping 2D contours and clip them to `table_poly`.
 ## Returns {"fills": Array[PackedVector2Array], "rims": Array[PackedVector2Array]} where every fill
 ## polygon is simple (hole-free, guaranteed triangulatable) and rims include both outer boundaries and holes.
-static func union_and_clip_polygons(contours: Array, table_poly: PackedVector2Array) -> Dictionary:
+## `cutters` (world XZ polygons) are cut out of the result afterwards (an Ambush Beacon circle out of the no-go area).
+static func union_and_clip_polygons(contours: Array, table_poly: PackedVector2Array, cutters: Array = []) -> Dictionary:
 	var solids: Array[PackedVector2Array] = []
 	var holes: Array[PackedVector2Array] = []
 	for raw in contours:
@@ -4025,6 +4036,17 @@ static func union_and_clip_polygons(contours: Array, table_poly: PackedVector2Ar
 						merged_any = true
 						break
 			solids.append(cur)
+	for raw_cut in cutters:
+		var cut := _ensure_ccw(raw_cut as PackedVector2Array)
+		if cut.size() < 3:
+			continue
+		holes = _clip_polygons_ccw(holes, cut)
+		var kept: Array[PackedVector2Array] = []
+		for solid in solids:
+			var split := _partition_winding(Geometry2D.clip_polygons(solid, cut))
+			kept.append_array(split["ccw"] as Array[PackedVector2Array])
+			holes.append_array(split["cw"] as Array[PackedVector2Array])   # the cutter lay wholly inside the solid
+		solids = kept
 
 	var rims: Array[PackedVector2Array] = []
 	rims.append_array(solids)
