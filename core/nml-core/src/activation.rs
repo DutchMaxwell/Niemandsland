@@ -1196,7 +1196,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     if rush_blocks_shooting(kind) && shoot.is_some() {
-        let quick_shot = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT)
+        let quick_shot = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
             && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
         if !quick_shot {
             return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
@@ -2938,8 +2938,8 @@ mod tests {
         }
     }
 
-    fn human_rush_shot(rule: &str, allowed: bool) {
-        let epoch = 149;
+    /// An eight-inch human Rush that declares a shot, with `rule` printed on the runner, finished at `rules_epoch`.
+    fn human_rush_step(rule: &str, rules_epoch: u32) -> ActStep {
         let (mut st, mut statics) = bolt_board(0, &[], 3);
         let printed = if rule.is_empty() { String::new() } else { format!("\"{rule}\"") };
         let header = crate::read_act_header(&r#"{"kind":"header","knobs":{},"profiles":{
@@ -2948,12 +2948,17 @@ mod tests {
             "special_rules":[RULE],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},
             "weapons":[{"name":"Rifle","range":24,"attacks":1,"count":1,"ap":0,"rules":[]}]}}}"#.replace("RULE", &printed)).unwrap();
         let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
-        statics[0] = UnitStatic::build_for(&mut reg, header.profiles.get("a").unwrap(), epoch);
-        assert_eq!(statics[0].quick_shot_active, allowed);
+        statics[0] = UnitStatic::build_for(&mut reg, header.profiles.get("a").unwrap(), rules_epoch);
+        assert_eq!(statics[0].quick_shot_active, !rule.is_empty());
         st.positions[0] = vec![[0.0; 3]];
         let t = vec![Begin, placed(vec![[0.0, 0.0, -8.0 * INCHES_TO_METERS]]), intent(RUSH, Some("b"))];
         // The human step binding enables moved shooting and asks the board for sight.
-        let run = |rules_epoch| finish_with(&statics, &st, Seams { rules_epoch, moved_shoot: true, sighting: true, ..seams() }, t.clone());
+        finish_with(&statics, &st, Seams { rules_epoch, moved_shoot: true, sighting: true, ..seams() }, t)
+    }
+
+    fn human_rush_shot(rule: &str, allowed: bool) {
+        let epoch = crate::acts::EPOCH_149_HUMAN_QUICK_SHOT;
+        let run = |rules_epoch| human_rush_step(rule, rules_epoch);
         let refused = |step: ActStep| match step {
             ActStep::Refused { index, reason } => assert_eq!((index, reason.as_str()), (2, "Runner rushed this activation - it cannot shoot.")),
             other => panic!("expected Rush refusal, got {other:?}"),
@@ -2976,6 +2981,15 @@ mod tests {
 
     #[test]
     fn human_rush_shot_plain() { human_rush_shot("", false); }
+
+    /// Release pin: a Quick Shot carrier's Rush shot is refused at 148, allowed at 149 and at the live epoch.
+    #[test]
+    fn human_quick_shot_is_live_from_epoch_149_and_refused_at_148() {
+        let shoots = |rules_epoch| matches!(human_rush_step("Quick Shot", rules_epoch), ActStep::Done { .. });
+        assert!(!shoots(crate::acts::EPOCH_149_HUMAN_QUICK_SHOT - 1), "recordings through 148 keep the blanket Rush refusal");
+        assert!(shoots(crate::acts::EPOCH_149_HUMAN_QUICK_SHOT), "from 149 a Quick Shot carrier shoots after its Rush");
+        assert!(shoots(crate::acts::CURRENT_RULES_EPOCH), "the live epoch ships human Quick Shot");
+    }
 
     /// Not moving is Hold: a Rush with no placement resolves as the Hold run, die for die.
     #[test]

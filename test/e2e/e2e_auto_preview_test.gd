@@ -804,10 +804,14 @@ func test_quick_shot_unit_may_shoot_after_a_point_rush(timeout := 60000) -> void
 	await E2EBoot.settle(get_tree())
 	var text := _log_text()
 	assert_str(text).contains("Quick Shot: shoots after its Rush action")
-	# The rules core does not let a player's Quick Shot fire after a Rush yet (its human door refuses every shot after a
-	# Rush), so the Auto verb's shot is the free roll naming the core's reason; the activation still completes.
-	assert_str(text).override_failure_message("no free roll with the core's reason:\n%s" % text) \
-		.contains("Skirmishers fires at Near: the rules core cannot resolve this shot (Skirmishers rushed this activation")
+	# From rules epoch 149 the rules core lets a Quick Shot carrier's human Rush shoot (GF army books, Quick Shot): the
+	# Auto verb's shot resolves through the core, which names the rule once; no free roll, and the table rolls nothing.
+	assert_int(text.count("Quick Shot: Skirmishers shoots after its Rush action")) \
+		.override_failure_message("the core did not name Quick Shot once:\n%s" % text).is_equal(1)
+	assert_str(text).override_failure_message("the shot fell back to a free roll:\n%s" % text) \
+		.not_contains("the rules core cannot resolve this shot")
+	assert_str(text).override_failure_message("the core did not resolve the shot:\n%s" % text) \
+		.contains("Skirmishers fires Rifle at Near")
 	assert_int(_logged_sighted("Skirmishers")).override_failure_message("the table resolved the shot").is_equal(-1)
 	assert_bool(runner.is_activated).is_true()
 	assert_bool(_main._solo_target_mode.is_empty()).is_true()
