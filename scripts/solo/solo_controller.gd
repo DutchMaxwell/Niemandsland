@@ -5379,8 +5379,7 @@ static func sight_row(model: ModelInstance) -> PackedFloat64Array:
 static func sight_axes_mm(model: ModelInstance) -> Vector2:
 	if model == null or model.unit == null or model.unit.unit_properties == null:
 		return Vector2.ZERO
-	var tough: int = int(model.properties.get("tough", 0)) if model.properties else 0
-	var props: Dictionary = OPRArmyManager.effective_base_props(model.unit.unit_properties, tough)
+	var props := OPRArmyManager.model_base_props(model.unit.unit_properties, model)
 	if not props.get("base_is_oval", false):
 		return Vector2.ZERO
 	return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32)))

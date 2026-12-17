@@ -281,5 +281,4 @@ func _props_of(model_node: Node3D) -> Dictionary:
 	if props.is_empty():
 		return {}
 	# Anchor the rings to the model's ACTUAL base: a per-model Tough upgrade enlarges it.
-	return OPRArmyManager.effective_base_props(
-		props, MovementRangeController.model_tough_of(model_node))
+	return OPRArmyManager.model_base_props(props, UnitUtils.get_model_instance(model_node))
