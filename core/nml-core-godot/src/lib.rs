@@ -2236,6 +2236,29 @@ impl NmlCore {
         GString::from(nml_core::estimate::takedown_rule_for_profile(&unit, profile_range, &mut read).as_str())
     }
 
+    /// The expected hits a Parry defender cancels (`estimate::parry_cancels`).
+    #[func]
+    fn estimate_parry_cancels(&self, def_ctx: VarDictionary, hits: f64, rules_epoch: i64) -> f64 {
+        let ctx = crate::mvcall::flat(&def_ctx.to_variant());
+        nml_core::estimate::parry_cancels(&ctx, hits, rules_epoch.max(0) as u32)
+    }
+
+    /// Whether the Surge/Shred alias families pay at this distance (`estimate::alias_gate_fires`).
+    #[func]
+    fn estimate_alias_gate_fires(&self, melee: bool, dist_in: f64, rules_epoch: i64) -> bool {
+        nml_core::estimate::alias_gate_fires(melee, dist_in, rules_epoch.max(0) as u32)
+    }
+
+    /// Whether a profile's stamped Bane condition opens against the target (`estimate::bane_applies`).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn estimate_bane_applies(&self, profile: VarDictionary, target_tough: i64, target_defense: i64,
+            dist_in: f64, melee: bool, target: VarDictionary) -> bool {
+        let p = estimatecall::fields_of(&profile);
+        let t = crate::mvcall::flat(&target.to_variant());
+        nml_core::estimate::bane_applies(&p, target_tough, target_defense, dist_in, melee, &t)
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,

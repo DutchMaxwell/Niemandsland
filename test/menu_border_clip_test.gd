@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 ## No control's drawn border is clipped in the main menu scene (#5086): every page reachable without a network -
 ## the menu and its routes, Settings with every page, the lesson page, Play online, Load, the table setup with its
-## opponent / army list and layout steps, Credits, Quit and a notice card - at every UI scale of the audit, for
+## opponent / army list and layout steps, Credits, Quit and a notice card - in every window and at every UI scale of
+## the audit, for
 ## every state a control draws (test/support/menu_border_clip.gd). An offender fails unless it is on the known list
 ## (test/fixtures/menu_border_clip_known.txt, a list that may only shrink); a listed offender that is gone fails too,
 ## so a fix takes its line off. test_the_audit_names_a_clipped_focus_ring proves the audit can fail.
@@ -43,11 +44,11 @@ func _wait(seconds: float) -> void:
 	await get_tree().process_frame
 
 
-## Offenders keyed "path | state | scale" (a control seen on several pages counts once, on the first page).
+## Offenders keyed "window | path | state | scale" (a control seen on several pages counts once, on the first page).
 func _audit(page: String, root: Node, found: Dictionary) -> void:
 	for line: String in Clip.audit(page, root, get_tree().root.content_scale_factor):
 		var parts := line.split(" | ")
-		var key := " | ".join([parts[1], parts[2], parts[3]])
+		var key := " | ".join([parts[1], parts[2], parts[3], parts[4]])
 		if not found.has(key):
 			found[key] = line
 
@@ -114,8 +115,10 @@ func _menu_pages(scale: float, found: Dictionary) -> void:
 
 func test_the_menu_pages_keep_every_border_inside(timeout := 900000) -> void:
 	var found := {}
-	for scale: float in Clip.SCALES:
-		await _menu_pages(scale, found)
+	for window: Vector2i in Clip.WINDOWS:
+		get_tree().root.size = window
+		for scale: float in Clip.SCALES:
+			await _menu_pages(scale, found)
 	var known := known_offenders(AREA)
 	var new_lines: Array[String] = []
 	for key: String in found:
@@ -127,7 +130,7 @@ func test_the_menu_pages_keep_every_border_inside(timeout := 900000) -> void:
 			gone.append(key)
 	new_lines.sort()
 	assert_array(new_lines).override_failure_message(
-			"clipped borders (page | node | state | UI scale | screen px over):\n" + "\n".join(new_lines)).is_empty()
+			"clipped borders (page | window | node | state | UI scale | screen px over):\n" + "\n".join(new_lines)).is_empty()
 	assert_array(gone).override_failure_message(
 			"fixed, take these lines off %s:\n%s" % [KNOWN, "\n".join(gone)]).is_empty()
 
@@ -157,6 +160,32 @@ func test_the_audit_names_a_clipped_focus_ring() -> void:
 	holder.free()
 
 
+## A finding names its window: a button past the right edge of a 1280 x 720 window is named with that window, and
+## not once it is back inside. (The project stretches canvas items: a 16:9 window shows 1920 x 1080 UI units at UI
+## scale 1.0 whatever its pixels, so the edge is the visible rect's.)
+func test_the_audit_names_the_window_of_a_finding() -> void:
+	get_tree().root.size = Vector2i(1280, 720)
+	get_tree().root.content_scale_factor = 1.0
+	var holder := Control.new()
+	add_child(holder)
+	await get_tree().process_frame
+	var edge := get_viewport().get_visible_rect().end.x
+	var button := Button.new()
+	button.size = Vector2(200, 40)
+	button.position = Vector2(edge - 80.0, 10)
+	button.focus_mode = Control.FOCUS_NONE
+	button.set_meta(UiMotion.META_FLAT, true)   # no hover lift: only the button's own rect is measured
+	holder.add_child(button)
+	await get_tree().process_frame
+	var lines := Clip.audit("probe", holder, 1.0)
+	assert_int(lines.size()).is_greater(0)
+	assert_str(lines[0] if not lines.is_empty() else "").starts_with("probe | 1280x720 | ").contains("right +120.0")
+	button.position.x = edge - 200.0
+	await get_tree().process_frame
+	assert_array(Clip.audit("probe", holder, 1.0)).is_empty()
+	holder.free()
+
+
 ## The hover lift is part of the drawing: a button that sits flush with its clipping parent and lifts by 1.02 on hover
 ## (UiMotion) reaches past it, and the audit names it; at rest it is inside.
 func test_the_audit_names_a_hover_lift_past_the_edge() -> void:
@@ -178,7 +207,8 @@ func test_the_audit_names_a_hover_lift_past_the_edge() -> void:
 	holder.free()
 
 
-## The known offenders of `area`: "path | state | scale" keys (lines "area | path | state | scale", # comments).
+## The known offenders of `area`: "window | path | state | scale" keys (lines "area | window | path | state | scale",
+## # comments).
 static func known_offenders(area: String) -> Dictionary:
 	var out := {}
 	var text := FileAccess.get_file_as_string(KNOWN)
@@ -187,8 +217,8 @@ static func known_offenders(area: String) -> Dictionary:
 		if line.is_empty() or line.begins_with("#"):
 			continue
 		var parts := line.split(" | ")
-		if parts.size() == 4 and parts[0] == area:
-			out[" | ".join([parts[1], parts[2], parts[3]])] = true
+		if parts.size() == 5 and parts[0] == area:
+			out[" | ".join([parts[1], parts[2], parts[3], parts[4]])] = true
 	return out
 
 

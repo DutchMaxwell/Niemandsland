@@ -6,9 +6,10 @@
 
 use serde_json::Value;
 
-use crate::acts::{rule_on, EPOCH_72_PLAYTEST_RULES};
+use crate::acts::{rule_on, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
+use crate::combat::{cond_met, CondApTarget};
 use crate::rules::{primitive_rows, Entry};
-use crate::unit::facet_applies;
+use crate::unit::{facet_applies, CondAp};
 
 /// The unit facts the table's estimate stamp reads. `printed` keeps the raw lines (Ferocious is an exact
 /// line compare), `names` the name each line carries (a `{"name"}` entry yields its name), `grants` the
@@ -88,6 +89,20 @@ fn gd_bool(v: &Value) -> bool {
     }
 }
 
+fn gd_int(v: &Value) -> i64 {
+    match v {
+        Value::Bool(b) => i64::from(*b),
+        Value::Number(n) => n.as_f64().unwrap_or(0.0) as i64,
+        Value::String(s) => s
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .or_else(|| s.trim().parse::<f64>().ok().map(|f| f as i64))
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
 pub(crate) fn gd_float(v: &Value) -> f64 {
     match v {
         Value::Bool(b) => i64::from(*b) as f64,
@@ -127,6 +142,73 @@ pub fn lacerate_only(profile: &Fields, rules_epoch: u32) -> bool {
 pub fn over_in_gate(params: &Value, rules_epoch: u32) -> f64 {
     let gate = params.get("over_in").map_or(9.0, gd_float);
     crate::unit::v36_over_in(gate, rules_epoch)
+}
+
+/// Rules 3.6 (`EPOCH_73_V36`): the expected hits a Parry(X) defender cancels from a strike,
+/// `min(X * living models, expected hits) / 6`. A Parry weapon's dice cap at `parry_carrier_dice`
+/// when positive. 0 below the wave and without Parry.
+pub fn parry_cancels(def_ctx: &Value, hits: f64, rules_epoch: u32) -> f64 {
+    if !rule_on(rules_epoch, EPOCH_73_V36) {
+        return 0.0;
+    }
+    let models = def_ctx.get("models").map_or(1, gd_int).max(1) as f64;
+    let mut dice = def_ctx.get("parry_dice").map_or(0, gd_int) as f64 * models;
+    let carrier = def_ctx.get("parry_carrier_dice").map_or(0, gd_int);
+    if carrier > 0 {
+        dice = dice.min(carrier as f64);
+    }
+    if dice <= 0.0 {
+        return 0.0;
+    }
+    dice.min(hits) / 6.0
+}
+
+/// SHO-18e (`EPOCH_73_V36`): the Surge/Shred alias families pay only from a shot over 9" or a
+/// charge over 6". Below the wave the old unconditional read stands.
+pub fn alias_gate_fires(melee: bool, dist_in: f64, rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, EPOCH_73_V36) {
+        return true;
+    }
+    let gate = if melee {
+        crate::combat::charge_gate_in(rules_epoch)
+    } else {
+        crate::combat::LONG_RANGE_IN
+    };
+    dist_in > gate
+}
+
+/// SHO-10: does this profile's stamped Bane re-roll window open against THIS target? No stamped
+/// condition (the only shipped shape) always opens. `target` carries the target-state keys
+/// (`above_half_strength`, `shaken_or_fatigued`, `near_terrain`, ...); an absent key is false.
+pub fn bane_applies(
+    profile: &Fields,
+    target_tough: i64,
+    target_defense: i64,
+    dist_in: f64,
+    melee: bool,
+    target: &Value,
+) -> bool {
+    let Some(Value::Object(bc)) = profile.get("bane_condition") else {
+        return true;
+    };
+    if bc.is_empty() {
+        return true;
+    }
+    let condition = bc.get("condition").map(gd_text).unwrap_or_default();
+    let threshold = bc.get("threshold").map_or(0, gd_int);
+    let flag = |key: &str| target.get(key).is_some_and(gd_bool);
+    let spec = CondAp { condition, threshold, ..Default::default() };
+    let view = CondApTarget {
+        tough: target_tough,
+        defense: target_defense,
+        weapon_range_in: profile.get("range").map_or(0.0, gd_float),
+        shooter_held: flag("held"),
+        above_half_strength: flag("above_half_strength"),
+        shaken_or_fatigued: flag("shaken_or_fatigued"),
+        near_terrain: flag("near_terrain"),
+        attacker_closest: flag("attacker_closest"),
+    };
+    cond_met(&spec, &view, false, dist_in, melee)
 }
 
 /// The Takedown rule a weapon reach carries: the first unit Takedown row with `extra_attack_q <= 0`

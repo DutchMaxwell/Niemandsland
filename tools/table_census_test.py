@@ -1318,6 +1318,49 @@ def ci_check(root, tmp_path, base, event, labels):
                           capture_output=True, text=True, env=env)
 
 
+def push_check(origin, branch):
+    """Run the hygiene job from its depth-one checkout, without an explicit base."""
+    root = origin.parent / branch
+    git(origin, "clone", "-q", "--depth=1", "--branch", branch, origin.as_uri(), str(root))
+    event = origin.parent / "push.json"
+    event.write_text(json.dumps({"repository": {"default_branch": "main"}}))
+    env = {**os.environ, "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push",
+           "GITHUB_REF": f"refs/heads/{branch}", "GITHUB_EVENT_PATH": str(event)}
+    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--check"],
+                          capture_output=True, text=True, env=env)
+
+
+def test_feature_push_after_merging_main_does_not_report_mains_row_removal(tmp_path):
+    origin = git_repo(tmp_path / "origin")
+    git(origin, "checkout", "-qb", "feature")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "branch work")
+    git(origin, "checkout", "-q", "main")
+    path = origin / "tools/table_census.json"
+    manifest = json.loads(path.read_text())
+    manifest["groups"]["grp"].remove("scripts/a.gd:old_b")
+    manifest["allowed_callers"]["scripts/a.gd:old_a"].append("scripts/a.gd:old_b")
+    path.write_text(json.dumps(manifest))
+    git(origin, "commit", "-qam", "remove a row but keep the function")
+    base = git(origin, "rev-parse", "main")
+    git(origin, "checkout", "-q", "feature")
+    git(origin, "merge", "-q", "--no-edit", "main")
+    git(origin, "checkout", "-q", "main")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "advance main past the merge base")
+
+    res = push_check(origin, "feature")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"(base {base[:9]})" in res.stdout
+
+
+def test_main_push_still_compares_with_the_first_parent(tmp_path):
+    origin = git_repo(tmp_path / "origin")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "push to main")
+    parent = git(origin, "rev-parse", "HEAD^1")
+    res = push_check(origin, "main")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"(base {parent[:9]})" in res.stdout
+
+
 def test_census_growth_is_red_in_a_pr_unless_it_carries_the_census_growth_label(tmp_path):
     root = git_repo(tmp_path / "r")
     base = git(root, "rev-parse", "HEAD")
