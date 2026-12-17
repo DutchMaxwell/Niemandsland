@@ -1458,6 +1458,7 @@ func _solo_ensure_playing_phase() -> void:
 			and "game_phase" in opr_army_manager and int(opr_army_manager.game_phase) == 0:
 		_solo_log_scout_deployment()
 		opr_army_manager.start_game()
+		sync_scout_phase_overlay()
 		_solo_run_redeployment()
 		if not solo_ai_slots.is_empty():   # G4R6 R22: round 1's Growth sweep; the core names its moment (EPOCH_136)
 			if SoloController.opening_growth_after_arrivals():
@@ -4968,9 +4969,9 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 	if stage == "scout" and str(f.get("phase", "main")) == "main":   # adapter: the core began the Scout stage
 		f["phase"] = "scout"
 		f["human_out"] = false   # adapter: an "I am out" holds for one stage (the core's rule)
+		sync_scout_phase_overlay()
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			battle_log.log_event(BattleLog.Category.GENERAL, "SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	if stage == "done":
 		return true
 	if ai_named:   # adapter: the named side's turn
@@ -12274,6 +12275,10 @@ func _on_clear_all() -> void:
 
 func _do_clear_all() -> void:
 	object_manager.clear_all_objects()
+	_solo_deploy_fsm = {}
+	if terrain_overlay != null:
+		terrain_overlay.clear_scout_phase_overlay()
+	sync_scout_phase_overlay()
 	_clear_dice_log()
 	_solo_game_finished = false
 	_update_round_button()  # clear_all_objects() resets the round to 1
@@ -15490,6 +15495,7 @@ func _on_load_completed(object_count: int) -> void:
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	var reply := _solo_loaded_reply(restart, restart_id)
@@ -15891,6 +15897,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	save_manager._deserialize_game_state(state.get("game_state", {}))
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 
 	# Restore marker visualizations (fatigue, shaken, wounds) + AoF:R regiment trays.
@@ -17610,6 +17617,42 @@ func _deployment_gate_refuses_start() -> bool:
 	return true
 
 
+## Issue #4645 (Part 1/2): sync the Scout deployment phase overlay from the existing rules-core legality queries.
+## Active only during DEPLOYMENT in the Scout stage: shows the player's own zone extended by NmlCore.scout_band's
+## band_in plus red base-edge exclusion rings (gap_in) around on-table non-Scout enemy units; clears at phase end.
+func sync_scout_phase_overlay() -> void:
+	if terrain_overlay == null or not terrain_overlay.has_method("show_scout_phase_overlay"):
+		return
+	var in_deploy := opr_army_manager != null and int(opr_army_manager.game_phase) == OPRArmyManager.GamePhase.DEPLOYMENT
+	var is_scout_stage := str(_solo_deploy_fsm.get("phase", "")) == "scout"
+	if not in_deploy or not is_scout_stage or opr_army_manager == null:
+		terrain_overlay.clear_scout_phase_overlay()
+		return
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var sb: Dictionary = core.call("scout_band", AiActRecorder.rules_epoch)
+	var band_in := float(sb.get("band_in", 9.0))
+	var gap_in := float(sb.get("gap_in", 9.0))
+	var own_neg_z := _solo_human_zone_is_neg_z()
+	var human_slot: int = solo_controller.human_slot if solo_controller != null else 1
+	var enemy_slot: int = 3 - human_slot
+	var trect := _table_rect()
+	var enemy_shapes: Array = []
+	if gap_in > 0.0:
+		for e in opr_army_manager.get_game_units_for_player(enemy_slot):
+			var eu := e as GameUnit
+			if eu == null or eu.get_alive_count() <= 0 or _unit_is_off_table(eu, trect):
+				continue
+			if bool(eu.unit_properties.get("ambush_reserve", false)) or bool(eu.unit_properties.get("mission_reserve", false)):
+				continue
+			if bool(core.call("deploy_scout", BattleSim._unit_profile(eu))):
+				continue
+			for m in eu.get_alive_models():
+				var shape := SeparationChecker.shape_for_model(m as ModelInstance)
+				if shape != null:
+					enemy_shapes.append(shape)
+	terrain_overlay.show_scout_phase_overlay(own_neg_z, band_in, gap_in, enemy_shapes)
+
+
 ## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
 ## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
@@ -17768,6 +17811,7 @@ func _on_game_phase_changed(phase: int) -> void:
 		_roll_off.reset()   # a new deployment rolls off again
 	_sync_move_trails_deployment()
 	_update_round_button()
+	sync_scout_phase_overlay()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
 		_drag_refusal_logged.clear()   # a new game logs its first drag refusals again
 		_log_aura_grants()   # AIG-G2: the import expansion's silent grants surface at battle start
