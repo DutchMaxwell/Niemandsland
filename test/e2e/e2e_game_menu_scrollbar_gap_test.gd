@@ -9,6 +9,8 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const TOLERANCE_PX := 1.0
 ## The column's height for the test, in canvas units: shorter than the menu, so the scrollbar shows.
 const SHORT_COLUMN_HEIGHT := 300.0
+## A column taller than the whole menu (canvas units), so no scrollbar shows.
+const TALL_COLUMN_HEIGHT := 3000
 
 var _root_before: Array
 var _scale_before: float
@@ -67,3 +69,23 @@ func _drawn_grabber(bar: VScrollBar) -> Rect2:
 		var g := grabber as StyleBoxFlat
 		rect = rect.grow_individual(g.expand_margin_left, 0.0, g.expand_margin_right, 0.0)
 	return rect
+
+
+func test_a_menu_that_fits_keeps_the_same_padding_on_both_sides() -> void:
+	E2EBoot.arm_harness_mode()
+	var runner := scene_runner(E2EBoot.MAIN_SCENE)
+	var main: Node = runner.scene()
+	await runner.simulate_frames(4)
+	var column: ScrollContainer = main.left_panel_scroll
+	column.visible = true
+	column.modulate.a = 1.0
+	# A window taller than the menu: the column shows no scrollbar, so no padding is lent to one.
+	column.anchor_bottom = 0.0
+	column.offset_bottom = column.offset_top + TALL_COLUMN_HEIGHT
+	await runner.simulate_frames(4)
+	assert_bool(column.get_v_scroll_bar().visible).override_failure_message(
+		"the menu overflows a %d px column, so this case has a scrollbar" % TALL_COLUMN_HEIGHT).is_false()
+	var line: Rect2 = (main.import_opr_btn as Button).get_global_rect()
+	var box := column.get_global_rect()
+	assert_float(box.end.x - line.end.x).override_failure_message("right padding %.1f, left padding %.1f"
+		% [box.end.x - line.end.x, line.position.x - box.position.x]).is_equal_approx(line.position.x - box.position.x, 0.5)

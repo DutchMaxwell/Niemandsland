@@ -25,16 +25,19 @@ static func style(column: ScrollContainer, sections: Array, danger: Array) -> vo
 ## The engine puts the bar flush against the content, inside the panel's right padding (px, canvas
 ## units). Half of that padding moves into the bar: its track grows by `half` on the left and the grabber
 ## is drawn `half` inside its rect (a negative expand margin), so the lines keep their width and the space
-## left of the inset counts as bar to grab.
+## left of the inset counts as bar to grab. A menu that fits shows no bar and keeps its full padding.
 static func _centre_scrollbar(column: ScrollContainer) -> void:
 	var panel := column.get_theme_stylebox(&"panel").duplicate() as StyleBox
-	var half := roundf(panel.content_margin_right / 2.0)
+	var pad := panel.content_margin_right
+	var half := roundf(pad / 2.0)
 	if half <= 0.0:
 		push_warning("GameMenu: the column's panel has no right padding to centre the scrollbar in")
 		return
-	panel.content_margin_right -= half
-	column.add_theme_stylebox_override(&"panel", panel)
 	var bar := column.get_v_scroll_bar()
+	var lend := func() -> void: panel.content_margin_right = pad - half if bar.visible else pad
+	lend.call()
+	bar.visibility_changed.connect(lend)
+	column.add_theme_stylebox_override(&"panel", panel)
 	var track := bar.get_theme_stylebox(&"scroll").duplicate() as StyleBox
 	track.content_margin_left = maxf(track.content_margin_left, 0.0) + half
 	bar.add_theme_stylebox_override(&"scroll", track)
