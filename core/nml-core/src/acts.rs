@@ -1220,6 +1220,11 @@ pub const PENDING_EPOCH_CAST_UNDERPAID: u32 = 160;
 /// keep the legacy estimate behaviour.
 pub const PENDING_EPOCH_FATIGUED_IMPACT_EV: u32 = 161;
 
+/// GF/AoF Core Rules v3.6.1 (Heroes joining units): a joined hero and its host unit count as one unit,
+/// so `mv::legal::rest_illegal` checks base-contact engagement across the whole joined formation
+/// (`host` + attached heroes) rather than per unit index. Earlier epochs keep the per-unit check.
+pub const PENDING_EPOCH_JOINED_ENGAGED: u32 = 163;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
