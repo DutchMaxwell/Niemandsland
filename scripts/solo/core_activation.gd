@@ -5042,6 +5042,7 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 		units.append(eu)
 		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.unit_in_reserve(eu),
 			"attached": eu.has_method("is_attached") and eu.is_attached(),
+			"supported": is_plain_target_human(eu),
 			"centre": main.solo_controller.unit_centre(eu), "discs": discs})
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")
@@ -5051,7 +5052,8 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 	var idx := int(ans.get("target_index", -1)) if bool(ans.get("ok", false)) else -1
 	if idx < 0 or idx >= units.size() or not ans.get("strafe_round") is int:
 		return {}
-	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"]}
+	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"],
+		"unsupported_target": bool(ans.get("unsupported_target", false))}
 
 
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,
