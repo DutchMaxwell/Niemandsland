@@ -112,10 +112,20 @@ func _drag_steps(node: Node3D, targets_in: Array, mode: int, drop := true) -> Ar
 		})
 	if drop:
 		om._stop_dragging()
-		await get_tree().create_timer(0.25).timeout
+		await _drop_landed(node)
 	else:
 		om._cancel_drag()
 	return snaps
+
+
+## The drop lowers the model onto its floor with a tween (`ObjectManager._stop_dragging`, 0.2 s): wait for that tween
+## itself. A fixed 0.25 s timer read the model mid-descent whenever one slow frame let the timer fire before the tween
+## stepped (seen on CI: 3.13" and 3.18" for a 3.0" floor; `--fixed-fps 7` reproduces it every run).
+func _drop_landed(node: Node3D) -> void:
+	var tw: Tween = node.get_meta("drop_tween") if node.has_meta("drop_tween") else null
+	if tw != null and tw.is_valid() and tw.is_running():
+		await tw.finished
+	await get_tree().process_frame
 
 
 ## Find a level-0 -> level-1 (3" rise) ladder on `layout` that has flat level-0 ground behind `low` for
