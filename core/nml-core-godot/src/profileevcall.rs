@@ -1,5 +1,6 @@
 //! The AI estimate's save and Versatile math as `NmlCore` doors (`combat::block_chance`, `block_chance_from`,
-//! `versatile_best_mode`): AiEv forwards here, so the AI's estimates and the core read one answer.
+//! `versatile_best_mode`) and one weapon profile's expected wounds (`profile_ev::estimate_profile_ev`): AiEv
+//! forwards here, so the AI's estimates and the core read one answer.
 use godot::prelude::*;
 
 use crate::NmlCore;
@@ -26,5 +27,21 @@ impl NmlCore {
         d.set("hit_mod", hit_mod);
         d.set("ap", ap_bonus);
         d
+    }
+
+    /// The expected wounds one weapon `profile` deals to `def_ctx` when `att` attacks from `dist_in` inches
+    /// (`charging` on a melee charge) at `rules_epoch` (`profile_ev::estimate_profile_ev`). The three
+    /// dictionaries are the table's `AiShooting` profile and two `AiEv.ctx_for` contexts.
+    #[func]
+    fn ai_profile_ev(&self, profile: VarDictionary, att: VarDictionary, def_ctx: VarDictionary, dist_in: f64,
+            charging: bool, rules_epoch: i64) -> f64 {
+        nml_core::profile_ev::estimate_profile_ev(
+            &crate::estimatecall::fields_of(&profile),
+            &crate::estimatecall::fields_of(&att),
+            &crate::estimatecall::fields_of(&def_ctx),
+            dist_in,
+            charging,
+            u32::try_from(rules_epoch).unwrap_or(0),
+        )
     }
 }
