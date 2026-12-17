@@ -1565,6 +1565,16 @@ pub fn reanimation_start_candidate(lines: &[String], book_empty: bool, mapped: b
     })
 }
 
+/// GF/AoF 3.6.1 p. 1 (Activation: one activation per unit per round) and p. 2 Reanimation (Robot Legions /
+/// Vampiric Undead army books: "When a unit where all models have this rule is activated, roll as many dice as the
+/// max. number of models/wounds it could restore"): a start rolls for a unit at most once per round. The table
+/// stamps `reanimated_round` when a start rolled or was skipped (Shaken); a stamp that names `current_round`
+/// closes the second start. A missing stamp is -1. One definition: the table asks this door with the stamp and
+/// round it reads instead of comparing the two numbers itself.
+pub fn reanimation_round_open(reanimated_round: i64, current_round: i64) -> bool {
+    reanimated_round != current_round
+}
+
 /// `[Begin, Start, Faces..]`: the activation start alone, so a door can resolve it before it captures the action's board. Only
 /// Reanimation (`sim::tray_reanimation`) runs, on a fed tray: `NeedRoll` kind "reanimation" (count = pool), or `Done` with the
 /// start's end state (`restored_of` lists what it restored). Surprise Attack, the latch clears and `Paid` belong to the action.

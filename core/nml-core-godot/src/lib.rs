@@ -5073,6 +5073,15 @@ impl NmlCore {
         nml_core::activation::reanimation_start_candidate(&rule_strings(&lines), book_empty, mapped)
     }
 
+    /// The Reanimation activation-start once-per-round gate (`nml_core::activation::reanimation_round_open`):
+    /// `false` when the unit's `reanimated_round` stamp already names `current_round` (it rolled or was skipped
+    /// this round, so the start is closed). The table passes the stamp and round it reads; no board or session
+    /// needed. Reads only.
+    #[func]
+    fn reanimation_round_open(&self, reanimated_round: i64, current_round: i64) -> bool {
+        nml_core::activation::reanimation_round_open(reanimated_round, current_round)
+    }
+
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
     #[func]
     fn combat_battleborn_recover_target(&self) -> i64 {
