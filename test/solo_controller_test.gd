@@ -951,14 +951,21 @@ func test_shooting_profile_threads_blast_reliable_and_deadly() -> void:
 	assert_int(int(prof["ap"])).is_equal(1)
 
 
+## The hold-only limit is the core's (`NmlCore.action_gate`): true when it holds a Rush for one of the two rules.
+func _holds(rules: Array) -> bool:
+	var gu := GameUnit.new()
+	gu.unit_properties = {"player_id": 1, "name": "Gun", "special_rules": rules, "game_system": "gf", "faction_folder": ""}
+	return str(CoreActivation.action_gate(gu, AiDecision.Action.RUSH, false, true, true)["rule"]) in ["Immobile", "Artillery"]
+
+
 func test_forces_hold_for_immobile_and_artillery_at_epoch_72() -> void:
 	# GF/AoF v3.5.1 p.13: Immobile / Artillery "may only use Hold actions".
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	assert_bool(SoloController.forces_hold(["Immobile"])).is_true()
-	assert_bool(SoloController.forces_hold(["Artillery"])).is_true()
-	assert_bool(SoloController.forces_hold(["Fearless", "Tough(3)"])).is_false()
-	assert_bool(SoloController.forces_hold([])).is_false()
+	assert_bool(_holds(["Immobile"])).is_true()
+	assert_bool(_holds(["Artillery"])).is_true()
+	assert_bool(_holds(["Fearless", "Tough(3)"])).is_false()
+	assert_bool(_holds([])).is_false()
 	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests — restore
 
 
@@ -966,8 +973,8 @@ func test_forces_hold_for_immobile_only_at_epoch_73() -> void:
 	# Rules 3.6: Artillery may move like any unit; Immobile still keeps to Hold actions.
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var immobile := SoloController.forces_hold(["Immobile"])
-	var artillery := SoloController.forces_hold(["Artillery"])
+	var immobile := _holds(["Immobile"])
+	var artillery := _holds(["Artillery"])
 	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests — restore
 	assert_bool(immobile).is_true()
 	assert_bool(artillery).override_failure_message("rules 3.6: Artillery may move").is_false()
@@ -1099,8 +1106,9 @@ func test_route_reports_difficult_and_dangerous_independently() -> void:
 		return TerrainRules.TerrainType.NONE
 	var a := Vector3(-0.1, 0, 0)
 	var b := Vector3(0.3, 0, 0)
-	assert_bool(solo._path_crosses_terrain(a, b, TerrainRules.PathCheck.DIFFICULT)).is_true()
-	assert_bool(solo._path_crosses_terrain(a, b, TerrainRules.PathCheck.DANGEROUS)).is_true()
+	# The core's Dangerous corridor reads its own class through the Difficult band (both bands span the board).
+	assert_bool(CoreActivation.dangerous_corridor_forced(solo, a, b, 0.0)).is_true()
+	assert_bool(CoreActivation.dangerous_corridor_forced(solo, a, Vector3(0.1, 0, 0), 0.0)).is_false()
 
 
 ## Field-test finding 5: melee contact is measured base-to-base (not unit centre). The charge snap into contact
@@ -1304,9 +1312,9 @@ func test_world_forbidden_is_edge_aware_for_a_container_the_base_only_touches() 
 	# check (radius 0) passes: exactly the "models half inside containers" cause.
 	solo.terrain_type_at = func(p: Vector3) -> int:
 		return int(TerrainRules.TerrainType.CONTAINER) if p.x >= 0.10 and p.x <= 0.30 else int(TerrainRules.TerrainType.NONE)
-	var centre := Vector3(0.09, 0.0, 0.0)
-	assert_bool(solo._world_forbidden(centre, 0.0)).is_false()      # centre-only: clear
-	assert_bool(solo._world_forbidden(centre, 0.02)).is_true()      # edge-aware: the base edge overlaps the container
+	var centre := Vector2(0.09, 0.0)
+	assert_bool(CoreActivation.rest_spot_legal(solo, CoreActivation.rest_space(solo, null, 0.0), centre, 0.0)).is_true()
+	assert_bool(CoreActivation.rest_spot_legal(solo, CoreActivation.rest_space(solo, null, 0.02), centre, 0.0)).is_false()
 
 
 # === Wave-5: Indirect hold overlay + LOS waiver, Musician move bands, Limited once-per-game ===
@@ -1766,8 +1774,9 @@ func test_charge_cap_gate_is_edge_aware() -> void:
 			else TerrainRules.TerrainType.NONE
 	var from := solo.unit_centre(ai)
 	var to := solo.unit_centre(human)
-	assert_bool(solo._path_crosses_terrain(from, to, TerrainRules.PathCheck.DIFFICULT)).override_failure_message(
-		"premise: the centre line itself is clear").is_false()
+	for k in 11:
+		assert_int(int(solo.terrain_type_at.call(from.lerp(to, k / 10.0)))).override_failure_message(
+			"premise: the centre line itself is clear").is_equal(TerrainRules.TerrainType.NONE)
 	var gap := CoreActivation.melee_gap_in(ai, human)   # ~18.4" > the 6" cap
 	assert_bool(bool(CoreActivation.charge_gate(solo, ai, human, 24.0, gap)["difficult"])).is_true()
 
@@ -1813,10 +1822,10 @@ func test_trails_cross_unit_bases() -> void:
 	var m := 0.0254
 	# Bein läuft mittig über die Basis (Radius Default ~0.016 m).
 	var hit := [[Vector3(0.2, 0, 0.0), Vector3(0.2, 0, 0.4)]]
-	assert_bool(SoloController.trails_cross_unit_bases(hit, enemy.models)).is_true()
+	assert_bool(CoreActivation.trails_cross_bases(hit, enemy.models)).is_true()
 	# Bein 3" daneben: kein Treffer.
 	var miss := [[Vector3(0.2 + 3.0 * m, 0, 0.0), Vector3(0.2 + 3.0 * m, 0, 0.4)]]
-	assert_bool(SoloController.trails_cross_unit_bases(miss, enemy.models)).is_false()
+	assert_bool(CoreActivation.trails_cross_bases(miss, enemy.models)).is_false()
 
 
 ## NML-206 (Live-Test-Befund): Zauber-Reichweite misst Basenkante-zu-Basenkante, nicht Zentrum —
@@ -3041,18 +3050,13 @@ func test_teleport_clearance_matches_live_zones_and_wall_provider_in_order() -> 
 			Vector2(0.2, 0), Vector2(-0.2, 0), Vector2(own + 0.0015, 0.2), Vector2(own + 0.0021, 0.2)])
 	var core := CoreActivation.rules_core()
 	for charge in [false, true]:
-		var zones := ctl._spacing_zones_world(mover, own, ground if charge else null)
-		assert_int(zones.size()).is_equal(1)
-		var expected := []
-		for p in points:
-			expected.append(not ctl._world_forbidden(Vector3(p.x, 0, p.y), own)
-					and p.distance_to(zones[0].c) >= zones[0].r)
-		assert_array(expected).is_equal([true, charge, false, true, true, false, true])
-		assert_bool(core.has_method("teleport_clearance")).is_true()
-		if core.has_method("teleport_clearance"):
-			var discs := ctl._spacing_zones_world(mover, own, ground if charge else null, true)
-			assert_int(discs.size()).is_equal(4)
-			assert_array(core.teleport_clearance(points, own, ctl._rest_walls(), discs)).is_equal(expected)
+		var expected := [true, charge, false, true, true, false, true]
+		var discs := ctl._spacing_zones_world(mover, ground if charge else null)
+		assert_int(discs.size()).is_equal(4)
+		assert_array(core.teleport_clearance(points, own, ctl._rest_walls(), discs)).is_equal(expected)
+		# The rest answer the AI's position search asks: the same verdicts on this open, on-table ground.
+		assert_array(core.rest_spots_legal(points, 0.0, own, ctl._rest_walls(), discs, ctl._table_half_extents(),
+			ctl.terrain_type_at)).is_equal(expected)
 
 
 func test_teleport_only_scores_a_clear_landing_once() -> void:
