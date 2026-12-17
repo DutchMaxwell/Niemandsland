@@ -5372,7 +5372,7 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
 pub fn tracks_second_wind_start(epoch: u32) -> bool {
-    rule_on(epoch, crate::acts::PENDING_EPOCH_MARTIAL_PROWESS_START)
+    rule_on(epoch, crate::acts::EPOCH_147_MARTIAL_PROWESS_START)
 }
 
 /// GF v3.6.1 Human Inquisition, Inquisitorial Agent and Martial Prowess.

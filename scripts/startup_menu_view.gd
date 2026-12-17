@@ -48,9 +48,14 @@ var _wordmark: HBoxContainer
 var _masthead_lines: Array[Control] = []   # the kicker and the rule: they arrive once the wordmark has landed
 var _route_tween: Tween
 var _route_rest := Vector2.ZERO
+var _route_scroll: ScrollContainer
+var _route_column: VBoxContainer
+var _route_over_list := false   # the route stands in the list's place: the window has no room beside the list
 var _route_closing := false
 ## How far the sub-menu panel slides while it fades in and out.
 const ROUTE_SLIDE := 16.0
+const ROUTE_W := 560.0       # the route panel's width, beside the list
+const WINDOW_MARGIN := 24.0  # menu/ui-scale-fit: the least room a page keeps to the window's edges
 ## Row icons: own drawings in the tool rail's style (24 x 24 view box), built once as crisp textures.
 const ICON_SVG := "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' stroke='#fff' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'>%s</svg>"
 const ICON_PATHS := {
@@ -373,11 +378,23 @@ func _draw_card_corners() -> void:
 
 func _build_routes() -> void:
 	route_panel = PanelContainer.new()
-	route_panel.add_theme_stylebox_override("panel",_box(Color("111a20fa"),Color("63747580"),30))
+	var panel_box := _box(Color("111a20fa"),Color("63747580"),30)
+	panel_box.content_margin_left -= UiMotion.LIFT_ROOM_X   # the scroll's lift room is part of the padding
+	panel_box.content_margin_right -= UiMotion.LIFT_ROOM_X
+	panel_box.content_margin_top -= UiMotion.LIFT_ROOM_Y
+	panel_box.content_margin_bottom -= UiMotion.LIFT_ROOM_Y
+	route_panel.add_theme_stylebox_override("panel",panel_box)
 	add_child(route_panel)
+	_route_scroll = ScrollContainer.new()   # a window too short for the route scrolls it (menu/ui-scale-fit)
+	_route_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_route_scroll.follow_focus = true   # keys and pad walk the route's rows into view
+	UiMotion.give_lift_room(_route_scroll, true)
+	route_panel.add_child(_route_scroll)
 	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation",18)
-	route_panel.add_child(column)
+	_route_scroll.add_child(column)
+	_route_column = column
 	route_back = _utility("RouteBackBtn",HouseStyle.GLYPH_BACK+"  Back")
 	column.add_child(route_back)
 	route_title = _label("",28,HouseStyle.INK)
@@ -495,8 +512,8 @@ func show_route(key: String) -> void:
 	for route in routes:
 		routes[route].visible = route == key
 	route_title.text = {"help":"Help & feedback."}[key]
-	route_panel.reset_size()
 	route_panel.show()
+	_fit_route()
 	_sync_news_card()
 	UiFeedback.play_panel(true)
 	_slide_route(true)
@@ -536,6 +553,7 @@ func close_route() -> void:
 	if not route_panel.visible or _route_closing:
 		return
 	UiFeedback.play_panel(false)
+	_scroll.visible = true
 	if is_instance_valid(_return_focus):
 		_return_focus.grab_focus()
 	await _slide_route(false)
@@ -662,9 +680,25 @@ func _layout() -> void:
 	status.size.x = 354
 	news_card.size = Vector2(NEWS_W,NEWS_H)
 	news_card.position = Vector2(size.x-64-NEWS_W,size.y-96-NEWS_H)
-	_route_rest = Vector2(left+_scroll.size.x+24,_scroll.position.y)
+	_fit_route()
+
+
+## The route panel beside the list where the window has room for it, in the list's place where it has not, and never
+## past the window: a route taller than the room scrolls (menu/ui-scale-fit).
+func _fit_route() -> void:
+	if _route_scroll == null:
+		return
+	var beside := _scroll.position.x+_scroll.size.x+24
+	_route_over_list = beside+ROUTE_W+WINDOW_MARGIN > size.x
+	_route_rest = Vector2(_scroll.position.x if _route_over_list else beside,_scroll.position.y)
+	var bottom := _footer.position.y-12 if _route_over_list else size.y-WINDOW_MARGIN
+	var pad := route_panel.get_theme_stylebox("panel").get_minimum_size()
+	route_panel.custom_minimum_size.x = minf(ROUTE_W,size.x-_route_rest.x-WINDOW_MARGIN)
+	var need := _route_column.get_combined_minimum_size().y+_route_scroll.get_theme_stylebox("panel").get_minimum_size().y
+	_route_scroll.custom_minimum_size.y = minf(need,bottom-_route_rest.y-pad.y)
 	route_panel.position = _route_rest
-	route_panel.custom_minimum_size.x = 560
+	route_panel.reset_size()
+	_scroll.visible = not (_route_over_list and route_panel.visible and not _route_closing)
 
 
 static func _icon(key: StringName) -> Texture2D:

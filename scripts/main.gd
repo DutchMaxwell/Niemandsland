@@ -13761,7 +13761,7 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 		var owner: int = int(gu.unit_properties.get("player_id", 0))
 		var model_id: int = int(node.get_meta("network_id")) if node.has_meta("network_id") else 0
 		move_trails.commit_trail(owner, gu.unit_id, gu.get_name(), model_id, path,
-				radius, round_num, drop_id)
+				radius, round_num, drop_id, float(mv.get("climb_in", 0.0)))
 		if undoable and mv.has("from_raw"):
 			var tb: Dictionary = takeback.get(gu.unit_id, {})
 			if tb.is_empty():

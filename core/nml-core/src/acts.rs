@@ -1169,8 +1169,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 /// - MIRROR: `act_recorder.gd` stamps 141 in the same change.
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
-/// GF v3.6.1 Martial Prowess counts qualifying units at game start, including reserves.
-pub const PENDING_EPOCH_MARTIAL_PROWESS_START: u32 = 147;
 /// Robot Legions 3.6.1: the shooting aura covers the bearer and its unit without a range pick.
 pub const PENDING_EPOCH_JOINED_SHOOTING_AURA: u32 = 148;
 
@@ -1226,6 +1224,12 @@ pub const PENDING_EPOCH_ELEVATION_COHERENCY: u32 = 162;
 /// (`host` + attached heroes) rather than per unit index. Earlier epochs keep the per-unit check.
 pub const PENDING_EPOCH_JOINED_ENGAGED: u32 = 163;
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.11 Climbable Terrain: freely placed solid pieces, placed container boxes without
+/// wall segments, climbable painted container cells without wall segments, and walkable floor slabs up to 3" tall join
+/// the core's climbable ledges in the move door and move planner, and a climb leaving zero movement past an edge stops
+/// `LEDGE_STOP_IN` short of it. Earlier recordings keep the existing walls-and-ladders ledge set.
+pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
@@ -1249,7 +1253,12 @@ pub const EPOCH_145_GROWTH_BALANCES: u32 = 145;
 /// living enemies (extending past 1" when wrapped by defender pile-in), or the largest legal backward gap
 /// when blocked ("if possible"). Human `post_melee` validation accepts that minimum separating distance.
 pub const EPOCH_146_POST_MELEE_SEPARATION: u32 = 146;
-pub const CURRENT_RULES_EPOCH: u32 = 146;
+
+/// GF v3.6.1 army books (Dark Elf Raiders, Human Inquisition), Martial Prowess and Inquisitorial Agent:
+/// the once-per-game allowance counts the qualifying units at game start, including reserves, so a
+/// casualty does not shrink it. Earlier recordings keep the count of living carriers.
+pub const EPOCH_147_MARTIAL_PROWESS_START: u32 = 147;
+pub const CURRENT_RULES_EPOCH: u32 = 147;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2648,7 +2657,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 146, "the live epoch is EPOCH_146_POST_MELEE_SEPARATION");
+        assert_eq!(CURRENT_RULES_EPOCH, 147, "the live epoch is EPOCH_147_MARTIAL_PROWESS_START");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2658,7 +2667,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":146}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":147}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

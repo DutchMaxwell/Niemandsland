@@ -158,8 +158,8 @@ static func climb_report(points: PackedVector2Array, surface_fn: Callable, skirm
 	for i in range(1, samples.size()):
 		var y: float = surface_fn.call(samples[i])
 		var step_in: float = absf(y - prev_y) / INCHES_TO_METERS
-		if skirmish and y < prev_y and step_in <= 6.00001:
-			step_in = 0.0  # GFF p.14 / AoFS p.15: regular drops or jumps, resolved at drop.
+		if skirmish and y < prev_y and step_in > CLIMB_MAX_IN + 0.00001 and step_in <= 6.00001:
+			step_in = 0.0  # GFF p.14 / AoFS p.15: jumps (>3"..6") are free of movement cost; <=3" drops count.
 		out["max_step_in"] = maxf(out["max_step_in"], step_in)
 		if step_in > CLIMB_FREE_IN:
 			out["climb_in"] += step_in
@@ -304,14 +304,16 @@ static func distance_to_polyline_m(p: Vector2, points: PackedVector2Array) -> fl
 ## physical drop's identity (shared with the trail visuals + the MP messages) so a
 ## take-back can erase exactly this drop's proof (#162).
 func record(owner: int, unit_key: String, unit_name: String, model_id: int,
-		points: PackedVector2Array, round_num: int, drop_id: int = -1) -> Dictionary:
+		points: PackedVector2Array, round_num: int, drop_id: int = -1, climb_in: float = 0.0) -> Dictionary:
+	var climb := maxf(0.0, climb_in)
 	var entry := {
 		"owner": owner,
 		"unit": unit_key,
 		"unit_name": unit_name,
 		"model": model_id,
 		"points": points.duplicate(),
-		"inches": length_inches(points),
+		"inches": length_inches(points) + climb,
+		"climb_in": climb,
 		"round": round_num,
 		"ts_ms": Time.get_ticks_msec(),
 		"drop_id": drop_id,
