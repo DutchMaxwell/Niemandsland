@@ -1170,9 +1170,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
-/// Human Rush intents allow a shot with Quick Shot. Earlier sessions keep the blanket refusal.
-pub const PENDING_EPOCH_HUMAN_QUICK_SHOT: u32 = 149;
-
 /// GF v3.6.1 Martial Prowess also requires every living joined hero to carry the rule.
 pub const PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS: u32 = 150;
 
@@ -1261,7 +1258,12 @@ pub const EPOCH_147_MARTIAL_PROWESS_START: u32 = 147;
 /// shooting"): the aura covers the bearer and its unit without a range pick, while a bearer in the joined unit lives.
 /// Earlier recordings keep the 0" friendly pick that missed the host.
 pub const EPOCH_148_JOINED_SHOOTING_AURA: u32 = 148;
-pub const CURRENT_RULES_EPOCH: u32 = 148;
+
+/// GF v3.6.1 army books, Quick Shot (and Quick Shot Aura, which grants it): the unit may shoot after a Rush. From 149 a
+/// human Rush intent that declares a shot passes when the unit carries the rule, printed or granted, and the shot names
+/// the rule in the battle log. Earlier recordings keep the blanket refusal of every shot after a Rush.
+pub const EPOCH_149_HUMAN_QUICK_SHOT: u32 = 149;
+pub const CURRENT_RULES_EPOCH: u32 = 149;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

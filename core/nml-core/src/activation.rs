@@ -1196,7 +1196,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     if rush_blocks_shooting(kind) && shoot.is_some() {
-        let quick_shot = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT)
+        let quick_shot = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
             && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
         if !quick_shot {
             return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
@@ -2947,7 +2947,7 @@ mod tests {
     }
 
     fn human_rush_shot(rule: &str, allowed: bool) {
-        let epoch = 149;
+        let epoch = crate::acts::EPOCH_149_HUMAN_QUICK_SHOT;
         let run = |rules_epoch| human_rush_step(rule, rules_epoch);
         let refused = |step: ActStep| match step {
             ActStep::Refused { index, reason } => assert_eq!((index, reason.as_str()), (2, "Runner rushed this activation - it cannot shoot.")),
@@ -2976,8 +2976,8 @@ mod tests {
     #[test]
     fn human_quick_shot_is_live_from_epoch_149_and_refused_at_148() {
         let shoots = |rules_epoch| matches!(human_rush_step("Quick Shot", rules_epoch), ActStep::Done { .. });
-        assert!(!shoots(148), "recordings through 148 keep the blanket Rush refusal");
-        assert!(shoots(149), "from 149 a Quick Shot carrier shoots after its Rush");
+        assert!(!shoots(crate::acts::EPOCH_149_HUMAN_QUICK_SHOT - 1), "recordings through 148 keep the blanket Rush refusal");
+        assert!(shoots(crate::acts::EPOCH_149_HUMAN_QUICK_SHOT), "from 149 a Quick Shot carrier shoots after its Rush");
         assert!(shoots(crate::acts::CURRENT_RULES_EPOCH), "the live epoch ships human Quick Shot");
     }
 

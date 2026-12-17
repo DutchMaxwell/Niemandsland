@@ -15246,7 +15246,7 @@ fn resolve_with(
                         // "shoots after its Rush action" note).
                         if kind == RUSH && quick_shot_active {
                             let line = format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name);
-                            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_HUMAN_QUICK_SHOT) {
+                            if rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT) {
                                 say_rule(tray, "quick_shot", next.player[si], || line.clone());
                             }
                             // tray twin: quick_shot
