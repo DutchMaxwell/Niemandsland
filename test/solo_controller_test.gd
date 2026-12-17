@@ -953,14 +953,21 @@ func test_shooting_profile_threads_blast_reliable_and_deadly() -> void:
 	assert_int(int(prof["ap"])).is_equal(1)
 
 
+## The hold-only limit is the core's (`NmlCore.action_gate`): true when it holds a Rush for one of the two rules.
+func _holds(rules: Array) -> bool:
+	var gu := GameUnit.new()
+	gu.unit_properties = {"player_id": 1, "name": "Gun", "special_rules": rules, "game_system": "gf", "faction_folder": ""}
+	return str(CoreActivation.action_gate(gu, AiDecision.Action.RUSH, false, true, true)["rule"]) in ["Immobile", "Artillery"]
+
+
 func test_forces_hold_for_immobile_and_artillery_at_epoch_72() -> void:
 	# GF/AoF v3.5.1 p.13: Immobile / Artillery "may only use Hold actions".
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	assert_bool(SoloController.forces_hold(["Immobile"])).is_true()
-	assert_bool(SoloController.forces_hold(["Artillery"])).is_true()
-	assert_bool(SoloController.forces_hold(["Fearless", "Tough(3)"])).is_false()
-	assert_bool(SoloController.forces_hold([])).is_false()
+	assert_bool(_holds(["Immobile"])).is_true()
+	assert_bool(_holds(["Artillery"])).is_true()
+	assert_bool(_holds(["Fearless", "Tough(3)"])).is_false()
+	assert_bool(_holds([])).is_false()
 	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests — restore
 
 
@@ -968,8 +975,8 @@ func test_forces_hold_for_immobile_only_at_epoch_73() -> void:
 	# Rules 3.6: Artillery may move like any unit; Immobile still keeps to Hold actions.
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var immobile := SoloController.forces_hold(["Immobile"])
-	var artillery := SoloController.forces_hold(["Artillery"])
+	var immobile := _holds(["Immobile"])
+	var artillery := _holds(["Artillery"])
 	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests — restore
 	assert_bool(immobile).is_true()
 	assert_bool(artillery).override_failure_message("rules 3.6: Artillery may move").is_false()

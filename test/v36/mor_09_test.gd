@@ -117,11 +117,11 @@ func test_valiant_shot_at_ten_keeps_the_bonus_at_epoch_73() -> void:
 func test_a_minority_valiant_carrier_gets_nothing_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var majority := _pure_unit(["Valiant"], 1)
-	assert_int(SoloController.valiant_bonus_of(majority)).is_equal(1)
+	assert_int(int(AiEv.ctx_for(majority)["valiant_bonus"])).is_equal(1)
 	assert_int(SoloController.morale_bonus_of(majority)).is_equal(1)
 	var minority := _pure_unit(["Valiant"], 1)
 	minority.unit_properties["attached_heroes"] = [_pure_unit([], 1)]
-	assert_int(SoloController.valiant_bonus_of(minority)).is_equal(0)
+	assert_int(int(AiEv.ctx_for(minority)["valiant_bonus"])).is_equal(0)
 	assert_int(SoloController.morale_bonus_of(minority)).is_equal(0)
 
 
@@ -238,11 +238,11 @@ func test_a_valiant_hero_does_not_lift_a_plain_host_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var host := _pure_unit([], 3)
 	host.unit_properties["attached_heroes"] = [_pure_unit(["Valiant"], 1)]
-	assert_int(SoloController.valiant_bonus_of(host)).is_equal(0)
+	assert_int(int(AiEv.ctx_for(host)["valiant_bonus"])).is_equal(0)
 	assert_int(SoloController.morale_bonus_of(host)).is_equal(0)
 	var valiant_host := _pure_unit(["Valiant"], 3)
 	valiant_host.unit_properties["attached_heroes"] = [_pure_unit([], 1)]
-	assert_int(SoloController.valiant_bonus_of(valiant_host)).is_equal(1)
+	assert_int(int(AiEv.ctx_for(valiant_host)["valiant_bonus"])).is_equal(1)
 	assert_int(SoloController.morale_bonus_of(valiant_host)).is_equal(1)
 
 
