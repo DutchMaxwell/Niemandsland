@@ -217,6 +217,7 @@ var _ctex_used_count: int = 0
 var _legacy_used_reasons: Dictionary = {}
 var _variant_used_count: int = 0   # I2: models resolved to a pre-baked loadout variant (`<unit>#<slug>`)
 var _variant_missing_count: int = 0   # I2: a slug was derived but no `<unit>#<slug>` key exists → base
+var _mount_fallback_count: int = 0   # detected carrier with a usable base that fell back to the foot model
 
 ## Parsed-model cache: model path -> PackedScene. Runtime glTF models (user://) are
 ## otherwise re-parsed on every spawn, so a unit of N identical models paid N full
@@ -246,6 +247,7 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 	_legacy_used_reasons = {}
 	_variant_used_count = 0
 	_variant_missing_count = 0
+	_mount_fallback_count = 0
 
 	# Fetch on-demand models this army needs (no-op when the manifest is empty or
 	# everything is cached); the spawn loop below then resolves them locally.
@@ -1473,6 +1475,10 @@ func _build_unit_model_nodes(unit: OPRApiClient.OPRUnit, faction_folder: String,
 		# A slug was derived but neither a variant bake nor a mount replaced it → base fallback (rare; E6).
 		if mglb.is_empty() and model_library != null and not model_library.variant_slug(labels_per_model[i], faction_folder).is_empty():
 			_variant_missing_count += 1
+		if is_mount and mglb.is_empty() and model_library != null and not unit.mount_base.is_empty():
+			_mount_fallback_count += 1
+			push_warning("OPRArmyManager: mount '%s' on '%s' (%s) has no mounted model; keeping foot model" % [
+				unit.mount_name, unit.name, faction_folder])
 		var model = _create_unit_model(unit, player_color, name_suffix, faction_folder, override_mm, mglb, is_mount)
 		if model:
 			# Assign a slot-namespaced network_id for multiplayer position sync (no
@@ -2631,11 +2637,26 @@ static func _labels_with_mount(labels_per_model: Array, mount_name: String) -> A
 ## their mount). "" → the caller uses the base unit model. `carrier_mount_glb` is "" for non-carrier
 ## models / mountless units, so a matched variant always wins over the fuzzy mount, and the fuzzy mount
 ## only ever replaces a base fallback.
-func _resolve_carrier_model(base_name: String, labels: Array, faction_folder: String, carrier_mount_glb: String) -> String:
+func _resolve_carrier_model(base_name: String, labels: Array, faction_folder: String, carrier_mount_glb: String, mount_name: String = "") -> String:
 	var variant: String = _resolve_model_variant_name(base_name, labels, faction_folder)
 	if not variant.is_empty():
-		return variant
+		if carrier_mount_glb.is_empty() or _variant_includes_mount(variant, mount_name, faction_folder):
+			return variant
 	return carrier_mount_glb
+
+
+## True when a resolved `<base>#<slug>` variant incorporates the unit's mount slug (or no mount_name
+## was supplied). Prevents a foot-only weapon bake from shadowing a faction's mounted model.
+func _variant_includes_mount(variant: String, mount_name: String, faction_folder: String) -> bool:
+	if mount_name.strip_edges().is_empty() or model_library == null:
+		return true
+	var mount_slug: String = model_library.variant_slug([mount_name], faction_folder)
+	if mount_slug.is_empty():
+		return false
+	var hash_pos: int = variant.find("#")
+	if hash_pos < 0:
+		return false
+	return mount_slug in variant.substr(hash_pos + 1).split("+")
 
 
 ## Per-model variety: a model that resolves to the BASE model (no shipped variant bake - also when its weapon word
@@ -2648,7 +2669,12 @@ const VARIETY_SLUG := "var2"
 
 
 func _spawn_model_name(unit, labels_per_model: Array, i: int, faction_folder: String, carrier_mount_glb: String) -> String:
-	var name: String = _resolve_carrier_model(unit.name, labels_per_model[i], faction_folder, carrier_mount_glb)
+	var mount_name: String = ""
+	if not carrier_mount_glb.is_empty() and unit != null:
+		var raw_mount: Variant = unit.get("mount_name")
+		if raw_mount != null:
+			mount_name = str(raw_mount)
+	var name: String = _resolve_carrier_model(unit.name, labels_per_model[i], faction_folder, carrier_mount_glb, mount_name)
 	if not name.is_empty() or i % 2 == 0 or model_library == null:
 		return name
 	var second: String = "%s#%s" % [unit.name, VARIETY_SLUG]
@@ -2729,8 +2755,8 @@ const MOUNT_KEYWORDS: Array[String] = ["bike", "jetbike", "mount", "steed", "hor
 	"dino", "dinosaur", "lizard", "saurus", "serpent", "snake", "sphinx", "dragon", "monster"]
 
 
-## The faction GLB name for a unit's mount/vehicle upgrade, fuzzy-matched from the mount name's
-## recognizable words (e.g. "Combat Bike" -> a faction "*bike*" model). "" -> keep the foot model.
+## The faction GLB name for a unit's mount/vehicle upgrade: consults per-faction mount aliases first,
+## then fuzzy keyword matching, then unambiguous same-faction mounted-model fallback. "" -> foot model.
 func _find_mount_glb_name(mount_name: String, faction_folder: String) -> String:
 	if model_library == null or mount_name.is_empty() or faction_folder.is_empty():
 		return ""
@@ -2738,11 +2764,7 @@ func _find_mount_glb_name(mount_name: String, faction_folder: String) -> String:
 	for w in mount_name.to_lower().split(" ", false):
 		if w in MOUNT_KEYWORDS:
 			kws.append(w)
-	if kws.is_empty():
-		return ""
-	# Pass the FULL mount name so the library can score by whole-token overlap and resolve a specific
-	# mount ("Skeleton Beast" -> `skeleton beast`) instead of a single-"beast" keyword collision.
-	return model_library.find_faction_model_matching(faction_folder, kws, mount_name)
+	return model_library.resolve_mount_model(faction_folder, mount_name, kws)
 
 
 ## Extract Tough value from unit's special rules
