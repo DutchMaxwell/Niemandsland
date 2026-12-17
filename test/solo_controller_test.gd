@@ -1904,36 +1904,6 @@ func test_aura_casters_counts_an_attached_hero_once() -> void:
 	assert_int(pool).is_equal(1)             # exactly the remaining tokens — no phantom double
 
 
-# === B4 (test game 1): slot-based pile-in — every legal model reaches ITS OWN contact point ===
-
-func test_pile_in_fans_all_models_onto_distinct_contact_slots() -> void:
-	# Three defenders hover ~1.1" off a single charger base. The old pile-in sent ALL of them at the
-	# same nearest point — the first arrival blocked the rest ("2 models pile in" where 3 could).
-	# Slot-based: each model gets its own arc point, so all three end in base contact.
-	var charger := _unit(2, [Vector3(0, 0, 0)])
-	charger.unit_id = "charger"
-	var defender := _unit(1, [Vector3(-0.02, 0, 0.06), Vector3(0, 0, 0.06), Vector3(0.02, 0, 0.06)])
-	defender.unit_id = "defender"
-	defender.unit_properties["special_rules"] = ["Flying"]   # skirts terrain walls (none injected here)
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {charger.unit_id: charger, defender.unit_id: defender}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	var moves: Array = solo.pile_in(defender, charger)
-	assert_int(moves.size()).is_equal(3)   # every non-contact model found a step
-	var eps_m := SeparationChecker.BASE_CONTACT_EPSILON_INCHES * 0.0254
-	var contacts := 0
-	for m in defender.models:
-		var mi := m as ModelInstance
-		var gap: float = Vector2(mi.node.global_position.x, mi.node.global_position.z).length() \
-			- SoloController.model_base_radius_m(mi) - SoloController.model_base_radius_m(charger.models[0])
-		if gap <= eps_m:
-			contacts += 1
-	assert_int(contacts).is_equal(3)       # a fan around the base, not a queue behind one spot
-
-
 # === Deployment wave: item-granted Ambush (B12), Scout band (B9), alternating deploy (B1) ===
 
 func test_unit_has_ambush_covers_item_granted_rule() -> void:

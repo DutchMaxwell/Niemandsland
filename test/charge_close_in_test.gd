@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
-## The table's doors to the charge close-in and the book pile-in (`CoreActivation.charge_close_in` / `CoreActivation.pile_in`,
-## core `mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`). The geometry is the core's and is tested there
-## (core/nml-core/src/tests/sim/charge_precision.rs); this suite pins the table's gate: below the epoch the close-in is off
-## and the pile-in is the table's own, so a game at the recorded epoch plays as before.
+## The table's door to the charge close-in (`CoreActivation.charge_close_in`, core `mv::close_in`, from
+## `EPOCH_113_CHARGE_CLOSE_IN`) and the extension's pile-in door. The geometry is the core's and is tested there
+## (core/nml-core/src/tests/sim/charge_precision.rs); this suite pins the table's gate: below the epoch the close-in is off,
+## so a game at the recorded epoch plays as before. The pile-in of every epoch is the core's (`MoveRules::pile_in_state`).
 
 const IN := 0.0254
 
@@ -65,18 +65,6 @@ func test_the_close_in_is_off_below_its_epoch() -> void:
 	var before := _ends(s[1])
 	assert_array(CoreActivation.charge_close_in(s[0], s[1], s[2])).is_empty()
 	assert_array(_ends(s[1])).is_equal(before)
-
-
-## Below the pending epoch the pile-in is the table's own: the same moves `SoloController.pile_in` makes on a twin board.
-func test_the_pile_in_below_its_epoch_is_the_tables_own() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN - 1
-	var a := _scene()
-	var b := _scene()
-	var door: Array = CoreActivation.pile_in(a[0], a[2], a[1])
-	var own: Array = (b[0] as FakeMain).solo_controller.pile_in(b[2], b[1])
-	assert_int(door.size()).is_equal(own.size())
-	assert_int(door.size()).is_greater(0)   # the far model piles in: the comparison is not vacuous
-	assert_array(_ends(a[2])).is_equal(_ends(b[2]))
 
 
 ## The extension carries both doors with the argument types the table sends; a stale handle is refused, not a crash.
