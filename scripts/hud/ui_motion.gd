@@ -13,6 +13,15 @@ const META_TWEEN := "_ui_motion_tw"
 const META_FLAT := "ui_motion_flat"
 
 
+## Room a scroll keeps between its left / right clipping edge and its content, in px, so a control flush with that
+## edge is drawn whole while lifted (hover and focus scale it by SCALE_HOVER about its centre) and ringed: half the
+## lift of a row up to 600 px wide (6 px) plus the focus ring's expand margin (3 px). A layout that must not move takes
+## it out of its own padding around the scroll.
+const LIFT_ROOM_X := 9
+## The same room at the top and bottom, for a scroll whose first or last row is a control: the lift of a 44 px row
+## (under 1 px) plus the focus ring (3 px).
+const LIFT_ROOM_Y := 4
+
 ## True when motion should be suppressed. Reads the GraphicsSettings autoload if present
 ## (guarded so tests / headless tools don't crash).
 static func reduced() -> bool:
@@ -22,6 +31,23 @@ static func reduced() -> bool:
 		if gs and "reduce_motion" in gs:
 			return gs.reduce_motion
 	return false
+
+
+## Keeps LIFT_ROOM_X between `scroll`'s left / right clipping edge and its content (its panel's content margins), and
+## LIFT_ROOM_Y at the top and bottom when `vertical`, so the lift and the focus ring of a control on that edge are not
+## cut off. Called again it replaces its own room.
+static func give_lift_room(scroll: ScrollContainer, vertical := false) -> void:
+	if not is_instance_valid(scroll):
+		return
+	scroll.remove_theme_stylebox_override(&"panel")
+	var current := scroll.get_theme_stylebox(&"panel")
+	var box: StyleBox = current.duplicate() if current != null else StyleBoxEmpty.new()
+	box.content_margin_left = maxf(box.get_margin(SIDE_LEFT), LIFT_ROOM_X)
+	box.content_margin_right = maxf(box.get_margin(SIDE_RIGHT), LIFT_ROOM_X)
+	if vertical:
+		box.content_margin_top = maxf(box.get_margin(SIDE_TOP), LIFT_ROOM_Y)
+		box.content_margin_bottom = maxf(box.get_margin(SIDE_BOTTOM), LIFT_ROOM_Y)
+	scroll.add_theme_stylebox_override(&"panel", box)
 
 
 ## Give a control tactile hover (1.02) + press-in (0.97) + release-punch (1.06) feedback.
