@@ -1,6 +1,6 @@
 //! The legality checker (docs/one_core/PARITY_RULING.md item 4): may the named units' models REST where they stand?
 //! One checker for both sides - the door asks it of the core's end state before it lands, the shadow and the sweep ask it
-//! of the table's. It only READS the state (no dice, no recorded act), so it needs no rules epoch.
+//! of the table's.
 
 use super::gate::{self, Disc};
 use crate::{geom, state::State, terrain::Terrain, IN2M};
@@ -22,6 +22,27 @@ const RAISED_M: f64 = 0.005;
 
 fn on_table(st: &State, u: usize) -> bool { st.alive[u] > 0 && !st.positions[u].is_empty() }
 
+fn host_of(st: &State, u: usize) -> usize {
+    st.attached_to.get(u).copied().flatten().unwrap_or(u)
+}
+
+fn formation_units(st: &State, host: usize) -> impl Iterator<Item = usize> + '_ {
+    std::iter::once(host)
+        .chain(st.attached.get(host).into_iter().flatten().copied())
+        .filter(|&w| on_table(st, w))
+}
+
+fn unit_in_contact(st: &State, w: usize, rules_epoch: u32) -> bool {
+    if crate::activation::aircraft_passage(st.aircraft[w], rules_epoch) {
+        return false;
+    }
+    (0..st.positions[w].len()).any(|k| {
+        (0..st.units())
+            .filter(|&v| on_table(st, v) && st.player[v] != st.player[w] && !crate::activation::aircraft_passage(st.aircraft[v], rules_epoch))
+            .any(|v| (0..st.positions[v].len()).any(|j| gap_in(st, w, k, v, j) <= CONTACT_IN))
+    })
+}
+
 fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
     let (p, q) = (st.positions[u][k], st.positions[v][j]);
     geom::pair_gap_m([p[0] as f32, p[1] as f32, p[2] as f32], st.radii[u][k], st.base_shape(u),
@@ -29,9 +50,10 @@ fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
 }
 
 /// Every rule the models of `units` break where they stand. A pair of named units is read once; a unit in base contact
-/// with an enemy (melee) skips the 1" enemy test; coherency reads the host with its joined heroes, at the host's rules
-/// book chain from `EPOCH_120_REST_BOOK_CHAIN` (9" for every unit below it) and with the 3" link across a different
-/// elevation from `PENDING_EPOCH_ELEVATION_COHERENCY` (flat 1" links below it).
+/// with an enemy (melee) skips the 1" enemy test (from `PENDING_EPOCH_JOINED_ENGAGED`, across the whole joined
+/// formation `host` + attached heroes; below it, per single unit index); coherency reads the host with its joined
+/// heroes, at the host's rules book chain from `EPOCH_120_REST_BOOK_CHAIN` (9" for every unit below it) and with the
+/// 3" link across a different elevation from `PENDING_EPOCH_ELEVATION_COHERENCY` (flat 1" links below it).
 pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) -> Vec<Illegal> {
     let (mut out, mut hosts) = (Vec::new(), Vec::new());
     let named = |v: usize| units.iter().position(|&w| w == v);
@@ -68,16 +90,19 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
                 if over > 1e-6 { out.push(Illegal { unit: u, model: k, kind: "off_board", other: None, by_in: over / IN2M }); }
             }
         }
+        let host = host_of(st, u);
+        if !engaged && crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_ENGAGED) {
+            engaged = formation_units(st, host).any(|w| w != u && unit_in_contact(st, w, rules_epoch));
+        }
         for (k, n) in near.iter().enumerate().filter(|_| !engaged) {
             if let Some((g, v, j)) = *n { if g < 1.0 - ENEMY_EPS_IN {
                 out.push(Illegal { unit: u, model: k, kind: "enemy_within_1in", other: Some((v, j)), by_in: 1.0 - g });
             } }
         }
-        let host = st.attached_to.get(u).copied().flatten().unwrap_or(u);
         if hosts.contains(&host) { continue; }
         hosts.push(host);
-        let members: Vec<(usize, usize)> = std::iter::once(host).chain(st.attached.get(host).into_iter().flatten().copied())
-            .filter(|&w| on_table(st, w)).flat_map(|w| (0..st.positions[w].len()).map(move |k| (w, k))).collect();
+        let members: Vec<(usize, usize)> = formation_units(st, host)
+            .flat_map(|w| (0..st.positions[w].len()).map(move |k| (w, k))).collect();
         let cfg: Vec<Disc> = members.iter().map(|&(w, k)| Disc { c: [st.positions[w][k][0] / IN2M, st.positions[w][k][2] / IN2M],
             r: st.radii[w][k] / IN2M, shape: st.base_shape(w) }).collect();
         let chain = if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_120_REST_BOOK_CHAIN) {
