@@ -9413,7 +9413,28 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
-	await CoreActivation.human_cast(self, unit, cast)
+	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
+	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
+	var payers: Array[GameUnit] = [member]
+	for src in (cast["boost_sources"] as Array) + (cast["interference_sources"] as Array):
+		var su := (src as Dictionary)["unit"] as GameUnit
+		if su != null and not payers.has(su):
+			payers.append(su)
+	var paid_before := {}
+	for payer in payers:
+		paid_before[payer.unit_id] = payer.casts_current
+	var refusal := solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
+		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"])
+	if not refusal.is_empty():
+		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
+		CoreActivation.set_cast_pending(unit, false)
+		human_cast_resolved.emit(unit)
+		return
+	var resolved: bool = await CoreActivation.human_cast(self, unit, cast)
+	if not resolved:   # a refusal before any die leaves nothing spent, as the table's payment had not happened yet
+		for payer in payers:
+			payer.set_caster_points(int(paid_before[payer.unit_id]))
+			solo_controller._broadcast_casts(payer)
 	CoreActivation.set_cast_pending(unit, false)
 	human_cast_resolved.emit(unit)
 

@@ -104,7 +104,7 @@ func _cast_with_one_boost(seer: GameUnit, brutes: GameUnit) -> String:
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or _boost_card() != null)
 	var card := _boost_card()
@@ -169,5 +169,148 @@ func test_solo_cast_is_boosted_by_the_players_casters(timeout := 120000) -> void
 	var text := await _cast_with_one_boost(seer, brutes)
 	assert_int(oracle.casts_current).override_failure_message("the player's Oracle did not pay:\n%s" % text).is_equal(1)
 	assert_str(text).contains("needs 3+ (1 token, +1 boost)")
+	await E2EBoot.settle(get_tree())
+	_end_session()
+
+
+## U50: how many times the table broadcast `unit`'s token count (`sync_unit_casts`).
+func _cast_broadcasts(unit: GameUnit) -> int:
+	var n := 0
+	for f in _net.sent:
+		if not (f is Array) or str(f[0]) != "rpc":
+			continue
+		var p: Dictionary = f[1]
+		if str(p.get("m", "")) != "sync_unit_casts":
+			continue
+		var a: Array = p.get("a", [])
+		if not a.is_empty() and str(a[0]) == unit.unit_id:
+			n += 1
+	return n
+
+
+## A tray seed whose first d6 draw is below `max_excl` (a cast die failing at `max_excl`+).
+func _failing_seed(max_excl: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	for s in range(1, 200):
+		rng.seed = s
+		if rng.randi_range(1, 6) < max_excl:
+			return s
+	return 1
+
+
+## Planted answer for `NmlCore.cast_payment`: records the request and gives the test's verdict.
+class PaymentProbe extends NmlCore:
+	var answer: Dictionary = {}
+	var requests: Array = []
+	@warning_ignore("native_method_override")
+	func cast_payment(request):
+		requests.append(request.duplicate(true))
+		return answer
+
+
+## U50 (GF 3.6.1 pp. 1-2 Caster(X)): a player's cast asks the core's payment ruling before the die and applies only its
+## debits. A refused payment leaves every token and throws no cast die. PLANT: the caller ignores `cast_payment` -> red.
+func test_a_refused_cast_payment_spends_nothing_and_throws_no_die(timeout := 120000) -> void:
+	_fake_session(2)
+	_main.solo_ai_slots = {AI_SLOT: true}
+	var seer := _reg(2, "Seer", 0.0, 1)
+	var acolyte := _reg(2, "Acolyte", -6.0, 2)
+	var brutes := _reg(AI_SLOT, "Brutes", 10.0)
+	SoloHarness.start(_main, [AI_SLOT])
+	var start: int = _main.battle_log.entries().size()
+	var done := [false]
+	(func() -> void:
+		await E2EBoot.start_activation(_main, seer)
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		done[0] = true).call()
+	await _wait(func() -> bool: return done[0] or _boost_card() != null)
+	var card := _boost_card()
+	assert_object(card).override_failure_message("no boost tableau opened:\n%s" % _log_from(start)).is_not_null()
+	var probe := PaymentProbe.new()
+	probe.answer = {"ok": false, "debits": [], "why": "planted refusal"}
+	var real: Object = AiEv.core
+	if card != null:
+		AiEv.core = probe
+		card.resolve(1)
+	await _wait(func() -> bool: return done[0])
+	AiEv.core = real
+	var text := _log_from(start)
+	assert_array(probe.requests).override_failure_message("the caller did not ask the core for the cast payment").has_size(1)
+	if not probe.requests.is_empty():
+		var req: Dictionary = probe.requests[0]
+		assert_str(str(req.get("caster", ""))).is_equal(seer.unit_id)
+		assert_int(int(req.get("threshold", 0))).is_equal(1)
+		assert_int(int(req.get("boost", 0))).is_equal(1)
+		assert_array(req.get("boost_sources", [])).is_equal([[acolyte.unit_id, 1]])
+	assert_str(text).override_failure_message("the payment refusal was not said:\n%s" % text).contains("planted refusal")
+	assert_bool(text.contains(": cast roll ")).override_failure_message("a refused payment threw a cast die:\n%s" % text).is_false()
+	assert_int(seer.casts_current).override_failure_message("a refused cast spent the caster's token").is_equal(1)
+	assert_int(acolyte.casts_current).override_failure_message("a refused cast spent the booster's token").is_equal(2)
+	await E2EBoot.settle(get_tree())
+	_end_session()
+
+
+## U50: a failed cast pays its threshold and boost once (GF 3.6.1 pp. 1-2: the tokens are spent before the roll).
+## Replaying the prompt and reloading after the payment never debit a payer a second time.
+func test_a_failed_cast_is_paid_once_across_prompt_replay_and_reload(timeout := 120000) -> void:
+	_fake_session(2)
+	_main.solo_ai_slots = {AI_SLOT: true}
+	var seer := _reg(2, "Seer", 0.0, 1)
+	var acolyte := _reg(2, "Acolyte", -6.0, 2)
+	var brutes := _reg(AI_SLOT, "Brutes", 10.0)
+	SoloHarness.start(_main, [AI_SLOT])
+	var start: int = _main.battle_log.entries().size()
+	var done := [false]
+	(func() -> void:
+		await E2EBoot.start_activation(_main, seer)
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		done[0] = true).call()
+	await _wait(func() -> bool: return done[0] or _boost_card() != null)
+	var card := _boost_card()
+	assert_object(card).override_failure_message("no boost tableau opened:\n%s" % _log_from(start)).is_not_null()
+	if card != null:
+		_main.seed_tray_rng(_failing_seed(3))
+		card.resolve(1)
+	await _wait(func() -> bool: return done[0])
+	var text := _log_from(start)
+	assert_str(text).override_failure_message("the cast die did not fail:\n%s" % text).contains("FAILED")
+	assert_int(seer.casts_current).override_failure_message("the failed cast paid the caster not once:\n%s" % text).is_equal(0)
+	assert_int(acolyte.casts_current).override_failure_message("the failed cast paid the booster not once:\n%s" % text).is_equal(1)
+	assert_int(_cast_broadcasts(seer)).override_failure_message("the caster's spend was not broadcast once: %s" % str(_net.sent)).is_equal(1)
+	assert_int(_cast_broadcasts(acolyte)).override_failure_message("the booster's spend was not broadcast once: %s" % str(_net.sent)).is_equal(1)
+	# Replay the prompt: the caster holds no token, so no second attempt and no second debit.
+	var replay := [false]
+	(func() -> void:
+		await SoloHarness.cast(_main, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
+		replay[0] = true).call()
+	await _wait(func() -> bool: return replay[0])
+	assert_int(seer.casts_current).override_failure_message("a replayed prompt debited the caster twice").is_equal(0)
+	assert_int(acolyte.casts_current).override_failure_message("a replayed prompt debited the booster twice").is_equal(1)
+	assert_int(_cast_broadcasts(seer)).is_equal(1)
+	assert_int(_cast_broadcasts(acolyte)).is_equal(1)
+	# Reload after the payment: the paid counts are the saved board (the cast closed the activation), so a load keeps
+	# them - no refund, no second debit - and replaying the cast prompt spends nothing further.
+	var path := "user://e2e_u50_failed_cast.nml"
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_main.save_manager._deserialize_game_state(saved["game_state"])
+	SoloHarness.finish_load(_main)
+	var seer2: GameUnit = _main.opr_army_manager.get_game_unit_by_id(seer.unit_id)
+	var acolyte2: GameUnit = _main.opr_army_manager.get_game_unit_by_id(acolyte.unit_id)
+	var brutes2: GameUnit = _main.opr_army_manager.get_game_unit_by_id(brutes.unit_id)
+	assert_object(seer2).override_failure_message("the reload lost the caster").is_not_null()
+	if seer2 == null or acolyte2 == null or brutes2 == null:
+		_end_session()
+		return
+	assert_int(seer2.casts_current).override_failure_message("a reload after payment lost the caster's paid token").is_equal(0)
+	assert_int(acolyte2.casts_current).override_failure_message("a reload after payment lost the booster's paid token").is_equal(1)
+	var again := [false]
+	(func() -> void:
+		await SoloHarness.cast(_main, seer2, {"name": "Rune of Spite", "threshold": 1}, [brutes2])
+		again[0] = true).call()
+	await _wait(func() -> bool: return again[0])
+	assert_int(seer2.casts_current).override_failure_message("replaying the cast after the reload debited the caster twice").is_equal(0)
+	assert_int(acolyte2.casts_current).override_failure_message("replaying the cast after the reload debited the booster twice").is_equal(1)
 	await E2EBoot.settle(get_tree())
 	_end_session()
