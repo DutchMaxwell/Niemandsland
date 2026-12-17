@@ -113,3 +113,60 @@ func test_a_shaken_accumulator_battery_does_not_lend_tokens() -> void:
 			str(names)) \
 		.not_contains(["battery"])
 	RulesRegistry.reset_cache()
+
+
+## Mirrors `PENDING_EPOCH_SPELL_LENDER_UNITS` (core/nml-core/src/acts.rs).
+const PENDING_EPOCH_SPELL_LENDER_UNITS := 165
+
+
+## The pool names of `slot` for a cast by `member` of `unit` at `epoch` (the epoch is restored before returning).
+func _pool_at(solo: SoloController, slot: int, unit: GameUnit, member: GameUnit, epoch: int) -> Array:
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var names: Array = []
+	for h in solo._aura_casters(slot, unit, member):
+		names.append(((h as Dictionary)["unit"] as GameUnit).unit_id)
+	AiActRecorder.rules_epoch = was
+	return names
+
+
+## GF v3.6.1 Spell Accumulator: "Casters from other friendly units within 12\" may spend this model's accumulator tokens".
+## An enemy caster 5" from the battery: with no caster on the battery's side the battery opposes nothing from
+## PENDING_EPOCH_SPELL_LENDER_UNITS (the epoch below let it); a friendly caster 10" from it spends its tokens.
+func test_a_battery_opposes_an_enemy_cast_only_through_a_friendly_caster() -> void:
+	_inject_accumulator_map()
+	var battery: GameUnit = _caster_and_battery(false)["battery"]
+	var enemy := _unit(1, [Vector3(15.0 * INCH_M, 0, 0)])
+	enemy.unit_id = "enemy"
+	enemy.unit_properties["special_rules"] = ["Caster(2)"]
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {battery.unit_id: battery, enemy.unit_id: enemy}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	assert_array(_pool_at(solo, 2, enemy, null, PENDING_EPOCH_SPELL_LENDER_UNITS)).is_empty()
+	assert_array(_pool_at(solo, 2, enemy, null, PENDING_EPOCH_SPELL_LENDER_UNITS - 1)).contains_exactly(["battery"])
+	var relay := _unit(2, [Vector3(20.0 * INCH_M, 0, 0)])
+	relay.unit_id = "relay"
+	relay.unit_properties["special_rules"] = ["Caster(1)"]
+	army.game_units[relay.unit_id] = relay
+	assert_array(_pool_at(solo, 2, enemy, null, PENDING_EPOCH_SPELL_LENDER_UNITS)).contains_exactly(["battery"])
+	RulesRegistry.reset_cache()
+
+
+## A caster joined to the battery's unit is no caster "from other friendly units" (GF Core Rules v3.6.1 p.2 Hero).
+func test_a_caster_joined_to_the_battery_unit_cannot_spend_its_tokens() -> void:
+	_inject_accumulator_map()
+	var fixture := _caster_and_battery(false)
+	var caster: GameUnit = fixture["caster"]
+	var battery: GameUnit = fixture["battery"]
+	battery.unit_properties["attached_heroes"] = [caster]
+	caster.unit_properties["attached_to"] = battery
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {caster.unit_id: caster, battery.unit_id: battery}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	assert_array(_pool_at(solo, 2, battery, caster, PENDING_EPOCH_SPELL_LENDER_UNITS)).is_empty()
+	assert_array(_pool_at(solo, 2, battery, caster, PENDING_EPOCH_SPELL_LENDER_UNITS - 1)).contains(["battery"])
+	RulesRegistry.reset_cache()

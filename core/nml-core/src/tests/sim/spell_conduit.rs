@@ -333,7 +333,7 @@ use crate::spell::cast_success_chance;
 fn table_conduit_takes_the_first_ready_source_at_the_exact_base_gap() {
     let edge = TableConduit {
         caster: false, alive: 1, reserve: false, gap_in: 12.0, range_in: 12.0,
-        shaken: true, needs_steady: true, casting_mod: 1,
+        shaken: true, needs_steady: true, casting_mod: 1, same: false,
     };
     let ready = TableConduit { shaken: false, casting_mod: 2, ..edge };
     let rows = [
@@ -341,10 +341,10 @@ fn table_conduit_takes_the_first_ready_source_at_the_exact_base_gap() {
         TableConduit { reserve: true, ..edge }, TableConduit { gap_in: 12.000001, ..edge },
         edge, edge, ready, edge, ready,
     ];
-    assert_eq!(table_conduit(&rows), (Some((6, 2)), vec![4, 5]));
-    assert_eq!(table_conduit(&rows[..6]), (None, vec![4, 5]));
+    assert_eq!(table_conduit(&rows, 0), (Some((6, 2)), vec![4, 5]));
+    assert_eq!(table_conduit(&rows[..6], 0), (None, vec![4, 5]));
     let optional = TableConduit { needs_steady: false, ..edge };
-    assert_eq!(table_conduit(&[optional, ready]), (Some((0, 1)), vec![]));
+    assert_eq!(table_conduit(&[optional, ready], 0), (Some((0, 1)), vec![]));
 }
 
 /// Spec "Cast origin through a conduit": only a steady conduit reaches the enemy, and the conduit is R + 0.5 from the
@@ -368,4 +368,47 @@ fn a_conduit_within_its_reach_by_base_is_a_cast_origin_from_epoch_159() {
     let (st, statics) = board(CLOSEST - 1);
     let next = run(&st, &statics, CLOSEST - 1);
     assert_eq!((next.casts[0], damage(&next)), (2, 0.0), "older records keep the centre: no origin, no cast");
+}
+
+/// GF v3.6.1 High Elf Fleets, Spell Conduit: "Casters within 12\" that are from other friendly units ... Friendly casters
+/// may only use this rule if this unit isn't Shaken"; a joined hero is part of its unit (GF Core Rules v3.6.1 p.2 Hero).
+/// From `PENDING_EPOCH_SPELL_LENDER_UNITS` a bearer of the caster's own unit is no conduit for the casting bonus, the
+/// target walk or the search's origins, and a Shaken steady bearer is no target origin. The epoch below used them.
+#[test]
+fn a_conduit_of_the_casters_own_unit_or_a_shaken_one_is_no_origin_from_epoch_165() {
+    use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+    use crate::combat::ContactBase;
+    use crate::sim::{SpellUnit, TableCast, table_spell_targets};
+    let joined = TableConduit {
+        caster: false, alive: 1, reserve: false, gap_in: 0.0, range_in: 12.0,
+        shaken: false, needs_steady: true, casting_mod: 1, same: true,
+    };
+    let other = TableConduit { same: false, casting_mod: 2, ..joined };
+    assert_eq!(table_conduit(&[joined, other], LEND), (Some((1, 2)), vec![]));
+    assert_eq!(table_conduit(&[joined, other], LEND - 1), (Some((0, 1)), vec![]));
+
+    // caster, its joined conduit 12" away by edge, an enemy 12" past the conduit and 24" from the caster
+    let radius = (0.375 - 12.0 * crate::IN2M) / 2.0;
+    let unit = |side, x, of| SpellUnit { side, alive: true, unit: of,
+        bases: vec![ContactBase { at: [x, 0.0, 0.0], foot: crate::geom::Footprint::Round(radius) }], ..Default::default() };
+    let edge = crate::combat::contact_gap_in(&unit(1, 0.0, 1).bases, &unit(1, 0.375, 1).bases, Some(3.0)).0;
+    let mut rows = vec![unit(1, 0.0, 1), SpellUnit { conduit_in: Some(edge), attached: true, ..unit(1, 0.375, 1) }, unit(2, 0.75, 3)];
+    let mut cast = TableCast { caster: 0, own: 1, other: 2, friendly: false, range_in: edge, needs_los: false, epoch: LEND };
+    let none = Vec::<usize>::new();
+    assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), none, "a joined conduit is no origin");
+    cast.epoch = LEND - 1;
+    assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [2]);
+    (rows[1].unit, rows[1].attached, rows[1].shaken, rows[1].conduit_needs_steady) = (2, false, true, true);
+    assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [2], "the epoch below casts through a Shaken conduit");
+    cast.epoch = LEND;
+    assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), none, "a Shaken conduit is no origin");
+    rows[1].shaken = false;
+    assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [2], "a steady conduit of another unit is");
+
+    // the search's origin walk: the conduit joined to the caster's unit
+    let (mut st, statics) = conduit_line(20.0, Some((12.0, true)), None, LEND);
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    assert!(cast_origins(&statics, &st, 0, Seams { rules_epoch: LEND, ..Seams::default() }).is_empty());
+    assert_eq!(cast_origins(&statics, &st, 0, Seams { rules_epoch: LEND - 1, ..Seams::default() }), [(1, 1)]);
 }

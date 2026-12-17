@@ -59,7 +59,6 @@
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
-    "scripts/solo/solo_controller.gd:_corridor_forced_through": "Whether every corridor of a charge (straight and both 4-inch doglegs) crosses Dangerous ground, read only by the AI's dangerous-toll preference (charge_dangerous_toll), which weighs a legal charge and refuses nothing a rule refuses; the charge gate and the move cap ask the rules core (NmlCore.charge_gate, NmlCore.reach_capped); no dice.",
     "scripts/solo/ai_position.gd": "Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.",
     "scripts/solo/ai_round_planner.gd": "Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.",
     "scripts/solo/solo_controller.gd:_plan_for_round": "Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.",
@@ -573,28 +572,12 @@
     "scripts/solo/solo_controller.gd:climb_on": "whether climbing costs are paid on a move at the current rules epoch (Terrain, climbing).",
     "scripts/solo/solo_controller.gd:_chain_has_special_rule": "whether a unit or a hero joined to it carries a special rule (Heroes joining units).",
     "scripts/solo/solo_controller.gd:flies_through_units": "whether a Flying unit moves through other units (Flying).",
-    "scripts/solo/solo_controller.gd:combined_total": "the starting model count of a unit with its joined heroes (Morale, half strength).",
-    "scripts/solo/solo_controller.gd:valiant_bonus_of": "the range bonus a unit gets from its rules (Valiant and range bonuses).",
-    "scripts/solo/solo_controller.gd:morale_rating_of": "the Quality value a morale test is taken on (Morale).",
-    "scripts/solo/solo_controller.gd:forces_hold": "whether a unit may only Hold (Immobile, Artillery).",
-    "scripts/solo/solo_controller.gd:cumbersome_active": "whether Cumbersome stops a unit from moving and shooting (Cumbersome).",
-    "scripts/solo/solo_controller.gd:hold_only_rule": "which rule forces a unit to Hold, by rules epoch (Immobile, Artillery).",
-    "scripts/solo/solo_controller.gd:hold_only_param": "the parameter of the rule that forces a unit to Hold (Immobile, Artillery).",
-    "scripts/solo/solo_controller.gd:_clamp_to_bounds": "how a move is clamped to the table edge (Movement, table edges).",
-    "scripts/solo/solo_controller.gd:_world_forbidden": "which table space a move may not enter (Movement, impassable terrain).",
-    "scripts/solo/solo_controller.gd:_path_crosses_terrain": "whether a move path crosses a terrain type (Difficult and Dangerous terrain).",
-    "scripts/solo/solo_controller.gd:_terrain_matches": "whether a terrain piece is of the asked terrain type (Terrain types).",
-    "scripts/solo/solo_controller.gd:_spacing_zones_world": "the zones a model must keep clear of enemy units (Movement, 1\" spacing).",
-    "scripts/solo/solo_controller.gd:trails_cross_unit_bases": "whether a move trail crosses another unit's bases (Movement, through units).",
     "scripts/solo/solo_controller.gd:teleport_rule_name": "which rule gives a unit its teleport move (Teleport and its variants).",
     "scripts/solo/solo_controller.gd:unit_carries_rule": "whether a unit carries a rule by itself or by an item grant (special rules).",
     "scripts/solo/solo_controller.gd:_draw_aura_tokens": "how the spell tokens of helpers are spent toward a cast (Casting, spell tokens).",
     "scripts/solo/solo_controller.gd:shot_feat_spent": "whether a once-per-game shooting feat is spent (once per game rules).",
-    "scripts/solo/ai_ev.gd:lacerate_only": "estimate: whether a weapon's Bane comes from Lacerate alone, so Regeneration still works (Lacerate, Bane).",
     "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "estimate: which named weapon rules count as Bane and with which save re-roll window (Bane and its aliases).",
     "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "estimate: which named weapon rules ignore cover or bypass Regeneration (Indirect, Lacerate aliases).",
-    "scripts/solo/ai_ev.gd:over_in_gate": "estimate: the distance beyond which a Surge or Bane entry applies, by rules epoch (Surge, Bane).",
-    "scripts/solo/ai_ev.gd:takedown_rule_for_profile": "estimate: which Takedown rule a weapon of this range carries (Takedown).",
     "scripts/solo/ai_ev.gd:stamp_sergeant": "estimate: which weapon rules a unit's profiles carry (Sergeant, Takedown, Versatile Attack, Ferocious and kin), shared with the dice path."
   },
   "allowed_callers": {
@@ -1443,9 +1426,6 @@
     ],
     "scripts/solo/solo_controller.gd:_act_regroup": [
       "scripts/solo/solo_controller.gd:_act"
-    ],
-    "scripts/solo/solo_controller.gd:_corridor_forced_through": [
-      "scripts/solo/solo_controller.gd:charge_dangerous_toll"
     ],
     "scripts/solo/solo_controller.gd:_has_los": [
       "scripts/solo/solo_controller.gd:_act",
