@@ -2,7 +2,9 @@
 
 ### Requirement: The chosen UI scale holds on every menu page
 Every menu page and sheet SHALL draw its text and controls at the UI scale the player chose (0.8
-to 2.0). No page SHALL shrink its text, icons or controls below that scale to fit the window.
+to 2.0). No page SHALL shrink its text, icons or controls below that scale to fit the window, beyond
+the compact measures a living spec already defines for small windows (the table setup's layout
+page and the save list, below 800 UI-scale units of window height).
 
 #### Scenario: Settings at the largest UI scale in the smallest window
 - **WHEN** the player sets the UI scale to 2.0 in a 1280 x 720 window and opens Settings
@@ -11,13 +13,13 @@ to 2.0). No page SHALL shrink its text, icons or controls below that scale to fi
 
 ### Requirement: A page that does not fit scrolls inside the window
 A menu page or sheet that needs more room than the window SHALL be capped to the window minus a
-margin of at least 24 px (in UI scale units) on every side and SHALL scroll inside. Every control of the page
+margin of at least 24 UI-scale units on every side and SHALL scroll inside. Every control of the page
 SHALL be reachable by scrolling, and no control SHALL be cut at the window edge. A page that fits
 SHALL not show a scroll bar and SHALL keep its place and size.
 
 #### Scenario: The table setup at UI scale 2.0
 - **WHEN** the player opens Start Battle at UI scale 2.0 in a 1920 x 1080 window
-- **THEN** the whole table setup lies inside the window with at least a 24 px margin
+- **THEN** the whole table setup lies inside the window with a margin of at least 24 UI-scale units
 - **AND** scrolling down reaches Create table, and no game system card or the table footprint ends past an edge
 
 #### Scenario: Settings in the menu at UI scale 2.0

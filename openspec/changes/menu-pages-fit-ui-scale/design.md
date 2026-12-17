@@ -28,8 +28,16 @@ Two rules make every page fit without shrinking anything:
    1920 x 1080 window every layout stays side by side as today. The setup's game system cards move
    to a flow container, so a card that does not fit continues on the next line.
 2. **Cap and scroll.** What still does not fit after wrapping is capped to the window minus the
-   window margin (at least 24 units per side; Settings keeps its larger 64 / 60) and scrolls
+   window margin (at least 24 UI-scale units per side; Settings keeps its larger 64 / 60) and scrolls
    vertically inside its existing scroll container. No page scrolls sideways.
+
+**The small-window compact measures stay.** Two living specs already define a compact form below
+800 UI-scale units of window height: the table setup's layout page (folded rows 38, way cards
+without captions, lower cards 52; `table-setup/layout`, "Small windows and keys") and the save list
+(rows 78, picture 120 x 62, name 19; `menu/save-list`). They follow the window, not the UI scale, and
+remain the only sizes below the chosen scale. The layout page's promise to fit 1280 x 720 without
+scrolling holds at UI scale 1.0 and below; above 1.0 the capped page scrolls (a MODIFIED delta of
+`table-setup/layout`). The save list already fits and scrolls its rows; it does not change.
 
 Settings' page rail becomes a row of page tabs above the page when rail and page do not fit side by
 side; the tabs keep their icons and names and the row scrolls sideways if it must (the one
@@ -44,7 +52,7 @@ sideways scroll, for tabs only). A Settings row puts its control under its title
 - `scripts/lighting_panel.gd`, `scripts/table_size_dialog.gd`, the lesson page, Play online and the
   help route call `MenuFit` where they build their layouts; their mockup values stay where they are.
 - Settings at the table moves from canvas layer 0 (under the HUD, layer 1) to layer 88: above the
-  HUD and the action strip (85), under the prompt cards (90), so a confirm question still comes on
+  HUD and the deployment hand-over panel (85), under the prompt cards (90), so a confirm question still comes on
   top. Its root already lets clicks through outside the sheet at the table; that stays.
 - The menu clip audit (`test/support/menu_border_clip.gd`) gains the smallest window (1280 x 720)
   next to 1920 x 1080; a finding names its window. The known-offender list gets the window in every

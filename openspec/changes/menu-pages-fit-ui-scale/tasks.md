@@ -37,8 +37,9 @@ it touches headless with zero script errors.
 ## 5. Table setup
 
 - [ ] 5.1 The table setup's game system cards flow onto a second line, its options and preview
-  columns stack, and the page is capped and scrolls, for every step (system, who, layout). Depends
-  on 1.1 and 2.1; parallel with 4.x and 6.1. Proof: the list loses every setup line.
+  columns stack, and above UI scale 1.0 the page is capped and scrolls, for every step (system, who,
+  layout); at UI scale 1.0 and below the layout page still fits 1280 x 720 without scrolling, in its
+  compact form. Depends on 1.1 and 2.1; parallel with 4.x and 6.1. Proof: the list loses every setup line.
 
 ## 6. Other menu pages
 
@@ -48,6 +49,7 @@ it touches headless with zero script errors.
 
 ## 7. Close-out
 
-- [ ] 7.1 The known-offender list holds no whole-page entry; tick these tasks and archive the
-  change. Depends on all tasks above. Proof: the clip audit green with the list as it is, and the
-  archived spec checked by the reviewer.
+- [ ] 7.1 The known-offender list is empty (the border clips leave with #5115, the pages with the
+  tasks above), so the clip audit fails on any finding; tick these tasks and archive the change.
+  Depends on all tasks above and on #5115. Proof: the clip audit green with an empty list and red
+  with one planted clip, and the archived spec checked by the reviewer.
