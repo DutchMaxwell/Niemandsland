@@ -1204,7 +1204,7 @@ func _select_ai_unit(eligible: Array) -> GameUnit:
 	# non-Counter units first; Counter units only when none remain.
 	var non_counter: Array = []
 	for u in section:
-		if not has_counter(AiShooting.melee_profiles(_unit_weapons(u)), (u as GameUnit).get_special_rules()):
+		if not bool(CoreActivation.counter_facts(u as GameUnit)["has_counter"]):
 			non_counter.append(u)
 	var counter_deferred: bool = not non_counter.is_empty() and non_counter.size() < section.size()
 	if not non_counter.is_empty():
@@ -1307,7 +1307,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	var indirect := CoreActivation.indirect_waives(ai_unit, held)
 	var from := unit_centre(ai_unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.profiles_in_range(weapons, 0.0)), ai_unit)
-	var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), counter_models_of(ai_unit), held)
+	var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), CoreActivation.counter_models(ai_unit), held)
 	var pool: Array[GameUnit] = []
 	var rows: Array = []
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(ai_unit)):
@@ -1332,7 +1332,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 			continue
 		var hu := pool[i]
 		var d: float = rows[i]["gap_in"]
-		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), counter_models_of(hu), _held_now(hu))
+		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), CoreActivation.counter_models(hu), _held_now(hu))
 		var ev: float = AiEv.shoot_ev(profiles, us, them, d) if not profiles.is_empty() else (100.0 - d)
 		if best == null or ev > best_ev:
 			best = hu
@@ -1389,13 +1389,13 @@ func nearest_human_unit(ai_unit: GameUnit) -> GameUnit:
 		# so the score sees the same weapon state the dice would roll.
 		var our_weapons := _unit_weapons(ai_unit)
 		var our_melee := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.melee_profiles(our_weapons)), ai_unit)
-		var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), counter_models_of(ai_unit))
+		var us := AiEv.ctx_for(ai_unit, CoreActivation.unit_in_cover(ai_unit, self), CoreActivation.counter_models(ai_unit))
 		for t in tied:
 			var td := t as Dictionary
 			var hu := td["unit"] as GameUnit
 			# Real terrain cover feeds the EV (field-test finding 6): a defender whose majority sits in
 			# woods/ruins is worth less to shoot — the EV must see it, not a hardcoded false.
-			var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), counter_models_of(hu), _held_now(hu))
+			var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), CoreActivation.counter_models(hu), _held_now(hu))
 			if our_melee.is_empty():
 				# Targeting an Aircraft costs -12" of range — fold it into the EV distance so the
 				# range gates inside shoot_ev see the effective reach (system-scoped; 0 otherwise).
@@ -1647,7 +1647,7 @@ func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
 	if our_melee.is_empty():
 		return false
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit))
+	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), CoreActivation.counter_models(target_unit))
 	return AiEv.melee_ev(our_melee, us, them, true, CoreActivation.melee_gap_in(unit, target_unit)) < FUTILE_CHARGE_EV
 
 
@@ -2202,7 +2202,7 @@ func _ai_versatile_reach_picks_charge(unit: GameUnit, target_unit: GameUnit, wea
 		charge_gap: float, enemy_dist: float, advance: float, vr_charge_in: float, vr_range_in: float) -> bool:
 	var vr_charge_better := false
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit), _held_now(target_unit))
+	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), CoreActivation.counter_models(target_unit), _held_now(target_unit))
 	var our_melee: Array = AiEv.stamp_sergeant(filter_limited(unit, AiShooting.melee_profiles(weapons)), unit)
 	var their_melee: Array = AiEv.stamp_sergeant(filter_limited(target_unit, AiShooting.melee_profiles(_unit_weapons(target_unit))), target_unit)
 	var charge_ev := AiEv.charge_score(our_melee, us, their_melee, them, CoreActivation.melee_gap_in(unit, target_unit))
@@ -2818,8 +2818,8 @@ func _book_attack_claims(unit: GameUnit, report: Dictionary) -> void:
 		filter_limited(unit, AiShooting.profiles_in_range(_unit_weapons(unit), 0.0)), unit)
 	if profiles.is_empty():
 		return
-	var us := AiEv.ctx_for(unit, CoreActivation.unit_in_cover(unit, self), counter_models_of(unit))
-	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), counter_models_of(target), _held_now(target))
+	var us := AiEv.ctx_for(unit, CoreActivation.unit_in_cover(unit, self), CoreActivation.counter_models(unit))
+	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), CoreActivation.counter_models(target), _held_now(target))
 	claim_expected(target, AiEv.shoot_ev(profiles, us, them, float(report.get("dist_in", 0.0))))
 
 
@@ -3152,8 +3152,8 @@ func _shoot_ev_now(unit: GameUnit, target: GameUnit, dist_in: float) -> float:
 		filter_limited(unit, AiShooting.profiles_in_range(_unit_weapons(unit), 0.0)), unit)
 	if profiles.is_empty():
 		return 0.0
-	var us := AiEv.ctx_for(unit, CoreActivation.unit_in_cover(unit, self), counter_models_of(unit))
-	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), counter_models_of(target), _held_now(target))
+	var us := AiEv.ctx_for(unit, CoreActivation.unit_in_cover(unit, self), CoreActivation.counter_models(unit))
+	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), CoreActivation.counter_models(target), _held_now(target))
 	return AiEv.shoot_ev(profiles, us, them, dist_in)
 
 
@@ -3519,7 +3519,7 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 		dice = OPRArmyManager.dangerous_dice_for(unit)
 	out["toll"] = float(dice) / 6.0
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), counter_models_of(target_unit))
+	var them := AiEv.ctx_for(target_unit, CoreActivation.unit_in_cover(target_unit, self), CoreActivation.counter_models(target_unit))
 	var our_melee: Array = AiEv.stamp_sergeant(
 		filter_limited(unit, AiShooting.melee_profiles(_unit_weapons(unit))), unit)
 	var their_melee: Array = AiEv.stamp_sergeant(
@@ -3601,7 +3601,7 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 		return none
 	var ring_in: float = maxf(range_in - FLANK_RANGE_SLACK_IN, minf(range_in, 6.0))
 	var us := AiEv.ctx_for(unit, false, 0)
-	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), counter_models_of(target), _held_now(target))
+	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), CoreActivation.counter_models(target), _held_now(target))
 	var ring_ev := AiEv.shoot_ev(profiles, us, them, ring_in + CoreActivation.aircraft_cut_in(self, target))
 	if ring_ev <= 0.0:
 		return none
@@ -4366,7 +4366,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 			var g2 := Vector2(gc.x, gc.z)
 			var pen: float = CoreActivation.aircraft_cut_in(self, gu) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
-				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), counter_models_of(gu)),
+				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), CoreActivation.counter_models(gu)),
 				"range_penalty_in": pen})
 			threats.append({"centre": g2, "range_in": float(AiArchetype.max_range_inches(_unit_weapons(gu)))})
 	if is_shooter and targets.is_empty():
@@ -6448,94 +6448,6 @@ static func hold_only_param(unit: GameUnit) -> bool:
 		if GameUnit.rule_name_matches(str(r), "Artillery"):
 			return bool(RulesRegistry.unit_param(unit, "Artillery", "hold_only", true))
 	return true
-
-
-## The Counter strike-first half (core `strikes_first.unwrap_or(true)`): the entry can opt a
-## Counter weapon OUT of the strike-first slot (default true = strikes first when charged).
-## Rules 3.6 (`EPOCH_73_V36`): the AI Counters only when the unit will strike back at all, and
-## never while Fatigued/Shaken (a Shaken strike-back counts as Fatigued).
-static func counter_strikes_first(unit: GameUnit) -> bool:
-	if unit == null:
-		return true
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and (unit.is_fatigued or unit.is_shaken or not strikes_back_at_all(unit)):
-		return false
-	return bool(RulesRegistry.unit_param(unit, "Counter", "strikes_first", true))
-
-
-## Rules 3.6: an unspent melee weapon on the host or a living attached hero (a unit that cannot
-## strike back never Counters first).
-static func strikes_back_at_all(unit: GameUnit) -> bool:
-	var members: Array = [unit] if unit != null else []
-	if unit != null and unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() <= 0:
-			continue
-		var weapons: Array = member.source_data.weapons if member.source_type == "opr" \
-			and member.source_data is OPRApiClient.OPRUnit else []
-		var spent: Array = member.unit_properties.get("limited_used", [])
-		for p in AiShooting.melee_profiles(weapons):
-			var profile := p as Dictionary
-			if bool(profile.get("limited", false)) and spent.has(str(profile.get("name", "?"))):
-				continue
-			return true
-	return false
-
-
-## Whether a unit fights with Counter (GF/AoF v3.5.1 p.13) — a Counter melee weapon among `melee_profiles`
-## (AiShooting.melee_profiles output), or the rule granted unit-wide in `unit_rules`. Input to the official
-## Counter activation-order overlay (solo rules p.57: Counter units activate after all other friendly
-## non-Counter units in their section) and to the strike-first melee phase.
-static func has_counter(melee_profiles: Array, unit_rules: Array) -> bool:
-	for r in unit_rules:
-		# The rule, or one of its two data aliases the core stamps by name (unit.rs: "Counter-Attack", "Counter in Melee"); a Counter Aura / Buff label only grants it.
-		if GameUnit.rule_name_matches(str(r), "Counter") or GameUnit.rule_name_matches(str(r), "Counter-Attack") or GameUnit.rule_name_matches(str(r), "Counter in Melee"):
-			return true
-	for p in melee_profiles:
-		if bool((p as Dictionary).get("counter", false)):
-			return true
-	return false
-
-
-## Alive models of a unit (incl. attached heroes) that fight with Counter — the Impact-reduction /
-## charge-EV input (GF/AoF v3.5.1 p.13: "-1 total Impact rolls per model with Counter"). A unit-wide
-## Counter rule counts every alive model; otherwise the count of Counter melee-weapon copies, capped at
-## the member's alive models (dead models' weapons no longer counter).
-static func counter_models_of(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var total := 0
-	for m in members:
-		var member := m as GameUnit
-		if member == null:
-			continue
-		var alive: int = member.get_alive_count()
-		if alive <= 0:
-			continue
-		var unit_counter: Array = RulesRegistry.unit_rules_of_primitive(member, "Counter")
-		if not unit_counter.is_empty():
-			var entry := unit_counter[0] as Dictionary
-			total += alive * int((entry.get("params", {}) as Dictionary).get("impact_reduction_per_model", 1))
-			continue
-		var weapons: Array = []
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		var bearers := 0
-		for w in weapons:
-			if not (w is Object) or (w as Object).get("range_value") == null or int((w as Object).range_value) > 0:
-				continue   # Counter strikes "with this weapon" — a melee-weapon rule
-			var rules: Array = (w as Object).special_rules if (w as Object).get("special_rules") != null else []
-			for r in rules:
-				if GameUnit.rule_name_matches(str(r), "Counter"):
-					bearers += maxi(int((w as Object).count) if (w as Object).get("count") != null else 1, 1)
-					break
-		total += mini(bearers, alive) * int(RulesRegistry.unit_param(member, "Counter", "impact_reduction_per_model", 1))
-	return total
 
 
 # ===== AI decision records (developer mode — introspection first, then intelligence) =====

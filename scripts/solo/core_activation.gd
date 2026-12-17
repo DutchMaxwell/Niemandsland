@@ -4795,6 +4795,39 @@ static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	return unit != null and (bool(shoot_flags(unit)["quick_shot"]) or AiSpell.granted_rules_of(unit, target).has("Quick Shot"))
 
 
+## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
+## Counter, p.1 Shaken counts as Fatigued): `{"has_counter", "strikes_back", "strikes_first", "counter_models"}`
+## (`counter_models` is the pre-3.6 Impact cut, 0 from `EPOCH_73_V36`). No board. Reads the unit; decides nothing.
+static func counter_facts(unit: GameUnit) -> Dictionary:
+	if unit == null:
+		return {"has_counter": false, "strikes_back": false, "strikes_first": true, "counter_models": 0}
+	var view := _counter_member(unit)
+	view["fatigued"] = unit.is_fatigued
+	view["shaken"] = unit.is_shaken
+	var heroes: Array = []
+	for h in unit.get_attached_heroes():
+		if h is GameUnit:
+			heroes.append(_counter_member(h))
+	view["heroes"] = heroes
+	return _boardless_core().counter_facts(view, AiActRecorder.rules_epoch)
+
+
+## `counter_facts(unit)["counter_models"]`, the AI estimate's Impact-cut input.
+static func counter_models(unit: GameUnit) -> int:
+	return int(counter_facts(unit)["counter_models"])
+
+
+static func _counter_member(u: GameUnit) -> Dictionary:
+	var weapons: Array = []
+	if u.source_type == "opr" and u.source_data is OPRApiClient.OPRUnit:
+		for w in (u.source_data as OPRApiClient.OPRUnit).weapons:
+			weapons.append({"name": w.name, "range": w.range_value, "attacks": w.attacks, "count": w.count,
+				"rules": w.special_rules})
+	return {"alive": u.get_alive_count(), "special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
+		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
+
+
 static func _boardless_profile(unit: GameUnit) -> Dictionary:
 	return {"unit_id": unit.unit_id, "name": unit.get_name(),
 		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),

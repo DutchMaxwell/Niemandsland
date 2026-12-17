@@ -9548,6 +9548,72 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
     }
 }
 
+/// The Counter facts of a live unit, the one answer the table asks (strike-back prompt, the AI's activation overlay and
+/// estimate): `has_counter` (a living member fights with Counter: the rule, its data aliases Counter-Attack / Counter
+/// in Melee, or a Counter melee weapon), `strikes_back` (a living member keeps an unspent melee weapon),
+/// `strikes_first` (the Counter strike-first switch: from `EPOCH_73_V36` never Fatigued or Shaken, nor without a
+/// strike back - GF / AoF 3.6.1 p.2 Counter "May strike first with this weapon when charged, unless this unit is
+/// Fatigued", p.1 Shaken "may strike back counting as Fatigued"; the entry's `strikes_first` param, default true) and
+/// `counter_models` (the pre-3.6 Impact cut, v3.5.1 p.13 "-1 total Impact rolls per model with Counter": a unit-wide
+/// Counter counts every living model, else the Counter melee-weapon copies capped at the living models; 0 from
+/// `EPOCH_73_V36`, where Counter cuts no Impact dice).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TableCounterFacts {
+    pub has_counter: bool,
+    pub strikes_back: bool,
+    pub strikes_first: bool,
+    pub counter_models: i64,
+}
+
+/// One member for `table_counter_facts`: the host or an attached hero, with the names of its Limited weapons already
+/// fired (`unit_properties["limited_used"]`).
+#[derive(Debug, Clone)]
+pub struct CounterMember {
+    pub member: TableMember,
+    pub limited_used: Vec<String>,
+}
+
+/// The unit names of the Counter rule a member fights with (GF / AoF 3.6.1 p.2; the two data aliases the books print).
+const COUNTER_NAMES: [&str; 3] = ["Counter", "Counter-Attack", "Counter in Melee"];
+
+/// See `TableCounterFacts`. `members` lists the host first, then its attached heroes (dead ones too: every fact skips
+/// them); `fatigued` and `shaken` are the host's states.
+pub fn table_counter_facts(
+    reg: &mut Registries, members: &[CounterMember], fatigued: bool, shaken: bool, rules_epoch: u32,
+) -> TableCounterFacts {
+    reg.set_rules_epoch(rules_epoch);
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    let mut f = TableCounterFacts::default();
+    for cm in members.iter().filter(|cm| cm.member.alive > 0) {
+        let p = &cm.member.p;
+        let melee = table_profiles(&p.weapons, TableList::Melee, rules_epoch);
+        let hits = table_hits(reg, p, "Counter");
+        f.has_counter |= COUNTER_NAMES.iter().any(|n| has_special_rule(&p.special_rules, n))
+            || hits.iter().any(|(name, _, _)| name != "Counter")
+            || melee.iter().any(|(_, sp)| sp.counter);
+        f.strikes_back |= melee.iter().any(|(_, sp)| !(sp.limited && cm.limited_used.contains(&sp.name)));
+        if v36 {
+            continue;
+        }
+        f.counter_models += if let Some((_, params, _)) = hits.first() {
+            cm.member.alive * table_param_i(params, "impact_reduction_per_model").unwrap_or(1)
+        } else {
+            let bearers: i64 = p.weapons.iter()
+                .filter(|w| (w.range as i64) <= 0 && weapon_has(w, "Counter"))
+                .map(|w| w.count.max(1))
+                .sum();
+            bearers.min(cm.member.alive) * unit_param_i(reg, p, "Counter", "impact_reduction_per_model", 1)
+        };
+    }
+    f.strikes_first = !(v36 && (fatigued || shaken || !f.strikes_back))
+        && members.first().is_none_or(|host| {
+            let p = &host.member.p;
+            reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Counter")
+                .is_none_or(|e| e.param_b_or("strikes_first", true))
+        });
+    f
+}
+
 #[cfg(test)]
 #[path = "tests/unit/mod.rs"]
 mod tests;

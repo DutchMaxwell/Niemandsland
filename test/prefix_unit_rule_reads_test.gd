@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## ("Counter in Melee Aura", "Counter in Melee Buff", "Counter-Attack Aura") is no bearer. Immobile / Artillery have no extending name today; the Rust twin (menu.rs `forces_hold`)
 ## is exact now as well. No epoch: no recorded unit carries such a label, and these reads steer the AI's menu, they roll nothing.
 ## RED: put the `begins_with` reads back -> the label rows below count as the rule.
+## The Counter rows are the rules core's now: test/one_core/counter_facts_door_test.gd.
 
 var _epoch0: int
 
@@ -43,9 +44,3 @@ func test_the_hold_only_param_reads_the_exact_names() -> void:
 	for label in ["Immobile Mark", "Artillery Aura"]:
 		assert_bool(SoloController.hold_only_param(_unit_with([label]))).override_failure_message("%s is no bearer: the default stands" % label).is_true()
 
-
-func test_the_counter_gate_keeps_its_aliases_and_drops_the_grant_labels() -> void:
-	for yes in ["Counter", "Counter (spell)", "Counter-Attack", "Counter in Melee"]:
-		assert_bool(SoloController.has_counter([], [yes])).override_failure_message("%s is the rule or its alias" % yes).is_true()
-	for no in ["Counter in Melee Aura", "Counter in Melee Buff", "Counter-Attack Aura", "Countermeasure"]:
-		assert_bool(SoloController.has_counter([], [no])).override_failure_message("%s only labels a grant" % no).is_false()
