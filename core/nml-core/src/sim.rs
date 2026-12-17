@@ -244,8 +244,7 @@ fn hero_size_on(state: &State, i: usize, seams: Seams) -> bool {
 
 /// `SoloController.combined_total` — the host's starting size plus every joined hero's starting size.
 fn combined_total(statics: &[UnitStatic], state: &State, i: usize, us: &UnitStatic) -> i64 {
-    us.model_count
-        + state.attached[i].iter().map(|&h| statics[state.roster.profile[h]].model_count).sum::<i64>()
+    crate::unit::combined_total(us.model_count, state.attached[i].iter().map(|&h| statics[state.roster.profile[h]].model_count))
 }
 
 /// The living count a morale snapshot is taken on: host + joined heroes with C12 on, the host alone otherwise.

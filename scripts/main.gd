@@ -8925,9 +8925,9 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 
 
 ## Rules 3.6 Cumbersome (SHO-16): the unit carries the rule in a game at the 3.6 epoch — it may only Hold or Advance
-## and never shoots after it moved. Core twin: sim.rs `resolve_with` (the moved-volley stand-down).
+## and never shoots after it moved. The core's answer (`CoreActivation.cumbersome`).
 static func cumbersome_active(unit: GameUnit) -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and RulesRegistry.unit_rule_active(unit, "Cumbersome")
+	return CoreActivation.cumbersome(unit)
 
 
 ## Why `verb` is closed to a Cumbersome unit, or "" when it is open: Rush and Charge are out; an Advance still moves,

@@ -88,3 +88,34 @@ fn the_door_matches_the_internal_leg_on_a_brace_member() {
     assert_eq!(table_brace_unit_rule(&mut reg, &rated.p), Some(("Brace in Melee".to_string(), 2)), "a printed X beats the entry's own rating");
     assert!(table_brace_unit_rule(&mut reg, &member(&["Shielded"], 1, &[]).p).is_none(), "no Brace-primitive rule: none");
 }
+
+/// MOR-09 Valiant (army books 3.6.1: "+1 to morale test rolls ... if most models in this unit have this rule") and the
+/// skirmish Battle-Hardened, which reads like Valiant from the skirmish catalogue epoch: the best living member's share.
+#[test]
+fn valiant_is_the_best_living_share_under_the_most_models_count() {
+    let host = member(&["Valiant"], 2, &[]);
+    assert_eq!(facts(&host, &[member(&["Hero"], 1, &[])], false, EPOCH_73_V36).valiant_bonus, 1, "two of three models");
+    let one = member(&["Valiant"], 1, &[]);
+    assert_eq!(facts(&one, &[member(&["Hero"], 1, &[])], false, EPOCH_73_V36).valiant_bonus, 0, "a half is not most");
+    assert_eq!(facts(&one, &[member(&["Hero"], 0, &[])], false, EPOCH_73_V36).valiant_bonus, 1, "a dead hero is not counted");
+    let mut hardened = member(&["Battle-Hardened"], 5, &[]);
+    hardened.p.game_system = "aofs".into();
+    hardened.p.faction_folder = "mercenaries".into();
+    assert_eq!(facts(&hardened, &[], false, crate::acts::CURRENT_RULES_EPOCH).valiant_bonus, 1);
+}
+
+/// The Morale(X) rating (`params.rating == "X"`, the carried X): the best of the living members, no epoch gate.
+#[test]
+fn the_morale_rating_is_the_best_living_members_x() {
+    let host = member(&["Morale(1)"], 3, &[]);
+    assert_eq!(facts(&host, &[member(&["Morale(2)"], 1, &[])], false, EPOCH_72_PLAYTEST_RULES).morale_rating, 2);
+    assert_eq!(facts(&host, &[member(&["Morale(2)"], 0, &[])], false, EPOCH_73_V36).morale_rating, 1, "a dead hero brings none");
+    assert_eq!(facts(&member(&[], 3, &[]), &[], false, EPOCH_73_V36).morale_rating, 0);
+}
+
+/// A joined unit's starting size is the host's models plus each joined hero's (GF / AoF Core Rules v3.6.1 p.2, Hero).
+#[test]
+fn the_starting_size_counts_every_joined_hero() {
+    assert_eq!(combined_total(5, [1, 1]), 7);
+    assert_eq!(combined_total(3, []), 3);
+}

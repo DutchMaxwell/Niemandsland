@@ -5013,6 +5013,12 @@ static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool,
 		gu.is_shaken)
 
 
+## Whether rules 3.6 SHO-16 Cumbersome limits `gu` (only Hold or Advance, no shot after moving): the core's
+## `action_gate` asked without the hold-only limit names Cumbersome as what cuts a Rush.
+static func cumbersome(gu: GameUnit) -> bool:
+	return gu != null and str(action_gate(gu, AiDecision.Action.RUSH, false, false, false)["rule"]) == "Cumbersome"
+
+
 ## Relays the human move-through Strafing drop gate to `NmlCore.human_strafe_drop_open`. Decides nothing.
 static func human_strafe_drop_open(inches: float, is_ai: bool) -> bool:
 	if _roll_core == null:

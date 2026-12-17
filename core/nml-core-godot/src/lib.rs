@@ -2145,8 +2145,8 @@ impl NmlCore {
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
-    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`. The rule is the core's; this
-    /// only converts.
+    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`, `valiant_bonus`,
+    /// `morale_rating`. The rule is the core's; this only converts.
     #[func]
     fn ev_unit_facts(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
@@ -2170,6 +2170,8 @@ impl NmlCore {
         d.set("regen_target", f.regen_target);
         d.set("regen_target_spell", f.regen_target_spell);
         d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d.set("valiant_bonus", f.valiant_bonus);
+        d.set("morale_rating", f.morale_rating);
         d
     }
 
@@ -2406,6 +2408,16 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    /// The starting size of the joined unit `view`: `models` of the host plus `models` of each entry of its `heroes`
+    /// (`unit::combined_total`, the resolver's `sim::combined_total`). The rule is the core's; this only converts.
+    #[func]
+    fn rules_combined_total(&self, view: VarDictionary) -> i64 {
+        let models = |d: &VarDictionary| crate::plain::int(&d.get("models").unwrap_or_default());
+        let heroes = crate::plain::any_array(&view.get("heroes").unwrap_or_default()).iter_shared()
+            .map(|h| models(&h.try_to::<VarDictionary>().unwrap_or_default())).collect::<Vec<_>>();
+        nml_core::unit::combined_total(models(&view), heroes)
     }
 
     #[func]

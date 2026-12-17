@@ -2109,6 +2109,12 @@ pub fn combined_alive(host_alive: i64, heroes_alive: impl IntoIterator<Item = i6
     host_alive + heroes_alive.into_iter().sum::<i64>()
 }
 
+/// The starting size of a joined unit: the host's models plus every joined hero's (`sim::combined_total` reads it over
+/// the statics, the table's `SoloController.combined_total` through `NmlCore.rules_combined_total`).
+pub fn combined_total(host_models: i64, heroes_models: impl IntoIterator<Item = i64>) -> i64 {
+    host_models + heroes_models.into_iter().sum::<i64>()
+}
+
 /// The EXACT rule name, rating stripped, no prefix match ("Unpredictable" is not "Unpredictable Fighter"). The table
 /// asks it through `NmlCore.rules_has_exact`.
 pub fn has_exact_rule(rules: &[String], rule: &str) -> bool {
@@ -3222,9 +3228,15 @@ fn battle_hardened_name(rules_epoch: u32) -> Option<&'static str> {
 /// The Valiant-family share of one member's banner bonus: the MAX
 /// `morale_bonus` over the carried family names, "Valiant" majority-gated.
 fn valiant_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32) -> i64 {
+    let most = rule_on_most_models(p, p.model_count.max(1), "Valiant", false);
+    valiant_bonus_with(reg, p, rules, rules_epoch, most)
+}
+
+/// `valiant_bonus_of` with the caller's own count of "most models carry Valiant" (the table counts each living joined
+/// hero as one model, `table_on_most`).
+fn valiant_bonus_with(reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32, valiant_most: bool) -> i64 {
     let map = reg.rules_for(&p.game_system);
-    let valiant_ok = rule_on(rules_epoch, EPOCH_73_V36)
-        && rule_on_most_models(p, p.model_count.max(1), "Valiant", false);
+    let valiant_ok = rule_on(rules_epoch, EPOCH_73_V36) && valiant_most;
     let mut best = 0;
     for name in VALIANT_FAMILY.iter().copied().chain(battle_hardened_name(rules_epoch)) {
         if !has_special_rule(rules, name) { continue; }
@@ -9250,6 +9262,10 @@ pub struct TableUnitFacts {
     pub regen_target: i64,
     pub regen_target_spell: i64,
     pub aircraft_hit_penalty: i64,
+    /// MOR-09: the Valiant-family share of the Banner bonus, the best of the living members (`valiant_bonus_of`).
+    pub valiant_bonus: i64,
+    /// The best `Morale(X)` rating of the living members (`morale_rating_of`), without the epoch gate of the stamp.
+    pub morale_rating: i64,
 }
 
 /// `RulesRegistry.unit_rules_of_primitive` with the entry's params and the carried rating: own rules then item grants,
@@ -9532,6 +9548,12 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
     } else {
         0
     };
+    let valiant_most = table_on_most(host, heroes, "Valiant");
+    let (mut valiant_bonus, mut morale_rating) = (0, 0);
+    for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
+        valiant_bonus = valiant_bonus.max(valiant_bonus_with(reg, p, &m.p.special_rules, rules_epoch, valiant_most));
+        morale_rating = morale_rating.max(morale_rating_of(reg, p, &m.p.special_rules));
+    }
     TableUnitFacts {
         melee_evasion,
         fortified: defence("Fortified"),
@@ -9545,6 +9567,8 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
         regen_target: table_regen_target(reg, host, heroes, false, rules_epoch),
         regen_target_spell: table_regen_target(reg, host, heroes, true, rules_epoch),
         aircraft_hit_penalty,
+        valiant_bonus,
+        morale_rating,
     }
 }
 

@@ -155,20 +155,21 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		return NEUTRAL_DEFENDER.duplicate()
 	# From EPOCH_73_V36 the Banner family share is the table's own read (`valiant_bonus` names its
 	# Valiant part); below 73 the estimate keeps the plain Banner-only number main priced before.
+	# The unit's defence, evasion, Brace, Parry, wound-ignore, Aircraft, Valiant and Morale(X) facts are the core's
+	# (unit::table_unit_facts).
+	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
 	var morale_bonus := 0
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		morale_bonus = SoloController.morale_bonus_of(unit) - SoloController.morale_rating_of(unit)
+		morale_bonus = SoloController.morale_bonus_of(unit) - int(facts["morale_rating"])
 	elif RulesRegistry.unit_rule_active(unit, "Banner"):
 		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", core.combat_banner_morale_bonus()))
-	# The unit's defence, evasion, Brace, Parry, wound-ignore and Aircraft facts are the core's (unit::table_unit_facts).
-	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
 	var rv := rules_view(unit)
 	return {
 		"quality": unit.get_quality(),
 		"defense": int(core.combat_armored_defense(unit.get_defense(),
 			core.rules_unit_rating(rv, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
 		"morale_bonus": morale_bonus,
-		"valiant_bonus": SoloController.valiant_bonus_of(unit) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
+		"valiant_bonus": int(facts["valiant_bonus"]) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
 		"tough": maxi(core.rules_unit_rating(rv, "Tough"), 1),
 		"models": maxi(unit.get_alive_count(), 1),
 		# Rules 3.6 (SHO-09s): the two TARGET-STATE facts, on the same basis as BattleSim._below_half

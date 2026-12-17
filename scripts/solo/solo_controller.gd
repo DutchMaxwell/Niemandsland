@@ -2514,7 +2514,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(intent,
 		shoot_reach_gap_in.bind(unit, target, d2), _has_los.bind(unit, target),
 		CoreActivation.indirect_waives.bind(unit, action == AiDecision.Action.HOLD),
-		CoreActivation.indirect_granted.bind(unit, target), cumbersome_active.bind(unit))
+		CoreActivation.indirect_granted.bind(unit, target), CoreActivation.cumbersome.bind(unit))
 	report["can_shoot"] = fire.direct
 	if bool(report["can_shoot"]) and target != null:
 		_note_nearest_model_reach(report, unit, target, shoot_range_in)
@@ -2604,9 +2604,12 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 	var idle := CoreActivation.shaken_refusal(unit)
 	if not idle.is_empty():
 		return {"refused": idle}
-	if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and verb != AiDecision.Action.HOLD:
+	# The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits are the core's (`NmlCore.action_gate`).
+	var gate := CoreActivation.action_gate(unit, verb, true, true, true)
+	var limit := str(gate["rule"])
+	if (limit == "Immobile" or limit == "Artillery") and verb != AiDecision.Action.HOLD:
 		return {"refused": "may only use Hold actions (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))}
-	if cumbersome_active(unit) and verb != AiDecision.Action.HOLD and verb != AiDecision.Action.ADVANCE:
+	if limit == "Cumbersome" and int(gate["action"]) != verb:
 		return {"refused": "Cumbersome: may only Hold or Advance (rules 3.6)"}
 	if is_aircraft(unit) or _is_regiment(unit) or army_manager.transport_of(unit) != null:
 		return {"refused": "moves by hand in this version"}
@@ -2644,7 +2647,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			do_shoot = false
 			extra["charge_band_in"] = charge_band_in
 		AiDecision.Action.ADVANCE:
-			do_shoot = shoot_range_in > 0.0 and not cumbersome_active(unit)
+			do_shoot = shoot_range_in > 0.0 and limit != "Cumbersome"
 			band_in = advance
 		AiDecision.Action.RUSH:
 			do_shoot = false
@@ -5499,43 +5502,6 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 	return _morale_core.captured_morale(AiEv._facts_view(unit) if unit != null else {}, AiActRecorder.rules_epoch)
 
 
-## MOR-09 Valiant — the Banner-family share that only counts beyond the distance gate. MAX, never a sum.
-const VALIANT_FAMILY: Array = ["Valiant", "Hold the Line", "Hive Bond"]
-static func valiant_bonus_of(unit: GameUnit) -> int:
-	var best := 0
-	var members: Array = [unit]
-	if unit != null and unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Banner"):
-			var ed := e as Dictionary
-			var rule_name := str(ed["name"])
-			if not (rule_name in VALIANT_FAMILY):
-				continue
-			if rule_name == "Valiant" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-					and not valiant_majority:
-				continue
-			best = maxi(best, int((ed.get("params", {}) as Dictionary).get("morale_bonus", 0)))
-	return best
-
-
-static func morale_rating_of(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	var best := 0
-	for value in [unit] + unit.get_attached_heroes():
-		var member := value as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		for entry in RulesRegistry.unit_rules_of_primitive(member, "Morale"):
-			if str((entry.get("params", {}) as Dictionary).get("rating", "")) == "X":
-				best = maxi(best, int(entry.get("rating", 0)))
-	return best
-
 ## A1b-1 — NET of a unit's currently active spell/token modifiers, for BattleSim's snapshot.
 ## scripts/solo reads the DURABLE mirror (unit.unit_properties["spell_records"], main.gd:3530-3563)
 ## rather than main.gd's live _solo_spell_mods — BattleSim runs off a cloned board, no main.gd instance to ask.
@@ -5741,15 +5707,15 @@ static func reinforcement_shape(radii: Array, gap_m: float) -> Array:
 
 ## Total model count of a unit INCLUDING its attached heroes (the denominator shown next to
 ## combined_alive in log lines — "(alive/total)" must count the same pool on both sides).
+## The starting size is the core's (`NmlCore.rules_combined_total`); this only packs the model counts.
 static func combined_total(unit: GameUnit) -> int:
 	if unit == null:
 		return 0
-	var n: int = unit.models.size()
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			if h is GameUnit:
-				n += (h as GameUnit).models.size()
-	return n
+	var heroes: Array = []
+	for h in unit.get_attached_heroes():
+		if h is GameUnit:
+			heroes.append({"models": (h as GameUnit).models.size()})
+	return int(CoreActivation.rules_core().rules_combined_total({"models": unit.models.size(), "heroes": heroes}))
 
 
 ## What _has_los reads outside the units, as BattleSim.capture's line-of-sight cache key: both wired checkers (as ids,
@@ -6305,50 +6271,6 @@ static func _seg_dist(a: Vector2, b: Vector2, p: Vector2) -> float:
 		return p.distance_to(a)
 	var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
 	return p.distance_to(a + ab * t)
-
-
-## Hold-only unit rules (GF/AoF Advanced Rules v3.5.1 p.13): Immobile — "may only use Hold actions";
-## Artillery — "May only use Hold actions." (its solo overlay p.57 adds "If they are in range of enemies,
-## they always use Hold and shoot", which the caller honours by keeping the shoot flag). Pure predicate on
-## the unit's special-rule strings. Rules 3.6 (EPOCH_73_V36): Artillery may move like any unit, so
-## from that epoch on only Immobile keeps a unit to Hold (core twin: menu.rs `forces_hold_at`).
-static func forces_hold(unit_rules: Array) -> bool:
-	return hold_only_rule(unit_rules) != ""
-
-
-## Rules 3.6 (SHO-16) Cumbersome: on the map's rule entry, live from the 3.6 epoch on. Such a unit
-## may take Hold or a plain Advance and loses the volley after moving. Twin of the core's
-## `cumbersome_at` (menu.rs) and of main.gd's helper.
-static func cumbersome_active(unit: GameUnit) -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and RulesRegistry.unit_rule_active(unit, "Cumbersome")
-
-
-## The rule name that keeps a unit to Hold actions at the live rules epoch, or "" — the name the
-## hold-only battle-log lines carry, so a rules 3.6 game never blames Artillery.
-static func hold_only_rule(unit_rules: Array) -> String:
-	var artillery_holds := AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36
-	for r in unit_rules:
-		if GameUnit.rule_name_matches(str(r), "Immobile"):
-			return "Immobile"
-		if artillery_holds and GameUnit.rule_name_matches(str(r), "Artillery"):
-			return "Artillery"
-	return ""
-
-
-## Dead-parameter fold (the table twin of core #1006): the registry-driven halves of the
-## Immobile/Artillery menu gate, the Indirect LOS waiver and the Counter strike-first gate.
-## Each fallback equals the old hard-coded constant, so a real-book replay is byte-identical.
-## The menu gate's twin of core menu.rs (`forces_hold && hold_only.unwrap_or(true)`) — the
-## name-driven forces_hold stays the gate's first half, the entry's param is the second.
-static func hold_only_param(unit: GameUnit) -> bool:
-	if unit == null:
-		return true
-	for r in unit.get_special_rules():
-		if GameUnit.rule_name_matches(str(r), "Immobile"):
-			return bool(RulesRegistry.unit_param(unit, "Immobile", "hold_only", true))
-		if GameUnit.rule_name_matches(str(r), "Artillery"):
-			return bool(RulesRegistry.unit_param(unit, "Artillery", "hold_only", true))
-	return true
 
 
 # ===== AI decision records (developer mode — introspection first, then intelligence) =====
