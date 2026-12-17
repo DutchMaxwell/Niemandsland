@@ -572,13 +572,9 @@
     }
   },
   "rule_facts": {
-    "scripts/solo/solo_controller.gd:_is_final_round": "whether this is the last game round (game length, Mission rules).",
-    "scripts/solo/solo_controller.gd:_rounds_left": "how many game rounds remain (game length, Mission rules).",
     "scripts/solo/solo_controller.gd:delayed_action_threatened": "whether a unit that may delay its action is threatened (Delayed Action).",
     "scripts/solo/solo_controller.gd:delayed_action_reach_in": "the threat reach of a delaying unit, move band or weapon range (Delayed Action).",
-    "scripts/solo/solo_controller.gd:points_advice": "the army points for the defending or attacking side (Mission setup).",
     "scripts/solo/solo_controller.gd:secret_assign": "which objective marker is the secret relic or trap (Mission rules, secret objectives).",
-    "scripts/solo/solo_controller.gd:drop_point": "where a carried marker falls when its carrier dies (Mission rules, carried objectives).",
     "scripts/solo/solo_controller.gd:climb_on": "whether climbing costs are paid on a move at the current rules epoch (Terrain, climbing).",
     "scripts/solo/solo_controller.gd:_chain_has_special_rule": "whether a unit or a hero joined to it carries a special rule (Heroes joining units).",
     "scripts/solo/solo_controller.gd:flies_through_units": "whether a Flying unit moves through other units (Flying).",

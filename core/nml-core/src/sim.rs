@@ -12985,7 +12985,7 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY) && seams.human_seat(state.player[si]) {
         return 0.0;
     }
-    let rounds_left = (state.rounds_total - state.round + 1).max(1);
+    let rounds_left = crate::round::rounds_left(state.round, state.rounds_total);
     if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }

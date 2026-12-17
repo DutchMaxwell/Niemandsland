@@ -27,6 +27,31 @@ static func unit_held(unit: GameUnit, round_no: int) -> bool:
 	return bool(rules_core().unit_held(int(unit.unit_properties.get("moved_round", -1)), round_no))
 
 
+## Drop point for a carried marker (`NmlCore.drop_point` over `mission::drop_point`): `drop_in` inches
+## (default 1", 6" in The Rescue — GF/AoF Advanced v3.6.0 pp. 24-26) past the carrier's first base edge
+## toward the nearest living opposing model horizontally. The first model stays readable after destruction.
+static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0) -> Vector3:
+	if carrier == null or carrier.models.is_empty():
+		return Vector3.ZERO
+	var first := carrier.models[0] as ModelInstance
+	if first == null or first.node == null:
+		return Vector3.ZERO
+	var enemies_xz := PackedFloat64Array()
+	for opponent in opponent_units:
+		var enemy := opponent as GameUnit
+		if enemy == null:
+			continue
+		for model in enemy.get_alive_models():
+			var target := model as ModelInstance
+			if target.node == null:
+				continue
+			var pos: Vector3 = target.node.global_position
+			enemies_xz.append(pos.x)
+			enemies_xz.append(pos.z)
+	return Vector3(rules_core().drop_point(first.node.global_position, SoloController.model_base_radius_m(first),
+		enemies_xz, drop_in))
+
+
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
 static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
