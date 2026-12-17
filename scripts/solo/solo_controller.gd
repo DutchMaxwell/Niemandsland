@@ -4438,12 +4438,15 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 	var rows: Array = []
 	var sources: Array[Dictionary] = []
 	var pid := int(unit.unit_properties.get("player_id", 0))
+	var own: GameUnit = unit.get_attached_to() if unit.is_attached() else unit
 	for cu: GameUnit in army_manager.get_game_units_for_player(pid):
+		var cu_unit: GameUnit = cu.get_attached_to() if cu.is_attached() else cu
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
 			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": unit_in_reserve(cu),
-				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {})})
-	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows)
+				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
+				"same": cu_unit == own})
+	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
 	var shaken: Array = []
 	for index in answer.shaken:
 		shaken.append(sources[index])
@@ -4720,9 +4723,11 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 	for u: GameUnit in units:
 		var row := {"side": -1 if stray and u == unit else int(u.unit_properties.get("player_id", 0)),
 			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
-			"reserve": unit_in_reserve(u), "attached": u.is_attached()}
+			"reserve": unit_in_reserve(u), "attached": u.is_attached(), "shaken": u.is_shaken,
+			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
 		if u.has_special_rule("Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
+			row.steady = bool(RulesRegistry.unit_param(u, "Spell Conduit", "requires_not_shaken", true))
 		rows.append(row)
 	var request := {"caster": units.find(unit), "own": own_slot, "other": other_slot, "friendly": friendly,
 		"range_in": float(entry.get("range_in", 0)), "needs_los": bool(entry.get("needs_los", false)),
@@ -4981,12 +4986,19 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 			var is_battery: bool = member.has_special_rule("Spell Accumulator") \
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
 			var id := member.get_instance_id()
-			var centre := unit_centre(member if member.models.size() > 0 else host)
+			var at: GameUnit = member if member.models.size() > 0 else host
+			var centre := unit_centre(at)
 			rows.append({"host": host, "unit": member, "id": id, "tokens": int(priced.get(id, member.casts_current)),
-				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit,
+				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit, "at": at,
+				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
 				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery, "blocked": blocked.has(id)})
+	# A battery row carries its base gap to every caster row: the core decides who may spend its tokens.
+	for row: Dictionary in rows:
+		if row.battery:
+			row.near = PackedFloat64Array(rows.map(func(o: Dictionary) -> float:
+				return CoreActivation.own_base_gap_in(row.at, o.at) if o.caster else INF))
 	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
 	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
 		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)

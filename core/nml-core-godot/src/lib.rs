@@ -3171,6 +3171,9 @@ impl NmlCore {
                 attached: plain::flag(&d.get("attached").unwrap_or_default()),
                 conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
                 bases: contact_bases(&bases),
+                unit: plain::int(&d.get("of").unwrap_or_default()),
+                shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
+                conduit_needs_steady: d.get("steady").map(|v| plain::flag(&v)).unwrap_or(true),
             }
         }).collect();
         let cast = TableCast {
@@ -4516,7 +4519,7 @@ impl NmlCore {
     }
 
     #[func]
-    fn table_conduit(&self, rows: VarArray) -> VarDictionary {
+    fn table_conduit(&self, rows: VarArray, epoch: i64) -> VarDictionary {
         let facts: Vec<_> = rows.iter_shared().map(|row| {
             let d = row.try_to::<VarDictionary>().unwrap_or_default();
             let params = d.get("params").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
@@ -4529,9 +4532,10 @@ impl NmlCore {
                 shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
                 needs_steady: params.get("requires_not_shaken").map(|v| plain::flag(&v)).unwrap_or(true),
                 casting_mod: params.get("casting_mod").map(|v| plain::int(&v)).unwrap_or(1),
+                same: plain::flag(&d.get("same").unwrap_or_default()),
             }
         }).collect();
-        let (source, skipped) = nml_core::sim::table_conduit(&facts);
+        let (source, skipped) = nml_core::sim::table_conduit(&facts, u32::try_from(epoch).unwrap_or(0));
         let (index, bonus) = source.map_or((-1, 0), |(i, bonus)| (i as i64, bonus));
         let shaken: PackedInt64Array = skipped.into_iter().map(|i| i as i64).collect();
         vdict! { "source" => index, "mod" => bonus, "shaken" => &shaken }
@@ -4561,9 +4565,11 @@ impl NmlCore {
     fn spell_lenders(
         _this: Gd<Self>, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable,
     ) -> PackedInt64Array {
+        let mut near = Vec::new();
         let rows: Vec<_> = members.iter_shared().map(|v| {
             let r = v.try_to::<VarDictionary>().unwrap_or_default();
             let flag = |k: &str| plain::flag(&r.get(k).unwrap_or_default());
+            near.push(r.get("near").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default().to_vec());
             nml_core::sim::SpellLender {
                 id: plain::int(&r.get("id").unwrap_or_default()),
                 tokens: plain::int(&r.get("tokens").unwrap_or_default()),
@@ -4571,9 +4577,10 @@ impl NmlCore {
                 gap: r.get("gap").map_or(f64::INFINITY, |v| plain::num(&v)),
                 host_live: flag("host_live"), held: flag("held"), live: flag("live"),
                 caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
+                unit: plain::int(&r.get("of").unwrap_or_default()),
             }
         }).collect();
-        nml_core::sim::spell_lenders(&rows, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
+        nml_core::sim::spell_lenders(&rows, &near, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
             plain::flag(&sight.call(&[(i as i64).to_variant()]))
         }).into_iter().map(|i| i as i64).collect()
     }
