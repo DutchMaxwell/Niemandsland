@@ -1081,6 +1081,7 @@ mod playtest_rules;
 mod rending_shooting_aura;
 mod renames;
 mod rules_alias_gate;
+mod spell_ev;
 mod table_profiles;
 mod takedown_strike;
 mod tohit_shroud;
