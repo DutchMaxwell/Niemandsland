@@ -8,7 +8,7 @@
  "factions": {
   "alien_hives": {
    "book_uid": "w7qor7b2kuifcyvk",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terror Seeker",
@@ -139,7 +139,7 @@
   },
   "battle_brothers": {
    "book_uid": "78qp9l5alslt6yj8",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Protective Dome",
@@ -275,7 +275,7 @@
   },
   "blessed_sisters": {
    "book_uid": "7oi8zeiqfamiur21",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Burn the Heretic",
@@ -403,7 +403,7 @@
   },
   "blood_brothers": {
    "book_uid": "xnnqhh1775kvmz2r",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Blood Dome",
@@ -536,7 +536,7 @@
   },
   "blood_prime_brothers": {
    "book_uid": "7ex2x15bpkmy1alv",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Blood Dome",
@@ -669,7 +669,7 @@
   },
   "change_disciples": {
    "book_uid": "r6hr29338u4micfw",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shifting Form",
@@ -801,7 +801,7 @@
   },
   "custodian_brothers": {
    "book_uid": "ewbra8nv3nq3k27p",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Guardian Protection",
@@ -938,7 +938,7 @@
   },
   "daemons_of_change": {
    "book_uid": "04z57ua0bwth37zh",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shifting Form",
@@ -1070,7 +1070,7 @@
   },
   "daemons_of_lust": {
    "book_uid": "9qvy1oufoangt2gl",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
@@ -1201,7 +1201,7 @@
   },
   "daemons_of_plague": {
    "book_uid": "fmuqw5lr5l6dq0mq",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
@@ -1328,7 +1328,7 @@
   },
   "daemons_of_war": {
    "book_uid": "prsajf5ot936qznk",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terrifying Fury",
@@ -1455,7 +1455,7 @@
   },
   "dao_union": {
    "book_uid": "z8205ez2boggzs22",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Peace",
@@ -1582,7 +1582,7 @@
   },
   "dark_brothers": {
    "book_uid": "xp5zwh73lg1uaym4",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Dark Dome",
@@ -1711,7 +1711,7 @@
   },
   "dark_elf_raiders": {
    "book_uid": "q11la9v8h1heu9ja",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Psy-Adrenaline",
@@ -1849,7 +1849,7 @@
   },
   "dark_prime_brothers": {
    "book_uid": "gk7me4sgn9s740kw",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Dark Dome",
@@ -1978,7 +1978,7 @@
   },
   "dwarf_guilds": {
    "book_uid": "fk1mkbp8apvltu0z",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Deceleration Rune",
@@ -2114,7 +2114,7 @@
   },
   "elven_jesters": {
    "book_uid": "nyh41t82jugcdq8m",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Asphyxiating Fog",
@@ -2243,7 +2243,7 @@
   },
   "eternal_dynasty": {
    "book_uid": "vux1Y5vvULmaxZ8P",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Spirit Power",
@@ -2375,7 +2375,7 @@
   },
   "goblin_reclaimers": {
    "book_uid": "k5T0f2XIfpmPO28h",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shroud Field",
@@ -2514,7 +2514,7 @@
   },
   "havoc_brothers": {
    "book_uid": "7o6om21wxlvvy3hq",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Cursed Stride",
@@ -2645,7 +2645,7 @@
   },
   "high_elf_fleets": {
    "book_uid": "7i7blhft75q9zfdc",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Creator of Illusions",
@@ -2777,7 +2777,7 @@
   },
   "human_defense_force": {
    "book_uid": "z65fgu0l29i4lnlu",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shock Speed",
@@ -2915,7 +2915,7 @@
   },
   "human_inquisition": {
    "book_uid": "jpc0kyil0juwy602",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shock Speed",
@@ -3055,7 +3055,7 @@
   },
   "infected_colonies": {
    "book_uid": "dnthspt7c0klhmt8",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Brain Infestation",
@@ -3196,7 +3196,7 @@
   },
   "jackals": {
    "book_uid": "BKi_hJaJflN8ZorH",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Mind Shaper",
@@ -3328,7 +3328,7 @@
   },
   "knight_brothers": {
    "book_uid": "w70ha3o85pa7nigq",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Knight Dome",
@@ -3460,7 +3460,7 @@
   },
   "knight_prime_brothers": {
    "book_uid": "wopr4xvwa51xh3mc",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Knight Dome",
@@ -3592,7 +3592,7 @@
   },
   "lust_disciples": {
    "book_uid": "drqw1iswxmuugp3d",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
@@ -3723,7 +3723,7 @@
   },
   "machine_cults": {
    "book_uid": "7el7k3hgy5pb9o9i",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Cyborg Assault",
@@ -3851,7 +3851,7 @@
   },
   "orc_marauders": {
    "book_uid": "1wj1ysgxpuuz9bc7",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Elder Protection",
@@ -3989,7 +3989,7 @@
   },
   "plague_disciples": {
    "book_uid": "jlray7cwf8mvw5sn",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
@@ -4116,7 +4116,7 @@
   },
   "prime_brothers": {
    "book_uid": "oqnnu0gk8q6hyyny",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Protective Dome",
@@ -4252,7 +4252,7 @@
   },
   "ratmen_clans": {
    "book_uid": "hk70l4d471plza00",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Adrenal Booster",
@@ -4389,7 +4389,7 @@
   },
   "rebel_guerrillas": {
    "book_uid": "5wbcv465hacdwvkb",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Peace",
@@ -4537,7 +4537,7 @@
   },
   "robot_legions": {
    "book_uid": "4k5amkxoybdiqotm",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Triangulation Bots",
@@ -4671,7 +4671,7 @@
   },
   "saurian_starhosts": {
    "book_uid": "U6hwlur14RpnInZr",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Toxin Mist",
@@ -4812,7 +4812,7 @@
   },
   "soul_snatcher_cults": {
    "book_uid": "zz3kp5ry7ks6mxcx",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Deep Hypnosis",
@@ -4940,7 +4940,7 @@
   },
   "titan_lords": {
    "book_uid": "3j10zage1lddt6sr",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shock Speed",
@@ -5080,7 +5080,7 @@
   },
   "titan_lords_change_disciples": {
    "book_uid": "m0JXdcVTyo-WFrMF",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shifting Form",
@@ -5212,7 +5212,7 @@
   },
   "titan_lords_lust_disciples": {
    "book_uid": "YYIAF_LCwgJiyXYa",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
@@ -5343,7 +5343,7 @@
   },
   "titan_lords_plague_disciples": {
    "book_uid": "bf20fNmJEyUS-PIX",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
@@ -5470,7 +5470,7 @@
   },
   "titan_lords_war_disciples": {
    "book_uid": "iV_3U33NE1_ZTXBB",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terrifying Fury",
@@ -5597,7 +5597,7 @@
   },
   "voidspace_stalkers": {
    "book_uid": "zpaY1LFqVk-ZJdvW",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Psychosis",
@@ -5729,7 +5729,7 @@
   },
   "war_disciples": {
    "book_uid": "31xjrm9ivdimkjxp",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terrifying Fury",
@@ -5856,7 +5856,7 @@
   },
   "watch_brothers": {
    "book_uid": "rvvb3kdn2x2pqkki",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Watch Dome",
@@ -5985,7 +5985,7 @@
   },
   "watch_prime_brothers": {
    "book_uid": "rl7ympklz4r0ls38",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Watch Dome",
@@ -6114,7 +6114,7 @@
   },
   "wolf_brothers": {
    "book_uid": "yxjboa8oma9bbdck",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Wolf Dome",
@@ -6247,7 +6247,7 @@
   },
   "wolf_prime_brothers": {
    "book_uid": "e8mflytiz51kc4n6",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Wolf Dome",

@@ -5651,7 +5651,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
 		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
-		if kind == "morale": main._solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
+		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
 		if faces.is_empty():
 			core.release(h); _hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)

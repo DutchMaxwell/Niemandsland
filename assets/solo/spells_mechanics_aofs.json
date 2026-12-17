@@ -8,56 +8,16 @@
  "factions": {
   "beastmen": {
    "book_uid": "TciwNI3AOMXAM-dr",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Surge of Power",
+     "name": "Hunting Roar",
      "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Bestial Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Flock Attack",
-     "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Surge"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Hunting Roar",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 4,
       "kind": "unit"
      },
      "effect": {
@@ -72,24 +32,66 @@
     },
     {
      "name": "Ancestral Wrath",
-     "threshold": 2,
+     "threshold": 1,
      "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "model"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 2,
       "weapon_rules": [
-       "Tear"
+       "Disintegrate"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 2
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Surge of Power",
+     "threshold": 2,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Bestial",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Flock Attack",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "Surge"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -97,10 +99,10 @@
     {
      "name": "Spirit Mantle",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -113,21 +115,22 @@
     {
      "name": "Destructive Flame",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 3,
+      "hits": 9,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -136,56 +139,16 @@
   },
   "brute_clans": {
    "book_uid": "cF1dpwd4bhYsNhsf",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Clan Spirit",
+     "name": "Brain Fog",
      "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Fearless",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Plague Hex",
-     "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Surge"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Brain Fog",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 4,
       "kind": "unit"
      },
      "effect": {
@@ -207,36 +170,35 @@
     },
     {
      "name": "Spirit Onslaught",
-     "threshold": 2,
-     "range_in": 12,
+     "threshold": 1,
+     "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 3,
       "weapon_rules": [
-       "AP(1)",
-       "Shred"
+       "Scourge"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 3
       }
      },
      "status": "modeled"
     },
     {
      "name": "Rapid Mending",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -248,58 +210,8 @@
     },
     {
      "name": "Power Slam",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 6,
-     "target": {
-      "side": "enemy",
-      "count": 3,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(2)",
-       "Deadly(3)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    }
-   ]
-  },
-  "change_disciples": {
-   "book_uid": "CNOmkR5Q2C7Dc4Nm",
-   "book_version": "3.5.3",
-   "spells": [
-    {
-     "name": "Shifting Form",
-     "threshold": 1,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "debuff",
-      "modifier": {
-       "casting_mod": -3
-      },
-      "duration": "once",
-      "beneficiary": "target"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Sky Blaze",
-     "threshold": 1,
-     "range_in": 12,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -309,8 +221,8 @@
       "kind": "damage",
       "hits": 2,
       "weapon_rules": [
-       "AP(1)",
-       "Surge"
+       "AP(2)",
+       "Deadly(3)"
       ]
      },
      "mechanic": {
@@ -322,12 +234,99 @@
      "status": "modeled"
     },
     {
+     "name": "Clan Spirit",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Fearless",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Plague Hex",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "Surge"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "change_disciples": {
+   "book_uid": "CNOmkR5Q2C7Dc4Nm",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Shifting Form",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "utility"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Sky Blaze",
+     "threshold": 1,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "Lacerate"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
+      }
+     },
+     "status": "modeled"
+    },
+    {
      "name": "Breath of Change",
      "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -344,55 +343,18 @@
      "status": "modeled"
     },
     {
-     "name": "Mutating Inferno",
-     "threshold": 2,
-     "range_in": 9,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Change Boon",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Changebound Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
      "name": "Power Bolt",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
        "AP(2)"
       ]
@@ -400,7 +362,46 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Change Boon",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Changebound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Mutating Inferno",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -409,7 +410,7 @@
   },
   "chivalrous_kingdoms": {
    "book_uid": "FF4UemWHh60T1VRq",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Protection of the Huntress",
@@ -417,7 +418,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -428,52 +429,12 @@
      "status": "castable"
     },
     {
-     "name": "Cleansing Light",
-     "threshold": 1,
-     "range_in": 24,
-     "target": {
-      "side": "enemy",
-      "count": 1,
-      "kind": "model"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Tear"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Great Hunt",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Vale Oath Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
      "name": "Searing Gaze",
-     "threshold": 2,
+     "threshold": 1,
      "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -493,11 +454,12 @@
     },
     {
      "name": "Curse of the Huntress",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -516,16 +478,17 @@
     },
     {
      "name": "Wrath of the Huntress",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
        "AP(2)"
       ]
@@ -533,7 +496,49 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Great Hunt",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Vale Oath",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Cleansing Light",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "AP(3)",
+       "Obliterate"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -542,7 +547,7 @@
   },
   "crazed_zealots": {
    "book_uid": "T0CE9PUv4YDjbrjJ",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Zealot Spirit",
@@ -550,7 +555,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -561,93 +566,13 @@
      "status": "castable"
     },
     {
-     "name": "Agonizing Strike",
+     "name": "Nightmare Shriek",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Wave of Bloodthirst",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Crazed Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Flaying Blast",
-     "threshold": 2,
-     "range_in": 6,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": [
-       "Bane"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Torment Seeker",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "debuff",
-      "grants_rule": "Unpredictable Fighter",
-      "duration": "once",
-      "beneficiary": "attackers"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Nightmare Shriek",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 3,
       "kind": "model"
      },
      "effect": {
@@ -664,16 +589,10 @@
       }
      },
      "status": "modeled"
-    }
-   ]
-  },
-  "dark_elves": {
-   "book_uid": "IKT625BeGZtF67EA",
-   "book_version": "3.5.3",
-   "spells": [
+    },
     {
-     "name": "Dark Isle Spirit",
-     "threshold": 1,
+     "name": "Wave of Bloodthirst",
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
@@ -682,14 +601,57 @@
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Harassing Boost",
+      "grants_rule": "Enhanced Crazed",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Blade Storm",
-     "threshold": 1,
+     "name": "Agonizing Strike",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "Puncture"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Torment Seeker",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "debuff",
+      "grants_rule": "Unpredictable Fighter",
+      "duration": "once",
+      "beneficiary": "attackers"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Flaying Blast",
+     "threshold": 3,
      "range_in": 12,
      "target": {
       "side": "enemy",
@@ -698,84 +660,48 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 9,
       "weapon_rules": [
-       "AP(1)",
-       "Lacerate"
+       "Bane"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 9
       }
      },
      "status": "modeled"
-    },
+    }
+   ]
+  },
+  "dark_elves": {
+   "book_uid": "IKT625BeGZtF67EA",
+   "book_version": "3.6.1",
+   "spells": [
     {
-     "name": "World of Pain",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "debuff",
-      "grants_rule": "Rapid Charge",
-      "duration": "once",
-      "beneficiary": "attackers"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Storm Wave",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Blast(3)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Healing Winds",
-     "threshold": 3,
+     "name": "Dark Isle Spirit",
+     "threshold": 1,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Regeneration",
+      "grants_rule": "Enhanced Harassing",
       "duration": "once"
      },
      "status": "castable"
     },
     {
      "name": "Black Bolt",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -793,100 +719,105 @@
       }
      },
      "status": "modeled"
+    },
+    {
+     "name": "World of Pain",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "debuff",
+      "grants_rule": "Rapid Charge",
+      "duration": "once",
+      "beneficiary": "attackers"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Storm Wave",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 2,
+      "weapon_rules": [
+       "Blast(3)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 2
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Healing Winds",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Regeneration",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Blade Storm",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "Lacerate"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
+      }
+     },
+     "status": "modeled"
     }
    ]
   },
   "deep_sea_elves": {
    "book_uid": "L1zCkfmeAongLj1X",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "High Tide",
+     "name": "Darkest Abyss",
      "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Stealth",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Erode Soul",
-     "threshold": 1,
-     "range_in": 24,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "model"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(4)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Power Wave",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Wave-Step Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Crushing Pressure",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(2)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Darkest Abyss",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
       "kind": "unit"
      },
      "effect": {
@@ -908,11 +839,12 @@
     },
     {
      "name": "Sea Storm",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -920,7 +852,7 @@
       "hits": 1,
       "weapon_rules": [
        "Blast(3)",
-       "Lacerate"
+       "Reap"
       ]
      },
      "mechanic": {
@@ -930,12 +862,93 @@
       }
      },
      "status": "modeled"
+    },
+    {
+     "name": "Power Wave",
+     "threshold": 2,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Wave-Step",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Crushing Pressure",
+     "threshold": 2,
+     "range_in": 6,
+     "target": {
+      "side": "enemy",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "AP(2)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "High Tide",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Stealth",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Erode Soul",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "AP(4)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
+      }
+     },
+     "status": "modeled"
     }
    ]
   },
   "dragon_empire": {
    "book_uid": "Lo39Hss3bevFj44V",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Spirit Wind",
@@ -943,7 +956,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -954,58 +967,20 @@
      "status": "castable"
     },
     {
-     "name": "Dragon Fire",
+     "name": "Blazing Starlight",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Jade Claws",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Royal Warrior Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Astral Storm",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
+      "kind": "model"
      },
      "effect": {
       "kind": "damage",
       "hits": 2,
       "weapon_rules": [
-       "AP(1)",
-       "Surge"
+       "Demolish"
       ]
      },
      "mechanic": {
@@ -1018,47 +993,79 @@
     },
     {
      "name": "Ancestral Guidance",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
-      "kind": "debuff",
-      "grants_rule": "Indirect when Shooting",
-      "duration": "once",
-      "beneficiary": "attackers"
+      "kind": "utility"
      },
-     "mechanic": {
-      "primitive": "spell_modifier_delta",
-      "params": {
-       "grants_rule": "Indirect when Shooting"
-      }
-     },
-     "status": "modeled"
+     "status": "castable"
     },
     {
-     "name": "Blazing Starlight",
-     "threshold": 3,
-     "range_in": 24,
+     "name": "Astral Storm",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
-      "kind": "model"
+      "count": 1,
+      "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 4,
       "weapon_rules": [
-       "Tear"
+       "Surge"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Jade Claws",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Royal Warrior",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Dragon Fire",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 9,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -1067,15 +1074,16 @@
   },
   "duchies_of_vinci": {
    "book_uid": "VU1EFPa2uODffW8D",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Clearview Leaves",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -1092,7 +1100,7 @@
     {
      "name": "Explosive Concoction",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 6,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -1100,15 +1108,15 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 3,
       "weapon_rules": [
-       "Disintegrate"
+       "Puncture"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -1119,7 +1127,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -1135,18 +1143,18 @@
      "range_in": 9,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -1154,15 +1162,15 @@
     {
      "name": "Fury Herbs",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Vinci Tech Boost",
+      "grants_rule": "Enhanced Vinci Tech",
       "duration": "once"
      },
      "status": "castable"
@@ -1170,24 +1178,24 @@
     {
      "name": "Neurotoxin Gas",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
-       "AP(1)",
        "Shred"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -1196,20 +1204,24 @@
   },
   "dwarves": {
    "book_uid": "RJDq2ZD7wjlAcUVB",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Rune of Battle",
+     "name": "Rune of Spite",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
-      "side": "friendly",
-      "count": 2,
+      "side": "enemy",
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
-      "kind": "buff",
-      "grants_rule": "Rapid Charge",
+      "kind": "debuff",
+      "modifier": {
+       "advance_in": -2,
+       "rush_in": -4
+      },
       "duration": "once"
      },
      "status": "castable"
@@ -1218,6 +1230,7 @@
      "name": "Rune of Breaking",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -1244,31 +1257,31 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Sturdy Boost",
+      "grants_rule": "Enhanced Sturdy",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Rune of Cleaving",
+     "name": "Rune of Smiting",
      "threshold": 2,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
       "hits": 2,
       "weapon_rules": [
-       "AP(1)",
-       "Shred"
+       "Blast(3)"
       ]
      },
      "mechanic": {
@@ -1280,44 +1293,42 @@
      "status": "modeled"
     },
     {
-     "name": "Rune of Spite",
+     "name": "Rune of Battle",
      "threshold": 3,
      "range_in": 18,
      "target": {
-      "side": "enemy",
-      "count": 6,
+      "side": "friendly",
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
-      "kind": "debuff",
-      "modifier": {
-       "advance_in": -2,
-       "rush_in": -4
-      },
+      "kind": "buff",
+      "grants_rule": "Rapid Charge",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Rune of Smiting",
+     "name": "Rune of Cleaving",
      "threshold": 3,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 6,
       "weapon_rules": [
-       "Blast(3)"
+       "Scourge"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -1326,12 +1337,55 @@
   },
   "eternal_wardens": {
    "book_uid": "-MrGWaleoZR7pxIn",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Shock Attack",
+     "name": "Warding Cloud",
+     "threshold": 1,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Warden",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Thunder Clap",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 2,
+      "weapon_rules": [
+       "AP(1)",
+       "Smash"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 2
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Shock Attack",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 2,
@@ -1347,36 +1401,34 @@
      "status": "castable"
     },
     {
-     "name": "Thunder Clap",
-     "threshold": 1,
-     "range_in": 18,
+     "name": "Heavy Storm",
+     "threshold": 2,
+     "range_in": 9,
      "target": {
       "side": "enemy",
-      "count": 1,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Lacerate"
-      ]
+      "hits": 4,
+      "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 4
       }
      },
      "status": "modeled"
     },
     {
      "name": "Star Strike",
-     "threshold": 2,
-     "range_in": 12,
+     "threshold": 3,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -1387,64 +1439,26 @@
      "status": "castable"
     },
     {
-     "name": "Heavy Storm",
-     "threshold": 2,
-     "range_in": 9,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Warding Cloud",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Warden Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
      "name": "Lightning Bolt",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 6,
       "weapon_rules": [
-       "Blast(3)",
-       "Lacerate"
+       "Shred"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -1453,94 +1467,15 @@
   },
   "furious_tribes": {
    "book_uid": "ZORJcHSuqj4T4QP3",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Tribal Boost",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Savage Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Rip!",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Surge"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Furious Frenzy",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "utility"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Tear!",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Blast(3)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
      "name": "Web Shielding",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -1559,20 +1494,20 @@
      "status": "modeled"
     },
     {
-     "name": "Stab!",
-     "threshold": 3,
-     "range_in": 6,
+     "name": "Tear!",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
       "hits": 1,
       "weapon_rules": [
-       "Deadly(3)",
-       "Tear"
+       "Blast(3)"
       ]
      },
      "mechanic": {
@@ -1582,33 +1517,30 @@
       }
      },
      "status": "modeled"
-    }
-   ]
-  },
-  "ghostly_undead": {
-   "book_uid": "mdT4HVzHUmxGevc_",
-   "book_version": "3.5.3",
-   "spells": [
+    },
     {
-     "name": "Ethereal Warding",
-     "threshold": 1,
-     "range_in": 12,
+     "name": "Furious Frenzy",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
-      "side": "friendly",
+      "side": "enemy",
       "count": 2,
       "kind": "unit"
      },
      "effect": {
-      "kind": "buff",
-      "grants_rule": "Empyrean Spirit Boost",
-      "duration": "once"
+      "kind": "debuff",
+      "grants_rule": "Piercing Fighter",
+      "duration": "once",
+      "beneficiary": "attackers"
      },
      "status": "castable"
     },
     {
-     "name": "Dread Shriek",
-     "threshold": 1,
+     "name": "Rip!",
+     "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -1616,16 +1548,104 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
-       "AP(1)",
        "Surge"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Tribal Boost",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Savage",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Stab!",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "AP(1)",
+       "Pierce"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "ghostly_undead": {
+   "book_uid": "mdT4HVzHUmxGevc_",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Ethereal Warding",
+     "threshold": 1,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Empyrean Spirit",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Reaping Terror",
+     "threshold": 1,
+     "range_in": 6,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "AP(1)",
+       "Reap"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -1634,9 +1654,10 @@
      "name": "Irresistible Grief",
      "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -1655,25 +1676,26 @@
      "status": "modeled"
     },
     {
-     "name": "Reaping Terror",
+     "name": "Dread Shriek",
      "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
-       "Disintegrate"
+       "Surge"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -1681,10 +1703,10 @@
     {
      "name": "Vicious Spirits",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -1706,21 +1728,22 @@
     {
      "name": "Eat Soul",
      "threshold": 3,
-     "range_in": 18,
+     "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -1729,96 +1752,15 @@
   },
   "goblins": {
    "book_uid": "q9BQlBp583ZuuOnQ",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Spider Might",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Mischievous Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Stinging Spider",
-     "threshold": 1,
-     "range_in": 6,
-     "target": {
-      "side": "enemy",
-      "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": [
-       "Bane"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Bat Thirst",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "debuff",
-      "grants_rule": "Piercing Fighter",
-      "duration": "once",
-      "beneficiary": "attackers"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Pouncing Wolf",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(2)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
      "name": "Wolf Resiliance",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -1838,11 +1780,11 @@
     },
     {
      "name": "Biting Bat",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -1850,7 +1792,7 @@
       "hits": 1,
       "weapon_rules": [
        "Deadly(3)",
-       "Tear"
+       "Hazardous"
       ]
      },
      "mechanic": {
@@ -1860,33 +1802,29 @@
       }
      },
      "status": "modeled"
-    }
-   ]
-  },
-  "halflings": {
-   "book_uid": "0EXXlzFwAk3q1n5e",
-   "book_version": "3.5.3",
-   "spells": [
+    },
     {
-     "name": "Luck of the Ancients",
-     "threshold": 1,
-     "range_in": 12,
+     "name": "Bat Thirst",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
-      "side": "friendly",
+      "side": "enemy",
       "count": 2,
       "kind": "unit"
      },
      "effect": {
-      "kind": "buff",
-      "grants_rule": "Lucky Boost",
-      "duration": "once"
+      "kind": "debuff",
+      "grants_rule": "Piercing Fighter",
+      "duration": "once",
+      "beneficiary": "attackers"
      },
      "status": "castable"
     },
     {
-     "name": "Cleansing Spirit",
-     "threshold": 1,
-     "range_in": 12,
+     "name": "Stinging Spider",
+     "threshold": 2,
+     "range_in": 6,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -1894,27 +1832,74 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
-       "Blast(3)",
-       "Lacerate"
+       "Bane"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
     },
     {
-     "name": "Giant Shadow",
-     "threshold": 2,
+     "name": "Spider Might",
+     "threshold": 3,
      "range_in": 18,
      "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Mischievous",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Pouncing Wolf",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "AP(2)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "halflings": {
+   "book_uid": "0EXXlzFwAk3q1n5e",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Giant Shadow",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -1928,34 +1913,38 @@
      "status": "castable"
     },
     {
-     "name": "Nightmare Spirit",
-     "threshold": 2,
-     "range_in": 12,
+     "name": "Cleansing Spirit",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 3,
-      "weapon_rules": []
+      "hits": 1,
+      "weapon_rules": [
+       "Blast(3)",
+       "Decimate"
+      ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 1
       }
      },
      "status": "modeled"
     },
     {
      "name": "Shortling Courage",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -1967,16 +1956,16 @@
     },
     {
      "name": "Dark Forest Spirit",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 2,
       "weapon_rules": [
        "AP(2)",
        "Deadly(3)"
@@ -1985,7 +1974,46 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 2
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Luck of the Ancients",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Lucky",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Nightmare Spirit",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 9,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -1994,95 +2022,16 @@
   },
   "havoc_dwarves": {
    "book_uid": "8siLk9I6-H8lk78b",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Rune of Piercing",
+     "name": "Rune of Cracking",
      "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Piercing Hunter",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Rune of Lightning",
-     "threshold": 1,
-     "range_in": 24,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "model"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(4)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Rune of Ashes",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Havocbound Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Rune of Darkness",
-     "threshold": 2,
-     "range_in": 6,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": [
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Rune of Cracking",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
       "kind": "unit"
      },
      "effect": {
@@ -2101,11 +2050,12 @@
     },
     {
      "name": "Rune of Insanity",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -2122,20 +2072,103 @@
       }
      },
      "status": "modeled"
+    },
+    {
+     "name": "Rune of Piercing",
+     "threshold": 2,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Piercing Marksman",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Rune of Darkness",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "Purge"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Rune of Ashes",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Havocbound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Rune of Lightning",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "AP(4)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
+      }
+     },
+     "status": "modeled"
     }
    ]
   },
   "havoc_warriors": {
    "book_uid": "PGxKcq4R571OtwqD",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Cursed Stride",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -2144,50 +2177,13 @@
      "status": "castable"
     },
     {
-     "name": "Barbed Chains",
+     "name": "Impaling Spike",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Havoc Boost",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Havocbound Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Impaling Spike",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
       "kind": "model"
      },
      "effect": {
@@ -2207,11 +2203,11 @@
     },
     {
      "name": "Dark Shielding",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -2223,25 +2219,64 @@
     },
     {
      "name": "Thorn Field",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
-       "AP(1)",
-       "Shred"
+       "Scourge"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Havoc Boost",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Havocbound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Barbed Chains",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -2250,7 +2285,7 @@
   },
   "hidden_syndicates": {
    "book_uid": "TngTE5FtTZNKEHuG",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Acrobatic Defense",
@@ -2258,12 +2293,12 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Counter-Attack",
+      "grants_rule": "Counter in Melee",
       "duration": "once"
      },
      "status": "castable"
@@ -2294,53 +2329,13 @@
      "status": "modeled"
     },
     {
-     "name": "Shadow Mist",
+     "name": "Fatal Assault",
      "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Gloom-Mist Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Shatter-Darts",
-     "threshold": 2,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Fatal Assault",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
       "kind": "unit"
      },
      "effect": {
@@ -2352,23 +2347,66 @@
      "status": "castable"
     },
     {
-     "name": "Sorrow-Globe",
-     "threshold": 3,
-     "range_in": 18,
+     "name": "Shatter-Darts",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
+      "weapon_rules": [
+       "AP(1)",
+       "Demolish"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Shadow Mist",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Gloom-Mist",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Sorrow-Globe",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -2377,12 +2415,54 @@
   },
   "high_elves": {
    "book_uid": "bPAtRGFrpFfyAjLW",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Eagle-Eyed Focus",
+     "name": "Path to Glory",
+     "threshold": 1,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Highborn",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Arcane Blast",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 1,
+      "weapon_rules": [
+       "Blast(3)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 1
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Eagle-Eyed Focus",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 2,
@@ -2406,36 +2486,34 @@
      "status": "modeled"
     },
     {
-     "name": "Arcane Blast",
-     "threshold": 1,
-     "range_in": 18,
+     "name": "High Tempest",
+     "threshold": 2,
+     "range_in": 9,
      "target": {
       "side": "enemy",
-      "count": 1,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Blast(3)"
-      ]
+      "hits": 4,
+      "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 4
       }
      },
      "status": "modeled"
     },
     {
      "name": "Magical Surge",
-     "threshold": 2,
-     "range_in": 12,
+     "threshold": 3,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -2453,64 +2531,26 @@
      "status": "modeled"
     },
     {
-     "name": "High Tempest",
-     "threshold": 2,
-     "range_in": 9,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Path to Glory",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Highborn Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
      "name": "Magic Arrows",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
-       "AP(1)",
-       "Crack"
+       "Fracture"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -2519,95 +2559,16 @@
   },
   "hired_guards": {
    "book_uid": "_6i8hfKF0YvVL2K4",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Electrified Weapons",
+     "name": "Deadly Attraction",
      "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Piercing Assault",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Mind Shackler",
-     "threshold": 1,
-     "range_in": 24,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "model"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(4)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Fortified Dome",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Guardian Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Poison Gas",
-     "threshold": 2,
-     "range_in": 6,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": [
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Deadly Attraction",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
       "kind": "unit"
      },
      "effect": {
@@ -2620,11 +2581,12 @@
     },
     {
      "name": "Flame Blast",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -2641,16 +2603,10 @@
       }
      },
      "status": "modeled"
-    }
-   ]
-  },
-  "human_empire": {
-   "book_uid": "jZ02AVPLx_S48Mnb",
-   "book_version": "3.5.3",
-   "spells": [
+    },
     {
-     "name": "Aura of Heroism",
-     "threshold": 1,
+     "name": "Electrified Weapons",
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
@@ -2659,15 +2615,15 @@
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Hold the Line Boost",
+      "grants_rule": "Piercing Fighter",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Fire Ball",
-     "threshold": 1,
-     "range_in": 12,
+     "name": "Poison Gas",
+     "threshold": 2,
+     "range_in": 6,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -2675,10 +2631,98 @@
      },
      "effect": {
       "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "Bane"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Fortified Dome",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Guardian",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Mind Shackler",
+     "threshold": 3,
+     "range_in": 30,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "AP(2)",
+       "Disintegrate"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "human_empire": {
+   "book_uid": "jZ02AVPLx_S48Mnb",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Aura of Heroism",
+     "threshold": 1,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Hold the Line",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Spirit Leech",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
       "hits": 2,
       "weapon_rules": [
-       "AP(1)",
-       "Crack"
+       "AP(1)"
       ]
      },
      "mechanic": {
@@ -2693,9 +2737,10 @@
      "name": "Magic Targeting",
      "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -2716,23 +2761,26 @@
      "status": "modeled"
     },
     {
-     "name": "Blood Hex",
+     "name": "Fire Ball",
      "threshold": 2,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 3,
-      "weapon_rules": []
+      "hits": 4,
+      "weapon_rules": [
+       "Fracture"
+      ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -2740,10 +2788,10 @@
     {
      "name": "Elemental Form",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -2752,25 +2800,24 @@
      "status": "castable"
     },
     {
-     "name": "Spirit Leech",
+     "name": "Blood Hex",
      "threshold": 3,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
-      "kind": "model"
+      "count": 1,
+      "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)"
-      ]
+      "hits": 9,
+      "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -2779,7 +2826,7 @@
   },
   "kingdom_of_angels": {
    "book_uid": "RgHxqAlAXnUuF3ty",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Heavenly Guidance",
@@ -2787,7 +2834,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -2798,9 +2845,10 @@
      "status": "castable"
     },
     {
-     "name": "Lightning Bolt",
+     "name": "Thunder Strike",
      "threshold": 1,
-     "range_in": 6,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -2808,67 +2856,25 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Deadly(3)",
-       "Tear"
-      ]
+      "hits": 2,
+      "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Star Blessing",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Angelic Blessing Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Angelic Storm",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(2)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
+       "hits": 2
       }
      },
      "status": "modeled"
     },
     {
      "name": "Shock Energy",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -2880,23 +2886,67 @@
      "status": "castable"
     },
     {
-     "name": "Thunder Strike",
-     "threshold": 3,
-     "range_in": 18,
+     "name": "Angelic Storm",
+     "threshold": 2,
+     "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
+      "hits": 4,
+      "weapon_rules": [
+       "AP(2)"
+      ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Star Blessing",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Angelic Blessing",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Lightning Bolt",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "AP(1)",
+       "Shatter"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -2905,15 +2955,16 @@
   },
   "lust_disciples": {
    "book_uid": "zZ3RNHVtFJIZqzzN",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -2925,52 +2976,13 @@
      "status": "castable"
     },
     {
-     "name": "Beautiful Pain",
+     "name": "Total Seizure",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Shatter"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Blissful Dance",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Melee Evasion",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Total Seizure",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
       "kind": "model"
      },
      "effect": {
@@ -2990,16 +3002,57 @@
     },
     {
      "name": "Lust Boon",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Lustbound Boost",
+      "grants_rule": "Enhanced Lustbound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Beautiful Pain",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "Obliterate"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Blissful Dance",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Melee Evasion",
       "duration": "once"
      },
      "status": "castable"
@@ -3007,24 +3060,24 @@
     {
      "name": "Overpowering Lash",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
-       "AP(1)",
        "Shred"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -3033,7 +3086,7 @@
   },
   "mercenaries": {
    "book_uid": "n_YscnPzKx93ekFl",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Heroism",
@@ -3041,7 +3094,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -3054,20 +3107,20 @@
      "status": "castable"
     },
     {
-     "name": "Fire Ball",
+     "name": "Spirit Leech",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
+      "kind": "model"
      },
      "effect": {
       "kind": "damage",
       "hits": 2,
       "weapon_rules": [
-       "AP(1)",
-       "Surge"
+       "AP(1)"
       ]
      },
      "mechanic": {
@@ -3082,9 +3135,10 @@
      "name": "Magic Targeting",
      "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -3105,23 +3159,26 @@
      "status": "modeled"
     },
     {
-     "name": "Blood Hex",
+     "name": "Fire Ball",
      "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 3,
-      "weapon_rules": []
+      "hits": 4,
+      "weapon_rules": [
+       "Surge"
+      ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -3129,10 +3186,10 @@
     {
      "name": "Elemental Form",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -3141,12 +3198,61 @@
      "status": "castable"
     },
     {
-     "name": "Spirit Leech",
+     "name": "Blood Hex",
      "threshold": 3,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 9,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 9
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "merchant_unions": {
+   "book_uid": "kQRIk8Zu_bQ58pnB",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Strengthen Legs",
+     "threshold": 1,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "modifier": {
+       "advance_in": 2,
+       "rush_in": 4
+      },
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Crushing Blow",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
       "kind": "model"
      },
      "effect": {
@@ -3163,60 +3269,15 @@
       }
      },
      "status": "modeled"
-    }
-   ]
-  },
-  "merchant_unions": {
-   "book_uid": "kQRIk8Zu_bQ58pnB",
-   "book_version": "3.5.3",
-   "spells": [
-    {
-     "name": "Defiant Stance",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Grounded Precision",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Battering Burst",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
     },
     {
      "name": "Iron Clash",
      "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -3234,66 +3295,66 @@
      "status": "modeled"
     },
     {
-     "name": "Deadly Whirlwind",
+     "name": "Battering Burst",
      "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Strengthen Legs",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "modifier": {
-       "advance_in": 2,
-       "rush_in": 4
-      },
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Crushing Blow",
-     "threshold": 3,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
-      "kind": "model"
+      "count": 1,
+      "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
-       "AP(1)"
+       "AP(1)",
+       "Smash"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Defiant Stance",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Grounded Precision",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Deadly Whirlwind",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 9,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -3302,15 +3363,16 @@
   },
   "mummified_undead": {
    "book_uid": "t-sIke2snonFSL6Q",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Desert Storm",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -3322,6 +3384,7 @@
      "name": "Storm of Skulls",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -3343,12 +3406,54 @@
      "status": "modeled"
     },
     {
-     "name": "Cursed Arrows",
+     "name": "Tomb Queen's Guidance",
      "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Royal Legion",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Tomb Queen's Vengeance",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "AP(1)",
+       "Pierce"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Cursed Arrows",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -3367,16 +3472,17 @@
     },
     {
      "name": "Rapid Desiccation",
-     "threshold": 2,
+     "threshold": 3,
      "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "model"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 3,
       "weapon_rules": [
        "AP(4)"
       ]
@@ -3384,48 +3490,7 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Tomb Queen's Guidance",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Royal Legion Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Tomb Queen's Vengeance",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 3,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Destructive"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -3434,21 +3499,24 @@
   },
   "ogres": {
    "book_uid": "lpRj9EBwROpO1um7",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Battle Guts",
+     "name": "Crack Spirits",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
-      "side": "friendly",
-      "count": 2,
+      "side": "enemy",
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
-      "kind": "buff",
-      "grants_rule": "Resistance",
-      "duration": "once"
+      "kind": "debuff",
+      "grants_rule": "Unwieldy",
+      "duration": "once",
+      "scope": "melee",
+      "beneficiary": "attackers"
      },
      "status": "castable"
     },
@@ -3456,6 +3524,7 @@
      "name": "Gobble Up",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -3477,17 +3546,17 @@
      "status": "modeled"
     },
     {
-     "name": "Gorging Feast",
+     "name": "Battle Guts",
      "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Destroyer Boost",
+      "grants_rule": "Spell Resistance",
       "duration": "once"
      },
      "status": "castable"
@@ -3496,57 +3565,56 @@
      "name": "Great Trampling",
      "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
-       "AP(1)",
-       "Destructive"
+       "Fragment"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
       }
      },
      "status": "modeled"
     },
     {
-     "name": "Crack Spirits",
+     "name": "Gorging Feast",
      "threshold": 3,
      "range_in": 18,
      "target": {
-      "side": "enemy",
-      "count": 6,
+      "side": "friendly",
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
-      "kind": "debuff",
-      "grants_rule": "Unwieldy",
-      "duration": "once",
-      "scope": "melee",
-      "beneficiary": "attackers"
+      "kind": "buff",
+      "grants_rule": "Enhanced Destroyer",
+      "duration": "once"
      },
      "status": "castable"
     },
     {
      "name": "Ice Maw",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
        "AP(2)"
       ]
@@ -3554,7 +3622,7 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -3563,7 +3631,7 @@
   },
   "orcs": {
    "book_uid": "AQSDPFVL1DiNNnSU",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Evil Gaze",
@@ -3571,64 +3639,23 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Counter-Attack",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Godly Smash",
-     "threshold": 1,
-     "range_in": 6,
-     "target": {
-      "side": "enemy",
       "count": 1,
       "kind": "unit"
      },
      "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Deadly(3)",
-       "Tear"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Way-Clan Chant",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
       "kind": "buff",
-      "grants_rule": "Ferocious Boost",
+      "grants_rule": "Counter in Melee",
       "duration": "once"
      },
      "status": "castable"
     },
     {
      "name": "Bone Strike",
-     "threshold": 2,
+     "threshold": 1,
      "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -3648,11 +3675,12 @@
     },
     {
      "name": "Magic Fists",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -3671,17 +3699,60 @@
      "status": "modeled"
     },
     {
-     "name": "Iron Burst",
-     "threshold": 3,
+     "name": "Godly Smash",
+     "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
+      "weapon_rules": [
+       "AP(1)",
+       "Pierce"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Way-Clan Chant",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Ferocious",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Iron Burst",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
       "weapon_rules": [
        "AP(2)"
       ]
@@ -3689,7 +3760,7 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -3698,22 +3769,21 @@
   },
   "ossified_undead": {
    "book_uid": "a_HXTYv06IFtSs9G",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Drain Spirit",
+     "name": "Rapid Ossification",
      "threshold": 1,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Unstoppable",
-      "duration": "once",
-      "scope": "melee"
+      "grants_rule": "Enhanced Ossified",
+      "duration": "once"
      },
      "status": "castable"
     },
@@ -3721,6 +3791,7 @@
      "name": "Deep Fracture",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -3742,52 +3813,13 @@
      "status": "modeled"
     },
     {
-     "name": "Rapid Ossification",
+     "name": "Soul Enslaver",
      "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Ossified Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Shattering Blast",
-     "threshold": 2,
-     "range_in": 6,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": [
-       "Destructive"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Soul Enslaver",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
       "kind": "unit"
      },
      "effect": {
@@ -3806,22 +3838,66 @@
     },
     {
      "name": "Bone Breaker",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Drain Spirit",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Unstoppable",
+      "duration": "once",
+      "scope": "melee"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Shattering Blast",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "AP(1)",
+       "Shatter"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -3830,28 +3906,28 @@
   },
   "outskirt_raiders": {
    "book_uid": "bNSIMUiXr93FhqJE",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Poison Blades",
+     "name": "Wild Hunt",
      "threshold": 1,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Raider Boost",
+      "grants_rule": "Melee Slayer",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Cracked Ground",
+     "name": "Cutting Whirlwind",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 6,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -3859,16 +3935,16 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 3,
       "weapon_rules": [
        "AP(1)",
-       "Shred"
+       "Shatter"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -3877,9 +3953,10 @@
      "name": "Armor Breaker",
      "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -3899,9 +3976,9 @@
      "status": "modeled"
     },
     {
-     "name": "Earth Blast",
+     "name": "Cracked Ground",
      "threshold": 2,
-     "range_in": 12,
+     "range_in": 9,
      "target": {
       "side": "enemy",
       "count": 2,
@@ -3909,53 +3986,52 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 3,
+      "hits": 4,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 4
       }
      },
      "status": "modeled"
     },
     {
-     "name": "Wild Hunt",
+     "name": "Poison Blades",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Ranged Slayer",
+      "grants_rule": "Enhanced Raider",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Cutting Whirlwind",
+     "name": "Earth Blast",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Shatter"
-      ]
+      "hits": 9,
+      "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -3964,15 +4040,16 @@
   },
   "plague_disciples": {
    "book_uid": "upWNWC9UIXtQP2o_",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -3984,6 +4061,7 @@
      "name": "Rapid Putrefaction",
      "threshold": 1,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -3994,7 +4072,7 @@
       "hits": 2,
       "weapon_rules": [
        "AP(1)",
-       "Surge"
+       "Decimate"
       ]
      },
      "mechanic": {
@@ -4011,7 +4089,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -4022,25 +4100,24 @@
      "status": "castable"
     },
     {
-     "name": "Plague Malediction",
+     "name": "Rot Wave",
      "threshold": 2,
-     "range_in": 24,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
-      "kind": "model"
+      "count": 1,
+      "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(4)"
-      ]
+      "hits": 4,
+      "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -4048,37 +4125,40 @@
     {
      "name": "Plague Boon",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Plaguebound Boost",
+      "grants_rule": "Enhanced Plaguebound",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Rot Wave",
+     "name": "Plague Malediction",
      "threshold": 3,
-     "range_in": 18,
+     "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
-      "kind": "unit"
+      "count": 1,
+      "kind": "model"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
+      "hits": 3,
+      "weapon_rules": [
+       "AP(4)"
+      ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -4087,55 +4167,15 @@
   },
   "ratmen": {
    "book_uid": "tOWt5fgqK2nfpoBN",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Magic Skitter-Step",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Scurry Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Heavenly Strike",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(2)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
      "name": "God-Mother's Frenzy",
-     "threshold": 2,
+     "threshold": 1,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -4146,9 +4186,233 @@
      "status": "castable"
     },
     {
+     "name": "Lightning Blast",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 2,
+      "weapon_rules": [
+       "Hazardous"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 2
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Cracking Bell-Chime",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "debuff",
+      "modifier": {
+       "def_mod": -1
+      },
+      "duration": "once",
+      "beneficiary": "target"
+     },
+     "mechanic": {
+      "primitive": "spell_modifier_delta",
+      "params": {
+       "def_mod": -1
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Heavenly Strike",
+     "threshold": 2,
+     "range_in": 6,
+     "target": {
+      "side": "enemy",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "AP(2)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Magic Skitter-Step",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Scurry",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
      "name": "Choking Censer-Fog",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 9,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 9
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "rift_daemons_of_change": {
+   "book_uid": "yxVDySKYQYRhdEgA",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Shifting Form",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "utility"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Sky Blaze",
+     "threshold": 1,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "Lacerate"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Breath of Change",
      "threshold": 2,
      "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Bane when Shooting",
+      "duration": "once"
+     },
+     "mechanic": {
+      "primitive": "spell_modifier_delta",
+      "params": {
+       "grants_rule": "Bane when Shooting"
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Power Bolt",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "AP(2)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Change Boon",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Changebound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Mutating Inferno",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 2,
@@ -4166,203 +4430,21 @@
       }
      },
      "status": "modeled"
-    },
-    {
-     "name": "Cracking Bell-Chime",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "debuff",
-      "modifier": {
-       "def_mod": -1
-      },
-      "duration": "once",
-      "beneficiary": "target"
-     },
-     "mechanic": {
-      "primitive": "spell_modifier_delta",
-      "params": {
-       "def_mod": -1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Lightning Blast",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 3,
-      "kind": "model"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Hazardous"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    }
-   ]
-  },
-  "rift_daemons_of_change": {
-   "book_uid": "yxVDySKYQYRhdEgA",
-   "book_version": "3.5.3",
-   "spells": [
-    {
-     "name": "Shifting Form",
-     "threshold": 1,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "debuff",
-      "modifier": {
-       "casting_mod": -3
-      },
-      "duration": "once",
-      "beneficiary": "target"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Sky Blaze",
-     "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Surge"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Breath of Change",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Bane when Shooting",
-      "duration": "once"
-     },
-     "mechanic": {
-      "primitive": "spell_modifier_delta",
-      "params": {
-       "grants_rule": "Bane when Shooting"
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Mutating Inferno",
-     "threshold": 2,
-     "range_in": 9,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Change Boon",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Changebound Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Power Bolt",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 3,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(2)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
     }
    ]
   },
   "rift_daemons_of_lust": {
    "book_uid": "CuyCCyZTIHo5rc0Z",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -4374,52 +4456,13 @@
      "status": "castable"
     },
     {
-     "name": "Beautiful Pain",
+     "name": "Total Seizure",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Shatter"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Blissful Dance",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Melee Evasion",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Total Seizure",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
       "kind": "model"
      },
      "effect": {
@@ -4439,16 +4482,57 @@
     },
     {
      "name": "Lust Boon",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Lustbound Boost",
+      "grants_rule": "Enhanced Lustbound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Beautiful Pain",
+     "threshold": 2,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "Obliterate"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Blissful Dance",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Melee Evasion",
       "duration": "once"
      },
      "status": "castable"
@@ -4456,24 +4540,24 @@
     {
      "name": "Overpowering Lash",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
-       "AP(1)",
        "Shred"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -4482,15 +4566,16 @@
   },
   "rift_daemons_of_plague": {
    "book_uid": "vJuokTQpJWj3_MrJ",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -4502,179 +4587,17 @@
      "name": "Rapid Putrefaction",
      "threshold": 1,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Surge"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Blessed Virus",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Rapid Rush",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Plague Malediction",
-     "threshold": 2,
-     "range_in": 24,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "model"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(4)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Plague Boon",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Plaguebound Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Rot Wave",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 3,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    }
-   ]
-  },
-  "rift_daemons_of_war": {
-   "book_uid": "Q59-nh6A1AhRBrLR",
-   "book_version": "3.5.3",
-   "spells": [
-    {
-     "name": "Terrifying Fury",
-     "threshold": 1,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "utility"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Flame of Destruction",
-     "threshold": 1,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "Blast(3)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Fiery Protection",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Melee Evasion",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Brutal Massacre",
-     "threshold": 2,
-     "range_in": 6,
-     "target": {
-      "side": "enemy",
-      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
       "hits": 3,
       "weapon_rules": [
-       "Crack"
+       "Decimate"
       ]
      },
      "mechanic": {
@@ -4686,33 +4609,159 @@
      "status": "modeled"
     },
     {
-     "name": "War Boon",
-     "threshold": 3,
+     "name": "Blessed Virus",
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Warbound Boost",
+      "grants_rule": "Rapid Rush",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Rot Wave",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Plague Boon",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Plaguebound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Plague Malediction",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "AP(4)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "rift_daemons_of_war": {
+   "book_uid": "Q59-nh6A1AhRBrLR",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Terrifying Fury",
+     "threshold": 1,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "utility"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Brutal Massacre",
+     "threshold": 1,
+     "range_in": 6,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "AP(1)",
+       "Purge"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Fiery Protection",
+     "threshold": 2,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Melee Evasion",
       "duration": "once"
      },
      "status": "castable"
     },
     {
      "name": "Headtaker Strike",
-     "threshold": 3,
-     "range_in": 12,
+     "threshold": 2,
+     "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 4,
       "weapon_rules": [
        "AP(2)"
       ]
@@ -4720,7 +4769,48 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "War Boon",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Warbound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Flame of Destruction",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 3,
+      "weapon_rules": [
+       "Blast(3)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -4729,12 +4819,54 @@
   },
   "saurians": {
    "book_uid": "BubhE1kUpgYbqZvW",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Poison Mist",
+     "name": "Fateful Guidance",
      "threshold": 1,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Steadfast",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Piranha Swarm",
+     "threshold": 1,
+     "range_in": 12,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 2,
+      "weapon_rules": [
+       "Puncture"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 2
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Poison Mist",
+     "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 2,
@@ -4756,8 +4888,49 @@
      "status": "modeled"
     },
     {
-     "name": "Piranha Swarm",
-     "threshold": 1,
+     "name": "Jaguar Pounce",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "model"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "AP(1)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Primordial Roar",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Primal",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Serpent Egg",
+     "threshold": 3,
      "range_in": 12,
      "target": {
       "side": "enemy",
@@ -4766,87 +4939,7 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Fateful Guidance",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Steadfast",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Jaguar Pounce",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "model"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Primordial Roar",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Primal Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Serpent Egg",
-     "threshold": 3,
-     "range_in": 6,
-     "target": {
-      "side": "enemy",
-      "count": 3,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
+      "hits": 9,
       "weapon_rules": [
        "Bane"
       ]
@@ -4854,7 +4947,7 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -4863,56 +4956,16 @@
   },
   "shadow_stalkers": {
    "book_uid": "gHTrjw-g76vfGCSt",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Labyrinthian Sparkle",
+     "name": "Dream Haunter",
      "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Evasive",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Maze Vines",
-     "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Dream Haunter",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 4,
       "kind": "unit"
      },
      "effect": {
@@ -4924,53 +4977,12 @@
      "status": "castable"
     },
     {
-     "name": "Chill of Death",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Combat Possession",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "modifier": {
-       "advance_in": 2,
-       "rush_in": 4
-      },
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
      "name": "Spectral Light",
-     "threshold": 3,
+     "threshold": 1,
      "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -4988,27 +5000,110 @@
       }
      },
      "status": "modeled"
+    },
+    {
+     "name": "Combat Possession",
+     "threshold": 2,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 2,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "modifier": {
+       "advance_in": 2,
+       "rush_in": 4
+      },
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Maze Vines",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "Destructive"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Labyrinthian Sparkle",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Shadowborn",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Chill of Death",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 9,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 9
+      }
+     },
+     "status": "modeled"
     }
    ]
   },
   "shortling_alliances": {
    "book_uid": "4ZMoS6P-3zRZUl51",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Nature's Guidance",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "debuff",
       "grants_rule": "Indirect",
       "duration": "once",
-      "scope": "shooting",
       "beneficiary": "attackers"
      },
      "mechanic": {
@@ -5020,9 +5115,10 @@
      "status": "modeled"
     },
     {
-     "name": "Piercing Vines",
+     "name": "Thorn Blast",
      "threshold": 1,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -5032,7 +5128,7 @@
       "kind": "damage",
       "hits": 2,
       "weapon_rules": [
-       "AP(2)"
+       "Obliterate"
       ]
      },
      "mechanic": {
@@ -5049,7 +5145,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -5062,21 +5158,21 @@
     {
      "name": "Energy Spark",
      "threshold": 2,
-     "range_in": 6,
+     "range_in": 9,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -5084,40 +5180,40 @@
     {
      "name": "Wild Fortification",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Tenacious Boost",
+      "grants_rule": "Enhanced Tenacious",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Thorn Blast",
+     "name": "Piercing Vines",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
-       "AP(1)",
-       "Shred"
+       "AP(2)"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -5126,24 +5222,20 @@
   },
   "sky_city_dwarves": {
    "book_uid": "AcDXPPXmWrgHChlS",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aether-Cloud Rune",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
-      "kind": "debuff",
-      "modifier": {
-       "casting_mod": -3
-      },
-      "duration": "once",
-      "beneficiary": "target"
+      "kind": "utility"
      },
      "status": "castable"
     },
@@ -5151,6 +5243,7 @@
      "name": "Aether Shock",
      "threshold": 1,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -5158,15 +5251,15 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 3,
       "weapon_rules": [
-       "Shatter"
+       "Destructive"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -5177,7 +5270,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -5190,15 +5283,15 @@
     {
      "name": "Lightning Shock",
      "threshold": 2,
-     "range_in": 12,
+     "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 4,
       "weapon_rules": [
        "AP(2)"
       ]
@@ -5206,7 +5299,7 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -5214,15 +5307,15 @@
     {
      "name": "Tinkering Rune",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Buccaneer Boost",
+      "grants_rule": "Enhanced Buccaneer",
       "duration": "once"
      },
      "status": "castable"
@@ -5230,15 +5323,16 @@
     {
      "name": "Thunder Shock",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": [
        "Shred"
       ]
@@ -5246,7 +5340,7 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -5255,71 +5349,31 @@
   },
   "trade_federations": {
    "book_uid": "Bsir5TSffxMozeGY",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Mystical Jump",
+     "name": "Summoned Vipers",
      "threshold": 1,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Flying",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Crumple Armor",
-     "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
       "kind": "unit"
      },
      "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "Disintegrate"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Enhanced Construction",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Exotic Gear Boost",
-      "duration": "once"
+      "kind": "utility"
      },
      "status": "castable"
     },
     {
      "name": "Ruinous Connection",
-     "threshold": 2,
+     "threshold": 1,
      "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "model"
      },
      "effect": {
@@ -5338,50 +5392,8 @@
      "status": "modeled"
     },
     {
-     "name": "Summoned Vipers",
-     "threshold": 3,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "utility"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Thousand Swords",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 3,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 3,
-      "weapon_rules": []
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 3
-      }
-     },
-     "status": "modeled"
-    }
-   ]
-  },
-  "treasure_hunters": {
-   "book_uid": "4SBY8ONErd3HUxle",
-   "book_version": "3.5.3",
-   "spells": [
-    {
-     "name": "Adrenaline Rush",
-     "threshold": 1,
+     "name": "Mystical Jump",
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
@@ -5390,15 +5402,16 @@
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Runner Boost",
+      "grants_rule": "Flying",
       "duration": "once"
      },
      "status": "castable"
     },
     {
-     "name": "Swooping Attack",
-     "threshold": 1,
+     "name": "Crumple Armor",
+     "threshold": 2,
      "range_in": 12,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -5406,16 +5419,101 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": [
-       "AP(1)",
-       "Crack"
+       "Fragment"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Enhanced Construction",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Exotic Gear",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Thousand Swords",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 9,
+      "weapon_rules": []
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 9
+      }
+     },
+     "status": "modeled"
+    }
+   ]
+  },
+  "treasure_hunters": {
+   "book_uid": "4SBY8ONErd3HUxle",
+   "book_version": "3.6.1",
+   "spells": [
+    {
+     "name": "Adrenaline Rush",
+     "threshold": 1,
+     "range_in": 12,
+     "target": {
+      "side": "friendly",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Runner",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Raven Dart",
+     "threshold": 1,
+     "range_in": 6,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 1,
+      "weapon_rules": [
+       "AP(2)",
+       "Deadly(3)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 1
       }
      },
      "status": "modeled"
@@ -5424,9 +5522,10 @@
      "name": "Hunting Potion",
      "threshold": 2,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -5447,26 +5546,26 @@
      "status": "modeled"
     },
     {
-     "name": "Raven Dart",
+     "name": "Swooping Attack",
      "threshold": 2,
-     "range_in": 6,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 4,
       "weapon_rules": [
-       "AP(2)",
-       "Deadly(3)"
+       "Fracture"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -5474,10 +5573,10 @@
     {
      "name": "Dark Shadow",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -5490,21 +5589,22 @@
     {
      "name": "Death from Above",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 3,
+      "hits": 9,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 9
       }
      },
      "status": "modeled"
@@ -5513,21 +5613,20 @@
   },
   "vampiric_undead": {
    "book_uid": "qABIfXYbYxmA75yL",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
-     "name": "Vigorous Return",
+     "name": "Seductive Invocation",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
-      "side": "friendly",
-      "count": 2,
+      "side": "enemy",
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
-      "kind": "buff",
-      "grants_rule": "Cursed Undead Boost",
-      "duration": "once"
+      "kind": "utility"
      },
      "status": "castable"
     },
@@ -5544,7 +5643,7 @@
       "kind": "damage",
       "hits": 3,
       "weapon_rules": [
-       "Disintegrate"
+       "Fragment"
       ]
      },
      "mechanic": {
@@ -5556,50 +5655,12 @@
      "status": "modeled"
     },
     {
-     "name": "Seductive Invocation",
-     "threshold": 2,
-     "range_in": 18,
-     "target": {
-      "side": "enemy",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "utility"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Spectral Wind",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 2,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(2)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
      "name": "Dance of Death",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -5611,16 +5672,16 @@
     },
     {
      "name": "Deadly Gaze",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 6,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 2,
       "weapon_rules": [
        "AP(2)",
        "Deadly(3)"
@@ -5629,7 +5690,48 @@
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 2
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Vigorous Return",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Cursed Undead",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Spectral Wind",
+     "threshold": 3,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 6,
+      "weapon_rules": [
+       "AP(2)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -5638,15 +5740,16 @@
   },
   "volcanic_dwarves": {
    "book_uid": "Ir5XtqTM8JS3YEAJ",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Searing Heat",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -5658,6 +5761,7 @@
      "name": "Lava Bolts",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -5666,7 +5770,9 @@
      "effect": {
       "kind": "damage",
       "hits": 2,
-      "weapon_rules": []
+      "weapon_rules": [
+       "AP(1)"
+      ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
@@ -5682,7 +5788,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -5695,21 +5801,21 @@
     {
      "name": "Suffocating Ashes",
      "threshold": 2,
-     "range_in": 12,
+     "range_in": 9,
      "target": {
       "side": "enemy",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 4,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 4
       }
      },
      "status": "modeled"
@@ -5717,10 +5823,10 @@
     {
      "name": "Seismic Shift",
      "threshold": 3,
-     "range_in": 12,
+     "range_in": 18,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 3,
       "kind": "unit"
      },
      "effect": {
@@ -5733,23 +5839,24 @@
     {
      "name": "Fire Storm",
      "threshold": 3,
-     "range_in": 6,
+     "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 3,
+      "hits": 6,
       "weapon_rules": [
-       "Destructive"
+       "Demolish"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 3
+       "hits": 6
       }
      },
      "status": "modeled"
@@ -5758,15 +5865,16 @@
   },
   "war_disciples": {
    "book_uid": "TjNtGnCDVts3l3ER",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terrifying Fury",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -5775,9 +5883,9 @@
      "status": "castable"
     },
     {
-     "name": "Flame of Destruction",
+     "name": "Brutal Massacre",
      "threshold": 1,
-     "range_in": 18,
+     "range_in": 6,
      "target": {
       "side": "enemy",
       "count": 1,
@@ -5785,15 +5893,16 @@
      },
      "effect": {
       "kind": "damage",
-      "hits": 1,
+      "hits": 3,
       "weapon_rules": [
-       "Blast(3)"
+       "AP(1)",
+       "Purge"
       ]
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 1
+       "hits": 3
       }
      },
      "status": "modeled"
@@ -5804,7 +5913,7 @@
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 4,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
@@ -5815,7 +5924,7 @@
      "status": "castable"
     },
     {
-     "name": "Brutal Massacre",
+     "name": "Headtaker Strike",
      "threshold": 2,
      "range_in": 6,
      "target": {
@@ -5825,9 +5934,50 @@
      },
      "effect": {
       "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "AP(2)"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "War Boon",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Warbound",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Flame of Destruction",
+     "threshold": 3,
+     "range_in": 24,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
       "hits": 3,
       "weapon_rules": [
-       "Crack"
+       "Blast(3)"
       ]
      },
      "mechanic": {
@@ -5837,60 +5987,21 @@
       }
      },
      "status": "modeled"
-    },
-    {
-     "name": "War Boon",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Warbound Boost",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Headtaker Strike",
-     "threshold": 3,
-     "range_in": 12,
-     "target": {
-      "side": "enemy",
-      "count": 6,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 1,
-      "weapon_rules": [
-       "AP(2)"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 1
-      }
-     },
-     "status": "modeled"
     }
    ]
   },
   "wood_elves": {
    "book_uid": "qtuyeoRfXKlNflK0",
-   "book_version": "3.5.3",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Hunter's Strike",
      "threshold": 1,
      "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 2,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
@@ -5902,53 +6013,13 @@
      "status": "castable"
     },
     {
-     "name": "Spirit Vines",
+     "name": "Tree Stomp",
      "threshold": 1,
-     "range_in": 12,
+     "range_in": 18,
+     "needs_los": true,
      "target": {
       "side": "enemy",
       "count": 1,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "damage",
-      "hits": 2,
-      "weapon_rules": [
-       "AP(1)",
-       "Destructive"
-      ]
-     },
-     "mechanic": {
-      "primitive": "spell_damage_ev",
-      "params": {
-       "hits": 2
-      }
-     },
-     "status": "modeled"
-    },
-    {
-     "name": "Natural Harmony",
-     "threshold": 2,
-     "range_in": 12,
-     "target": {
-      "side": "friendly",
-      "count": 4,
-      "kind": "unit"
-     },
-     "effect": {
-      "kind": "buff",
-      "grants_rule": "Resistance",
-      "duration": "once"
-     },
-     "status": "castable"
-    },
-    {
-     "name": "Tree Stomp",
-     "threshold": 2,
-     "range_in": 24,
-     "target": {
-      "side": "enemy",
-      "count": 2,
       "kind": "model"
      },
      "effect": {
@@ -5968,16 +6039,58 @@
     },
     {
      "name": "Tree-Bark Growth",
-     "threshold": 3,
+     "threshold": 2,
      "range_in": 12,
      "target": {
       "side": "friendly",
-      "count": 6,
+      "count": 2,
       "kind": "unit"
      },
      "effect": {
       "kind": "buff",
-      "grants_rule": "Grounded Reinforcement",
+      "grants_rule": "Grounded Defense",
+      "duration": "once"
+     },
+     "status": "castable"
+    },
+    {
+     "name": "Spirit Vines",
+     "threshold": 2,
+     "range_in": 18,
+     "needs_los": true,
+     "target": {
+      "side": "enemy",
+      "count": 1,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "damage",
+      "hits": 4,
+      "weapon_rules": [
+       "AP(1)",
+       "Smash"
+      ]
+     },
+     "mechanic": {
+      "primitive": "spell_damage_ev",
+      "params": {
+       "hits": 4
+      }
+     },
+     "status": "modeled"
+    },
+    {
+     "name": "Natural Harmony",
+     "threshold": 3,
+     "range_in": 18,
+     "target": {
+      "side": "friendly",
+      "count": 3,
+      "kind": "unit"
+     },
+     "effect": {
+      "kind": "buff",
+      "grants_rule": "Enhanced Wild Veil",
       "duration": "once"
      },
      "status": "castable"
@@ -5985,21 +6098,22 @@
     {
      "name": "Insect Attack",
      "threshold": 3,
-     "range_in": 18,
+     "range_in": 24,
+     "needs_los": true,
      "target": {
       "side": "enemy",
-      "count": 3,
+      "count": 1,
       "kind": "unit"
      },
      "effect": {
       "kind": "damage",
-      "hits": 2,
+      "hits": 6,
       "weapon_rules": []
      },
      "mechanic": {
       "primitive": "spell_damage_ev",
       "params": {
-       "hits": 2
+       "hits": 6
       }
      },
      "status": "modeled"

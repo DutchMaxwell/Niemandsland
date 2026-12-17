@@ -8,7 +8,7 @@
  "factions": {
   "beastmen": {
    "book_uid": "TciwNI3AOMXAM-dr",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Hunting Roar",
@@ -139,7 +139,7 @@
   },
   "change_disciples": {
    "book_uid": "CNOmkR5Q2C7Dc4Nm",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shifting Form",
@@ -271,7 +271,7 @@
   },
   "chivalrous_kingdoms": {
    "book_uid": "FF4UemWHh60T1VRq",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Protection of the Huntress",
@@ -408,7 +408,7 @@
   },
   "daemons_of_change": {
    "book_uid": "yxVDySKYQYRhdEgA",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shifting Form",
@@ -540,7 +540,7 @@
   },
   "daemons_of_lust": {
    "book_uid": "CuyCCyZTIHo5rc0Z",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
@@ -671,7 +671,7 @@
   },
   "daemons_of_plague": {
    "book_uid": "vJuokTQpJWj3_MrJ",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
@@ -797,7 +797,7 @@
   },
   "daemons_of_war": {
    "book_uid": "Q59-nh6A1AhRBrLR",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terrifying Fury",
@@ -924,7 +924,7 @@
   },
   "dark_elves": {
    "book_uid": "IKT625BeGZtF67EA",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Dark Isle Spirit",
@@ -1055,7 +1055,7 @@
   },
   "deep_sea_elves": {
    "book_uid": "L1zCkfmeAongLj1X",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Darkest Abyss",
@@ -1195,7 +1195,7 @@
   },
   "dragon_empire": {
    "book_uid": "Lo39Hss3bevFj44V",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Spirit Wind",
@@ -1321,7 +1321,7 @@
   },
   "duchies_of_vinci": {
    "book_uid": "VU1EFPa2uODffW8D",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Clearview Leaves",
@@ -1451,7 +1451,7 @@
   },
   "dwarves": {
    "book_uid": "RJDq2ZD7wjlAcUVB",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Rune of Spite",
@@ -1584,7 +1584,7 @@
   },
   "eternal_wardens": {
    "book_uid": "-MrGWaleoZR7pxIn",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Warding Cloud",
@@ -1714,7 +1714,7 @@
   },
   "ghostly_undead": {
    "book_uid": "mdT4HVzHUmxGevc_",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Ethereal Warding",
@@ -1859,7 +1859,7 @@
   },
   "giant_tribes": {
    "book_uid": "HjmV6_v6dmBmEdy7",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Heroism",
@@ -1997,7 +1997,7 @@
   },
   "giant_tribes_change_disciples": {
    "book_uid": "cZEjmUJf-qCSdWSA",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Shifting Form",
@@ -2129,7 +2129,7 @@
   },
   "giant_tribes_lust_disciples": {
    "book_uid": "KAmoZbLcBoqrt6ZS",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
@@ -2260,7 +2260,7 @@
   },
   "giant_tribes_plague_disciples": {
    "book_uid": "EiBIYQlLB0-9V8W8",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
@@ -2387,7 +2387,7 @@
   },
   "giant_tribes_war_disciples": {
    "book_uid": "05ICj2EFntjZAPD9",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terrifying Fury",
@@ -2514,7 +2514,7 @@
   },
   "goblins": {
    "book_uid": "q9BQlBp583ZuuOnQ",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Wolf Resiliance",
@@ -2652,7 +2652,7 @@
   },
   "halflings": {
    "book_uid": "0EXXlzFwAk3q1n5e",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Giant Shadow",
@@ -2784,7 +2784,7 @@
   },
   "havoc_dwarves": {
    "book_uid": "8siLk9I6-H8lk78b",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Rune of Cracking",
@@ -2921,7 +2921,7 @@
   },
   "havoc_warriors": {
    "book_uid": "PGxKcq4R571OtwqD",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Cursed Stride",
@@ -3047,7 +3047,7 @@
   },
   "high_elves": {
    "book_uid": "bPAtRGFrpFfyAjLW",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Path to Glory",
@@ -3191,7 +3191,7 @@
   },
   "human_empire": {
    "book_uid": "jZ02AVPLx_S48Mnb",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Heroism",
@@ -3327,7 +3327,7 @@
   },
   "kingdom_of_angels": {
    "book_uid": "RgHxqAlAXnUuF3ty",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Heavenly Guidance",
@@ -3456,7 +3456,7 @@
   },
   "lust_disciples": {
    "book_uid": "zZ3RNHVtFJIZqzzN",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Combat Ecstasy",
@@ -3587,7 +3587,7 @@
   },
   "mummified_undead": {
    "book_uid": "t-sIke2snonFSL6Q",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Desert Storm",
@@ -3723,7 +3723,7 @@
   },
   "ogres": {
    "book_uid": "lpRj9EBwROpO1um7",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Crack Spirits",
@@ -3855,7 +3855,7 @@
   },
   "orcs": {
    "book_uid": "AQSDPFVL1DiNNnSU",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Evil Gaze",
@@ -3993,7 +3993,7 @@
   },
   "ossified_undead": {
    "book_uid": "a_HXTYv06IFtSs9G",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Rapid Ossification",
@@ -4130,7 +4130,7 @@
   },
   "plague_disciples": {
    "book_uid": "upWNWC9UIXtQP2o_",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aura of Pestilence",
@@ -4257,7 +4257,7 @@
   },
   "ratmen": {
    "book_uid": "tOWt5fgqK2nfpoBN",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "God-Mother's Frenzy",
@@ -4393,7 +4393,7 @@
   },
   "saurians": {
    "book_uid": "BubhE1kUpgYbqZvW",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Fateful Guidance",
@@ -4530,7 +4530,7 @@
   },
   "shadow_stalkers": {
    "book_uid": "gHTrjw-g76vfGCSt",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Dream Haunter",
@@ -4585,7 +4585,12 @@
       "kind": "unit"
      },
      "effect": {
-      "kind": "utility"
+      "kind": "buff",
+      "modifier": {
+       "advance_in": 2,
+       "rush_in": 4
+      },
+      "duration": "once"
      },
      "status": "castable"
     },
@@ -4657,7 +4662,7 @@
   },
   "sky_city_dwarves": {
    "book_uid": "AcDXPPXmWrgHChlS",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Aether-Cloud Rune",
@@ -4784,7 +4789,7 @@
   },
   "vampiric_undead": {
    "book_uid": "qABIfXYbYxmA75yL",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Seductive Invocation",
@@ -4911,7 +4916,7 @@
   },
   "volcanic_dwarves": {
    "book_uid": "Ir5XtqTM8JS3YEAJ",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Searing Heat",
@@ -5036,7 +5041,7 @@
   },
   "war_disciples": {
    "book_uid": "TjNtGnCDVts3l3ER",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Terrifying Fury",
@@ -5163,7 +5168,7 @@
   },
   "wood_elves": {
    "book_uid": "qtuyeoRfXKlNflK0",
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "spells": [
     {
      "name": "Hunter's Strike",

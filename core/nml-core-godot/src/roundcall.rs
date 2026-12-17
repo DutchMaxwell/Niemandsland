@@ -154,10 +154,12 @@ fn options_of(options: &[String]) -> VarArray { options.iter().map(|o| o.as_str(
 pub fn morale_step_of(state: &State, step: MoraleStep) -> VarDictionary {
     let mut d = VarDictionary::new();
     match step {
-        MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner, lines } => {
+        MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner, spend_roles, keep_spell, lines } => {
             d.set("step", "need_roll"); d.set("index", index as i64); d.set("faces", faces as i64);
             d.set("kind", kind); d.set("count", count); d.set("target", target);
-            d.set("owner", owner.as_str()); d.set("skip_great_banner", skip_great_banner); d.set("lines", &actcall::lines_of(&lines));
+            d.set("owner", owner.as_str()); d.set("skip_great_banner", skip_great_banner);
+            d.set("spend_roles", &spend_roles.iter().map(|r| r.to_variant()).collect::<VarArray>());
+            d.set("keep_spell", keep_spell); d.set("lines", &actcall::lines_of(&lines));
         }
         MoraleStep::NeedChoice { id, options, owner, wounds, lines, landings } => {
             d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options));
@@ -187,9 +189,11 @@ pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
 pub fn dangerous_step_of(state: &State, step: DangerousStep) -> (VarDictionary, Option<State>) {
     let mut d = VarDictionary::new();
     match step {
-        DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner, lines, landings } => {
+        DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner, spend_roles, keep_spell, lines, landings } => {
             d.set("step", "need_roll"); d.set("index", index as i64); d.set("faces", faces as i64); d.set("kind", kind);
             d.set("count", count); d.set("target", target); d.set("owner", owner.as_str()); d.set("skip_great_banner", skip_great_banner);
+            d.set("spend_roles", &spend_roles.iter().map(|r| r.to_variant()).collect::<VarArray>());
+            d.set("keep_spell", keep_spell);
             d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
         }
         DangerousStep::NeedChoice { id, options, owner, wounds, lines, landings } => {

@@ -1855,11 +1855,19 @@ def _split_rule_refs(special_rules: list[str]) -> list[tuple[str, str, int]]:
 
 
 def _book_definition(book: dict[str, Any], unit_name: str) -> dict[str, Any]:
-    """opr_api_client.gd:_parse_named_unit (:1792-1800): the book's `units`
-    scanned for the string's NAME; the FIRST match answers, {} otherwise."""
-    for definition in book.get("units", []) or []:
-        if str(definition.get("name", "")) == unit_name:
-            return definition
+    """opr_api_client.gd:_named_unit_definition: the book's `units` scanned for
+    the string's NAME, then for its number variant (a trailing "s" added or
+    dropped) when no exact name matches; the FIRST match answers, {} otherwise."""
+    variant = unit_name[:-1] if unit_name.endswith("s") else unit_name + "s"
+    for wanted in (unit_name, variant):
+        for definition in book.get("units", []) or []:
+            if str(definition.get("name", "")) == wanted:
+                if wanted != unit_name:
+                    print(
+                        "list_to_profile: named unit '%s' resolved to the book's '%s'"
+                        % (unit_name, wanted)
+                    )
+                return definition
     return {}
 
 

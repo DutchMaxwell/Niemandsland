@@ -4876,6 +4876,23 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
     best
 }
 
+/// `nearest_enemy_of`'s skips and first-wins ties, measured between the closest points of the living bases
+/// (`range_gap_in`, inches): Retreating Strike's pick from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`, with its gap.
+fn nearest_enemy_by_gap(state: &State, si: usize) -> Option<(usize, f64)> {
+    let pid = state.player[si];
+    let mut best: Option<(usize, f64)> = None;
+    for e in 0..state.units() {
+        if state.player[e] == pid || state.alive[e] <= 0 || state.attached_to[e].is_some() || state.dormant[e] {
+            continue;
+        }
+        let g = range_gap_in(state, &state.positions[si], si, e);
+        if best.is_none_or(|(_, b)| g < b) {
+            best = Some((e, g));
+        }
+    }
+    best
+}
+
 /// Block C5 — Instinctive's closest-target gate (`instinctive_applies`
 /// read by BOTH branches of the table's hit modifier calculation): the
 /// bonus stands exactly while the attacked unit IS the closest enemy —
@@ -4889,7 +4906,17 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
 /// is a valid target for THIS attack (a shot: in line of sight and in range of a firing weapon; a charge: inside the charge
 /// band). The closeness test is Instinctive's (centre to centre, the half-inch tie band) over the VALID enemies only; the
 /// attacked unit itself is valid by being attacked. Unattached, living, deployed enemies only (`nearest_enemy_of`'s skips).
-pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, valid: impl Fn(usize) -> bool) -> bool {
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the closeness runs
+/// between the closest points of the living bases (`range_gap_in`, inches), the same half-inch band; older records keep the
+/// centres below.
+pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_epoch: u32, valid: impl Fn(usize) -> bool) -> bool {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        let d = range_gap_in(state, &state.positions[from], from, ti);
+        return !(0..state.units()).any(|e| {
+            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+                && !state.dormant[e] && valid(e) && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
+        });
+    }
     let centre = |u: usize| geom::centre(&state.positions[u]);
     let d = geom::length(geom::sub(centre(from), centre(ti)));
     let band = (0.5 * IN2M) as f32;
@@ -4913,7 +4940,21 @@ pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: u
             <= crate::gate::charge_band_in(state, statics, from, e)
 }
 
-fn instinctive_applies(state: &State, from: usize, ti: usize) -> bool {
+/// The half-inch tie band of the closeness tests (inches): a rival must be MORE than this much nearer to take the
+/// "closest" away (main.gd:5792-5793).
+const CLOSEST_TIE_BAND_IN: f64 = 0.5;
+
+/// From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) Instinctive's closeness runs between
+/// the closest points of the living bases (`range_gap_in`, inches) with the same band and skips; older records keep the
+/// centres below.
+fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) -> bool {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        let d = range_gap_in(state, &state.positions[from], from, ti);
+        return !(0..state.units()).any(|e| {
+            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+                && !state.dormant[e] && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
+        });
+    }
     let d = geom::length(geom::sub(
         geom::centre(&state.positions[from]),
         geom::centre(&state.positions[ti]),
@@ -4963,11 +5004,19 @@ pub(crate) fn tray_retreating_strike(
     if next.alive[si] <= 0 { return; }
     // The pick is the FORMATION's (main.gd:5863-5865 measure `unit` to the
     // target), the dice are per MEMBER -- so the target is found once here.
-    let Some(ti) = nearest_enemy_of(next, si) else { return; };
-    let gap = geom::edge_gap_in(
-        &next.positions[si], &next.radii[si], &next.positions[ti], &next.radii[ti],
-        DEFAULT_BASE_RADIUS_M,
-    );
+    // From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) the nearest enemy is the one
+    // nearest by base gap, picked before the reach test; older records pick by centre and test the round-base gap.
+    let (ti, gap) = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+        let Some(pick) = nearest_enemy_by_gap(next, si) else { return; };
+        pick
+    } else {
+        let Some(ti) = nearest_enemy_of(next, si) else { return; };
+        let gap = geom::edge_gap_in(
+            &next.positions[si], &next.radii[si], &next.positions[ti], &next.radii[ti],
+            DEFAULT_BASE_RADIUS_M,
+        );
+        (ti, gap)
+    };
     if gap > RETREATING_STRIKE_REACH_IN { return; }
     let def_owner = statics[next.roster.profile[ti]].name.clone();
     let def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(&statics[next.roster.profile[ti]], next, ti), statics, next, ti, true, seams.rules_epoch), statics, next, ti, seams), seams.rules_epoch);
@@ -7354,6 +7403,11 @@ pub fn reach_rescale(us: &UnitStatic, alive: i64, a_pos: &[[f64; 3]], b_pos: &[[
         .iter()
         .map(|p| (geom::dist_in(std::slice::from_ref(p), b_pos) - shave).max(0.0))
         .collect();
+    rescale_by_gaps(us, alive, &gaps, sc);
+}
+
+/// `reach_rescale`'s count over per-model gaps (inches): a weapon fires from the models whose gap is within its reach.
+fn rescale_by_gaps(us: &UnitStatic, alive: i64, gaps: &[f64], sc: &mut Scratch) {
     for (k, &i) in sc.keep.iter().enumerate() {
         let p = &us.shoot[i];
         if p.extra_attack_q > 0 {
@@ -7362,6 +7416,26 @@ pub fn reach_rescale(us: &UnitStatic, alive: i64, a_pos: &[[f64; 3]], b_pos: &[[
         let n = (gaps.iter().filter(|&&g| g <= p.range as f64 + p.reach_bonus_in).count() as i64).min(alive);
         sc.attacks[k] = effective_attacks(p.attacks, n, us.model_count);
     }
+}
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: each model of `si`'s own gap (inches) between the closest
+/// points of its base and the bases of `targets`, the no-dice reach of `member_profiles_reach` from
+/// `PENDING_EPOCH_CLOSEST_BASE_MEASURING`.
+fn model_gaps_in(state: &State, si: usize, targets: &[usize]) -> Vec<f64> {
+    let shape = |u: usize| state.roster.profile.get(u)
+        .and_then(|&p| state.profiles.list.get(p))
+        .map_or(geom::BaseShape::Round, crate::state::Profile::shape);
+    (0..state.positions[si].len())
+        .map(|k| {
+            let (pos, radius) = (&state.positions[si][k..=k], state.radii[si].get(k..=k).unwrap_or(&[]));
+            targets.iter()
+                .map(|&t| geom::edge_gap_shaped_in(
+                    pos, radius, shape(si), &state.positions[t], &state.radii[t], shape(t), DEFAULT_BASE_RADIUS_M,
+                ))
+                .fold(f64::INFINITY, f64::min)
+                .max(0.0)
+        })
+        .collect()
 }
 
 /// `member_profiles_of` plus the C02 reach rescale, per FIRING member (host and joined heroes each count their
@@ -7387,9 +7461,21 @@ pub fn member_profiles_reach(
             b_pos.extend(state.positions[h].iter().copied());
         }
     }
+    // From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` each firing model's reach runs to the closest living target base.
+    let closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
+    let mut targets = vec![ti];
+    if seams.hero_attach {
+        targets.extend(state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0));
+    }
+    let rescale = |u: &UnitStatic, mi: usize, sc: &mut Scratch| {
+        if closest {
+            rescale_by_gaps(u, state.alive[mi], &model_gaps_in(state, mi, &targets), sc);
+        } else {
+            reach_rescale(u, state.alive[mi], &state.positions[mi], &b_pos, 0.0, sc);
+        }
+    };
     if sc.fold.is_empty() {
-        let us = &statics[state.roster.profile[si]];
-        reach_rescale(us, state.alive[si], &state.positions[si], &b_pos, 0.0, sc);
+        rescale(&statics[state.roster.profile[si]], si, sc);
         return;
     }
     // Folded list: one entry per (living member, weapon) in member order, `keep` indexes into it.
@@ -7404,7 +7490,7 @@ pub fn member_profiles_reach(
             attacks: vec![0; um.shoot.len()],
             ..Default::default()
         };
-        reach_rescale(um, state.alive[mi], &state.positions[mi], &b_pos, 0.0, &mut one);
+        rescale(um, mi, &mut one);
         for (w, p) in um.shoot.iter().enumerate() {
             if let Some(k) = sc.keep.iter().position(|&x| x == idx) {
                 if p.extra_attack_q <= 0 {
@@ -8799,7 +8885,7 @@ fn strike_phase_closest(
     for (mi, _, att) in parts.iter_mut() {
         // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
         att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest;
-        if att.instinctive_hit_bonus > 0 && instinctive_applies(next, *mi, ti) {
+        if att.instinctive_hit_bonus > 0 && instinctive_applies(next, *mi, ti, seams.rules_epoch) {
             att.hit_mod += att.instinctive_hit_bonus;
         }
         // Rules 3.6 (`EPOCH_73_V36`) — Infiltrating Precision Strike: +1 to hit on the round the carrier arrived
@@ -15333,9 +15419,9 @@ fn resolve_with(
                                 let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
                                     .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
                                 att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_valid_target(&next, *mi, g.ti, |e| valid_shot_target(&next, *mi, e, fire_in));
+                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| valid_shot_target(&next, *mi, e, fire_in));
                                 if att.instinctive_hit_bonus > 0
-                                    && instinctive_applies(&next, *mi, g.ti)
+                                    && instinctive_applies(&next, *mi, g.ti, seams.rules_epoch)
                                 {
                                     att.hit_mod += att.instinctive_hit_bonus;
                                     att.instinctive_applied = att.instinctive_hit_bonus;
@@ -15778,7 +15864,7 @@ fn resolve_with(
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
                     // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
                     let charge_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                        && closest_valid_target(state, si, ti, |e| valid_charge_target(state, statics, si, e));
+                        && closest_valid_target(state, si, ti, seams.rules_epoch, |e| valid_charge_target(state, statics, si, e));
                     if let Some(li) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu) {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
