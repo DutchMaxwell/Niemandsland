@@ -2,20 +2,26 @@
 
 ### Requirement: The UI scale is previewed before it applies
 Moving the UI Scale slider (by mouse, keyboard or controller) SHALL NOT change the live UI scale or the saved
-value. While the slider's value differs from the live scale, a semi-transparent ghost of the new state SHALL fade in
-over the live UI (about 0.4 s to about half opacity), follow the slider, and let input pass through. The ghost SHALL
-show the UI laid out at the slider's scale - every panel where it will sit at that scale, anchored to its corner or
-edge, text at that size - and SHALL NOT show the board, which keeps its size. Making the ghost SHALL NOT show a
-flicker of the new scale on screen. An inline question under the slider SHALL offer Apply and Cancel.
+value. While the slider's value differs from the live scale, an inline question under the slider SHALL offer Apply
+and Cancel, and a semi-transparent ghost of the new state SHALL fade in over the live UI (about 0.4 s to about half
+opacity), follow the slider and let input pass through.
 
 #### Scenario: Dragging the slider
 - **WHEN** the player drags the UI Scale slider from 1.0x to 2.0x
 - **THEN** the live UI keeps scale 1.0x, the saved value stays 1.0 and the question reads "Apply UI scale 2.00x?"
-- **AND** the ghost shows the bottom-right dice window in the bottom-right corner at twice its size, and the board behind it unchanged
 
 #### Scenario: Cancel
 - **WHEN** the player presses Cancel or Escape while the question shows
 - **THEN** the ghost fades out, the slider returns to the live scale and nothing is saved
+
+### Requirement: The ghost shows the new layout
+The ghost SHALL show the UI laid out at the slider's scale: every panel where it will sit at that scale, anchored to
+its corner or edge, and text at that size. It SHALL NOT show the board, which keeps its size, and making it SHALL NOT
+show a flicker of the new scale on screen.
+
+#### Scenario: A corner panel at 2.0x
+- **WHEN** the player drags the UI Scale slider from 1.0x to 2.0x
+- **THEN** the ghost shows the bottom-right dice window in the bottom-right corner at twice its size, and the board behind it unchanged
 
 ### Requirement: An applied UI scale is kept only when confirmed
 Apply SHALL set and save the slider's scale and then show a "Keep this scale?" card with Keep and Revert and a
