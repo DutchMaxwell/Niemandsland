@@ -17,9 +17,11 @@ extends RefCounted
 
 ## The UI scales the audit runs at (GraphicsSettings.ui_scale, the root's content_scale_factor).
 const SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
-## The window the audit measures in, in px: the project's reference size. A headless run starts at 1280 x 720 and a
-## suite before may leave another size; the table setup sizes itself from the real window, so its layout follows it.
-const WINDOW := Vector2i(1920, 1080)
+## The windows the audit measures in, in px: the project's reference size and the smallest one the menus are drawn
+## for. The project stretches canvas items, so a 16:9 window shows the same UI units in both; what differs is what
+## a page reads from the real window: the compact forms below 800 px of height, the table setup's own size. A suite
+## before may leave another size, so the audit pins it.
+const WINDOWS: Array[Vector2i] = [Vector2i(1920, 1080), Vector2i(1280, 720)]
 ## The profile files a page may save while the audit runs (the UI scale among them), put back afterwards.
 const PROFILE_FILES: Array[String] = ["user://graphics_settings.cfg", "user://menu.cfg"]
 ## State -> the stylebox names that draw it, first existing one wins (a panel draws its "panel" as its normal).
@@ -33,11 +35,13 @@ const STATES := {
 const TOLERANCE_PX := 0.5
 
 
-## Every offender under `root` as "page | path | state | scale | side +px" (px in screen pixels at `scale`). A state is
+## Every offender under `root` as "page | window | path | state | scale | side +px" (the window as "1280x720", px in
+## screen pixels at `scale`). A state is
 ## put on the control the way the player puts it there - the pointer enters, it takes focus, the button goes down -
 ## by its own signals, with Reduce Motion on so the hover lift (UiMotion: 1.02) lands at once; then it is taken off.
 static func audit(page: String, root: Node, scale: float) -> Array[String]:
 	var out: Array[String] = []
+	var window := window_name((Engine.get_main_loop() as SceneTree).root.size)
 	var settings: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("GraphicsSettings")
 	var calm_before: bool = settings.reduce_motion if settings != null else false
 	if settings != null:
@@ -58,7 +62,8 @@ static func audit(page: String, root: Node, scale: float) -> Array[String]:
 			var over := overflow(c, box, scale)
 			_enter(c, state, false)
 			if not over.is_empty():
-				out.append("%s | %s | %s | %.1f | %s" % [page, stable_path(root, c), state, scale, _sides(over)])
+				out.append("%s | %s | %s | %s | %.1f | %s" % [page, window, stable_path(root, c), state, scale,
+						_sides(over)])
 	if settings != null:
 		settings.reduce_motion = calm_before
 	return out
@@ -224,14 +229,19 @@ static func stable_path(root: Node, c: Node) -> String:
 	return "/".join(parts) if not parts.is_empty() else str(root.name)
 
 
-## Pins the window to WINDOW and keeps what the audit changes (window, UI scale, profile files) for `unpin`.
+## The window as a finding and a known-offender line name it: "1280x720".
+static func window_name(size: Vector2i) -> String:
+	return "%dx%d" % [size.x, size.y]
+
+
+## Pins the window to the first of WINDOWS and keeps what the audit changes (window, UI scale, profile files) for `unpin`.
 static func pin(tree: SceneTree) -> Dictionary:
 	var files := {}
 	for path: String in PROFILE_FILES:
 		files[path] = FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else null
 	var kept := {"size": tree.root.size, "scale": tree.root.content_scale_factor, "ui_scale": GraphicsSettings.ui_scale,
 			"files": files}
-	tree.root.size = WINDOW
+	tree.root.size = WINDOWS[0]
 	return kept
 
 
