@@ -3723,6 +3723,18 @@ impl NmlCore {
         GString::from(nml_core::mission::secret_pick(relic, index))
     }
 
+    /// Roll/parse the defender marker count (`objectives::count_of`) and judge `placed` (`mission::defender_marker_plan`).
+    #[func]
+    fn defender_marker_plan(&self, seed: i64, count_spec: Variant, placed: i64, secret: bool) -> VarDictionary {
+        let spec = match count_spec.get_type() {
+            godot::builtin::VariantType::INT | godot::builtin::VariantType::FLOAT => serde_json::json!(plain::int(&count_spec)),
+            godot::builtin::VariantType::STRING | godot::builtin::VariantType::STRING_NAME if !plain::text(&count_spec).trim().is_empty() => serde_json::json!(plain::text(&count_spec)),
+            _ => serde_json::json!("d3+2"),
+        };
+        let c = nml_core::mission::defender_marker_plan(seed, &spec, placed, secret);
+        vdict! { "required" => c.required, "placed" => c.placed, "delta" => c.delta, "status" => c.status }
+    }
+
     /// Rounded AI target points for both Attack & Defend roles (`mission::points_advice`).
     #[func]
     fn points_advice(&self, factor: f64, human_points: i64) -> VarDictionary {
