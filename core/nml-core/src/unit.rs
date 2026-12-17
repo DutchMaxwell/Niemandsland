@@ -3217,8 +3217,12 @@ const VALIANT_FAMILY: [&str; 3] = ["Valiant", "Hold the Line", "Hive Bond"];
 /// Battle-Hardened's own "if most models in this unit have this rule" (3.6.1 skirmish text): from the skirmish texts epoch a
 /// minority of carriers lends nothing, as Valiant's majority clause already reads.
 fn battle_hardened_minority(p: &Profile, rules_epoch: u32) -> bool {
-    rule_on(rules_epoch, crate::acts::EPOCH_112_SKIRMISH_TEXTS)
-        && !rule_on_most_models(p, p.model_count.max(1), "Battle-Hardened", false)
+    battle_hardened_minority_with(rules_epoch, rule_on_most_models(p, p.model_count.max(1), "Battle-Hardened", false))
+}
+
+/// `battle_hardened_minority` with the caller's own count of "most models carry Battle-Hardened".
+fn battle_hardened_minority_with(rules_epoch: u32, bh_most: bool) -> bool {
+    rule_on(rules_epoch, crate::acts::EPOCH_112_SKIRMISH_TEXTS) && !bh_most
 }
 
 fn battle_hardened_name(rules_epoch: u32) -> Option<&'static str> {
@@ -3229,19 +3233,22 @@ fn battle_hardened_name(rules_epoch: u32) -> Option<&'static str> {
 /// `morale_bonus` over the carried family names, "Valiant" majority-gated.
 fn valiant_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32) -> i64 {
     let most = rule_on_most_models(p, p.model_count.max(1), "Valiant", false);
-    valiant_bonus_with(reg, p, rules, rules_epoch, most)
+    let bh_most = rule_on_most_models(p, p.model_count.max(1), "Battle-Hardened", false);
+    valiant_bonus_with(reg, p, rules, rules_epoch, most, bh_most)
 }
 
-/// `valiant_bonus_of` with the caller's own count of "most models carry Valiant" (the table counts each living joined
-/// hero as one model, `table_on_most`).
-fn valiant_bonus_with(reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32, valiant_most: bool) -> i64 {
+/// `valiant_bonus_of` with the caller's own counts of "most models carry Valiant" / "... Battle-Hardened" (the table
+/// counts each living joined hero as one model, `table_on_most`).
+fn valiant_bonus_with(
+    reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32, valiant_most: bool, bh_most: bool,
+) -> i64 {
     let map = reg.rules_for(&p.game_system);
     let valiant_ok = rule_on(rules_epoch, EPOCH_73_V36) && valiant_most;
     let mut best = 0;
     for name in VALIANT_FAMILY.iter().copied().chain(battle_hardened_name(rules_epoch)) {
         if !has_special_rule(rules, name) { continue; }
         if name == "Valiant" && rule_on(rules_epoch, EPOCH_73_V36) && !valiant_ok { continue; }
-        if name == "Battle-Hardened" && battle_hardened_minority(p, rules_epoch) { continue; }
+        if name == "Battle-Hardened" && battle_hardened_minority_with(rules_epoch, bh_most) { continue; }
         if let Some(e) = map.lookup(&p.faction_folder, name) {
             if e.primitive.as_deref() == Some("Banner") {
                 best = best.max(e.param_i("morale_bonus", 0));
@@ -9548,11 +9555,14 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
     } else {
         0
     };
+    // Valiant's and Battle-Hardened's "if most models in this unit have this rule": each living joined hero one model.
     let valiant_most = table_on_most(host, heroes, "Valiant");
+    let bh_most = table_on_most(host, heroes, "Battle-Hardened");
     let (mut valiant_bonus, mut morale_rating) = (0, 0);
     for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
-        valiant_bonus = valiant_bonus.max(valiant_bonus_with(reg, p, &m.p.special_rules, rules_epoch, valiant_most));
-        morale_rating = morale_rating.max(morale_rating_of(reg, p, &m.p.special_rules));
+        let mp = &m.p;
+        valiant_bonus = valiant_bonus.max(valiant_bonus_with(reg, mp, &mp.special_rules, rules_epoch, valiant_most, bh_most));
+        morale_rating = morale_rating.max(morale_rating_of(reg, mp, &mp.special_rules));
     }
     TableUnitFacts {
         melee_evasion,

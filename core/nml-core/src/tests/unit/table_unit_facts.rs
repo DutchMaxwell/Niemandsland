@@ -104,6 +104,24 @@ fn valiant_is_the_best_living_share_under_the_most_models_count() {
     assert_eq!(facts(&hardened, &[], false, crate::acts::CURRENT_RULES_EPOCH).valiant_bonus, 1);
 }
 
+/// Battle-Hardened's own "if most models in this unit have this rule" (AoF Skirmish army books 3.6.1) counts like
+/// Valiant's: each living joined hero is one model, and a hero carrier prices its share through its own profile.
+#[test]
+fn battle_hardened_needs_most_living_models_with_heroes_counted() {
+    let hardened = |alive: i64| {
+        let mut m = member(&["Battle-Hardened"], alive, &[]);
+        m.p.game_system = "aofs".into();
+        m.p.faction_folder = "mercenaries".into();
+        m
+    };
+    let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    let plain_hero = [member(&["Hero"], 1, &[])];
+    assert_eq!(facts(&hardened(1), &plain_hero, false, epoch).valiant_bonus, 0, "one of two models is not most");
+    assert_eq!(facts(&hardened(2), &plain_hero, false, epoch).valiant_bonus, 1, "two of three models");
+    let plain_host = member(&["Hero"], 1, &[]);
+    assert_eq!(facts(&plain_host, &[hardened(1), hardened(1)], false, epoch).valiant_bonus, 1, "two hero carriers of three");
+}
+
 /// The Morale(X) rating (`params.rating == "X"`, the carried X): the best of the living members, no epoch gate.
 #[test]
 fn the_morale_rating_is_the_best_living_members_x() {
