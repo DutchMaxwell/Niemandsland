@@ -1345,6 +1345,12 @@ impl NmlCore {
         nml_core::round::final_round(round, rounds_total)
     }
 
+    /// Rounds still to play including `round` (1 on the final round or beyond; `round::rounds_left`).
+    #[func]
+    fn rounds_left(&self, round: i64, rounds_total: i64) -> i64 {
+        nml_core::round::rounds_left(round, rounds_total)
+    }
+
     /// Empty when the owner may act. The host mirrors the correction to its peers.
     #[func]
     fn seat_refusal(&self, automatic: bool, on_turn: i64, owner: i64) -> VarDictionary {
@@ -4271,6 +4277,20 @@ impl NmlCore {
             drops.push(&varray![i as i64, reach].to_variant());
         }
         vdict! { "markers" => &drops, "placer" => plan.placer, "prompt" => plan.prompt }
+    }
+
+    /// Drop point for a carried marker (`mission::drop_point`): `drop_in` inches past the carrier's
+    /// first base edge toward the nearest living opposing model horizontally (`enemies_xz` packed `[x, z, ...]`).
+    #[func]
+    fn drop_point(&self, centre: Vector3, radius_m: f64, enemies_xz: PackedFloat64Array, drop_in: f64) -> Vector3 {
+        let (pairs, _) = enemies_xz.as_slice().as_chunks::<2>();
+        let p = nml_core::mission::drop_point(
+            [f64::from(centre.x), f64::from(centre.y), f64::from(centre.z)],
+            radius_m,
+            pairs,
+            drop_in,
+        );
+        Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32)
     }
 
     /// D10b: whether a mission marker walks at this round start: mobile, not destroyed, with a deploy edge, held by the
