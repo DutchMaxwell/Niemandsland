@@ -186,6 +186,13 @@ var board_underlay: Dictionary = {}:
 		board_underlay = value
 		if grid_container:
 			grid_container.queue_redraw()
+## That board's rendered top-down picture (the setup's TablePreviewRender) once it is ready; null = the schematic of
+## `board_underlay` stays as the placeholder. Drawn only, under the grid, zones and objectives.
+var board_render: Texture2D = null:
+	set(value):
+		board_render = value
+		if grid_container:
+			grid_container.queue_redraw()
 
 # Mission objectives - positions stored in 1" coordinates (Vector2 for precision)
 var mission_objectives: Array[Vector2] = []  # Positions in inches
@@ -209,8 +216,6 @@ signal marker_pick_refused
 
 # Signal to notify terrain_overlay of objectives changes
 signal objectives_changed(objectives: Array)
-## One-click table theme (S5, maintainer d7b: an entry right under "Auto-Generate Layout"); main lays it out.
-signal theme_requested(theme_id: String)
 ## The player picked another game system in the editor's "Game system" row; Main decides (it refuses while a list is on the table).
 signal system_requested(system_id: String)
 
@@ -270,7 +275,7 @@ func _ready() -> void:
 		symmetry_check.toggled.connect(_on_symmetry_toggled)
 	if autogen_button:
 		autogen_button.pressed.connect(_on_autogen_pressed)
-		_setup_theme_entry()
+		visibility_changed.connect(_refresh_terrain_labels)
 	if deployment_check:
 		deployment_check.toggled.connect(_on_deployment_toggled)
 	# File dialogs are Windows (they do not inherit this root's theme): give them the house look too
@@ -401,7 +406,6 @@ func _setup_tabs() -> void:
 	into.call(gelaende, left_panel.get_node_or_null("RotationSlider"))
 	into.call(gelaende, left_panel.get_node_or_null("SymmetryCheck"))
 	into.call(gelaende, left_panel.get_node_or_null("AutoGenButton"))
-	into.call(gelaende, left_panel.get_node_or_null("ThemeBorderlandBtn"))   # the one-click theme, right under it
 	into.call(gelaende, left_panel.get_node_or_null("StatsLabel"))
 	into.call(gelaende, left_panel.get_node_or_null("RecommendationsLabel"))
 	_build_stats_card(gelaende)
@@ -1251,31 +1255,6 @@ func _clear_terrain() -> void:
 	_selected_piece_id = -1
 	_rebuild_derived()
 	_update_modular_status()
-
-
-const THEME_ID := "ruined_borderland"
-var _theme_entry: Button = null
-
-
-func _setup_theme_entry() -> void:
-	_theme_entry = Button.new()
-	_theme_entry.name = "ThemeBorderlandBtn"
-	_theme_entry.text = "Ruined Borderland"
-	_theme_entry.custom_minimum_size = Vector2(0, HouseStyle.H_ACTION)
-	_theme_entry.pressed.connect(func() -> void: theme_requested.emit(THEME_ID))
-	autogen_button.add_sibling(_theme_entry)
-	visibility_changed.connect(_refresh_theme_entry)
-	visibility_changed.connect(_refresh_terrain_labels)
-	_refresh_theme_entry()
-
-
-## Greyed out on a table of another size (lead D11); main refuses there too.
-func _refresh_theme_entry() -> void:
-	var theme := TableTheme.load_theme(THEME_ID)
-	var fits := theme != null and theme.fits(table_size_feet)
-	_theme_entry.disabled = not fits
-	_theme_entry.tooltip_text = "One click: grassland, evening light and a whole table - Ctrl+Z takes it back" \
-		if fits else "Needs a %d x %d ft table" % [int(theme.table_feet.x), int(theme.table_feet.y)] if theme else ""
 
 
 func _on_autogen_pressed() -> void:
@@ -2336,16 +2315,18 @@ func _get_valid_cell_range() -> Rect2i:
 	var grid_dims = _calculate_grid_dimensions()
 	var half_grid = Vector2(grid_dims.x / 2.0, grid_dims.y / 2.0)
 
-	# Table size in cells (at 0° rotation)
-	var table_cells_x = int(table_size_feet.x * 12.0 / GRID_SIZE_INCHES)
-	var table_cells_y = int(table_size_feet.y * 12.0 / GRID_SIZE_INCHES)
+	# Whole cells on each side of the table centre (at 0° rotation). The same count on both sides keeps the range
+	# centred on the table, so its centre is the table centre and a mirror about it is a half turn about the table.
+	# A table that is not a whole number of 6" (a centimetre size such as 180 x 120 cm) leaves a strip narrower than
+	# one cell at both edges. The 0.0001" tolerance absorbs float error in a whole-inch size given in feet.
+	var side_cells_x := floori(table_size_feet.x * 6.0 / GRID_SIZE_INCHES + 0.0001)
+	var side_cells_y := floori(table_size_feet.y * 6.0 / GRID_SIZE_INCHES + 0.0001)
 
-	# For 0° rotation, valid cells are centered in the grid
 	# No margin - we want terrain at all valid table positions including edges
-	var min_x = int(half_grid.x) - int(table_cells_x / 2)
-	var max_x = int(half_grid.x) + int((table_cells_x + 1) / 2) - 1  # Handle odd cell counts
-	var min_y = int(half_grid.y) - int(table_cells_y / 2)
-	var max_y = int(half_grid.y) + int((table_cells_y + 1) / 2) - 1
+	var min_x = int(half_grid.x) - side_cells_x
+	var max_x = int(half_grid.x) + side_cells_x - 1
+	var min_y = int(half_grid.y) - side_cells_y
+	var max_y = int(half_grid.y) + side_cells_y - 1
 
 	# Clamp to grid bounds
 	min_x = max(0, min_x)

@@ -4,7 +4,6 @@ extends GdUnitTestSuite
 ## every id the game catalogues has a row, no row names an id that is gone, and a gf table (and a table with no
 ## system set) is offered exactly what main offers today. Red proof: delete one row, or flip a gf row to "fantasy".
 
-const THEMES_DIR := "res://assets/themes"
 const GENERATED_BOARDS := ["tiefwerk", "ruined_town"]
 const ALL := ["gf", "gff", "aof", "aofs", "aofr"]
 const GRIMDARK := ["gf", "gff"]
@@ -17,10 +16,6 @@ func before_test() -> void:
 
 ## kind -> the ids the game catalogues today (read from the code that owns each list).
 func _catalogued() -> Dictionary:
-	var themes: Array = []
-	for f in DirAccess.get_files_at(THEMES_DIR):
-		if f.ends_with(".json"):
-			themes.append(f.get_basename())
 	var hazard_looks: Array = TerrainGroupBase.BIOME_HAZARD_MODEL_BY_PREFIX.values()
 	hazard_looks.append("anti_tank_mine")
 	for look: String in TerrainGroupBase.FANTASY_HAZARD_MODEL_BY_PREFIX.values():
@@ -35,7 +30,6 @@ func _catalogued() -> Dictionary:
 		"container_look": Array(ContainersLibrary.COLOURWAYS),
 		"hazard_look": hazard_looks,
 		"stain": [BattlefieldStains.BLOOD_PANEL, BattlefieldStains.OIL_PANEL],
-		"theme": themes,
 		"generated_board": GENERATED_BOARDS,
 	}
 
@@ -92,7 +86,7 @@ func test_fantasy_tables_drop_the_grimdark_only_looks() -> void:
 
 func test_everything_else_is_offered_on_every_system() -> void:
 	var dropped := ["urban_ruins", "alien_jungle", "container_red", "container_blue", "anti_tank_mine", "carnivore_plant",
-		"oil_stain", "ruined_borderland", "tiefwerk", "ruined_town", "thorn_field", "sinkhole", "stone_circle"]   # the last three: fantasy only (step 14)
+		"oil_stain", "tiefwerk", "ruined_town", "thorn_field", "sinkhole", "stone_circle"]   # the last three: fantasy only (step 14)
 	var cat := _catalogued()
 	for kind in cat:
 		for id in cat[kind]:
@@ -100,14 +94,6 @@ func test_everything_else_is_offered_on_every_system() -> void:
 				continue
 			for system in ALL:
 				assert_bool(GameSystem.offers(kind, id, system)).override_failure_message("%s/%s on %s" % [kind, id, system]).is_true()
-
-
-func test_the_theme_is_a_battle_scale_offer() -> void:
-	# size gate exists already (TableTheme.fits): the 6 x 4 theme is a battle-scale offer, both settings.
-	for system in ["gf", "aof", "aofr"]:
-		assert_bool(GameSystem.offers("theme", "ruined_borderland", system)).is_true()
-	for system in ["gff", "aofs"]:
-		assert_bool(GameSystem.offers("theme", "ruined_borderland", system)).is_false()
 
 
 func test_generated_boards_follow_setting_and_scale_and_availability() -> void:

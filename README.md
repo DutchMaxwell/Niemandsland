@@ -61,7 +61,7 @@ What the code actually does today:
   rendered in a scaled SubViewport (see [Scaling](#scaling-conventions)); click a die to colour-tag
   it (e.g. red = Rending), with the cup composition and colours synced live in multiplayer.
 - **Measurement** — distance measuring in inches.
-- **Map layout editor** — a one-click **Ruined Borderland** table theme (6×4 ft; ruins, woods, worn paths; Ctrl+Z undoes it), top-down 3″ grid, terrain pieces (ruins / forest /
+- **Map layout editor** — top-down 3″ grid, terrain pieces (ruins / forest /
   container / dangerous), front-line + custom-polygon deployment zones, objectives,
   auto-generate, 3D overlay, save/load layouts. (On an **Automatic** table — solo or an agreed
   online room — terrain is rules-active: line of sight, cover, difficult / dangerous ground; on a

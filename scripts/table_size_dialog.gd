@@ -571,6 +571,7 @@ func _show_state(state: String) -> void:
 		return
 	var values := [_summary.System.text, "" if _no_biome_step() else _summary.Biome.text, _summary.Size.text]   # "": no row
 	_step04 = SetupLayoutStep.new() if state == "layout" else SetupOpponentStep.new()
+	_step04.mouse_filter = Control.MOUSE_FILTER_IGNORE   # the page covers the header: let the way back through
 	_step04.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	get_child(0).add_child(_step04)
 	_step04.connect("create_requested", _confirm)
@@ -882,6 +883,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_on_close()
 		get_viewport().set_input_as_handled()
 	elif visible and event is InputEventKey and event.pressed and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
+		if get_viewport().gui_get_focus_owner() is BaseButton:
+			return   # the focused button takes Enter itself (the way back among them)
 		_confirm()   # creates only when the choice is valid
 		get_viewport().set_input_as_handled()
 

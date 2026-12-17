@@ -1,12 +1,11 @@
 class_name LayoutPreview
 extends Control
 ## The picture on step 04's rail: the table top-down on a 3-inch grid, the terrain cells in the layout editor's own
-## colours; for the ready-made table the theme's picture; for a generated board (GEN-18) its levels top-down, its cover
-## cells and ladders. Over it, in both views of its Terrain / Zones toggle, the deployment zones and the objectives'
-## seize rings exactly where and as large as the table's overlay will place them (`setup_shapes`).
+## colours; for a generated board (GEN-18) its levels top-down, its cover cells and ladders. Over it, in both views
+## of its Terrain / Zones toggle, the deployment zones and the objectives' seize rings exactly where and as large as
+## the table's overlay will place them (`setup_shapes`).
 ## Draws from a SetupLayout and redraws on its `changed`.
 
-const THEME_PICTURE := "res://assets/whats_new/borderland.webp"
 const INCH := 12.0
 const GRID := 3.0
 const EditorGrid := preload("res://scripts/map_layout_grid.gd")
@@ -162,8 +161,6 @@ func _draw() -> void:
 	var picture := renderer.picture(layout.preview_spec()) if renderer != null else null   # asked in both views: ready on the switch
 	if view == View.ZONES:
 		_draw_grid(board, feet)
-	elif layout.way == "theme":
-		draw_texture_rect(load(THEME_PICTURE), board, false)
 	elif picture != null:
 		shows_render = true
 		_draw_render(picture, board, feet)

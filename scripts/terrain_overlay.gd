@@ -1778,7 +1778,7 @@ func _create_objective_token(pos: Vector3, number: int, fill_color: Color, borde
 	label_3d.outline_size = 8
 	label_3d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label_3d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label_3d.no_depth_test = true  # Always visible
+	label_3d.no_depth_test = false  # terrain hides the number like the token; the lift keeps it off the token top
 	label_3d.shaded = false
 	container.add_child(label_3d)
 
@@ -2024,12 +2024,14 @@ func _add_wall_corner_pieces(wall_segments: Array, grid_dims: Vector2i, cell_siz
 			var half := corner_size / 2.0
 			var post_mat := _ruin_panel_material("solid_a", false, corner_inches / GRID_SIZE_INCHES, 0.0)
 			var side := Vector2(corner_size, post_height)
-			_add_shell_quad(body, side, Vector3(0, y_mid, half), Vector3.ZERO, post_mat)
-			_add_shell_quad(body, side, Vector3(0, y_mid, -half), Vector3.ZERO, post_mat)
-			_add_shell_quad(body, side, Vector3(half, y_mid, 0), Vector3(0, PI / 2.0, 0), post_mat)
-			_add_shell_quad(body, side, Vector3(-half, y_mid, 0), Vector3(0, PI / 2.0, 0), post_mat)
-			_add_shell_quad(body, Vector2(corner_size, corner_size),
+			var batch := RuinShellBatch.new()
+			batch.add_quad(side, Vector3(0, y_mid, half), Vector3.ZERO, post_mat)
+			batch.add_quad(side, Vector3(0, y_mid, -half), Vector3.ZERO, post_mat)
+			batch.add_quad(side, Vector3(half, y_mid, 0), Vector3(0, PI / 2.0, 0), post_mat)
+			batch.add_quad(side, Vector3(-half, y_mid, 0), Vector3(0, PI / 2.0, 0), post_mat)
+			batch.add_quad(Vector2(corner_size, corner_size),
 					Vector3(0, post_height - Z_FIGHT_OFFSET, 0), Vector3(-PI / 2.0, 0, 0), post_mat)
+			batch.build(body)
 		else:
 			var mesh_instance := MeshInstance3D.new()
 			var box := BoxMesh.new()
@@ -2185,10 +2187,13 @@ func _create_shell_wall(segment: Dictionary, length_inches: float, cap_neg_x: bo
 	var face := _ruin_panel_material(panel, mirrored, u_width, u_offset)
 
 	var y_mid := height / 2.0 - Z_FIGHT_OFFSET
-	_add_shell_quad(body, Vector2(width, height), Vector3(0, y_mid, thickness / 2.0), Vector3.ZERO, face)
-	_add_shell_quad(body, Vector2(width, height), Vector3(0, y_mid, -thickness / 2.0), Vector3.ZERO, face)
-	_add_shell_caps(body, panel, mirrored, u_width, u_offset, width, height, thickness, cap_neg_x, cap_pos_x)
-	_add_shell_reveals(body, panel, mirrored, u_width, u_offset, width, height, thickness)
+	# All faces go into one mesh per material (RuinShellBatch): one draw call per material, not per face.
+	var batch := RuinShellBatch.new()
+	batch.add_quad(Vector2(width, height), Vector3(0, y_mid, thickness / 2.0), Vector3.ZERO, face)
+	batch.add_quad(Vector2(width, height), Vector3(0, y_mid, -thickness / 2.0), Vector3.ZERO, face)
+	_add_shell_caps(batch, panel, mirrored, u_width, u_offset, width, height, thickness, cap_neg_x, cap_pos_x)
+	_add_shell_reveals(batch, panel, mirrored, u_width, u_offset, width, height, thickness)
+	batch.build(body)
 
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -2205,7 +2210,7 @@ func _create_shell_wall(segment: Dictionary, length_inches: float, cap_neg_x: bo
 ## the stones themselves — never a lid floating at full height), vertical risers closing
 ## every step, and a stone end face where a wall end is FREE (not continued by a
 ## neighbour or covered by a corner post).
-func _add_shell_caps(body: Node3D, panel: String, mirrored: bool, u_width: float, u_offset: float, width: float, height: float, thickness: float, cap_neg_x: bool, cap_pos_x: bool) -> void:
+func _add_shell_caps(batch: RuinShellBatch, panel: String, mirrored: bool, u_width: float, u_offset: float, width: float, height: float, thickness: float, cap_neg_x: bool, cap_pos_x: bool) -> void:
 	var profile := _ruin_panel_profile(panel)
 	# Profile strips covering this wall's texture slice, mapped into local-x order.
 	var strips: Array[Dictionary] = []
@@ -2244,26 +2249,26 @@ func _add_shell_caps(body: Node3D, panel: String, mirrored: bool, u_width: float
 		if run.h > RUIN_MIN_CAP_FRAC and run_w > 0.001:
 			var cap_mat := _ruin_panel_material("solid_a", false, u_width * run_w / width,
 					u_offset + (run.x0 + width / 2.0) / width * u_width)
-			_add_shell_quad(body, Vector2(run_w, thickness),
+			batch.add_quad(Vector2(run_w, thickness),
 					Vector3((run.x0 + run.x1) / 2.0, run.h * height - Z_FIGHT_OFFSET, 0),
 					Vector3(-PI / 2.0, 0, 0), cap_mat)
 		# Riser at this run's leading edge; at the very start only when the end is free.
 		if (i > 0 or cap_neg_x) and absf(run.h - previous_h) > RUIN_CAP_MERGE_FRAC:
-			_add_shell_end_face(body, run.x0, minf(previous_h, run.h), maxf(previous_h, run.h),
+			_add_shell_end_face(batch, run.x0, minf(previous_h, run.h), maxf(previous_h, run.h),
 					height, thickness, u_width, u_offset, width)
 		previous_h = run.h
 	if cap_pos_x and previous_h > RUIN_MIN_CAP_FRAC:
-		_add_shell_end_face(body, runs[-1].x1, 0.0, previous_h, height, thickness, u_width, u_offset, width)
+		_add_shell_end_face(batch, runs[-1].x1, 0.0, previous_h, height, thickness, u_width, u_offset, width)
 
 
 ## One vertical stone face across the wall thickness (step riser, free end, window jamb).
-func _add_shell_end_face(body: Node3D, x: float, lo_frac: float, hi_frac: float, height: float, thickness: float, u_width: float, u_offset: float, width: float) -> void:
+func _add_shell_end_face(batch: RuinShellBatch, x: float, lo_frac: float, hi_frac: float, height: float, thickness: float, u_width: float, u_offset: float, width: float) -> void:
 	var face_h := (hi_frac - lo_frac) * height
 	var face_u_width := u_width * thickness / width
 	var face_u_offset := clampf(u_offset + (x + width / 2.0) / width * u_width - face_u_width / 2.0,
 			0.0, 1.0 - face_u_width)
 	var mat := _ruin_panel_material("solid_a", false, face_u_width, face_u_offset)
-	_add_shell_quad(body, Vector2(thickness, face_h),
+	batch.add_quad(Vector2(thickness, face_h),
 			Vector3(x, (lo_frac + hi_frac) / 2.0 * height - Z_FIGHT_OFFSET, 0),
 			Vector3(0, PI / 2.0, 0), mat)
 
@@ -2271,7 +2276,7 @@ func _add_shell_end_face(body: Node3D, x: float, lo_frac: float, hi_frac: float,
 ## Line interior see-through openings (gothic window lights, doorway slots) with stone
 ## reveal faces — jambs, head and sill — so the opening reads as a thick wall, not as a
 ## hollow two-plane shell.
-func _add_shell_reveals(body: Node3D, panel: String, mirrored: bool, u_width: float, u_offset: float, width: float, height: float, thickness: float) -> void:
+func _add_shell_reveals(batch: RuinShellBatch, panel: String, mirrored: bool, u_width: float, u_offset: float, width: float, height: float, thickness: float) -> void:
 	for rect: Rect2 in _ruin_panel_hole_list(panel):
 		var lo := maxf(rect.position.x, u_offset)
 		var hi := minf(rect.end.x, u_offset + u_width)
@@ -2286,16 +2291,16 @@ func _add_shell_reveals(body: Node3D, panel: String, mirrored: bool, u_width: fl
 		var top_frac := 1.0 - rect.position.y
 		var bottom_frac := 1.0 - rect.end.y
 		# Jambs left/right.
-		_add_shell_end_face(body, x0, bottom_frac, top_frac, height, thickness, u_width, u_offset, width)
-		_add_shell_end_face(body, x1, bottom_frac, top_frac, height, thickness, u_width, u_offset, width)
+		_add_shell_end_face(batch, x0, bottom_frac, top_frac, height, thickness, u_width, u_offset, width)
+		_add_shell_end_face(batch, x1, bottom_frac, top_frac, height, thickness, u_width, u_offset, width)
 		# Head + sill.
 		var span := x1 - x0
 		var cap_mat := _ruin_panel_material("solid_a", false, u_width * span / width,
 				u_offset + (x0 + width / 2.0) / width * u_width)
-		_add_shell_quad(body, Vector2(span, thickness),
+		batch.add_quad(Vector2(span, thickness),
 				Vector3((x0 + x1) / 2.0, top_frac * height - Z_FIGHT_OFFSET, 0),
 				Vector3(-PI / 2.0, 0, 0), cap_mat)
-		_add_shell_quad(body, Vector2(span, thickness),
+		batch.add_quad(Vector2(span, thickness),
 				Vector3((x0 + x1) / 2.0, bottom_frac * height + Z_FIGHT_OFFSET, 0),
 				Vector3(-PI / 2.0, 0, 0), cap_mat)
 
@@ -2839,6 +2844,15 @@ func _ruin_panel_material(panel: String, mirrored: bool, u_width: float, u_offse
 	var u_off := (u_offset + u_width) if mirrored else u_offset
 	mat.uv1_scale = Vector3(u_scale, 1.0, 1.0)
 	mat.uv1_offset = Vector3(u_off, 0.0, 0.0)
+	# The batched wall bakes this UV transform into its faces and draws them with the panel's
+	# untransformed base material, shared by every slice of the panel (RuinShellBatch).
+	var base_key := "%s|base" % themed
+	if not _ruin_panel_materials.has(base_key):
+		var base: StandardMaterial3D = mat.duplicate()
+		base.uv1_scale = Vector3.ONE
+		base.uv1_offset = Vector3.ZERO
+		_ruin_panel_materials[base_key] = base
+	mat.set_meta(RuinShellBatch.BASE_META, _ruin_panel_materials[base_key])
 	_ruin_panel_materials[key] = mat
 	return mat
 
