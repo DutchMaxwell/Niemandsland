@@ -363,10 +363,10 @@ func test_mods_for_legacy_roles_ignore_nml006_records() -> void:
 	assert_int(AiSpell.mods_for(_mods_nml006(), "defense", false).size()).is_equal(0)
 
 
-# === grant_facet — the facet a granted rule name maps to (GRANT_FACETS + its scope suffixes) ===
+# === grant_facet — the facet a granted rule name maps to (the core bridge flag, priced by PRICED_GRANT_FACETS) ===
 
 func test_grant_facet_maps_only_the_facets_the_ev_chain_reads() -> void:
-	# Every GRANT_FACETS entry names a facet profile_ev already reads for a NATIVE weapon rule — a
+	# Every PRICED_GRANT_FACETS entry names a facet profile_ev already reads for a NATIVE weapon rule — a
 	# granted rule is worth exactly what that facet is worth, no extra valuation invented here.
 	assert_str(AiSpell.grant_facet("Furious")).is_equal("furious")
 	assert_str(AiSpell.grant_facet("Relentless")).is_equal("relentless")
