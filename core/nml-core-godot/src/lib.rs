@@ -4427,6 +4427,20 @@ impl NmlCore {
         out
     }
 
+    /// `SoloController.active_mod_net_of`: the net of a unit's live spell records (`mods::table_net`), the same effect
+    /// once. `{"hit", "def", "morale"}` as ints, `{"range_in", "advance", "rush"}` as inches; a non-dictionary entry is
+    /// skipped. The rule is the core's; this only converts.
+    #[func]
+    fn spell_net(&self, records: Variant) -> VarDictionary {
+        let recs: Vec<_> = plain::any_array(&records).iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok().map(|d| (plain::table_mod(&d), v)))
+            .filter_map(|(m, v)| mvcall::flat(&v).as_object().cloned().map(|o| (m, o)))
+            .collect();
+        let n = nml_core::mods::table_net(&recs);
+        vdict! { "hit" => n.hit, "def" => n.def, "morale" => n.morale, "range_in" => n.range_in as f64,
+            "advance" => n.advance as f64, "rush" => n.rush as f64 }
+    }
+
     /// Whether this human activation spends the chain's once-only speed records.
     #[func]
     fn spend_moved_speed_once(&self, current_round: i64, moved_round: i64) -> bool {
