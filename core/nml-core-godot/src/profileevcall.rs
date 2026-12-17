@@ -44,4 +44,45 @@ impl NmlCore {
             u32::try_from(rules_epoch).unwrap_or(0),
         )
     }
+
+    /// The expected wounds of a unit's shooting at `dist_in` inches (`profile_ev::estimate_shoot_ev`).
+    #[func]
+    fn ai_shoot_ev(&self, profiles: VarArray, att: VarDictionary, def_ctx: VarDictionary, dist_in: f64,
+            rules_epoch: i64) -> f64 {
+        nml_core::profile_ev::estimate_shoot_ev(&profiles_of(&profiles), &crate::estimatecall::fields_of(&att),
+            &crate::estimatecall::fields_of(&def_ctx), dist_in, epoch(rules_epoch))
+    }
+
+    /// The expected wounds of a unit's melee turn, with the charge's Impact when `charging`
+    /// (`profile_ev::estimate_melee_ev`).
+    #[func]
+    fn ai_melee_ev(&self, profiles: VarArray, att: VarDictionary, def_ctx: VarDictionary, charging: bool,
+            charge_dist_in: f64, rules_epoch: i64) -> f64 {
+        nml_core::profile_ev::estimate_melee_ev(&profiles_of(&profiles), &crate::estimatecall::fields_of(&att),
+            &crate::estimatecall::fields_of(&def_ctx), charging, charge_dist_in, epoch(rules_epoch))
+    }
+
+    /// The expected Ravage wounds of a melee turn (`profile_ev::estimate_ravage_ev`).
+    #[func]
+    fn ai_ravage_ev(&self, att: VarDictionary, def_ctx: VarDictionary, rules_epoch: i64) -> f64 {
+        nml_core::profile_ev::estimate_ravage_ev(&crate::estimatecall::fields_of(&att),
+            &crate::estimatecall::fields_of(&def_ctx), epoch(rules_epoch))
+    }
+
+    /// The expected Impact wounds of a charge (`profile_ev::estimate_impact_ev`).
+    #[func]
+    fn ai_impact_ev(&self, att: VarDictionary, def_ctx: VarDictionary, rules_epoch: i64) -> f64 {
+        nml_core::profile_ev::estimate_impact_ev(&crate::estimatecall::fields_of(&att),
+            &crate::estimatecall::fields_of(&def_ctx), epoch(rules_epoch))
+    }
+}
+
+/// The table's profile list; an entry that is not a dictionary is skipped, as the table's loop would fail on it.
+fn profiles_of(profiles: &VarArray) -> Vec<nml_core::estimate::Fields> {
+    profiles.iter_shared().filter_map(|v| v.try_to::<VarDictionary>().ok())
+        .map(|d| crate::estimatecall::fields_of(&d)).collect()
+}
+
+fn epoch(rules_epoch: i64) -> u32 {
+    u32::try_from(rules_epoch).unwrap_or(0)
 }

@@ -554,48 +554,23 @@ static func versatile_best_mode(hit_target: int, defense: int, ap: int, bane: bo
 ## Expected wounds of a unit's SHOOTING at `dist_in`: every ranged profile that reaches (AiShooting
 ## profiles carry their range) fires per the split-fire grouping — totals are additive.
 static func shoot_ev(profiles: Array, att: Dictionary, def_ctx: Dictionary, dist_in: float) -> float:
-	var total := 0.0
-	var shrouded: bool = bool(def_ctx.get("ranged_shrouding", false))
-	for p in profiles:
-		var profile := p as Dictionary
-		# Ranged Shrouding on the DEFENDER shortens every profile's working range (-6" min 6") before
-		# the in-range gate — so the AI never counts EV a shrouded target's denial would deny.
-		var reach: float = core.combat_shrouded_reach(float(profile.get("range", 0)),
-			core.combat_shroud_range_penalty_in(), core.combat_shroud_floor_in()) if shrouded \
-			else float(profile.get("range", 0))
-		if reach >= ceilf(dist_in) and int(profile.get("range", 0)) > 0:
-			total += profile_ev(profile, att, def_ctx, dist_in, false)
-	return total
+	## The core answers (`NmlCore.ai_shoot_ev`, profile_ev.rs over combat.rs `shoot_ev`).
+	return core.ai_shoot_ev(profiles, att, def_ctx, dist_in, AiActRecorder.rules_epoch)
 
 
 ## Expected wounds of a unit's MELEE strikes (all melee profiles; `charging` enables Furious/Thrust),
 ## plus the charge's Impact hits when charging.
 static func melee_ev(profiles: Array, att: Dictionary, def_ctx: Dictionary, charging: bool,
 		charge_dist_in: float = 0.0) -> float:
-	var total := 0.0
-	for p in profiles:
-		var profile := p as Dictionary
-		if int(profile.get("range", 0)) <= 0:
-			total += profile_ev(profile, att, def_ctx, charge_dist_in if charging else 0.0, charging)
-	if charging:
-		total += impact_ev(att, def_ctx)
-	total += ravage_ev(att, def_ctx)   # every melee turn, not just charges ("turn to attack in melee")
-	return total
+	## The core answers (`NmlCore.ai_melee_ev`, profile_ev.rs over combat.rs `profile_ev`, `impact_ev`, `ravage_ev`).
+	return core.ai_melee_ev(profiles, att, def_ctx, charging, charge_dist_in, AiActRecorder.rules_epoch)
 
 
 ## Expected Ravage(X) wounds of a melee turn (army-book rule): X dice per alive bearer model, each 6+
 ## one DIRECT wound — no hit roll, no save; only Regeneration thins it (no bypass clause).
 static func ravage_ev(att: Dictionary, def_ctx: Dictionary) -> float:
-	# MEL-11 (rules 3.6): a Fatigued attacker rolls no Ravage (the core zeroes it in `ctx_of_melee`).
-	if bool(att.get("fatigued", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return 0.0
-	var dice := int(att.get("ravage", 0)) * maxi(int(att.get("models", 0)), 0)
-	if dice <= 0:
-		return 0.0
-	var wounds: float = float(dice) * core.combat_success_chance(core.combat_ravage_wound_target())
-	if bool(def_ctx.get("regeneration", false)):
-		wounds *= 1.0 - core.combat_success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
-	return wounds
+	## The core answers (`NmlCore.ai_ravage_ev`, profile_ev.rs over combat.rs `ravage_ev`).
+	return core.ai_ravage_ev(att, def_ctx, AiActRecorder.rules_epoch)
 
 
 ## Expected Impact wounds of a charge (GF/AoF Core Rules v3.6.1, Impact): X dice per charging model
@@ -608,32 +583,9 @@ static func ravage_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 ## (`PENDING_EPOCH_FATIGUED_IMPACT_EV`, 161): a Fatigued charger rolls no Impact or Heavy Impact
 ## dice; below 161 the legacy estimate stays.
 static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
-	if bool(att.get("fatigued", false)) and AiActRecorder.rules_epoch >= AiActRecorder.PENDING_EPOCH_FATIGUED_IMPACT_EV:
-		return 0.0
-	var models := maxi(int(att.get("models", 0)), 0)
-	var brace := int(def_ctx.get("brace_models", 0))
-	if bool(def_ctx.get("fatigued", false)):
-		brace = 0
-	var counter := brace
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		counter += int(def_ctx.get("counter_models", 0))
-	var heavy_raw := int(att.get("heavy_impact", 0)) * models
-	var heavy_cut := mini(counter, heavy_raw)
-	var heavy_dice := heavy_raw - heavy_cut
-	var dice: int = core.combat_impact_total_dice(int(att.get("impact", 0)), models, counter - heavy_cut)
-	if dice + heavy_dice <= 0:
-		return 0.0
-	var p_hit: float = core.combat_success_chance(core.combat_impact_hit_target())
-	var defense: int = core.combat_shielded_defense(int(def_ctx.get("defense", 4)), bool(def_ctx.get("shielded", false)))
-	# Rules 3.6 (maintainer ruling): Parry reduces the hits of ordinary melee attacks only, so Impact hits
-	# (the Heavy Impact pool too) go straight to the saves. The table's dice path never parried them.
-	var plain_hits := float(dice) * p_hit
-	var heavy_hits := float(heavy_dice) * p_hit
-	var wounds := plain_hits * (1.0 - block_chance(defense, 0, false)) \
-		+ heavy_hits * (1.0 - block_chance(defense, 1, false))
-	if bool(def_ctx.get("regeneration", false)):
-		wounds *= 1.0 - core.combat_success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
-	return wounds
+	## The core answers (`NmlCore.ai_impact_ev`, profile_ev.rs over combat.rs `impact_ev`), with the table's
+	## estimate readings kept: Brace cuts `brace_models` dice, and Impact hits are never parried.
+	return core.ai_impact_ev(att, def_ctx, AiActRecorder.rules_epoch)
 
 
 ## The charge matchup score for a TIE-BREAK between equally-valid charge targets: expected wounds we
