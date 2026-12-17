@@ -16,8 +16,36 @@ static func style(column: ScrollContainer, sections: Array, danger: Array) -> vo
 	# and using the translucent panel as an alpha mask dims every row.
 	column.draw.connect(RenderingServer.canvas_item_set_clip.bind(column.get_canvas_item(), true))
 	column.add_theme_stylebox_override(&"panel", HouseStyle.theme().get_stylebox(&"panel", HouseStyle.PANEL_VARIANT))
+	_centre_scrollbar(column)
 	for box: Variant in sections:
 		section(box as VBoxContainer, danger)
+
+
+## Centres the column's drawn scrollbar in the gap between the menu lines and the panel's outer edge.
+## The engine puts the bar flush against the content, inside the panel's right padding (px, canvas
+## units). Half of that padding moves into the bar: its track grows by `half` on the left and the grabber
+## is drawn `half` inside its rect (a negative expand margin), so the lines keep their width and the space
+## left of the inset counts as bar to grab.
+static func _centre_scrollbar(column: ScrollContainer) -> void:
+	var panel := column.get_theme_stylebox(&"panel").duplicate() as StyleBox
+	var half := roundf(panel.content_margin_right / 2.0)
+	if half <= 0.0:
+		push_warning("GameMenu: the column's panel has no right padding to centre the scrollbar in")
+		return
+	panel.content_margin_right -= half
+	column.add_theme_stylebox_override(&"panel", panel)
+	var bar := column.get_v_scroll_bar()
+	var track := bar.get_theme_stylebox(&"scroll").duplicate() as StyleBox
+	track.content_margin_left = maxf(track.content_margin_left, 0.0) + half
+	bar.add_theme_stylebox_override(&"scroll", track)
+	for item: StringName in [&"grabber", &"grabber_highlight", &"grabber_pressed"]:
+		var grabber := bar.get_theme_stylebox(item)
+		if not grabber is StyleBoxFlat:
+			push_warning("GameMenu: scrollbar %s is not a StyleBoxFlat, drawn uncentred" % item)
+			continue
+		var inset := grabber.duplicate() as StyleBoxFlat
+		inset.expand_margin_left = -half
+		bar.add_theme_stylebox_override(item, inset)
 
 
 ## Dresses one section (a VBox of labels and buttons; a section that rebuilds itself calls this again):
