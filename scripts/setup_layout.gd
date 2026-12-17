@@ -56,10 +56,12 @@ func _on_editor_closed() -> void:
 	changed.emit()
 
 
-## The setup's table size and game system; a generated layout is laid out again for a new size, a loaded or
-## edited one falls back to the default way with its note.
+## The setup's table size and game system; a generated layout is laid out again for a new size or system (the same
+## size and system, as a unit switch hands over, keep it), a loaded or edited one falls back to the default way with
+## its note.
 func set_table(size_feet: Vector2, system_id: String) -> void:
 	var resized: bool = editor.table_size_feet != size_feet
+	var same_table := not resized and system_id == system
 	system = system_id
 	editor.set_table_size(size_feet)
 	editor.set_game_system(system_id, "Chosen in step 01")
@@ -78,7 +80,7 @@ func set_table(size_feet: Vector2, system_id: String) -> void:
 	elif way in ["file", "edited"] and resized:   # the editor's set_table_size has just wiped its map
 		way = DEFAULT_WAY
 		note = "The layout was made for another table size."
-	if way == "generated":
+	if way == "generated" and not same_table:
 		generate()
 	else:
 		changed.emit()

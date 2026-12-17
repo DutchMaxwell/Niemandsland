@@ -2336,16 +2336,18 @@ func _get_valid_cell_range() -> Rect2i:
 	var grid_dims = _calculate_grid_dimensions()
 	var half_grid = Vector2(grid_dims.x / 2.0, grid_dims.y / 2.0)
 
-	# Table size in cells (at 0° rotation)
-	var table_cells_x = int(table_size_feet.x * 12.0 / GRID_SIZE_INCHES)
-	var table_cells_y = int(table_size_feet.y * 12.0 / GRID_SIZE_INCHES)
+	# Whole cells on each side of the table centre (at 0° rotation). The same count on both sides keeps the range
+	# centred on the table, so its centre is the table centre and a mirror about it is a half turn about the table.
+	# A table that is not a whole number of 6" (a centimetre size such as 180 x 120 cm) leaves a strip narrower than
+	# one cell at both edges. The 0.0001" tolerance absorbs float error in a whole-inch size given in feet.
+	var side_cells_x := floori(table_size_feet.x * 6.0 / GRID_SIZE_INCHES + 0.0001)
+	var side_cells_y := floori(table_size_feet.y * 6.0 / GRID_SIZE_INCHES + 0.0001)
 
-	# For 0° rotation, valid cells are centered in the grid
 	# No margin - we want terrain at all valid table positions including edges
-	var min_x = int(half_grid.x) - int(table_cells_x / 2)
-	var max_x = int(half_grid.x) + int((table_cells_x + 1) / 2) - 1  # Handle odd cell counts
-	var min_y = int(half_grid.y) - int(table_cells_y / 2)
-	var max_y = int(half_grid.y) + int((table_cells_y + 1) / 2) - 1
+	var min_x = int(half_grid.x) - side_cells_x
+	var max_x = int(half_grid.x) + side_cells_x - 1
+	var min_y = int(half_grid.y) - side_cells_y
+	var max_y = int(half_grid.y) + side_cells_y - 1
 
 	# Clamp to grid bounds
 	min_x = max(0, min_x)
