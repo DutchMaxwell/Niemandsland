@@ -31,6 +31,44 @@ pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     d
 }
 
+/// `deployment::can_embark` over the caller's dictionary query: `{capacity, destroyed, same_unit, friendly,
+/// unit_riding, transport_riding, unit_spaces, used_spaces}`. Returns `{ok, code, need, free, capacity}` (plus
+/// `free_after` when `ok` is true).
+pub fn can_embark(query: &VarDictionary) -> VarDictionary {
+    let int = |k: &str| query.get(k).map_or(0, |v| crate::plain::int(&v));
+    let flag = |k: &str| query.get(k).is_some_and(|v| crate::plain::flag(&v));
+    let check = deployment::EmbarkCheck {
+        transport_capacity: int("capacity"),
+        transport_destroyed: flag("destroyed"),
+        same_unit: flag("same_unit"),
+        friendly: flag("friendly"),
+        unit_riding: flag("unit_riding"),
+        transport_riding: flag("transport_riding"),
+        unit_spaces: int("unit_spaces"),
+        transport_used_spaces: int("used_spaces"),
+    };
+    let free = check.transport_capacity - check.transport_used_spaces;
+    let mut d = VarDictionary::new();
+    match deployment::can_embark(&check) {
+        Ok(free_after) => {
+            d.set("ok", true);
+            d.set("code", "");
+            d.set("need", check.unit_spaces);
+            d.set("free", free);
+            d.set("free_after", free_after);
+            d.set("capacity", check.transport_capacity);
+        }
+        Err(why) => {
+            d.set("ok", false);
+            d.set("code", why.code());
+            d.set("need", check.unit_spaces);
+            d.set("free", free);
+            d.set("capacity", check.transport_capacity);
+        }
+    }
+    d
+}
+
 /// One `deploy_side_units` row: the six deployment columns, optionally followed by the Ambush set-aside pair
 /// `[ambush, deployed]` (absent = no reserve claim).
 #[derive(Deserialize)]
