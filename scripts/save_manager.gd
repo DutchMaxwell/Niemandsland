@@ -952,29 +952,14 @@ static func get_default_save_dir() -> String:
 	return dir
 
 
-## Newest .nml save in a directory (default: the standard save dir), for the menu's
-## CONTINUE entry. Returns {} when none exist, else { "path", "name", "modified_unix" }.
+## Continue offers the newest save the loader accepts, or no card if every save is refused.
 static func latest_save_info(dir_path: String = "") -> Dictionary:
-	var dir := dir_path if not dir_path.is_empty() else get_default_save_dir()
-	var best_path := ""
-	var best_time := 0
-	for file in DirAccess.get_files_at(dir):
-		if not file.to_lower().ends_with(".nml"):
-			continue
-		var path := dir.path_join(file)
-		var modified := FileAccess.get_modified_time(path)
-		if modified > best_time:
-			best_time = modified
-			best_path = path
-	if best_path.is_empty():
-		return {}
-	var info := {
-		"path": best_path,
-		"name": best_path.get_file().get_basename(),
-		"modified_unix": best_time,
-	}
-	info.merge(save_facts(best_path))
-	return info
+	for info: Dictionary in list_saves(dir_path):
+		var result := read_save(info["path"])
+		if result["code"] == OK:
+			info.merge(_save_facts_from_state(result["state"]))
+			return info
+	return {}
 
 
 ## Every .nml save of a directory (default: the standard save dir), newest first, for the menu's
@@ -997,7 +982,7 @@ static func list_saves(dir_path: String = "") -> Array[Dictionary]:
 	return saves
 
 
-## What the menu's Continue card tells about a save, read from its plain JSON: { "system", "round", "biome",
+## What the save browser tells about a save, read from its plain JSON: { "system", "round", "biome",
 ## "size_feet" }, each only when the save holds it. A file above `max_bytes` or one that does not parse
 ## leaves them all out.
 static func save_facts(path: String, max_bytes: int = 8 * 1024 * 1024) -> Dictionary:
@@ -1005,8 +990,10 @@ static func save_facts(path: String, max_bytes: int = 8 * 1024 * 1024) -> Dictio
 	if file == null or file.get_length() > max_bytes:
 		return {}
 	var state: Variant = JSON.parse_string(file.get_as_text())
-	if state is not Dictionary:
-		return {}
+	return _save_facts_from_state(state) if state is Dictionary else {}
+
+
+static func _save_facts_from_state(state: Dictionary) -> Dictionary:
 	var facts := {}
 	var game_state: Variant = state.get("game_state", {})
 	if game_state is Dictionary:

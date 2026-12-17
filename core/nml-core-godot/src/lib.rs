@@ -43,6 +43,7 @@ mod roundcall;
 mod arrivecall;
 mod deploycall;
 mod sightcall;
+mod spellcall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -3278,6 +3279,20 @@ impl NmlCore {
         out
     }
 
+    /// Living model indices in removal order (`nml_core::casualty::casualty_order_models`, GF/AoF 3.6.1 pp.1-2).
+    #[func]
+    fn casualty_order(&self, models: VarArray, rules_epoch: i64) -> PackedInt64Array {
+        let ep = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::casualty::casualty_order_models(&casualty_models_of(&models), ep).into_iter().map(|i| i as i64).collect()
+    }
+
+    /// Model index of the attacker's Takedown pick (`nml_core::casualty::attacker_pick_models`, GF/AoF 3.6.1 p.2), or -1.
+    #[func]
+    fn attacker_pick_model(&self, models: VarArray, rules_epoch: i64) -> i64 {
+        let ep = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::casualty::attacker_pick_models(&casualty_models_of(&models), ep).map_or(-1, |i| i as i64)
+    }
+
     /// The table's casualty order with the survivors' chain kept (`SoloController.chain_casualty_order`):
     /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm]...] (the host's group,
     /// joined heroes included), "order": [slot...] (the value order), "forced": [slot...] (wounded Tough bodies),
@@ -4412,6 +4427,20 @@ impl NmlCore {
         out
     }
 
+    /// `SoloController.active_mod_net_of`: the net of a unit's live spell records (`mods::table_net`), the same effect
+    /// once. `{"hit", "def", "morale"}` as ints, `{"range_in", "advance", "rush"}` as inches; a non-dictionary entry is
+    /// skipped. The rule is the core's; this only converts.
+    #[func]
+    fn spell_net(&self, records: Variant) -> VarDictionary {
+        let recs: Vec<_> = plain::any_array(&records).iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok().map(|d| (plain::table_mod(&d), v)))
+            .filter_map(|(m, v)| mvcall::flat(&v).as_object().cloned().map(|o| (m, o)))
+            .collect();
+        let n = nml_core::mods::table_net(&recs);
+        vdict! { "hit" => n.hit, "def" => n.def, "morale" => n.morale, "range_in" => n.range_in as f64,
+            "advance" => n.advance as f64, "rush" => n.rush as f64 }
+    }
+
     /// Whether this human activation spends the chain's once-only speed records.
     #[func]
     fn spend_moved_speed_once(&self, current_round: i64, moved_round: i64) -> bool {
@@ -4474,6 +4503,28 @@ impl NmlCore {
     #[func]
     fn spell_bridge_flag(&self, grant: GString) -> GString {
         GString::from(nml_core::mods::bridge_flag(&grant.to_string()))
+    }
+
+    /// `AiSpell.spell_facets`: what a damage spell's weapon-rule tokens grant at `rules_epoch` (`spell::spell_facets`; GF
+    /// 3.6.1 p.2 AP(X), Bane, Blast(X), Deadly(X)), as the estimate's facet dictionary. Unknown tokens grant nothing.
+    #[func]
+    fn spell_facets(&self, weapon_rules: godot::builtin::AnyArray, rules_epoch: i64) -> VarDictionary {
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        spellcall::facets_dict(&nml_core::spell::spell_facets(&any_rule_names(&weapon_rules), epoch))
+    }
+
+    /// `AiSpell.effective_ap`: a spell's AP against this defender, its conditional tokens included (`spell::effective_ap`).
+    #[func]
+    fn spell_effective_ap(&self, facets: VarDictionary, def_ctx: VarDictionary) -> i64 {
+        nml_core::spell::effective_ap(&spellcall::facets_of(&facets), &spellcall::defender_of(&def_ctx))
+    }
+
+    /// `AiSpell.bane_window`: whether a spell has Bane against this defender and from which save roll its re-roll
+    /// starts, `{"bane", "from"}` (`spell::bane_window`; `from` 6 = sixes only).
+    #[func]
+    fn spell_bane_window(&self, facets: VarDictionary, def_ctx: VarDictionary) -> VarDictionary {
+        let (bane, from) = nml_core::spell::bane_window(&spellcall::facets_of(&facets), &spellcall::defender_of(&def_ctx));
+        vdict! { "bane" => bane, "from" => from }
     }
 
     /// `AiSpell.attacker_grants_from_target`: the rules a target's records hand its attackers (`mods::table_grants_vs`).
@@ -5678,6 +5729,23 @@ fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::comb
         near_terrain: b("near_terrain"),
         attacker_closest: b("attacker_closest"),
     }
+}
+
+/// Parse packed living model rows for `NmlCore.casualty_order` and `NmlCore.attacker_pick_model`.
+fn casualty_models_of(rows: &VarArray) -> Vec<nml_core::casualty::CasualtyModel> {
+    rows.iter_shared().enumerate().filter_map(|(i, v)| {
+        let d = v.try_to::<VarDictionary>().ok()?;
+        let int_of = |k: &str| d.get(k).and_then(|x| x.try_to::<i64>().ok());
+        let wounds_max = int_of("wounds_max").unwrap_or(1);
+        Some(nml_core::casualty::CasualtyModel {
+            index: int_of("index").and_then(|x| usize::try_from(x).ok()).unwrap_or(i),
+            weapons: d.get("weapons").map(|x| plain::any_array(&x).iter_shared().map(|w| w.to_string()).collect()).unwrap_or_default(),
+            equipment: int_of("equipment").map_or(0, |x| x.clamp(0, u16::MAX as i64) as u16),
+            wounds_max,
+            wounds_current: int_of("wounds").unwrap_or(wounds_max),
+            pos: d.get("pos").and_then(|x| x.try_to::<Vector3>().ok()).map(|p| [p.x as f64, p.y as f64, p.z as f64]),
+        })
+    }).collect()
 }
 
 /// A weapon rule list as strings (`str()` of each entry, the table's reading).
