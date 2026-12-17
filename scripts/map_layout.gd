@@ -213,6 +213,9 @@ signal vip_pick_refused
 var marker_pick_active := false
 signal marker_picked(index: int)
 signal marker_pick_refused
+var defender_marker_target := 0
+signal defender_markers_done(auto: bool)
+signal defender_markers_refused(placed: int, required: int, delta: int)
 
 # Signal to notify terrain_overlay of objectives changes
 signal objectives_changed(objectives: Array)
@@ -245,6 +248,7 @@ var _objectives_toggle_btn: Button = null
 var _objectives_clear_btn: Button = null
 var _objectives_status_label: Label = null
 var _objectives_warning_label: Label = null
+var _defender_ui: Dictionary = {}
 
 # Modular Terrain UI (prefab palette, walls, undo/redo)
 var _modular_terrain_panel: VBoxContainer = null
@@ -302,6 +306,7 @@ func _ready() -> void:
 	_setup_system_row()
 	_setup_modular_terrain_ui()
 	_setup_tabs()
+	_setup_defender_marker_banner()
 	_style_header_chrome()
 	_update_stats()
 	_update_recommendations()
@@ -1200,12 +1205,14 @@ func _sync_symmetry_checks() -> void:
 
 
 func _on_close_pressed() -> void:
+	if defender_marker_target > 0:
+		_on_defender_markers_confirm_pressed(false); return
 	if relic_drop_active or marker_pick_active or vip_pick_active:
 		relic_drop_active = false
 		marker_pick_active = false
 		vip_pick_active = false
-		layout_closed.emit()  # closing this prompt keeps the deterministic default
 		hide()
+		layout_closed.emit()  # closing this prompt keeps the deterministic default
 		return
 	# Send final update to 3D view before closing
 	_emit_layout_update()
@@ -1375,6 +1382,53 @@ func _update_objectives_status() -> void:
 
 	# Check 9" minimum distance rule
 	_check_objectives_distance_rule()
+	_refresh_defender_marker_banner()
+
+
+func _setup_defender_marker_banner() -> void:
+	var vbox := get_node_or_null("MarginContainer/VBox") as VBoxContainer
+	if vbox == null: return
+	var row := HBoxContainer.new(); row.alignment = BoxContainer.ALIGNMENT_CENTER; row.add_theme_constant_override("separation", HouseStyle.GAP_SECTION)
+	var copy := VBoxContainer.new(); copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL; copy.add_theme_constant_override("separation", 2)
+	var prompt := HouseStyle.label("", HouseStyle.BODY); prompt.name = "DefenderMarkerPromptText"; prompt.autowrap_mode = TextServer.AUTOWRAP_WORD
+	copy.add_child(HouseStyle.label("SMASH & GRAB · DEFENDER OBJECTIVES", HouseStyle.EYEBROW)); copy.add_child(prompt); row.add_child(copy)
+	var count_lbl := HouseStyle.label("0 / 0", HouseStyle.VALUE); count_lbl.name = "DefenderMarkerCountLabel"; count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; count_lbl.custom_minimum_size = Vector2(68, 0); row.add_child(count_lbl)
+	var btns := HouseStyle.button_row(["Auto-place", "Continue to Secrets"], HouseStyle.BUTTON, HouseStyle.H_ACTION); btns.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; btns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var auto_btn: Button = btns.get_child(0); auto_btn.name = "DefenderMarkerAutoButton"; auto_btn.custom_minimum_size = Vector2(132, HouseStyle.H_ACTION); auto_btn.pressed.connect(_on_defender_markers_confirm_pressed.bind(true))
+	var ok_btn: Button = btns.get_child(1); ok_btn.name = "DefenderMarkerConfirmButton"; ok_btn.theme_type_variation = HouseStyle.PRIMARY; ok_btn.custom_minimum_size = Vector2(180, HouseStyle.H_ACTION); ok_btn.pressed.connect(_on_defender_markers_confirm_pressed.bind(false))
+	row.add_child(btns)
+	var banner := HouseStyle.card(row); banner.name = "DefenderMarkerPrompt"; banner.visible = false
+	_defender_ui = {"banner": banner, "text": prompt, "count": count_lbl, "auto": auto_btn, "ok": ok_btn}
+	vbox.add_child(banner); vbox.move_child(banner, vbox.get_node("MainContent").get_index())
+
+
+func _refresh_defender_marker_banner() -> void:
+	if grid_container: grid_container.queue_redraw()
+	var banner := _defender_ui.get("banner") as PanelContainer
+	if banner == null or defender_marker_target <= 0:
+		if banner != null: banner.visible = false
+		return
+	if not banner.visible:
+		var tab := find_child("TabObjectivesButton", true, false) as Button
+		if tab != null: tab.pressed.emit()
+		if _objectives_toggle_btn != null and not _objectives_toggle_btn.button_pressed: _objectives_toggle_btn.button_pressed = true
+		banner.visible = true
+	var c: Dictionary = AiEv.core.defender_marker_plan(0, defender_marker_target, mission_objectives.size(), true)
+	var req := int(c["required"]); var placed := int(c["placed"]); var d := int(c["delta"]); var ok := str(c["status"]) == "ready"
+	(_defender_ui["text"] as Label).text = ("D3+2 rolled %d — all %d objective markers placed. Click Continue to hide the Relic and the Trap." % [req, req]) if ok else ("D3+2 rolled %d — place %d more objective %s on the map (%d of %d placed). Click the map to add, or click a marker to remove." % [req, d, "marker" if d == 1 else "markers", placed, req] if d > 0 else "D3+2 rolled %d — remove %d objective %s from the map (%d of %d placed). Click an existing marker to remove it." % [req, -d, "marker" if -d == 1 else "markers", placed, req])
+	(_defender_ui["count"] as Label).text = "%d / %d" % [placed, req]; (_defender_ui["count"] as Label).add_theme_color_override("font_color", HouseStyle.tone_ink(HouseStyle.TONE_OK if ok else HouseStyle.TONE_WARN))
+	(_defender_ui["auto"] as Button).text = "Auto-place %d" % req; (_defender_ui["ok"] as Button).disabled = not ok
+
+
+func _on_defender_markers_confirm_pressed(auto: bool = false) -> void:
+	if defender_marker_target <= 0: return
+	if not auto:
+		var c: Dictionary = AiEv.core.defender_marker_plan(0, defender_marker_target, mission_objectives.size(), true)
+		if str(c["status"]) != "ready": defender_markers_refused.emit(int(c["placed"]), int(c["required"]), int(c["delta"])); return
+	defender_marker_target = 0
+	if _objectives_toggle_btn != null and _objectives_toggle_btn.button_pressed: _objectives_toggle_btn.button_pressed = false
+	_update_objectives_status(); if not auto: _emit_layout_update()
+	defender_markers_done.emit(auto)
 
 
 ## Check if any objectives are closer than 9" and show warning
@@ -1871,6 +1925,8 @@ func _is_valid_inch_pos(inch_pos: Vector2) -> bool:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if defender_marker_target > 0 and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_on_close_pressed(); get_viewport().set_input_as_handled(); return
 	if vip_pick_active:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_on_close_pressed()
@@ -1993,6 +2049,7 @@ func _input(event: InputEvent) -> void:
 				# Objective / custom-zone editing ALWAYS take priority over the terrain
 				# editor mode — they route through _paint_at_position regardless of mode.
 				if objectives_editing or custom_zone_editing:
+					if defender_marker_target > 0 and not Rect2(Vector2.ZERO, grid_container.size).has_point(grid_container.get_global_transform_with_canvas().affine_inverse() * event.position): return
 					_paint_at_position(event.global_position)
 				# The rotation grid extends behind the toolbox. Only start terrain
 				# edits inside the viewport, and leave the press for the control there.
@@ -2585,6 +2642,7 @@ func load_layout(file_path: String) -> bool:
 	# peers (host -> clients). Without this, a loaded map's objectives stayed local and
 	# never reached the other player. Table size + grid are already loaded above, so
 	# get_objectives_for_overlay() resolves correctly.
+	_update_objectives_status()
 	objectives_changed.emit(mission_objectives)
 
 	print("Layout loaded from: %s" % file_path)
@@ -2821,8 +2879,7 @@ func _get_inch_at_screen_pos(screen_pos: Vector2, snap: bool = true) -> Vector2:
 	var half_inches_y = grid_dims.y * 3.0 / 2.0
 
 	# Get position relative to grid container using proper coordinate transform
-	var local_pos: Vector2 = grid_container.get_local_mouse_position() if snap else \
-		grid_container.get_global_transform_with_canvas().affine_inverse() * screen_pos
+	var local_pos: Vector2 = grid_container.get_global_transform_with_canvas().affine_inverse() * screen_pos
 
 	# Reverse rotation
 	var pos_from_center = local_pos - center
@@ -2915,10 +2972,10 @@ func try_vip_pick(inch_pos: Vector2) -> bool:
 	return true
 
 
-func begin_marker_pick() -> void:
-	marker_pick_active = true
-	grid_container.queue_redraw()
-
+func begin_marker_pick(required: int = 0) -> void:
+	marker_pick_active = required <= 0
+	defender_marker_target = maxi(required, 0)
+	_update_objectives_status()
 
 ## A click within the snap tolerance of a marker picks it; anything else is refused.
 func try_marker_pick(inch_pos: Vector2) -> bool:

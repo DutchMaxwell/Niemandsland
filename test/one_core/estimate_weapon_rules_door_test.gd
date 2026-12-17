@@ -29,3 +29,27 @@ func test_takedown_door_reads_the_supplied_lookup() -> void:
 	var core := _core()
 	assert_str(str(core.estimate_takedown_rule(view, 12, read))).is_equal("Takedown when Shooting")
 	assert_str(str(core.estimate_takedown_rule(view, 0, read))).is_equal("")
+
+
+func test_parry_alias_gate_and_bane_doors_answer_from_the_core() -> void:
+	var core := _core()
+	assert_float(core.estimate_parry_cancels({"parry_dice": 1, "models": 2}, 100.0, E73)).is_equal_approx(2.0 / 6.0, 0.000001)
+	assert_float(core.estimate_parry_cancels({"parry_dice": 1, "models": 2}, 100.0, E72)).is_equal_approx(0.0, 0.000001)
+	assert_bool(core.estimate_alias_gate_fires(false, 9.0, E73)).is_false()
+	assert_bool(core.estimate_alias_gate_fires(false, 9.001, E73)).is_true()
+	assert_bool(core.estimate_alias_gate_fires(true, 6.0, E73)).is_false()
+	assert_bool(core.estimate_alias_gate_fires(false, 0.0, E72)).is_true()
+	var profile := {"range": 12, "bane_condition": {"condition": "above_half_strength", "threshold": 0}}
+	assert_bool(core.estimate_bane_applies(profile, 3, 5, 7.0, false, {"above_half_strength": true})).is_true()
+	assert_bool(core.estimate_bane_applies(profile, 3, 5, 7.0, false, {})).is_false()
+	assert_bool(core.estimate_bane_applies({"range": 12, "bane": true}, 3, 5, 7.0, false, {})).is_true()
+
+
+func test_ai_ev_gates_are_thin_core_callers() -> void:
+	var epoch0: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = E73
+	assert_float(AiEv._parry_cancels({"parry_dice": 2, "models": 3}, 4.0)).is_equal_approx(2.0 / 3.0, 0.000001)
+	assert_bool(AiEv._alias_gate_fires(false, 9.5)).is_true()
+	assert_bool(AiEv.bane_applies({"range": 12, "bane_condition": {"condition": "near_terrain", "threshold": 0}},
+		3, 5, 7.0, false, {"near_terrain": true})).is_true()
+	AiActRecorder.rules_epoch = epoch0

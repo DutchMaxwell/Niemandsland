@@ -14,6 +14,22 @@ func _unit(props: Dictionary, rules: Array = []) -> GameUnit:
 	return u
 
 
+## FROZEN: the deleted `SoloController.unit_carries_rule` (origin/main 4b62fe43b) - the exact base rule on the unit's
+## printed rules or an item grant, the witness the door tests compare against.
+static func _frozen_carries(gu: GameUnit, rule_name: String) -> bool:
+	if gu == null or rule_name.is_empty():
+		return false
+	for r in gu.get_special_rules():
+		var n: String = (str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
+		if RulesRegistry.base_rule_name(n) == rule_name:
+			return true
+	for granted_list in (gu.unit_properties.get("item_grants", {}) as Dictionary).values():
+		for granted in granted_list:
+			if RulesRegistry.base_rule_name(str(granted)) == rule_name:
+				return true
+	return false
+
+
 ## The table's window as it stood before this door (solo_controller.gd, origin/main c44cb3b8c), frozen as the witness.
 func _table_now(gu: GameUnit, round_number: int) -> bool:
 	if bool(gu.unit_properties.get("mission_reserve", false)):
@@ -21,7 +37,7 @@ func _table_now(gu: GameUnit, round_number: int) -> bool:
 	var due := int(gu.unit_properties.get("ambush_return_round", 0))
 	if due > 0:
 		return round_number == due
-	return round_number >= (1 if SoloController.unit_carries_rule(gu, "Rapid Ambush") else 2)
+	return round_number >= (1 if _frozen_carries(gu, "Rapid Ambush") else 2)
 
 
 func test_the_door_answers_the_window_of_one_row() -> void:

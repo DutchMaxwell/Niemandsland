@@ -138,6 +138,10 @@ func _held(pid: int, title: String) -> GameUnit:
 	return unit
 
 
+func _no_go_meshes() -> int:
+	return _main.terrain_overlay.placement_layer_meshes(&"ambush_no_go").size()
+
+
 func _wait_for_host_prompt() -> void:
 	var deadline := Time.get_ticks_msec() + 2000
 	while not Reserve.prompt_open(_main) and Time.get_ticks_msec() < deadline:
@@ -159,10 +163,13 @@ func test_online_reoffers_only_after_each_owners_placement() -> void:
 			return
 		assert_int(_ambush_requests_for(2)).is_equal(i)
 		assert_str(Reserve.prompt_text(_main)).contains(host[i].get_name()).not_contains("Guest")
+		if i == 1:   # deploy-zone-overlays: the guest's first unit stands on the table, so the host's prompt rings it
+			assert_int(_no_go_meshes()).override_failure_message("the host's own prompt draws its no-go area").is_greater(0)
 		E2EBoot.place_unit_at(host[i], Vector3(-0.3, 0, i * 0.1))
 		Reserve.unit_placed(_main)
 		await _runner.simulate_frames(4)
 		assert_bool(Reserve.prompt_open(_main)).is_false()
+		assert_int(_no_go_meshes()).override_failure_message("the guest's turn draws nothing on the host's table").is_equal(0)
 		assert_int(_ambush_requests_for(2)).is_equal(i + 1)
 		E2EBoot.place_unit_at(guest[i], Vector3(0.3, 0, i * 0.1))
 		_net.sync_unit_property(guest[i].unit_id, "ambush_arrived_round", 2)

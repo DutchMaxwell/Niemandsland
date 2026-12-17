@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## One core P4.D-37b: the human door lets the core strike for a Strafing bearer. Until now the player's drop was struck on the
-## table (`_solo_human_strafing`, at the drop); a core unit with an open activation now holds its trails in the session, and the
+## table (`CoreActivation.human_strafing`, at the drop); a core unit with an open activation now holds its trails in the session, and the
 ## activation's FIRST resolution (Fire, or End when nothing is shot) carries the move-through volley: the strike moves from the
 ## drop to that resolution, the dice and the casualties do not change. Seed for seed against the table's own run (flag off, the
 ## strike at the drop): survivors, Shaken, the tray RNG after and the battle-log lines (as a multiset).
@@ -91,7 +91,7 @@ func _run(s: int, rifle: bool, foe_rules := [], foe_ledger := {}) -> Dictionary:
 		moves.append({"node": (m as ModelInstance).node, "inches": 6.0, "path": PackedVector2Array([Vector2(from.x, from.z), Vector2(to.x, to.z)])})
 	att.unit_properties["moved_round"] = 1   # what the drop door stamps (`_on_units_dropped`)
 	assert_bool(_main.attacked_unit_drag_refused(att, 6.0)).override_failure_message("seed %d: the drop was refused" % s).is_false()
-	await _main._solo_human_strafing(moves)   # the drop door's strike: the table's, unless the core holds the activation
+	await CoreActivation.human_strafing(_main, moves)   # the drop door's strike: the table's, unless the core holds the activation
 	var at_drop := lines.filter(func(l: String) -> bool: return l.contains("passes over Def")).size()
 	if rifle:
 		await _main._run_human_attack(att, foe, false)
@@ -155,7 +155,7 @@ func test_a_human_strafe_bearer_strikes_with_its_fire() -> void:
 	await _sweep("fire", true, [], WANT_ALIVE_FIRE, WANT_HURT_FIRE)
 
 
-## No shot: the End door's call carries the strike. RED: drop the `continue` in `_solo_human_strafing` -> the table strikes at
+## No shot: the End door's call carries the strike. RED: drop the `continue` in `CoreActivation.human_strafing` -> the table strikes at
 ## the drop AND the core at the End (two strike sentences).
 func test_a_human_strafe_bearer_strikes_with_its_end() -> void:
 	await _sweep("end", false, [], WANT_ALIVE_END, WANT_HURT_END)

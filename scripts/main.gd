@@ -423,6 +423,7 @@ var _mission_judge_core: Object = null   # one NmlCore for the mission reserve j
 var _solo_relic_drop_gen := 0
 var _solo_vip_pick: Dictionary = {}   # D14.4: the human VIP defender's one click {spot}
 var _solo_secret_pick: Dictionary = {}   # D12a-2: the human defender's two clicks {relic, trap} (marker indexes)
+var _solo_defender_markers_pick: Dictionary = {}   # Smash & Grab: human defender held to rolled D3+2 count
 var _solo_dev: bool = false                  # developer mode: render the AI's decision records into the battle log
 ## Per-activation stderr trace of the both-AI arena loop (env NML_AI_TRACE=1) — the ladder tooling's
 ## progress/stall diagnostic for long unattended headless matches. Off by default: zero output in normal play.
@@ -876,6 +877,8 @@ func _ready() -> void:
 	map_layout_editor.vip_pick_refused.connect(func() -> void:
 		_show_toast(MissionCatalog.vip_text("refused")))
 	map_layout_editor.marker_picked.connect(_solo_secret_marker_picked)
+	map_layout_editor.defender_markers_done.connect(_on_defender_markers_done)
+	map_layout_editor.defender_markers_refused.connect(_on_defender_markers_refused)
 	map_layout_editor.marker_pick_refused.connect(func() -> void:
 		_show_toast("Click one of the markers"))
 	map_layout_editor.relic_drop_refused.connect(func() -> void:
@@ -2837,7 +2840,7 @@ func _solo_secret_trap_hits(victim: GameUnit) -> void:
 ## D12a: the defender assigns trap and relic when the roles are known. The human's two clicks are
 ## D12a-2; until then (and for the AI) SoloController.secret_assign decides.
 func _solo_secret_markers_assign() -> void:
-	# The count of a dice-term spec ("d3+2") is only known once the markers are on the table.
+	if not _solo_defender_markers_pick.is_empty(): return
 	var spec: Dictionary = (MissionCatalog.get_mission(_solo_mission_id).get("markers", {}) as Dictionary) \
 		if not _solo_mission_id.is_empty() else {}
 	if bool(spec.get("secret", false)) and terrain_overlay != null \
@@ -2852,8 +2855,8 @@ func _solo_secret_markers_assign() -> void:
 	if solo_controller != null and defender == solo_controller.human_slot and markers.size() >= 2 \
 			and not _solo_batch and not _solo_both_ai and map_layout_editor != null:
 		_solo_secret_pick = {"relic": -1, "trap": -1}
-		_solo_sync_relic_map()   # the editor lists the live marker spots, same order as the overlay
 		_on_map_layout_pressed()
+		_solo_sync_relic_map()   # the editor lists the live marker spots, same order as the overlay
 		map_layout_editor.begin_marker_pick()
 		_show_toast("Hide your secrets: click the marker that holds the RELIC (close or Esc = default)")
 		return
@@ -2875,20 +2878,20 @@ func _solo_secret_default_kinds() -> Array:
 ## a human defender keeps hand-placed markers or gets the same seeded layout on an untouched table.
 func _solo_defender_places_markers() -> void:
 	var mission: Dictionary = MissionCatalog.get_mission(_solo_mission_id) if not _solo_mission_id.is_empty() else {}
-	if str((mission.get("markers", {}) as Dictionary).get("placer", "")) != "defender" or terrain_overlay == null \
-			or table == null or map_layout_editor == null or solo_controller == null:
-		return
+	var spec: Dictionary = mission.get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
+	if str(spec.get("placer", "")) != "defender" or terrain_overlay == null or table == null or map_layout_editor == null or solo_controller == null or (defender != solo_controller.ai_slot and defender != solo_controller.human_slot): return
 	var dropped: int = terrain_overlay.get_objectives().size()
-	if defender != solo_controller.ai_slot and (defender != solo_controller.human_slot or dropped > 0):
-		return
-	var stamp := _solo_place_core_layout(mission, int(_solo_deploy_fsm.get("seed", 0)))
-	var world: Array = terrain_overlay.get_objectives()
-	if _solo_deploy_fsm.has("objectives"):
-		_solo_deploy_fsm["objectives"] = world.map(func(spot: Vector3) -> Vector2: return Vector2(spot.x, spot.z))
-	_log_rule_event(BattleLog.Category.GENERAL,
-		"Defender (%s) places the %d markers (D3+2 rolled %d)%s" % [_solo_player_label(defender), world.size(),
-		int(stamp["count_roll"]), (" - the %d you placed were removed" % dropped) if dropped > 0 else ""], true)
+	var seed_val := int(_solo_deploy_fsm.get("seed", 0))
+	var plan: Dictionary = AiEv.core.defender_marker_plan(seed_val, spec.get("count", "d3+2"), dropped, bool(spec.get("secret", false))) if defender == solo_controller.human_slot else {}
+	if str(plan.get("status", "")) == "ready":
+		_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) keeps %d hand-placed markers (D3+2 rolled %d)" % [_solo_player_label(defender), dropped, int(plan["required"])], true); return
+	if defender == solo_controller.human_slot and dropped > 0 and not _solo_batch and not _solo_both_ai:
+		_solo_defender_markers_pick = {"required": int(plan["required"]), "seed": seed_val, "defender": defender, "dropped": dropped}
+		_on_map_layout_pressed(); _solo_sync_relic_map(); map_layout_editor.begin_marker_pick(int(plan["required"]))
+		_log_rule_event(BattleLog.Category.GENERAL, "Smash & Grab: D3+2 rolled %d — defender (%s) has %d marker%s and must set up %d before deployment" % [int(plan["required"]), _solo_player_label(defender), dropped, "" if dropped == 1 else "s", int(plan["required"])], true); return
+	var stamp := _solo_place_core_layout(mission, seed_val)
+	_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) places the %d markers (D3+2 rolled %d)%s" % [_solo_player_label(defender), terrain_overlay.get_objectives().size(), int(stamp["count_roll"]), (" - the %d you placed were removed" % dropped) if dropped > 0 else ""], true)
 
 
 ## Draw the core layout once and give both the overlay and the editor the same positions.
@@ -2901,9 +2904,9 @@ func _solo_place_core_layout(mission: Dictionary, layout_seed: int) -> Dictionar
 	for pos in stamp["positions"]:
 		world.append(Vector3(float(pos[0]), 0.0, float(pos[1])) * SoloController.INCHES_TO_METERS)
 	terrain_overlay.update_objectives(world)
+	if _solo_deploy_fsm.has("objectives"): _solo_deploy_fsm["objectives"] = world.map(func(spot: Vector3) -> Vector2: return Vector2(spot.x, spot.z))
 	_solo_sync_relic_map()
 	return stamp
-
 
 ## One-core D2: the rulebook objective layout from the rules core (`NmlCore.objectives_generate`): the count, the
 ## roll-off for the first placer and every marker spot. `cells` is the board's {Vector2i: terrain type} 3" grid, `n` its
@@ -3001,6 +3004,27 @@ func _solo_secret_apply(kinds: Array, relic := -1, trap := -1) -> void:
 		(markers[i] as Dictionary).merge(changes[i], true)
 	_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) hides the trap and the relic among %d markers" % [
 		_solo_player_label(int(SoloController.mission_roles.get("defender", 0))), markers.size()], true)
+
+
+## Smash & Grab defender confirmed exact D3+2 hand layout or requested the seeded core layout.
+func _on_defender_markers_done(auto: bool) -> void:
+	if _solo_defender_markers_pick.is_empty(): return
+	var pick := _solo_defender_markers_pick; var defender := int(pick["defender"]); var required := int(pick["required"])
+	if auto:
+		_solo_defender_markers_pick = {}
+		var stamp := _solo_place_core_layout(MissionCatalog.get_mission(_solo_mission_id), int(pick["seed"]))
+		_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) places the %d markers (D3+2 rolled %d) - the %d you placed were replaced" % [_solo_player_label(defender), terrain_overlay.get_objectives().size(), int(stamp["count_roll"]), int(pick["dropped"])], true)
+	else:
+		var world: Array = map_layout_editor.get_objectives_for_overlay()
+		if str(AiEv.core.defender_marker_plan(0, required, world.size(), true)["status"]) != "ready": return
+		_solo_defender_markers_pick = {}; terrain_overlay.update_objectives(world)
+		if _solo_deploy_fsm.has("objectives"): _solo_deploy_fsm["objectives"] = world.map(func(s: Vector3) -> Vector2: return Vector2(s.x, s.z))
+		_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) sets up %d objective markers (D3+2 rolled %d)" % [_solo_player_label(defender), world.size(), required], true)
+	_solo_secret_markers_assign()
+
+
+func _on_defender_markers_refused(placed: int, required: int, delta: int) -> void:
+	_show_toast("Smash & Grab rolled %d: %s %d %s (%d of %d placed)" % [required, "place" if delta > 0 else "remove", absi(delta), ("more objective " if delta > 0 else "objective ") + ("marker" if absi(delta) == 1 else "markers"), placed, required])
 
 
 ## The seats the left panel lists: imported armies plus trays that a load rebuilt when armies[] is
@@ -3900,7 +3924,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 					w.append_array((n as SandboxTerrainProp).wall_segments_world())
 			return w
 		# Heights B2 (GF p.11): container edges are climbs, not walls, and the AI settles on the surface it climbs onto.
-		# The controller applies both from epoch 70 only (SoloController.climb_on).
+		# The controller applies both from epoch 70 only (CoreActivation.climb_on).
 		solo_controller.ledges_provider = func() -> Array:
 			return terrain_overlay.get_ledges_world() if terrain_overlay != null else []
 		solo_controller.surface_y_provider = func(p: Vector2) -> float:
@@ -4065,10 +4089,10 @@ func _solo_deploy_roll_off() -> void:
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
 	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", you_roll, ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
 	if winner_is_ai:
-		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural setup).
 		var ai_neg_z := not _solo_human_zone_is_neg_z()
 		if _solo_mission_has_roles():
-			_solo_roles_set(solo_controller.ai_slot, SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)))
+			await _solo_roles_chosen(SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)), you_roll, ai_roll, true)
+			return
 		await _solo_deploy_begin_side(ai_neg_z)
 	elif _solo_mission_has_roles():
 		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll], "Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll), "Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
@@ -4076,16 +4100,16 @@ func _solo_deploy_roll_off() -> void:
 		_solo_deploy_side_prompt(you_roll, ai_roll)
 
 ## NML-1010 D2a: the human roll-off winner picked a role; the zone choice follows as usual.
-func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int) -> void:
-	_solo_roles_set(solo_controller.human_slot, role)
-	if not _solo_vip_pick.is_empty():
-		# The map owns clicks across the entire band until it applies the spot or its default.
+func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int, ai_won := false) -> void:
+	_solo_roles_set(solo_controller.ai_slot if ai_won else solo_controller.human_slot, role)
+	while not (_solo_vip_pick.is_empty() and _solo_defender_markers_pick.is_empty() and _solo_secret_pick.is_empty()):
 		_solo_deploy_ui_hide()
 		var deployment := _solo_deploy_fsm
 		await map_layout_editor.layout_closed
 		if not is_same(deployment, _solo_deploy_fsm) or deployment.get("phase") != "side":
 			return
-	_solo_deploy_side_prompt(you_roll, ai_roll)
+	if ai_won: await _solo_deploy_begin_side(not _solo_human_zone_is_neg_z())
+	else: _solo_deploy_side_prompt(you_roll, ai_roll)
 
 
 ## D6a: the catalog's deployment distance gates for the side `slot` plays ({} without roles or gates).
@@ -5084,53 +5108,6 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 			var node: Node3D = (mi as ModelInstance).node
 			if node != null and is_instance_valid(node):
 				node.visible = vis
-
-
-## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): asks the core door
-## `CoreActivation.strafing_pick` (`NmlCore.strafing_pick`) for once-per-round eligibility, carrier Strafing
-## weapons, crossed enemy, rule wording and round stamp, then hands the strike to the player as a free
-## roll. A core unit with an open activation never gets here unless `table_struck` (`_solo_human_strafing`).
-func _solo_apply_strafing(unit: GameUnit, trails: Array, pick: Dictionary = {}) -> void:
-	if pick.is_empty(): pick = CoreActivation.strafing_pick(self, unit, trails)
-	if pick.is_empty(): return
-	var target := pick.get("target") as GameUnit
-	if target == null or not pick.get("strafe_round") is int or int(unit.unit_properties.get("strafe_round", -1)) == int(pick["strafe_round"]): return
-	unit.unit_properties["strafe_round"] = pick["strafe_round"]
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-			str(pick.get("rule_name", "Strafing")), unit.get_name(), target.get_name()], true)
-	CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
-	_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
-
-
-## AIG-G2 R3 (EPOCH_73_V36) adapter: groups each human unit's eligible drop trails (asking the core door
-## `CoreActivation.human_strafe_drop_open`) and dispatches non-core / table-struck units to `_solo_apply_strafing`,
-## preserving single-strike core resolution on Fire / End.
-func _solo_human_strafing(moves: Array) -> void:
-	if solo_controller == null or solo_ai_slots.is_empty():
-		return
-	var legs := {}   # unit -> its models' executed paths, as Vector3 legs
-	for mv in moves:
-		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
-		if unit != null and unit.is_attached() and unit.get_attached_to() is GameUnit:
-			unit = unit.get_attached_to()
-		if unit == null or not CoreActivation.human_strafe_drop_open(float((mv as Dictionary).get("inches", 0.0)), _solo_is_ai_unit(unit)):
-			continue
-		var leg: Array = []
-		for p in (mv as Dictionary).get("path", PackedVector2Array()):
-			leg.append(Vector3((p as Vector2).x, 0.0, (p as Vector2).y))
-		legs[unit] = legs.get(unit, []) + [leg]
-	for unit in legs:
-		while _solo_tray_busy:
-			if not is_inside_tree():
-				return
-			await get_tree().process_frame
-		if CoreActivation.is_core_unit(self, unit) and CoreActivation.session_open((unit as GameUnit).unit_id):
-			if not CoreActivation.table_struck(unit as GameUnit):
-				continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
-			CoreActivation.note_commit(self, unit as GameUnit, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
-		await _solo_apply_strafing(unit as GameUnit, legs[unit], CoreActivation.strafe_receipt(unit as GameUnit) if CoreActivation.table_struck(unit as GameUnit) else {})
 
 
 func _run_ai_shooting(report: Dictionary) -> void:
@@ -9218,7 +9195,11 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	unit = _solo_combat_unit(unit)   # X1: a joined caster hero casts as part of its host unit
 	if unit == null or _solo_is_ai_unit(unit):
 		return
-	if unit.is_activated:
+	# Rules 3.6.1 p. 1: one activation per unit per round — the core's activation-order answer (same as solo_begin_targeting).
+	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
+	var activation_refusal: String = CoreActivation.rules_core().targeting_refusal(
+			unit.is_activated, unit_owner_slot(unit.unit_properties), turn)
+	if activation_refusal == "activated":
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"%s has already activated this round — one activation per unit (%s)" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
@@ -9357,7 +9338,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		add_child(dlg)
 		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), base_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
-		cast["boost_sources"] = SoloController._draw_aura_tokens(helpers, int(cast["boost"]))
+		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
 			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
@@ -9374,7 +9355,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			ai_pool += int((h as Dictionary)["tokens"])
 		if ai_pool > 0:
 			cast["interference"] = AiSpell.plan_interference(float(threshold), ai_pool, int(cast["boost"]), solo_controller.caster_cast_target(member))
-			cast["interference_sources"] = SoloController._draw_aura_tokens(ai_helpers, int(cast["interference"]))
+			cast["interference_sources"] = CoreActivation.draw_aura_tokens(ai_helpers, int(cast["interference"]))
 			if int(cast["interference"]) > 0:
 				_log_rule_event(BattleLog.Category.COMBAT, "NACHTMAHR interferes with %d token%s — your cast roll worsens to %d+%s" % [
 					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
@@ -9824,6 +9805,10 @@ func _solo_split_commit() -> void:
 ## tray is left to the player (nothing rolls by itself) and the player applies the wounds by hand. The caller then ends the
 ## activation exactly as after any other attack.
 func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
+	_solo_hand_roll(attacker, target, why)
+
+
+func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
 	_log_rule_event(BattleLog.Category.COMBAT, "%s fires at %s: the rules core cannot resolve this shot (%s) - free roll: roll it in the dice tray and apply the wounds by hand" % [
 		attacker.get_name(), target.get_name(), why], true)
 	_set_roll_purpose("Free roll: %s fires at %s - apply the wounds by hand" % [attacker.get_name(), target.get_name()])
@@ -11373,6 +11358,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		beacon_hint = "\nAmbush Beacon: within 6\" of %s no enemy distance restriction applies." % beacon_hint
 	# NML-1085: lock all other units to prevent free moves during the placement prompt.
 	_solo_lock_table_to_units(pool)
+	AmbushNoGoOverlay.show(terrain_overlay, solo_controller, pool)   # deploy-zone-overlays: the no-go areas, cleared by the unlock
 	var names: PackedStringArray = []
 	for u in pool:
 		_arrival_pool_ids[(u as GameUnit).unit_id] = true   # cleared by _solo_unlock_table on every exit
@@ -11460,6 +11446,7 @@ func _solo_lock_table_to_units(units: Array) -> void:
 ## Release the placement lock (NML-1085). Idempotent — safe on any exit path.
 func _solo_unlock_table() -> void:
 	_arrival_pool_ids.clear()
+	AmbushNoGoOverlay.clear(terrain_overlay)
 	if object_manager != null:
 		object_manager.placement_only_nodes = {}
 
@@ -18141,7 +18128,7 @@ func _on_units_dropped(moves: Array) -> void:
 			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.
 			# A push / a place after a push / a fall returned above; the core stamps every move it executes itself.
 			_sync_unit_property(unit, "act_moved_round", opr_army_manager.current_round)
-	await _solo_human_strafing(moves)
+	await CoreActivation.human_strafing(self, moves)
 
 
 ## Plan step 27-pre P2 / GEN-4: the generated board on the table as the rules see it - the record the release door
@@ -19356,7 +19343,7 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 		return false
 	unit.unit_properties.erase("teleport_used_this_activation")
 	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
-			and SoloController.teleport_rule_name(unit) == "Teleport":
+			and CoreActivation.teleport_rule_name(unit) == "Teleport":
 		return false
 	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
 	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)

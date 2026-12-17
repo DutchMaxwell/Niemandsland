@@ -492,16 +492,29 @@ pub fn apply_marker_move(state: &mut State, table_d_in: f64) {
     }
 }
 
+/// Smash & Grab (GF Advanced v3.6.0 p.26): roll D3+2 via `objectives::count_of` (or read a fixed
+/// count) and judge the defender's hand-placed count against it (`secret` enforces >= 2 markers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarkerCountCheck { pub required: i64, pub placed: i64, pub delta: i64, pub status: &'static str }
+
+pub fn defender_marker_plan(seed: i64, count_spec: &serde_json::Value, placed: i64, secret: bool) -> MarkerCountCheck {
+    let rolled = crate::objectives::count_of(count_spec, &mut crate::rng::GodotRng::new(seed));
+    let (required, placed) = (if secret { rolled.max(2) } else { rolled.max(1) }, placed.max(0));
+    let delta = required - placed;
+    let status = if placed == 0 { "empty" } else if delta > 0 { "short" } else if delta < 0 { "excess" } else { "ready" };
+    MarkerCountCheck { required, placed, delta, status }
+}
+
 /// Smash & Grab (GF Advanced Rulebook v3.6.0 p.26): hide a trap and a relic on distinct markers.
 /// The Map Tool supplies a valid index. The defender chooses the relic first.
 pub fn secret_pick(relic: i64, index: i64) -> &'static str {
     if relic < 0 { "relic" } else if index == relic { "duplicate" } else { "trap" }
 }
 
-/// A partial pick keeps the entire default assignment. Return only the prefix to update,
-/// with a flag to install a carryable relic and clear its carrier. Other carriers stay put.
+/// A partial, duplicate, or out-of-range pick keeps the entire default assignment. Return only
+/// the prefix to update, with a flag to install a carryable relic and clear its carrier.
 pub fn secret_setup(count: usize, defaults: &[String], relic: i64, trap: i64) -> Vec<(&str, bool)> {
-    if relic < 0 || trap < 0 {
+    if relic < 0 || trap < 0 || relic == trap || relic as usize >= count || trap as usize >= count {
         return defaults.iter().take(count).map(|k| (k.as_str(), k == "relic")).collect();
     }
     (0..count).map(|i| {

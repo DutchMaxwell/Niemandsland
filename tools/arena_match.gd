@@ -698,7 +698,7 @@ func _write_capture_outputs() -> void:
 
 
 ## The wall audit's terrain stash: every wall segment as [[ax, az], [bx, bz]] (world metres, 0.0001 snap) and,
-## while the AI climbs (SoloController.climb_on), every climbable ledge as [[ax, az], [bx, bz], dy_in] at the same
+## while the AI climbs (CoreActivation.climb_on), every climbable ledge as [[ax, az], [bx, bz], dy_in] at the same
 ## snap, so the audit tells a legal climb over a container edge from a clip through a wall. A ledge stays in
 ## "walls" too (it still blocks a move that does not climb); with climbing off there is no "ledges" key.
 static func trail_terrain(ovl: Node) -> Dictionary:
@@ -707,7 +707,7 @@ static func trail_terrain(ovl: Node) -> Dictionary:
 		for wseg in ovl.get_wall_segments_world():
 			walls.append([_snap_xz(wseg[0]), _snap_xz(wseg[1])])
 	var out := {"walls": walls}
-	if SoloController.climb_on():
+	if CoreActivation.climb_on():
 		var ledges: Array = []
 		if ovl != null and ovl.has_method("get_ledges_world"):
 			for l in ovl.get_ledges_world():

@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## A player's Crossing Attack bearer is a core unit: the book makes the attack mandatory once per activation when the bearer moves
 ## through an enemy unit, and the table never rolled it for a player's unit. The player's drop through the enemy line puts the trails
 ## in the door session; the activation's End carries them to the core, which rolls the attack once and names the rule.
-## Real: the main scene, NmlCore, the Start / drop / End doors, `_solo_human_strafing` (the drop door's strike hook).
+## Real: the main scene, NmlCore, the Start / drop / End doors, `CoreActivation.human_strafing` (the drop door's strike hook).
 ## Constructed: a 10-model Crossing Attack(2) unit of seat 1 (human) moving 6" through 20 defenders of seat 2 (AI); the shipped slice.
 ## RED: put `and not CoreSlice.carries(gu, ["Crossing Attack"])` back into `CoreActivation.is_core_unit` -> no core unit, no session,
 ## no Crossing Attack line, no die.
@@ -69,7 +69,7 @@ func _run(s: int) -> Dictionary:
 	att.unit_properties["moved_round"] = 1
 	if out["started"]:
 		out["drop_refused"] = _main.attacked_unit_drag_refused(att, 6.0)
-	await _main._solo_human_strafing(moves)
+	await CoreActivation.human_strafing(_main, moves)
 	if out["started"]:
 		out["ended"] = not await CoreActivation.end(_main, att)
 	_main.battle_log.entry_added.disconnect(tap)

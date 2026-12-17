@@ -653,24 +653,17 @@ def test_the_real_manifest_retires_the_reanimation_start():
     assert not [ln for ln in printed if ln.startswith("owner activation_start ")]
     assert run(REPO, "--check", "--base", "HEAD").returncode == 0
 
-BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
-    "_solo_apply_strafing",))   # DROP-1 deleted _solo_apply_surprise_attack, R5 _solo_resolve_spot;
-# solo_begin_spot (NmlCore.spot_round_open) and _solo_human_strafing (NmlCore.human_strafe_drop_open) are beats adapters
+BEATS_GROUP = []   # S05: the human Strafing resolver moved to CoreActivation; no counted beats lines remain
+# solo_begin_spot (NmlCore.spot_round_open) and CoreActivation.human_strafing (NmlCore.human_strafe_drop_open) are beats adapters
 
 
-def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
-    """Every pre-attack beat root is counted, every prod site has a beats owner (the AI body's beat sites are not charged
-    to its Dangerous owner), and each owner names the one-core-beats step that retires it."""
+def test_the_real_manifest_retires_the_beats_family():
+    """The beats family has no counted table lines left: every pre-attack beat root is either deleted or a core door
+    adapter, so no owner rows remain for it."""
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     assert sorted(manifest["groups"]["beats"]) == BEATS_GROUP
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner beats ")]
-    owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
-    assert owners and all(step.startswith("one-core-beats/") for step in owners.values())
-    # one-core-beats DOOR-1b: the human activation's Surprise Attack burst goes through `CoreActivation.run_surprise`, so that
-    # owner has no table beat site left.
-    assert "dangerous_ai_activation" not in owners and "beats_human_activation" not in owners
-    total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
-    assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
+    assert not rows
 
 
 def test_movement_board_queries_are_covered_by_the_movement_sweep():
@@ -1323,6 +1316,49 @@ def ci_check(root, tmp_path, base, event, labels):
            "GITHUB_REPOSITORY": "o/r", "GITHUB_API_URL": "http://127.0.0.1:9"}
     return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--check", "--base", base],
                           capture_output=True, text=True, env=env)
+
+
+def push_check(origin, branch):
+    """Run the hygiene job from its depth-one checkout, without an explicit base."""
+    root = origin.parent / branch
+    git(origin, "clone", "-q", "--depth=1", "--branch", branch, origin.as_uri(), str(root))
+    event = origin.parent / "push.json"
+    event.write_text(json.dumps({"repository": {"default_branch": "main"}}))
+    env = {**os.environ, "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push",
+           "GITHUB_REF": f"refs/heads/{branch}", "GITHUB_EVENT_PATH": str(event)}
+    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--check"],
+                          capture_output=True, text=True, env=env)
+
+
+def test_feature_push_after_merging_main_does_not_report_mains_row_removal(tmp_path):
+    origin = git_repo(tmp_path / "origin")
+    git(origin, "checkout", "-qb", "feature")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "branch work")
+    git(origin, "checkout", "-q", "main")
+    path = origin / "tools/table_census.json"
+    manifest = json.loads(path.read_text())
+    manifest["groups"]["grp"].remove("scripts/a.gd:old_b")
+    manifest["allowed_callers"]["scripts/a.gd:old_a"].append("scripts/a.gd:old_b")
+    path.write_text(json.dumps(manifest))
+    git(origin, "commit", "-qam", "remove a row but keep the function")
+    base = git(origin, "rev-parse", "main")
+    git(origin, "checkout", "-q", "feature")
+    git(origin, "merge", "-q", "--no-edit", "main")
+    git(origin, "checkout", "-q", "main")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "advance main past the merge base")
+
+    res = push_check(origin, "feature")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"(base {base[:9]})" in res.stdout
+
+
+def test_main_push_still_compares_with_the_first_parent(tmp_path):
+    origin = git_repo(tmp_path / "origin")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "push to main")
+    parent = git(origin, "rev-parse", "HEAD^1")
+    res = push_check(origin, "main")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"(base {parent[:9]})" in res.stdout
 
 
 def test_census_growth_is_red_in_a_pr_unless_it_carries_the_census_growth_label(tmp_path):
