@@ -118,6 +118,35 @@ static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz:
 		AiActRecorder.rules_epoch))
 
 
+## The nearest charger-model / target-model pair, the rules core's answer (`NmlCore.nearest_contact_pair` over
+## `combat::nearest_contact_pair`; GF/AoF Core Rules v3.6.1 p.1 Melee, a charge closes it; Advanced v3.6.0 p.5, closest
+## model to closest model, base to base): {"gap": edge-to-edge inches (INF = no pair), "dir": the normalised table-plane
+## (x, z) direction from the charger's base centre toward the target's (ZERO when degenerate)}. Packs, decides nothing.
+static func nearest_pair(charger: GameUnit, target: GameUnit) -> Dictionary:
+	var a := _contact_rows(charger, {})
+	var b := _contact_rows(target, {})
+	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b)
+	var i := int(r[1]) * 8
+	var j := int(r[2]) * 8
+	if i < 0 or j < 0:
+		return {"gap": INF, "dir": Vector2.ZERO}
+	var dir := Vector2(b[j] - a[i], b[j + 2] - a[i + 2])
+	return {"gap": r[0], "dir": dir.normalized() if dir.length() >= 0.00001 else Vector2.ZERO}
+
+
+## Is `unit` in coherency now, the rules core's answer (`NmlCore.unit_coherency` over `coherency::unit_report`; GF/AoF
+## Core Rules v3.6.1 p.1 Movement, GF Advanced v3.6.0 p.12 3" across a different elevation): the moving chain (own
+## models plus joined heroes, with a node) packed as the coherency report packs it, the book's chain, no slack.
+static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	if bases.size() <= 1:
+		return true
+	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0}
+	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
+
+
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
 ## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
 ## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced

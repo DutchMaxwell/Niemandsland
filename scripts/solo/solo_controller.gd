@@ -7326,14 +7326,10 @@ func claim_marker(pos: Vector3) -> void:
 	_marker_runners[key] = int(_marker_runners.get(key, 0)) + 1
 
 
-## AUDIT/DEV probe (coherency batch): is `unit`'s CURRENT on-table configuration in coherency?
-## Read by the arena's per-activation dump so ladders can count violations (target: zero).
+## AUDIT/DEV probe (coherency batch): is `unit`'s CURRENT on-table configuration in coherency? The rules core's answer
+## (`CoreActivation.unit_coherent`). Read by the arena's per-activation dump so ladders can count violations (target: zero).
 func unit_coherent_now(unit: GameUnit) -> bool:
-	var ms := _moving_models(unit)
-	if ms.size() <= 1:
-		return true
-	var max_chain: float = RulesRegistry.book_chain_in(unit)
-	return _config_coherent_world(ms, _positions_of(ms), max_chain)
+	return CoreActivation.unit_coherent(self, unit)
 
 
 # === Geometry helpers (pure where possible) ===
@@ -7372,30 +7368,11 @@ func _note_nearest_model_reach(report: Dictionary, unit: GameUnit, target: GameU
 		unit.get_name(), target.get_name(), shoot_reach_gap_in(unit, target, centre), centre], true)   # explains an otherwise-impossible shot — travels
 
 
-## The nearest charger-model / enemy-model pair, as the base-to-base gap (inches) to close and the world
-## table-plane direction (normalised Vector2 x,z) from the charger's nearest model toward the enemy's. Uses
-## the shared SeparationChecker shapes — the ONE base-contact truth behind both the charge move (finding 3)
-## and the snap. gap == INF / dir == ZERO when either side has no live shapes (degenerate).
+## The nearest charger-model / enemy-model pair, as the base-to-base gap (inches) to close and the world table-plane
+## direction (normalised Vector2 x,z) from the charger's nearest model toward the enemy's: the rules core's answer
+## (`CoreActivation.nearest_pair`). gap == INF / dir == ZERO when either side has no live bases (degenerate).
 func nearest_charge_vector(charger: GameUnit, target: GameUnit) -> Dictionary:
-	var best_gap := INF
-	var best_dir := Vector2.ZERO
-	var enemy_shapes: Array = []
-	for em in _moving_models(target):
-		var es := SeparationChecker.shape_for_model(em as ModelInstance)
-		if es != null:
-			enemy_shapes.append(es)
-	for cm in _moving_models(charger):
-		var cs := SeparationChecker.shape_for_model(cm as ModelInstance)
-		if cs == null:
-			continue
-		for es in enemy_shapes:
-			var gap: float = SeparationChecker.edge_distance(cs, es)
-			if gap < best_gap:
-				best_gap = gap
-				best_dir = ((es as SeparationChecker.BaseShape).center - (cs as SeparationChecker.BaseShape).center)
-	if best_dir.length() < 0.00001:
-		return {"gap": best_gap, "dir": Vector2.ZERO}
-	return {"gap": best_gap, "dir": best_dir.normalized()}
+	return CoreActivation.nearest_pair(charger, target)
 
 
 ## Charge the unit into base contact (field-test finding 3 + charge-reach fix): the former "move toward the
