@@ -11,6 +11,7 @@ use std::rc::Rc;
 use crate::plain;
 use godot::prelude::*;
 use nml_core::geom::BaseShape;
+use nml_core::mv::step::{table_range_radii, table_trim_path, table_world_ledges};
 use nml_core::sight::{self, Blocker, Cyl, SightAsk, SnapModel, Zone};
 use nml_core::terrain::Terrain;
 
@@ -212,6 +213,36 @@ impl NmlSight {
     #[func]
     fn surface_y(&self, p: Vector2) -> f64 {
         sight::surface_y_m(&self.terrain, [f64::from(p.x), f64::from(p.y)], self.epoch)
+    }
+
+    #[func]
+    fn world_ledges(&self, flying: bool) -> VarArray {
+        table_world_ledges(&self.terrain, flying, self.epoch).into_iter().map(|l| {
+            let mut d = VarDictionary::new();
+            d.set("a", Vector2::new(l.a[0], l.a[1])); d.set("b", Vector2::new(l.b[0], l.b[1])); d.set("dy_in", l.dy_in);
+            d.to_variant()
+        }).collect()
+    }
+
+    #[func]
+    fn path_climb_cost(&self, points: PackedVector2Array, flying: bool, skirmish: bool) -> VarDictionary {
+        self.trim_path_priced(points, f64::INFINITY, flying, skirmish, false)
+    }
+
+    #[func]
+    fn trim_path_priced(&self, points: PackedVector2Array, max_len_m: f64, flying: bool, skirmish: bool, strict: bool) -> VarDictionary {
+        let pts: Vec<[f32; 2]> = points.as_slice().iter().map(|p| [p.x, p.y]).collect();
+        let t = table_trim_path(&self.terrain, &pts, max_len_m, flying, skirmish, strict, self.epoch);
+        let out: Vec<Vector2> = t.points.iter().map(|p| Vector2::new(p[0], p[1])).collect();
+        let mut d = VarDictionary::new();
+        d.set("points", &PackedVector2Array::from(out.as_slice())); d.set("capped", t.capped);
+        d.set("flat_in", t.walk.flat_in); d.set("climb_in", t.walk.climb_in); d.set("total_in", t.walk.total_in); d.set("max_step_in", t.walk.max_step_in); d.set("blocked_reason", t.walk.blocked_reason.as_str());
+        d
+    }
+
+    #[func]
+    fn range_radii(&self, origin: Vector2, max_len_m: f64, segments: i64, flying: bool, skirmish: bool) -> PackedFloat64Array {
+        PackedFloat64Array::from(table_range_radii(&self.terrain, [origin.x, origin.y], max_len_m, usize::try_from(segments).unwrap_or(0), flying, skirmish, self.epoch).as_slice())
     }
 }
 
