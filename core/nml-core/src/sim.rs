@@ -2442,11 +2442,14 @@ fn bearer_legs(state: &State, next: &State, bidx: usize) -> Vec<([f64; 2], [f64;
 /// Minimum moved distance (inches) for a human drag to qualify for move-through Strafing (`EPOCH_73_V36`).
 pub const HUMAN_STRAFE_MIN_MOVE_IN: f64 = 0.1;
 
-/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached flags, XZ centre, and base discs `[x, z, r]`.
+/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached/supported flags, XZ centre, and base discs `[x, z, r]`.
+/// `supported` is the human slice's target support (`CoreActivation.is_plain_target_human`); an unsupported crossed enemy
+/// (for example a Vengeance-marked one) is still named by the core and flagged in the receipt for the table handoff.
 pub struct StrafeEnemy {
     pub alive: bool,
     pub in_reserve: bool,
     pub attached: bool,
+    pub supported: bool,
     pub centre_xz: [f64; 2],
     pub discs: Vec<[f64; 3]>,
 }
@@ -2458,6 +2461,15 @@ pub struct StrafePick {
     pub rule_name: &'static str,
     /// Round consumed by this strike. A refused pick leaves the prior stamp untouched.
     pub strafe_round: i64,
+    /// The picked crossed enemy is outside the human door's supported target slice.
+    pub unsupported_target: bool,
+}
+
+/// Outcome of [`strafing_pick`]: the picked crossed enemy (if any) and whether the refusal was the spent-round gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrafeReceipt {
+    pub pick: Option<StrafePick>,
+    pub spent_round: bool,
 }
 
 /// Pure 2D XZ segment-vs-disc crossing test (world metres), matching `SoloController.trails_cross_unit_bases`.
@@ -2480,19 +2492,25 @@ pub fn human_strafe_drop_open(rules_epoch: u32, inches: f64, is_ai: bool) -> boo
 pub fn strafing_pick(
     strafe_round: i64, current_round: i64, weapons: &[crate::state::Weapon], rules_epoch: u32,
     unit_centre_xz: [f64; 2], legs: &[([f64; 2], [f64; 2])], enemies: &[StrafeEnemy],
-) -> Option<StrafePick> {
-    if strafe_round == current_round || legs.is_empty() { return None; }
+) -> StrafeReceipt {
+    if strafe_round == current_round { return StrafeReceipt { pick: None, spent_round: true }; }
+    if legs.is_empty() { return StrafeReceipt { pick: None, spent_round: false }; }
     let profiles = crate::unit::table_profiles(weapons, crate::unit::TableList::Strafing, rules_epoch);
-    if profiles.is_empty() { return None; }
+    if profiles.is_empty() { return StrafeReceipt { pick: None, spent_round: false }; }
     let rule_name = crate::unit::strafing_rule_name(profiles.iter().map(|(_, p)| p));
     let dist2 = |ti: usize| {
         let (dx, dz) = (enemies[ti].centre_xz[0] - unit_centre_xz[0], enemies[ti].centre_xz[1] - unit_centre_xz[1]);
         dx * dx + dz * dz
     };
-    let target_index = (0..enemies.len())
+    let Some(target_index) = (0..enemies.len())
         .filter(|&ti| enemies[ti].alive && !enemies[ti].in_reserve && !enemies[ti].attached && legs_cross_discs(legs, &enemies[ti].discs))
-        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))?;
-    Some(StrafePick { target_index, rule_name, strafe_round: current_round })
+        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))
+    else { return StrafeReceipt { pick: None, spent_round: false }; };
+    let unsupported_target = !enemies[target_index].supported;
+    StrafeReceipt {
+        pick: Some(StrafePick { target_index, rule_name, strafe_round: current_round, unsupported_target }),
+        spent_round: false,
+    }
 }
 
 /// Whether any leg in `legs` crosses an alive model's base disc of `ti`.
@@ -17377,7 +17395,7 @@ mod cast_fold_tests {
         let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
         let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
         let mk = |alive: bool, in_reserve: bool, attached: bool, x_in: f64, z_in: f64| StrafeEnemy {
-            alive, in_reserve, attached, centre_xz: [x_in * IN2M, z_in * IN2M],
+            alive, in_reserve, attached, supported: true, centre_xz: [x_in * IN2M, z_in * IN2M],
             discs: vec![[x_in * IN2M, z_in * IN2M, 0.02]],
         };
         let enemies = vec![
@@ -17389,26 +17407,60 @@ mod cast_fold_tests {
             mk(true, false, false, 5.0, 5.0),  // not crossed
         ];
         // Once per round gate & empty trails & non-strafing weapons
-        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+        let receipt = |pick| StrafeReceipt { pick, spent_round: false };
+        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            StrafeReceipt { pick: None, spent_round: true });
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), receipt(None));
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), receipt(None));
 
         // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
         assert_eq!(
             strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
         );
         // 3.5 Strafing wording when only Strafing carried
         assert_eq!(
             strafing_pick(-1, 2, &[strafe35], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2, unsupported_target: false }))
         );
         // Tie breaking: first crossed enemy wins when exactly equidistant (symmetric +/-z around [5", 0])
         let tie_leg = [([5.0 * IN2M, -2.0 * IN2M], [5.0 * IN2M, 2.0 * IN2M])];
         let tied = vec![mk(true, false, false, 5.0, -1.0), mk(true, false, false, 5.0, 1.0)];
         assert_eq!(
             strafing_pick(-1, 2, &[cross36], EPOCH_73_V36, [5.0 * IN2M, 0.0], &tie_leg, &tied),
-            Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
         );
+    }
+
+    #[test]
+    fn strafing_pick_receipt_names_unsupported_target_and_spent_round() {
+        use crate::acts::EPOCH_73_V36;
+        use crate::state::Weapon;
+        let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
+        let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
+        let enemy = |supported: bool| StrafeEnemy {
+            alive: true, in_reserve: false, attached: false, supported,
+            centre_xz: [7.0 * IN2M, 0.0], discs: vec![[7.0 * IN2M, 0.0, 0.02]],
+        };
+        let plain = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &[enemy(true)]);
+        assert!(!plain.spent_round);
+        let plain_pick = plain.pick.expect("a supported crossed enemy is picked");
+        assert!(!plain_pick.unsupported_target);
+        assert_eq!(plain_pick.strafe_round, 2);
+        // A Vengeance-marked target (outside the supported slice) is still named, with unsupported_target set.
+        let denied = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &[enemy(false)]);
+        assert!(!denied.spent_round);
+        let denied_pick = denied.pick.expect("an unsupported crossed enemy is still named for the table handoff");
+        assert!(denied_pick.unsupported_target);
+        // A second crossing in the consumed round is rejected, and the receipt represents the spent round.
+        let second = strafing_pick(plain_pick.strafe_round, 2, std::slice::from_ref(&cross36), EPOCH_73_V36,
+            [10.0 * IN2M, 0.0], &leg, &[enemy(true)]);
+        assert!(second.pick.is_none());
+        assert!(second.spent_round);
+        // A refusal that is not the spent-round gate leaves spent_round false.
+        let no_crossing = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36,
+            [10.0 * IN2M, 0.0], &[], &[enemy(true)]);
+        assert!(no_crossing.pick.is_none());
+        assert!(!no_crossing.spent_round);
     }
 }

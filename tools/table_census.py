@@ -37,6 +37,12 @@ door's query and applies its answer, draws a panel, writes a log text, relays to
 adapter that is counted too, has no reason, holds a dice token or is gone, and the closure: a function that no group,
 ai_layer or adapter lists while every one of its callers sits in the sweep.
 
+The manifest's `rule_facts` section maps a function id to one sentence naming the rule fact it still computes in
+GDScript for the AI (who has Counter, the melee reach, the EBR relay) and the book rule. Its lines are counted apart, as
+`rule_fact <id> <lines> <reason>` rows under `RULE FACT LINES LEFT: N`, outside TABLE LINES LEFT; --check is red when
+they grow against the base (the base report without the section sets none), on an id that is gone (a finished move
+deletes its id in the same diff) and on an id that a group, ai_layer or adapter also lists (rule_facts()).
+
   python3 tools/table_census.py            print the report
   python3 tools/table_census.py --write   rewrite tools/table_census.json in its committed form: two-space JSON, one list
                                            entry per line, key and list order as they stand (manifest_text); --txt PATH
@@ -394,6 +400,29 @@ def sweeps(root, manifest, sources):
     return rows, bad
 
 
+def rule_facts(manifest, sources):
+    """Return (rows, problems) for the manifest's `rule_facts` section ({"file:function": reason}). rows: (id, lines,
+    reason), lines by the census span rule. Problems (red for --check/--write): no function id, not in the source, no
+    reason, and an id that a group, ai_layer or adapter also lists (its lines would be counted twice)."""
+    counted = {i: f"group {g}" for g, ids in manifest["groups"].items() for i in ids}
+    counted |= {i: "ai_layer" for i in manifest.get("ai_layer", {})}
+    counted |= {i: f"adapter of sweep {s}" for s, sw in manifest.get("sweeps", {}).items() for i in sw.get("adapters", {})}
+    rows, bad = [], []
+    for ident, reason in sorted(manifest.get("rule_facts", {}).items()):
+        file, _, name = ident.partition(":")
+        src = sources.get(file)
+        if src is None or not name or all(n != name for _, n in src.funcs):
+            bad.append(f"rule_fact {ident} is not a function in the source (a finished move deletes its id from rule_facts "
+                       "in the same diff)")
+            continue
+        if not isinstance(reason, str) or not reason.strip():
+            bad.append(f"rule_fact {ident} has no reason (name the rule fact it computes and the book rule)")
+        bad += [f"rule_fact {ident} is also listed as {o} ({kind}): a function is counted once"
+                for o, kind in sorted(counted.items()) if _overlap(ident, o)]
+        rows.append((ident, src.span(name), " ".join(reason.split()) if isinstance(reason, str) else ""))
+    return rows, bad
+
+
 def dice_tokens(lines):
     """The dice and random tokens in a function's code lines (DICE, plus a bare `rng` that is not a plain local)."""
     found = {m.group(0).lstrip(".") for code in lines for m in DICE.finditer(code)}
@@ -604,10 +633,11 @@ def tool_callers(root, manifest, files):
     return rows, hits
 
 
-def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None, adapters=None, adapter_files=()):
+def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None, adapters=None, adapter_files=(), facts=None):
     """`groups`: the manifest's group names; a group whose functions are all deleted (an empty list) still prints its
     `TOTAL 0` row, so the report shows the retired group. `ai`: the ai_layer rows (None = the manifest has no such
-    section, nothing is printed; an empty list prints `AI LAYER LINES: 0`). They never enter the counter."""
+    section, nothing is printed; an empty list prints `AI LAYER LINES: 0`). They never enter the counter. `facts`: the
+    rule_facts rows, the same way (`RULE FACT LINES LEFT: N`)."""
     out, total = [], 0
     for group in sorted({r[0] for r in rows} | set(groups)):
         mine = [r for r in rows if r[0] == group]
@@ -627,6 +657,9 @@ def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None, adapt
         out += [f"adapter {sweep} {ident} {n} {reason}" for sweep, ident, n, reason in adapters]
     # Keep whole-file identity, line and caller growth visible to the ratchet without counting spans twice.
     out += [f"adapter_file {file} {n} {prod}" for _, file, n, prod, _ in adapter_files]
+    if facts is not None:
+        out.append(f"RULE FACT LINES LEFT: {sum(n for _, n, _ in facts)}")
+        out += [f"rule_fact {ident} {n} {reason}" for ident, n, reason in facts]
     out.append(f"TABLE LINES LEFT: {total}")
     if callers:
         out += ["", "TEST CALLERS BY TAG"] + [f"test_callers {tag} {n} {sites}" for tag, (n, sites) in sorted(callers.items())]
@@ -638,7 +671,8 @@ def prod_only(text):
     the text `--write` commits. A test added or removed must not move the committed file nor turn --check red; the
     printed report keeps both."""
     head = text.split("TEST CALLERS BY TAG", 1)[0].rstrip()
-    return "".join(" ".join(p[:-1] if len(p) == 5 and p[0] not in ("owner", "ai_layer", "adapter") else p) + "\n" for p in (ln.split() for ln in head.splitlines()))
+    keep = ("owner", "ai_layer", "adapter", "rule_fact", "RULE")   # rows without a test-caller column
+    return "".join(" ".join(p[:-1] if len(p) == 5 and p[0] not in keep else p) + "\n" for p in (ln.split() for ln in head.splitlines()))
 
 
 def _parse_report(text):
@@ -651,6 +685,10 @@ def _parse_report(text):
             p = ln.split()
             if ln.startswith("AI LAYER LINES:"):
                 out[("AI LAYER LINES:",)] = (int(p[3]),)
+            elif ln.startswith("RULE FACT LINES LEFT:"):
+                out[("RULE FACT LINES LEFT:",)] = (int(p[4]),)
+            elif p and p[0] == "rule_fact":
+                out[("rule_fact", p[1])] = (int(p[2]),)
             elif p and p[0] == "ai_layer":
                 out[("ai_layer", p[1])] = (int(p[2]),)
             elif p and p[0] == "adapter":
@@ -677,9 +715,11 @@ def ratchet_check(root, old_text, want_text):
     reasons = lambda text: {p[1]: p[3:] for p in (ln.split() for ln in text.splitlines()) if p and p[0] == "ai_layer"}
     old_why = reasons(old_text)
     grown += [("ai_layer", i) for i, why in reasons(want_text).items() if i in old_why and old_why[i] != why]
+    if ("RULE FACT LINES LEFT:",) not in old_rows:   # the base has no rule_facts section: its first list is no growth
+        grown = [k for k in grown if k[0] not in ("rule_fact", "RULE FACT LINES LEFT:")]
     listed = {k[1] for k in want_rows if len(k) == 2}   # an id relabelled to another group, ai_layer or adapter row
-    missing = [k[1] for k in old_rows
-               if len(k) == 2 and k[0] != "planner_tag" and k[1] != "TOTAL"
+    missing = [k[1] for k in old_rows   # a rule_fact id may leave while its function stays: it asks the core now
+               if len(k) == 2 and k[0] not in ("planner_tag", "rule_fact") and k[1] != "TOTAL"
                and k not in want_rows and k[1] not in listed and _ident_exists(root, k[1])]
     can_shrink = not grown and not missing and prod_only(old_text) != want_text
     return grown, missing, can_shrink
@@ -749,8 +789,8 @@ def growth_accepted(env=os.environ):
     return (GROWTH_LABEL in labels), (f"label {GROWTH_LABEL}" if GROWTH_LABEL in labels else f"no label {GROWTH_LABEL}")
 
 
-def _counter(text):
-    return next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("TABLE LINES LEFT:")), "?")
+def _counter(text, key="TABLE LINES LEFT:"):
+    return next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith(key)), "?")
 
 
 def group_of(reason):
@@ -931,6 +971,7 @@ def main(argv=None):
     rows, bad = census(args.root, manifest, sites, sources)
     ai_rows, ai_bad = ai_layer(args.root, manifest, sources) if "ai_layer" in manifest else (None, [])
     adapter_rows, sweep_bad = sweeps(args.root, manifest, sources)
+    fact_rows, fact_bad = rule_facts(manifest, sources) if "rule_facts" in manifest else (None, [])
     owners, unowned = owner_rows(sites, manifest)
     tags, untagged = planner_tags(args.root, manifest)
     callers, hits = test_callers(args.root, manifest)
@@ -939,12 +980,12 @@ def main(argv=None):
         print(f"::error::test caller of {args.gate_tag}: {ident}")
     files = [f for sw in manifest.get("sweeps", {}).values() for f in sw.get("adapter_files", [])]
     coverage = census(args.root, {"groups": {"adapter_file": files}}, sources=sources)[0] if files and not sweep_bad else []
-    text = render(rows, tags, callers, owners, manifest["groups"], ai_rows, adapter_rows, coverage)
-    for problem in untagged + ai_bad + sweep_bad:
+    text = render(rows, tags, callers, owners, manifest["groups"], ai_rows, adapter_rows, coverage, fact_rows)
+    for problem in untagged + ai_bad + sweep_bad + fact_bad:
         print(f"::error::{problem}")
     for callee, caller in unowned:
         print(f"::error::call site of {callee} in {caller} has no owner row (add the function to owners.functions of tools/table_census.json)")
-    if (untagged or unowned or ai_bad or sweep_bad) and (args.write or args.check):
+    if (untagged or unowned or ai_bad or sweep_bad or fact_bad) and (args.write or args.check):
         return 1
     want = prod_only(text)
     if args.write:
@@ -958,6 +999,9 @@ def main(argv=None):
             base = args.base or default_base(args.root)
             old, label = base_report(args.root, base), f"base {base[:9]}"
             print(f"TABLE LINES LEFT: {_counter(old)} ({label}) -> {_counter(want)} (this tree)")
+            if fact_rows is not None:
+                key = "RULE FACT LINES LEFT:"
+                print(f"{key} {_counter(old, key)} ({label}) -> {_counter(want, key)} (this tree)")
         grown, missing, can_shrink = ratchet_check(args.root, old, want)
         growth_red = bool(grown)
         if grown and txt_path:
