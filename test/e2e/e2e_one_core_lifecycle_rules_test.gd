@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 ##  (c) End after a move: the unit is Activated and the AI replies exactly once.
 ## Real: the main scene, NmlCore, the drag machine, the unit card, the registry rules. Constructed: AoF orc units.
 
+const DropLanding := preload("res://test/support/drop_landing.gd")
 const INCH := 0.0254
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -128,6 +129,7 @@ func _drag(u: GameUnit, dx_in: float) -> void:
 	await _runner.simulate_frames(1)
 	om._stop_dragging()
 	await _runner.simulate_frames(3)
+	await DropLanding.landed(get_tree(), u.models.map(func(m: ModelInstance) -> Node3D: return m.node))
 	await get_tree().create_timer(0.3).timeout
 
 

@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 ##  (d) End without an action: the unit is Activated, the session is gone, one activation fact, the selector shows Off again.
 ## Real: the main scene, NmlCore, the drag machine, the unit card. Constructed: plain units (10 rifles, 3 scouts, a foe of 5).
 
+const DropLanding := preload("res://test/support/drop_landing.gd")
 const INCH := 0.0254
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -130,6 +131,7 @@ func _drag(u: GameUnit, dx_in: float) -> void:
 	await _runner.simulate_frames(1)
 	om._stop_dragging()
 	await _runner.simulate_frames(3)
+	await DropLanding.landed(get_tree(), u.models.map(func(m: ModelInstance) -> Node3D: return m.node))
 	await get_tree().create_timer(0.3).timeout   # a new drop id (a millisecond stamp) for the next drag
 
 

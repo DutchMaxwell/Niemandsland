@@ -18,6 +18,16 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## The Scout band at the recorded rules epoch, the rules core's answer (`NmlCore.scout_band`): {band_in, gap_in} in
+## inches. An answer without both is reported and comes back empty, so no caller draws a band of its own numbers.
+static func scout_band() -> Dictionary:
+	var sb: Dictionary = rules_core().call("scout_band", AiActRecorder.rules_epoch)
+	if not (sb.has("band_in") and sb.has("gap_in")):
+		push_error("CoreActivation.scout_band: the rules core gave no Scout band (%s)" % [sb])
+		return {}
+	return sb
+
+
 ## WHETHER `unit` counts as held this round (GF/AoF 3.6.1 pp. 1-2 Shooting, Artillery "as long as they haven't moved
 ## during this round"): the rules core's answer (`NmlCore.unit_held`) over the unit's `moved_round` stamp and the
 ## army manager's round. No unit means held, the old default; a missing stamp is -1.

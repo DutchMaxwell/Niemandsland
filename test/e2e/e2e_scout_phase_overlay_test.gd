@@ -263,3 +263,26 @@ func test_scout_phase_overlay_clear_table_dismisses_it(timeout := 120000) -> voi
 	_t.main.sync_scout_phase_overlay()
 	await _t.runner.simulate_frames(2)
 	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("A later sync must not redraw the Scout overlay on the cleared table").is_false()
+
+
+## Stands in for the rules core with its Scout band answer withheld.
+class NoScoutBand extends RefCounted:
+	func scout_band(_epoch: int) -> Dictionary:
+		return {}
+
+
+func test_scout_phase_overlay_without_a_core_band_reports_and_draws_nothing(timeout := 120000) -> void:
+	var ov: Node3D = _t.main.terrain_overlay
+	_t.scout_phase([_t.unit("gff", 2, "Enemy", 1, 1, 0.0, -14.0)])
+	_t.main.sync_scout_phase_overlay()
+	await _t.runner.simulate_frames(2)
+	assert_array(ov.scout_overlay_meshes).override_failure_message("the real answer draws the band").is_not_empty()
+	var real: Object = AiEv.core
+	var withheld := func() -> void:   # swapped only inside this synchronous call: no frame sees the stand-in
+		AiEv.core = NoScoutBand.new()
+		_t.main.sync_scout_phase_overlay()
+		AiEv.core = real
+	await assert_error(withheld).is_push_error("CoreActivation.scout_band: the rules core gave no Scout band (%s)" % [{}])
+	AiEv.core = real
+	await _t.runner.simulate_frames(2)
+	assert_array(ov.scout_overlay_meshes).override_failure_message("no band of the table's own numbers").is_empty()
