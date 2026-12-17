@@ -188,3 +188,24 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
             assert_eq!(rest_illegal(&st, &small_board(), &[0], EPOCH_120_REST_BOOK_CHAIN), vec![], "{sys}: 9 in holds a 6.8 in edge spread");
         }
     }
+
+    /// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: "a coherency of 3\" is allowed to models at different
+    /// elevations". Two 1" bases 2" apart edge to edge, one standing 2" up on a ruin floor: the gate refuses the rest
+    /// below `PENDING_EPOCH_ELEVATION_COHERENCY` and accepts it from it. One floor, a 1" step (same elevation) or a
+    /// 3.5" gap stay refused.
+    #[test]
+    fn a_pair_on_two_floors_2_in_apart_rests_coherent_from_the_elevation_epoch() {
+        use crate::acts::PENDING_EPOCH_ELEVATION_COHERENCY as ELEV;
+        let foe: &[[f64; 2]] = &[[30.0, 0.0]];
+        let raised = |gap_in: f64, up_in: f64| {
+            let mut st = placed(&[(0, 0.5, &[[0.0, 0.0], [0.0, 1.0 + gap_in]]), (1, 0.5, foe)]);
+            st.positions[0][1][1] = up_in * IN2M;
+            st
+        };
+        let floors = raised(2.0, 2.0);
+        assert_eq!(kinds(&rest_illegal(&floors, &small_board(), &[0], ELEV - 1)), vec!["coherency"], "below: the flat 1\" link");
+        assert_eq!(rest_illegal(&floors, &small_board(), &[0], ELEV), vec![], "from the epoch: 3\" across elevation");
+        for (gap, up, why) in [(2.0, 0.0, "one floor"), (2.0, 1.0, "a 1\" step is the same elevation"), (3.5, 2.0, "beyond 3\"")] {
+            assert_eq!(kinds(&rest_illegal(&raised(gap, up), &small_board(), &[0], ELEV)), vec!["coherency"], "{why}");
+        }
+    }
