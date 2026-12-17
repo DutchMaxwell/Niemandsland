@@ -44,6 +44,9 @@ var _zones: Array[Button] = []
 var _rail: PanelContainer
 var _picture: LayoutPreview
 var _keys: HBoxContainer
+var _body_scroll: ScrollContainer   # the left column and the rail, under the setup's title and over the key legend
+var _body: Control                  # their page inside it: as tall as they reach, so a short window scrolls them
+var _stacked := false               # the rail under the left column: the two do not fit side by side
 var _folded: Array[Control] = []
 var _head: HBoxContainer
 var _objectives: Label
@@ -59,9 +62,16 @@ var _tool_cards: Array[PanelContainer] = []   # the tools and the two option car
 func setup(layout: SetupLayout, values: Array) -> void:
 	_layout = layout
 	theme = HouseStyle.menu_theme()
+	_body_scroll = ScrollContainer.new()   # menu/ui-scale-fit: a window too short for the page scrolls it
+	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body_scroll.follow_focus = true
+	add_child(_body_scroll)
+	_body = Control.new()
+	_body.mouse_filter = MOUSE_FILTER_IGNORE   # like the page: the way back under it stays clickable
+	_body_scroll.add_child(_body)
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
-	add_child(left)
+	_body.add_child(left)
 	var folded_rows := VBoxContainer.new()   # sheet 03c .done: 8 px apart, whatever the column's rhythm below
 	folded_rows.name = "FoldedRows"
 	folded_rows.add_theme_constant_override(&"separation", 8)
@@ -127,10 +137,21 @@ func _place() -> void:
 	var pad := maxf(28.0, size.x * 0.04)   # the setup's own margin, so the rows stand under its title (720p too)
 	var rail_w := 504.0 if compact else minf(684.0, size.x * 0.36)
 	_rail.custom_minimum_size.x = rail_w
-	_rail.position = Vector2(size.x - pad - rail_w, 100.0 if compact else 108.0)
+	var top := 100.0 if compact else 108.0   # the body starts with the rail's top; the left column 20 / 124 px lower
+	_rail.position = Vector2(size.x - pad - rail_w, 0.0)
 	_picture.custom_minimum_size.y = maxf(200.0, size.y - 460.0) if compact else 456.0   # the rest of the rail ~340
-	left.position = Vector2(pad, 120.0 if compact else 232.0)   # under the setup's own title
-	left.custom_minimum_size.x = size.x - 2 * pad - rail_w - (24.0 if compact else 44.0)
+	left.position = Vector2(pad, (120.0 if compact else 232.0) - top)   # under the setup's own title
+	# menu/ui-scale-fit: the rail goes under the left column where the column's content and the rail do not fit side
+	# by side (a high UI scale); the need is the content's, whatever the orientation, so the page cannot flip.
+	var gap := 24.0 if compact else 44.0
+	var content := 0.0
+	for child in left.get_children():
+		content = maxf(content, (child as Control).get_combined_minimum_size().x)
+	_stacked = content + gap + rail_w > size.x - 2 * pad + 0.5
+	left.custom_minimum_size.x = size.x - 2 * pad - (0.0 if _stacked else rail_w + gap)
+	if _stacked:
+		_rail.custom_minimum_size.x = size.x - 2 * pad
+		_rail.position.x = pad
 	for row in _folded:   # four folded rows, 52 px + 8 (sheet 03c .done); below 800 px 38 px (the Change button's 36)
 		fit_folded_row(row, 38 if compact else 52)
 	_head.custom_minimum_size.y = 40 if compact else 72
@@ -157,8 +178,20 @@ func _place() -> void:
 				roomy.set("content_margin_" + side, 16.0)
 			card.add_theme_stylebox_override(&"panel", roomy)
 	_keys.position = Vector2(pad, size.y - (44.0 if compact else 60.0))
+	_body_scroll.position = Vector2(0.0, top)
+	_body_scroll.size = Vector2(size.x, _keys.position.y - 8.0 - top)
 	for box: Control in [left, _rail]:   # a container keeps its old height: shrink both to their new content
 		box.reset_size.call_deferred()
+	_fit_body.call_deferred()
+
+
+## The body is as tall as the left column or the rail reaches (plus room for a hover lift), so where the window is
+## too short for them the body scrolls; where they fit, nothing scrolls and nothing moves.
+func _fit_body() -> void:
+	if _stacked:
+		_rail.position.y = left.position.y + left.get_combined_minimum_size().y + 24.0
+	var reach := maxf(left.position.y + left.get_combined_minimum_size().y, _rail.position.y + _rail.get_combined_minimum_size().y)
+	_body.custom_minimum_size.y = reach + UiMotion.LIFT_ROOM_Y   # its width: the scroll's
 
 
 ## The tools card: Generate again and the mirror (the generated way only), and the layout editor.
@@ -256,7 +289,7 @@ func _build_rail(values: Array) -> void:
 	_rail = rail
 	rail.name = "Rail"
 	rail.theme_type_variation = HouseStyle.PANEL_VARIANT
-	add_child(rail)
+	_body.add_child(rail)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override(&"separation", 10)
 	rail.add_child(box)
