@@ -217,6 +217,7 @@ var _ctex_used_count: int = 0
 var _legacy_used_reasons: Dictionary = {}
 var _variant_used_count: int = 0   # I2: models resolved to a pre-baked loadout variant (`<unit>#<slug>`)
 var _variant_missing_count: int = 0   # I2: a slug was derived but no `<unit>#<slug>` key exists → base
+var _mount_fallback_count: int = 0   # detected carrier with a usable base that fell back to the foot model
 
 ## Parsed-model cache: model path -> PackedScene. Runtime glTF models (user://) are
 ## otherwise re-parsed on every spawn, so a unit of N identical models paid N full
@@ -246,6 +247,7 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 	_legacy_used_reasons = {}
 	_variant_used_count = 0
 	_variant_missing_count = 0
+	_mount_fallback_count = 0
 
 	# Fetch on-demand models this army needs (no-op when the manifest is empty or
 	# everything is cached); the spawn loop below then resolves them locally.
@@ -1475,6 +1477,10 @@ func _build_unit_model_nodes(unit: OPRApiClient.OPRUnit, faction_folder: String,
 		# A slug was derived but neither a variant bake nor a mount replaced it → base fallback (rare; E6).
 		if mglb.is_empty() and model_library != null and not model_library.variant_slug(labels_per_model[i], faction_folder).is_empty():
 			_variant_missing_count += 1
+		if is_mount and mglb.is_empty() and model_library != null and not unit.mount_base.is_empty():
+			_mount_fallback_count += 1
+			push_warning("OPRArmyManager: mount '%s' on '%s' (%s) has no mounted model; keeping foot model" % [
+				unit.mount_name, unit.name, faction_folder])
 		var model = _create_unit_model(carrier, player_color, name_suffix, faction_folder, model_longs[i], mglb, is_mount)
 		if model:
 			# Assign a slot-namespaced network_id for multiplayer position sync (no
@@ -1779,7 +1785,7 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 			# Fit the model to its base (footprint cap against scale-creep). A MOUNT scales by its rider
 			# (the named `body` node) like infantry but grounds on the mount's own feet (see _compute_model_fit).
 			var aabb = _get_model_aabb(glb_instance)
-			var tough = _get_tough_value(unit)
+			var tough := visual_tough(_get_tough_value(unit), unit.game_system)
 			var entry_fit_scale: float = model_library.fit_scale(faction_folder, glb_name) if model_library != null else 1.0
 			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale)
 			var final_scale = fit.scale
@@ -1965,7 +1971,7 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 		var glb_instance = _instantiate_model(model_path)
 		if glb_instance:
 			var aabb = _get_model_aabb(glb_instance)
-			var tough = _get_tough_value_from_rules(props.get("special_rules", []))
+			var tough := visual_tough(_get_tough_value_from_rules(props.get("special_rules", [])), str(props.get("game_system", "")))
 			var entry_fit_scale: float = model_library.fit_scale(faction_folder, glb_name) if model_library != null else 1.0
 			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale)
 			var final_scale = fit.scale
@@ -2639,11 +2645,26 @@ static func _labels_with_mount(labels_per_model: Array, mount_name: String) -> A
 ## their mount). "" → the caller uses the base unit model. `carrier_mount_glb` is "" for non-carrier
 ## models / mountless units, so a matched variant always wins over the fuzzy mount, and the fuzzy mount
 ## only ever replaces a base fallback.
-func _resolve_carrier_model(base_name: String, labels: Array, faction_folder: String, carrier_mount_glb: String) -> String:
+func _resolve_carrier_model(base_name: String, labels: Array, faction_folder: String, carrier_mount_glb: String, mount_name: String = "") -> String:
 	var variant: String = _resolve_model_variant_name(base_name, labels, faction_folder)
 	if not variant.is_empty():
-		return variant
+		if carrier_mount_glb.is_empty() or _variant_includes_mount(variant, mount_name, faction_folder):
+			return variant
 	return carrier_mount_glb
+
+
+## True when a resolved `<base>#<slug>` variant incorporates the unit's mount slug (or no mount_name
+## was supplied). Prevents a foot-only weapon bake from shadowing a faction's mounted model.
+func _variant_includes_mount(variant: String, mount_name: String, faction_folder: String) -> bool:
+	if mount_name.strip_edges().is_empty() or model_library == null:
+		return true
+	var mount_slug: String = model_library.variant_slug([mount_name], faction_folder)
+	if mount_slug.is_empty():
+		return false
+	var hash_pos: int = variant.find("#")
+	if hash_pos < 0:
+		return false
+	return mount_slug in variant.substr(hash_pos + 1).split("+")
 
 
 ## Per-model variety: a model that resolves to the BASE model (no shipped variant bake - also when its weapon word
@@ -2656,7 +2677,12 @@ const VARIETY_SLUG := "var2"
 
 
 func _spawn_model_name(unit, labels_per_model: Array, i: int, faction_folder: String, carrier_mount_glb: String) -> String:
-	var name: String = _resolve_carrier_model(unit.name, labels_per_model[i], faction_folder, carrier_mount_glb)
+	var mount_name: String = ""
+	if not carrier_mount_glb.is_empty() and unit != null:
+		var raw_mount: Variant = unit.get("mount_name")
+		if raw_mount != null:
+			mount_name = str(raw_mount)
+	var name: String = _resolve_carrier_model(unit.name, labels_per_model[i], faction_folder, carrier_mount_glb, mount_name)
 	if not name.is_empty() or i % 2 == 0 or model_library == null:
 		return name
 	var second: String = "%s#%s" % [unit.name, VARIETY_SLUG]
@@ -2737,8 +2763,8 @@ const MOUNT_KEYWORDS: Array[String] = ["bike", "jetbike", "mount", "steed", "hor
 	"dino", "dinosaur", "lizard", "saurus", "serpent", "snake", "sphinx", "dragon", "monster"]
 
 
-## The faction GLB name for a unit's mount/vehicle upgrade, fuzzy-matched from the mount name's
-## recognizable words (e.g. "Combat Bike" -> a faction "*bike*" model). "" -> keep the foot model.
+## The faction GLB name for a unit's mount/vehicle upgrade: consults per-faction mount aliases first,
+## then fuzzy keyword matching, then unambiguous same-faction mounted-model fallback. "" -> foot model.
 func _find_mount_glb_name(mount_name: String, faction_folder: String) -> String:
 	if model_library == null or mount_name.is_empty() or faction_folder.is_empty():
 		return ""
@@ -2746,17 +2772,35 @@ func _find_mount_glb_name(mount_name: String, faction_folder: String) -> String:
 	for w in mount_name.to_lower().split(" ", false):
 		if w in MOUNT_KEYWORDS:
 			kws.append(w)
-	if kws.is_empty():
-		return ""
-	# Pass the FULL mount name so the library can score by whole-token overlap and resolve a specific
-	# mount ("Skeleton Beast" -> `skeleton beast`) instead of a single-"beast" keyword collision.
-	return model_library.find_faction_model_matching(faction_folder, kws, mount_name)
+	return model_library.resolve_mount_model(faction_folder, mount_name, kws)
 
 
 ## Extract Tough value from unit's special rules
 ## Returns 0 if no Tough rule found
 func _get_tough_value(unit: OPRApiClient.OPRUnit) -> int:
 	return _get_tough_value_from_rules(unit.special_rules)
+
+
+## The skirmish game systems whose Tough ratings are three times their parent system's (Grimdark Future: Firefight
+## over Grimdark Future, Age of Fantasy: Skirmish over Age of Fantasy).
+const SKIRMISH_SYSTEMS: Array[String] = ["gff", "aofs"]
+## Skirmish Tough = 3 x the parent's Tough, and Tough(3) for a parent model without Tough. Source: the 3.6.1 army books,
+## every unit present in both a skirmish book and its parent book (448 of 448: skirmish 3 / 9 / 18 = parent 0 / 3 / 6).
+const SKIRMISH_TOUGH_RATIO := 3
+
+
+## The Tough a model's VISUAL size grows with: the same sculpt must have the same size in every game system, so a
+## skirmish rating is converted back to its parent system's rating. Gameplay Tough is untouched. A skirmish rating
+## outside that conversion gets no Tough growth (warned). Other systems keep their own rating.
+static func visual_tough(tough: int, system: String) -> int:
+	if not SKIRMISH_SYSTEMS.has(system.strip_edges().to_lower()):
+		return tough
+	if tough <= SKIRMISH_TOUGH_RATIO:
+		return 0
+	if tough % SKIRMISH_TOUGH_RATIO != 0:
+		push_warning("OPRArmyManager.visual_tough: skirmish Tough(%d) has no parent rating; drawn without Tough growth" % tough)
+		return 0
+	return tough / SKIRMISH_TOUGH_RATIO
 
 
 ## Calculate model scale based on Tough value
@@ -2790,10 +2834,11 @@ func _hover_lift_m(rules: Array) -> float:
 	return AIRCRAFT_HOVER_M if _is_aircraft_from_rules(rules) else 0.0
 
 
-## Orients a GLB on an OVAL base relative to the base's long axis (depth/Z when base_depth >=
-## base_width — the AF oval parse always puts the long side into depth, so in-game oval bases are
-## Z-long). Y-only rotation, so it leaves the (rotation-invariant) uniform scale and y-offset
-## intact. No-op for round/square bases.
+## Orients AND centres a GLB on its base. On an OVAL base it rotates the model's long axis relative
+## to the base's long axis (depth/Z when base_depth >= base_width — the AF oval parse always puts the
+## long side into depth, so in-game oval bases are Z-long); on every base shape it translates the
+## mesh footprint centre onto the base centre (translation only, no scale change). Y-only rotation,
+## so it leaves the uniform scale and y-offset intact.
 ##
 ## Vehicles AND mounts (cross_align=false): the MODEL's long axis runs ALONG the base's long axis (a
 ## tank — or a snake / chariot — sits front-to-back down its oval). The model's long axis comes ONLY
@@ -2801,35 +2846,47 @@ func _hover_lift_m(rules: Array) -> float:
 ## legacy +Z convention holds (model long axis = Z → no turn on the standard Z-long oval), keeping
 ## every live model byte-identical.
 ##
-## The AABB is deliberately IGNORED (the `_aabb` parameter is kept so all alignment call sites and
-## suites share one signature). An earlier decisive-aspect inference (QA r4–r7) was removed: an XZ
-## footprint cannot distinguish body LENGTH from WINGSPAN — a 43-faction blob sweep found live
-## wide/winged models (avatars, greater mutated: shoulders/wings spread in X, facing +Z) that the
-## aspect gate would have turned sideways, and the coiled great-snakes blob (X-wide, +Z-facing)
-## already proved geometry cannot express intent. Only the producer knows the authored facing, so
-## rotation is opt-in per manifest entry.
+## The AABB is used ONLY to centre the footprint; it never drives rotation. An earlier
+## decisive-aspect inference (QA r4–r7) was removed: an XZ footprint cannot distinguish body LENGTH
+## from WINGSPAN — a 43-faction blob sweep found live wide/winged models (avatars, greater mutated:
+## shoulders/wings spread in X, facing +Z) that the aspect gate would have turned sideways, and the
+## coiled great-snakes blob (X-wide, +Z-facing) already proved geometry cannot express intent. Only
+## the producer knows the authored facing, so rotation is opt-in per manifest entry.
 ##
 ## Walkers (cross_align=true): sit CROSSWISE ("quer") — DETERMINISTICALLY, ignoring the AABB. A
 ## biped's footprint is near-square (e.g. 0.672 x 0.642), so the AABB "long axis" is just noise
 ## that rotated identical walkers inconsistently. Instead we orient the model's default forward
 ## (+Z) ACROSS the base's long axis purely from the base geometry, so every walker is consistent.
 ## (Near-square means the exact facing barely shows; if it ever reads 90° off, flip the rotate.)
-func _align_to_oval_long_axis(glb: Node3D, _aabb: AABB, base_is_oval: bool,
+func _align_to_oval_long_axis(glb: Node3D, aabb: AABB, base_is_oval: bool,
 		base_width: float, base_depth: float, cross_align: bool = false,
 		long_axis_override: String = "") -> void:
-	if not base_is_oval or glb == null:
+	if glb == null:
 		return
-	var base_long_is_z: bool = base_depth >= base_width
-	if cross_align:
-		# WALKER: faces ACROSS the base's long axis (its +Z onto the SHORT side), deterministic.
-		if base_long_is_z:
-			glb.rotate_y(PI / 2.0)
-		return
-	# VEHICLE / MOUNT: the model's long axis onto the base's long axis, driven ONLY by the manifest
-	# marker; without one the legacy Z-long assumption holds (no turn on the standard Z-long oval).
-	var model_long_is_x: bool = long_axis_override == "x"
-	if model_long_is_x == base_long_is_z:
-		glb.rotate_y(PI / 2.0)
+	if base_is_oval:
+		var base_long_is_z: bool = base_depth >= base_width
+		if cross_align:
+			# WALKER: faces ACROSS the base's long axis (its +Z onto the SHORT side), deterministic.
+			if base_long_is_z:
+				glb.rotate_y(PI / 2.0)
+		else:
+			# VEHICLE / MOUNT: the model's long axis onto the base's long axis, driven ONLY by the
+			# manifest marker; without one the legacy Z-long assumption holds (no turn on the
+			# standard Z-long oval).
+			var model_long_is_x: bool = long_axis_override == "x"
+			if model_long_is_x == base_long_is_z:
+				glb.rotate_y(PI / 2.0)
+	_center_model_footprint(glb, aabb)
+
+
+## Translates the model horizontally so its mesh footprint centre lands on the base centre (the
+## wrapper origin); rotation, scale and the y-offset are untouched. Some GLBs (the havoc bike)
+## author their mesh off the origin, which hung the model over one side of its base.
+func _center_model_footprint(glb: Node3D, aabb: AABB) -> void:
+	var footprint: AABB = glb.transform * aabb
+	var centre: Vector3 = footprint.get_center()
+	glb.position.x -= centre.x
+	glb.position.z -= centre.z
 
 
 ## A walker unit (named "… Walker") sits crosswise ("quer") on its oval base instead of aligned
