@@ -87,9 +87,25 @@ func _unit(system: String, faction: String, rules: Array, grants: Array) -> Game
 	return u
 
 
+## FROZEN: the deleted `SoloController.unit_carries_rule` (origin/main 4b62fe43b) - the exact base rule on the unit's
+## printed rules or an item grant, the witness the door tests compare against.
+static func _frozen_carries(gu: GameUnit, rule_name: String) -> bool:
+	if gu == null or rule_name.is_empty():
+		return false
+	for r in gu.get_special_rules():
+		var n: String = (str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
+		if RulesRegistry.base_rule_name(n) == rule_name:
+			return true
+	for granted_list in (gu.unit_properties.get("item_grants", {}) as Dictionary).values():
+		for granted in granted_list:
+			if RulesRegistry.base_rule_name(str(granted)) == rule_name:
+				return true
+	return false
+
+
 ## FROZEN: the table's Rapid Ambush reader (`SoloController.unit_carries_rule(gu, RULE_RAPID_AMBUSH)`, origin/main 703de2d48).
 static func _frozen_rapid(gu: GameUnit) -> bool:
-	return SoloController.unit_carries_rule(gu, "Rapid Ambush")
+	return _frozen_carries(gu, "Rapid Ambush")
 
 
 func _diff(tag: String, gu: GameUnit, diffs: Array) -> bool:

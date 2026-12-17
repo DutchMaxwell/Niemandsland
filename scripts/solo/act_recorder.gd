@@ -190,7 +190,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## batch E to 68 with EPOCH_68_MODIFIER_SUM (D21 modifier arithmetic), B8 to 69 with
 ## EPOCH_69_HERO_FOLD (the trainer's arena hero fold; this table's capture already matched it), the
 ## tray-exact series to 70 with EPOCH_70_TRAY_EXACT (the core now plays this table's casualty order,
-## Takedown, Guarded over 9" and Counter) and turns the AI climb on (heights B2, SoloController.climb_on),
+## Takedown, Guarded over 9" and Counter) and turns the AI climb on (heights B2, CoreActivation.climb_on),
 ## and the Rapid Charge Mark writer to 71 with EPOCH_71_RAPID_CHARGE_MARK (#845, the Mark lands on the marked enemy),
 ## and the 29.10.2026 play-test fixes to 72 with EPOCH_72_PLAYTEST_RULES (A1 Lacerate keeps Regeneration,
 ## A2 wounds at half strength test morale, A4 Deadly rolls all X Regeneration dice before the cap),
@@ -235,7 +235,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Surviving chargers pull back to a 1" gap where possible from EPOCH_146_POST_MELEE_SEPARATION.
 ## Martial Prowess keeps the starting army allowance from EPOCH_147_MARTIAL_PROWESS_START.
 ## A joined Unstoppable when Shooting Aura covers its host without a range pick from EPOCH_148_JOINED_SHOOTING_AURA.
-static var rules_epoch: int = 148
+## A Quick Shot carrier's human Rush may declare a shot from EPOCH_149_HUMAN_QUICK_SHOT.
+static var rules_epoch: int = 149
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -1202,11 +1203,11 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	# G4-R3 X1a (EPOCH_73_V36): the Precision Feat's latch, shared by shooting and melee (main.gd
 	# `_solo_spend_shot_feats`) — the same ledger name list, so the core replays the attack with the latch closed.
 	for e in RulesRegistry.unit_rules_of_primitive(u, "Shot Modifier"):
-		if SoloController.shot_feat_spent(u, e as Dictionary):
+		if CoreActivation.shot_feat_spent(u, e as Dictionary):
 			feats.append(str((e as Dictionary)["name"]))
 	# T-1: the Piercing Feat rides the same latch and the same ledger name list.
 	for e in RulesRegistry.unit_rules_of_primitive(u, "Piercing Assault"):
-		if SoloController.shot_feat_spent(u, e as Dictionary):
+		if CoreActivation.shot_feat_spent(u, e as Dictionary):
 			feats.append(str((e as Dictionary)["name"]))
 	if not feats.is_empty():
 		ledger["feats_used"] = feats

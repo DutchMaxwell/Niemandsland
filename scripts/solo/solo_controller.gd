@@ -426,10 +426,6 @@ var objective_owner_of: Callable = Callable()
 ## A ledge's edge leaves the walls and is priced as a climb by the planner; the AI settles on the surface.
 var ledges_provider: Callable = Callable()
 var surface_y_provider: Callable = Callable()
-## Heights B2: the AI climbs from EPOCH_70_TRAY_EXACT (the one bump of the tray-exact series, which also turns
-## `Seams::tray_exact` on). Below it every move plays the recorded rules: container edges are walls, y preserved.
-static func climb_on() -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_70_TRAY_EXACT
 ## Largest climb (inches) any model of the last move paid — main logs it.
 var last_move_climb_in: float = 0.0
 
@@ -2503,7 +2499,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, "Traversal: moves through friendly and enemy units", true)   # invisible move-through — travels
 		_rule_note(report, "Traversal: terrain is NOT ignored (unlike Flying)", false)   # local clarification — no travel
 		_rule_note(report, "Traversal: may not end inside another unit — end stays clear", false)   # local clarification — no travel
-	if flies_through_units(unit) and bool(report["moved"]):
+	if CoreActivation.flies_through_units(unit) and bool(report["moved"]):
 		_rule_note(report, "Flying: moves through friendly and enemy units", true)   # invisible move-through — travels
 	# Rules 3.6 (EPOCH_73_V36): Artillery is no longer held to Hold actions — a moved gun says why it could.
 	if bool(report["moved"]) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
@@ -4578,7 +4574,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 		for h in helpers:
 			boost_pool += int((h as Dictionary)["tokens"])
 		boost = AiSpell.plan_boost(boost_value, boost_pool, 0, priced_target)
-		boost_sources = _draw_aura_tokens(helpers, boost)
+		boost_sources = CoreActivation.draw_aura_tokens(helpers, boost)
 		if boost > 0:
 			# Name the reason PRECISELY: the coin-flip clause only gets the credit when the plain
 			# token floor would have bought nothing — i.e. the FIRST token's marginal EV sits under
@@ -4606,7 +4602,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 			for h in enemy_helpers:
 				epool += int((h as Dictionary)["tokens"])
 			interference = AiSpell.plan_interference(chosen_ev, epool, boost, priced_target)
-			interference_sources = _draw_aura_tokens(enemy_helpers, interference)
+			interference_sources = CoreActivation.draw_aura_tokens(enemy_helpers, interference)
 	# — SPEND (GF 3.6.1 pp. 1-2 Caster(X): the attempt's cost is paid before the roll, boost and
 	#   interference in listed order): the rules core rules on the payment and names the debits;
 	#   this caller only applies them to the units and broadcasts each payer. —
@@ -4963,22 +4959,6 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 	return out
 
 
-## Distribute a total token spend across the aura helpers nearest-first. Returns [{unit, tokens}]
-## for the units that actually pay (deterministic; the caller spends them).
-static func _draw_aura_tokens(helpers: Array, total: int) -> Array:
-	var out: Array = []
-	var left := total
-	for h in helpers:
-		if left <= 0:
-			break
-		var hd := h as Dictionary
-		var take: int = mini(int(hd["tokens"]), left)
-		if take > 0:
-			out.append({"unit": hd["unit"], "tokens": take})
-			left -= take
-	return out
-
-
 ## Sum of the ranked targets' EVs (multi-target spells add up — each picked unit takes the effect).
 static func _targets_ev(targets: Array) -> float:
 	var total := 0.0
@@ -5151,7 +5131,7 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
 	var flags := {"aircraft": is_aircraft(unit), "reserve": unit_in_reserve(unit),
 		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
-		"flying": unit.has_special_rule("Flying"), "debuff": _chain_has_special_rule(unit, "Dangerous Terrain")}
+		"flying": unit.has_special_rule("Flying"), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
 	var rows := PackedFloat64Array()
 	for model: ModelInstance in unit.get_alive_models_with_attached():
 		var placed := is_instance_valid(model.node)
@@ -5197,20 +5177,6 @@ func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: boo
 ## actually go" measure behind the stall re-plan and the achieved_in metric (round 7, finding 2).
 static func _achieved_m(before: Array, after: Array) -> float:
 	return (MoveIntent.anchor_of(after) - MoveIntent.anchor_of(before)).length()
-
-
-## EPOCH_27_TERRAIN_DEBUFF (sweep A) — the granted-terrain-debuff read over the JOINED chain
-## (host + attached heroes), the same walk the core's `mods::granted` chain read does: a debuff
-## cast on ANY member of the moving formation marks the whole move.
-func _chain_has_special_rule(unit: GameUnit, rule: String) -> bool:
-	if unit == null:
-		return false
-	if unit.has_special_rule(rule):
-		return true
-	for h in unit.get_attached_heroes():
-		if h is GameUnit and (h as GameUnit).has_special_rule(rule):
-			return true
-	return false
 
 
 ## A model's base bounding radius (metres) via the SHARED distance module (one radius truth:
@@ -5468,13 +5434,6 @@ static func is_traversal(unit: GameUnit) -> bool:
 	return unit != null and RulesRegistry.unit_rule_active(unit, "Traversal")
 
 
-## Flying (GF/AoF Core Rules 3.6.0 p.2) may move through units: from EPOCH_75_TABLE_FIXES the AI's route ignores
-## other units' spacing zones like Traversal (the rest position keeps the 1" spacing). Below it, replays
-## keep the old walker routing.
-static func flies_through_units(unit: GameUnit) -> bool:
-	return unit != null and unit.has_special_rule("Flying") and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_75_TABLE_FIXES
-
-
 ## The AI's fixed aircraft move length (inches) — the solo-AI section pins aircraft at a straight 30"
 ## every activation (which also satisfies the core rule's mandatory minimum).
 static func aircraft_move_in(unit: GameUnit) -> float:
@@ -5666,7 +5625,7 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 		var np: Vector3 = new_positions[i]
 		# Y is preserved unless climbing is wired: then the AI settles on the surface like the drop probe.
 		var ny: float = surface_y_provider.call(Vector2(np.x, np.z)) if surface_y_provider.is_valid() \
-				and climb_on() else node.global_position.y
+				and CoreActivation.climb_on() else node.global_position.y
 		if i < floors.size():   # the move door: the tier the core climbed onto (a generated board's heights are the core's)
 			ny = maxf(ny, float(floors[i]))
 		node.global_position = Vector3(np.x, ny, np.z)
@@ -5754,20 +5713,6 @@ func _on_army_phase_changed(phase: int) -> void:
 		face_army_at_enemy()
 
 
-## BaseShapes for the moving models re-centred at the config positions `cfg` (world). The shape kind /
-## extents / yaw come from each live model (round exact, oval/rect circumscribed); only the centre is
-## overridden to the planned XZ, so the overlap + coherency math runs on the REAL base footprints.
-func _moving_shapes_at(models: Array, cfg: Array) -> Array:
-	var out: Array = []
-	for i in range(models.size()):
-		var sh := SeparationChecker.shape_for_model(models[i] as ModelInstance)
-		if sh == null:
-			sh = SeparationChecker.BaseShape.make_round(Vector2.ZERO, SeparationChecker.DEFAULT_BASE_RADIUS_M)
-		sh.center = Vector2((cfg[i] as Vector3).x, (cfg[i] as Vector3).z)
-		out.append(sh)
-	return out
-
-
 var _rest_walls_cache: Array = []
 var _rest_walls_frame: int = -1
 
@@ -5780,41 +5725,6 @@ func _rest_walls() -> Array:
 		_rest_walls_frame = f
 		_rest_walls_cache = walls_provider.call() if walls_provider.is_valid() else []
 	return _rest_walls_cache
-
-
-## OPR coherency of a config (GF/AoF v3.5.1 p.7), measured on REAL base geometry exactly as the audit's
-## CoherencyChecker does: models LINK when their bases are within COHERENCY_DISTANCE (1") edge-to-edge, the
-## link graph must be a SINGLE connected chain, and the widest edge-to-edge spread must be ≤ `max_chain`
-## (9", or 6" Skirmish). A unit of ≤1 model is trivially coherent.
-func _config_coherent_world(models: Array, cfg: Array, max_chain: float) -> bool:
-	var n := models.size()
-	if n <= 1:
-		return true
-	var shapes := _moving_shapes_at(models, cfg)
-	# Single connected 1"-link component (BFS).
-	var visited: Array[bool] = []
-	visited.resize(n)
-	visited.fill(false)
-	var queue: Array = [0]
-	visited[0] = true
-	var seen := 1
-	while not queue.is_empty():
-		var cur: int = queue.pop_back()
-		for other in range(n):
-			if visited[other]:
-				continue
-			if SeparationChecker.edge_distance(shapes[cur], shapes[other]) <= CoherencyChecker.COHERENCY_DISTANCE_INCHES:
-				visited[other] = true
-				seen += 1
-				queue.append(other)
-	if seen < n:
-		return false
-	# Widest edge-to-edge spread within max_chain.
-	for i in range(n):
-		for j in range(i + 1, n):
-			if SeparationChecker.edge_distance(shapes[i], shapes[j]) > max_chain:
-				return false
-	return true
 
 
 ## The log line of a Dangerous test asks once whether `unit`'s last move took it only for Unstable ruins (and forgets it).
@@ -6629,15 +6539,6 @@ static func speed_feat_flag(rule_name: String) -> String:
 ## the act ledger read it.
 static func shot_feat_flag(rule_name: String) -> String:
 	return "shot_feat_used_%s" % rule_name.to_snake_case()
-
-
-## True when `entry` is a once-per-game Shot Modifier whose latch `unit` has already spent.
-static func shot_feat_spent(unit: GameUnit, entry: Dictionary) -> bool:
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	if int((entry.get("params", {}) as Dictionary).get("uses_per_game", 0)) <= 0:
-		return false
-	return bool(unit.unit_properties.get(shot_feat_flag(str(entry["name"])), false))
 
 
 ## The verdict on one pass attempt. "" = the pass is legal; anything else is the REASON it is not,
@@ -7815,16 +7716,6 @@ const TELEPORT_EV_MARGIN := 0.5   # the fixed "may" margin: take the reposition 
 static func teleport_cap_in(rule: String, rush: bool) -> float:
 	return CoreActivation.rules_core().teleport_cap_in(rule, rush)
 
-## The bearer's rule NAME (the #782 read): the base name first, then a Teleport-primitive DATA
-## alias (Ethereal). "" = the unit carries no teleport family name and never repositions.
-static func teleport_rule_name(unit: GameUnit) -> String:
-	if RulesRegistry.unit_rule_active(unit, "Teleport"):
-		return "Teleport"
-	for te in RulesRegistry.unit_rules_of_primitive(unit, "Teleport"):
-		if str((te as Dictionary)["name"]) != "Teleport":
-			return str((te as Dictionary)["name"])
-	return ""
-
 ## PURE: the fixed probe set (design §3) around the post-move centre, every probe clamped to the
 ## cap circle: toward the nearest objective, away from the nearest threat, and (into cover) the
 ## first cap-circle bearing whose terrain gives cover. Probe 0 is "stay" — the margin scores
@@ -7849,7 +7740,7 @@ static func teleport_candidates(from: Vector2, cap_m: float, objective: Vector2,
 ## objective pull) and take the best only when it beats STAYING by TELEPORT_EV_MARGIN.
 ## Refusals are NAMED (rules-must-log). Returns {rule, used, why} (+ "to": Vector2 metres).
 func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
-	var rule := teleport_rule_name(unit)
+	var rule := CoreActivation.teleport_rule_name(unit)
 	if rule.is_empty():
 		return {"rule": "", "used": false, "why": "no Teleport/Ethereal name on the unit"}
 	if bool(unit.unit_properties.get("teleport_used_this_activation", false)):
@@ -7913,23 +7804,6 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
 const RULE_INFILTRATE := "Infiltrate"
-
-
-## Whether `gu` carries EXACTLY `rule_name` — on its own rule line or through an item/upgrade grant.
-## (The import folds granted rules into special_rules; the item_grants read is belt-and-braces for
-## lists that predate that folding.) Ratings are stripped, so "Ambush(2)" still matches "Ambush".
-static func unit_carries_rule(gu: GameUnit, rule_name: String) -> bool:
-	if gu == null or rule_name.is_empty():
-		return false
-	for r in gu.get_special_rules():
-		var n: String = (str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
-		if RulesRegistry.base_rule_name(n) == rule_name:
-			return true
-	for granted_list in (gu.unit_properties.get("item_grants", {}) as Dictionary).values():
-		for granted in granted_list:
-			if RulesRegistry.base_rule_name(str(granted)) == rule_name:
-				return true
-	return false
 
 
 # --- Ambush Beacon ---------------------------------------------------------------------------

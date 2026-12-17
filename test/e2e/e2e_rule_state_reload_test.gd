@@ -419,3 +419,35 @@ func test_mechanical_spell_fields_and_token_only_placement() -> void:
 	var restored: Dictionary = JSON.parse_string(JSON.stringify(reach))
 	restored["granted_to"] = [] # the reload path rebuilds recipient metadata
 	assert_array(SoloHarness.spell_mods_of(_main, _reload([u])[0])).is_equal([restored])
+
+
+## EPOCH_95_PARITY_BATCH (GF 3.6 "Rules priority & stacking effects": the same spell does not stack). A save turns the
+## record's whole numbers into JSON floats (1 -> 1.0); the identical recast after the reload must still refresh the
+## loaded record: one record, one "does not stack" line, no second token line. A different value still stacks.
+## Below 95 the old stacking replays. `epoch` 148 = the current stamp.
+func test_an_identical_recast_after_a_reload_refreshes_instead_of_stacking(epoch: int,
+		test_parameters := [[94], [95], [148]]) -> void:
+	var epoch_before: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var tgt := E2EBoot.make_unit(_main, 1, "Marked", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[tgt.unit_id] = tgt
+	var effect := {"modifier": {"hit_mod": 1}, "duration": "round"}
+	SoloHarness.place_spell_tokens(_main, "Mark", [tgt], effect)
+	var back := _reload([tgt])[0] as GameUnit
+	var lines: Array[String] = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e.text))
+	_main.battle_log.entry_added.connect(tap)
+	SoloHarness.place_spell_tokens(_main, "Mark", [back], effect)
+	var copies := 1 if epoch >= AiActRecorder.EPOCH_95_PARITY_BATCH else 2
+	var after_recast := SoloHarness.spell_mods_of(_main, back).size()
+	var refreshed := lines.filter(func(s): return s.contains("does not stack")).size()
+	var placed := lines.filter(func(s): return s.contains("token placed")).size()
+	effect.modifier.hit_mod = 2
+	SoloHarness.place_spell_tokens(_main, "Mark", [back], effect)
+	var after_new_value := SoloHarness.spell_mods_of(_main, back).size()
+	_main.battle_log.entry_added.disconnect(tap)
+	AiActRecorder.rules_epoch = epoch_before
+	assert_int(after_recast).override_failure_message("records after the recast at %d: %d" % [epoch, after_recast]).is_equal(copies)
+	assert_int(refreshed).is_equal(2 - copies)
+	assert_int(placed).is_equal(copies - 1)
+	assert_int(after_new_value).is_equal(copies + 1)

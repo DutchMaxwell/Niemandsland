@@ -28,9 +28,7 @@
     "melee_charge": [],
     "hit_save_shared": [],
     "dangerous_morale": [],
-    "beats": [
-      "scripts/main.gd:_solo_apply_strafing"
-    ],
+    "beats": [],
     "cast": [],
     "human_cast": [],
     "planner": [],
@@ -75,8 +73,6 @@
     "scripts/solo/ai_spell.gd:boost_value_of": "Value of one more token on a cast, for the AI's boost choice; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_ev.gd:block_chance_from": "Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:UNPRICED_EFFECT_VALUE": "A placeholder value for effects the AI's estimate cannot price; read by boost_value_of only.",
-    "scripts/solo/ai_spell.gd:SIX_P": "The chance of a six for the AI's damage estimate; read by spell_damage_ev only (it rolls nothing).",
-    "scripts/solo/ai_spell.gd:PRICED_GRANT_FACETS": "The profile flags the AI's estimate prices when a spell grants their rule; read by grant_facet only.",
     "scripts/solo/ai_spell.gd:grant_facet": "Asks the core door spell_bridge_flag (mods::bridge_flag) which flag a granted rule is, then keeps only the flags the estimate prices (PRICED_GRANT_FACETS, never a Boost or an Aura); called by spell_modifier_delta only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.",
     "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
@@ -114,7 +110,11 @@
     "scripts/solo/ai_ev.gd:REGENERATION_TARGET": "The default Regeneration target of the AI's estimates (profile_ev, ravage_ev, impact_ev, AiSpell.spell_damage_ev) when the context names none; the core rolls Regeneration.",
     "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER": "The reference defender of the AI's shooter/fighter classification and the empty estimate context (classify, ctx_for); a convention, not a rule value.",
     "scripts/solo/ai_ev.gd:versatile_enabled": "Measurement seam of the AI's estimate: the arena's NML_VERSATILE=0 leg stops stamp_sergeant from stamping Versatile Attack; the core never reads it.",
-    "scripts/solo/solo_controller.gd:_regroup_prefers_rush": "The AI prefers Advance and only tries a longer Rush if the core refuses Advance or reports that the unit remains torn."
+    "scripts/solo/solo_controller.gd:_regroup_prefers_rush": "The AI prefers Advance and only tries a longer Rush if the core refuses Advance or reports that the unit remains torn.",
+    "scripts/solo/solo_controller.gd:nearest_index": "Picks the nearest enemy model only to turn a round base toward it after a move; facing is presentation (GF Advanced Rulebook v3.6.0 p.5 and p.7, no facing rule in GF/AoF Core Rules v3.6.1 p.1) and decides no rule outcome",
+    "scripts/solo/solo_controller.gd:delayed_action_threatened": "The AI's pass heuristic: whether its best unactivated unit stands in an unactivated enemy's reach and sight; Delayed Action only says the unit may pass (GF Human Inquisition / City Runners v3.6.1), its legality is the core's pass_turn",
+    "scripts/solo/solo_controller.gd:delayed_action_reach_in": "The threat radius of that pass heuristic (the larger of the unit's Rush band and its longest weapon range plus range bonus); a choice aid for when to pass Delayed Action (GF army books v3.6.1), not a rule outcome",
+    "scripts/solo/solo_controller.gd:secret_assign": "The AI defender's pick of which marker hides the relic and which the trap (Smash & Grab, GF Advanced Rulebook v3.6.0 p.26: the defender chooses); the distinct relic/trap constraint is the core's secret_pick"
   },
   "sweeps": {
     "shoot_target": {
@@ -162,7 +162,7 @@
         "scripts/main.gd:_solo_phase_gates": "returns a deployment phase's own catalog gates, else the slot's role gates: data lookup, decides nothing",
         "scripts/main.gd:_solo_phase_start": "carries out a deployment phase the core door deploy_turn opened: draws its zone, hands the AI its quota (the core's owed count) or opens the player's turn",
         "scripts/main.gd:_solo_phase_zone": "looks up the catalog zone style and player key of a deployment phase: data lookup, decides nothing",
-        "scripts/main.gd:_solo_roles_chosen": "routes the player's attack or defend pick to _solo_roles_set and the side prompt; decides nothing",
+        "scripts/main.gd:_solo_roles_chosen": "routes the roll-off winner's attack or defend pick to _solo_roles_set, waits for any open marker/VIP pick and advances to the side choice; decides nothing",
         "scripts/main.gd:_solo_roles_set": "applies the roll-off winner's role pick (roles_assign), logs it and starts the mission's marker setup steps; decides nothing",
         "scripts/hud/arrival_card.gd:_is_done": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:_text": "HUD arrival card: shows the current step, decides nothing",
@@ -233,7 +233,7 @@
         "scripts/main.gd:_reinforcement_model_radius": "reads the original model's base radius (the default radius when that model is gone) for the arrival query and the placement ghost; decides nothing",
         "scripts/main.gd:_reinforcement_blockers": "packs every standing model's facts (side, base radius, position, reserve and embarked flags) for the core door reinforcement_blockers and returns its circles (which bases block the returning copy, and with which radius); decides nothing",
         "scripts/main.gd:_reinforcement_pick_spots": "routes the returning copy's landing between the core's arrival spots (_core_arrival_spots), the owner's machine (_reinforcement_owner_spots) and the human placement ghost (_reinforcement_human_ghost), asking the core door deploy_unit_kind for the landing flag; the max base radius it hands on is measuring, not a rule; decides nothing",
-        "scripts/main.gd:_solo_defender_places_markers": "uses objectives_generate for a defending AI or a human defender on an empty table when the catalog assigns placement to the defender. Draws and logs the core layout and passes it to deployment",
+        "scripts/main.gd:_solo_defender_places_markers": "asks defender_marker_plan for a human defender (keeps a matching hand count, holds a mismatched hand count in the map editor, or places the seeded core layout on an empty table or batch run) and uses objectives_generate for a defending AI; decides nothing",
         "scripts/main.gd:_solo_mission_rounds": "reads the mission's round count from the catalog (SOLO_GAME_ROUNDS when none); decides nothing",
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
         "scripts/main.gd:_solo_total_rounds": "the live match length the catalog set, or SOLO_GAME_ROUNDS; decides nothing",
@@ -456,7 +456,6 @@
       ],
       "adapters": {
         "scripts/main.gd:solo_begin_spot": "rings the core's Precision Spotter answers as pulse rings and target-mode state: the once-per-round gate asks the door spot_round_open, the free-roll branch asks is_core_unit, the candidates come from spot_targets; only the refusal and prompt texts are its own; decides nothing",
-        "scripts/main.gd:_solo_human_strafing": "groups each human unit's drop trails passing CoreActivation.human_strafe_drop_open (NmlCore.human_strafe_drop_open) and hands non-core or table-struck drops to _solo_apply_strafing while leaving core Fire/End strikes untouched; decides nothing",
         "scripts/solo/core_activation.gd:human_strafe_drop_open": "relays the human move-through Strafing drop gate (EPOCH_73_V36, non-AI, > 0.1\") to NmlCore.human_strafe_drop_open; decides nothing",
         "scripts/solo/core_activation.gd:spot_round_open": "relays the once-per-ACTIVATION stamp question to the core door NmlCore.spot_round_open and returns its answer; decides nothing",
         "scripts/solo/core_activation.gd:strafing_pick": "packs living carrier weapons, drop trails and enemy base discs for NmlCore.strafing_pick (sim::strafing_pick) and maps the core's target index back to a GameUnit; decides nothing"
@@ -565,21 +564,6 @@
     }
   },
   "rule_facts": {
-    "scripts/solo/solo_controller.gd:delayed_action_threatened": "whether a unit that may delay its action is threatened (Delayed Action).",
-    "scripts/solo/solo_controller.gd:delayed_action_reach_in": "the threat reach of a delaying unit, move band or weapon range (Delayed Action).",
-    "scripts/solo/solo_controller.gd:secret_assign": "which objective marker is the secret relic or trap (Mission rules, secret objectives).",
-    "scripts/solo/solo_controller.gd:climb_on": "whether climbing costs are paid on a move at the current rules epoch (Terrain, climbing).",
-    "scripts/solo/solo_controller.gd:_chain_has_special_rule": "whether a unit or a hero joined to it carries a special rule (Heroes joining units).",
-    "scripts/solo/solo_controller.gd:flies_through_units": "whether a Flying unit moves through other units (Flying).",
-    "scripts/solo/solo_controller.gd:_held_now": "whether a unit has not moved this round (Hold, Indirect).",
-    "scripts/solo/solo_controller.gd:nearest_index": "which candidate point is nearest (measuring, nearest enemy).",
-    "scripts/solo/solo_controller.gd:nearest_charge_vector": "the direction of a charge toward the nearest enemy model (Charge).",
-    "scripts/solo/solo_controller.gd:_config_coherent_world": "whether a model layout keeps unit coherency (Coherency).",
-    "scripts/solo/solo_controller.gd:unit_coherent_now": "whether a unit is in coherency now (Coherency).",
-    "scripts/solo/solo_controller.gd:teleport_rule_name": "which rule gives a unit its teleport move (Teleport and its variants).",
-    "scripts/solo/solo_controller.gd:unit_carries_rule": "whether a unit carries a rule by itself or by an item grant (special rules).",
-    "scripts/solo/solo_controller.gd:_draw_aura_tokens": "how the spell tokens of helpers are spent toward a cast (Casting, spell tokens).",
-    "scripts/solo/solo_controller.gd:shot_feat_spent": "whether a once-per-game shooting feat is spent (once per game rules).",
     "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "estimate: which named weapon rules count as Bane and with which save re-roll window (Bane and its aliases).",
     "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "estimate: which named weapon rules ignore cover or bypass Regeneration (Indirect, Lacerate aliases).",
     "scripts/solo/ai_ev.gd:stamp_sergeant": "estimate: which weapon rules a unit's profiles carry (Sergeant, Takedown, Versatile Attack, Ferocious and kin), shared with the dice path."
@@ -1082,7 +1066,6 @@
       "scripts/main.gd:_hotseat_rapid_ambush_round_one",
       "scripts/main.gd:_on_battle_log_dropped",
       "scripts/main.gd:_reserve_refusal_text",
-      "scripts/main.gd:_solo_apply_strafing",
       "scripts/main.gd:_solo_apply_surprise_attack",
       "scripts/main.gd:_solo_aura_hero_for_morale",
       "scripts/main.gd:_solo_coordinate_hold_active",
@@ -1310,15 +1293,6 @@
       "scripts/solo/solo_controller.gd:nearest_human_unit",
       "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
     ],
-    "scripts/main.gd:_solo_apply_strafing": [
-      "scripts/main.gd:_solo_activate_one_ai_body",
-      "scripts/main.gd:_solo_pay_dangerous",
-      "scripts/main.gd:_solo_human_strafing",
-      "@beats"
-    ],
-    "scripts/main.gd:_solo_human_strafing": [
-      "scripts/main.gd:_on_units_dropped"
-    ],
     "scripts/main.gd:solo_begin_spot": [
       "scripts/radial_menu_controller.gd:_solo_begin_spot"
     ],
@@ -1398,8 +1372,7 @@
       "scripts/main.gd:_solo_shred_facet_applies"
     ],
     "scripts/main.gd:_solo_stamp_unit_shred": [
-      "scripts/main.gd:_run_ai_shooting",
-      "scripts/main.gd:_solo_apply_strafing"
+      "scripts/main.gd:_run_ai_shooting"
     ],
     "scripts/main.gd:_solo_total_rounds": [
       "scripts/main.gd:_hotseat_end_round",
@@ -1547,7 +1520,6 @@
         "scripts/main.gd:_solo_spot_click": "beats_spot",
         "scripts/radial_menu_controller.gd:_solo_begin_spot": "beats_spot",
         "scripts/main.gd:_on_units_dropped": "beats_strafing",
-        "scripts/main.gd:_solo_human_strafing": "beats_strafing",
         "scripts/main.gd:_solo_start_round_and_open": "beats_round_start"
       },
       "move_tree": {

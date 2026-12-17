@@ -50,10 +50,10 @@ deletes its id in the same diff) and on an id that a group, ai_layer or adapter 
   python3 tools/table_census.py --runtime census.json   print the report + the soak's table share of AI volleys
                                            (+ the SHADOW and DENY MODE sections when the soak carries them)
   python3 tools/table_census.py --check    check against the BASE report: the report the base commit's own tool prints
-                                           on the base commit's tree (--base REF; default: in GitHub Actions the first
-                                           parent of the checked-out commit, i.e. the PR's base on a pull_request merge
-                                           commit and the previous main on a push; locally the merge base with
-                                           origin/main). Prints `TABLE LINES LEFT: base -> head`; rows that grew above the
+                                           on the base commit's tree (--base REF). By default a pull_request or a push
+                                           to the default branch uses the first parent. Other branch pushes use the
+                                           merge base with the default branch. Local runs use the merge base with origin/main.
+                                           Prints `TABLE LINES LEFT: base -> head`. Rows that grew above the
                                            base are red with the diff unless the PR carries the label `census-growth`
                                            (growth_accepted: pull_request runs only; a push run warns). --check --txt
                                            PATH compares with a report file instead (the old ratchet). Exit 1
@@ -729,13 +729,32 @@ def _git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def _push_merge_base(root, head, default_ref):
+    """Fetch both histories, deepening only if the merge base is out of reach.
+    FETCH_HEAD names the first requested ref even in a single-branch checkout."""
+    for depth in ("--depth=64", "--depth=512", "--unshallow"):
+        _git(root, "fetch", "--quiet", "--no-tags", depth, "origin", default_ref, head)
+        try:
+            return _git(root, "merge-base", "HEAD", "FETCH_HEAD")
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 1 or depth == "--unshallow":
+                raise
+            if _git(root, "rev-parse", "--is-shallow-repository") != "true":
+                raise
+
+
 def default_base(root):
-    """The commit --check compares with when no --base is given. In GitHub Actions the first parent of the checked-out
-    commit: on a pull_request that is the base branch tip the merge commit was built on, on a push the previous commit.
-    The shallow checkout lacks it, so it is fetched by sha (depth 2: the commit and its parents). Locally the merge base
-    of HEAD and origin/main."""
+    """A merge from the default branch takes its first parent from the feature branch. Only the merge
+    base includes the default branch's census changes without also including later commits on it."""
     if os.environ.get("GITHUB_ACTIONS") == "true":
         head = _git(root, "rev-parse", "HEAD")
+        ref = os.environ.get("GITHUB_REF", "")
+        if os.environ.get("GITHUB_EVENT_NAME") == "push" and ref.startswith("refs/heads/"):
+            path = os.environ.get("GITHUB_EVENT_PATH")
+            event = json.loads(Path(path).read_text()) if path else {}
+            default_ref = "refs/heads/" + event.get("repository", {}).get("default_branch", "main")
+            if ref != default_ref:
+                return _push_merge_base(root, head, default_ref)
         _git(root, "fetch", "--quiet", "--no-tags", "--depth=2", "origin", head)
         return _git(root, "rev-parse", "HEAD^1")
     return _git(root, "merge-base", "HEAD", "origin/main")

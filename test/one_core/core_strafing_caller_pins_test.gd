@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## Pins the human move-through Strafing drop through its real caller: the main scene, a real drag drop's
-## `attacked_unit_drag_refused` check, then `_on_units_dropped` -> `_solo_human_strafing`. Covers a supported
+## `attacked_unit_drag_refused` check, then `_on_units_dropped` -> `CoreActivation.human_strafing`. Covers a supported
 ## core-open drop (deferred to Fire / End, one strike), a denied crossed target (`table_struck`, table strike at
 ## the drop, no second strike at End), an absent session (free roll at the drop, no die), bent executed legs
 ## (not the straight chord) and the exact 0.1" threshold.

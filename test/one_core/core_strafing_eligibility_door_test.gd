@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## Door and caller tests for NmlCore.human_strafe_drop_open + NmlCore.strafing_pick and their main.gd callers
-## (_solo_human_strafing, _solo_apply_strafing): exercises Fire, End, and crossed-target choices while proving
+## (CoreActivation.human_strafing): exercises Fire, End, and crossed-target choices while proving
 ## exactly one strike per activation.
 
 const INCH := 0.0254
@@ -24,6 +24,9 @@ class StampProbe:
 
 	func strafing_pick(_last, _round, _weapons, _epoch, _centre, _trails, _enemies) -> Dictionary:
 		return answer
+
+	func human_strafe_drop_open(_epoch: int, _inches: float, _is_ai: bool) -> bool:
+		return true
 
 
 func test_manual_strike_lands_the_returned_stamp_instead_of_sampling_the_round_again() -> void:

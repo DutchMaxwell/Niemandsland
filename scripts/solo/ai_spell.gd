@@ -41,37 +41,9 @@ const COIN_FLIP_P: float = 0.5
 ## It is NOT a claim about what the spell is worth: it must never be used to COMPARE spells.
 const UNPRICED_EFFECT_VALUE: float = 0.01
 
-## Probability of one specific d6 face (the on-6 facet expectation, mirrors AiEv.SIX_P).
-const SIX_P := 1.0 / 6.0
-
-
-## The profile facets the estimate PRICES when a spell grants their rule — an AI-layer choice, not a
-## rule fact: each names a facet AiEv.profile_ev already reads for a weapon that carries the rule
-## natively, so a granted rule is worth exactly what the same facet is worth there.
-##   bane       — defender re-rolls unmodified Defense 6s        (ai_ev.gd, block_chance)
-##   shred      — +1 wound per unmodified Defense 1              (ai_ev.gd)
-##   furious    — +1 hit per unmodified 6, melee AND charging     (ai_ev.gd "furious")
-##   relentless — +1 hit per unmodified 6, shooting over 9"       (ai_ev.gd "relentless")
-##   rending    — unmodified 6s to hit get AP(+4)                 (ai_ev.gd "rending" → on6_ap)
-##   surge      — +1 hit per unmodified 6, unconditional          (ai_ev.gd "surge")
-##   indirect   — the target's Cover does not apply to the volley (ai_ev.gd "indirect")
-## The table bridges a granted Unstoppable too; the estimate leaves it unpriced (the value it has
-## always given it).
-const PRICED_GRANT_FACETS: PackedStringArray = [
-	"bane", "shred", "furious", "relentless", "rending", "surge", "indirect"]
-
-
-## The facet a granted rule name maps to, or "" when the estimate does not price it (honest 0).
-## WHICH profile flag a granted rule is (scope suffixes such as "Bane in Melee" name the same rule)
-## is a rule fact the rules core answers (`NmlCore.spell_bridge_flag`, `mods::bridge_flag`). Which
-## flags the estimate prices is this file's choice: PRICED_GRANT_FACETS, and never an upgrade rule
-## ("<X> Boost": its facets are dice-path only) or an aura ("<X> Aura": it grants OTHER units).
+## Granted rule -> priced profile facet, or "" (`NmlCore.spell_ev_grant_facet`, `spell_ev::grant_facet`).
 static func grant_facet(grant: String) -> String:
-	var g := grant.strip_edges()
-	if g.ends_with(" Boost") or g.ends_with(" Aura"):
-		return ""
-	var flag := str(AiEv.core.spell_bridge_flag(g))
-	return flag if PRICED_GRANT_FACETS.has(flag) else ""
+	return AiEv.core.spell_ev_grant_facet(grant)
 
 
 # ===== P1 — cast probability =====
@@ -130,167 +102,45 @@ static func bane_window(facets: Dictionary, def_ctx: Dictionary) -> Dictionary:
 
 # ===== P2 — damage-spell expected wounds =====
 
-## P2: expected wounds of a damage spell against `def_ctx` (an AiEv.ctx_for context). Spells deal a
-## FIXED hit count — there is no to-hit roll, so the attacks × P(hit) step of profile_ev does not
-## exist here. Two hard save-side deviations from shooting (the wave-6 design §3.1):
-##   • Shielded does NOT apply ("+1 to defense rolls against hits that are not from spells" —
-##     army-book rule text), and
-##   • Cover does NOT apply (GF v3.5.1 p.11 grants it "against shooting"; a spell is not shooting).
-## So the save rolls against the RAW (Armor-adjusted) Defense of the context. Everything after the
-## hit count reuses the shooting math: Blast ×min(X, models), the on-6 trigger-roll facets as an
-## expected AP-upgraded sub-batch (the spell text adds "Roll as many dice as hits …"), Bane re-rolls
-## via AiEv.block_chance, Deadly's Tough cap, Shred's +hits/6, and the Regeneration family.
+## P2: expected wounds of a damage spell against `def_ctx` (`NmlCore.spell_ev_damage`, `spell_ev::spell_damage_ev`).
 static func spell_damage_ev(hits: int, def_ctx: Dictionary, facets: Dictionary = {}) -> float:
-	if hits <= 0:
-		return 0.0
-	var h := float(hits)
-	# Trigger-roll facets (one die per base hit): Surge adds a hit per 6; Crack/Destructive upgrade
-	# the AP of the 6s' hits. Expectation: hits/6 each.
-	if bool(facets.get("surge", false)):
-		h += float(hits) * SIX_P
-	var six_hits: float = float(hits) * SIX_P if int(facets.get("on6_ap", 0)) > 0 else 0.0
-	# Blast (GF v3.5.1: each hit ×min(X, models), "after resolving other special rules").
-	var blast := int(facets.get("blast", 0))
-	if blast > 1:
-		h *= float(clampi(blast, 1, maxi(int(def_ctx.get("models", 1)), 1)))
-	six_hits = minf(six_hits, h)
-	# Saves at the RAW Defense — no Shielded, no Cover (see above).
-	var defense := int(def_ctx.get("defense", 4))
-	var window := bane_window(facets, def_ctx)
-	var bane := bool(window.get("bane", false))
-	var bane_from := int(window.get("from", 6))
-	var ap := effective_ap(facets, def_ctx)
-	var unsaved := (h - six_hits) * (1.0 - AiEv.block_chance_from(defense, ap, bane, bane_from)) \
-		+ six_hits * (1.0 - AiEv.block_chance_from(defense, ap + int(facets.get("on6_ap", 0)), bane, bane_from))
-	# Deadly (Tough-capped multiply — one model takes them all, so Tough bounds it).
-	var deadly := int(facets.get("deadly", 0))
-	var deadly_cap := maxi(int(def_ctx.get("tough", 1)), 1)
-	var deadly_unsaved := unsaved   # A4: the raw unsaved count, before ×X
-	if deadly > 0:
-		unsaved *= float(AiEv.core.combat_deadly_multiplier(deadly, deadly_cap))
-	# Shred: +1 wound per unmodified Defense 1 among the save dice (one per hit) — expected +h/6.
-	if bool(facets.get("shred", false)):
-		unsaved += h * SIX_P
-	# Regeneration family, unless the facets bypass it (Bane / Disintegrate — never Lacerate, A1: its `bane`
-	# facet is the Defense-6 re-roll alone). Both fixes read the core's frozen gate (spell.rs): below
-	# EPOCH_72_PLAYTEST_RULES Lacerate's `bane` still bypasses and the cap comes before the roll.
-	var playtest := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	if bool(def_ctx.get("regeneration", false)) and not (bool(facets.get("ignores_regen", false)) or (bool(facets.get("bane", false)) and not playtest)):
-		var keep: float = 1.0 - CoreActivation.rules_core().combat_success_chance(int(def_ctx.get("regen_target_spell", def_ctx.get("regen_target", AiEv.REGENERATION_TARGET))))
-		unsaved *= keep
-		# A4 (maintainer ruling 29.10.2026), as AiEv.profile_ev: all X wounds are rolled before the cap.
-		if deadly > deadly_cap and playtest:
-			unsaved += deadly_unsaved * (AiEv.core.combat_deadly_regen_dealt(deadly, deadly_cap, keep) - float(deadly_cap) * keep)
-	return unsaved
+	return AiEv.core.spell_ev_damage(hits, def_ctx, facets, AiActRecorder.rules_epoch)
 
 
 # ===== P3 — buff/debuff EV delta =====
 
-## P3: the expected-wounds DELTA a spell modifier/grant is worth on one side's attack: EV(with the
-## effect) − EV(without), over the SAME AiEv chain the targeting/decision layer already uses. The
-## parametrised buff/debuff building block of the wave-6 design:
-##   effect.modifier.hit_mod  — ±N to hit rolls (folds into the profile_ev to-hit composition via
-##                              the att ctx "spell_hit_mod" seam),
-##   effect.modifier.def_mod  — ±N to defense rolls (a save target N better/worse, clamped [2,6]),
-##   effect.grants_rule       — every grant whose flag is in PRICED_GRANT_FACETS (facets profile_ev already
-##                              reads: Bane / Shred / Furious / Relentless / Rending / Surge /
-##                              Indirect); scope-gated, and each worth exactly what the same facet
-##                              is worth on a weapon that carries it natively,
-##   anything else            — 0.0 (movement/range/morale/casting modifiers, defensive grants and
-##                              the "<X> Boost" upgrade rules carry no EV in this chain — the honest
-##                              boundary: none of them has a term in profile_ev to reuse).
-## `ranged` picks the shoot_ev (at dist_in) vs melee_ev (charging) side; a scoped effect that does
-## not apply to that side ("in melee" vs a shooting evaluation) is worth 0 by definition.
+## P3: expected-wounds delta of a spell modifier/grant (`NmlCore.spell_ev_modifier_delta`, `spell_ev::spell_modifier_delta`).
 static func spell_modifier_delta(profiles: Array, att: Dictionary, def_ctx: Dictionary,
 		effect: Dictionary, ranged: bool, dist_in: float, charging: bool = false) -> float:
-	if profiles.is_empty():
-		return 0.0
-	var scope := str(effect.get("scope", ""))
-	if (scope == "melee" and ranged) or (scope == "shooting" and not ranged) \
-			or (scope == "charging" and not charging):
-		return 0.0
-	var att2 := att.duplicate()
-	var def2 := def_ctx.duplicate()
-	var profiles2: Array = profiles
-	var modifier: Dictionary = effect.get("modifier", {})
-	var grant := str(effect.get("grants_rule", ""))
-	var changed := false
-	if modifier.has("hit_mod"):
-		att2["spell_hit_mod"] = int(att.get("spell_hit_mod", 0)) + int(modifier["hit_mod"])
-		changed = true
-	if modifier.has("def_mod"):
-		# +1 to defense rolls = a save target one BETTER (lower), the shielded_defense arithmetic;
-		# negative = worse. Clamped to [2,6] (natural 1 fails, natural 6 blocks).
-		def2["defense"] = AiEv.core.combat_modified_hit_target(int(def_ctx.get("defense", 4)), int(modifier["def_mod"]))
-		changed = true
-	var flag := grant_facet(grant)
-	if not flag.is_empty():
-		profiles2 = []
-		for p in profiles:
-			var copy := (p as Dictionary).duplicate()
-			copy[flag] = true
-			profiles2.append(copy)
-		changed = true
-	if not changed:
-		return 0.0
-	return _side_ev(profiles2, att2, def2, ranged, dist_in, charging) \
-		- _side_ev(profiles, att, def_ctx, ranged, dist_in, charging)
+	return AiEv.core.spell_ev_modifier_delta(profiles, att, def_ctx, effect, ranged, dist_in,
+		charging, AiActRecorder.rules_epoch)
 
 
+## Attack-side EV for `spell_modifier_delta` (`NmlCore.spell_ev_side`, `spell_ev::side_ev`).
 static func _side_ev(profiles: Array, att: Dictionary, def_ctx: Dictionary, ranged: bool,
 		dist_in: float, charging: bool) -> float:
-	if ranged:
-		return AiEv.shoot_ev(profiles, att, def_ctx, dist_in)
-	return AiEv.melee_ev(profiles, att, def_ctx, charging)
+	return AiEv.core.spell_ev_side(profiles, att, def_ctx, ranged, dist_in, charging,
+		AiActRecorder.rules_epoch)
 
 
 # ===== The official Solo v3.5.0 spell pick =====
 
-## The exact official selection cycle: the D3+X roll indexes the faction's BOOK-ORDERED spell list
-## (1-based, wrapped), and the AI then cycles forward through the list until a valid spell is found.
-## Returns the 0-based candidate order to probe; empty for an empty list. Deterministic given the
-## rolled D3 (the caller rolls it — seeded RNG in self-play, so a match replays identically).
+## The official D3+X spell pick cycle (`NmlCore.spell_ev_official_pick_order`, `spell::official_pick_order`).
 static func official_pick_order(list_size: int, d3: int, caster_x: int) -> Array:
-	if list_size <= 0:
-		return []
-	var start: int = (clampi(d3, 1, 3) + maxi(caster_x, 0) - 1) % list_size
-	var order: Array = []
-	for i in range(list_size):
-		order.append((start + i) % list_size)
-	return order
+	return AiEv.core.spell_ev_official_pick_order(list_size, d3, caster_x)
 
 
 # ===== Token economy (deterministic heuristics — the officially-open boost/interference choice) =====
 
-## Boost tokens worth spending on a cast worth `effect_value` expected wounds, with `available`
-## helper tokens in 18" LoS: spend while the NEXT token's marginal EV — [P(boost+1) − P(boost)] ×
-## effect_value — exceeds the opportunity-cost floor (TOKEN_VALUE_EPS per token, the documented
-## wave-6 convention). The [2,6] clamp naturally stops the spend once the roll can't improve.
-##
-## COIN-FLIP CLAUSE: while the cast is still at or below COIN_FLIP_P, the floor drops to zero and
-## ANY positive marginal gain buys the token. The floor prices a HELD token against the cast it
-## would boost LATER — but a later cast starts on the same unboosted 4+, so a token held to lift a
-## future coin flip cannot be worth more than the same token lifting THIS coin flip. Keeping the
-## floor there made the AI re-roll 50/50 casts with payable tokens in hand (the D5 audit finding);
-## above the coin flip the token is genuinely optional again and the floor applies as before.
+## Boost tokens worth spending on a cast (`NmlCore.spell_ev_plan_boost`, `spell_ev::plan_boost`).
 static func plan_boost(effect_value: float, available: int, interference_tokens: int = 0,
 		base_target: Variant = null, min_gain: float = TOKEN_VALUE_EPS) -> int:
-	var boost := 0
-	while boost < available:
-		var p_now := cast_success_chance(boost, interference_tokens, base_target)
-		var gain := (cast_success_chance(boost + 1, interference_tokens, base_target)
-			- p_now) * maxf(effect_value, 0.0)
-		var floor_now: float = 0.0 if p_now <= COIN_FLIP_P else min_gain
-		if gain <= floor_now:
-			break
-		boost += 1
-	return boost
+	return AiEv.core.spell_ev_plan_boost(effect_value, available, interference_tokens, base_target, min_gain)
 
 
-## The value plan_boost should price a chosen cast at: its computed EV, or — when this chain could
-## not price the effect at all — the unpriced stand-in above. Pure, so the policy is testable.
+## The value plan_boost prices a chosen cast at (`NmlCore.spell_ev_boost_value_of`, `spell::boost_value_of`).
 static func boost_value_of(effect_value: float) -> float:
-	return effect_value if effect_value > 0.0 else UNPRICED_EFFECT_VALUE
+	return AiEv.core.spell_ev_boost_value_of(effect_value)
 
 
 ## F4/NML-006 — the spell records (`main._solo_spell_rec` dictionaries) one role reads, asked of the rules core

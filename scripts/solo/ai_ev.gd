@@ -122,18 +122,10 @@ static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
 
 
 ## Rules 3.6 (`EPOCH_73_V36`) — the expected hits a Parry(X) defender cancels from a strike:
-## `min(X * living models, expected hits) / 6`. 0 below the wave and without Parry.
-## From `EPOCH_75_TABLE_FIXES` a Parry WEAPON counts only its carriers: the dice cap at `parry_carrier_dice`,
-## so X * min(carriers, living models) for one weapon, the dice path's count.
+## `min(X * living models, expected hits) / 6`. The core answers (`NmlCore.estimate_parry_cancels`,
+## `estimate::parry_cancels`); a Parry weapon's dice cap at `parry_carrier_dice`, the dice path's count.
 static func _parry_cancels(def_ctx: Dictionary, hits: float) -> float:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return 0.0
-	var dice := float(int(def_ctx.get("parry_dice", 0))) * float(maxi(int(def_ctx.get("models", 1)), 1))
-	if int(def_ctx.get("parry_carrier_dice", 0)) > 0:
-		dice = minf(dice, float(int(def_ctx["parry_carrier_dice"])))
-	if dice <= 0.0:
-		return 0.0
-	return minf(dice, hits) / 6.0
+	return core.estimate_parry_cancels(def_ctx, hits, AiActRecorder.rules_epoch)
 
 
 ## Build the EV context for a live unit. `in_cover` / `counter_models` come from the caller's terrain /
@@ -270,19 +262,13 @@ static func over_in_gate(params: Dictionary) -> float:
 	return core.estimate_over_in_gate(params, AiActRecorder.rules_epoch)
 
 
-## Rules 3.6 (SHO-10): does this profile's stamped Bane re-roll window open against THIS target? The
-## core's predicate (NmlCore.combat_cond_met, the dice path's re-roll test); no stamped condition (the only
-## shipped shape) always opens. `target` carries the TARGET-STATE keys (`above_half_strength`,
-## `shaken_or_fatigued`, `near_terrain`) the Rust table path passes; {} keeps them all false.
+## Rules 3.6 (SHO-10): does this profile's stamped Bane re-roll window open against THIS target?
+## The core answers (`NmlCore.estimate_bane_applies`, `estimate::bane_applies` over
+## `combat::cond_met`, the dice path's re-roll test); no stamped condition (the only shipped shape)
+## always opens. `target` carries the TARGET-STATE keys the Rust table path passes; {} keeps them false.
 static func bane_applies(profile: Dictionary, target_tough: int, target_defense: int,
 		dist_in: float, melee: bool, target: Dictionary = {}) -> bool:
-	var bc: Dictionary = profile.get("bane_condition", {})
-	if bc.is_empty():
-		return true
-	var view := target.duplicate()
-	view["weapon_range_in"] = float(profile.get("range", 0))
-	return core.combat_cond_met(str(bc.get("condition", "")), int(bc.get("threshold", 0)), target_tough,
-		target_defense, false, dist_in, melee, view)
+	return core.estimate_bane_applies(profile, target_tough, target_defense, dist_in, melee, target)
 
 
 ## Stamp the Sergeant facet onto a unit's weapon profiles (wave 5, model-level rule): the FIRST profile
@@ -527,12 +513,10 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 ## SHO-18e (rules 3.6): the offensive Surge/Shred alias families pay only from a shot over 9" or
 ## a charge over 6". `dist_in` is the distance `melee_ev` hands in (the W1.5b charge gap, 0.0 off
 ## a charge), so this mirrors the resolver's `_solo_alias_family_over` / `_solo_alias_charge_over`.
-## A weapon's own Surge/Shred carries no alias marker and stays unconditional. Below
-## EPOCH_73_V36 the old unconditional read stays.
+## A weapon's own Surge/Shred carries no alias marker and stays unconditional. The core answers
+## (`NmlCore.estimate_alias_gate_fires`, `estimate::alias_gate_fires`); below EPOCH_73_V36 it stays true.
 static func _alias_gate_fires(melee: bool, dist_in: float) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return true
-	return dist_in > (core.combat_charge_gate_in(AiActRecorder.rules_epoch) if melee else core.combat_long_range_in())
+	return core.estimate_alias_gate_fires(melee, dist_in, AiActRecorder.rules_epoch)
 
 
 static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary, dist_in: float, charging: bool) -> float:
@@ -761,24 +745,16 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 
 ## Block probability of one save die at Defense + AP; with the striker's Bane the defender's unmodified
 ## 6s are re-rolled once (GF/AoF v3.5.1 p.13): P = P(2..5 block) + P(6) × P(re-roll blocks).
+## The core answers (`NmlCore.ai_block_chance`, combat.rs).
 static func block_chance(defense: int, ap: int, bane: bool) -> float:
-	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
-	if bane:
-		p = (p - SIX_P) + SIX_P * p
-	return clampf(p, 0.0, 1.0)
+	return core.ai_block_chance(defense, ap, bane)
 
 
 ## The widened Bane window (rules 3.6 spell tokens): every successful unmodified save at or above
 ## `from` re-rolls once, in addition to the base sixes. `from >= 6` is exactly block_chance.
+## The core answers (`NmlCore.ai_block_chance_from`, combat.rs).
 static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> float:
-	if from >= core.combat_unmodified_six():
-		return block_chance(defense, ap, bane)
-	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
-	if bane:
-		var target: int = core.combat_modified_hit_target(core.combat_save_target(defense, ap), 0)
-		var first := maxi(core.combat_modified_hit_target(from, 0), target)
-		p -= float(7 - first) / 6.0 * (1.0 - p)
-	return clampf(p, 0.0, 1.0)
+	return core.ai_block_chance_from(defense, ap, bane, from)
 
 
 ## Versatile Attack (army-book): over 9" the unit picks ONE effect for the activation — AP(+1) OR +1 to
@@ -786,14 +762,9 @@ static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> f
 ## profile AP and Bane, it returns which mode yields more unsaved wounds per attack. BOTH the EV metric
 ## (profile_ev) and the dice resolution (main._solo_shoot) call it with the SAME inputs, so the plan and
 ## the roll always pick the same mode — no over/under-prediction. Returns {"hit_mod": 0|1, "ap": 0|1}.
+## The core answers (`NmlCore.ai_versatile_best_mode`, combat.rs).
 static func versatile_best_mode(hit_target: int, defense: int, ap: int, bane: bool) -> Dictionary:
-	var ev_hit: float = core.combat_success_chance(core.combat_modified_hit_target(hit_target, 1)) \
-		* (1.0 - block_chance(defense, ap, bane))               # +1 to hit
-	var ev_ap: float = core.combat_success_chance(hit_target) \
-		* (1.0 - block_chance(defense, ap + 1, bane))           # AP(+1)
-	if ev_ap >= ev_hit:
-		return {"hit_mod": 0, "ap": 1}
-	return {"hit_mod": 1, "ap": 0}
+	return core.ai_versatile_best_mode(hit_target, defense, ap, bane)
 
 
 # ===== Side totals =====

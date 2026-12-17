@@ -61,8 +61,9 @@ disc. A missing core answer is an error (`push_error`) and the overlay draws not
   Scouts (they do not count for the Scout gap, so the area does not change).
 - **Look.** The existing deployment zone drawing is the base: a translucent tint plus a rim, rim and faint multiply tint
   on a generated board. The Scout band keeps its shipped look. For the no-go area two candidates are on mockup stills
-  (red tint plus red rim, like the Scout gap; red rim only, no tint); the maintainer picks one before task
-  1.2 is built. The beacon circle is an outline in the own player colour.
+  (red tint plus red rim, like the Scout gap; red rim only, no tint). The maintainer chose the first, red tint
+  plus red rim (the Scout gap's look), before task 1.2 is built. The beacon circle is an outline in the own player
+  colour.
 - **Rejected:** a new core call that returns the polygons (the existing answers suffice and the geometry is display
   only); drawing the opponent's areas (more clutter, and the player cannot act on them); refusing a drop inside a no-go
   area (the table's ruling is warn and allow).
