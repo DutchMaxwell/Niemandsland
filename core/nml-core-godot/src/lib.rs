@@ -42,6 +42,7 @@ mod positioncall;
 mod roundcall;
 mod arrivecall;
 mod deploycall;
+mod estimatecall;
 mod sightcall;
 mod plain;
 mod brain_transport;
@@ -2146,6 +2147,28 @@ impl NmlCore {
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let p = crate::plain::profile_of(&profile);
         UnitStatic::build_for(reg, &p, rules_epoch.max(0) as u32).spell_amplifier_casting_mod
+    }
+
+    /// A1: whether a profile's Bane flag comes from Lacerate alone at `rules_epoch` (`estimate::lacerate_only`).
+    #[func]
+    fn estimate_lacerate_only(&self, profile: VarDictionary, rules_epoch: i64) -> bool {
+        let f = estimatecall::fields_of(&profile);
+        nml_core::estimate::lacerate_only(&f, rules_epoch.max(0) as u32)
+    }
+
+    /// The distance gate a Surge or Bane entry stamps (`estimate::over_in_gate`).
+    #[func]
+    fn estimate_over_in_gate(&self, params: VarDictionary, rules_epoch: i64) -> f64 {
+        let p = crate::mvcall::flat(&params.to_variant());
+        nml_core::estimate::over_in_gate(&p, rules_epoch.max(0) as u32)
+    }
+
+    /// The Takedown rule a profile reach carries (`estimate::takedown_rule_for_profile`).
+    #[func]
+    fn estimate_takedown_rule(&self, view: VarDictionary, profile_range: i64, lookup: Callable) -> GString {
+        let unit = estimatecall::unit_of(&view);
+        let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
+        GString::from(nml_core::estimate::takedown_rule_for_profile(&unit, profile_range, &mut read).as_str())
     }
 
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's

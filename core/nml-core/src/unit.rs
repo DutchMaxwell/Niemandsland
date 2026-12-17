@@ -2903,7 +2903,7 @@ struct PrimitiveHit {
 /// distance condition" (the Enhanced forms' shape). Honoured only from
 /// `EPOCH_73_V36`; below it the same key reads the old 9" default, so an
 /// epoch-72 record replays byte-identical.
-fn v36_over_in(raw: f64, rules_epoch: u32) -> f64 {
+pub(crate) fn v36_over_in(raw: f64, rules_epoch: u32) -> f64 {
     if raw != 0.0 {
         return raw;
     }
