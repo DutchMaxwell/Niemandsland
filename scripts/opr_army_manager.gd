@@ -3270,34 +3270,44 @@ static func embark_reach_m() -> float:
 	return 2.0 * 0.0254 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0254
 
 
-## Embark gate — {ok: bool, reason: String}. The reason strings are English UI/battle-log text
-## (the game has no i18n). Placement legality (the one-model-reaches move, the 6" exit) is the
-## ACTION layer's job; this gate is pure capacity/state truth.
+## Embark gate — {ok: bool, reason: String}. The legality verdict comes from the rules core
+## (`NmlCore.transport_can_embark`); this adapter only formats the English UI/battle-log text.
 func can_embark(unit: GameUnit, transport: GameUnit) -> Dictionary:
 	if unit == null or transport == null:
 		return {"ok": false, "reason": "no unit/transport"}
 	var cap := transport_capacity(transport)
-	if cap <= 0:
-		return {"ok": false, "reason": "%s is not a transport" % transport.get_name()}
-	if transport.is_destroyed():
-		return {"ok": false, "reason": "%s is destroyed" % transport.get_name()}
-	if unit == transport:
-		return {"ok": false, "reason": "a transport cannot embark itself"}
-	# Only a friendly transport takes cargo, at every epoch: the radial only ever listed the unit's own
-	# transports, but this gate never asked, so any other caller could load an enemy vehicle.
-	if int(unit.unit_properties.get("player_id", 0)) != int(transport.unit_properties.get("player_id", 0)):
-		return {"ok": false, "reason": "%s belongs to the other player" % transport.get_name()}
-	if transport_of(unit) != null:
-		return {"ok": false, "reason": "%s is already embarked" % unit.get_name()}
-	if transport_of(transport) != null:
-		return {"ok": false, "reason": "%s is itself embarked" % transport.get_name()}
 	var need := unit_embark_spaces(unit)
-	if need == TransportState.UNTRANSPORTABLE:
-		return {"ok": false, "reason": "%s cannot be transported (Tough too high — %s Transport(X))" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]}
-	var free := cap - transport_used_spaces(transport)
-	if need > free:
-		return {"ok": false, "reason": "not enough space in %s (needs %d, %d free of Transport(%d))" % [transport.get_name(), need, free, cap]}
-	return {"ok": true, "reason": ""}
+	var used := transport_used_spaces(transport)
+	var verdict: Dictionary = CoreActivation.rules_core().transport_can_embark({
+		"capacity": cap,
+		"destroyed": transport.is_destroyed(),
+		"same_unit": unit == transport,
+		"friendly": int(unit.unit_properties.get("player_id", 0)) == int(transport.unit_properties.get("player_id", 0)),
+		"unit_riding": transport_of(unit) != null,
+		"transport_riding": transport_of(transport) != null,
+		"unit_spaces": need,
+		"used_spaces": used,
+	})
+	if bool(verdict.get("ok", false)):
+		return {"ok": true, "reason": ""}
+	match str(verdict.get("code", "")):
+		"not_a_transport":
+			return {"ok": false, "reason": "%s is not a transport" % transport.get_name()}
+		"transport_destroyed":
+			return {"ok": false, "reason": "%s is destroyed" % transport.get_name()}
+		"self_embark":
+			return {"ok": false, "reason": "a transport cannot embark itself"}
+		"enemy_transport":
+			return {"ok": false, "reason": "%s belongs to the other player" % transport.get_name()}
+		"already_embarked":
+			return {"ok": false, "reason": "%s is already embarked" % unit.get_name()}
+		"transport_embarked":
+			return {"ok": false, "reason": "%s is itself embarked" % transport.get_name()}
+		"untransportable":
+			return {"ok": false, "reason": "%s cannot be transported (Tough too high — %s Transport(X))" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]}
+		"no_space":
+			return {"ok": false, "reason": "not enough space in %s (needs %d, %d free of Transport(%d))" % [transport.get_name(), int(verdict.get("need", need)), int(verdict.get("free", 0)), int(verdict.get("capacity", cap))]}
+	return {"ok": false, "reason": "cannot embark"}
 
 
 ## Flip a unit's embark state and park/return its models (joined heroes included). Embark runs

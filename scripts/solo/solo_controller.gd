@@ -8000,7 +8000,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# Which units the fill may use and which deploy as their own drop is the core's (`NmlCore.deploy_side_units`): a
 	# joined hero deploys with its host, cargo rides its transport, a destroyed unit stays off.
 	var side: Array = army_manager.get_game_units_for_player(ai_slot)
-	var core: Object = ClassDB.instantiate("NmlCore")
+	var core: Object = CoreActivation.rules_core()
 	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(army_manager, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
@@ -8010,7 +8010,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	var needs := PackedInt64Array()
 	for i in picked["fill"]:
 		fill_cands.append(side[i])
-		caps.append(maxi(army_manager.transport_capacity(side[i]), 0))
+		caps.append(army_manager.transport_capacity(side[i]))
 		needs.append(army_manager.unit_embark_spaces(side[i]))
 	var filled: Dictionary = core.call("deploy_fill_seeded", caps, needs, seed_value)
 	if filled.is_empty():   # fail closed: without the core's stream the side draws no queue
@@ -8021,7 +8021,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	for k in range(0, fills.size() - 1, 2):
 		var tr0: GameUnit = fill_cands[fills[k]]
 		var pick: GameUnit = fill_cands[fills[k + 1]]
-		if bool(army_manager.can_embark(pick, tr0).get("ok", false)) and army_manager.set_unit_embarked(pick, tr0, true):
+		if army_manager.set_unit_embarked(pick, tr0, true):
 			record_decision({"kind": "mission", "unit": tr0.get_name(),
 				"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),

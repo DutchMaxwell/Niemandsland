@@ -3804,6 +3804,54 @@ impl NmlCore {
         self.deploy_fill(capacities, needs, state)
     }
 
+    /// GF Core Rules v3.6.1 p.2 Transport(X): cargo capacity X from a unit's own special rules (0 = not a transport).
+    #[func]
+    fn transport_capacity(&self, rules: VarArray) -> i64 {
+        nml_core::deployment::transport_capacity_of_rules(&rule_names(&rules))
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Tough(X): Tough rating X from a unit member's own special rules (0 = none).
+    #[func]
+    fn transport_tough(&self, rules: VarArray) -> i64 {
+        nml_core::deployment::transport_tough_of_rules(&rule_names(&rules))
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): spaces one model occupies inside a transport, or -1 if untransportable.
+    #[func]
+    fn transport_model_spaces(&self, hero: bool, tough: i64) -> i64 {
+        nml_core::deployment::model_embark_spaces(hero, tough)
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): total spaces a unit's living models (host + joined Heroes) occupy, or -1
+    /// if any model cannot embark. `models` is flattened `[hero (0|1), tough, ...]`; odd length fails closed (-1).
+    #[func]
+    fn transport_unit_spaces(&self, models: PackedInt64Array) -> i64 {
+        let (chunks, rem) = models.as_slice().as_chunks::<2>();
+        if !rem.is_empty() {
+            return nml_core::deployment::UNTRANSPORTABLE;
+        }
+        let pairs: Vec<(bool, i64)> = chunks.iter().map(|&[h, t]| (h != 0, t)).collect();
+        nml_core::deployment::unit_embark_spaces(&pairs)
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): whether `models` (`[hero (0|1), tough, ...]`) fit in `capacity` with
+    /// `used` spaces already taken. Odd length fails closed (`false`).
+    #[func]
+    fn transport_fits(&self, models: PackedInt64Array, capacity: i64, used: i64) -> bool {
+        let (chunks, rem) = models.as_slice().as_chunks::<2>();
+        if !rem.is_empty() {
+            return false;
+        }
+        let pairs: Vec<(bool, i64)> = chunks.iter().map(|&[h, t]| (h != 0, t)).collect();
+        nml_core::deployment::transport_fits(&pairs, capacity, used)
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): embark legality gate for one candidate unit and transport.
+    #[func]
+    fn transport_can_embark(&self, query: VarDictionary) -> VarDictionary {
+        deploycall::can_embark(&query)
+    }
+
     /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
     /// ai_neg_z, ai_slot, human_slot, w_m, d_m}` (`depth_m` optional, default the core's 12" strip). Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
     /// "marker_owners": [-Z owner, +Z owner]` (owned-marker missions) `| []}`; `{}` + `last_error()` on a bad query.
