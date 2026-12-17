@@ -461,6 +461,11 @@ fn overspread(cfg: &[Disc], max_chain: f64) -> bool {
 /// neighbour scan). The order is load-bearing: pass 4's nearest-neighbour
 /// search keeps the FIRST winner on a tie, so it reads this order.
 pub(crate) fn largest_component(cfg: &[Disc]) -> Vec<usize> {
+    largest_component_by(cfg, |_, _| COH_LINK_IN)
+}
+
+/// `largest_component` with the link limit of each pair from `link_in(i, j)` (inches).
+fn largest_component_by(cfg: &[Disc], link_in: impl Fn(usize, usize) -> f64) -> Vec<usize> {
     let n = cfg.len();
     let (mut best, mut seen) = (Vec::new(), vec![false; n]);
     for start in 0..n {
@@ -471,7 +476,7 @@ pub(crate) fn largest_component(cfg: &[Disc]) -> Vec<usize> {
         let (mut comp, mut queue) = (vec![start], vec![start]);
         while let Some(cur) = queue.pop() {
             for o in 0..n {
-                if !seen[o] && edge(&cfg[cur], &cfg[o]) <= COH_LINK_IN {
+                if !seen[o] && edge(&cfg[cur], &cfg[o]) <= link_in(cur, o) {
                     seen[o] = true;
                     queue.push(o);
                     comp.push(o);
@@ -490,6 +495,18 @@ pub(crate) fn largest_component(cfg: &[Disc]) -> Vec<usize> {
 /// asked of that walk rather than of a second BFS.
 pub(crate) fn config_coherent(cfg: &[Disc], max_chain: f64) -> bool {
     cfg.len() <= 1 || (largest_component(cfg).len() == cfg.len() && !overspread(cfg, max_chain))
+}
+
+/// `largest_component` at standing heights (`heights_in`, inches, one per disc): GF/AoF Advanced Rulebook v3.6.0 p.12,
+/// a pair at a different elevation links at 3" (`coherency::link_limit_at`, the coherency report's door).
+pub(crate) fn largest_component_elevated(cfg: &[Disc], heights_in: &[f64]) -> Vec<usize> {
+    let y = |i: usize| heights_in.get(i).copied().unwrap_or(0.0);
+    largest_component_by(cfg, |i, j| crate::coherency::link_limit_at(y(i), y(j)))
+}
+
+/// `config_coherent` at standing heights (`heights_in`, inches): the p.12 elevation link, the same flat spread cap.
+pub(crate) fn config_coherent_elevated(cfg: &[Disc], heights_in: &[f64], max_chain: f64) -> bool {
+    cfg.len() <= 1 || (largest_component_elevated(cfg, heights_in).len() == cfg.len() && !overspread(cfg, max_chain))
 }
 
 /// Shape-aware wrapper for the collapse ladder's start/end predicates. The

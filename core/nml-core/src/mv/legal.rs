@@ -30,7 +30,8 @@ fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
 
 /// Every rule the models of `units` break where they stand. A pair of named units is read once; a unit in base contact
 /// with an enemy (melee) skips the 1" enemy test; coherency reads the host with its joined heroes, at the host's rules
-/// book chain from `EPOCH_120_REST_BOOK_CHAIN` (9" for every unit below it).
+/// book chain from `EPOCH_120_REST_BOOK_CHAIN` (9" for every unit below it) and with the 3" link across a different
+/// elevation from `PENDING_EPOCH_ELEVATION_COHERENCY` (flat 1" links below it).
 pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) -> Vec<Illegal> {
     let (mut out, mut hosts) = (Vec::new(), Vec::new());
     let named = |v: usize| units.iter().position(|&w| w == v);
@@ -84,8 +85,14 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
         } else {
             super::MAX_CHAIN_IN
         };
-        if !gate::config_coherent(&cfg, chain) {
-            let big = gate::largest_component(&cfg);
+        // GF/AoF Advanced Rulebook v3.6.0 p.12: from the elevation epoch a pair at a different elevation links at 3".
+        let heights_in: Vec<f64> = if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_ELEVATION_COHERENCY) {
+            members.iter().map(|&(w, k)| st.positions[w][k][1] / IN2M).collect()
+        } else {
+            Vec::new()
+        };
+        if !gate::config_coherent_elevated(&cfg, &heights_in, chain) {
+            let big = gate::largest_component_elevated(&cfg, &heights_in);
             let stray = (0..cfg.len()).find(|i| !big.contains(i)).map_or((host, 0), |i| members[i]);
             out.push(Illegal { unit: stray.0, model: stray.1, kind: "coherency", other: None, by_in: 0.0 });
         }
