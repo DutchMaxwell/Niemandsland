@@ -10,17 +10,30 @@ class Table extends RefCounted:
 	var other: Table
 	var sent: Array = []
 	var applied: Array = []
-	var wire: DeploymentRollOff
+	var wire: DeploymentRollOffFlow
 
 	func _init(p: int) -> void:
 		peer = p
 		host = p == 1
-		wire = DeploymentRollOff.new(_send, func() -> bool: return host, func(r: Dictionary) -> void: applied.append(r))
+		wire = DeploymentRollOffFlow.new(_send, func() -> bool: return host, func(r: Dictionary) -> void: applied.append(r))
 
 	func _send(type: String, payload: Dictionary, to: int) -> bool:
 		sent.append({"t": type, "to": to})
 		if other != null and (to == 0 or to == other.peer):
 			other.wire.on_command(type, JSON.parse_string(JSON.stringify(payload)), peer)   # the wire carries JSON
+		return true
+
+
+## A live net stub that offers only the active test and host flag (no slot method).
+class NoSlotNet extends Node:
+	var is_host: bool = true
+	func is_multiplayer_active() -> bool:
+		return true
+
+
+## The real manager out of the tree: `multiplayer` is null there.
+class OutOfTreeNet extends "res://scripts/network_manager.gd":
+	func is_multiplayer_active() -> bool:
 		return true
 
 
@@ -333,3 +346,33 @@ func test_a_guest_that_gets_an_unknown_command_does_not_hang_and_still_applies_t
 	assert_int(int(g.wire.result["p1"])).is_equal(int(want["a"]))
 	assert_int(int(g.wire.result["p2"])).is_equal(int(want["b"]))
 	assert_int(int(g.wire.result["winner"])).is_equal(int(want["winner"]))
+
+
+## Solo ties on the core's last pair (its 100-pair cap) take the core's fallback winner, as online does.
+func test_solo_last_pair_tie_uses_the_cores_fallback_winner() -> void:
+	var one := {"pairs": [[4, 4]], "winner": 2}
+	var capped := DeploymentRollOffTable.outcome(one["pairs"], int(one["winner"]), 0)
+	assert_bool(capped["tie"]).override_failure_message("a tie on the last pair asked for another roll").is_false()
+	assert_int(int(capped["winner"])).override_failure_message("not the core fallback winner").is_equal(2)
+	var more := {"pairs": [[4, 4], [5, 3]], "winner": 1}
+	var tied := DeploymentRollOffTable.outcome(more["pairs"], int(more["winner"]), 0)
+	assert_bool(tied["tie"]).is_true()
+	assert_int(int(tied["winner"])).is_equal(0)
+	assert_int(int(tied["attempt"])).is_equal(0)
+	var last: Dictionary = DeploymentRollOffTable.outcome(more["pairs"], int(more["winner"]), 99)
+	assert_bool(last["tie"]).is_false()
+	assert_int(int(last["winner"])).is_equal(1)
+	assert_int(int(last["attempt"])).is_equal(1)
+
+
+## The slot lookup is defensive: a FakeNet without `get_my_player_slot` and an out-of-tree manager (null
+## `multiplayer`) both name a side without a script error.
+func test_the_slot_lookup_survives_a_net_stub_without_the_slot_method() -> void:
+	var stub := NoSlotNet.new()
+	assert_int(DeploymentRollOffTable.my_slot(stub)).is_equal(1)
+	stub.free()
+	var real := OutOfTreeNet.new()
+	assert_int(real.get_my_player_slot()).override_failure_message("get_my_player_slot on a null multiplayer").is_equal(0)
+	var slot: int = DeploymentRollOffTable.my_slot(real)
+	assert_bool(slot == 1 or slot == 2).override_failure_message("slot %d" % slot).is_true()
+	real.free()

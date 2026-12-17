@@ -12,6 +12,19 @@ const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const TRAY_P2 := Vector3(5.0, 0.0, 0.0)
 
 
+## A plain-Node FakeNet: active, host, and no `get_my_player_slot` (a CI e2e fixture shape).
+class NoSlotNet extends "res://test/support/presence_stub_net.gd":
+	var is_host: bool = true
+	func is_multiplayer_active() -> bool:
+		return true
+	func is_local_ready() -> bool:
+		return false
+	func ready_count() -> int:
+		return 0
+	func seated_slots() -> Array:
+		return []
+
+
 class WireNet extends "res://scripts/network_manager.gd":
 	var active: bool = true
 	var wire: Array = []
@@ -548,4 +561,22 @@ func test_online_each_player_presses_only_their_own_die_and_both_tables_show_it(
 	assert_str(btn.text).is_equal("Roll-off: P%d won" % int(want["winner"]))
 	assert_bool(guest.wire.any(func(w: Dictionary) -> bool: return w["t"] == "roll_off_result" or w["t"] == "roll_off_die")) \
 		.override_failure_message("a guest broadcast roll-off state").is_false()
+	_main.network_manager = real_net
+
+
+## The roll-off button asks for this table's side only through methods the net seam really has: a plain-Node
+## FakeNet without get_my_player_slot must not crash the phase UI.
+func test_roll_off_button_survives_a_net_stub_without_a_slot_lookup(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	var real_net: Node = _main.network_manager
+	var stub: NoSlotNet = auto_free(NoSlotNet.new())
+	_main.network_manager = stub
+	_f.refresh_phase_ui()
+	var btn := _main.find_child("RollOffButton", true, false) as Button
+	assert_object(btn).is_not_null()
+	if btn != null:
+		assert_bool(btn.visible).is_true()
+		assert_bool(btn.disabled).is_false()
+		assert_str(btn.text).is_equal("Roll off")
 	_main.network_manager = real_net
