@@ -16666,6 +16666,21 @@ mod d6a_tests {
             ScaledAttacksReport { bearers: -1, attacks: 0, silence: VolleySilence::NoAttacks }
         );
     }
+
+    #[test]
+    fn alive_bearers_of_keeps_name_only_filtered_and_missing_kits() {
+        let alive = [("Bash", 2), ("Bash", 1), ("Bash", 0)];
+        assert_eq!(alive_bearers_of("Bash", -1, true, &alive), 3, "name only counts every copy");
+        assert_eq!(alive_bearers_of("Bash", 2, true, &alive), 2, "zero attacks matches any profile");
+        assert_eq!(alive_bearers_of("Bash", 1, true, &alive), 2);
+        assert_eq!(alive_bearers_of("Rifle", -1, true, &alive), 0, "no living bearer of another weapon");
+        assert_eq!(alive_bearers_of("Bash", -1, true, &[]), 0);
+        assert_eq!(alive_bearers_of("Bash", -1, false, &[]), -1, "no kit data is -1, not zero");
+        assert_eq!(alive_bearers_of("", -1, true, &alive), -1);
+        // The scaled report's per-copy read shares this answer.
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &alive), Some(2));
+        assert_eq!(count_living_bearers("Bash", 2, 1, false, &[]), None);
+    }
 }
 
 #[cfg(test)]

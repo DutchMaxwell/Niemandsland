@@ -503,3 +503,21 @@ mod base_shape_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod nearest_model_gap_tests {
+    use super::*;
+
+    #[test]
+    fn nearest_model_gap_is_the_zero_radius_point_gap() {
+        let ps = [[0.0254, 0.5, 0.0], [0.0762, 0.0, 0.0]];
+        assert!((nearest_model_gap_in(&ps, [0.0, 0.0, 0.0]) - 1.0).abs() < 1e-6);
+        let point = [0.0, 0.0, 0.0254];
+        let diag = nearest_model_gap_in(&ps, point);
+        assert!((diag - 1.4142135).abs() < 1e-6, "{diag}");
+        assert_eq!(nearest_model_gap_in(&[], point), f64::INFINITY);
+        let a = edge_gap_in(&ps, &[], &[point], &[], 0.0);
+        assert_eq!(nearest_model_gap_in(&ps, point).to_bits(), a.to_bits());
+        assert!((nearest_model_gap_in(&[[0.0, 9.0, 0.0]], [0.0, 0.0, 0.0])).abs() < 1e-6, "height is ignored");
+    }
+}
