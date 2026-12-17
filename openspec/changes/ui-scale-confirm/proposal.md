@@ -8,8 +8,9 @@ they want the new size. A large scale can also push controls out of reach with n
 
 ## What Changes
 
-- Moving the UI Scale slider no longer changes the live UI. A semi-transparent ghost of the screen at the new scale
-  fades in over the live UI and follows the slider.
+- Moving the UI Scale slider no longer changes the live UI. A semi-transparent ghost of the new state fades in over the
+  live UI and follows the slider: the UI laid out at the new scale (every panel where it will really sit, text at the
+  new size), over the board, which is not scaled.
 - An inline question under the slider ("Apply UI scale 1.25x?", Apply / Cancel) settles the change. Apply sets and
   saves the scale; Cancel or Escape fades the ghost out, puts the slider back and saves nothing.
 - After Apply a "Keep this scale?" card counts down 10 s and reverts to the previous scale by itself unless the
