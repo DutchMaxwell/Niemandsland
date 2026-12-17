@@ -230,15 +230,30 @@ func base_override_mm(faction: String, unit_name: String) -> Dictionary:
 	return v if v is Dictionary else {}
 
 
+## Verified long-axis facing corrections that must survive a live-manifest refresh (the live manifest
+## replaces the bundled `_models` wholesale until the producer stamps the same `long_axis` markers).
+## Keys use the canonical make_key() form. Measured on the live ctex meshes (model audit, Overhang):
+## `havoc_bikers` is X-long and faces +X, so "x"; the winged-steed mesh is WIDER in X only by its
+## wingspan while the horse faces +Z, so "z" (geometry cannot infer facing — rotating it would lay
+## the horse sideways; its wingspan overhang is accepted).
+const VERIFIED_LONG_AXIS: Dictionary = {
+	"havoc_brothers/havoc bikers": "x",
+	"vampiric_undead/vampire master#dual+winged steed": "z",
+}
+
+
 ## Optional per-entry ORIENTATION marker: the manifest entry's `long_axis` ("x" or "z") declares which
 ## horizontal axis the model's LENGTH/FACING runs along in blob space — the ONLY driver of the
 ## lengthwise oval rotation (geometry cannot express intent: a coiled +Z-facing serpent or a winged
 ## avatar spreads WIDER in X than Z, indistinguishable by aspect from a genuinely X-composed comp —
-## only the producer knows the authored facing). "" when absent/invalid (→ legacy +Z convention: no
+## only the producer knows the authored facing). An explicit valid manifest marker wins; otherwise
+## the verified correction above applies. "" when absent/invalid (→ legacy +Z convention: no
 ## turn on the standard depth-long oval; unknown fields are ignored by old clients by construction).
 func long_axis_override(faction: String, unit_name: String) -> String:
 	var v: String = str(_entry(faction, unit_name).get("long_axis", "")).strip_edges().to_lower()
-	return v if v == "x" or v == "z" else ""
+	if v == "x" or v == "z":
+		return v
+	return str(VERIFIED_LONG_AXIS.get(make_key(faction, unit_name), ""))
 
 
 ## Returns the local path if the unit's model is already cached, else "" (sync).
