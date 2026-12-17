@@ -47,8 +47,9 @@ static func solo_activation_start(sc: SoloController, unit: GameUnit, whole := t
 
 
 ## Must `unit` Regroup at activation start? The rules core's answer (`NmlCore.regroup_required`; GF Core 3.6.1 p.1
-## Movement, GF Advanced 3.6.0 p.7 Unit Coherency): the moving chain (own models plus a joined hero) in the table plane,
-## 1" links and the book's span (inches) at the live epoch, no slack; a rigid regiment never diverts. Packs the bases
+## Movement, GF Advanced 3.6.0 p.7 Unit Coherency): the moving chain (own models plus a joined hero), 1" links (3" across a
+## different elevation from the core's elevation epoch, p.12) and the book's span (inches) at the live epoch, no slack; a
+## rigid regiment never diverts. Packs the bases
 ## as the coherency report does (`CoherencyChecker._base_row`), decides nothing.
 static func regroup_required(sc: SoloController, unit: GameUnit) -> bool:
 	var bases := []
@@ -363,7 +364,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
 		maxi(sc.game_rounds, round_no), unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at,
-		int(sc.ai_slot) if viewer < 0 else viewer)
+		int(sc.ai_slot) if viewer < 0 else viewer, sc.los_env_key())
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
 		if head["terrain"] == null:

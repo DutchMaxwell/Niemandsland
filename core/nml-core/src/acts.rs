@@ -1220,6 +1220,11 @@ pub const PENDING_EPOCH_CAST_UNDERPAID: u32 = 160;
 /// keep the legacy estimate behaviour.
 pub const PENDING_EPOCH_FATIGUED_IMPACT_EV: u32 = 161;
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: models at different elevations (standing heights more than
+/// 1" apart) keep coherency within 3". The move gate and the activation's Regroup check read that link as the coherency
+/// report does. Older recordings keep the flat 1" link in both.
+pub const PENDING_EPOCH_ELEVATION_COHERENCY: u32 = 162;
+
 /// GF/AoF Core Rules v3.6.1 (Heroes joining units): a joined hero and its host unit count as one unit,
 /// so `mv::legal::rest_illegal` checks base-contact engagement across the whole joined formation
 /// (`host` + attached heroes) rather than per unit index. Earlier epochs keep the per-unit check.
