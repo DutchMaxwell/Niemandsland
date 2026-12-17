@@ -13808,7 +13808,10 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             stamp_moved(next, winner, seams.hero_attach, seams.rules_epoch);
             if winner != si && !next.attached[si].contains(&winner) { next.act_moved_round = own; }
         }
-        if let (true, Some(d)) = (n > 0, dice) { roll_consolidate_dangerous(statics, next, winner, wname, n, seams, d); }
+        if let Some((tray, shot)) = dice {
+            if n > 0 { roll_consolidate_dangerous(statics, next, winner, wname, n, seams, (&mut *tray, &mut *shot)); }
+            if sep_146 && moved { tray_retreating_strike(statics, next, winner, seams, tray, shot); }
+        }
         return;
     }
     let (land, what, separated_1in) = if sep_146 {
@@ -13895,7 +13898,13 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 next.act_moved_round = own;
             }
         }
-        if let (true, Some(d)) = (n > 0, dice) { roll_consolidate_dangerous(statics, next, winner, name, n, seams, d); }
+        if let Some((tray, shot)) = dice {
+            if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, seams, (&mut *tray, &mut *shot)); }
+            // From `PENDING_EPOCH_POST_MELEE_SEPARATION` the pullback is the charger's move after melee (GF/AoF 3.6.1 p.1):
+            // Retreating Strike ("when this unit ends its move within 3\" of enemy units after being in melee", army book)
+            // checks its reach at the pullback's end, once per round, so a later Hit & Run step strikes no second time.
+            if sep_146 && moved { tray_retreating_strike(statics, next, winner, seams, tray, shot); }
+        }
     }
 }
 

@@ -682,6 +682,43 @@ fn m4a_the_chargers_own_retreating_strike_is_handed_out_as_a_landing() {
     assert_eq!(crate::landing::landing_gaps(&st, &end, &landings), Vec::<String>::new(), "the landings give the core's end state");
 }
 
+/// GF/AoF 3.6.1 p.1: from the pending separation epoch the charger's mandatory pullback is a move after melee, so its
+/// Retreating Strike checks the 3" reach at the pullback's end and strikes there - once per round, so a Hit & Run step
+/// after it strikes no second time. A record stamped below the epoch keeps the old outcome: no strike without the step,
+/// the strike after the step with it.
+#[test]
+fn the_chargers_pullback_fires_its_retreating_strike_at_its_end_from_the_separation_epoch() {
+    use crate::acts::PENDING_EPOCH_POST_MELEE_SEPARATION as SEP;
+    let spec = || vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
+    let striker = |_: &mut State, s: &mut Vec<UnitStatic>| {
+        s[2].hit_and_run_fighter_active = false;
+        s[0].retreating_strikes = spec();
+    };
+    let stepper = |st: &mut State, s: &mut Vec<UnitStatic>| {
+        striker(st, s);
+        s[0].hit_and_run_active = true;
+    };
+    let steps = Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None };
+    let at = |l: &[String], what: &str| l.iter().position(|x| x.contains(what));
+    let strikes = |k: &[&str]| k.iter().filter(|k| **k == "ravage").count();
+    // No Hit & Run: the pullback is the charger's only move after the melee.
+    let (st, end, lines, kinds) = defender_step_charge(SEP, steps.clone(), striker);
+    assert!(at(&lines, "Consolidation: Charger moves back").is_some(), "fixture: the charger pulls back: {lines:?}");
+    assert_eq!(strikes(&kinds), 1, "the pullback's end strikes once: {lines:?}");
+    assert_eq!(end.retreating_strike_round[0], st.round, "the strike stamps its round");
+    assert!(at(&lines, "Consolidation: Charger") < at(&lines, "strikes while retreating"), "{lines:?}");
+    let (_, _, lines, kinds) = defender_step_charge(SEP - 1, steps.clone(), striker);
+    assert_eq!(strikes(&kinds), 0, "below the epoch the pullback strikes nothing: {lines:?}");
+    // With Hit & Run: the strike lands at the pullback's end; the step after it does not strike again.
+    for (epoch, at_pullback) in [(SEP, true), (SEP - 1, false)] {
+        let (_, _, lines, kinds) = defender_step_charge(epoch, steps.clone(), stepper);
+        assert_eq!(strikes(&kinds), 1, "epoch {epoch}: exactly one strike roll: {lines:?}");
+        let (strike, step) = (at(&lines, "strikes while retreating"), at(&lines, "steps up to 3\" after its attack"));
+        assert!(step.is_some(), "epoch {epoch}: fixture steps: {lines:?}");
+        assert_eq!(strike < step, at_pullback, "epoch {epoch}: the strike is the pullback's only from the epoch: {lines:?}");
+    }
+}
+
 /// R3 + R4 and the hold: a mixed unit stays put with its line; a wiped unit and one that used the rule this round get
 /// nothing; `no_defender_step` (its player drags it) takes no step, keeps the round's use open and says so once.
 #[test]
