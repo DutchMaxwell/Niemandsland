@@ -579,9 +579,6 @@
     "scripts/solo/solo_controller.gd:points_advice": "the army points for the defending or attacking side (Mission setup).",
     "scripts/solo/solo_controller.gd:secret_assign": "which objective marker is the secret relic or trap (Mission rules, secret objectives).",
     "scripts/solo/solo_controller.gd:drop_point": "where a carried marker falls when its carrier dies (Mission rules, carried objectives).",
-    "scripts/solo/solo_controller.gd:climb_on": "whether climbing costs are paid on a move at the current rules epoch (Terrain, climbing).",
-    "scripts/solo/solo_controller.gd:_chain_has_special_rule": "whether a unit or a hero joined to it carries a special rule (Heroes joining units).",
-    "scripts/solo/solo_controller.gd:flies_through_units": "whether a Flying unit moves through other units (Flying).",
     "scripts/solo/solo_controller.gd:combined_total": "the starting model count of a unit with its joined heroes (Morale, half strength).",
     "scripts/solo/solo_controller.gd:valiant_bonus_of": "the range bonus a unit gets from its rules (Valiant and range bonuses).",
     "scripts/solo/solo_controller.gd:morale_rating_of": "the Quality value a morale test is taken on (Morale).",
@@ -610,11 +607,7 @@
     "scripts/solo/solo_controller.gd:_nearest_base_dist": "the base edge distance between two models (measuring, base contact).",
     "scripts/solo/solo_controller.gd:_pile_spot_free": "whether a pile-in spot is free of other bases (Melee, pile in).",
     "scripts/solo/solo_controller.gd:trails_cross_unit_bases": "whether a move trail crosses another unit's bases (Movement, through units).",
-    "scripts/solo/solo_controller.gd:teleport_rule_name": "which rule gives a unit its teleport move (Teleport and its variants).",
-    "scripts/solo/solo_controller.gd:unit_carries_rule": "whether a unit carries a rule by itself or by an item grant (special rules).",
-    "scripts/solo/solo_controller.gd:_already_active": "whether a spell effect is already active on a unit (spells, no stacking).",
-    "scripts/solo/solo_controller.gd:_draw_aura_tokens": "how the spell tokens of helpers are spent toward a cast (Casting, spell tokens).",
-    "scripts/solo/solo_controller.gd:shot_feat_spent": "whether a once-per-game shooting feat is spent (once per game rules)."
+    "scripts/solo/solo_controller.gd:_already_active": "whether a spell effect is already active on a unit (spells, no stacking)."
   },
   "allowed_callers": {
     "scripts/main.gd:_online_rapid_ambush_round_one": [

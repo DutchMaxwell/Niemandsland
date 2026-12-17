@@ -271,16 +271,14 @@ const INCH_M := 0.0254
 
 ## The prefix trap that made this wave necessary: GameUnit.has_special_rule used to match by PREFIX,
 ## so a beacon or re-deployment carrier answered TRUE to "Ambush" and unit_has_ambush pulled it off
-## the table into reserve although both deploy normally. unit_carries_rule matches EXACTLY — and
-## since NML-1112 has_special_rule does too, so both readers now agree here.
+## the table into reserve although both deploy normally. Since NML-1112 has_special_rule matches EXACTLY,
+## and the reserve claim's alias reader does too.
 func test_rule_detection_is_exact_and_rapid_ambush_is_the_only_alias() -> void:
 	var beacon := _unit(2, [Vector3.ZERO])
 	beacon.unit_properties["special_rules"] = ["Ambush Beacon"]
 	assert_bool(beacon.has_special_rule("Ambush")) \
 		.override_failure_message("NML-1112 — 'Ambush Beacon' is not 'Ambush' for the plain reader either") \
 		.is_false()
-	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush")).is_false()
-	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush Beacon")).is_true()
 	assert_bool(bool(SoloController.reserve_claim_of(beacon)["reserve"])) \
 		.override_failure_message("a beacon carrier deploys NORMALLY — it must never be set aside") \
 		.is_false()

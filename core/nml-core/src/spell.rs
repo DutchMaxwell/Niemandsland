@@ -186,6 +186,24 @@ pub fn cast_price(tokens: i64, threshold: i64) -> Option<i64> {
     (tokens >= threshold).then(|| tokens - threshold)
 }
 
+/// The ordered spell-token draw across the helpers of a cast (`SoloController._draw_aura_tokens`): each helper pays up
+/// to its held tokens, in the caller's list order (nearest-first), until `total` is met. Answers how many tokens each
+/// helper pays (0 for a helper that pays nothing). GF / AoF 3.6.1 p.2 Caster(X): "Models within 18\" of the Caster may
+/// spend any number of spell tokens at the same time before rolling..."
+pub fn draw_aura_tokens(held: &[i64], total: i64) -> Vec<i64> {
+    let mut left = total;
+    held.iter().map(|&t| {
+        if left <= 0 {
+            return 0;
+        }
+        let take = t.min(left);
+        if take > 0 {
+            left -= take;
+        }
+        take.max(0)
+    }).collect()
+}
+
 /// `AiSpell.plan_boost` ai_spell.gd:328-339, ported as-is (the caster side
 /// plans its boost BLIND to the counter — the table's own call shape,
 /// solo_controller.gd:4363, `plan_boost(boost_value, boost_pool, 0,
