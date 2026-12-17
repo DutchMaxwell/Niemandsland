@@ -318,6 +318,11 @@ accept that minimum separating distance even past 1".
 - **WHEN** terrain, table edges, or surrounding units leave no legal backward placement for the charging unit
 - **THEN** the charging unit stays in place and logs that no legal spot allows moving back 1"
 
+#### Scenario: The pullback is the charger's move after melee
+- **WHEN** a charger with Retreating Strike ends its pullback within 3" of an enemy unit
+- **THEN** its Retreating Strike resolves at the end of the pullback, once per round, and a Hit & Run step after it
+  strikes no second time
+
 #### Scenario: Earlier recordings
 - **WHEN** a game recorded before rules epoch 146 replays
 - **THEN** the earlier centroid-aimed 1" `plain_move` pullback and `apply_post_melee` 1" cap replay byte for byte
