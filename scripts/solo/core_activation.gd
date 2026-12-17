@@ -147,6 +147,43 @@ static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
 	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
 
 
+## Packs a unit's living models for `NmlCore.casualty_order` and `NmlCore.attacker_pick_model`.
+static func _casualty_models(unit: GameUnit) -> Array:
+	var rows: Array = []
+	for i in range(unit.models.size()):
+		var m: ModelInstance = unit.models[i]
+		if m == null or not m.is_alive:
+			continue
+		var row: Dictionary = BattleSim._model_kit(m)
+		row["index"] = i
+		row["wounds"] = int(m.wounds_current)
+		if m.node != null and is_instance_valid(m.node):
+			row["pos"] = m.node.global_position
+		rows.append(row)
+	return rows
+
+
+## Living model indices in removal order (`NmlCore.casualty_order`, GF/AoF 3.6.1 pp.1-2).
+static func casualty_order(unit: GameUnit) -> Array:
+	if unit == null:
+		return []
+	var out: Array = []
+	for i in rules_core().casualty_order(_casualty_models(unit), AiActRecorder.rules_epoch) as PackedInt64Array:
+		out.append(int(i))
+	return out
+
+
+## Model index of the attacker's Takedown pick (`NmlCore.attacker_pick_model`, GF/AoF 3.6.1 p.2), or -1.
+static func attacker_pick_model(unit: GameUnit) -> int:
+	return -1 if unit == null else int(rules_core().attacker_pick_model(_casualty_models(unit), AiActRecorder.rules_epoch))
+
+
+## Target dict `{"unit", "index"}` of the attacker's Takedown pick (GF/AoF 3.6.1 p.2), or `{}`.
+static func attacker_pick_target(unit: GameUnit) -> Dictionary:
+	var idx := attacker_pick_model(unit)
+	return {} if idx < 0 else {"unit": unit, "index": idx}
+
+
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
 ## `combat::melee_engage_verdict`): the two `melee_gap` facts — the nearest pair within the epoch's vertical
 ## strike reach and the flat pair — against the core's engage distance (`sim::MELEE_ENGAGE_IN`, GF/AoF Advanced
