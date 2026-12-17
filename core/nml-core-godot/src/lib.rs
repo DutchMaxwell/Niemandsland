@@ -3278,6 +3278,20 @@ impl NmlCore {
         out
     }
 
+    /// Living model indices in removal order (`nml_core::casualty::casualty_order_models`, GF/AoF 3.6.1 pp.1-2).
+    #[func]
+    fn casualty_order(&self, models: VarArray, rules_epoch: i64) -> PackedInt64Array {
+        let ep = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::casualty::casualty_order_models(&casualty_models_of(&models), ep).into_iter().map(|i| i as i64).collect()
+    }
+
+    /// Model index of the attacker's Takedown pick (`nml_core::casualty::attacker_pick_models`, GF/AoF 3.6.1 p.2), or -1.
+    #[func]
+    fn attacker_pick_model(&self, models: VarArray, rules_epoch: i64) -> i64 {
+        let ep = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::casualty::attacker_pick_models(&casualty_models_of(&models), ep).map_or(-1, |i| i as i64)
+    }
+
     /// The table's casualty order with the survivors' chain kept (`SoloController.chain_casualty_order`):
     /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm]...] (the host's group,
     /// joined heroes included), "order": [slot...] (the value order), "forced": [slot...] (wounded Tough bodies),
@@ -5678,6 +5692,23 @@ fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::comb
         near_terrain: b("near_terrain"),
         attacker_closest: b("attacker_closest"),
     }
+}
+
+/// Parse packed living model rows for `NmlCore.casualty_order` and `NmlCore.attacker_pick_model`.
+fn casualty_models_of(rows: &VarArray) -> Vec<nml_core::casualty::CasualtyModel> {
+    rows.iter_shared().enumerate().filter_map(|(i, v)| {
+        let d = v.try_to::<VarDictionary>().ok()?;
+        let int_of = |k: &str| d.get(k).and_then(|x| x.try_to::<i64>().ok());
+        let wounds_max = int_of("wounds_max").unwrap_or(1);
+        Some(nml_core::casualty::CasualtyModel {
+            index: int_of("index").and_then(|x| usize::try_from(x).ok()).unwrap_or(i),
+            weapons: d.get("weapons").map(|x| plain::any_array(&x).iter_shared().map(|w| w.to_string()).collect()).unwrap_or_default(),
+            equipment: int_of("equipment").map_or(0, |x| x.clamp(0, u16::MAX as i64) as u16),
+            wounds_max,
+            wounds_current: int_of("wounds").unwrap_or(wounds_max),
+            pos: d.get("pos").and_then(|x| x.try_to::<Vector3>().ok()).map(|p| [p.x as f64, p.y as f64, p.z as f64]),
+        })
+    }).collect()
 }
 
 /// A weapon rule list as strings (`str()` of each entry, the table's reading).

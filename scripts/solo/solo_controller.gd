@@ -6965,111 +6965,22 @@ func delayed_action_pass_choice() -> Dictionary:
 	return out
 
 
-## Apply `wounds` whole-wounds to a unit's models back-rank-first (Tough models absorb damage before
-## dying — GF v3.5.1 p.9 casualty removal, defender-optimal). The TESTABLE core of the solo damage
-## application (maintainer field-test: an AI Tough hero soaked wounds with no visible tick — main's seams
-## do the marker/broadcast/park work through the callbacks):
-##   on_changed : Callable(model)         — wounds_current changed and the model is STILL ALIVE
-##   on_died    : Callable(model)         — the model just died
-## Returns the wounds left over (spill into an attached hero is the caller's job).
-## Bug 24 (GF v3.5.1 p.8, wording verified: "the defending player may remove models in any order,
-## keeping unit coherency in mind"): the automated owner removes DEFENDER-OPTIMALLY — plain models
-## first, carriers of special (non-universal) weapons/equipment and elevated Tough as late as
-## possible; among equals the OUTERMOST model goes first, so the survivors' chain never tears from
-## a removal. Deterministic; universal loadout cancels out of the comparison by construction.
+## Living model indices of `unit` in casualty removal order (GF/AoF Core Rules v3.6.1 p.1 Shooting,
+## p.2 Tough): the rules core's answer (`CoreActivation.casualty_order`).
 static func casualty_order(unit: GameUnit) -> Array:
-	var alive: Array = []
-	var base_tough := 99
-	for i in range(unit.models.size()):
-		var m: ModelInstance = unit.models[i]
-		if m == null or not m.is_alive:
-			continue
-		alive.append(i)
-		base_tough = mini(base_tough, maxi(1, int(m.wounds_max)))
-	if alive.size() <= 1:
-		return alive
-	var cx := 0.0
-	var cz := 0.0
-	var n := 0
-	for i in alive:
-		var node := (unit.models[i] as ModelInstance).node
-		if node != null and is_instance_valid(node):
-			cx += node.global_position.x
-			cz += node.global_position.z
-			n += 1
-	if n > 0:
-		cx /= float(n)
-		cz /= float(n)
-	# NML-1034 (match 22.08.): value by weapon COUNT let a Missile Launcher bearer tie a
-	# Rifle body slot-for-slot — the outermost tiebreak then fed the specials to the guns
-	# first (five dead-weapon catches in ONE game). RARITY is the real signal: a weapon
-	# few bodies carry is the one the squad cannot replace.
-	var freq := {}
-	for i in alive:
-		for w in (unit.models[i] as ModelInstance).properties.get("weapons", []) as Array:
-			var wn := str((w as Dictionary).get("name", ""))
-			freq[wn] = int(freq.get(wn, 0)) + 1
-	var rare_cap: int = maxi(alive.size() / 2, 1)
-	var rank := func(idx: int) -> float:
-		var m: ModelInstance = unit.models[idx]
-		var v := float((m.properties.get("weapons", []) as Array).size()) * 2.0 \
-			+ float((m.properties.get("equipment", []) as Array).size()) * 2.0
-		for w in (m.properties.get("weapons", []) as Array):
-			if int(freq.get(str((w as Dictionary).get("name", "")), 0)) <= rare_cap:
-				v += 3.0   # rare weapon: protected like the upgrade it is
-				break      # once per body — rarity marks the bearer, it does not stack
-		if int(m.wounds_max) > base_tough:
-			v += 8.0   # weapon-team / upgraded-Tough: the TOP rung — above any single
-			           # special bearer (count 2x2 + rare 3 = 7 < 8), ladder intact
-		# GF v3.5.1 p.14 Tough(X): "continue to put wounds on the tough model with most wounds in the
-		# unit until it is killed, before starting to put them on the next" — a body an EARLIER volley
-		# already wounded dies first, most wounds taken first, above every value rung (maintainer test
-		# game 21.09.: three Tough(3) mortars took 4 then 2 wounds and still stood at 2/3 — the second
-		# volley landed on a fresh body instead of finishing the wounded one). The core's land_wounds
-		# empties one slot before the next — parity.
-		var taken: int = maxi(int(m.wounds_max) - int(m.wounds_current), 0)
-		var d := 0.0
-		var node := m.node
-		if node != null and is_instance_valid(node):
-			d = Vector2(node.global_position.x - cx, node.global_position.z - cz).length()
-		# lowest rank dies first: already-wounded Tough bodies, then plain models, outermost of them first
-		return v * 1000.0 - d - float(taken) * 1000000.0
-	# Equal ranks (mirror models of a symmetric grid) fall back to the slot index: Godot's sort_custom is unstable from 17
-	# elements, the core's sort is stable (casualty.rs), so without the index a 20-model unit lost a different body (shootpos).
-	var ranks := {}
-	for i in alive:
-		ranks[i] = float(rank.call(i))
-	alive.sort_custom(func(a, b) -> bool: return ranks[a] < ranks[b] or (ranks[a] == ranks[b] and int(a) < int(b)))
-	return alive
+	return CoreActivation.casualty_order(unit)
 
 
-## Bug 25 (Takedown, GF v3.5.1 p.14): the ATTACKER's pick — the most valuable alive model in the
-## target (hero-grade loadout > special weapon > elevated Tough). The exact inverse of casualty_order's
-## defender-optimal ranking: highest rank first. -1 when the unit has no alive model. Attached heroes
-## are their OWN units in this engine, so a Takedown that targets a joined hero picks it as that unit.
+## Attacker's Takedown pick (GF/AoF Core Rules v3.6.1 p.2 Takedown): the model index chosen by the
+## rules core (`CoreActivation.attacker_pick_model`), or -1 when the unit has no living model.
 static func attacker_pick_model(unit: GameUnit) -> int:
-	var order := casualty_order(unit)   # defender-optimal: cheapest → most valuable
-	return int(order.back()) if not order.is_empty() else -1
+	return CoreActivation.attacker_pick_model(unit)
 
 
-## TC-023 (Takedown, GF v3.5.1 p.14: "may pick ANY model in the target unit") — the attacker's pick over
-## the WHOLE joined chain: the host unit's models AND every attached hero's. A joined hero is its own
-## GameUnit in this engine, so the models-only pick above could never name the rulebook's flagship victim
-## (the Stealth hero inside a plain squad). A living attached hero outranks every host body by
-## construction — the same hero-first tiering AiTargeting's Takedown overlay already applies to units —
-## and INSIDE a unit the ranking stays casualty_order's inverse. Returns {"unit": GameUnit, "index": int},
-## {} when nothing in the chain is alive.
+## Attacker's Takedown target dictionary `{"unit": GameUnit, "index": int}` (GF/AoF Core Rules v3.6.1
+## p.2 Takedown), or `{}` when nothing is alive: the rules core's answer (`CoreActivation.attacker_pick_target`).
 static func attacker_pick_target(unit: GameUnit) -> Dictionary:
-	if unit == null:
-		return {}
-	# NO hero-first preference: an 8-seed Schmiede A/B (td_hero_off vs td_hero_on, 27.07.) REJECTED
-	# always-snipe-the-hero for the AI — 8 detectors worse (seized 90->86, congestion .372->.382,
-	# zero-volley .197->.22, neutral 8->5 ...) against only held 16->19. The value ranking below is the
-	# measured arm-A behaviour. The RULES rework stands regardless: whoever is picked is resolved as a
-	# unit of [1] with their own to-hit, cover and Defense. A smarter EV-based hero-vs-host choice
-	# would be NEW behaviour and needs its own A/B before it may replace this.
-	var idx := attacker_pick_model(unit)
-	return {} if idx < 0 else {"unit": unit, "index": idx}
+	return CoreActivation.attacker_pick_target(unit)
 
 
 ## What the P8 targeting mode does with one input event (pure, testable — the event→action resolution).

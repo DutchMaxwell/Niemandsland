@@ -7507,7 +7507,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if target == null or target.get_alive_models().size() < 2:
 		return ""
 	var pick: Dictionary = await _solo_prompt_takedown_model(target, "Takedown",
-		SoloController.attacker_pick_target(target))
+		CoreActivation.attacker_pick_target(target))
 	var picked := pick.get("unit") as GameUnit
 	var idx := int(pick.get("index", -1))
 	if picked == null or idx < 0 or idx >= picked.models.size():
