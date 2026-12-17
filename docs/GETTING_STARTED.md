@@ -71,7 +71,7 @@ NACHTMAHR is a game AI (no LLM) that runs entirely offline and never cheats. On 
 
 ### Missions, combat effects and Calm Mode
 
-The solo panel has a **Mission** picker: the plain Duel, or one of the catalogue missions (Relic Hunt, Capture & Hold, The Raid, Ambush, Last Stand, VIP Escort, The Rescue, Smash & Grab and more). In **Map Layout…**, the **Ruined Borderland** button next to Auto-Generate lays a complete 6×4 ft table in one step (greyed out on other table sizes; Ctrl+Z takes it back).
+The solo panel has a **Mission** picker: the plain Duel, or one of the catalogue missions (Relic Hunt, Capture & Hold, The Raid, Ambush, Last Stand, VIP Escort, The Rescue, Smash & Grab and more).
 
 What a resolved attack or cast did is drawn at the table: result marks over the models, shots, falls, spell effects and hero auras. They only show what the rules decided. In Settings, **Combat Effects** switches them all off and **Gore** (Off / Normal / Extra) sets how bloody they look. **Calm Mode**, also in Settings and off by default, turns down combat effects, motion, tilt-shift and pulsing selection aids in one click; switching it off restores your own choices.
 

@@ -358,9 +358,9 @@ func _follow_table_biome_changes() -> void:
 
 
 func follow_table_biome(biome: String) -> void:
-	if not TableTheme.BIOME_PREFIX.has(biome):
+	if not BIOME_PREFIX.has(biome):
 		return
-	var prefix: String = TableTheme.BIOME_PREFIX[biome]
+	var prefix: String = BIOME_PREFIX[biome]
 	for n in sandbox_pieces(get_tree()):
 		if n is SandboxTerrainProp:
 			n.retheme(prefix, _get_ruins_library())
@@ -3682,6 +3682,9 @@ const SANDBOX_SOLIDS: Dictionary = {
 ## existing prop_id field — no new wire/save fields. Kept in sync with SandboxTerrainShelf.BIOMES.
 ## The mine props themselves stay procedural; only the oval pad floor crops the biome battlemap.
 const SANDBOX_BIOME_PREFIXES: Array[String] = ["", "desert_", "tundra_", "volcanic_", "jungle_", "urban_"]
+## Table biome (table.gd BIOMES) -> the sandbox prop_id prefix of a wood's trees and a ruin's wall panels.
+const BIOME_PREFIX := {"temperate_grassland": "", "arid_desert": "desert_", "frozen_tundra": "tundra_",
+	"volcanic_ash": "volcanic_", "alien_jungle": "jungle_", "urban_ruins": "urban_"}
 
 
 ## Shared ruin library for sandbox terrain, created on first use.
@@ -3834,7 +3837,7 @@ func sandbox_catalog(biome_prefix: String = "", system: String = "") -> Array:
 		system = table_system()
 	# The shelf offers what the table's game system offers (assets/terrain_systems.json); it never touches what already
 	# stands on the table, in a save or from a peer (spawn_sandbox_terrain does not ask).
-	var biome: Variant = TableTheme.BIOME_PREFIX.find_key(biome_prefix)
+	var biome: Variant = BIOME_PREFIX.find_key(biome_prefix)
 	if biome != null and not GameSystem.offers("biome", str(biome), system):
 		return entries
 	for id in SANDBOX_RUINS.keys():

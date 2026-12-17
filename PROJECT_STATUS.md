@@ -306,10 +306,9 @@ Effects** switch plus **Gore** Off / Normal / Extra in Settings). **Calm Mode** 
 default) is a preset over the individual switches: it snapshots them, forces combat effects, idle motion
 and tilt-shift off and reduce-motion on, and restores them exactly when switched off
 (`scripts/graphics_settings.gd`). The solo Mission picker lists the 18 missions of the catalogue
-(`assets/solo/missions.json`). **Ruined Borderland** is a one-click table theme under Auto-Generate in Map
-Layout (6×4 ft only). **Trial by Fire** (the Game School, working name Spielschule) offers eleven isolated,
-replayable lessons, each with its own bundled scenario, and plays against the gentlest difficulty grade
-(`scripts/spielschule.gd`). After an update the start menu shows a bilingual **What's new** sheet once
+(`assets/solo/missions.json`). **Trial by Fire** (the Game School, working name Spielschule) offers eleven
+isolated, replayable lessons, each with its own bundled scenario, and plays against the gentlest difficulty
+grade (`scripts/spielschule.gd`). After an update the start menu shows a bilingual **What's new** sheet once
 (`scripts/whats_new_content.gd`, `data/whats_new.json`).
 
 **Presentation** — a built-in dark-panel UI style (house style: muted teal accents, gold for primary actions), atmosphere

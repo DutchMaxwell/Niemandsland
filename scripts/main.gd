@@ -866,9 +866,6 @@ func _ready() -> void:
 	map_layout_editor.layout_updated.connect(_on_map_layout_updated)
 	map_layout_editor.deployment_type_changed.connect(_on_deployment_type_changed)
 	map_layout_editor.objectives_changed.connect(_on_objectives_changed)
-	map_layout_editor.theme_requested.connect(func(theme_id: String) -> void:
-		if apply_table_theme(theme_id):
-			map_layout_editor._on_close_pressed())   # close the editor so the laid-out table shows
 	map_layout_editor.system_requested.connect(func(id: String) -> void:
 		set_table_system(id, "the map editor")
 		_update_system_chip())   # a refusal puts the row back on the real system
@@ -11839,58 +11836,6 @@ func _capture_bug_report() -> void:
 		_show_toast("⚠ Bug report could not be saved")
 	else:
 		_show_toast("📸 Bug report saved to your Desktop: %s" % path.get_file())
-
-
-var _theme_action: TableTheme.ThemeAction = null   # the last theme laid out on this table
-
-
-## One-click table theme (S5, maintainer 05.10.: an entry in the map editor). Refused on a table of another size
-## (lead D11; the editor greys the entry out too), on painted grid terrain (D9) and once the game is being played;
-## otherwise the theme replaces the free pieces, sets the biome and the evening light, reaches the other table and is
-## ONE step on the table's undo history.
-func apply_table_theme(theme_id: String) -> bool:
-	var theme := TableTheme.load_theme(theme_id)
-	if theme == null:
-		return false
-	if not theme.fits(table.table_size):
-		_show_toast("%s needs a %d x %d ft table" % [theme.label, int(theme.table_feet.x), int(theme.table_feet.y)])
-		return false
-	var in_the_way := theme.models_in_the_way(get_tree())
-	if in_the_way > 0:   # lead D16: never move models, their positions are rules
-		_show_toast("%d %s where the theme would place terrain - clear %s first" % [in_the_way,
-			"model stands" if in_the_way == 1 else "models stand", "it" if in_the_way == 1 else "them"])
-		return false
-	if terrain_overlay != null and terrain_overlay.grid_cells.values().any(func(v: Variant) -> bool: return int(v) != 0):
-		_show_toast("Clear the grid terrain first, then apply %s" % theme.label)
-		return false
-	if _theme_action != null and _theme_action.is_current(object_manager):   # D15 a: no 14 more hidden pieces
-		_show_toast("%s is already laid out" % theme.label)
-		return false
-	var action := theme.apply(object_manager, {
-		"started": func() -> bool:
-			return opr_army_manager != null and int(opr_army_manager.game_phase) == OPRArmyManager.GamePhase.PLAYING,
-		"biome_get": func() -> String: return table.biome,
-		"biome_set": func(b: String) -> void: table.set_biome(b),
-		"mood_get": func() -> String: return str(atmosphere_controller.get_current_atmosphere()),
-		"mood_set": func(m: String) -> void: atmosphere_controller.choose_atmosphere(m),
-		"relayout": _redress_table_layout,
-		"paths_get": func() -> Array: return TablePaths.of(table).paths,   # the worn paths (D14)
-		"paths_set": func(p: Array) -> void: TablePaths.of(table).set_paths(p),
-		"net": network_manager})
-	if action == null:
-		_show_toast("Table themes can only be applied before the game starts")
-		return false
-	action.peer_id = network_manager.get_my_peer_id() if network_manager else 0
-	_theme_action = action
-	if undo_manager != null:
-		undo_manager.push(action)
-	_show_toast("%s laid out - Ctrl+Z puts the old table back" % theme.label)
-	return true
-
-
-func _redress_table_layout() -> void:
-	if _table_biome_presenter != null:
-		_table_biome_presenter.request_rebuild("layout")
 
 
 ## Brief, non-blocking on-screen message that auto-fades (there was no toast system before).

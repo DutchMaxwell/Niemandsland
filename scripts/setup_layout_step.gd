@@ -1,7 +1,7 @@
 class_name SetupLayoutStep
 extends Control
 ## Step 05 of the table setup, "Lay out the table" (the setup's second state): steps 01-04 folded into rows with
-## their values and "Change", the heading, and the four ways as cards bound to a SetupLayout.
+## their values and "Change", the heading, and the ways as cards bound to a SetupLayout.
 
 signal change_requested(step: int)
 signal create_requested
@@ -9,7 +9,6 @@ signal create_requested
 const WAYS := [
 	["empty", "Empty table", "Place terrain yourself once you are at the table.", &"table"],
 	["generated", "Auto-Generate Layout", "A balanced layout for this table size. Generate again until you like it.", &"table"],
-	["theme", "Ruined Borderland", "", &"table"],
 	["file", "Load a layout", "Open a layout file you saved in the layout editor.", &"folder"],
 	["board", "Auto-Generate Layout", "", &"table"]]   # the systems with a board show it in place of "generated"
 ## GEN-6: the names of the generated boards (GameSystem.generated_boards ids) on the board card.
@@ -33,7 +32,6 @@ var _last_layout_note := ""
 var _file: FileDialog
 var _legend: HBoxContainer
 var _facts: Label
-var _theme_pieces := 0
 var _copy: Button   # GEN-6: copies the generated board's code (way "board" only)
 var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board" only)
 var _lines: VBoxContainer
@@ -86,12 +84,8 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	var ways := HBoxContainer.new()
 	ways.add_theme_constant_override(&"separation", 12)
 	left.add_child(ways)
-	var theme_info := TableTheme.load_theme(SetupLayout.THEME_ID)
-	_theme_pieces = theme_info.pieces.size()
 	for way: Array in WAYS:
-		var caption: String = way[2] if way[0] != "theme" else "A ready-made table: %s, %d pieces." % [
-			theme_info.mood.to_lower(), _theme_pieces]
-		ways.add_child(_way_card(way[0], way[1], caption, way[3]))
+		ways.add_child(_way_card(way[0], way[1], str(way[2]), way[3]))
 	left.add_child(_tools())
 	left.add_child(_zones_and_objectives())
 	_note = _text("", 15, HouseStyle.font(400), HouseStyle.WARN)
@@ -348,11 +342,9 @@ func _refresh_rail() -> void:
 	_facts.text = "%d PIECES · COVERAGE %.1f %%" % [facts.pieces, facts.coverage_pct]
 	_copy.visible = _layout.way == "board"
 	_paste.visible = _copy.visible
-	# The editor grid does not describe the pieces in a ready-made table or board.
-	_legend.visible = _layout.way not in ["board", "theme"]
-	if _layout.way == "theme":
-		_facts.text = "%d PIECES" % _theme_pieces
-	elif _layout.way == "board":
+	# The editor grid does not describe the pieces in a generated board.
+	_legend.visible = _layout.way != "board"
+	if _layout.way == "board":
 		_facts.text = "BOARD " + GeneratedBoard.code(_layout.board)
 	if _layout.way in ["generated", "file"]:
 		for line: Dictionary in (facts.lines as Array).slice(0, 2):
@@ -396,8 +388,8 @@ func _way_card(way: String, title: String, caption: String, icon: StringName) ->
 	var line := _text(caption, 15, HouseStyle.font(400), HouseStyle.MUTED)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD
 	words.add_child(line)
-	if way in ["theme", "board"]:   # the size line; below 800 px (five narrow cards) without "NEEDS" (_place)
-		var needs := _text("NEEDS 6 × 4 FT" if way == "theme" else "NEEDS 4 × 4 FT", 13, HouseStyle.mono(), HouseStyle.MUTED)
+	if way == "board":   # the size line; below 800 px (four narrow cards) without "NEEDS" (_place)
+		var needs := _text("NEEDS 4 × 4 FT", 13, HouseStyle.mono(), HouseStyle.MUTED)
 		needs.name = "Needs"
 		words.add_child(needs)
 	card.add_child(words)
@@ -456,15 +448,14 @@ static func shown_steps(values: Array, count: int) -> Array:
 	return range(count).filter(func(i: int) -> bool: return i != 1 or not str(values[1]).is_empty())
 
 
-## The chosen way has the lighter fill and the 2 px gold rim; the ready-made table is off off 6 x 4 ft.
+## The chosen way has the lighter fill and the 2 px gold rim; a generated board is off off 4 x 4 ft.
 func _refresh() -> void:
 	_refresh_rail()
 	_again.disabled = _layout.way not in ["generated", "board"]
 	var boards := GameSystem.generated_boards(_layout.system)
-	# Firefight / Skirmish: the system's board IS the generated layout - one card, and the ready-made table (battle
-	# scale only) is not offered. The full-size systems have no board and keep every card.
+	# Firefight / Skirmish: the system's board IS the generated layout - one card. The full-size systems have no
+	# board and keep every card.
 	_cards["generated"].visible = _layout.offers("generated")
-	_cards["theme"].visible = _layout.offers("theme")
 	_again.text = "Generate again"
 	_mirror.visible = _layout.way == "generated"
 	_edit.visible = _layout.way != "board"   # zones and objectives still open the editor in their own modes
@@ -489,8 +480,7 @@ func _refresh() -> void:
 		var card: Button = _cards[way]
 		var on := way == _layout.way
 		card.set_meta("chosen", on)
-		card.disabled = (way == "theme" and not TableTheme.load_theme(SetupLayout.THEME_ID).fits(_layout.editor.table_size_feet)) \
-			or (way == "board" and (not _layout.board_offered() or _kit.state in ["waiting", "offline"]))
+		card.disabled = way == "board" and (not _layout.board_offered() or _kit.state in ["waiting", "offline"])
 		if on:
 			var rim := HouseStyle.menu_theme().get_stylebox(&"normal", &"Button").duplicate() as StyleBoxFlat
 			rim.bg_color = HouseStyle.CARD_CHOSEN

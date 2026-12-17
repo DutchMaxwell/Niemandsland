@@ -49,9 +49,6 @@
     "blood_stain": {"settings": ["grimdark", "fantasy"]},
     "oil_stain": {"settings": ["grimdark"]}
   },
-  "theme": {
-    "ruined_borderland": {"settings": ["grimdark", "fantasy"], "scales": ["battle"]}
-  },
   "generated_board": {
     "tiefwerk": {"settings": ["grimdark"], "scales": ["skirmish"]},
     "ruined_town": {"settings": ["fantasy"], "scales": ["skirmish"]}
