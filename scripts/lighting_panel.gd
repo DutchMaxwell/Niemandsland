@@ -9,6 +9,7 @@ const PAGE_RAIL_W := 200   # the column of page buttons left of the content (she
 ## In the menu the sheet is drawn at the mockup's size (up to this, with 128 px / 120 px of air) and its rail is wider.
 const SHEET_MENU_W := 1340
 const SHEET_MENU_H := 840
+const SHEET_MENU_MARGIN := Vector2(64, 60)   # the menu sheet's least room to the window's edges (left/right, top/bottom)
 const PAGE_RAIL_MENU_W := 290   # the sheet's edge to the rail's hairline (sheet 05 .tabs)
 const PAGE_PAD_MENU := 34      # the hairline to the page's text (sheet 05 .page)
 ## One setting per row in the menu (sheet 05): at least this high, the control in a column of this width at the right.
@@ -239,6 +240,7 @@ func _build_ui() -> void:
 	scroll.custom_minimum_size = Vector2(0, SCROLL_H)
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(scroll)
+	MenuFit.cap(_sheet, Vector2(MenuFit.MARGIN, MenuFit.MARGIN), scroll)   # at the table; the menu caps it again
 	var holder := VBoxContainer.new()
 	holder.set_h_size_flags(Control.SIZE_EXPAND_FILL)
 	scroll.add_child(holder)
@@ -663,11 +665,12 @@ func _build_lab_separator() -> VBoxContainer:
 func _apply_menu_layout() -> void:
 	var on := _modal
 	var window := get_viewport().get_visible_rect().size
-	_sheet.custom_minimum_size = Vector2(minf(SHEET_MENU_W, window.x - 128.0), minf(SHEET_MENU_H, window.y - 120.0)) if on \
-			else Vector2(SHEET_W, 0)
+	# menu/ui-scale-fit: the sheet stays inside the window (64 / 60 px from its edges in the menu) and its page scrolls.
+	_sheet.custom_minimum_size = Vector2(SHEET_MENU_W, SHEET_MENU_H) if on else Vector2(SHEET_W, 0)
 	_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	_scroll.custom_minimum_size.y = 0.0 if on else float(SCROLL_H)
+	MenuFit.cap(_sheet, SHEET_MENU_MARGIN if on else Vector2(MenuFit.MARGIN, MenuFit.MARGIN), _scroll)
 	# The rail's column also holds the sheet's padding and its own right margin: 290 px to the hairline, as drawn.
 	var inset := HouseStyle.PAD_SHEET + HouseStyle.GAP_SECTION
 	_rail.custom_minimum_size.x = PAGE_RAIL_MENU_W - inset if on else PAGE_RAIL_W
@@ -675,6 +678,8 @@ func _apply_menu_layout() -> void:
 	# The scroll's lift room is part of the pad, so the page's text keeps its place. At the table a page starts with a
 	# switch and gets room above it too; the menu's pages start with a row's title, level with the close box.
 	UiMotion.give_lift_room(_scroll, not on)
+	if on:   # a page that scrolls ends with room for its last control's focus ring
+		_scroll.get_theme_stylebox(&"panel").content_margin_bottom = UiMotion.LIFT_ROOM_Y
 	_columns.add_theme_constant_override(&"separation", (PAGE_PAD_MENU if on else HouseStyle.GAP_SECTION) - UiMotion.LIFT_ROOM_X)
 	for page: Control in _pages.values():   # the rows' 78 px pitch in the menu: a row and its hairline, no gap
 		if on:
@@ -930,7 +935,7 @@ func _as_row(control: Control, row_name: String, help: String) -> Control:
 	var wrapper := VBoxContainer.new()
 	wrapper.name = "Row" + row_name.replace(" ", "")
 	wrapper.add_theme_constant_override(&"separation", 0)
-	var row := HBoxContainer.new()
+	var row := BoxContainer.new()   # the control goes under its name, left, when the two do not fit side by side
 	row.custom_minimum_size.y = ROW_H
 	row.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION)
 	wrapper.add_child(row)
@@ -952,6 +957,9 @@ func _as_row(control: Control, row_name: String, help: String) -> Control:
 	holder.custom_minimum_size.x = ROW_CONTROL_W
 	holder.alignment = BoxContainer.ALIGNMENT_END
 	row.add_child(holder)
+	row.sort_children.connect(func() -> void:
+		holder.alignment = BoxContainer.ALIGNMENT_BEGIN if row.vertical else BoxContainer.ALIGNMENT_END)
+	MenuFit.wrap(row)
 	if control.get_parent() != null:
 		control.get_parent().remove_child(control)
 	if control is CheckButton:   # the row's name says what the switch is

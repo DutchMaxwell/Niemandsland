@@ -256,30 +256,19 @@ pub fn side_setup(query_json: &str) -> Result<VarDictionary, String> {
     Ok(d)
 }
 
-/// The side's draw phase after the fill (`split_into_groups`, `assign_sections`, `placement_order`) on the stream
-/// at `state`: `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list
-/// order. Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..] (unit indices in deploy order), "state"}`.
+/// The side's draw phase and partitions after the fill (`deployment::deploy_partitions`) on the stream at `state`:
+/// `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list order.
+/// Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..], "reserved": [..], "state"}`.
 pub fn order(state: i64, units_json: &str) -> Result<VarDictionary, String> {
     let units: Vec<(bool, bool)> = parse(units_json)?;
     let mut rng = stream(state);
-    let specs: Vec<UnitSpec> =
-        units.iter().map(|&(scout, ambush)| UnitSpec { scout, ambush, ..UnitSpec::default() }).collect();
-    let mut section_of = vec![0_i64; specs.len()];
-    if !specs.is_empty() {
-        let groups = deployment::split_into_groups(specs.len(), &mut rng);
-        let sections = deployment::assign_sections(groups.len(), &mut rng);
-        for (g, members) in groups.iter().enumerate() {
-            for &i in members {
-                section_of[i] = sections[g];
-            }
-        }
-    }
-    let order = if specs.is_empty() { Vec::new() } else { deployment::placement_order(&specs, &mut rng) };
-    let ids = |scout: bool| order.iter().filter(|&&i| specs[i].scout == scout).map(|&i| i as i64).collect::<PackedInt64Array>();
+    let parts = deployment::deploy_partitions(&units, &mut rng);
+    let ids = |v: &[usize]| v.iter().map(|&i| i as i64).collect::<PackedInt64Array>();
     let mut d = VarDictionary::new();
-    d.set("section_of", &section_of.into_iter().collect::<PackedInt64Array>());
-    d.set("main", &ids(false));
-    d.set("scouts", &ids(true));
+    d.set("section_of", &parts.section_of.into_iter().collect::<PackedInt64Array>());
+    d.set("main", &ids(&parts.main));
+    d.set("scouts", &ids(&parts.scouts));
+    d.set("reserved", &ids(&parts.reserved));
     d.set("state", rng.state_i64());
     Ok(d)
 }

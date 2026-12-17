@@ -4889,19 +4889,17 @@ func _solo_log_scout_deployment() -> void:
 		return
 	var names: PackedStringArray = []
 	var rules: PackedStringArray = []
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or not SoloController.unit_has_scout(gu) \
-				or SoloController.unit_in_reserve(gu) \
-				or (gu.has_method("is_attached") and gu.is_attached()):
-			continue
+	var sc: SoloController = solo_controller if solo_controller != null else SoloController.new()
+	if sc != solo_controller:
+		sc.army_manager = opr_army_manager
+	for gu: GameUnit in sc.scouts_set_aside(opr_army_manager.get_all_game_units()):
 		names.append(gu.get_name())
 		var resolved := RulesRegistry.unit_rules_of_primitive(gu, "Scout")
-		var rule_name := "Scout"
-		if not resolved.is_empty():
-			rule_name = str((resolved[0] as Dictionary).get("name", "Scout"))
+		var rule_name := str((resolved[0] as Dictionary).get("name", "Scout")) if not resolved.is_empty() else "Scout"
 		if not rules.has(rule_name):
 			rules.append(rule_name)
+	if sc != solo_controller:
+		sc.free()
 	if names.is_empty():
 		return
 	_log_rule_event(BattleLog.Category.GENERAL,
@@ -5092,16 +5090,16 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 ## `CoreActivation.strafing_pick` (`NmlCore.strafing_pick`) for once-per-round eligibility, carrier Strafing
 ## weapons, crossed enemy, rule wording and round stamp, then hands the strike to the player as a free
 ## roll. A core unit with an open activation never gets here unless `table_struck` (`_solo_human_strafing`).
-func _solo_apply_strafing(unit: GameUnit, trails: Array) -> void:
-	var pick: Dictionary = CoreActivation.strafing_pick(self, unit, trails)
-	if pick.is_empty():
-		return
-	var target := pick["target"] as GameUnit
+func _solo_apply_strafing(unit: GameUnit, trails: Array, pick: Dictionary = {}) -> void:
+	if pick.is_empty(): pick = CoreActivation.strafing_pick(self, unit, trails)
+	if pick.is_empty(): return
+	var target := pick.get("target") as GameUnit
+	if target == null or not pick.get("strafe_round") is int or int(unit.unit_properties.get("strafe_round", -1)) == int(pick["strafe_round"]): return
 	unit.unit_properties["strafe_round"] = pick["strafe_round"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-			str(pick["rule_name"]), unit.get_name(), target.get_name()], true)
+			str(pick.get("rule_name", "Strafing")), unit.get_name(), target.get_name()], true)
 	CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
 	_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
 
@@ -5132,7 +5130,7 @@ func _solo_human_strafing(moves: Array) -> void:
 			if not CoreActivation.table_struck(unit as GameUnit):
 				continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
 			CoreActivation.note_commit(self, unit as GameUnit, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
-		await _solo_apply_strafing(unit as GameUnit, legs[unit])
+		await _solo_apply_strafing(unit as GameUnit, legs[unit], CoreActivation.strafe_receipt(unit as GameUnit) if CoreActivation.table_struck(unit as GameUnit) else {})
 
 
 func _run_ai_shooting(report: Dictionary) -> void:
@@ -7509,7 +7507,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if target == null or target.get_alive_models().size() < 2:
 		return ""
 	var pick: Dictionary = await _solo_prompt_takedown_model(target, "Takedown",
-		SoloController.attacker_pick_target(target))
+		CoreActivation.attacker_pick_target(target))
 	var picked := pick.get("unit") as GameUnit
 	var idx := int(pick.get("index", -1))
 	if picked == null or idx < 0 or idx >= picked.models.size():
@@ -8925,9 +8923,9 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 
 
 ## Rules 3.6 Cumbersome (SHO-16): the unit carries the rule in a game at the 3.6 epoch — it may only Hold or Advance
-## and never shoots after it moved. Core twin: sim.rs `resolve_with` (the moved-volley stand-down).
+## and never shoots after it moved. The core's answer (`CoreActivation.cumbersome`).
 static func cumbersome_active(unit: GameUnit) -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and RulesRegistry.unit_rule_active(unit, "Cumbersome")
+	return CoreActivation.cumbersome(unit)
 
 
 ## Why `verb` is closed to a Cumbersome unit, or "" when it is open: Rush and Charge are out; an Advance still moves,

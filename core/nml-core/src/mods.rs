@@ -185,6 +185,30 @@ pub fn spell_refreshed(rec: &serde_json::Value, held: &[serde_json::Value], rule
     held.iter().filter_map(|r| r.as_object()).any(|old| same_spell_record(want, old))
 }
 
+/// GDScript truthiness of a held record's `used` flag (`bool(record.get("used", false))`).
+fn record_used(old: &serde_json::Map<String, serde_json::Value>) -> bool {
+    match old.get("used") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::Number(n)) => n.as_f64().is_some_and(|v| v != 0.0),
+        Some(serde_json::Value::String(s)) => !s.is_empty(),
+        Some(serde_json::Value::Array(a)) => !a.is_empty(),
+        Some(serde_json::Value::Object(o)) => !o.is_empty(),
+    }
+}
+
+/// `AiSpell._already_active`: whether `rec` matches an unspent record the target already holds — only a
+/// matching unspent record proves a repeat has no benefit (GF 3.6.1 p.2 Caster "on 4+ resolve the spell's
+/// effect"; the same spell does not stack from EPOCH_95_PARITY_BATCH). Always false below that epoch.
+pub fn spell_already_active(rec: &serde_json::Value, held: &[serde_json::Value], rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) {
+        return false;
+    }
+    let Some(want) = rec.as_object().filter(|r| !r.is_empty()) else { return false; };
+    held.iter().filter_map(|r| r.as_object()).filter(|old| !record_used(old))
+        .any(|old| same_spell_record(want, old))
+}
+
 /// GF 3.6.1 p.2 Caster ("on 4+ resolve the spell's effect") and the epoch 95
 /// SPELL_NO_STACK boundary: the copies in `requested` (the table records built
 /// from `step_activation`'s `beat_buffs_left`) still to land on a unit holding
@@ -212,6 +236,45 @@ pub fn beat_buffs_to_land(requested: &[serde_json::Value], held: &[serde_json::V
         out.extend(std::iter::repeat_n(i, want_n - held_n));
     }
     out
+}
+
+/// The net of a unit's live spell and token modifiers, the table snapshot's `mods` (`SoloController.active_mod_net_of`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TableNet {
+    pub hit: i64,
+    pub def: i64,
+    pub morale: i64,
+    pub range_in: i64,
+    pub advance: i64,
+    pub rush: i64,
+}
+
+/// The net of `records` (each the table record's mechanical fields and the complete record): per role, every record
+/// either attack type reads (`table_matches`, melee or not), and the same effect once. GF Advanced Rulebook v3.6.0,
+/// Rules Priority & Stacking Effects: "Effects from multiple instances of the same special rule or spell don't stack,
+/// unless it is a rule with (X) in its name" - no spell record carries an (X) name, so an identical record
+/// (`same_spell_record`, the placement's own test) counts once.
+pub fn table_net(records: &[(TableMod, serde_json::Map<String, serde_json::Value>)]) -> TableNet {
+    let read = |role: Role, f: &dyn Fn(&TableMod) -> i64| -> i64 {
+        let mut seen: Vec<&serde_json::Map<String, serde_json::Value>> = Vec::new();
+        let mut sum = 0;
+        for (m, raw) in records {
+            let reads = table_matches(m, role, false, false) || table_matches(m, role, true, false);
+            if reads && !seen.iter().any(|old| same_spell_record(raw, old)) {
+                seen.push(raw);
+                sum += f(m);
+            }
+        }
+        sum
+    };
+    TableNet {
+        hit: read(Role::AttackerOwn, &|m| m.hit_mod),
+        def: read(Role::Defense, &|m| m.def_mod),
+        morale: read(Role::Morale, &|m| m.morale_mod),
+        range_in: read(Role::Range, &|m| m.range_in),
+        advance: read(Role::Speed, &|m| m.advance_in),
+        rush: read(Role::Speed, &|m| m.rush_in),
+    }
 }
 
 /// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).

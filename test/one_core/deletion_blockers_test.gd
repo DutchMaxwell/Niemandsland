@@ -593,7 +593,22 @@ func test_the_tables_cast_resolution_is_gone() -> void:
 			"a cast row is still in BLOCKERS: %s" % b["name"]).is_false()
 
 
-# ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------
+## The table's pile-in is deleted: the defender's pile-in of every rules epoch is the core's (`MoveRules::pile_in_state`
+## inside the melee resolve: below EPOCH_113_CHARGE_CLOSE_IN the recorded slot pile-in, from it the book close-in with
+## 3"). No production code called the table copy or its door. RED: any of these back in the controller or the door file.
+const RETIRED_PILE_IN := ["func pile_in(", "_charge_contact_slots(", "_nearest_base_dist(", "_pile_spot_free(",
+	"PILE_IN_MAX_IN", "sc.pile_in("]
+
+
+func test_the_tables_pile_in_is_gone() -> void:
+	for path in [CONTROLLER, ACTIVATION]:
+		var code: Array = Array(_source(path).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+		for name in RETIRED_PILE_IN:
+			var hits: Array = code.filter(func(l: String) -> bool: return l.contains(name))
+			assert_array(hits).override_failure_message("%s still has %s: %s" % [path, name, hits]).is_empty()
+
+
+# ---- Rows held by behaviour (the pre-attack beats family, one-core-beats)----------------------------------------------------
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -1967,3 +1982,26 @@ func test_try_place_reserve_unit_hands_raw_arrival_facts_to_the_core() -> void:
 	for gone in ["active_beacons", "mission_land", "min_from_enemy_in", "min_from_marker_in",
 			"has_special_rule(\"Strider\")", "has_special_rule(\"Flying\")", "\"flying\""]:
 		assert_bool(body.contains(gone)).override_failure_message("_try_place_reserve_unit still decides in GDScript: %s" % gone).is_false()
+
+
+## Where a move may go (GF/AoF Core Rules v3.6.1 p.1 Movement and Dangerous Terrain): the AI's rest-spot filters, its
+## Dangerous corridor, the table clamp and the crossed-bases test ask the rules core (`CoreActivation.rest_spot_legal`,
+## `dangerous_corridor_forced`, `clamp_to_table`, `trails_cross_bases`); the spacing packer only packs.
+## RED: a table twin is back, or a caller measures the space itself.
+func test_the_tables_move_space_answers_are_gone() -> void:
+	var src := _source(CONTROLLER)
+	for f in ["func _world_forbidden(", "func _path_crosses_terrain(", "func _terrain_matches(", "func _corridor_forced_through(",
+			"func trails_cross_unit_bases(", "func _clamp_to_bounds(", "UNIT_SPACING_IN * INCHES_TO_METERS"]:
+		assert_bool(src.contains(f)).override_failure_message("the table's move-space answer is back: %s" % f).is_false()
+	for header in ["func _objective_fire_anchor(", "func _flank_goal(", "func _solve_position("]:
+		var body := _span(src, header)
+		assert_bool(body.contains("CoreActivation.rest_spot_legal(")).override_failure_message(
+			"%s does not ask the core where a base may rest" % header).is_true()
+		assert_bool(body.contains("distance_to(pt) < float(") or body.contains("BOUNDS_MARGIN_M")).override_failure_message(
+			"%s measures the rest space itself" % header).is_false()
+	assert_bool(_span(src, "func charge_dangerous_toll(").contains("CoreActivation.dangerous_corridor_forced(")) \
+		.override_failure_message("the Dangerous toll does not ask the core for its corridor").is_true()
+	assert_bool(_span(src, "func teleport_decision(").contains(".rest_spots_legal(")).override_failure_message(
+		"Teleport does not ask the core where it may land").is_true()
+	assert_bool(_span(_source("res://scripts/solo/core_activation.gd"), "static func crossed_plain(").contains(
+		"trails_cross_bases(")).override_failure_message("the door's crossing test does not ask the core").is_true()

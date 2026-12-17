@@ -42,7 +42,9 @@ mod positioncall;
 mod roundcall;
 mod arrivecall;
 mod deploycall;
+mod estimatecall;
 mod sightcall;
+mod spellcall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -609,6 +611,51 @@ impl NmlCore {
         let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
         let xy = |v: Vector2| [v.x, v.y];
         points.as_slice().iter().map(|&p| table.allows(xy(p)).to_variant()).collect()
+    }
+
+    /// One rest verdict per point in input order (`TeleportClearance::rest_spot_legal`): on the table of half extents
+    /// `half` (metres), off forbidden rest ground read through `type_at` (Vector3 -> terrain type; invalid = none), clear
+    /// of `walls` and of the spacing `discs` (the `teleport_clearance` packing). Malformed geometry returns no verdicts.
+    #[func]
+    #[allow(clippy::too_many_arguments)] // a Godot binding: the table hands the rest space as plain Godot values
+    fn rest_spots_legal(&self, points: PackedVector2Array, y: f64, radius: f64, walls: VarArray, discs: VarArray,
+        half: Vector2, type_at: Callable) -> VarArray {
+        let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
+        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        let sampler: Option<&dyn Fn([f32; 3]) -> i32> = if type_at.is_valid() { Some(&read) } else { None };
+        let half = [f64::from(half.x), f64::from(half.y)];
+        points.as_slice().iter().map(|&p| table.rest_spot_legal([p.x, p.y], y as f32, half, sampler).to_variant()).collect()
+    }
+
+    /// `p` kept 2 cm inside a table of half extents `half` (metres), its height unchanged (`mv::step::clamp_to_bounds`).
+    #[func]
+    fn clamp_to_table(&self, p: Vector3, half: Vector2) -> Vector3 {
+        let c = nml_core::mv::step::clamp_to_bounds([p.x, p.y, p.z], [f64::from(half.x), f64::from(half.y)]);
+        Vector3::new(c[0], c[1], c[2])
+    }
+
+    /// Does the straight path `from` -> `to` (a base of `probe_r` metres) AND both 4" detours cross Dangerous ground
+    /// read through `type_at` (`gate::corridor_forced_through_at`)? An invalid Callable reads no terrain.
+    #[func]
+    fn dangerous_corridor_forced(&self, from: Vector3, to: Vector3, probe_r: f64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        nml_core::gate::corridor_forced_through_at([from.x, from.y, from.z], [to.x, to.y, to.z], probe_r,
+            nml_core::terrain::is_dangerous, &read)
+    }
+
+    /// Does any leg of `trails` (per model its Vector3 points, world metres) pass over a base disc of `discs`
+    /// (flat `x, z, radius` rows, metres)? `sim::legs_cross_discs`, the strike's own crossing test.
+    #[func]
+    fn legs_cross_discs(&self, trails: VarArray, discs: PackedFloat64Array) -> bool {
+        let mut legs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for t in trails.iter_shared() {
+            let pts: Vec<Vector3> = plain::any_array(&t).iter_shared().filter_map(|p| p.try_to::<Vector3>().ok()).collect();
+            legs.extend(pts.windows(2).map(|p| ([p[0].x as f64, p[0].z as f64], [p[1].x as f64, p[1].z as f64])));
+        }
+        nml_core::sim::legs_cross_discs(&legs, discs.as_slice().as_chunks::<3>().0)
     }
 
     #[func]
@@ -1343,6 +1390,12 @@ impl NmlCore {
     #[func]
     fn final_round(&self, round: i64, rounds_total: i64) -> bool {
         nml_core::round::final_round(round, rounds_total)
+    }
+
+    /// Rounds still to play including `round` (1 on the final round or beyond; `round::rounds_left`).
+    #[func]
+    fn rounds_left(&self, round: i64, rounds_total: i64) -> i64 {
+        nml_core::round::rounds_left(round, rounds_total)
     }
 
     /// Empty when the owner may act. The host mirrors the correction to its peers.
@@ -2142,11 +2195,33 @@ impl NmlCore {
         UnitStatic::build_for(reg, &p, rules_epoch.max(0) as u32).spell_amplifier_casting_mod
     }
 
+    /// A1: whether a profile's Bane flag comes from Lacerate alone at `rules_epoch` (`estimate::lacerate_only`).
+    #[func]
+    fn estimate_lacerate_only(&self, profile: VarDictionary, rules_epoch: i64) -> bool {
+        let f = estimatecall::fields_of(&profile);
+        nml_core::estimate::lacerate_only(&f, rules_epoch.max(0) as u32)
+    }
+
+    /// The distance gate a Surge or Bane entry stamps (`estimate::over_in_gate`).
+    #[func]
+    fn estimate_over_in_gate(&self, params: VarDictionary, rules_epoch: i64) -> f64 {
+        let p = crate::mvcall::flat(&params.to_variant());
+        nml_core::estimate::over_in_gate(&p, rules_epoch.max(0) as u32)
+    }
+
+    /// The Takedown rule a profile reach carries (`estimate::takedown_rule_for_profile`).
+    #[func]
+    fn estimate_takedown_rule(&self, view: VarDictionary, profile_range: i64, lookup: Callable) -> GString {
+        let unit = estimatecall::unit_of(&view);
+        let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
+        GString::from(nml_core::estimate::takedown_rule_for_profile(&unit, profile_range, &mut read).as_str())
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
-    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`. The rule is the core's; this
-    /// only converts.
+    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`, `valiant_bonus`,
+    /// `morale_rating`. The rule is the core's; this only converts.
     #[func]
     fn ev_unit_facts(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
@@ -2170,6 +2245,8 @@ impl NmlCore {
         d.set("regen_target", f.regen_target);
         d.set("regen_target_spell", f.regen_target_spell);
         d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d.set("valiant_bonus", f.valiant_bonus);
+        d.set("morale_rating", f.morale_rating);
         d
     }
 
@@ -2406,6 +2483,16 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    /// The starting size of the joined unit `view`: `models` of the host plus `models` of each entry of its `heroes`
+    /// (`unit::combined_total`, the resolver's `sim::combined_total`). The rule is the core's; this only converts.
+    #[func]
+    fn rules_combined_total(&self, view: VarDictionary) -> i64 {
+        let models = |d: &VarDictionary| crate::plain::int(&d.get("models").unwrap_or_default());
+        let heroes = crate::plain::any_array(&view.get("heroes").unwrap_or_default()).iter_shared()
+            .map(|h| models(&h.try_to::<VarDictionary>().unwrap_or_default())).collect::<Vec<_>>();
+        nml_core::unit::combined_total(models(&view), heroes)
     }
 
     #[func]
@@ -3116,6 +3203,16 @@ impl NmlCore {
         PackedFloat64Array::from(&[gap, height][..])
     }
 
+    /// The nearest base pair of two units, flat (`nml_core::combat::nearest_contact_pair`, GF/AoF Core Rules v3.6.1 p.1
+    /// Melee: a charge closes it). Rows as [`Self::melee_gap`]. Answers `[gap_in, i, j]`: the edge-to-edge gap and the row
+    /// index of each base of the pair; `[INF, -1, -1]` when either side has no row.
+    #[func]
+    fn nearest_contact_pair(&self, a: PackedFloat64Array, b: PackedFloat64Array) -> PackedFloat64Array {
+        let (gap, i, j) = nml_core::combat::nearest_contact_pair(&contact_bases(&a), &contact_bases(&b), None)
+            .map_or((f64::INFINITY, -1.0, -1.0), |(g, i, j)| (g, i as f64, j as f64));
+        PackedFloat64Array::from(&[gap, i, j][..])
+    }
+
     /// Who Can Strike (`nml_core::combat::striking_bases`, GF/AoF Core Rules v3.6.1 p.1 Melee): how many `striker` bases
     /// lie within the epoch's strike reach (across and up) of any `enemy` base, edge to edge. Rows as [`Self::melee_gap`];
     /// no enemy row: every striker row counts. The table's strike count and the AI's "can it strike" read this.
@@ -3155,6 +3252,9 @@ impl NmlCore {
                 attached: plain::flag(&d.get("attached").unwrap_or_default()),
                 conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
                 bases: contact_bases(&bases),
+                unit: plain::int(&d.get("of").unwrap_or_default()),
+                shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
+                conduit_needs_steady: d.get("steady").map(|v| plain::flag(&v)).unwrap_or(true),
             }
         }).collect();
         let cast = TableCast {
@@ -3260,6 +3360,20 @@ impl NmlCore {
         }
         out.set("links", &links);
         out
+    }
+
+    /// Living model indices in removal order (`nml_core::casualty::casualty_order_models`, GF/AoF 3.6.1 pp.1-2).
+    #[func]
+    fn casualty_order(&self, models: VarArray, rules_epoch: i64) -> PackedInt64Array {
+        let ep = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::casualty::casualty_order_models(&casualty_models_of(&models), ep).into_iter().map(|i| i as i64).collect()
+    }
+
+    /// Model index of the attacker's Takedown pick (`nml_core::casualty::attacker_pick_models`, GF/AoF 3.6.1 p.2), or -1.
+    #[func]
+    fn attacker_pick_model(&self, models: VarArray, rules_epoch: i64) -> i64 {
+        let ep = u32::try_from(rules_epoch).unwrap_or(0);
+        nml_core::casualty::attacker_pick_models(&casualty_models_of(&models), ep).map_or(-1, |i| i as i64)
     }
 
     /// The table's casualty order with the survivors' chain kept (`SoloController.chain_casualty_order`):
@@ -4085,9 +4199,9 @@ impl NmlCore {
         self.deploy_call("arrival_window", || deploycall::window(&row_json.to_string(), round))
     }
 
-    /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
+    /// The AI side's deployment partitions and draws after the fill (`deployment::deploy_partitions`).
     /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
-    /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.
+    /// "scouts", "reserved", "state"}`; empty dictionary + `last_error()` on a malformed query.
     #[func]
     fn deploy_order(&mut self, state: i64, units_json: GString) -> VarDictionary {
         self.deploy_call("deploy_order", || deploycall::order(state, &units_json.to_string()))
@@ -4263,6 +4377,20 @@ impl NmlCore {
         vdict! { "markers" => &drops, "placer" => plan.placer, "prompt" => plan.prompt }
     }
 
+    /// Drop point for a carried marker (`mission::drop_point`): `drop_in` inches past the carrier's
+    /// first base edge toward the nearest living opposing model horizontally (`enemies_xz` packed `[x, z, ...]`).
+    #[func]
+    fn drop_point(&self, centre: Vector3, radius_m: f64, enemies_xz: PackedFloat64Array, drop_in: f64) -> Vector3 {
+        let (pairs, _) = enemies_xz.as_slice().as_chunks::<2>();
+        let p = nml_core::mission::drop_point(
+            [f64::from(centre.x), f64::from(centre.y), f64::from(centre.z)],
+            radius_m,
+            pairs,
+            drop_in,
+        );
+        Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32)
+    }
+
     /// D10b: whether a mission marker walks at this round start: mobile, not destroyed, with a deploy edge, held by the
     /// defender (`3 - attacker`) (`mission::marker_walks`).
     #[func]
@@ -4348,6 +4476,13 @@ impl NmlCore {
         nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
     }
 
+    /// Whether `rec` already matches an unspent record the target holds (`mods::spell_already_active`).
+    #[func]
+    fn spell_already_active(&self, rec: VarDictionary, held: VarArray, rules_epoch: i64) -> bool {
+        let records: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::spell_already_active(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
+    }
+
     /// The copies of `requested` (table records built from `step_activation`'s `beat_buffs_left`) still to land on a
     /// unit holding `held` (`mods::beat_buffs_to_land`), as indices into `requested`.
     #[func]
@@ -4373,6 +4508,20 @@ impl NmlCore {
             }
         }
         out
+    }
+
+    /// `SoloController.active_mod_net_of`: the net of a unit's live spell records (`mods::table_net`), the same effect
+    /// once. `{"hit", "def", "morale"}` as ints, `{"range_in", "advance", "rush"}` as inches; a non-dictionary entry is
+    /// skipped. The rule is the core's; this only converts.
+    #[func]
+    fn spell_net(&self, records: Variant) -> VarDictionary {
+        let recs: Vec<_> = plain::any_array(&records).iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok().map(|d| (plain::table_mod(&d), v)))
+            .filter_map(|(m, v)| mvcall::flat(&v).as_object().cloned().map(|o| (m, o)))
+            .collect();
+        let n = nml_core::mods::table_net(&recs);
+        vdict! { "hit" => n.hit, "def" => n.def, "morale" => n.morale, "range_in" => n.range_in as f64,
+            "advance" => n.advance as f64, "rush" => n.rush as f64 }
     }
 
     /// Whether this human activation spends the chain's once-only speed records.
@@ -4439,6 +4588,28 @@ impl NmlCore {
         GString::from(nml_core::mods::bridge_flag(&grant.to_string()))
     }
 
+    /// `AiSpell.spell_facets`: what a damage spell's weapon-rule tokens grant at `rules_epoch` (`spell::spell_facets`; GF
+    /// 3.6.1 p.2 AP(X), Bane, Blast(X), Deadly(X)), as the estimate's facet dictionary. Unknown tokens grant nothing.
+    #[func]
+    fn spell_facets(&self, weapon_rules: godot::builtin::AnyArray, rules_epoch: i64) -> VarDictionary {
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        spellcall::facets_dict(&nml_core::spell::spell_facets(&any_rule_names(&weapon_rules), epoch))
+    }
+
+    /// `AiSpell.effective_ap`: a spell's AP against this defender, its conditional tokens included (`spell::effective_ap`).
+    #[func]
+    fn spell_effective_ap(&self, facets: VarDictionary, def_ctx: VarDictionary) -> i64 {
+        nml_core::spell::effective_ap(&spellcall::facets_of(&facets), &spellcall::defender_of(&def_ctx))
+    }
+
+    /// `AiSpell.bane_window`: whether a spell has Bane against this defender and from which save roll its re-roll
+    /// starts, `{"bane", "from"}` (`spell::bane_window`; `from` 6 = sixes only).
+    #[func]
+    fn spell_bane_window(&self, facets: VarDictionary, def_ctx: VarDictionary) -> VarDictionary {
+        let (bane, from) = nml_core::spell::bane_window(&spellcall::facets_of(&facets), &spellcall::defender_of(&def_ctx));
+        vdict! { "bane" => bane, "from" => from }
+    }
+
     /// `AiSpell.attacker_grants_from_target`: the rules a target's records hand its attackers (`mods::table_grants_vs`).
     #[func]
     fn spell_grants_vs(&self, records: Variant) -> PackedStringArray {
@@ -4465,7 +4636,7 @@ impl NmlCore {
     }
 
     #[func]
-    fn table_conduit(&self, rows: VarArray) -> VarDictionary {
+    fn table_conduit(&self, rows: VarArray, epoch: i64) -> VarDictionary {
         let facts: Vec<_> = rows.iter_shared().map(|row| {
             let d = row.try_to::<VarDictionary>().unwrap_or_default();
             let params = d.get("params").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
@@ -4478,9 +4649,10 @@ impl NmlCore {
                 shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
                 needs_steady: params.get("requires_not_shaken").map(|v| plain::flag(&v)).unwrap_or(true),
                 casting_mod: params.get("casting_mod").map(|v| plain::int(&v)).unwrap_or(1),
+                same: plain::flag(&d.get("same").unwrap_or_default()),
             }
         }).collect();
-        let (source, skipped) = nml_core::sim::table_conduit(&facts);
+        let (source, skipped) = nml_core::sim::table_conduit(&facts, u32::try_from(epoch).unwrap_or(0));
         let (index, bonus) = source.map_or((-1, 0), |(i, bonus)| (i as i64, bonus));
         let shaken: PackedInt64Array = skipped.into_iter().map(|i| i as i64).collect();
         vdict! { "source" => index, "mod" => bonus, "shaken" => &shaken }
@@ -4510,9 +4682,11 @@ impl NmlCore {
     fn spell_lenders(
         _this: Gd<Self>, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable,
     ) -> PackedInt64Array {
+        let mut near = Vec::new();
         let rows: Vec<_> = members.iter_shared().map(|v| {
             let r = v.try_to::<VarDictionary>().unwrap_or_default();
             let flag = |k: &str| plain::flag(&r.get(k).unwrap_or_default());
+            near.push(r.get("near").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default().to_vec());
             nml_core::sim::SpellLender {
                 id: plain::int(&r.get("id").unwrap_or_default()),
                 tokens: plain::int(&r.get("tokens").unwrap_or_default()),
@@ -4520,9 +4694,10 @@ impl NmlCore {
                 gap: r.get("gap").map_or(f64::INFINITY, |v| plain::num(&v)),
                 host_live: flag("host_live"), held: flag("held"), live: flag("live"),
                 caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
+                unit: plain::int(&r.get("of").unwrap_or_default()),
             }
         }).collect();
-        nml_core::sim::spell_lenders(&rows, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
+        nml_core::sim::spell_lenders(&rows, &near, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
             plain::flag(&sight.call(&[(i as i64).to_variant()]))
         }).into_iter().map(|i| i as i64).collect()
     }
@@ -4665,6 +4840,17 @@ impl NmlCore {
         nml_core::combat::effective_attacks(base_attacks, alive, max_models)
     }
 
+    /// How many living models' kits carry `weapon_name` (`sim::alive_bearers_of`); -1 when no loadout data.
+    #[func]
+    fn combat_alive_bearers_of(
+        &self, weapon_name: GString, attacks_per_copy: i64, has_loadout: bool,
+        alive_names: PackedStringArray, alive_attacks: PackedInt64Array,
+    ) -> i64 {
+        let owned: Vec<String> = alive_names.as_slice().iter().map(GString::to_string).collect();
+        let pairs: Vec<(&str, i64)> = owned.iter().zip(alive_attacks.as_slice()).map(|(n, &a)| (n.as_str(), a)).collect();
+        nml_core::sim::alive_bearers_of(&weapon_name.to_string(), attacks_per_copy, has_loadout, &pairs)
+    }
+
     // The AI estimate's to-hit side and reach, asked of the core the same way.
 
     /// A to-hit target under a net roll modifier, bounded to 2..6 (`combat::modified_hit_target`); `roll_mod` 0 reads a
@@ -4749,6 +4935,13 @@ impl NmlCore {
     #[func]
     fn profile_waives_sight(&self, indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
         nml_core::sim::profile_waives_sight(indirect, waiver, own_grant, target_grant)
+    }
+
+    /// The nearest living-model gap from a point in inches (`geom::nearest_model_gap_in`), INF when no positions.
+    #[func]
+    fn nearest_model_gap_in(&self, positions: PackedVector3Array, point: Vector3) -> f64 {
+        let ps: Vec<[f64; 3]> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
+        nml_core::geom::nearest_model_gap_in(&ps, [point.x as f64, point.y as f64, point.z as f64])
     }
 
     /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).
@@ -5038,16 +5231,20 @@ impl NmlCore {
                 alive: d.get("alive").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 in_reserve: d.get("in_reserve").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 attached: d.get("attached").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                supported: d.get("supported").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 centre_xz: [c.x as f64, c.z as f64],
                 discs: flat.as_slice().as_chunks::<3>().0.to_vec(),
             }
         }).collect();
+        let receipt = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
+            u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows);
         let mut out = VarDictionary::new();
-        if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
-                u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
-            out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
-            out.set("strafe_round", pick.strafe_round);
-        } else { out.set("ok", false); }
+        out.set("ok", receipt.pick.is_some());
+        out.set("spent_round", receipt.spent_round);
+        if let Some(pick) = receipt.pick {
+            out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+            out.set("strafe_round", pick.strafe_round); out.set("unsupported_target", pick.unsupported_target);
+        }
         out
     }
 
@@ -5619,6 +5816,23 @@ fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::comb
         near_terrain: b("near_terrain"),
         attacker_closest: b("attacker_closest"),
     }
+}
+
+/// Parse packed living model rows for `NmlCore.casualty_order` and `NmlCore.attacker_pick_model`.
+fn casualty_models_of(rows: &VarArray) -> Vec<nml_core::casualty::CasualtyModel> {
+    rows.iter_shared().enumerate().filter_map(|(i, v)| {
+        let d = v.try_to::<VarDictionary>().ok()?;
+        let int_of = |k: &str| d.get(k).and_then(|x| x.try_to::<i64>().ok());
+        let wounds_max = int_of("wounds_max").unwrap_or(1);
+        Some(nml_core::casualty::CasualtyModel {
+            index: int_of("index").and_then(|x| usize::try_from(x).ok()).unwrap_or(i),
+            weapons: d.get("weapons").map(|x| plain::any_array(&x).iter_shared().map(|w| w.to_string()).collect()).unwrap_or_default(),
+            equipment: int_of("equipment").map_or(0, |x| x.clamp(0, u16::MAX as i64) as u16),
+            wounds_max,
+            wounds_current: int_of("wounds").unwrap_or(wounds_max),
+            pos: d.get("pos").and_then(|x| x.try_to::<Vector3>().ok()).map(|p| [p.x as f64, p.y as f64, p.z as f64]),
+        })
+    }).collect()
 }
 
 /// A weapon rule list as strings (`str()` of each entry, the table's reading).

@@ -182,7 +182,6 @@ const DIFFICULT_MOVE_CAP_IN := 6.0
 ## exempt. Edge-to-edge, so planner zones are inflated by both bases' radii
 ## (== SeparationChecker.SEPARATION_DISTANCE_INCHES, the shared distance module).
 const UNIT_SPACING_IN := 1.0
-const PILE_IN_MAX_IN := 3.0   # GF v3.5.1 p.9: defender models without contact pile in up to 3"
 ## Target candidates within the same 1" distance band count as "equally near" — tabletop measuring
 ## precision for the official nearest-target key. A GENUINE tie is where the official rules would roll a
 ## die; the hybrid policy (docs/SOLO_AI_PLAN.md) ranks it by the EV metric instead. A documented
@@ -2084,7 +2083,7 @@ func _ai_pick_objective(unit: GameUnit, centre: Vector3, rush: float) -> Diction
 	# stood in charge range, wasting whole activations on 0" grinds. Rounds-aware and conservative
 	# (remaining rounds × full rush band + control radius); early-game long marches stay legitimate.
 	if has_obj and game_rounds > 0 and round_provider.is_valid():
-		var rounds_left: int = maxi(1, game_rounds - int(round_provider.call()) + 1)
+		var rounds_left: int = _rounds_left()
 		var reach_in: float = float(rounds_left) * rush + OBJECTIVE_CONTROL_IN
 		if obj_dist > reach_in:
 			has_obj = false
@@ -2514,7 +2513,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(intent,
 		shoot_reach_gap_in.bind(unit, target, d2), _has_los.bind(unit, target),
 		CoreActivation.indirect_waives.bind(unit, action == AiDecision.Action.HOLD),
-		CoreActivation.indirect_granted.bind(unit, target), cumbersome_active.bind(unit))
+		CoreActivation.indirect_granted.bind(unit, target), CoreActivation.cumbersome.bind(unit))
 	report["can_shoot"] = fire.direct
 	if bool(report["can_shoot"]) and target != null:
 		_note_nearest_model_reach(report, unit, target, shoot_range_in)
@@ -2604,9 +2603,12 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 	var idle := CoreActivation.shaken_refusal(unit)
 	if not idle.is_empty():
 		return {"refused": idle}
-	if forces_hold(unit.get_special_rules()) and hold_only_param(unit) and verb != AiDecision.Action.HOLD:
+	# The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits are the core's (`NmlCore.action_gate`).
+	var gate := CoreActivation.action_gate(unit, verb, true, true, true)
+	var limit := str(gate["rule"])
+	if (limit == "Immobile" or limit == "Artillery") and verb != AiDecision.Action.HOLD:
 		return {"refused": "may only use Hold actions (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))}
-	if cumbersome_active(unit) and verb != AiDecision.Action.HOLD and verb != AiDecision.Action.ADVANCE:
+	if limit == "Cumbersome" and int(gate["action"]) != verb:
 		return {"refused": "Cumbersome: may only Hold or Advance (rules 3.6)"}
 	if is_aircraft(unit) or _is_regiment(unit) or army_manager.transport_of(unit) != null:
 		return {"refused": "moves by hand in this version"}
@@ -2644,7 +2646,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			do_shoot = false
 			extra["charge_band_in"] = charge_band_in
 		AiDecision.Action.ADVANCE:
-			do_shoot = shoot_range_in > 0.0 and not cumbersome_active(unit)
+			do_shoot = shoot_range_in > 0.0 and limit != "Cumbersome"
 			band_in = advance
 		AiDecision.Action.RUSH:
 			do_shoot = false
@@ -3033,15 +3035,15 @@ static func winner_side(controller, owners: Array, alive1: int, alive2: int) -> 
 
 
 func _is_final_round() -> bool:
-	return game_rounds > 0 and _current_round() >= game_rounds
+	return game_rounds > 0 and bool(CoreActivation.rules_core().final_round(_current_round(), game_rounds))
 
 
-## Rounds still to play INCLUDING the current one (1 = final round); 99 without round data, so every
-## rounds_left gate stays silent in sandbox/tests exactly like _is_final_round does.
+## Rounds still to play INCLUDING the current one (1 = final round), the rules core's answer
+## (`NmlCore.rounds_left`); 99 without round data, so every rounds_left gate stays silent in sandbox/tests.
 func _rounds_left() -> int:
 	if game_rounds <= 0 or not round_provider.is_valid():
 		return 99
-	return maxi(1, game_rounds - _current_round() + 1)
+	return int(CoreActivation.rules_core().rounds_left(_current_round(), game_rounds))
 
 
 ## This unit's expected shooting wounds against `target` at `dist_in` — the endgame-convergence
@@ -3379,25 +3381,6 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, _weapons: Array, a
 	return {"why": "commander hold-and-shoot standing order — keep the clean shot"}
 
 
-## Shared corridor probe (#316 extraction — the difficult cap's exact geometry): the straight
-## line AND both 4"-offset detours cross `check` terrain -> the move cannot skirt it.
-func _corridor_forced_through(from: Vector3, to: Vector3, check: int, probe_r: float) -> bool:
-	if not _path_crosses_terrain(from, to, check, probe_r):
-		return false
-	var dirv := Vector2(to.x - from.x, to.z - from.z)
-	if dirv.length() < 0.001:
-		return false
-	var perp := Vector2(-dirv.y, dirv.x).normalized()
-	var mid := (from + to) * 0.5
-	for side in [1.0, -1.0]:
-		var off := perp * (4.0 * INCHES_TO_METERS) * float(side)
-		var m2 := Vector3(mid.x + off.x, mid.y, mid.z + off.y)
-		if not _path_crosses_terrain(from, m2, check, probe_r) \
-				and not _path_crosses_terrain(m2, to, check, probe_r):
-			return false
-	return true
-
-
 ## #316: refuse a charge whose EVERY corridor crosses DANGEROUS ground when the expected
 ## toll matches or beats the charge's own expected value — walking in would be a net gift.
 ## Toll (p.12, Bug 23 weighting): one die per wound of every crossing model, a 1 wounds ->
@@ -3410,7 +3393,7 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 		return out
 	var models := _moving_models(unit)
 	var probe_r := _move_base_radius_m(models)
-	if not _corridor_forced_through(from, to, TerrainRules.PathCheck.DANGEROUS, probe_r):
+	if not CoreActivation.dangerous_corridor_forced(self, from, to, probe_r):
 		return out
 	var dice := 0
 	for m in models:
@@ -3430,12 +3413,10 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 	return out
 
 
-## Nearest alive-model distance (inches) from `unit` to a world position.
+## Nearest alive-model distance (inches) from `unit` to a world position, the rules core's answer
+## (`CoreActivation.nearest_model_gap_in` over `NmlCore.nearest_model_gap_in`); this adapter decides nothing.
 func _nearest_model_gap_to_in(unit: GameUnit, pos: Vector3) -> float:
-	var best := INF
-	for p in alive_positions(unit):
-		best = minf(best, MoveIntent.distance_inches(p as Vector3, pos))
-	return best
+	return CoreActivation.nearest_model_gap_in(unit, pos)
 
 
 ## OBJECTIVE FIRING ANCHOR: a stop INSIDE the marker's seize ring (2" of 3" — a measuring margin) that
@@ -3448,8 +3429,7 @@ func _objective_fire_anchor(unit: GameUnit, target: GameUnit, obj_pos: Vector3, 
 		return NO_OBJECTIVE
 	var centre := unit_centre(unit)
 	var tcentre := unit_centre(target)
-	var own_r := _deploy_footprint_radius(unit)
-	var zones := _spacing_zones_world(unit, own_r, null)
+	var space := CoreActivation.rest_space(self, unit, _deploy_footprint_radius(unit))
 	var ring_m: float = (OBJECTIVE_CONTROL_IN - 1.0) * INCHES_TO_METERS   # 2" of the 3" seize bubble
 	var candidates: Array = [obj_pos]
 	for i in range(8):
@@ -3459,17 +3439,7 @@ func _objective_fire_anchor(unit: GameUnit, target: GameUnit, obj_pos: Vector3, 
 	var best_travel := INF
 	for c in candidates:
 		var anchor := c as Vector3
-		if _clamp_to_bounds(anchor).distance_to(anchor) > 0.0005:
-			continue
-		if _world_forbidden(anchor, own_r):
-			continue
-		var blocked := false
-		var a2 := Vector2(anchor.x, anchor.z)
-		for z in zones:
-			if ((z as Dictionary)["c"] as Vector2).distance_to(a2) < float((z as Dictionary)["r"]):
-				blocked = true
-				break
-		if blocked:
+		if not CoreActivation.rest_spot_legal(self, space, Vector2(anchor.x, anchor.z), anchor.y):
 			continue
 		if MoveIntent.distance_inches(anchor, tcentre) > range_in - KITE_RANGE_MARGIN_IN:
 			continue
@@ -3507,8 +3477,7 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 	if ring_ev <= 0.0:
 		return none
 	var base_ang := approach.angle()
-	var own_r := _deploy_footprint_radius(unit)
-	var zones := _spacing_zones_world(unit, own_r, null)
+	var space := CoreActivation.rest_space(self, unit, _deploy_footprint_radius(unit))
 	var t2 := Vector2(tcentre.x, tcentre.z)
 	var best := none
 	var best_score := 0.0
@@ -3518,17 +3487,8 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 			var ang := base_ang + deg_to_rad(float(mag) * float(side))
 			var p2 := t2 + Vector2.from_angle(ang) * (ring_in * INCHES_TO_METERS)
 			var anchor := Vector3(p2.x, centre.y, p2.y)
-			if _clamp_to_bounds(anchor).distance_to(anchor) > 0.0005:
-				continue   # off the table
-			if _world_forbidden(anchor, own_r):
-				continue   # would rest in impassable terrain
-			var blocked := false
-			for z in zones:
-				if ((z as Dictionary)["c"] as Vector2).distance_to(p2) < float((z as Dictionary)["r"]):
-					blocked = true
-					break
-			if blocked:
-				continue   # inside another unit's 1" spacing zone — not a legal rest spot
+			if not CoreActivation.rest_spot_legal(self, space, p2, anchor.y):
+				continue   # off the table, on impassable ground or inside another unit's 1" spacing
 			if los_checker.is_valid() and not bool(los_checker.call(anchor, tcentre)):
 				continue   # no line of sight from the anchor — pointless as a firing position
 			var dist_to := MoveIntent.distance_inches(centre, anchor)
@@ -4274,8 +4234,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 		return {}
 
 	# Legality + geometry closures (capture the acting unit's footprint + the live spacing zones once).
-	var own_r := _deploy_footprint_radius(unit)
-	var zones := _spacing_zones_world(unit, own_r, null)
+	var space := CoreActivation.rest_space(self, unit, _deploy_footprint_radius(unit))
 	# The coarse centre-to-centre terrain LOS is the hypothetical-spot gate (per-model LOS needs real units
 	# placed at the candidate — the same gate Wave-1's flank/anchor already validate candidates with).
 	var los_at := func(a: Vector2, b: Vector2) -> bool:
@@ -4287,15 +4246,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 			return false
 		return TerrainRules.gives_cover(int(terrain_type_at.call(Vector3(pt.x, yy, pt.y))))
 	var legal_at := func(pt: Vector2) -> bool:
-		var w := Vector3(pt.x, yy, pt.y)
-		if _clamp_to_bounds(w).distance_to(w) > 0.0005:
-			return false
-		if _world_forbidden(w, own_r):
-			return false
-		for z in zones:
-			if ((z as Dictionary)["c"] as Vector2).distance_to(pt) < float((z as Dictionary)["r"]):
-				return false
-		return true
+		return CoreActivation.rest_spot_legal(self, space, pt, yy)
 	# Friendly firing lanes to yield (Wave-1 coordination, extended to the whole candidate set).
 	var corridors := _friendly_fire_corridors(unit)
 	var lane_clear_m: float = _deploy_footprint_radius(unit) + LANE_CLEAR_MARGIN_IN * INCHES_TO_METERS
@@ -4441,12 +4392,15 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 	var rows: Array = []
 	var sources: Array[Dictionary] = []
 	var pid := int(unit.unit_properties.get("player_id", 0))
+	var own: GameUnit = unit.get_attached_to() if unit.is_attached() else unit
 	for cu: GameUnit in army_manager.get_game_units_for_player(pid):
+		var cu_unit: GameUnit = cu.get_attached_to() if cu.is_attached() else cu
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
 			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": unit_in_reserve(cu),
-				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {})})
-	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows)
+				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
+				"same": cu_unit == own})
+	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
 	var shaken: Array = []
 	for index in answer.shaken:
 		shaken.append(sources[index])
@@ -4723,9 +4677,11 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 	for u: GameUnit in units:
 		var row := {"side": -1 if stray and u == unit else int(u.unit_properties.get("player_id", 0)),
 			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
-			"reserve": unit_in_reserve(u), "attached": u.is_attached()}
+			"reserve": unit_in_reserve(u), "attached": u.is_attached(), "shaken": u.is_shaken,
+			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
 		if u.has_special_rule("Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
+			row.steady = bool(RulesRegistry.unit_param(u, "Spell Conduit", "requires_not_shaken", true))
 		rows.append(row)
 	var request := {"caster": units.find(unit), "own": own_slot, "other": other_slot, "friendly": friendly,
 		"range_in": float(entry.get("range_in", 0)), "needs_los": bool(entry.get("needs_los", false)),
@@ -4735,16 +4691,9 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
+## The rules core answers the check (`CoreActivation.spell_already_active` over `NmlCore.spell_already_active`).
 static func _already_active(cand: GameUnit, fields: Dictionary) -> bool:
-	for record: Dictionary in cand.unit_properties.get("spell_records", []):
-		if bool(record.get("used", false)):
-			continue
-		var active := record.duplicate()
-		active.erase("granted_to")
-		active.erase("used")
-		if active == fields:
-			return true
-	return false
+	return CoreActivation.spell_already_active(cand, fields)
 
 
 func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded: bool, unchanged: Array[String]) -> Array:
@@ -4991,12 +4940,19 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 			var is_battery: bool = member.has_special_rule("Spell Accumulator") \
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
 			var id := member.get_instance_id()
-			var centre := unit_centre(member if member.models.size() > 0 else host)
+			var at: GameUnit = member if member.models.size() > 0 else host
+			var centre := unit_centre(at)
 			rows.append({"host": host, "unit": member, "id": id, "tokens": int(priced.get(id, member.casts_current)),
-				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit,
+				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit, "at": at,
+				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
 				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery, "blocked": blocked.has(id)})
+	# A battery row carries its base gap to every caster row: the core decides who may spend its tokens.
+	for row: Dictionary in rows:
+		if row.battery:
+			row.near = PackedFloat64Array(rows.map(func(o: Dictionary) -> float:
+				return CoreActivation.own_base_gap_in(row.at, o.at) if o.caster else INF))
 	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
 	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
 		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)
@@ -5043,7 +4999,7 @@ func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_cont
 		charge_target: GameUnit = null) -> int:
 	if is_zero_approx(inches):
 		return 0
-	return _door_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)
+	return _door_move(unit, CoreActivation.clamp_to_table(self, goal_world), inches, allow_contact, charge_target)
 
 
 ## Where the unit's living models (host + joined heroes, in table order) stand now, in metres: the before and
@@ -5186,8 +5142,8 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 	if is_zero_approx(inches):
 		return 0
 	var centre := unit_centre(unit)
-	var goal := centre + (centre - _clamp_to_bounds(from_world))
-	return _door_move(unit, _clamp_to_bounds(goal), inches, false, null)
+	var goal := centre + (centre - CoreActivation.clamp_to_table(self, from_world))
+	return _door_move(unit, CoreActivation.clamp_to_table(self, goal), inches, false, null)
 
 
 ## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
@@ -5335,16 +5291,11 @@ func _model_radius_map(models: Array) -> Dictionary:
 	return map
 
 
-## Unit-spacing no-go zones for an AI move (GF/AoF v3.5.1 p.7 — see UNIT_SPACING_IN): one circle per
-## alive model of EVERY other unit, friendly or enemy (only the moving unit + its attached heroes are
-## exempt), radius = that base's bounding radius + 1" + the mover's radius (world metres; the caller
-## converts to the planner's inch frame). On a Charge, `charge_target` (and its attached heroes) instead
-## get BODY-ONLY zones (both radii, no 1" buffer): the charge may end at base contact with its target
-## but may never move THROUGH it — and every other unit keeps its full 1" zone (the amendment ruling:
-## the Charge exception applies only toward the charge target). Radii come from the shared
-## SeparationChecker shapes (circles: exact for round bases, circumscribed for oval/rect trays).
-## Teleport requests raw discs, leaving exclusions and clearance to the core.
-func _spacing_zones_world(unit: GameUnit, own_radius_m: float, charge_target: GameUnit, raw_discs := false) -> Array:
+## The spacing discs of every alive model for the rules core's rest and teleport answers (GF/AoF Core Rules v3.6.1
+## p.1 Movement, 1" from other units): centre and base bounding radius (world metres, the SeparationChecker shapes) with the
+## flags the core reads - the mover's own unit and joined heroes, reserve, Aircraft and the charge target's members. The core
+## drops the exempt discs and adds the 1" and the mover's radius; this only packs.
+func _spacing_zones_world(unit: GameUnit, charge_target: GameUnit) -> Array:
 	var zones: Array = []
 	if army_manager == null:
 		return zones
@@ -5367,21 +5318,13 @@ func _spacing_zones_world(unit: GameUnit, own_radius_m: float, charge_target: Ga
 		if gu == null:
 			continue
 		var reserve := unit_in_reserve(gu)
-		if not raw_discs and (own.has(gu) or reserve):
-			continue
 		var aircraft := is_aircraft(gu)
-		if not raw_discs and aircraft:
-			continue
 		for model in gu.get_alive_models():
 			var shape := SeparationChecker.shape_for_model(model as ModelInstance)
 			if shape == null:
 				continue
-			if raw_discs:
-				zones.append({"c": shape.center, "r": shape.bounding_radius(), "own": own.has(gu),
-					"reserve": reserve, "aircraft": aircraft, "target": target_members.has(gu)})
-			else:
-				var buffer_m: float = 0.0 if target_members.has(gu) else UNIT_SPACING_IN * INCHES_TO_METERS
-				zones.append({"c": shape.center, "r": shape.bounding_radius() + buffer_m + own_radius_m})
+			zones.append({"c": shape.center, "r": shape.bounding_radius(), "own": own.has(gu),
+				"reserve": reserve, "aircraft": aircraft, "target": target_members.has(gu)})
 	return zones
 
 
@@ -5499,75 +5442,14 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 	return _morale_core.captured_morale(AiEv._facts_view(unit) if unit != null else {}, AiActRecorder.rules_epoch)
 
 
-## MOR-09 Valiant — the Banner-family share that only counts beyond the distance gate. MAX, never a sum.
-const VALIANT_FAMILY: Array = ["Valiant", "Hold the Line", "Hive Bond"]
-static func valiant_bonus_of(unit: GameUnit) -> int:
-	var best := 0
-	var members: Array = [unit]
-	if unit != null and unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var valiant_majority: bool = CoreActivation.rules_core().ev_rule_on_most(AiEv.rules_view(unit), "Valiant")
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Banner"):
-			var ed := e as Dictionary
-			var rule_name := str(ed["name"])
-			if not (rule_name in VALIANT_FAMILY):
-				continue
-			if rule_name == "Valiant" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-					and not valiant_majority:
-				continue
-			best = maxi(best, int((ed.get("params", {}) as Dictionary).get("morale_bonus", 0)))
-	return best
-
-
-static func morale_rating_of(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	var best := 0
-	for value in [unit] + unit.get_attached_heroes():
-		var member := value as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		for entry in RulesRegistry.unit_rules_of_primitive(member, "Morale"):
-			if str((entry.get("params", {}) as Dictionary).get("rating", "")) == "X":
-				best = maxi(best, int(entry.get("rating", 0)))
-	return best
-
 ## A1b-1 — NET of a unit's currently active spell/token modifiers, for BattleSim's snapshot.
 ## scripts/solo reads the DURABLE mirror (unit.unit_properties["spell_records"], main.gd:3530-3563)
 ## rather than main.gd's live _solo_spell_mods — BattleSim runs off a cloned board, no main.gd instance to ask.
 static func active_mod_net_of(unit: GameUnit) -> Dictionary:
-	var net := {"hit": 0, "def": 0, "morale": 0, "range_in": 0.0, "advance": 0.0, "rush": 0.0}
 	if unit == null:
-		return net
-	var records: Array = unit.unit_properties.get("spell_records", [])
-	if records.is_empty():
-		return net
-	# scope ("melee"/"shooting") splits some records and a capture-time snapshot doesn't know
-	# which attack type is coming, so each role is read for both and deduped — the same union
-	# main.gd:5514 uses to name what a defense mod WOULD have given either attack type.
-	var union := func(role: String) -> Array:
-		var seen: Array = []
-		for melee in [false, true]:
-			for rd in AiSpell.mods_for(records, role, melee):
-				if not seen.has(rd):
-					seen.append(rd)
-		return seen
-	for rd in union.call("attacker_own"):
-		net["hit"] += int((rd as Dictionary).get("hit_mod", 0))
-	for rd in union.call("defense"):
-		net["def"] += int((rd as Dictionary).get("def_mod", 0))
-	for rd in union.call("morale"):
-		net["morale"] += int((rd as Dictionary).get("morale_mod", 0))
-	for rd in union.call("range"):
-		net["range_in"] += float((rd as Dictionary).get("range_in", 0))
-	for rd in union.call("speed"):
-		net["advance"] += float((rd as Dictionary).get("advance_in", 0))
-		net["rush"] += float((rd as Dictionary).get("rush_in", 0))
-	return net
+		return {"hit": 0, "def": 0, "morale": 0, "range_in": 0.0, "advance": 0.0, "rush": 0.0}
+	# The net is the core's (`NmlCore.spell_net`): the same spell effect counts once (GF Advanced 3.6.0, Stacking Effects).
+	return CoreActivation.rules_core().spell_net(unit.unit_properties.get("spell_records", []))
 
 
 # ===== Aircraft (GF Advanced Rules v3.5.1; system-scoped via RulesRegistry — AI plausibility wave 1) =====
@@ -5741,15 +5623,15 @@ static func reinforcement_shape(radii: Array, gap_m: float) -> Array:
 
 ## Total model count of a unit INCLUDING its attached heroes (the denominator shown next to
 ## combined_alive in log lines — "(alive/total)" must count the same pool on both sides).
+## The starting size is the core's (`NmlCore.rules_combined_total`); this only packs the model counts.
 static func combined_total(unit: GameUnit) -> int:
 	if unit == null:
 		return 0
-	var n: int = unit.models.size()
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			if h is GameUnit:
-				n += (h as GameUnit).models.size()
-	return n
+	var heroes: Array = []
+	for h in unit.get_attached_heroes():
+		if h is GameUnit:
+			heroes.append({"models": (h as GameUnit).models.size()})
+	return int(CoreActivation.rules_core().rules_combined_total({"models": unit.models.size(), "heroes": heroes}))
 
 
 ## What _has_los reads outside the units, as BattleSim.capture's line-of-sight cache key: both wired checkers (as ids,
@@ -5886,40 +5768,18 @@ func _moving_shapes_at(models: Array, cfg: Array) -> Array:
 	return out
 
 
-## True when a model's BASE (radius `radius_m`) OVERLAPS forbidden-to-rest terrain it must not END on:
-## impassable CONTAINER, RUINS (impassable internal walls) or DANGEROUS (the route planner routes around it; a
-## model should not stand in it). Edge-aware via the SINGLE containment predicate (field-test round 6, finding
-## 6; GF/AoF Advanced Rules v3.5.1 terrain guidelines — any part of the base in the terrain counts as in it):
-## a base whose outer edge dips into the terrain by any amount is forbidden even when its centre sits outside.
-## The move-through of Dangerous mid-route still triggers its test (counted from the route), independently of
-## where the model finally rests.
-const WALL_REST_CLEARANCE_M := 0.002   # slack beyond the base radius for the wall-rest test (2 mm)
 var _rest_walls_cache: Array = []
 var _rest_walls_frame: int = -1
 
 
-## Wall segments for the rest/projection tests, cached per frame — get_wall_segments_world() rebuilds its
-## array on every call, and _world_forbidden runs inside 16-direction × ring projection loops.
+## Wall segments for the core's rest and teleport answers, cached per frame — get_wall_segments_world() rebuilds its
+## array on every call.
 func _rest_walls() -> Array:
 	var f := Engine.get_process_frames()
 	if f != _rest_walls_frame:
 		_rest_walls_frame = f
 		_rest_walls_cache = walls_provider.call() if walls_provider.is_valid() else []
 	return _rest_walls_cache
-
-
-## `walls` = the caller's captured wall board; empty means "read the live board" (the per-frame cache).
-func _world_forbidden(pos: Vector3, radius_m: float = 0.0, walls: Array = []) -> bool:
-	if TerrainRules.base_in_terrain(pos, radius_m, terrain_type_at, TerrainRules.is_forbidden_rest):
-		return true
-	# A base overlapping a ruin/container WALL SEGMENT is forbidden rest too. The ruin FLOOR became legal
-	# rest (2026-07-16), which exposed that nothing pushed a shifted unit off the WALLS — the deploy
-	# overlap cleanup translated a whole unit into a ruin and parked models on the wall line (Windows
-	# playtest bug 1). A model may stand IN a ruin, never ON its wall.
-	for wseg in (walls if not walls.is_empty() else _rest_walls()):
-		if Geom2D.point_seg_distance(Vector2(pos.x, pos.z), wseg[0], wseg[1]) <= radius_m + WALL_REST_CLEARANCE_M:
-			return true
-	return false
 
 
 ## OPR coherency of a config (GF/AoF v3.5.1 p.7), measured on REAL base geometry exactly as the audit's
@@ -5962,41 +5822,6 @@ func take_unstable_cause(unit: GameUnit) -> bool:
 	var hit := unit != null and last_dangerous_unstable_unit == unit
 	last_dangerous_unstable_unit = null
 	return hit
-
-
-## True when the straight world path a→b crosses a terrain cell matching `check` (TerrainRules.PathCheck),
-## sampled against the REAL overlay via the injected terrain_type_at, with TerrainRules as the predicate.
-func _path_crosses_terrain(a: Vector3, b: Vector3, check: int, radius_m: float = 0.0) -> bool:
-	if not terrain_type_at.is_valid():
-		return false
-	var span := Vector2(b.x - a.x, b.z - a.z).length()
-	var cell_m := TerrainRules.CELL_IN * INCHES_TO_METERS
-	var steps := maxi(1, int(ceil(span / (cell_m * 0.5))))
-	# Edge-aware (maintainer 2026-07-22): the trigger keys on the base EDGE, not the path centre —
-	# a base grazing difficult/dangerous ground IS in it (same predicate as the rest/target checks).
-	var pred := TerrainRules.is_difficult if check == TerrainRules.PathCheck.DIFFICULT \
-		else (TerrainRules.is_unstable if check == TerrainRules.PathCheck.UNSTABLE else TerrainRules.is_dangerous)
-	for i in range(steps + 1):
-		var p := a.lerp(b, float(i) / float(steps))
-		if radius_m > 0.0:
-			if TerrainRules.base_in_terrain(p, radius_m, terrain_type_at, pred):
-				return true
-		elif _terrain_matches(int(terrain_type_at.call(p)), check):
-			return true
-	return false
-
-
-static func _terrain_matches(t: int, check: int) -> bool:
-	match check:
-		TerrainRules.PathCheck.DIFFICULT:
-			return TerrainRules.is_difficult(t)
-		TerrainRules.PathCheck.DANGEROUS:
-			return TerrainRules.is_dangerous(t)
-		TerrainRules.PathCheck.IMPASSABLE:
-			return TerrainRules.is_impassable(t)
-		TerrainRules.PathCheck.UNSTABLE:
-			return TerrainRules.is_unstable(t)
-	return false
 
 
 ## Whether the unit is a regiment (rigid tray) — those keep the block slide, not individual steering.
@@ -6139,7 +5964,7 @@ func _plan_for_round() -> Dictionary:
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
 	# game_rounds is 0 until a game configures it (fixtures, casual flows) — the OPR standard is
 	# 4 rounds; without the default every arrival reads infeasible and the whole army "fights".
-	var total_rounds: int = game_rounds if game_rounds > 0 else 4
+	var rounds_rem: int = int(CoreActivation.rules_core().rounds_left(rnd, game_rounds if game_rounds > 0 else 4))
 	# Lone-runner guard input: the enemy's off-table reserves (on the tray for both players).
 	var enemy_reserves := 0
 	for r in ambush_reserve:
@@ -6147,7 +5972,7 @@ func _plan_for_round() -> Dictionary:
 		if ru != null and not ru.is_destroyed() and int(ru.unit_properties.get("player_id", 0)) == human_slot:
 			enemy_reserves += 1
 	var sol := AiRoundPlanner.solve({"units": units_in, "markers": markers_in,
-		"rounds_left": maxi(total_rounds - rnd + 1, 1), "current_round": rnd,
+		"rounds_left": rounds_rem, "current_round": rnd,
 		"enemy_reserves": enemy_reserves})
 	_round_plans[ai_slot] = {"round": rnd, "tasks": sol.get("tasks", {})}
 	# E2 (test game 1): the plan record fires EVERY round — an all-fight round logs its own line
@@ -6155,7 +5980,7 @@ func _plan_for_round() -> Dictionary:
 	record_decision({"kind": "plan", "unit": "NACHTMAHR",
 		"rule": "Round planner (NML-210): ONE global unit×marker assignment per round — feasible arrivals only, one runner per free marker, pairs+lanes on enemy-held markers, shooters pay their volley EV to walk",
 		"candidates": [], "chosen": str(sol.get("log", "")), "why": "round plan",
-		"data": {"round": rnd, "rounds_left": maxi(total_rounds - rnd + 1, 1)}})
+		"data": {"round": rnd, "rounds_left": rounds_rem}})
 	return sol.get("tasks", {})
 
 
@@ -6305,50 +6130,6 @@ static func _seg_dist(a: Vector2, b: Vector2, p: Vector2) -> float:
 		return p.distance_to(a)
 	var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
 	return p.distance_to(a + ab * t)
-
-
-## Hold-only unit rules (GF/AoF Advanced Rules v3.5.1 p.13): Immobile — "may only use Hold actions";
-## Artillery — "May only use Hold actions." (its solo overlay p.57 adds "If they are in range of enemies,
-## they always use Hold and shoot", which the caller honours by keeping the shoot flag). Pure predicate on
-## the unit's special-rule strings. Rules 3.6 (EPOCH_73_V36): Artillery may move like any unit, so
-## from that epoch on only Immobile keeps a unit to Hold (core twin: menu.rs `forces_hold_at`).
-static func forces_hold(unit_rules: Array) -> bool:
-	return hold_only_rule(unit_rules) != ""
-
-
-## Rules 3.6 (SHO-16) Cumbersome: on the map's rule entry, live from the 3.6 epoch on. Such a unit
-## may take Hold or a plain Advance and loses the volley after moving. Twin of the core's
-## `cumbersome_at` (menu.rs) and of main.gd's helper.
-static func cumbersome_active(unit: GameUnit) -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and RulesRegistry.unit_rule_active(unit, "Cumbersome")
-
-
-## The rule name that keeps a unit to Hold actions at the live rules epoch, or "" — the name the
-## hold-only battle-log lines carry, so a rules 3.6 game never blames Artillery.
-static func hold_only_rule(unit_rules: Array) -> String:
-	var artillery_holds := AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36
-	for r in unit_rules:
-		if GameUnit.rule_name_matches(str(r), "Immobile"):
-			return "Immobile"
-		if artillery_holds and GameUnit.rule_name_matches(str(r), "Artillery"):
-			return "Artillery"
-	return ""
-
-
-## Dead-parameter fold (the table twin of core #1006): the registry-driven halves of the
-## Immobile/Artillery menu gate, the Indirect LOS waiver and the Counter strike-first gate.
-## Each fallback equals the old hard-coded constant, so a real-book replay is byte-identical.
-## The menu gate's twin of core menu.rs (`forces_hold && hold_only.unwrap_or(true)`) — the
-## name-driven forces_hold stays the gate's first half, the entry's param is the second.
-static func hold_only_param(unit: GameUnit) -> bool:
-	if unit == null:
-		return true
-	for r in unit.get_special_rules():
-		if GameUnit.rule_name_matches(str(r), "Immobile"):
-			return bool(RulesRegistry.unit_param(unit, "Immobile", "hold_only", true))
-		if GameUnit.rule_name_matches(str(r), "Artillery"):
-			return bool(RulesRegistry.unit_param(unit, "Artillery", "hold_only", true))
-	return true
 
 
 # ===== AI decision records (developer mode — introspection first, then intelligence) =====
@@ -6705,36 +6486,10 @@ static func effective_attacks(base_attacks: int, alive: int, max_models: int) ->
 ## p.9) — a weapon whose bearer died must die with it, which the unit-wide alive/max ratio scaling
 ## cannot express. Returns -1 when the unit carries NO per-model loadout data at all (older saves,
 ## ad-hoc units) so the caller falls back to ratio scaling instead of silently zeroing the volley.
-## `attacks_per_copy` >= 0 counts only copies of THAT profile (same name AND same per-weapon attacks —
-## P1: two same-name profiles each counted every bearer); an item without an attacks value still
-## matches by name, so thin per-model data never silences a volley.
+## The rules core answers the count (`CoreActivation.alive_bearers_of` over `NmlCore.combat_alive_bearers_of`);
+## this stays the forwarding adapter its callers read and decides nothing.
 static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
-	if member == null or weapon_name.is_empty():
-		return -1
-	var any_loadout := false
-	var copies := 0
-	for m in member.models:
-		var mi := m as ModelInstance
-		if mi == null:
-			continue
-		var weapons: Array = mi.properties.get("weapons", [])
-		if weapons.is_empty():
-			continue
-		any_loadout = true
-		if not mi.is_alive:
-			continue
-		for w in weapons:
-			var w_name := ""
-			var w_attacks := 0
-			if w is Dictionary:
-				w_name = str((w as Dictionary).get("name", ""))
-				w_attacks = int((w as Dictionary).get("attacks", 0))
-			elif "name" in w:
-				w_name = str(w.name)
-				w_attacks = int(w.attacks) if "attacks" in w else 0
-			if w_name == weapon_name and (attacks_per_copy < 0 or w_attacks <= 0 or w_attacks == attacks_per_copy):
-				copies += 1
-	return copies if any_loadout else -1
+	return CoreActivation.alive_bearers_of(member, weapon_name, attacks_per_copy)
 
 
 ## The alternating-activation pump's next step (pure state machine — goal 003 P2 + the auto-tail fix).
@@ -7001,111 +6756,22 @@ func delayed_action_pass_choice() -> Dictionary:
 	return out
 
 
-## Apply `wounds` whole-wounds to a unit's models back-rank-first (Tough models absorb damage before
-## dying — GF v3.5.1 p.9 casualty removal, defender-optimal). The TESTABLE core of the solo damage
-## application (maintainer field-test: an AI Tough hero soaked wounds with no visible tick — main's seams
-## do the marker/broadcast/park work through the callbacks):
-##   on_changed : Callable(model)         — wounds_current changed and the model is STILL ALIVE
-##   on_died    : Callable(model)         — the model just died
-## Returns the wounds left over (spill into an attached hero is the caller's job).
-## Bug 24 (GF v3.5.1 p.8, wording verified: "the defending player may remove models in any order,
-## keeping unit coherency in mind"): the automated owner removes DEFENDER-OPTIMALLY — plain models
-## first, carriers of special (non-universal) weapons/equipment and elevated Tough as late as
-## possible; among equals the OUTERMOST model goes first, so the survivors' chain never tears from
-## a removal. Deterministic; universal loadout cancels out of the comparison by construction.
+## Living model indices of `unit` in casualty removal order (GF/AoF Core Rules v3.6.1 p.1 Shooting,
+## p.2 Tough): the rules core's answer (`CoreActivation.casualty_order`).
 static func casualty_order(unit: GameUnit) -> Array:
-	var alive: Array = []
-	var base_tough := 99
-	for i in range(unit.models.size()):
-		var m: ModelInstance = unit.models[i]
-		if m == null or not m.is_alive:
-			continue
-		alive.append(i)
-		base_tough = mini(base_tough, maxi(1, int(m.wounds_max)))
-	if alive.size() <= 1:
-		return alive
-	var cx := 0.0
-	var cz := 0.0
-	var n := 0
-	for i in alive:
-		var node := (unit.models[i] as ModelInstance).node
-		if node != null and is_instance_valid(node):
-			cx += node.global_position.x
-			cz += node.global_position.z
-			n += 1
-	if n > 0:
-		cx /= float(n)
-		cz /= float(n)
-	# NML-1034 (match 22.08.): value by weapon COUNT let a Missile Launcher bearer tie a
-	# Rifle body slot-for-slot — the outermost tiebreak then fed the specials to the guns
-	# first (five dead-weapon catches in ONE game). RARITY is the real signal: a weapon
-	# few bodies carry is the one the squad cannot replace.
-	var freq := {}
-	for i in alive:
-		for w in (unit.models[i] as ModelInstance).properties.get("weapons", []) as Array:
-			var wn := str((w as Dictionary).get("name", ""))
-			freq[wn] = int(freq.get(wn, 0)) + 1
-	var rare_cap: int = maxi(alive.size() / 2, 1)
-	var rank := func(idx: int) -> float:
-		var m: ModelInstance = unit.models[idx]
-		var v := float((m.properties.get("weapons", []) as Array).size()) * 2.0 \
-			+ float((m.properties.get("equipment", []) as Array).size()) * 2.0
-		for w in (m.properties.get("weapons", []) as Array):
-			if int(freq.get(str((w as Dictionary).get("name", "")), 0)) <= rare_cap:
-				v += 3.0   # rare weapon: protected like the upgrade it is
-				break      # once per body — rarity marks the bearer, it does not stack
-		if int(m.wounds_max) > base_tough:
-			v += 8.0   # weapon-team / upgraded-Tough: the TOP rung — above any single
-			           # special bearer (count 2x2 + rare 3 = 7 < 8), ladder intact
-		# GF v3.5.1 p.14 Tough(X): "continue to put wounds on the tough model with most wounds in the
-		# unit until it is killed, before starting to put them on the next" — a body an EARLIER volley
-		# already wounded dies first, most wounds taken first, above every value rung (maintainer test
-		# game 21.09.: three Tough(3) mortars took 4 then 2 wounds and still stood at 2/3 — the second
-		# volley landed on a fresh body instead of finishing the wounded one). The core's land_wounds
-		# empties one slot before the next — parity.
-		var taken: int = maxi(int(m.wounds_max) - int(m.wounds_current), 0)
-		var d := 0.0
-		var node := m.node
-		if node != null and is_instance_valid(node):
-			d = Vector2(node.global_position.x - cx, node.global_position.z - cz).length()
-		# lowest rank dies first: already-wounded Tough bodies, then plain models, outermost of them first
-		return v * 1000.0 - d - float(taken) * 1000000.0
-	# Equal ranks (mirror models of a symmetric grid) fall back to the slot index: Godot's sort_custom is unstable from 17
-	# elements, the core's sort is stable (casualty.rs), so without the index a 20-model unit lost a different body (shootpos).
-	var ranks := {}
-	for i in alive:
-		ranks[i] = float(rank.call(i))
-	alive.sort_custom(func(a, b) -> bool: return ranks[a] < ranks[b] or (ranks[a] == ranks[b] and int(a) < int(b)))
-	return alive
+	return CoreActivation.casualty_order(unit)
 
 
-## Bug 25 (Takedown, GF v3.5.1 p.14): the ATTACKER's pick — the most valuable alive model in the
-## target (hero-grade loadout > special weapon > elevated Tough). The exact inverse of casualty_order's
-## defender-optimal ranking: highest rank first. -1 when the unit has no alive model. Attached heroes
-## are their OWN units in this engine, so a Takedown that targets a joined hero picks it as that unit.
+## Attacker's Takedown pick (GF/AoF Core Rules v3.6.1 p.2 Takedown): the model index chosen by the
+## rules core (`CoreActivation.attacker_pick_model`), or -1 when the unit has no living model.
 static func attacker_pick_model(unit: GameUnit) -> int:
-	var order := casualty_order(unit)   # defender-optimal: cheapest → most valuable
-	return int(order.back()) if not order.is_empty() else -1
+	return CoreActivation.attacker_pick_model(unit)
 
 
-## TC-023 (Takedown, GF v3.5.1 p.14: "may pick ANY model in the target unit") — the attacker's pick over
-## the WHOLE joined chain: the host unit's models AND every attached hero's. A joined hero is its own
-## GameUnit in this engine, so the models-only pick above could never name the rulebook's flagship victim
-## (the Stealth hero inside a plain squad). A living attached hero outranks every host body by
-## construction — the same hero-first tiering AiTargeting's Takedown overlay already applies to units —
-## and INSIDE a unit the ranking stays casualty_order's inverse. Returns {"unit": GameUnit, "index": int},
-## {} when nothing in the chain is alive.
+## Attacker's Takedown target dictionary `{"unit": GameUnit, "index": int}` (GF/AoF Core Rules v3.6.1
+## p.2 Takedown), or `{}` when nothing is alive: the rules core's answer (`CoreActivation.attacker_pick_target`).
 static func attacker_pick_target(unit: GameUnit) -> Dictionary:
-	if unit == null:
-		return {}
-	# NO hero-first preference: an 8-seed Schmiede A/B (td_hero_off vs td_hero_on, 27.07.) REJECTED
-	# always-snipe-the-hero for the AI — 8 detectors worse (seized 90->86, congestion .372->.382,
-	# zero-volley .197->.22, neutral 8->5 ...) against only held 16->19. The value ranking below is the
-	# measured arm-A behaviour. The RULES rework stands regardless: whoever is picked is resolved as a
-	# unit of [1] with their own to-hit, cover and Defense. A smarter EV-based hero-vs-host choice
-	# would be NEW behaviour and needs its own A/B before it may replace this.
-	var idx := attacker_pick_model(unit)
-	return {} if idx < 0 else {"unit": unit, "index": idx}
+	return CoreActivation.attacker_pick_target(unit)
 
 
 ## What the P8 targeting mode does with one input event (pure, testable — the event→action resolution).
@@ -7231,31 +6897,10 @@ static func secret_assign(points_in: Array, table_w_in: float, table_d_in: float
 	return out
 
 
-## `drop_in` inches (default one) past the carrier's first base edge, toward the nearest opposing model.
-## The first model stays available after destruction, when get_alive_models() is empty.
+## `drop_in` inches (default one) past the carrier's first base edge, toward the nearest opposing model,
+## decided by the rules core (`CoreActivation.drop_point` over `NmlCore.drop_point`).
 static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0) -> Vector3:
-	if carrier == null or carrier.models.is_empty():
-		return Vector3.ZERO
-	var first := carrier.models[0] as ModelInstance
-	if first == null or first.node == null:
-		return Vector3.ZERO
-	var centre: Vector3 = first.node.global_position
-	var closest := INF
-	var direction := Vector3.RIGHT
-	for opponent in opponent_units:
-		var enemy := opponent as GameUnit
-		if enemy == null:
-			continue
-		for model in enemy.get_alive_models():
-			var target := model as ModelInstance
-			if target.node == null:
-				continue
-			var delta: Vector3 = target.node.global_position - centre
-			delta.y = 0.0
-			if delta.length_squared() < closest and delta.length_squared() > 0.000001:
-				closest = delta.length_squared()
-				direction = delta.normalized()
-	return centre + direction * (model_base_radius_m(first) + drop_in * 0.0254)
+	return CoreActivation.drop_point(carrier, opponent_units, drop_in)
 
 
 ## OPR "Who Can Strike" (GF/AoF Core Rules v3.6.1 p.1 Melee: "Models within 3” of enemies must strike"; 2" across
@@ -7326,14 +6971,10 @@ func claim_marker(pos: Vector3) -> void:
 	_marker_runners[key] = int(_marker_runners.get(key, 0)) + 1
 
 
-## AUDIT/DEV probe (coherency batch): is `unit`'s CURRENT on-table configuration in coherency?
-## Read by the arena's per-activation dump so ladders can count violations (target: zero).
+## AUDIT/DEV probe (coherency batch): is `unit`'s CURRENT on-table configuration in coherency? The rules core's answer
+## (`CoreActivation.unit_coherent`). Read by the arena's per-activation dump so ladders can count violations (target: zero).
 func unit_coherent_now(unit: GameUnit) -> bool:
-	var ms := _moving_models(unit)
-	if ms.size() <= 1:
-		return true
-	var max_chain: float = RulesRegistry.book_chain_in(unit)
-	return _config_coherent_world(ms, _positions_of(ms), max_chain)
+	return CoreActivation.unit_coherent(self, unit)
 
 
 # === Geometry helpers (pure where possible) ===
@@ -7372,30 +7013,11 @@ func _note_nearest_model_reach(report: Dictionary, unit: GameUnit, target: GameU
 		unit.get_name(), target.get_name(), shoot_reach_gap_in(unit, target, centre), centre], true)   # explains an otherwise-impossible shot — travels
 
 
-## The nearest charger-model / enemy-model pair, as the base-to-base gap (inches) to close and the world
-## table-plane direction (normalised Vector2 x,z) from the charger's nearest model toward the enemy's. Uses
-## the shared SeparationChecker shapes — the ONE base-contact truth behind both the charge move (finding 3)
-## and the snap. gap == INF / dir == ZERO when either side has no live shapes (degenerate).
+## The nearest charger-model / enemy-model pair, as the base-to-base gap (inches) to close and the world table-plane
+## direction (normalised Vector2 x,z) from the charger's nearest model toward the enemy's: the rules core's answer
+## (`CoreActivation.nearest_pair`). gap == INF / dir == ZERO when either side has no live bases (degenerate).
 func nearest_charge_vector(charger: GameUnit, target: GameUnit) -> Dictionary:
-	var best_gap := INF
-	var best_dir := Vector2.ZERO
-	var enemy_shapes: Array = []
-	for em in _moving_models(target):
-		var es := SeparationChecker.shape_for_model(em as ModelInstance)
-		if es != null:
-			enemy_shapes.append(es)
-	for cm in _moving_models(charger):
-		var cs := SeparationChecker.shape_for_model(cm as ModelInstance)
-		if cs == null:
-			continue
-		for es in enemy_shapes:
-			var gap: float = SeparationChecker.edge_distance(cs, es)
-			if gap < best_gap:
-				best_gap = gap
-				best_dir = ((es as SeparationChecker.BaseShape).center - (cs as SeparationChecker.BaseShape).center)
-	if best_dir.length() < 0.00001:
-		return {"gap": best_gap, "dir": Vector2.ZERO}
-	return {"gap": best_gap, "dir": best_dir.normalized()}
+	return CoreActivation.nearest_pair(charger, target)
 
 
 ## Charge the unit into base contact (field-test finding 3 + charge-reach fix): the former "move toward the
@@ -7432,247 +7054,9 @@ func charge_path_probe(unit: GameUnit, target: GameUnit, band_in: float) -> Dict
 	return CoreActivation.charge_reach(self, unit, target, band_in)
 
 
-## NML-002 Strafing — pure move-through test: did any of the mover's trail legs pass over one
-## of the target unit's alive bases? (Only flyers legally move through enemies, but the test is
-## carrier-agnostic — the caller gates on the weapon.) Trails/positions in world metres.
-static func trails_cross_unit_bases(trails: Array, target_models: Array, extra_r_m: float = 0.0) -> bool:
-	for t in trails:
-		var leg := t as Array
-		for i in range(1, leg.size()):
-			var a3 := leg[i - 1] as Vector3
-			var b3 := leg[i] as Vector3
-			var a := Vector2(a3.x, a3.z)
-			var b := Vector2(b3.x, b3.z)
-			for m in target_models:
-				var mi := m as ModelInstance
-				if mi == null or not mi.is_alive or mi.node == null or not is_instance_valid(mi.node):
-					continue
-				var c := Vector2(mi.node.global_position.x, mi.node.global_position.z)
-				var r := model_base_radius_m(mi) + extra_r_m
-				var seg := b - a
-				var L2 := seg.length_squared()
-				var tt: float = 0.0 if L2 < 0.000001 else clampf((c - a).dot(seg) / L2, 0.0, 1.0)
-				if (a + seg * tt).distance_to(c) <= r:
-					return true
-	return false
-
-
 ## The charge snap of the last move, in inches: the core move door (`NmlCore.unit_move`) snaps a charge into base
 ## contact itself (GF/AoF 3.6 Charge Moves) and reports `snap_in`; CoreActivation.unit_move stores it here.
 var last_core_snap_in := 0.0
-
-
-## PILE-IN (GF v3.5.1 p.9 "Determine Attacks", wording verified — live-test Bug 18): "Once all
-## charging models have moved, all models from the target unit that are not in base contact with a
-## charging model must move by up to 3" to get into base contact with a charging model, or as close
-## as possible, maintaining unit coherency." Mandatory, so it is AUTOMATED for both sides. Greedy
-## per-model step toward the nearest charger model, capped at 3"/contact; a step is legalised by a
-## full→half→quarter ladder against walls (ground units), base overlap and the unit's own coherency
-## (both the 1" chain and the 9" spread — a pile-in may never tear the defender). Returns moved count.
-## NML-208 (maintainer live test: "ich sah keine Bewegung"): pile_in returns the executed MOVES
-## ({model, path, radius_m} — the _solo_animate_move shape) instead of a bare count, so the caller
-## GLIDES the models visibly along their pile-in step instead of teleporting them.
-func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
-	var d_models := _moving_models(defender)
-	var c_models := _moving_models(charger)
-	if d_models.size() == 0 or c_models.is_empty() or _is_regiment(defender):
-		return []
-	var chain_in: float = RulesRegistry.book_chain_in(defender)
-	var flying := defender.has_special_rule("Flying")
-	var walls := [] if flying else _rest_walls()
-	var eps_m: float = SeparationChecker.BASE_CONTACT_EPSILON_INCHES * INCHES_TO_METERS
-	# B4 (test game 1): SLOT-based pile-in — every model gets its OWN legal contact point around the
-	# charger's bases (the Bug-31 charge-slot fan), instead of everyone marching at the same nearest
-	# model and stalling on an occupied spot. ALL defender models feed the slot pick (contact models
-	# claim their arcs first, so newcomers fan AROUND them); only the non-contact ones then step up
-	# to 3" toward THEIR slot — "as close as possible" when the slot is farther than the allowance.
-	var mpos: Array = []
-	var radii_in: Array = []
-	for m in d_models:
-		var mi0 := m as ModelInstance
-		var p0 := mi0.node.global_position if (mi0.node != null and is_instance_valid(mi0.node)) else Vector3.ZERO
-		mpos.append(Vector2(p0.x, p0.z) / INCHES_TO_METERS)
-		radii_in.append(model_base_radius_m(mi0) / INCHES_TO_METERS)
-	var tgt_bases_in: Array = []
-	for c in c_models:
-		var ci := c as ModelInstance
-		if ci.node == null or not is_instance_valid(ci.node):
-			continue
-		var cp := ci.node.global_position
-		tgt_bases_in.append([Vector2(cp.x, cp.z) / INCHES_TO_METERS,
-			model_base_radius_m(ci) / INCHES_TO_METERS])
-	if tgt_bases_in.is_empty():
-		return []
-	var slots: Array = _charge_contact_slots(mpos, radii_in, tgt_bases_in)
-	# Execution order: the model CLOSEST to its own slot settles first (table etiquette) — a farther
-	# model's partial step otherwise parks in a nearer model's lane and blocks its contact.
-	var exec_order := range(d_models.size())
-	exec_order.sort_custom(func(a, b) -> bool:
-		var da := (mpos[a] as Vector2).distance_to(slots[a] as Vector2) if a < slots.size() else INF
-		var db := (mpos[b] as Vector2).distance_to(slots[b] as Vector2) if b < slots.size() else INF
-		if absf(da - db) > 0.0001:
-			return da < db
-		return int(a) < int(b))
-	var moves: Array = []
-	for i in exec_order:
-		var mi := d_models[i] as ModelInstance
-		var node := mi.node
-		if node == null or not is_instance_valid(node):
-			continue
-		var r_i := model_base_radius_m(mi)
-		var pos := node.global_position
-		# Models already kissing a charger base stay put (their slot is claimed above).
-		var nearest_gap := INF
-		for c in c_models:
-			var cn := (c as ModelInstance).node
-			if cn == null or not is_instance_valid(cn):
-				continue
-			nearest_gap = minf(nearest_gap, Vector2(pos.x - cn.global_position.x, pos.z - cn.global_position.z).length() \
-				- r_i - model_base_radius_m(c as ModelInstance))
-		if nearest_gap <= eps_m or i >= slots.size():
-			continue
-		var slot2 := slots[i] as Vector2
-		var to_slot := Vector2(slot2.x * INCHES_TO_METERS - pos.x, slot2.y * INCHES_TO_METERS - pos.z)
-		if to_slot.length() <= 0.0005:
-			continue
-		var dir := to_slot.normalized()
-		var full_step: float = minf(PILE_IN_MAX_IN * INCHES_TO_METERS, maxf(0.0, to_slot.length() - 0.001))
-		if full_step <= 0.0005:
-			continue
-		# AS CLOSE AS POSSIBLE (GF v3.5.1 p.9 + maintainer TC-012: "die Modelle muessen so nah wie
-		# moeglich an den Gegner ranruecken … damit so viele Modelle wie moeglich in den Nahkampf
-		# kommen"). Three coarse fractions used to be the whole search, so a model whose full step
-		# was blocked simply stayed put and sat out the fight. Now the step is scanned finely from
-		# full down to a base-width nudge, and coherency is a PREFERENCE, not a veto: the best
-		# coherent step wins, but if none exists the longest physically legal one is still taken —
-		# touching a friendly base is explicitly fine, pile-in aims at contact.
-		var fracs: Array = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05]
-		var best_coherent: Vector3 = Vector3.INF
-		var best_legal: Vector3 = Vector3.INF
-		var old := node.global_position
-		for frac in fracs:
-			var step: float = full_step * float(frac)
-			var cand := Vector3(pos.x + dir.x * step, pos.y, pos.z + dir.y * step)
-			var wall_ok := true
-			for wseg in walls:
-				if Geom2D.seg_seg_distance(Vector2(pos.x, pos.z), Vector2(cand.x, cand.z),
-						wseg[0] as Vector2, wseg[1] as Vector2) < r_i + 0.001:
-					wall_ok = false
-					break
-			if not wall_ok:
-				continue
-			if not _pile_spot_free(cand, r_i, mi):
-				continue
-			if best_legal == Vector3.INF:
-				best_legal = cand   # fractions descend, so the first legal one is the longest
-			node.global_position = cand
-			var ms2 := _moving_models(defender)
-			var coherent := _config_coherent_world(ms2, _positions_of(ms2), chain_in)
-			node.global_position = old
-			if coherent:
-				best_coherent = cand
-				break
-		var chosen: Vector3 = best_coherent if best_coherent != Vector3.INF else best_legal
-		if chosen != Vector3.INF:
-			node.global_position = chosen
-			moves.append({"model": mi, "path": [old, chosen], "radius_m": r_i})
-	if not moves.is_empty():
-		_broadcast_positions(defender)
-	face_nearest_enemy(defender, charger)   # engaged now, moved or already in contact
-	return moves
-
-
-## Per-model contact slots along the target's near face (moved verbatim from retired movement_planner.gd for pile_in).
-static func _charge_contact_slots(mpos: Array, radii: Array, tgt_bases: Array) -> Array:
-	var out: Array = []
-	if tgt_bases.is_empty():
-		return out
-	var ucentre := Vector2.ZERO
-	for p in mpos:
-		ucentre += p as Vector2
-	ucentre /= maxf(1.0, float(mpos.size()))
-	var order := range(mpos.size())
-	order.sort_custom(func(a, b) -> bool:
-		var da := _nearest_base_dist(mpos[a], tgt_bases)
-		var db := _nearest_base_dist(mpos[b], tgt_bases)
-		return a < b if da == db else da < db)
-	var taken: Array = []
-	for idx in order:
-		var ri := float(radii[idx]) if idx < radii.size() else 0.5
-		var best := Vector2.INF
-		var best_d := INF
-		for tb in tgt_bases:
-			var c: Vector2 = tb[0]
-			var tr := float(tb[1])
-			var face := (ucentre - c).normalized() if (ucentre - c).length() > 0.001 else Vector2.RIGHT
-			var base_ang := face.angle()
-			var fan: Array = [0.0, 0.7, -0.7, 1.4, -1.4]
-			if tgt_bases.size() * 5 < mpos.size() or tgt_bases.size() == 1:
-				fan = [0.0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8, PI]
-			for k in fan:
-				var ang: float = base_ang + k
-				var slot := c + Vector2(cos(ang), sin(ang)) * (tr + ri)
-				var free := true
-				for t in taken:
-					var td := t as Dictionary
-					if slot.distance_to(td["p"] as Vector2) < (ri + float(td["r"])) * 0.95:
-						free = false
-						break
-				if not free:
-					continue
-				var d := (mpos[idx] as Vector2).distance_to(slot)
-				if d < best_d:
-					best_d = d
-					best = slot
-		if best == Vector2.INF:
-			var c0: Vector2 = tgt_bases[0][0]
-			var tr0 := float(tgt_bases[0][1])
-			var near_d := INF
-			for tb2 in tgt_bases:
-				var d2: float = (mpos[idx] as Vector2).distance_to(tb2[0] as Vector2) - float(tb2[1])
-				if d2 < near_d:
-					near_d = d2
-					c0 = tb2[0]
-					tr0 = float(tb2[1])
-			var face0 := ((mpos[idx] as Vector2) - c0).normalized()
-			best = c0 + face0 * (tr0 + ri)
-		taken.append({"p": best, "r": ri})
-		out.append([idx, best])
-	out.sort_custom(func(a, b) -> bool: return int(a[0]) < int(b[0]))
-	var slots: Array = []
-	for e in out:
-		slots.append(e[1])
-	return slots
-
-
-static func _nearest_base_dist(p, tgt_bases: Array) -> float:
-	var best := INF
-	for tb in tgt_bases:
-		best = minf(best, (p as Vector2).distance_to(tb[0] as Vector2))
-	return best
-
-
-## Overlap test for one pile-in step: no on-table base may overlap the candidate (contact allowed —
-## the pile-in AIMS at base contact, so only true overlap blocks, not adjacency).
-func _pile_spot_free(cand: Vector3, r: float, moving: ModelInstance) -> bool:
-	for pid in [human_slot, ai_slot]:
-		for u in army_manager.get_game_units_for_player(pid):
-			var gu := u as GameUnit
-			if gu == null:
-				continue
-			var members: Array = [gu]
-			if gu.has_method("get_attached_heroes"):
-				members = members + gu.get_attached_heroes()
-			for mem in members:
-				for m in (mem as GameUnit).get_alive_models():
-					var mi := m as ModelInstance
-					if mi == moving or mi.node == null or not is_instance_valid(mi.node):
-						continue
-					var gap := Vector2(cand.x - mi.node.global_position.x, cand.z - mi.node.global_position.z).length() \
-						- r - model_base_radius_m(mi)
-					if gap < -0.0005:   # true overlap only — base contact is the pile-in's goal
-						return false
-	return true
 
 
 ## Pure given the unit: its alive models' world positions (static so the MP hover LOS path in
@@ -7706,12 +7090,6 @@ func _table_half_extents() -> Vector2:
 		feet = t.table_size
 	var m := feet * 0.3048
 	return m * 0.5
-
-
-func _clamp_to_bounds(p: Vector3) -> Vector3:
-	var h := _table_half_extents()
-	return Vector3(clampf(p.x, -h.x + BOUNDS_MARGIN_M, h.x - BOUNDS_MARGIN_M), p.y,
-		clampf(p.z, -h.y + BOUNDS_MARGIN_M, h.y - BOUNDS_MARGIN_M))
 
 
 # === AI deployment (goal 001 P2 — OPR Solo & Co-Op v3.5.0) ===
@@ -7787,32 +7165,28 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		all_units.append(side[i])
 	if all_units.is_empty():
 		return 0
-	var flags: Array = []
-	# Both-AI games share ONE controller: a side's (re-)begin may only reset
-	# ITS OWN reserve. The unconditional clear() silently deleted the FIRST
-	# deployer's Ambush units from every both-AI game (they stayed hidden and
-	# non-activatable forever) — the campaign's whole "opener seat penalty"
-	# was largely this missing unit, not game structure (NML-1002).
+	# Ask the rules core for the side's Ambush reserve partition, Scout/main queues and sections before mutating
+	# host bookkeeping so a core refusal fails closed without dirtying reserves or recorded side shapes.
+	var rows: Array = []
+	for u: GameUnit in all_units:
+		rows.append([unit_has_scout(u), bool(reserve_claim_of(u)["reserve"])])
+	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
+	if drawn.is_empty():
+		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
+		return 0
+	# Both-AI games share ONE controller: keep the OTHER side's reserves, zones and catalog shapes (NML-1002/1003).
 	var kept_reserve: Array = []
 	for u0 in ambush_reserve:
 		var gu0 := u0 as GameUnit
 		if gu0 != null and int(gu0.unit_properties.get("player_id", 0)) != ai_slot:
 			kept_reserve.append(gu0)
+		elif gu0 != null:
+			gu0.unit_properties["ambush_reserve"] = false
 	ambush_reserve = kept_reserve
-	for i in range(all_units.size()):
-		var u: GameUnit = all_units[i]
-		# Infiltrate (Bug 26) "counts as having Ambush" → same reserve/round-2 arrival as Ambush, only its
-		# arrival ring is 3" not 9" (handled per-unit at arrival via arrival_rings_of).
-		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
-		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
-		# its transport's reserve and arrives inside it (the core's drop list never holds it).
-		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"])
-		flags.append({"id": i, "scout": unit_has_scout(u), "ambush": is_ambush})
-		if is_ambush:
-			u.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
-			ambush_reserve.append(u)
-	# NML-1003 (audit): same both-AI shape as NML-1002 — clear only OUR side's
-	# zone records (Re-Deployment carriers of the FIRST deployer kept theirs).
+	for rid in drawn.get("reserved", PackedInt64Array()):
+		var ru: GameUnit = all_units[int(rid)]
+		ru.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
+		ambush_reserve.append(ru)
 	var kept_zones := {}
 	for zk in _deploy_zone_of:
 		var zu := zk as GameUnit
@@ -7825,17 +7199,6 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_shapes[zk] = _deploy_zone_shapes_of[zk]
 	_deploy_zone_shapes_of = kept_shapes
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
-	# B9 Scout (GF v3.5.1, PDF-verified): scouts deploy in their OWN phase after all other units
-	# ("After all other units are deployed … fully within 12\" of their deployment zone") — so they
-	# get a SEPARATE queue the caller drains via deploy_next_scout() once the main phase is done.
-	# The side's draws (groups, sections, placement order) come from the rules core on the same stream.
-	var rows: Array = []
-	for f in flags:
-		rows.append([bool((f as Dictionary)["scout"]), bool((f as Dictionary)["ambush"])])
-	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
-	if drawn.is_empty():
-		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
-		return 0
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):
@@ -7867,7 +7230,7 @@ static func _deploy_side_rows(am: OPRArmyManager, side: Array) -> String:
 ## The units of `side` the Scout stage holds back (the core's `deploy_side_units` "scouts_aside"), in list order;
 ## [] (pushed) when the core refuses.
 func scouts_set_aside(side: Array) -> Array:
-	var core: Object = ClassDB.instantiate("NmlCore")
+	var core: Object = CoreActivation.rules_core()
 	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(army_manager, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
@@ -7878,7 +7241,7 @@ func scouts_set_aside(side: Array) -> Array:
 ## The units of `side` that deploy in the main stage and count for the turn order (the core's `deploy_side_units`
 ## "main"), in list order; [] (pushed) when the core refuses. Static: hotseat asks it without a solo controller.
 static func main_stage_units(am: OPRArmyManager, side: Array) -> Array:
-	var core: Object = ClassDB.instantiate("NmlCore")
+	var core: Object = CoreActivation.rules_core()
 	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(am, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
@@ -8497,7 +7860,7 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var from := Vector2(centre.x, centre.z)
 	var yy := centre.y
 	var own_r := _deploy_footprint_radius(unit)
-	var discs := _spacing_zones_world(unit, own_r, null, true)
+	var discs := _spacing_zones_world(unit, null)
 	var cover_at := func(pt: Vector2) -> bool:
 		return terrain_type_at.is_valid() \
 			and TerrainRules.gives_cover(int(terrain_type_at.call(Vector3(pt.x, yy, pt.y))))
@@ -8525,14 +7888,11 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var points := PackedVector2Array(teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
 			thr, thr != Vector2.INF, cover_at))
 	var walls := _rest_walls()
-	var clear: Array = CoreActivation.rules_core().teleport_clearance(points, own_r, walls, discs)
+	var clear: Array = CoreActivation.rules_core().rest_spots_legal(points, yy, own_r, walls, discs, _table_half_extents(),
+		terrain_type_at)
 	for i in points.size():
 		var pt := points[i]
 		if not CoreActivation.rules_core().teleport_candidate_in_range(cap_in, from, pt):
-			continue
-		var w := Vector3(pt.x, yy, pt.y)
-		if _clamp_to_bounds(w).distance_to(w) > 0.0005 or TerrainRules.base_in_terrain(
-				w, own_r, terrain_type_at, TerrainRules.is_forbidden_rest):
 			continue
 		if i >= clear.size() or not clear[i]:
 			continue
@@ -9084,7 +8444,7 @@ static func set_aside_ambush(am: OPRArmyManager, units: Array, deployed: Callabl
 		rows.append([false, false, false, 0, false, false, false, false] if gu == null else [gu.get_alive_count() > 0,
 			gu.has_method("is_attached") and gu.is_attached(), am.transport_of(gu) != null, am.transport_capacity(gu),
 			unit_has_scout(gu), unit_in_reserve(gu), bool(reserve_claim_of(gu)["reserve"]), bool(deployed.call(gu))])
-	var core: Object = ClassDB.instantiate("NmlCore")
+	var core: Object = CoreActivation.rules_core()
 	var picked: Dictionary = core.call("deploy_side_units", JSON.stringify(rows))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
@@ -9114,9 +8474,7 @@ static func reserve_claim_of(gu: GameUnit) -> Dictionary:
 ## The same claim for a bare profile dictionary (special_rules, item_grants, game_system, faction_folder): the tray
 ## stages units before any GameUnit exists.
 static func reserve_claim_of_profile(profile: Dictionary) -> Dictionary:
-	if _claim_core == null:
-		_claim_core = ClassDB.instantiate("NmlCore")
-	return _claim_core.reserve_claim(profile, AiActRecorder.rules_epoch)
+	return CoreActivation.rules_core().call("reserve_claim", profile, AiActRecorder.rules_epoch) as Dictionary
 
 
 ## D7 (M6) — whether `gu` may use Ambush Re-Deployment now, asked of the rules core (`NmlCore.may_ambush_redeploy`):
@@ -9148,9 +8506,7 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 static func unit_has_scout(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
-	if _claim_core == null:
-		_claim_core = ClassDB.instantiate("NmlCore")
-	return bool(_claim_core.deploy_scout(BattleSim._unit_profile(gu)))
+	return bool(CoreActivation.rules_core().call("deploy_scout", BattleSim._unit_profile(gu)))
 
 
 ## The Vanguard family test for the 3.6 gap (UX-14): the same registry gate the placement reads.

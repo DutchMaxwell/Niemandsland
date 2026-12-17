@@ -59,14 +59,9 @@ func _controller(units: Array) -> SoloController:
 	return solo
 
 
-## The twin is new in this row: read it through a dynamic call, so the RED run fails on the
-## assertion below instead of a parse error that would abort the whole shard.
+## The rule is the core's (`CoreActivation.cumbersome`, over `NmlCore.action_gate`).
 func _cumbersome(unit: GameUnit) -> bool:
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	if not solo.has_method("cumbersome_active"):
-		return false
-	return bool(solo.call("cumbersome_active", unit))
+	return CoreActivation.cumbersome(unit)
 
 
 func test_cumbersome_is_live_only_from_epoch_73() -> void:

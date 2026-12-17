@@ -291,10 +291,10 @@ use super::*;
             SpellLender { id: 7, battery: false, ..cell }, SpellLender { id: 8, tokens: 0, ..dual },
         ];
         let mut asked = vec![];
-        assert_eq!(spell_lenders(&rows, 0, 18.0, 72, |i| { asked.push(i); i == 4 }), [4]);
+        assert_eq!(spell_lenders(&rows, &[], 0, 18.0, 72, |i| { asked.push(i); i == 4 }), [4]);
         assert_eq!(asked, [2, 4]);
-        assert_eq!(spell_lenders(&rows, 0, 18.0, 73, |_| panic!("no sight gate")), [2, 4]);
-        assert_eq!(spell_lenders(&rows, 1, 17.0, 73, |_| false), Vec::<usize>::new());
+        assert_eq!(spell_lenders(&rows, &[], 0, 18.0, 73, |_| panic!("no sight gate")), [2, 4]);
+        assert_eq!(spell_lenders(&rows, &[], 1, 17.0, 73, |_| false), Vec::<usize>::new());
     }
 
     /// Closest-base measuring (GF/AoF Advanced Rulebook v3.6.0 p.5): every model on a 0.5" radius base, so a
@@ -354,6 +354,61 @@ use super::*;
         use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
         let cell = SpellLender { id: 1, tokens: 1, d: 12.5, gap: 11.5, live: true, host_live: true, battery: true, ..Default::default() };
         let near = SpellLender { id: 2, d: 12.0, gap: 11.9, ..cell };
-        assert_eq!(spell_lenders(&[near, cell], 0, 18.0, CLOSEST, |_| true), [1, 0]);
-        assert_eq!(spell_lenders(&[near, cell], 0, 18.0, CLOSEST - 1, |_| true), [0]);
+        assert_eq!(spell_lenders(&[near, cell], &[], 0, 18.0, CLOSEST, |_| true), [1, 0]);
+        assert_eq!(spell_lenders(&[near, cell], &[], 0, 18.0, CLOSEST - 1, |_| true), [0]);
+    }
+
+    /// GF v3.6.1 Spell Accumulator: "Casters from other friendly units within 12\" may spend this model's accumulator
+    /// tokens as if they were their own spell tokens". From `PENDING_EPOCH_SPELL_LENDER_UNITS` the table's battery row
+    /// lends only through a caster of another unit within 12" of it (`near`) that is within the casting model's aura
+    /// (its own `gap`, GF Core Rules v3.6.1 p.2 Caster). The epoch below keeps the battery's 12" to the casting unit.
+    #[test]
+    fn spell_lenders_spend_a_battery_only_through_a_caster_of_another_unit_from_epoch_165() {
+        use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+        let bat = SpellLender { id: 2, tokens: 2, d: 5.0, gap: 5.0, live: true, host_live: true, battery: true, unit: 10, ..Default::default() };
+        let caster = SpellLender { id: 1, tokens: 0, d: 0.0, gap: 0.0, caster: true, battery: false, unit: 20, ..bat };
+        let near = |g: f64| vec![vec![], vec![g, f64::INFINITY]];
+        let none = Vec::<usize>::new();
+        // the casting caster of another unit: 12" from the battery spends it, 12.01" does not
+        assert_eq!(spell_lenders(&[caster, bat], &near(12.0), 1, 18.0, LEND, |_| true), [1]);
+        assert_eq!(spell_lenders(&[caster, bat], &near(12.01), 1, 18.0, LEND, |_| true), none);
+        // same-unit lend: a caster joined to the battery's unit is no caster "from other friendly units"
+        let joined = SpellLender { unit: 10, ..caster };
+        assert_eq!(spell_lenders(&[joined, SpellLender { same: true, ..bat }], &near(0.0), 1, 18.0, LEND, |_| true), none);
+        assert_eq!(spell_lenders(&[joined, SpellLender { same: true, ..bat }], &near(0.0), 1, 18.0, LEND - 1, |_| true), [1]);
+        // a battery alone (the opposing side holds no caster) cannot oppose; the epoch below let it
+        assert_eq!(spell_lenders(&[bat], &[vec![f64::INFINITY]], 0, 18.0, LEND, |_| true), none);
+        assert_eq!(spell_lenders(&[bat], &[vec![f64::INFINITY]], 0, 18.0, LEND - 1, |_| true), [0]);
+        // a caster 18" from the casting model and 12" from a battery 25" away spends it; 18.01" does not
+        let relay = SpellLender { d: 18.0, gap: 18.0, ..caster };
+        let far = SpellLender { d: 25.0, gap: 25.0, ..bat };
+        assert_eq!(spell_lenders(&[relay, far], &near(12.0), 0, 18.0, LEND, |_| true), [1]);
+        assert_eq!(spell_lenders(&[SpellLender { gap: 18.01, ..relay }, far], &near(12.0), 0, 18.0, LEND, |_| true), none);
+        assert_eq!(spell_lenders(&[relay, far], &near(12.0), 0, 18.0, LEND - 1, |_| true), none);
+        // a Shaken battery stays out; a destroyed, held or hostless caster spends nothing
+        assert_eq!(spell_lenders(&[caster, SpellLender { blocked: true, ..bat }], &near(0.0), 1, 18.0, LEND, |_| true), none);
+        for r in [SpellLender { live: false, ..caster }, SpellLender { held: true, ..caster }, SpellLender { host_live: false, ..caster }] {
+            assert_eq!(spell_lenders(&[r, bat], &near(0.0), 1, 18.0, LEND, |_| true), none);
+        }
+    }
+
+    /// The same rule in the search's boost pool: a battery joined to the caster's own unit lends nothing from
+    /// `PENDING_EPOCH_SPELL_LENDER_UNITS`, a battery of another unit 2" away still does; the epoch below lent both.
+    #[test]
+    fn a_battery_joined_to_the_casters_unit_never_boosts_from_epoch_165() {
+        use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+        let board = |joined: bool| {
+            let (mut st, statics) = caster_and_battery();
+            if joined {
+                st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+                st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            }
+            (st, statics)
+        };
+        for (joined, e, left) in [(true, LEND, 2), (true, LEND - 1, 1), (false, LEND, 1)] {
+            let (mut st, statics) = board(joined);
+            let los = vec![true; st.units()];
+            cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+            assert_eq!(st.casts[1], left, "joined {joined}, epoch {e}: {:?}", st.cast_events);
+        }
     }

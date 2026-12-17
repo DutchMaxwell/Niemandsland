@@ -94,6 +94,23 @@ func test_a_sheet_larger_than_the_window_is_capped_to_its_margins() -> void:
 
 
 ## The UI scale changes the window's visible size: the capped sheet follows it (1920 x 1080 at 2.0 is 960 x 540).
+## A sheet whose scroll holds it taller than the window gives up the scroll's height, and takes it back in a tall window.
+func test_a_capped_sheet_shortens_its_scroll_to_the_window() -> void:
+	await _page(Vector2i(1920, 1080), Vector2(0, 0))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 900
+	_box.add_child(scroll)
+	MenuFit.cap(_sheet, Vector2(MenuFit.MARGIN, MenuFit.MARGIN), scroll)
+	await _settle()
+	assert_float(scroll.custom_minimum_size.y).is_equal(900.0)
+	_window.size = Vector2i(1920, 600)
+	await _settle()
+	assert_float(_sheet.get_combined_minimum_size().y).is_equal(600.0 - MenuFit.MARGIN * 2)
+	_window.size = Vector2i(1920, 1080)
+	await _settle()
+	assert_float(scroll.custom_minimum_size.y).is_equal(900.0)
+
+
 func test_a_capped_sheet_follows_the_ui_scale() -> void:
 	var root := get_tree().root
 	var kept := [root.size, root.content_scale_factor]

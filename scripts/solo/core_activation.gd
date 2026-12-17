@@ -27,6 +27,31 @@ static func unit_held(unit: GameUnit, round_no: int) -> bool:
 	return bool(rules_core().unit_held(int(unit.unit_properties.get("moved_round", -1)), round_no))
 
 
+## Drop point for a carried marker (`NmlCore.drop_point` over `mission::drop_point`): `drop_in` inches
+## (default 1", 6" in The Rescue — GF/AoF Advanced v3.6.0 pp. 24-26) past the carrier's first base edge
+## toward the nearest living opposing model horizontally. The first model stays readable after destruction.
+static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0) -> Vector3:
+	if carrier == null or carrier.models.is_empty():
+		return Vector3.ZERO
+	var first := carrier.models[0] as ModelInstance
+	if first == null or first.node == null:
+		return Vector3.ZERO
+	var enemies_xz := PackedFloat64Array()
+	for opponent in opponent_units:
+		var enemy := opponent as GameUnit
+		if enemy == null:
+			continue
+		for model in enemy.get_alive_models():
+			var target := model as ModelInstance
+			if target.node == null:
+				continue
+			var pos: Vector3 = target.node.global_position
+			enemies_xz.append(pos.x)
+			enemies_xz.append(pos.z)
+	return Vector3(rules_core().drop_point(first.node.global_position, SoloController.model_base_radius_m(first),
+		enemies_xz, drop_in))
+
+
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
 static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
@@ -83,6 +108,75 @@ static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
 	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
 
 
+## The table space a base of `radius_m` may rest in, packed once for many `rest_spot_legal` asks: the live wall board and
+## every on-table model's spacing disc with its flags (`sc._spacing_zones_world`; `unit` null = no discs). Decides nothing.
+static func rest_space(sc: SoloController, unit: GameUnit, radius_m: float) -> Dictionary:
+	return {"radius": radius_m, "walls": sc._rest_walls(),
+		"discs": sc._spacing_zones_world(unit, null) if unit != null else []}
+
+
+## GF/AoF Core Rules v3.6.1 p.1 Movement: may the base of `space` rest at world XZ `pt` (height `y`)? The rules core's
+## answer (`NmlCore.rest_spots_legal`): on the table, off ground no model may stand on, clear of every wall and of the
+## other units' 1" spacing (the core drops the mover's own, reserve and Aircraft discs). Packs, decides nothing.
+static func rest_spot_legal(sc: SoloController, space: Dictionary, pt: Vector2, y: float) -> bool:
+	var v: Array = rules_core().rest_spots_legal(PackedVector2Array([pt]), y, float(space["radius"]), space["walls"],
+		space["discs"], sc._table_half_extents(), sc.terrain_type_at)
+	return not v.is_empty() and bool(v[0])
+
+
+## `p` kept inside the table edge (the core's move clamp, `NmlCore.clamp_to_table`), its height unchanged.
+static func clamp_to_table(sc: SoloController, p: Vector3) -> Vector3:
+	return rules_core().clamp_to_table(p, sc._table_half_extents())
+
+
+## GF/AoF Core Rules v3.6.1 p.1 Dangerous Terrain: do the straight path `from` -> `to` and both 4" detours cross
+## Dangerous ground for a base of `probe_r` metres (`NmlCore.dangerous_corridor_forced`, the corridor probe of the
+## Difficult cap)? Read over the controller's board (`sc.terrain_type_at`). Decides nothing.
+static func dangerous_corridor_forced(sc: SoloController, from: Vector3, to: Vector3, probe_r: float) -> bool:
+	return bool(rules_core().dangerous_corridor_forced(from, to, probe_r, sc.terrain_type_at))
+
+
+## Does any leg of `trails` (per model its world points) pass over an alive base of `models`? The core's crossing test
+## (`NmlCore.legs_cross_discs`, the one its strike reads). Packs the bases, decides nothing.
+static func trails_cross_bases(trails: Array, models: Array) -> bool:
+	var discs := PackedFloat64Array()
+	for mi: ModelInstance in models:
+		if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
+			discs.append_array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)])
+	return bool(rules_core().legs_cross_discs(trails, discs))
+
+
+## The bearer count of `weapon_name` in `member`'s LIVING models' kits, the rules core's answer
+## (`NmlCore.combat_alive_bearers_of` over `sim::alive_bearers_of`; GF/AoF 3.6.1 Shooting p.1: a dead bearer
+## carries no gun); -1 when the unit carries no per-model loadout at all. Packs the kits, decides nothing.
+static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
+	var has_loadout := false
+	var names := PackedStringArray()
+	var attacks := PackedInt64Array()
+	for m in (member.models if member != null else []):
+		var mi := m as ModelInstance
+		if mi == null:
+			continue
+		var weapons: Array = mi.properties.get("weapons", [])
+		if weapons.is_empty():
+			continue
+		has_loadout = true
+		if not mi.is_alive:
+			continue
+		for w in weapons:
+			var w_name := ""
+			var w_attacks := 0
+			if w is Dictionary:
+				w_name = str((w as Dictionary).get("name", ""))
+				w_attacks = int((w as Dictionary).get("attacks", 0))
+			elif "name" in w:
+				w_name = str(w.name)
+				w_attacks = int(w.attacks) if "attacks" in w else 0
+			names.append(w_name)
+			attacks.append(w_attacks)
+	return int(rules_core().combat_alive_bearers_of(weapon_name, attacks_per_copy, has_loadout, names, attacks))
+
+
 ## The nearest base-edge gap between two units, the rules core's measure (`NmlCore.melee_gap`,
 ## nml_core::combat::contact_gap_in; GF/AoF Advanced Rulebook v3.6.0 p.5: closest model to closest model, base to base):
 ## each side's living models with its joined heroes', through the measuring tool's shapes. `in_reach` counts only the
@@ -111,11 +205,94 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
 
 
+## The nearest living-model gap (inches) from `unit` to a world position, the rules core's measure
+## (`NmlCore.nearest_model_gap_in` over `geom::nearest_model_gap_in`; GF/AoF 3.6.1 p.2 range from the firing
+## models, objectives within 3"): horizontal table-plane distance to the nearest living model, INF when empty.
+## Packs the positions, decides nothing.
+static func nearest_model_gap_in(unit: GameUnit, pos: Vector3) -> float:
+	var points: Array = SoloController.alive_positions(unit) if unit != null else []
+	return float(rules_core().nearest_model_gap_in(PackedVector3Array(points), pos))
+
+
+## True when `target` already carries an unspent record identical to `fields` (`NmlCore.spell_already_active`
+## over `mods::spell_already_active`; GF/AoF 3.6.1 p.2 Caster "on 4+ resolve the spell's effect"; the same
+## spell does not stack from epoch 95): a repeat has no benefit. Packs the records, decides nothing.
+static func spell_already_active(target: GameUnit, fields: Dictionary) -> bool:
+	var held: Array = target.unit_properties.get("spell_records", []) if target != null else []
+	return bool(rules_core().spell_already_active(fields, held, AiActRecorder.rules_epoch))
+
+
 ## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
 ## living bases (host plus joined heroes, with pre-drag `start_xz` applied) and forwards `centre_in` and `rules_epoch`.
 static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
 	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}), centre_in,
 		AiActRecorder.rules_epoch))
+
+
+## The nearest charger-model / target-model pair, the rules core's answer (`NmlCore.nearest_contact_pair` over
+## `combat::nearest_contact_pair`; GF/AoF Core Rules v3.6.1 p.1 Melee, a charge closes it; Advanced v3.6.0 p.5, closest
+## model to closest model, base to base): {"gap": edge-to-edge inches (INF = no pair), "dir": the normalised table-plane
+## (x, z) direction from the charger's base centre toward the target's (ZERO when degenerate)}. Packs, decides nothing.
+static func nearest_pair(charger: GameUnit, target: GameUnit) -> Dictionary:
+	var a := _contact_rows(charger, {})
+	var b := _contact_rows(target, {})
+	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b)
+	var i := int(r[1]) * 8
+	var j := int(r[2]) * 8
+	if i < 0 or j < 0:
+		return {"gap": INF, "dir": Vector2.ZERO}
+	var dir := Vector2(b[j] - a[i], b[j + 2] - a[i + 2])
+	return {"gap": r[0], "dir": dir.normalized() if dir.length() >= 0.00001 else Vector2.ZERO}
+
+
+## Is `unit` in coherency now, the rules core's answer (`NmlCore.unit_coherency` over `coherency::unit_report`; GF/AoF
+## Core Rules v3.6.1 p.1 Movement, GF Advanced v3.6.0 p.12 3" across a different elevation): the moving chain (own
+## models plus joined heroes, with a node) packed as the coherency report packs it, the book's chain, no slack.
+static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	if bases.size() <= 1:
+		return true
+	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0}
+	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
+
+
+## Packs a unit's living models for `NmlCore.casualty_order` and `NmlCore.attacker_pick_model`.
+static func _casualty_models(unit: GameUnit) -> Array:
+	var rows: Array = []
+	for i in range(unit.models.size()):
+		var m: ModelInstance = unit.models[i]
+		if m == null or not m.is_alive:
+			continue
+		var row: Dictionary = BattleSim._model_kit(m)
+		row["index"] = i
+		row["wounds"] = int(m.wounds_current)
+		if m.node != null and is_instance_valid(m.node):
+			row["pos"] = m.node.global_position
+		rows.append(row)
+	return rows
+
+
+## Living model indices in removal order (`NmlCore.casualty_order`, GF/AoF 3.6.1 pp.1-2).
+static func casualty_order(unit: GameUnit) -> Array:
+	if unit == null:
+		return []
+	var out: Array = []
+	for i in rules_core().casualty_order(_casualty_models(unit), AiActRecorder.rules_epoch) as PackedInt64Array:
+		out.append(int(i))
+	return out
+
+
+## Model index of the attacker's Takedown pick (`NmlCore.attacker_pick_model`, GF/AoF 3.6.1 p.2), or -1.
+static func attacker_pick_model(unit: GameUnit) -> int:
+	return -1 if unit == null else int(rules_core().attacker_pick_model(_casualty_models(unit), AiActRecorder.rules_epoch))
+
+
+## Target dict `{"unit", "index"}` of the attacker's Takedown pick (GF/AoF 3.6.1 p.2), or `{}`.
+static func attacker_pick_target(unit: GameUnit) -> Dictionary:
+	var idx := attacker_pick_model(unit)
+	return {} if idx < 0 else {"unit": unit, "index": idx}
 
 
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
@@ -1936,7 +2113,7 @@ static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> 
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu) or eu.is_attached():
 			continue
-		if SoloController.trails_cross_unit_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
+		if trails_cross_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
 			return false
 	return true
 
@@ -1945,6 +2122,11 @@ static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> 
 ## Fire and End are the table's too, so the strike is not made twice.
 static func table_struck(gu: GameUnit) -> bool:
 	return bool((_sessions.get(gu.unit_id, {}) as Dictionary).get("table_strike", false))
+
+
+## The core receipt of the denied target `place` stored for a `table_struck` activation; {} before it or on another table.
+static func strafe_receipt(gu: GameUnit) -> Dictionary:
+	return {} if gu == null else (_sessions.get(gu.unit_id, {}) as Dictionary).get("strafe_receipt", {})
 
 
 ## P4.D-3 census: volleys the TABLE resolved instead of the core, door -> reason -> count ("_all" = the door's table
@@ -3989,7 +4171,21 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 		for e in s["start_models"]:
 			from[e["model"]] = e["at"]
 		var alive: Array = gu.get_alive_models()
-		s["table_strike"] = not crossed_plain(main, gu, range(at.size()).map(func(i: int) -> Array: return [from.get(alive[i], at[i]), at[i]]), true)
+		var legs: Array = []
+		for i in alive.size():
+			var a: Vector3 = from.get(alive[i], at[i]) as Vector3
+			var b: Vector3 = at[i] as Vector3
+			var path: PackedVector2Array = trails[i] if i < trails.size() else PackedVector2Array()
+			if path.size() < 2:
+				path = PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z)])
+			var leg: Array = []
+			for p: Vector2 in path:
+				leg.append(Vector3(p.x, 0.0, p.y))
+			legs.append(leg)
+		var pick := strafing_pick(main, gu, legs)
+		s["table_strike"] = not pick.is_empty() and bool(pick.get("unsupported_target", false))
+		if bool(s["table_strike"]):
+			s["strafe_receipt"] = pick
 	for line in r.get("lines", []):
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
 	return r
@@ -4526,24 +4722,7 @@ static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
 	return _land_core_moves(main, charger, r, "charge close-in")
 
 
-## The defender's pile-in: from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN the core's (`NmlCore.pile_in`, the same close-in
-## with 3"), below it - or without a core - the table's own `SoloController.pile_in`. Returns the moves to glide.
-static func pile_in(main, defender: GameUnit, charger: GameUnit) -> Array:
-	var sc: SoloController = main.solo_controller
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN:
-		return sc.pile_in(defender, charger)
-	var h := capture(main)
-	if h == 0:
-		return sc.pile_in(defender, charger)
-	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.pile_in(h, defender.unit_id, charger.unit_id, AiActRecorder.rules_epoch)
-	core.release(h)
-	var moves := _land_core_moves(main, defender, r, "pile-in")
-	sc.face_nearest_enemy(defender, charger)
-	return moves
-
-
-## Land a close-in / pile-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
+## Land a close-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
 ## core moved gets its new spot (broadcast) and one glide entry {model, path, radius_m}.
 static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) -> Array:
 	if not bool(r.get("ok", false)):
@@ -5013,6 +5192,12 @@ static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool,
 		gu.is_shaken)
 
 
+## Whether rules 3.6 SHO-16 Cumbersome limits `gu` (only Hold or Advance, no shot after moving): the core's
+## `action_gate` asked without the hold-only limit names Cumbersome as what cuts a Rush.
+static func cumbersome(gu: GameUnit) -> bool:
+	return gu != null and str(action_gate(gu, AiDecision.Action.RUSH, false, false, false)["rule"]) == "Cumbersome"
+
+
 ## Relays the human move-through Strafing drop gate to `NmlCore.human_strafe_drop_open`. Decides nothing.
 static func human_strafe_drop_open(inches: float, is_ai: bool) -> bool:
 	if _roll_core == null:
@@ -5042,6 +5227,7 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 		units.append(eu)
 		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.unit_in_reserve(eu),
 			"attached": eu.has_method("is_attached") and eu.is_attached(),
+			"supported": is_plain_target_human(eu),
 			"centre": main.solo_controller.unit_centre(eu), "discs": discs})
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")
@@ -5051,7 +5237,8 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 	var idx := int(ans.get("target_index", -1)) if bool(ans.get("ok", false)) else -1
 	if idx < 0 or idx >= units.size() or not ans.get("strafe_round") is int:
 		return {}
-	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"]}
+	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"],
+		"unsupported_target": bool(ans.get("unsupported_target", false))}
 
 
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,

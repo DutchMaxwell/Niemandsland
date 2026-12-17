@@ -56,22 +56,15 @@
     "scripts/solo/solo_controller.gd:_deploy_footprint_radius": "The deployment grid's footprint radius, read only by the AI's movement and teleport choices for lane clearance (_act, _aircraft_heading, _objective_fire_anchor, _flank_goal, _solve_position, teleport_decision); decides nothing a rule decides",
     "scripts/solo/ai_ev.gd:profile_ev": "Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.",
     "scripts/solo/ai_ev.gd:ctx_for": "Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.",
-    "scripts/solo/ai_ev.gd:stamp_sergeant": "Stamps the facets the AI's value estimate (profile_ev) reads onto profiles built fresh per call (Sergeant share, takedown, surge, shred alias, bane, Indirect when Shooting); called by the controller's choosers, the move tree and the AI volley's shot list (_run_ai_shooting); the rules core builds the same facets itself (unit.rs build_for) when it rolls, and no dice path reads the stamp.",
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
-    "scripts/solo/solo_controller.gd:_corridor_forced_through": "Whether every corridor of a charge (straight and both 4-inch doglegs) crosses Dangerous ground, read only by the AI's dangerous-toll preference (charge_dangerous_toll), which weighs a legal charge and refuses nothing a rule refuses; the charge gate and the move cap ask the rules core (NmlCore.charge_gate, NmlCore.reach_capped); no dice.",
     "scripts/solo/ai_position.gd": "Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.",
     "scripts/solo/ai_round_planner.gd": "Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.",
     "scripts/solo/solo_controller.gd:_plan_for_round": "Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.",
     "scripts/solo/solo_controller.gd:prime_round_plan": "Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).",
     "scripts/solo/solo_controller.gd:_solve_position": "The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.",
     "scripts/solo/solo_controller.gd:_difficulty_target_pick": "The AI picks one of tied targets; called by nearest_human_unit only.",
-    "scripts/solo/ai_spell.gd:grant_facet": "Maps a granted rule to the stat it changes for the value estimate; called by spell_modifier_delta only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
-    "scripts/solo/ai_spell.gd:spell_facets": "Collects a spell's damage and modifier facets for the value estimate; called by SoloController._spell_ev_for only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
-    "scripts/solo/ai_spell.gd:_rating": "Reads a rule's rating for spell_facets, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
-    "scripts/solo/ai_spell.gd:effective_ap": "Estimates the armour piercing of a damage spell for spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
-    "scripts/solo/ai_spell.gd:bane_window": "Estimates the save re-roll share of a damage spell for spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:spell_damage_ev": "Expected wounds of a damage spell; called by SoloController._spell_ev_for only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:spell_modifier_delta": "Expected value of a buff or debuff spell; called by the controller's five spell value helpers (_modifier_delta, _modifier_value_on_attack, _modifier_value_on_defense, _debuff_value_on_target_attack, _debuff_value_on_target_defense), all of them under _spell_ev_for; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:_side_ev": "Expected attack value of one side with and without a modifier, for spell_modifier_delta, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
@@ -83,7 +76,8 @@
     "scripts/solo/ai_ev.gd:block_chance_from": "Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_spell.gd:UNPRICED_EFFECT_VALUE": "A placeholder value for effects the AI's estimate cannot price; read by boost_value_of only.",
     "scripts/solo/ai_spell.gd:SIX_P": "The chance of a six for the AI's damage estimate; read by spell_damage_ev only (it rolls nothing).",
-    "scripts/solo/ai_spell.gd:GRANT_FACETS": "Maps granted rule names to the stat the AI's estimate credits; read by grant_facet only.",
+    "scripts/solo/ai_spell.gd:PRICED_GRANT_FACETS": "The profile flags the AI's estimate prices when a spell grants their rule; read by grant_facet only.",
+    "scripts/solo/ai_spell.gd:grant_facet": "Asks the core door spell_bridge_flag (mods::bridge_flag) which flag a granted rule is, then keeps only the flags the estimate prices (PRICED_GRANT_FACETS, never a Boost or an Aura); called by spell_modifier_delta only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.",
     "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.",
     "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
     "scripts/main.gd:_solo_stamp_unit_shred": "Marks an AI volley profile `shred` when a unit-level rule of the Shred family covers its reach; the mark is read only by the AI's value estimate (AiEv.profile_ev via _solo_pick_overlay_target); called only by the AI volley's shot list (_run_ai_shooting); the rules core builds Shred itself (unit.rs build_for) when it rolls, and no dice path reads the mark.",
@@ -115,11 +109,6 @@
     "scripts/solo/ai_ev.gd:_parry_cancels": "Expected hits a Parry defender cancels, for profile_ev only; the core rolls Parry.",
     "scripts/solo/ai_ev.gd:_alias_gate_fires": "Whether the Surge/Shred alias families pay in the AI's estimate at this distance; read by profile_ev only; the core gates the rolled hits.",
     "scripts/solo/ai_ev.gd:bane_applies": "Whether a stamped Bane condition opens in the AI's estimate, asking the core's combat_cond_met; read by profile_ev only; the core decides the rolled re-rolls.",
-    "scripts/solo/ai_ev.gd:lacerate_only": "Whether a profile's Bane flag comes from Lacerate alone, so the AI's estimate keeps Regeneration; read by profile_ev and stamp_sergeant only; the core stamps the rolled profile itself (unit.rs lacerate_only).",
-    "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "Stamps the map's Bane aliases (Smash, Reap, Decimate) onto the profiles the AI's estimate reads; called by stamp_sergeant only; the core stamps the rolled profile itself (unit.rs stamp_weapon_bane_alias).",
-    "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "Stamps the map's cover-ignore and Regeneration-bypass aliases onto the profiles the AI's estimate reads; called by stamp_sergeant only; the core stamps the rolled profile itself (unit.rs stamp_map_cover_regen).",
-    "scripts/solo/ai_ev.gd:over_in_gate": "The distance gate a Surge or Bane boost entry stamps for the AI's estimate; called by stamp_sergeant and _stamp_weapon_bane_alias only; the core reads the gate itself when it rolls.",
-    "scripts/solo/ai_ev.gd:takedown_rule_for_profile": "Names the Takedown rule a weapon reach carries, for the AI's profile stamp (stamp_sergeant) and the AI targeting overlay (SoloController._all_weapon_rules); the core resolves Takedown.",
     "scripts/solo/ai_ev.gd:_below_half_live": "The above-half-strength fact of the AI's estimate context, asking the core's combat_at_or_below_half; read by ctx_for only; the core decides the rolled target state.",
     "scripts/solo/ai_ev.gd:SIX_P": "The chance of a six for the AI's estimates (profile_ev, block_chance, charge_score); it rolls nothing.",
     "scripts/solo/ai_ev.gd:REGENERATION_TARGET": "The default Regeneration target of the AI's estimates (profile_ev, ravage_ev, impact_ev, AiSpell.spell_damage_ev) when the context names none; the core rolls Regeneration.",
@@ -351,6 +340,7 @@
         "scripts/main.gd:_ambush_turn_timeout_s": "the host's wait bound for an online Ambush answer (maintainer ruling 12.10.: 120 s and a labelled skip); a network timeout, not a rule",
         "scripts/main.gd:_solo_try_ambush_redeploy": "the Ambush Re-Deployment offer at the end of an activation: eligibility is the core door ambush_redeploy_allowed, the AI's may is the ai_layer pick, the human is asked; decides nothing",
         "scripts/solo/solo_controller.gd:_finish_reserve_arrival": "applies the core door arrive_one's answer: moves the models to its positions, books the footprint, clears the reserve flag and writes the arrival stamps (MP latch)",
+        "scripts/solo/solo_controller.gd:_broadcast_positions": "sends the current model positions of a unit and its joined heroes to the peers as one move batch (MP mirror); decides nothing",
         "scripts/solo/solo_controller.gd:_repel_ambush_note": "builds the Repel Ambushers log line from the rings the core door arrival_rings gave the enemy entries; decides nothing",
         "scripts/solo/solo_controller.gd:last_arrival_note": "holds the arrival log line other functions wrote; decides nothing",
         "scripts/solo/solo_controller.gd:scouts_set_aside": "asks the core door deploy_side_units which of a side's units the Scout stage holds back and maps its indices back to units; decides nothing",
@@ -418,6 +408,9 @@
         "scripts/solo/ai_spell.gd:attacker_grant_source": "returns the answer of the core door spell_grant_source (mods::table_grant_source); decides nothing",
         "scripts/solo/ai_spell.gd:attacker_grants_from_target": "returns the answer of the core door spell_grants_vs (mods::table_grants_vs); decides nothing",
         "scripts/solo/ai_spell.gd:bridge_flag_for": "returns the answer of the core door spell_bridge_flag (mods::bridge_flag); decides nothing",
+        "scripts/solo/ai_spell.gd:bane_window": "returns the answer of the core door spell_bane_window (spell::bane_window); decides nothing",
+        "scripts/solo/ai_spell.gd:effective_ap": "returns the answer of the core door spell_effective_ap (spell::effective_ap); decides nothing",
+        "scripts/solo/ai_spell.gd:spell_facets": "returns the answer of the core door spell_facets (spell::spell_facets); decides nothing",
         "scripts/solo/ai_spell.gd:cast_success_chance": "returns the answer of the core door spell_cast_success_chance (spell::cast_target, combat::success_chance); decides nothing",
         "scripts/solo/ai_spell.gd:cast_target": "returns the answer of the core door spell_cast_target (spell::cast_target); decides nothing",
         "scripts/solo/ai_spell.gd:granted_rules_of": "reads the two units' spell_records and returns the answer of the core door spell_granted_rules (mods::table_granted_rules); decides nothing",
@@ -570,6 +563,26 @@
         "scripts/solo/ai_shooting.gd:_field_i": "Reads an integer from an object or dictionary, preserving zero and the supplied fallback. No production caller."
       }
     }
+  },
+  "rule_facts": {
+    "scripts/solo/solo_controller.gd:delayed_action_threatened": "whether a unit that may delay its action is threatened (Delayed Action).",
+    "scripts/solo/solo_controller.gd:delayed_action_reach_in": "the threat reach of a delaying unit, move band or weapon range (Delayed Action).",
+    "scripts/solo/solo_controller.gd:secret_assign": "which objective marker is the secret relic or trap (Mission rules, secret objectives).",
+    "scripts/solo/solo_controller.gd:climb_on": "whether climbing costs are paid on a move at the current rules epoch (Terrain, climbing).",
+    "scripts/solo/solo_controller.gd:_chain_has_special_rule": "whether a unit or a hero joined to it carries a special rule (Heroes joining units).",
+    "scripts/solo/solo_controller.gd:flies_through_units": "whether a Flying unit moves through other units (Flying).",
+    "scripts/solo/solo_controller.gd:_held_now": "whether a unit has not moved this round (Hold, Indirect).",
+    "scripts/solo/solo_controller.gd:nearest_index": "which candidate point is nearest (measuring, nearest enemy).",
+    "scripts/solo/solo_controller.gd:nearest_charge_vector": "the direction of a charge toward the nearest enemy model (Charge).",
+    "scripts/solo/solo_controller.gd:_config_coherent_world": "whether a model layout keeps unit coherency (Coherency).",
+    "scripts/solo/solo_controller.gd:unit_coherent_now": "whether a unit is in coherency now (Coherency).",
+    "scripts/solo/solo_controller.gd:teleport_rule_name": "which rule gives a unit its teleport move (Teleport and its variants).",
+    "scripts/solo/solo_controller.gd:unit_carries_rule": "whether a unit carries a rule by itself or by an item grant (special rules).",
+    "scripts/solo/solo_controller.gd:_draw_aura_tokens": "how the spell tokens of helpers are spent toward a cast (Casting, spell tokens).",
+    "scripts/solo/solo_controller.gd:shot_feat_spent": "whether a once-per-game shooting feat is spent (once per game rules).",
+    "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "estimate: which named weapon rules count as Bane and with which save re-roll window (Bane and its aliases).",
+    "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "estimate: which named weapon rules ignore cover or bypass Regeneration (Indirect, Lacerate aliases).",
+    "scripts/solo/ai_ev.gd:stamp_sergeant": "estimate: which weapon rules a unit's profiles carry (Sergeant, Takedown, Versatile Attack, Ferocious and kin), shared with the dice path."
   },
   "allowed_callers": {
     "scripts/main.gd:_online_rapid_ambush_round_one": [
@@ -1418,9 +1431,6 @@
     "scripts/solo/solo_controller.gd:_act_regroup": [
       "scripts/solo/solo_controller.gd:_act"
     ],
-    "scripts/solo/solo_controller.gd:_corridor_forced_through": [
-      "scripts/solo/solo_controller.gd:charge_dangerous_toll"
-    ],
     "scripts/solo/solo_controller.gd:_has_los": [
       "scripts/solo/solo_controller.gd:_act",
       "scripts/solo/solo_controller.gd:_act_aircraft",
@@ -1570,7 +1580,7 @@
     },
     "scripts/solo/ai_spell.gd": {
       "live_helper": "cast_success_chance cast_target",
-      "table_live": "_rating attacker_grant_source attacker_grants_from_target bane_window bridge_flag_for effective_ap granted_rules_of mods_for plan_interference spell_facets",
+      "table_live": "attacker_grant_source attacker_grants_from_target bane_window bridge_flag_for effective_ap granted_rules_of mods_for plan_interference spell_facets",
       "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_damage_ev spell_modifier_delta"
     },
     "scripts/solo/battle_sim.gd": {

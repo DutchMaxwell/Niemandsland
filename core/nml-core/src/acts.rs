@@ -1228,6 +1228,15 @@ pub const PENDING_EPOCH_JOINED_ENGAGED: u32 = 163;
 /// `LEDGE_STOP_IN` short of it. Earlier recordings keep the existing walls-and-ladders ledge set.
 pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
 
+/// GF v3.6.1 army books, Spell Accumulator ("Casters from other friendly units within 12\" may spend this model's
+/// accumulator tokens as if they were their own spell tokens") and Spell Conduit ("Casters within 12\" that are from
+/// other friendly units"), both "only if this unit isn't Shaken"; GF Core Rules v3.6.1 p.2 Hero (a joined hero is part
+/// of its unit) and Caster (models within 18" of the Caster may spend tokens). A battery's tokens are spent only by a
+/// caster of another friendly unit within 12" of it, for its own cast or when that caster is within 18" of the casting
+/// model; a conduit in the caster's own unit, or a Shaken one, is no cast origin. Earlier recordings keep the 12" lend
+/// to the casting unit and the exact-unit exclusion.
+pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

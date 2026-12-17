@@ -22,6 +22,7 @@ var _caching := false
 var _revealed := false
 var _main: Node = null
 var _mode := ""
+var _cap := 0
 
 
 ## Count the scene load once alongside the table steps. Both producers feed the same bar.
@@ -71,24 +72,42 @@ func _watch(main: Node, mode: String) -> void:
 			save_manager.load_completed.connect(
 				func(_count: int) -> void: _arrived(), CONNECT_ONE_SHOT
 			)
-			save_manager.load_failed.connect(
-				func(_error: String) -> void: _arrived(), CONNECT_ONE_SHOT
-			)
+			save_manager.load_failed.connect(_on_load_refused, CONNECT_ONE_SHOT)
 		"join":  # the host's state is applied inside a restore; its unlock is the first moment it stands
 			PendingOpponent.store({})
 			save_manager.connect("_restore_unlocked", _arrived, CONNECT_ONE_SHOT)
 			_show(WAITING_FOR_HOST)
 		_:  # a new table: it stands once the setup's size is applied (deferred from main's _ready)
-			_table.table_resized.connect(
-				func(_feet: Vector2) -> void:
-					_start_cap()
-					if PendingLayout.has_pending():
-						_lay_out()
-					else:
-						PendingOpponent.apply(_main)
-						_arrived(),
-				CONNECT_ONE_SHOT
-			)
+			_watch_new_table()
+
+
+func _watch_new_table() -> void:
+	_table.table_resized.connect(
+		func(_feet: Vector2) -> void:
+			_start_cap()
+			if PendingLayout.has_pending():
+				_lay_out()
+			else:
+				PendingOpponent.apply(_main)
+				_arrived(),
+		CONNECT_ONE_SHOT
+	)
+
+
+## A file can change after the menu checks it. Wait for a new table size even if the
+## original load timer expires while the player is choosing.
+func _on_load_refused(_error: String) -> void:
+	_mode = "new"
+	_cap += 1
+	_watch_new_table()
+	_main._prompt_table_size()
+
+
+## Cancel returns to the menu without a reveal. Its loading overlay lives under the
+## scene root and would otherwise keep intercepting clicks after the scene change.
+func _exit_tree() -> void:
+	if not _revealed:
+		_main._dismiss_transition_overlay()
 
 
 ## The setup's layout (step 04), one frame after the resize has cleared the editor; then the table stands.
@@ -100,7 +119,13 @@ func _lay_out() -> void:
 
 
 func _start_cap() -> void:
-	get_tree().create_timer(CAP_S).timeout.connect(_reveal.bind(true))
+	_cap += 1
+	get_tree().create_timer(CAP_S).timeout.connect(_on_cap.bind(_cap))
+
+
+func _on_cap(cap: int) -> void:
+	if cap == _cap:
+		_reveal(true)
 
 
 ## The table stands (built, loaded or synced): its pieces came with it; models are done unless they still cache.

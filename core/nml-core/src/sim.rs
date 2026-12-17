@@ -244,8 +244,7 @@ fn hero_size_on(state: &State, i: usize, seams: Seams) -> bool {
 
 /// `SoloController.combined_total` — the host's starting size plus every joined hero's starting size.
 fn combined_total(statics: &[UnitStatic], state: &State, i: usize, us: &UnitStatic) -> i64 {
-    us.model_count
-        + state.attached[i].iter().map(|&h| statics[state.roster.profile[h]].model_count).sum::<i64>()
+    crate::unit::combined_total(us.model_count, state.attached[i].iter().map(|&h| statics[state.roster.profile[h]].model_count))
 }
 
 /// The living count a morale snapshot is taken on: host + joined heroes with C12 on, the host alone otherwise.
@@ -867,7 +866,7 @@ fn landing_of(state: &State, u: usize, at: &[[f64; 3]], wounds: &[i64], gone: &[
 /// The table AI's Takedown pick (`attacker_pick_target`): the host's most valuable living model,
 /// `casualty_order(..).last()`; without kits the core's last slot. Call with a living model.
 fn takedown_pick(state: &State, ti: usize) -> usize {
-    crate::casualty::casualty_order(state, ti).and_then(|o| o.last().copied()).unwrap_or(state.positions[ti].len() - 1)
+    crate::casualty::attacker_pick(state, ti).unwrap_or(state.positions[ti].len() - 1)
 }
 
 /// Table's `_solo_model_label` (main.gd:11009-11021): Tough(X) model, else last weapon name when >1 weapons, else "trooper".
@@ -918,7 +917,7 @@ fn takedown_pick_info_after(
     let mut kits: Vec<crate::state::Kit> = state.kits.get(ti).map(|k| k.to_vec()).unwrap_or_default();
     let pick = |kits: &[crate::state::Kit], pos: &[[f64; 3]], wounds: &[i64]| -> usize {
         if !kits.is_empty() && kits.len() == pos.len() {
-            crate::casualty::casualty_order_of(kits, pos, wounds, state.casualty_f32).last().copied().unwrap_or(pos.len() - 1)
+            crate::casualty::attacker_pick_of(kits, pos, wounds, state.casualty_f32).unwrap_or(pos.len() - 1)
         } else {
             pos.len() - 1
         }
@@ -2442,11 +2441,14 @@ fn bearer_legs(state: &State, next: &State, bidx: usize) -> Vec<([f64; 2], [f64;
 /// Minimum moved distance (inches) for a human drag to qualify for move-through Strafing (`EPOCH_73_V36`).
 pub const HUMAN_STRAFE_MIN_MOVE_IN: f64 = 0.1;
 
-/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached flags, XZ centre, and base discs `[x, z, r]`.
+/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached/supported flags, XZ centre, and base discs `[x, z, r]`.
+/// `supported` is the human slice's target support (`CoreActivation.is_plain_target_human`); an unsupported crossed enemy
+/// (for example a Vengeance-marked one) is still named by the core and flagged in the receipt for the table handoff.
 pub struct StrafeEnemy {
     pub alive: bool,
     pub in_reserve: bool,
     pub attached: bool,
+    pub supported: bool,
     pub centre_xz: [f64; 2],
     pub discs: Vec<[f64; 3]>,
 }
@@ -2458,6 +2460,15 @@ pub struct StrafePick {
     pub rule_name: &'static str,
     /// Round consumed by this strike. A refused pick leaves the prior stamp untouched.
     pub strafe_round: i64,
+    /// The picked crossed enemy is outside the human door's supported target slice.
+    pub unsupported_target: bool,
+}
+
+/// Outcome of [`strafing_pick`]: the picked crossed enemy (if any) and whether the refusal was the spent-round gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrafeReceipt {
+    pub pick: Option<StrafePick>,
+    pub spent_round: bool,
 }
 
 /// Pure 2D XZ segment-vs-disc crossing test (world metres), matching `SoloController.trails_cross_unit_bases`.
@@ -2480,19 +2491,25 @@ pub fn human_strafe_drop_open(rules_epoch: u32, inches: f64, is_ai: bool) -> boo
 pub fn strafing_pick(
     strafe_round: i64, current_round: i64, weapons: &[crate::state::Weapon], rules_epoch: u32,
     unit_centre_xz: [f64; 2], legs: &[([f64; 2], [f64; 2])], enemies: &[StrafeEnemy],
-) -> Option<StrafePick> {
-    if strafe_round == current_round || legs.is_empty() { return None; }
+) -> StrafeReceipt {
+    if strafe_round == current_round { return StrafeReceipt { pick: None, spent_round: true }; }
+    if legs.is_empty() { return StrafeReceipt { pick: None, spent_round: false }; }
     let profiles = crate::unit::table_profiles(weapons, crate::unit::TableList::Strafing, rules_epoch);
-    if profiles.is_empty() { return None; }
+    if profiles.is_empty() { return StrafeReceipt { pick: None, spent_round: false }; }
     let rule_name = crate::unit::strafing_rule_name(profiles.iter().map(|(_, p)| p));
     let dist2 = |ti: usize| {
         let (dx, dz) = (enemies[ti].centre_xz[0] - unit_centre_xz[0], enemies[ti].centre_xz[1] - unit_centre_xz[1]);
         dx * dx + dz * dz
     };
-    let target_index = (0..enemies.len())
+    let Some(target_index) = (0..enemies.len())
         .filter(|&ti| enemies[ti].alive && !enemies[ti].in_reserve && !enemies[ti].attached && legs_cross_discs(legs, &enemies[ti].discs))
-        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))?;
-    Some(StrafePick { target_index, rule_name, strafe_round: current_round })
+        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))
+    else { return StrafeReceipt { pick: None, spent_round: false }; };
+    let unsupported_target = !enemies[target_index].supported;
+    StrafeReceipt {
+        pick: Some(StrafePick { target_index, rule_name, strafe_round: current_round, unsupported_target }),
+        spent_round: false,
+    }
 }
 
 /// Whether any leg in `legs` crosses an alive model's base disc of `ti`.
@@ -3902,6 +3919,17 @@ impl TeleportClearance {
         use crate::mv::geom2::{distance_to, point_seg_distance};
         !self.walls.iter().any(|w| point_seg_distance(p, w[0], w[1]) <= self.radius + 0.002)
             && !self.discs.iter().any(|&(c, r)| distance_to(p, c) < r)
+    }
+
+    /// May a base of `radius` REST at `p` (world XZ metres, `y` its height)? GF/AoF Core Rules v3.6.1 p.1 Movement:
+    /// on the table (the move's table clamp leaves it within 0.5 mm), not dipping into ground no model may stand on
+    /// (`is_forbidden_rest`, base edge included; `type_at` = None reads no terrain), clear of every wall and the 1"
+    /// spacing of other units (`allows`).
+    pub fn rest_spot_legal(&self, p: [f32; 2], y: f32, half_m: [f64; 2], type_at: Option<&dyn Fn(V3) -> i32>) -> bool {
+        let w: V3 = [p[0], y, p[1]];
+        geom::length(geom::sub(crate::mv::step::clamp_to_bounds(w, half_m), w)) as f64 <= 0.0005
+            && !type_at.is_some_and(|f| crate::terrain::base_in_terrain_at(w, self.radius, crate::terrain::is_forbidden_rest, &f))
+            && self.allows(p)
     }
 }
 
@@ -6807,15 +6835,29 @@ pub struct SpellLender {
     pub battery: bool,
     pub blocked: bool,
     pub same: bool,
+    /// The unit this member belongs to (a joined hero carries its host's id).
+    pub unit: i64,
+}
+
+/// GF v3.6.1 Spell Accumulator from `PENDING_EPOCH_SPELL_LENDER_UNITS`: a living, placed caster of another unit within
+/// 12" of battery row `b` (`near[b][c]`, closest bases) and within `aura_in` of the casting model (its own `gap`).
+fn battery_relayed(rows: &[SpellLender], near: &[Vec<f64>], b: usize, aura_in: f64) -> bool {
+    let gaps = near.get(b).map_or(&[][..], Vec::as_slice);
+    rows.iter().enumerate().any(|(c, r)| {
+        r.caster && r.live && r.host_live && !r.held && r.unit != rows[b].unit && r.gap <= aura_in
+            && gaps.get(c).is_some_and(|&g| g <= SPELL_ACCUMULATOR_REACH_IN)
+    })
 }
 
 /// GF v3.6.1 p.2 Caster and Daemons of Change Spell Accumulator.
 /// Mirror the table pool for either side. A blocked battery does not
 /// suppress a caster's own tokens. Return nearest-first input indices.
+/// `near[b][c]` is the closest-base gap from battery row `b` to row `c` (empty for other rows).
 pub fn spell_lenders(
-    rows: &[SpellLender], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
+    rows: &[SpellLender], near: &[Vec<f64>], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
 ) -> Vec<usize> {
     let closest = rule_on(epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
+    let relay = rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
     let d = |r: &SpellLender| if closest { r.gap } else { r.d };
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
@@ -6828,7 +6870,7 @@ pub fn spell_lenders(
         }
         // The first eligible occurrence owns the measurement even if it fails.
         let reach = if r.caster { aura_in } else { SPELL_ACCUMULATOR_REACH_IN };
-        if !seen.insert(r.id) || d(r) > reach {
+        if !seen.insert(r.id) || if relay && !r.caster { !battery_relayed(rows, near, i, aura_in) } else { d(r) > reach } {
             continue;
         }
         if !r.same && !rule_on(epoch, crate::acts::EPOCH_73_V36) && !visible(i) {
@@ -6846,6 +6888,23 @@ pub fn spell_lenders(
 /// pool, `say_shaken_batteries` and the `NmlCore.shaken_spell_lenders` door share.
 pub fn shaken_battery_blocked(s: &UnitStatic, shaken: bool) -> bool {
     !s.is_caster && s.spell_accumulator && shaken
+}
+
+/// GF v3.6.1 Spell Accumulator from `PENDING_EPOCH_SPELL_LENDER_UNITS`: battery `b` feeds the cast of `ci` only through
+/// a living, placed caster of another friendly unit within 12" of it (a joined hero is part of its host's unit, GF Core
+/// Rules v3.6.1 p.2 Hero): `ci` itself, or with `assist` any such caster within the Caster aura of `ci`. Earlier
+/// recordings keep the battery's own 12" reach `d` to `ci`.
+fn battery_reaches(statics: &[UnitStatic], state: &State, b: usize, ci: usize, d: f64, assist: bool, epoch: u32) -> bool {
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS) {
+        return d <= SPELL_ACCUMULATOR_REACH_IN;
+    }
+    let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    (0..state.units()).any(|c| {
+        statics[state.roster.profile[c]].is_caster && state.player[c] == state.player[b] && state.alive[c] > 0
+            && !state.dormant.get(c).copied().unwrap_or(false) && root(c) != root(b)
+            && (c == ci || assist && spell_reach_in(state, ci, c, epoch) <= CASTER_BOOST_AURA_IN)
+            && spell_reach_in(state, c, b, epoch) <= SPELL_ACCUMULATOR_REACH_IN
+    })
 }
 
 /// Wave 4 follow-up (port-spell-accumulator) — the battery pool, gated on
@@ -6874,7 +6933,7 @@ fn battery_pool(
             continue;
         }
         let d = spell_reach_in(state, ci, u, seams.rules_epoch);
-        if d <= SPELL_ACCUMULATOR_REACH_IN {
+        if battery_reaches(statics, state, u, ci, d, false, seams.rules_epoch) {
             found.push((u, d, state.casts[u]));
         }
     }
@@ -6913,8 +6972,7 @@ fn caster_boost_pool(
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
         let d = spell_reach_in(state, ci, u, seams.rules_epoch);
-        let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
-        if d > reach {
+        if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
             continue;
         }
         // "in line of sight of the caster's unit" (:4606): the caster's own
@@ -7293,8 +7351,7 @@ fn interference_pool(
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
         let d = spell_reach_in(state, ci, u, seams.rules_epoch);
-        let reach = if s.is_caster { CASTER_BOOST_AURA_IN } else { SPELL_ACCUMULATOR_REACH_IN };
-        if d > reach {
+        if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
             continue;
         }
         // "in line of sight of the caster's unit" (:4606): the caster's own
@@ -8359,11 +8416,21 @@ pub struct ScaledAttacksReport {
     pub bearers: i64,
 }
 
+/// The table's `SoloController.alive_bearers_of` rule answer: how many entries naming `weapon_name` the LIVING
+/// models' kits hold (duplicates count), or by `attacks_per_copy` when >= 0 (an entry without attacks still
+/// matches by name); -1 when no kit data exists or the name is empty. GF/AoF 3.6.1 Shooting p.1: a dead bearer
+/// carries no gun. Shared with `count_living_bearers` (the scaled-attacks report).
+pub fn alive_bearers_of(weapon_name: &str, attacks_per_copy: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> i64 {
+    if !has_loadout || weapon_name.is_empty() { return -1; }
+    alive_weapons.iter().filter(|&&(n, a)| n == weapon_name
+        && (attacks_per_copy < 0 || a <= 0 || a == attacks_per_copy)).count() as i64
+}
+
 /// Living copies matching `(weapon_name, per_copy)` across living models; `None` when loadout is absent or name empty.
 pub fn count_living_bearers(weapon_name: &str, attacks: i64, count: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> Option<i64> {
     if !has_loadout || weapon_name.is_empty() { return None; }
     let per_copy = (attacks / count.max(1)).max(0);
-    Some(alive_weapons.iter().filter(|&&(n, a)| n == weapon_name && (a <= 0 || a == per_copy)).count() as i64)
+    Some(alive_bearers_of(weapon_name, per_copy, has_loadout, alive_weapons))
 }
 
 /// Per-profile attack scaling + explicit silence cause (`SoloController.scaled_attacks_report`, `bearer_scaled_attacks`).
@@ -11157,15 +11224,19 @@ pub struct TableConduit {
     pub shaken: bool,
     pub needs_steady: bool,
     pub casting_mod: i64,
+    /// The bearer is part of the caster's unit (a joined hero counts as its host's unit).
+    pub same: bool,
 }
 
 /// GF 3.6.1 p.2 Caster and High Elf Fleets, Spell Conduit. A committed cast
 /// uses the first qualifying source and logs earlier Shaken sources in order.
-/// Unlike the planner's cast_origins menu, the table uses the exact gap.
-pub fn table_conduit(rows: &[TableConduit]) -> (Option<(usize, i64)>, Vec<usize>) {
+/// Unlike the planner's cast_origins menu, the table uses the exact gap. From
+/// `PENDING_EPOCH_SPELL_LENDER_UNITS` only casters from other friendly units use it.
+pub fn table_conduit(rows: &[TableConduit], epoch: u32) -> (Option<(usize, i64)>, Vec<usize>) {
+    let other_units = rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
     let mut skipped = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        if row.caster || row.alive == 0 || row.reserve || row.gap_in > row.range_in {
+        if row.caster || (other_units && row.same) || row.alive == 0 || row.reserve || row.gap_in > row.range_in {
             continue;
         }
         if row.needs_steady && row.shaken {
@@ -11196,10 +11267,14 @@ fn cast_origins(
         return Vec::new();
     }
     let player = state.player[si];
+    let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     let mut found: Vec<(usize, i64)> = Vec::new();
     for u in 0..state.units() {
         let s = &statics[state.roster.profile[u]];
         if !s.spell_conduit || u == si || state.player[u] != player || state.alive[u] <= 0 {
+            continue;
+        }
+        if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS) && root(u) == root(si) {
             continue;
         }
         if s.spell_conduit_needs_steady && state.shaken[u] {
@@ -11222,6 +11297,11 @@ pub struct SpellUnit {
     pub attached: bool,
     pub conduit_in: Option<f64>,
     pub bases: Vec<crate::combat::ContactBase>,
+    /// The unit this row belongs to (a joined hero carries its host's id), Shaken, and whether its conduit needs a
+    /// steady bearer.
+    pub unit: i64,
+    pub shaken: bool,
+    pub conduit_needs_steady: bool,
 }
 
 pub struct TableCast {
@@ -11236,14 +11316,17 @@ pub struct TableCast {
 
 /// GF 3.6.1 p.2 Caster, High Elf Fleets Spell Conduit. Preserve the table's
 /// target walk: all origins, even Shaken or attached bearers. The separate
-/// casting bonus checks steadiness. Sight is sampled only for reachable pairs.
+/// casting bonus checks steadiness. Sight is sampled only for reachable pairs. From
+/// `PENDING_EPOCH_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin.
 pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
     let vertical = Some(melee_reach_in(cast.epoch).1);
     let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(&a.bases, &b.bases, vertical).0;
+    let other_units = rule_on(cast.epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];
     for (i, u) in units.iter().enumerate() {
+        if other_units && (u.unit == caster.unit || (u.shaken && u.conduit_needs_steady)) { continue; }
         if i != cast.caster && u.side == cast.own && u.alive && !u.reserve
             && u.conduit_in.is_some_and(|reach| gap(caster, u) <= reach) {
             origins.push(i);
@@ -12967,7 +13050,7 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY) && seams.human_seat(state.player[si]) {
         return 0.0;
     }
-    let rounds_left = (state.rounds_total - state.round + 1).max(1);
+    let rounds_left = crate::round::rounds_left(state.round, state.rounds_total);
     if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }
@@ -14262,7 +14345,7 @@ fn resolve_with(
     next.cast_buffs.clear(); // CAST-O7: a board that already ran an activation carries no ledger into this one
     next.beat_buffs.clear(); // pre-attack beat ledger is per activation, same lifecycle as cast_buffs
     next.beat_teleported = None;
-    next.casualty_f32 = rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH);
+    next.casualty_f32 = crate::casualty::casualty_f32_at(seams.rules_epoch);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
 
     // --- REANIMATION (main.gd:953-957), the activation trigger BEFORE the
@@ -16666,6 +16749,21 @@ mod d6a_tests {
             ScaledAttacksReport { bearers: -1, attacks: 0, silence: VolleySilence::NoAttacks }
         );
     }
+
+    #[test]
+    fn alive_bearers_of_keeps_name_only_filtered_and_missing_kits() {
+        let alive = [("Bash", 2), ("Bash", 1), ("Bash", 0)];
+        assert_eq!(alive_bearers_of("Bash", -1, true, &alive), 3, "name only counts every copy");
+        assert_eq!(alive_bearers_of("Bash", 2, true, &alive), 2, "zero attacks matches any profile");
+        assert_eq!(alive_bearers_of("Bash", 1, true, &alive), 2);
+        assert_eq!(alive_bearers_of("Rifle", -1, true, &alive), 0, "no living bearer of another weapon");
+        assert_eq!(alive_bearers_of("Bash", -1, true, &[]), 0);
+        assert_eq!(alive_bearers_of("Bash", -1, false, &[]), -1, "no kit data is -1, not zero");
+        assert_eq!(alive_bearers_of("", -1, true, &alive), -1);
+        // The scaled report's per-copy read shares this answer.
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &alive), Some(2));
+        assert_eq!(count_living_bearers("Bash", 2, 1, false, &[]), None);
+    }
 }
 
 #[cfg(test)]
@@ -17352,7 +17450,7 @@ mod cast_fold_tests {
         let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
         let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
         let mk = |alive: bool, in_reserve: bool, attached: bool, x_in: f64, z_in: f64| StrafeEnemy {
-            alive, in_reserve, attached, centre_xz: [x_in * IN2M, z_in * IN2M],
+            alive, in_reserve, attached, supported: true, centre_xz: [x_in * IN2M, z_in * IN2M],
             discs: vec![[x_in * IN2M, z_in * IN2M, 0.02]],
         };
         let enemies = vec![
@@ -17364,26 +17462,60 @@ mod cast_fold_tests {
             mk(true, false, false, 5.0, 5.0),  // not crossed
         ];
         // Once per round gate & empty trails & non-strafing weapons
-        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+        let receipt = |pick| StrafeReceipt { pick, spent_round: false };
+        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            StrafeReceipt { pick: None, spent_round: true });
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), receipt(None));
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), receipt(None));
 
         // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
         assert_eq!(
             strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
         );
         // 3.5 Strafing wording when only Strafing carried
         assert_eq!(
             strafing_pick(-1, 2, &[strafe35], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2, unsupported_target: false }))
         );
         // Tie breaking: first crossed enemy wins when exactly equidistant (symmetric +/-z around [5", 0])
         let tie_leg = [([5.0 * IN2M, -2.0 * IN2M], [5.0 * IN2M, 2.0 * IN2M])];
         let tied = vec![mk(true, false, false, 5.0, -1.0), mk(true, false, false, 5.0, 1.0)];
         assert_eq!(
             strafing_pick(-1, 2, &[cross36], EPOCH_73_V36, [5.0 * IN2M, 0.0], &tie_leg, &tied),
-            Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
         );
+    }
+
+    #[test]
+    fn strafing_pick_receipt_names_unsupported_target_and_spent_round() {
+        use crate::acts::EPOCH_73_V36;
+        use crate::state::Weapon;
+        let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
+        let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
+        let enemy = |supported: bool| StrafeEnemy {
+            alive: true, in_reserve: false, attached: false, supported,
+            centre_xz: [7.0 * IN2M, 0.0], discs: vec![[7.0 * IN2M, 0.0, 0.02]],
+        };
+        let plain = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &[enemy(true)]);
+        assert!(!plain.spent_round);
+        let plain_pick = plain.pick.expect("a supported crossed enemy is picked");
+        assert!(!plain_pick.unsupported_target);
+        assert_eq!(plain_pick.strafe_round, 2);
+        // A Vengeance-marked target (outside the supported slice) is still named, with unsupported_target set.
+        let denied = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &[enemy(false)]);
+        assert!(!denied.spent_round);
+        let denied_pick = denied.pick.expect("an unsupported crossed enemy is still named for the table handoff");
+        assert!(denied_pick.unsupported_target);
+        // A second crossing in the consumed round is rejected, and the receipt represents the spent round.
+        let second = strafing_pick(plain_pick.strafe_round, 2, std::slice::from_ref(&cross36), EPOCH_73_V36,
+            [10.0 * IN2M, 0.0], &leg, &[enemy(true)]);
+        assert!(second.pick.is_none());
+        assert!(second.spent_round);
+        // A refusal that is not the spent-round gate leaves spent_round false.
+        let no_crossing = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36,
+            [10.0 * IN2M, 0.0], &[], &[enemy(true)]);
+        assert!(no_crossing.pick.is_none());
+        assert!(!no_crossing.spent_round);
     }
 }
