@@ -39,12 +39,14 @@ it touches headless with zero script errors.
 - [ ] 5.1 The table setup's game system cards flow onto a second line, its options and preview
   columns stack, and above UI scale 1.0 the page is capped and scrolls, for every step (system, who,
   layout); at UI scale 1.0 and below the layout page still fits 1280 x 720 without scrolling, in its
-  compact form. Depends on 1.1 and 2.1; parallel with 4.x and 6.1. Proof: the list loses every setup line.
+  compact form (the MODIFIED `table-setup/layout` and `table-setup/opponent` requirements). Depends on
+  1.1 and 2.1; parallel with 4.x and 6.1. Proof: the list loses every setup line.
 
 ## 6. Other menu pages
 
 - [ ] 6.1 The lesson page, Play online, the help page and the main menu panel wrap and are capped
-  and scroll. Depends on 1.1 and 2.1; parallel with 4.x and 5.1. Proof: the list loses every line
+  and scroll; the lesson page as in the MODIFIED `menu/lesson-page` requirements, keeping its compact
+  form below 800 px of window height. Depends on 1.1 and 2.1; parallel with 4.x and 5.1. Proof: the list loses every line
   of these pages.
 
 ## 7. Close-out

@@ -31,13 +31,21 @@ Two rules make every page fit without shrinking anything:
    window margin (at least 24 UI-scale units per side; Settings keeps its larger 64 / 60) and scrolls
    vertically inside its existing scroll container. No page scrolls sideways.
 
-**The small-window compact measures stay.** Two living specs already define a compact form below
-800 UI-scale units of window height: the table setup's layout page (folded rows 38, way cards
-without captions, lower cards 52; `table-setup/layout`, "Small windows and keys") and the save list
-(rows 78, picture 120 x 62, name 19; `menu/save-list`). They follow the window, not the UI scale, and
-remain the only sizes below the chosen scale. The layout page's promise to fit 1280 x 720 without
-scrolling holds at UI scale 1.0 and below; above 1.0 the capped page scrolls (a MODIFIED delta of
-`table-setup/layout`). The save list already fits and scrolls its rows; it does not change.
+**The small-window compact forms stay.** Four living specs already define a compact form below
+800 px of window height: the table setup's layout page (folded rows 38, way cards without captions,
+lower cards 52; `table-setup/layout`, "Small windows and keys"), its opponent row (row 04 names the
+opponent, the summary does not; `table-setup/opponent`, "The opponent row"), the save list (rows 78,
+picture 120 x 62, name 19; `menu/save-list`) and the lesson page (captions hidden, card padding 14;
+`menu/lesson-page`, "The page fits small windows"). They follow the window, not the UI scale, and
+remain the only sizes below the chosen scale; this change keeps every one of them.
+
+Where a page task changes a living layout promise, this change carries a MODIFIED delta:
+- `table-setup/layout`: "Small windows and keys" (without scrolling at UI scale 1.0 and below; above,
+  the compact page is capped and scrolls) and "The ways" (way cards continue on the next line).
+- `table-setup/opponent`: "The who page" (its three cards continue on the next line).
+- `menu/lesson-page`: "The lesson grid" (the right panel goes under the left column) and "The page
+  fits small windows" (a one-column grid, and the stacked page scrolls as one).
+The save list and the opponent row do not change.
 
 Settings' page rail becomes a row of page tabs above the page when rail and page do not fit side by
 side; the tabs keep their icons and names and the row scrolls sideways if it must (the one

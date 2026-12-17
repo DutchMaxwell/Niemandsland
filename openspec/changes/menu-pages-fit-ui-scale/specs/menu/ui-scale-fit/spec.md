@@ -3,8 +3,8 @@
 ### Requirement: The chosen UI scale holds on every menu page
 Every menu page and sheet SHALL draw its text and controls at the UI scale the player chose (0.8
 to 2.0). No page SHALL shrink its text, icons or controls below that scale to fit the window, beyond
-the compact measures a living spec already defines for small windows (the table setup's layout
-page and the save list, below 800 UI-scale units of window height).
+the compact forms a living spec already defines below 800 px of window height (the table setup's
+layout page and its opponent row, the save list, the lesson page).
 
 #### Scenario: Settings at the largest UI scale in the smallest window
 - **WHEN** the player sets the UI scale to 2.0 in a 1280 x 720 window and opens Settings
