@@ -1,7 +1,7 @@
 class_name BoardgenTownLife
 extends Node3D
 ## SOMETHING STILL MOVES, QUIETLY (style bible 14): the street lamps glow slowly (+-8 %, 0.13 and 0.31 Hz) and the embers flicker +-6 % (smooth noise 2-7 Hz), a phase per light from the board seed; thin
-## smoke rises from the chimneys of the intact houses and from the burnt yards (one GPUParticles3D per emitter, at most MAX_SMOKE, alpha <= 0.25, no shadow, above the roofs), a few crows sit
+## smoke rises from the chimneys of the intact houses and from the burnt yards (one ray-marched volume per source, at most MAX_SMOKE, no shadow, above the roofs), a few crows sit
 ## on the merlons and rats run along the wall feet (tiny, dull, no collider, no shadow, never on standing room the core gives as cover: a crow sits on a merlon, a rat in the 0.75 in strip).
 ## Nothing here blocks or occludes a model. Off on Low and below; under the reduce-motion setting it stands still. `pinned` (the capture and the gate set it) freezes the clock at t = 0, so a
 ## still is reproducible.
@@ -15,6 +15,12 @@ const MAX_SMOKE := 6
 const CROWS := 8
 const RATS := 4
 static var pinned := false
+## The smoke volume's box (inches; x / z wide, y tall): about the reach of the old puffs. The plume leans PLUME_DRIFT of its width at the top.
+const PLUME_IN := Vector3(3.0, 4.0, 3.0)
+const PLUME_DRIFT := 0.3
+## Ray-march samples per pixel: Medium, then High and up.
+const PLUME_STEPS := [16, 24]
+const PLUME_SHADER := preload("res://shaders/town_smoke_plume.gdshader")
 
 var _lights: Array = []   # [light, base energy, phase, ember]
 var _rats: MultiMeshInstance3D = null
@@ -22,6 +28,7 @@ var _rat_paths: Array = []   # [from (m), to (m), phase]
 var _t := 0.0
 var _motion := true
 var _kit_rat := false   # the A8 rat (its head on local +x) instead of the capsule
+var _plume: ShaderMaterial = null   # shared by every smoke volume; its clock follows _t
 
 
 func build(layout: Dictionary, board: Node) -> void:
@@ -47,9 +54,8 @@ func apply_settings() -> void:
 	var on: bool = gs == null or int(gs.current_preset) >= 2
 	visible = on
 	_motion = on and not pinned and (gs == null or not bool(gs.reduce_motion))
-	for p in find_children("*", "GPUParticles3D", true, false):
-		(p as GPUParticles3D).emitting = on
-		(p as GPUParticles3D).speed_scale = 1.0 if _motion else 0.0
+	if _plume != null:
+		_plume.set_shader_parameter("steps", PLUME_STEPS[1] if gs == null or int(gs.current_preset) >= 3 else PLUME_STEPS[0])
 	if not _motion:
 		_set_lights(0.0)
 
@@ -59,6 +65,8 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_set_lights(_t)
+	if _plume != null:
+		_plume.set_shader_parameter("clock", _t)
 	if _rats != null:
 		for i in _rat_paths.size():
 			var r: Array = _rat_paths[i]
@@ -116,56 +124,23 @@ func _add_smoke(layout: Dictionary, rng: RandomNumberGenerator) -> void:
 		if s["kind"] == "burnt":
 			var at: Vector2 = s["at"]
 			spots.append(Vector3(at.x, 0.7, at.y))
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(0.55, 0.55, 0.56, 1.0)
-	var puff := GradientTexture2D.new()   # a soft round puff, not a square
-	puff.fill = GradientTexture2D.FILL_RADIAL
-	puff.fill_from = Vector2(0.5, 0.5)
-	puff.fill_to = Vector2(0.5, 0.0)
-	var pg := Gradient.new()
-	pg.set_color(0, Color(1, 1, 1, 1))
-	pg.set_color(1, Color(1, 1, 1, 0))
-	puff.gradient = pg
-	puff.width = 64
-	puff.height = 64
-	mat.albedo_texture = puff
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.8, 0.8) * INCHES_TO_METERS
-	quad.material = mat
-	var fade := Gradient.new()
-	fade.set_color(0, Color(1, 1, 1, 0.0))
-	fade.set_color(1, Color(1, 1, 1, 0.0))
-	fade.add_point(0.25, Color(1, 1, 1, 0.16))
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = fade
 	var tale := BoardgenTownDressing.story(int(layout.get("seed", 0)))
+	_plume = ShaderMaterial.new()
+	_plume.shader = PLUME_SHADER
+	_plume.set_shader_parameter("box_size", PLUME_IN * INCHES_TO_METERS)
+	_plume.set_shader_parameter("drift", Vector2(tale.r, tale.g) * PLUME_DRIFT)   # the story's wind
+	var box := BoxMesh.new()
+	box.size = PLUME_IN * INCHES_TO_METERS
+	box.material = _plume
 	for k in mini(spots.size(), MAX_SMOKE):
-		var p := GPUParticles3D.new()
-		p.name = "Smoke%d" % k
-		var pm := ParticleProcessMaterial.new()
-		pm.direction = Vector3(0, 1, 0)
-		pm.spread = 8.0
-		pm.initial_velocity_min = 0.010
-		pm.initial_velocity_max = 0.016
-		pm.gravity = Vector3(tale.r, 0.0, tale.g) * 0.004   # the story's wind
-		pm.scale_min = 0.8
-		pm.scale_max = 2.2
-		pm.color_ramp = ramp
-		p.process_material = pm
-		p.draw_pass_1 = quad
-		p.amount = 10
-		p.lifetime = 6.0
-		p.preprocess = 6.0
-		p.use_fixed_seed = true
-		p.seed = rng.randi()
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		p.visibility_aabb = AABB(Vector3(-0.1, 0.0, -0.1), Vector3(0.2, 0.25, 0.2))
-		p.position = spots[k] * INCHES_TO_METERS
-		add_child(p)
+		var v := MeshInstance3D.new()
+		v.name = "Smoke%d" % k
+		v.mesh = box
+		v.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		v.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		rng.randi()   # one draw per source as the particle seed took: the crows and rats after it stay where they were
+		v.position = (spots[k] + Vector3(0.0, PLUME_IN.y * 0.5 - 0.2, 0.0)) * INCHES_TO_METERS   # its foot just inside the chimney's top
+		add_child(v)
 
 
 func _add_crows(layout: Dictionary, rng: RandomNumberGenerator, kit: BoardgenKit = null) -> void:
