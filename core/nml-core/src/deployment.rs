@@ -325,6 +325,49 @@ pub fn placement_order(specs: &[UnitSpec], rng: &mut GodotRng) -> Vec<usize> {
     normal
 }
 
+/// One side's deployment partitions and queue order after transport fill
+/// (GF/AoF Core Rules v3.6.1 p.2 Ambush & Scout; GF Advanced Rulebook v3.6.0 p.59-60 Solo AI Deployment):
+/// every own drop is assigned a table section (`section_of`, 1..=3) and partitioned into:
+/// - `reserved`: Ambush drops in roster order (Ambush takes precedence over Scout when a unit carries both);
+/// - `main`: non-Ambush, non-Scout drops in drawn deployment order;
+/// - `scouts`: non-Ambush Scout drops in drawn deployment order (deployed after all other units).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeployPartitions {
+    pub section_of: Vec<i64>,
+    pub main: Vec<usize>,
+    pub scouts: Vec<usize>,
+    pub reserved: Vec<usize>,
+}
+
+/// Partition a side's own drops (`(scout, ambush)` in roster order) into Ambush reserve, main queue and Scout queue,
+/// and draw each drop's deployment section and queue order on `rng` (groups -> sections -> placement order).
+pub fn deploy_partitions(units: &[(bool, bool)], rng: &mut GodotRng) -> DeployPartitions {
+    if units.is_empty() {
+        return DeployPartitions::default();
+    }
+    let specs: Vec<UnitSpec> =
+        units.iter().map(|&(scout, ambush)| UnitSpec { scout, ambush, ..UnitSpec::default() }).collect();
+    let mut section_of = vec![0_i64; specs.len()];
+    let groups = split_into_groups(specs.len(), rng);
+    let sections = assign_sections(groups.len(), rng);
+    for (g, members) in groups.iter().enumerate() {
+        for &i in members {
+            section_of[i] = sections[g];
+        }
+    }
+    let reserved: Vec<usize> = specs.iter().enumerate().filter(|(_, s)| s.ambush).map(|(i, _)| i).collect();
+    let mut main = Vec::new();
+    let mut scouts = Vec::new();
+    for i in placement_order(&specs, rng) {
+        if specs[i].scout {
+            scouts.push(i);
+        } else {
+            main.push(i);
+        }
+    }
+    DeployPartitions { section_of, main, scouts, reserved }
+}
+
 /// `deploy_begin`'s transport fill (solo_controller.gd:8957-8976). The caller
 /// passes capacities of alive, unattached, not-already-embarked units in
 /// game-unit list order. Each transport (capacity > 0, list order) loads random
@@ -2202,24 +2245,14 @@ fn deploy_begin(specs: &[UnitSpec], zone: &Rect, seed_value: i64, rules_epoch: u
     if roster.is_empty() {
         return q; // deploy_begin's empty-roster early return (:8984)
     }
-    let groups = split_into_groups(roster.len(), &mut rng);
-    let sections = assign_sections(groups.len(), &mut rng);
-    for (g, members) in groups.iter().enumerate() {
-        for &j in members {
-            q.section_of[roster[j]] = sections[g];
-        }
+    let flags: Vec<(bool, bool)> = roster.iter().map(|&i| (specs[i].scout, specs[i].ambush)).collect();
+    let parts = deploy_partitions(&flags, &mut rng);
+    for (j, &s) in parts.section_of.iter().enumerate() {
+        q.section_of[roster[j]] = s;
     }
-    q.out.reserved = roster.iter().filter(|&&i| specs[i].ambush).map(|&i| specs[i].key.clone()).collect();
-    let deploying: Vec<UnitSpec> = roster.iter().map(|&i| specs[i].clone()).collect();
-    // placement_order already yields the normals then the scouts (:9036-9042
-    // splits it exactly so, :9195-9198 drains main-then-scout).
-    for i in placement_order(&deploying, &mut rng).into_iter().map(|j| roster[j]) {
-        if specs[i].scout {
-            q.scouts.push(i);
-        } else {
-            q.main.push(i);
-        }
-    }
+    q.out.reserved = parts.reserved.into_iter().map(|j| specs[roster[j]].key.clone()).collect();
+    q.main = parts.main.into_iter().map(|j| roster[j]).collect();
+    q.scouts = parts.scouts.into_iter().map(|j| roster[j]).collect();
     q
 }
 
