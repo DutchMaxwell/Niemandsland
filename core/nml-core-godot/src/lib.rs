@@ -42,6 +42,7 @@ mod positioncall;
 mod roundcall;
 mod arrivecall;
 mod deploycall;
+mod estimatecall;
 mod sightcall;
 mod spellcall;
 mod chargeevcall;
@@ -611,6 +612,51 @@ impl NmlCore {
         let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
         let xy = |v: Vector2| [v.x, v.y];
         points.as_slice().iter().map(|&p| table.allows(xy(p)).to_variant()).collect()
+    }
+
+    /// One rest verdict per point in input order (`TeleportClearance::rest_spot_legal`): on the table of half extents
+    /// `half` (metres), off forbidden rest ground read through `type_at` (Vector3 -> terrain type; invalid = none), clear
+    /// of `walls` and of the spacing `discs` (the `teleport_clearance` packing). Malformed geometry returns no verdicts.
+    #[func]
+    #[allow(clippy::too_many_arguments)] // a Godot binding: the table hands the rest space as plain Godot values
+    fn rest_spots_legal(&self, points: PackedVector2Array, y: f64, radius: f64, walls: VarArray, discs: VarArray,
+        half: Vector2, type_at: Callable) -> VarArray {
+        let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
+        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        let sampler: Option<&dyn Fn([f32; 3]) -> i32> = if type_at.is_valid() { Some(&read) } else { None };
+        let half = [f64::from(half.x), f64::from(half.y)];
+        points.as_slice().iter().map(|&p| table.rest_spot_legal([p.x, p.y], y as f32, half, sampler).to_variant()).collect()
+    }
+
+    /// `p` kept 2 cm inside a table of half extents `half` (metres), its height unchanged (`mv::step::clamp_to_bounds`).
+    #[func]
+    fn clamp_to_table(&self, p: Vector3, half: Vector2) -> Vector3 {
+        let c = nml_core::mv::step::clamp_to_bounds([p.x, p.y, p.z], [f64::from(half.x), f64::from(half.y)]);
+        Vector3::new(c[0], c[1], c[2])
+    }
+
+    /// Does the straight path `from` -> `to` (a base of `probe_r` metres) AND both 4" detours cross Dangerous ground
+    /// read through `type_at` (`gate::corridor_forced_through_at`)? An invalid Callable reads no terrain.
+    #[func]
+    fn dangerous_corridor_forced(&self, from: Vector3, to: Vector3, probe_r: f64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        nml_core::gate::corridor_forced_through_at([from.x, from.y, from.z], [to.x, to.y, to.z], probe_r,
+            nml_core::terrain::is_dangerous, &read)
+    }
+
+    /// Does any leg of `trails` (per model its Vector3 points, world metres) pass over a base disc of `discs`
+    /// (flat `x, z, radius` rows, metres)? `sim::legs_cross_discs`, the strike's own crossing test.
+    #[func]
+    fn legs_cross_discs(&self, trails: VarArray, discs: PackedFloat64Array) -> bool {
+        let mut legs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for t in trails.iter_shared() {
+            let pts: Vec<Vector3> = plain::any_array(&t).iter_shared().filter_map(|p| p.try_to::<Vector3>().ok()).collect();
+            legs.extend(pts.windows(2).map(|p| ([p[0].x as f64, p[0].z as f64], [p[1].x as f64, p[1].z as f64])));
+        }
+        nml_core::sim::legs_cross_discs(&legs, discs.as_slice().as_chunks::<3>().0)
     }
 
     #[func]
@@ -2150,11 +2196,33 @@ impl NmlCore {
         UnitStatic::build_for(reg, &p, rules_epoch.max(0) as u32).spell_amplifier_casting_mod
     }
 
+    /// A1: whether a profile's Bane flag comes from Lacerate alone at `rules_epoch` (`estimate::lacerate_only`).
+    #[func]
+    fn estimate_lacerate_only(&self, profile: VarDictionary, rules_epoch: i64) -> bool {
+        let f = estimatecall::fields_of(&profile);
+        nml_core::estimate::lacerate_only(&f, rules_epoch.max(0) as u32)
+    }
+
+    /// The distance gate a Surge or Bane entry stamps (`estimate::over_in_gate`).
+    #[func]
+    fn estimate_over_in_gate(&self, params: VarDictionary, rules_epoch: i64) -> f64 {
+        let p = crate::mvcall::flat(&params.to_variant());
+        nml_core::estimate::over_in_gate(&p, rules_epoch.max(0) as u32)
+    }
+
+    /// The Takedown rule a profile reach carries (`estimate::takedown_rule_for_profile`).
+    #[func]
+    fn estimate_takedown_rule(&self, view: VarDictionary, profile_range: i64, lookup: Callable) -> GString {
+        let unit = estimatecall::unit_of(&view);
+        let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
+        GString::from(nml_core::estimate::takedown_rule_for_profile(&unit, profile_range, &mut read).as_str())
+    }
+
     /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
     /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
     /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
-    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`. The rule is the core's; this
-    /// only converts.
+    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`, `valiant_bonus`,
+    /// `morale_rating`. The rule is the core's; this only converts.
     #[func]
     fn ev_unit_facts(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
@@ -2178,6 +2246,8 @@ impl NmlCore {
         d.set("regen_target", f.regen_target);
         d.set("regen_target_spell", f.regen_target_spell);
         d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d.set("valiant_bonus", f.valiant_bonus);
+        d.set("morale_rating", f.morale_rating);
         d
     }
 
@@ -2414,6 +2484,16 @@ impl NmlCore {
     fn rules_combined_alive(&self, view: VarDictionary) -> i64 {
         let (host, heroes) = crate::plain::rules_unit(&view);
         nml_core::unit::combined_alive(host.alive, heroes.iter().map(|h| h.alive))
+    }
+
+    /// The starting size of the joined unit `view`: `models` of the host plus `models` of each entry of its `heroes`
+    /// (`unit::combined_total`, the resolver's `sim::combined_total`). The rule is the core's; this only converts.
+    #[func]
+    fn rules_combined_total(&self, view: VarDictionary) -> i64 {
+        let models = |d: &VarDictionary| crate::plain::int(&d.get("models").unwrap_or_default());
+        let heroes = crate::plain::any_array(&view.get("heroes").unwrap_or_default()).iter_shared()
+            .map(|h| models(&h.try_to::<VarDictionary>().unwrap_or_default())).collect::<Vec<_>>();
+        nml_core::unit::combined_total(models(&view), heroes)
     }
 
     #[func]
@@ -3173,6 +3253,9 @@ impl NmlCore {
                 attached: plain::flag(&d.get("attached").unwrap_or_default()),
                 conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
                 bases: contact_bases(&bases),
+                unit: plain::int(&d.get("of").unwrap_or_default()),
+                shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
+                conduit_needs_steady: d.get("steady").map(|v| plain::flag(&v)).unwrap_or(true),
             }
         }).collect();
         let cast = TableCast {
@@ -4554,7 +4637,7 @@ impl NmlCore {
     }
 
     #[func]
-    fn table_conduit(&self, rows: VarArray) -> VarDictionary {
+    fn table_conduit(&self, rows: VarArray, epoch: i64) -> VarDictionary {
         let facts: Vec<_> = rows.iter_shared().map(|row| {
             let d = row.try_to::<VarDictionary>().unwrap_or_default();
             let params = d.get("params").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
@@ -4567,9 +4650,10 @@ impl NmlCore {
                 shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
                 needs_steady: params.get("requires_not_shaken").map(|v| plain::flag(&v)).unwrap_or(true),
                 casting_mod: params.get("casting_mod").map(|v| plain::int(&v)).unwrap_or(1),
+                same: plain::flag(&d.get("same").unwrap_or_default()),
             }
         }).collect();
-        let (source, skipped) = nml_core::sim::table_conduit(&facts);
+        let (source, skipped) = nml_core::sim::table_conduit(&facts, u32::try_from(epoch).unwrap_or(0));
         let (index, bonus) = source.map_or((-1, 0), |(i, bonus)| (i as i64, bonus));
         let shaken: PackedInt64Array = skipped.into_iter().map(|i| i as i64).collect();
         vdict! { "source" => index, "mod" => bonus, "shaken" => &shaken }
@@ -4599,9 +4683,11 @@ impl NmlCore {
     fn spell_lenders(
         _this: Gd<Self>, members: VarArray, exclude: i64, aura_in: f64, epoch: i64, sight: Callable,
     ) -> PackedInt64Array {
+        let mut near = Vec::new();
         let rows: Vec<_> = members.iter_shared().map(|v| {
             let r = v.try_to::<VarDictionary>().unwrap_or_default();
             let flag = |k: &str| plain::flag(&r.get(k).unwrap_or_default());
+            near.push(r.get("near").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default().to_vec());
             nml_core::sim::SpellLender {
                 id: plain::int(&r.get("id").unwrap_or_default()),
                 tokens: plain::int(&r.get("tokens").unwrap_or_default()),
@@ -4609,9 +4695,10 @@ impl NmlCore {
                 gap: r.get("gap").map_or(f64::INFINITY, |v| plain::num(&v)),
                 host_live: flag("host_live"), held: flag("held"), live: flag("live"),
                 caster: flag("caster"), battery: flag("battery"), blocked: flag("blocked"), same: flag("same"),
+                unit: plain::int(&r.get("of").unwrap_or_default()),
             }
         }).collect();
-        nml_core::sim::spell_lenders(&rows, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
+        nml_core::sim::spell_lenders(&rows, &near, exclude, aura_in, u32::try_from(epoch).unwrap_or(0), |i| {
             plain::flag(&sight.call(&[(i as i64).to_variant()]))
         }).into_iter().map(|i| i as i64).collect()
     }

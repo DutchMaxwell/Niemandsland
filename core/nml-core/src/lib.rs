@@ -19,6 +19,7 @@ pub mod deployment;
 pub mod dice;
 pub mod doctrine;
 pub mod effect;
+pub mod estimate;
 pub mod fasthash;
 pub mod gate;
 pub mod fitted;

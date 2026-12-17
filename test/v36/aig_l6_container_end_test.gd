@@ -134,13 +134,18 @@ func _hero_arc_in(run: Array) -> float:
 	return INF
 
 
+## The core's rest answer for the hero's base alone (no spacing discs): on the table and off container ground.
+func _rests(sc: SoloController, at: Vector3) -> bool:
+	return CoreActivation.rest_spot_legal(sc, CoreActivation.rest_space(sc, null, HERO_R_M), Vector2(at.x, at.z), at.y)
+
+
 func test_hero_never_ends_with_its_base_on_a_container_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var run := _charge()
 	var end := _hero_end(run)
-	assert_bool((run[0] as SoloController)._world_forbidden(end, HERO_R_M)) \
+	assert_bool(_rests(run[0], end)) \
 		.override_failure_message("the hero ends with its 52 mm base on a container (%s) - AIG-L6b" % str(end)) \
-		.is_false()
+		.is_true()
 
 
 ## Guards the shortcut: letting the gate's push-out stand also frees the base, but the trail then runs 15.4" for a
@@ -166,5 +171,5 @@ func test_a_model_pulled_back_from_a_container_is_named_in_the_battle_log() -> v
 func test_a_charge_below_epoch_73_is_untouched() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var run := _charge()
-	assert_bool((run[0] as SoloController)._world_forbidden(_hero_end(run), HERO_R_M)).is_false()
+	assert_bool(_rests(run[0], _hero_end(run))).is_true()
 	assert_str(str((run[0] as SoloController).board_clamp_notes)).not_contains("container")
