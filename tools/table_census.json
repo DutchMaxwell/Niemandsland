@@ -110,7 +110,11 @@
     "scripts/solo/ai_ev.gd:REGENERATION_TARGET": "The default Regeneration target of the AI's estimates (profile_ev, ravage_ev, impact_ev, AiSpell.spell_damage_ev) when the context names none; the core rolls Regeneration.",
     "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER": "The reference defender of the AI's shooter/fighter classification and the empty estimate context (classify, ctx_for); a convention, not a rule value.",
     "scripts/solo/ai_ev.gd:versatile_enabled": "Measurement seam of the AI's estimate: the arena's NML_VERSATILE=0 leg stops stamp_sergeant from stamping Versatile Attack; the core never reads it.",
-    "scripts/solo/solo_controller.gd:_regroup_prefers_rush": "The AI prefers Advance and only tries a longer Rush if the core refuses Advance or reports that the unit remains torn."
+    "scripts/solo/solo_controller.gd:_regroup_prefers_rush": "The AI prefers Advance and only tries a longer Rush if the core refuses Advance or reports that the unit remains torn.",
+    "scripts/solo/solo_controller.gd:nearest_index": "Picks the nearest enemy model only to turn a round base toward it after a move; facing is presentation (GF Advanced Rulebook v3.6.0 p.5 and p.7, no facing rule in GF/AoF Core Rules v3.6.1 p.1) and decides no rule outcome",
+    "scripts/solo/solo_controller.gd:delayed_action_threatened": "The AI's pass heuristic: whether its best unactivated unit stands in an unactivated enemy's reach and sight; Delayed Action only says the unit may pass (GF Human Inquisition / City Runners v3.6.1), its legality is the core's pass_turn",
+    "scripts/solo/solo_controller.gd:delayed_action_reach_in": "The threat radius of that pass heuristic (the larger of the unit's Rush band and its longest weapon range plus range bonus); a choice aid for when to pass Delayed Action (GF army books v3.6.1), not a rule outcome",
+    "scripts/solo/solo_controller.gd:secret_assign": "The AI defender's pick of which marker hides the relic and which the trap (Smash & Grab, GF Advanced Rulebook v3.6.0 p.26: the defender chooses); the distinct relic/trap constraint is the core's secret_pick"
   },
   "sweeps": {
     "shoot_target": {
@@ -560,14 +564,6 @@
     }
   },
   "rule_facts": {
-    "scripts/solo/solo_controller.gd:delayed_action_threatened": "whether a unit that may delay its action is threatened (Delayed Action).",
-    "scripts/solo/solo_controller.gd:delayed_action_reach_in": "the threat reach of a delaying unit, move band or weapon range (Delayed Action).",
-    "scripts/solo/solo_controller.gd:secret_assign": "which objective marker is the secret relic or trap (Mission rules, secret objectives).",
-    "scripts/solo/solo_controller.gd:_held_now": "whether a unit has not moved this round (Hold, Indirect).",
-    "scripts/solo/solo_controller.gd:nearest_index": "which candidate point is nearest (measuring, nearest enemy).",
-    "scripts/solo/solo_controller.gd:nearest_charge_vector": "the direction of a charge toward the nearest enemy model (Charge).",
-    "scripts/solo/solo_controller.gd:_config_coherent_world": "whether a model layout keeps unit coherency (Coherency).",
-    "scripts/solo/solo_controller.gd:unit_coherent_now": "whether a unit is in coherency now (Coherency).",
     "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "estimate: which named weapon rules count as Bane and with which save re-roll window (Bane and its aliases).",
     "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "estimate: which named weapon rules ignore cover or bypass Regeneration (Indirect, Lacerate aliases).",
     "scripts/solo/ai_ev.gd:stamp_sergeant": "estimate: which weapon rules a unit's profiles carry (Sergeant, Takedown, Versatile Attack, Ferocious and kin), shared with the dice path."
