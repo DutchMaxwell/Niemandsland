@@ -53,3 +53,42 @@ func test_ai_ev_gates_are_thin_core_callers() -> void:
 	assert_bool(AiEv.bane_applies({"range": 12, "bane_condition": {"condition": "near_terrain", "threshold": 0}},
 		3, 5, 7.0, false, {"near_terrain": true})).is_true()
 	AiActRecorder.rules_epoch = epoch0
+
+
+func test_stamp_alias_doors_mutate_the_profile_and_keep_other_fields() -> void:
+	var core := _core()
+	var entries := {
+		"Reap": {"primitive": "Bane", "params": {"reroll_save_sixes": true,
+			"condition": "shaken_or_fatigued", "threshold": 0, "reroll_save_low": 5, "over_in": 0}},
+		"Anti-Cover": {"primitive": "Indirect", "params": {"cover_only": true, "ignores_cover": true}},
+	}
+	var read := func(n: String) -> Dictionary: return entries.get(n, {})
+	var profile := {"range": 24, "bane": false, "bypass_regen": false, "rules": ["Reap"], "untouched": 7}
+	core.estimate_stamp_weapon_bane_alias(profile, E73, read)
+	assert_bool(profile["bane"]).is_true()
+	assert_str(str(profile["bane_alias"])).is_equal("Reap")
+	assert_eq(profile["bane_condition"], {"condition": "shaken_or_fatigued", "threshold": 0})
+	assert_eq(profile["bane_low"], 5)
+	assert_float(float(profile["bane_over_in"])).is_equal_approx(9.0, 0.0001)
+	assert_eq(profile["untouched"], 7)
+	var cover := {"range": 24, "rules": ["Anti-Cover"], "bane": false}
+	core.estimate_stamp_map_cover_regen(cover, {"special_rules": [], "item_grants": [], "alive": 1}, read)
+	assert_bool(cover["ignores_cover"]).is_true()
+	assert_str(str(cover["cover_rule"])).is_equal("Anti-Cover")
+	assert_bool(cover["bane"]).is_false()
+
+
+func test_ai_ev_stamp_helpers_are_thin_core_callers() -> void:
+	var epoch0: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = E73
+	var u := GameUnit.new()
+	u.unit_properties = {"game_system": "gf", "faction_folder": "rebel_guerrillas",
+		"special_rules": [], "item_grants": {}}
+	u.models.append(ModelInstance.new())
+	var p := {"range": 24, "bane": false, "rules": ["Reap"]}
+	AiEv._stamp_weapon_bane_alias(p, u)
+	assert_str(str(p.get("bane_alias", ""))).is_equal("Reap")
+	var cover := {"range": 24, "rules": ["Anti-Cover"], "bane": false}
+	AiEv._stamp_map_cover_regen(cover, u)
+	assert_bool(cover.get("ignores_cover", false)).is_true()
+	AiActRecorder.rules_epoch = epoch0
