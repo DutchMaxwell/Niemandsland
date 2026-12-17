@@ -122,18 +122,10 @@ static func _stamp_map_cover_regen(fpd: Dictionary, unit: GameUnit) -> void:
 
 
 ## Rules 3.6 (`EPOCH_73_V36`) — the expected hits a Parry(X) defender cancels from a strike:
-## `min(X * living models, expected hits) / 6`. 0 below the wave and without Parry.
-## From `EPOCH_75_TABLE_FIXES` a Parry WEAPON counts only its carriers: the dice cap at `parry_carrier_dice`,
-## so X * min(carriers, living models) for one weapon, the dice path's count.
+## `min(X * living models, expected hits) / 6`. The core answers (`NmlCore.estimate_parry_cancels`,
+## `estimate::parry_cancels`); a Parry weapon's dice cap at `parry_carrier_dice`, the dice path's count.
 static func _parry_cancels(def_ctx: Dictionary, hits: float) -> float:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return 0.0
-	var dice := float(int(def_ctx.get("parry_dice", 0))) * float(maxi(int(def_ctx.get("models", 1)), 1))
-	if int(def_ctx.get("parry_carrier_dice", 0)) > 0:
-		dice = minf(dice, float(int(def_ctx["parry_carrier_dice"])))
-	if dice <= 0.0:
-		return 0.0
-	return minf(dice, hits) / 6.0
+	return core.estimate_parry_cancels(def_ctx, hits, AiActRecorder.rules_epoch)
 
 
 ## Build the EV context for a live unit. `in_cover` / `counter_models` come from the caller's terrain /
@@ -270,19 +262,13 @@ static func over_in_gate(params: Dictionary) -> float:
 	return core.estimate_over_in_gate(params, AiActRecorder.rules_epoch)
 
 
-## Rules 3.6 (SHO-10): does this profile's stamped Bane re-roll window open against THIS target? The
-## core's predicate (NmlCore.combat_cond_met, the dice path's re-roll test); no stamped condition (the only
-## shipped shape) always opens. `target` carries the TARGET-STATE keys (`above_half_strength`,
-## `shaken_or_fatigued`, `near_terrain`) the Rust table path passes; {} keeps them all false.
+## Rules 3.6 (SHO-10): does this profile's stamped Bane re-roll window open against THIS target?
+## The core answers (`NmlCore.estimate_bane_applies`, `estimate::bane_applies` over
+## `combat::cond_met`, the dice path's re-roll test); no stamped condition (the only shipped shape)
+## always opens. `target` carries the TARGET-STATE keys the Rust table path passes; {} keeps them false.
 static func bane_applies(profile: Dictionary, target_tough: int, target_defense: int,
 		dist_in: float, melee: bool, target: Dictionary = {}) -> bool:
-	var bc: Dictionary = profile.get("bane_condition", {})
-	if bc.is_empty():
-		return true
-	var view := target.duplicate()
-	view["weapon_range_in"] = float(profile.get("range", 0))
-	return core.combat_cond_met(str(bc.get("condition", "")), int(bc.get("threshold", 0)), target_tough,
-		target_defense, false, dist_in, melee, view)
+	return core.estimate_bane_applies(profile, target_tough, target_defense, dist_in, melee, target)
 
 
 ## Stamp the Sergeant facet onto a unit's weapon profiles (wave 5, model-level rule): the FIRST profile
@@ -527,12 +513,10 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 ## SHO-18e (rules 3.6): the offensive Surge/Shred alias families pay only from a shot over 9" or
 ## a charge over 6". `dist_in` is the distance `melee_ev` hands in (the W1.5b charge gap, 0.0 off
 ## a charge), so this mirrors the resolver's `_solo_alias_family_over` / `_solo_alias_charge_over`.
-## A weapon's own Surge/Shred carries no alias marker and stays unconditional. Below
-## EPOCH_73_V36 the old unconditional read stays.
+## A weapon's own Surge/Shred carries no alias marker and stays unconditional. The core answers
+## (`NmlCore.estimate_alias_gate_fires`, `estimate::alias_gate_fires`); below EPOCH_73_V36 it stays true.
 static func _alias_gate_fires(melee: bool, dist_in: float) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return true
-	return dist_in > (core.combat_charge_gate_in(AiActRecorder.rules_epoch) if melee else core.combat_long_range_in())
+	return core.estimate_alias_gate_fires(melee, dist_in, AiActRecorder.rules_epoch)
 
 
 static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary, dist_in: float, charging: bool) -> float:
