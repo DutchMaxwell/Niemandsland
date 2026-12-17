@@ -186,11 +186,8 @@ static func _ints_from_json(v: Variant) -> Variant:
 
 
 const CONTACT_IN := 2.0            # centre-to-centre "in melee" distance a charge closes to
-const MELEE_REACH_IN := 2.0         # OPR "Who Can Strike" (GF Advanced Rules v3.5.1 p.9): only models within 2" strike
 const MELEE_VERTICAL_IN := 4.0      # OPR "Who Can Strike" (GF p.9): ... and within 4" vertically ... may attack it
-const MELEE_REACH_IN_V36 := 3.0     # rules 3.6 strike reach across (MEL-08, EPOCH_73_V36)
 const MELEE_VERTICAL_IN_V36 := 3.0  # rules 3.6 strike reach up or down (MEL-08, EPOCH_73_V36)
-const BASE_CONTACT_IN := 1.0       # nominal centre-to-centre gap of two standard ~25 mm bases at contact (~1")
 ## A charge closes the REAL base-to-base gap plus this hair so the nearest models land firmly in contact
 ## (the target's body-only planner zone clamps them to exact contact; the core door's charge snap clears any residual).
 ## Not a rule value — a contact epsilon (field-test finding 3: a charge within band fell short of contact).
@@ -7453,69 +7450,20 @@ static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0)
 	return centre + direction * (model_base_radius_m(first) + drop_in * 0.0254)
 
 
-## The epoch's strike reach across, in inches: 3" for rules 3.6 records (EPOCH_73_V36), 2" before. Every
-## strike count reads it (twin of combat::melee_reach_in); MELEE_ENGAGE_IN (charge contact) is separate.
-static func melee_reach_in() -> float:
-	return MELEE_REACH_IN_V36 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else MELEE_REACH_IN
-
-
-## OPR "Who Can Strike" — BASE-EDGE measure (field-test round 7, finding 3): count `member`'s alive models
-## whose base EDGE is within 2" (MELEE_REACH_IN) and 4" vertically (MELEE_VERTICAL_IN, GF p.9) of ANY
-## enemy base edge, via the shared SeparationChecker shapes. The official rule measures model-to-model
-## distance — which OPR takes base to base — so the old centre-to-centre test with a fixed 1" contact
-## allowance (striking_models, kept for the sim) excluded any BIG base from its own melee: a walker/vehicle
-## base-touching its target had its centre >3" from the enemy's and rolled NOTHING while the small-based
-## defender still struck back (the maintainer's one-sided charge).
-## Models without a buildable shape fall back to the centre measure with their default radius folded in.
+## OPR "Who Can Strike" (GF/AoF Core Rules v3.6.1 p.1 Melee: "Models within 3” of enemies must strike"; 2" across
+## and 4" up before rules 3.6), base EDGE to base edge: how many of `member`'s alive models can strike `enemy` (its
+## joined heroes included). The rules core's answer (`CoreActivation.strikers`); the AI reads it, decides nothing here.
 func striking_models_for(member: GameUnit, enemy: GameUnit) -> int:
 	if member == null or enemy == null:
 		return 0
-	var enemy_shapes: Array = []
-	var enemy_ys: Array = []
-	for em in _moving_models(enemy):
-		var es := SeparationChecker.shape_for_model(em as ModelInstance)
-		if es != null:
-			enemy_shapes.append(es)
-			enemy_ys.append((em as ModelInstance).node.global_position.y)
-	if enemy_shapes.is_empty():
-		return striking_models(alive_positions(member), alive_positions(enemy))
-	var n := 0
-	for m in member.get_alive_models():
-		var shape := SeparationChecker.shape_for_model(m as ModelInstance)
-		if shape == null:
-			continue
-		var my: float = (m as ModelInstance).node.global_position.y
-		for i in range(enemy_shapes.size()):
-			if not CoreActivation.within_melee_height(my, enemy_ys[i]):
-				continue
-			if SeparationChecker.edge_distance(shape, enemy_shapes[i]) <= melee_reach_in():
-				n += 1
-				break
-	return n
+	return CoreActivation.strikers(member, enemy)
 
 
-## OPR "Who Can Strike" (GF Advanced Rules v3.5.1 p.9): count the striker's
-## alive models within 2" (base contact folded in) of ANY enemy model. World positions in METRES. Falls back
-## to the whole living set when either side has no positions (a focused test). The REAL-GAME path uses the
-## base-edge striking_models_for above (round 7, finding 3); this centre-space form remains for the sim and
-## for tests without scene shapes.
+## OPR "Who Can Strike" in centre space (world positions in METRES, the 1" base contact folded onto the epoch's
+## reach): the form for positions without base shapes. The rules core's answer (`CoreActivation.strikers_centre`);
+## either side empty keeps every striker.
 static func striking_models(striker_positions: Array, enemy_positions: Array) -> int:
-	if striker_positions.is_empty() or enemy_positions.is_empty():
-		return striker_positions.size()
-	var reach := (BASE_CONTACT_IN + melee_reach_in()) * INCHES_TO_METERS
-	var reach2 := reach * reach
-	var n := 0
-	for s in striker_positions:
-		var sv := s as Vector3
-		var sp := Vector2(sv.x, sv.z)
-		for e in enemy_positions:
-			var ev := e as Vector3
-			if not CoreActivation.within_melee_height(sv.y, ev.y):
-				continue
-			if sp.distance_squared_to(Vector2(ev.x, ev.z)) <= reach2:
-				n += 1
-				break
-	return n
+	return CoreActivation.strikers_centre(striker_positions, enemy_positions)
 
 
 # === Albtraum v2 — overkill ledger (claims of expected wounds per round) ===

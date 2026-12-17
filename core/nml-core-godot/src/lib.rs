@@ -3023,6 +3023,24 @@ impl NmlCore {
         PackedFloat64Array::from(&[gap, height][..])
     }
 
+    /// Who Can Strike (`nml_core::combat::striking_bases`, GF/AoF Core Rules v3.6.1 p.1 Melee): how many `striker` bases
+    /// lie within the epoch's strike reach (across and up) of any `enemy` base, edge to edge. Rows as [`Self::melee_gap`];
+    /// no enemy row: every striker row counts. The table's strike count and the AI's "can it strike" read this.
+    #[func]
+    fn melee_strikers(&self, striker: PackedFloat64Array, enemy: PackedFloat64Array, rules_epoch: i64) -> i64 {
+        nml_core::combat::striking_bases(&contact_bases(&striker), &contact_bases(&enemy),
+            u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// Who Can Strike in centre space (`nml_core::combat::striking_models`): the striker positions within the epoch's
+    /// reach plus the 1" base-contact allowance of any enemy position. Each side is `[x, y, z]` triplets in world metres;
+    /// an empty side keeps every striker. The table's fallback for models without base shapes reads this.
+    #[func]
+    fn melee_strikers_centre(&self, striker: PackedFloat64Array, enemy: PackedFloat64Array, rules_epoch: i64) -> i64 {
+        let xyz = |p: &PackedFloat64Array| p.as_slice().as_chunks::<3>().0.to_vec();
+        nml_core::combat::striking_models(&xyz(&striker), &xyz(&enemy), u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// Pre-charge / nearest-model distance (`nml_core::combat::charge_from_distance_in`): returns `centre_in` below
     /// `EPOCH_73_V36` or when no live base pair exists (`INF`), else the flat nearest base-edge gap across `a` and `b`.
     #[func]
