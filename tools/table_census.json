@@ -28,9 +28,7 @@
     "melee_charge": [],
     "hit_save_shared": [],
     "dangerous_morale": [],
-    "beats": [
-      "scripts/main.gd:_solo_apply_strafing"
-    ],
+    "beats": [],
     "cast": [],
     "human_cast": [],
     "planner": [],
@@ -456,7 +454,6 @@
       ],
       "adapters": {
         "scripts/main.gd:solo_begin_spot": "rings the core's Precision Spotter answers as pulse rings and target-mode state: the once-per-round gate asks the door spot_round_open, the free-roll branch asks is_core_unit, the candidates come from spot_targets; only the refusal and prompt texts are its own; decides nothing",
-        "scripts/main.gd:_solo_human_strafing": "groups each human unit's drop trails passing CoreActivation.human_strafe_drop_open (NmlCore.human_strafe_drop_open) and hands non-core or table-struck drops to _solo_apply_strafing while leaving core Fire/End strikes untouched; decides nothing",
         "scripts/solo/core_activation.gd:human_strafe_drop_open": "relays the human move-through Strafing drop gate (EPOCH_73_V36, non-AI, > 0.1\") to NmlCore.human_strafe_drop_open; decides nothing",
         "scripts/solo/core_activation.gd:spot_round_open": "relays the once-per-ACTIVATION stamp question to the core door NmlCore.spot_round_open and returns its answer; decides nothing",
         "scripts/solo/core_activation.gd:strafing_pick": "packs living carrier weapons, drop trails and enemy base discs for NmlCore.strafing_pick (sim::strafing_pick) and maps the core's target index back to a GameUnit; decides nothing"
@@ -1082,7 +1079,6 @@
       "scripts/main.gd:_hotseat_rapid_ambush_round_one",
       "scripts/main.gd:_on_battle_log_dropped",
       "scripts/main.gd:_reserve_refusal_text",
-      "scripts/main.gd:_solo_apply_strafing",
       "scripts/main.gd:_solo_apply_surprise_attack",
       "scripts/main.gd:_solo_aura_hero_for_morale",
       "scripts/main.gd:_solo_coordinate_hold_active",
@@ -1310,15 +1306,6 @@
       "scripts/solo/solo_controller.gd:nearest_human_unit",
       "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
     ],
-    "scripts/main.gd:_solo_apply_strafing": [
-      "scripts/main.gd:_solo_activate_one_ai_body",
-      "scripts/main.gd:_solo_pay_dangerous",
-      "scripts/main.gd:_solo_human_strafing",
-      "@beats"
-    ],
-    "scripts/main.gd:_solo_human_strafing": [
-      "scripts/main.gd:_on_units_dropped"
-    ],
     "scripts/main.gd:solo_begin_spot": [
       "scripts/radial_menu_controller.gd:_solo_begin_spot"
     ],
@@ -1398,8 +1385,7 @@
       "scripts/main.gd:_solo_shred_facet_applies"
     ],
     "scripts/main.gd:_solo_stamp_unit_shred": [
-      "scripts/main.gd:_run_ai_shooting",
-      "scripts/main.gd:_solo_apply_strafing"
+      "scripts/main.gd:_run_ai_shooting"
     ],
     "scripts/main.gd:_solo_total_rounds": [
       "scripts/main.gd:_hotseat_end_round",
@@ -1547,7 +1533,6 @@
         "scripts/main.gd:_solo_spot_click": "beats_spot",
         "scripts/radial_menu_controller.gd:_solo_begin_spot": "beats_spot",
         "scripts/main.gd:_on_units_dropped": "beats_strafing",
-        "scripts/main.gd:_solo_human_strafing": "beats_strafing",
         "scripts/main.gd:_solo_start_round_and_open": "beats_round_start"
       },
       "move_tree": {

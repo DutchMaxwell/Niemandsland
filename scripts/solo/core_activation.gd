@@ -2025,7 +2025,7 @@ static func _dangerous_mismatch(unit: GameUnit, dice: int, why: String) -> void:
 
 ## P4.D-37: the activation_level group (core_slice_allow.json): a unit whose rules fire when it moves through an enemy
 ## (a Strafing weapon, Crossing Attack). The core's activation resolves them from the trails it is handed, in its
-## pre-attack slots. Both doors take both: a player's bearer strikes with the activation's Fire / End (`_solo_human_strafing`
+## pre-attack slots. Both doors take both: a player's bearer strikes with the activation's Fire / End (`human_strafing`
 ## leaves a Strafing strike to the core; the table never rolled Crossing Attack for a player's unit).
 const MOVE_THROUGH := ["Strafing", "Crossing Attack"]
 
@@ -5190,6 +5190,51 @@ static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool,
 		_roll_core = ClassDB.instantiate("NmlCore")
 	return _roll_core.action_gate(_rules_profile(gu), AiActRecorder.rules_epoch, action, shoot, can_shoot, with_hold,
 		gu.is_shaken)
+
+
+## The human drop's move-through Strafing path (AIG-G2 R3, EPOCH_73_V36): groups each human unit's
+## eligible drop trails (asking the core door `human_strafe_drop_open`) and resolves the strike from
+## the core receipt (`strafing_pick` / `strafe_receipt`), preserving single-strike core resolution on
+## Fire / End and the shared free-roll handoff.
+static func human_strafing(main, moves: Array) -> void:
+	if main == null or main.solo_controller == null or main.solo_ai_slots.is_empty():
+		return
+	var legs := {}   # unit -> its models' executed paths, as Vector3 legs
+	for mv in moves:
+		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		if unit != null and unit.is_attached() and unit.get_attached_to() is GameUnit:
+			unit = unit.get_attached_to()
+		if unit == null or not human_strafe_drop_open(float((mv as Dictionary).get("inches", 0.0)), main._solo_is_ai_unit(unit)):
+			continue
+		var leg: Array = []
+		for p in (mv as Dictionary).get("path", PackedVector2Array()):
+			leg.append(Vector3((p as Vector2).x, 0.0, (p as Vector2).y))
+		legs[unit] = legs.get(unit, []) + [leg]
+	for unit in legs:
+		while main._solo_tray_busy:
+			if not main.is_inside_tree():
+				return
+			await main.get_tree().process_frame
+		var gu := unit as GameUnit
+		if is_core_unit(main, gu) and session_open(gu.unit_id):
+			if not table_struck(gu):
+				continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
+			note_commit(main, gu, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
+		var pick: Dictionary = strafe_receipt(gu) if table_struck(gu) else {}
+		if pick.is_empty():
+			pick = strafing_pick(main, gu, legs[unit])
+		if pick.is_empty():
+			continue
+		var target := pick.get("target") as GameUnit
+		if target == null or not pick.get("strafe_round") is int or int(gu.unit_properties.get("strafe_round", -1)) == int(pick["strafe_round"]):
+			continue
+		gu.unit_properties["strafe_round"] = pick["strafe_round"]
+		if main.battle_log != null:
+			main.battle_log.log_event(BattleLog.Category.COMBAT,
+				"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
+				str(pick.get("rule_name", "Strafing")), gu.get_name(), target.get_name()], true)
+		note_legacy(main, "ai_strafe", gu, [target], "move_through")
+		main._solo_hand_roll(gu, target, main._solo_free_roll_why(gu, [target]))
 
 
 ## Whether rules 3.6 SHO-16 Cumbersome limits `gu` (only Hold or Advance, no shot after moving): the core's
