@@ -446,6 +446,9 @@ var los_checker: Callable = Callable()
 ## (field-test finding 6: a shooter with a clear per-model line, but a blocked centre-to-centre line, was
 ## wrongly held from firing; finding 2 is the reverse — a blocked line must never fire).
 var unit_los_checker: Callable = Callable()
+## Injected by main: Callable() -> Variant, the board's terrain revision as the sight check reads it. Wired, it lets
+## BattleSim.capture reuse line-of-sight answers across snapshots (los_env_key); unwired (tests, tools) = no reuse.
+var sight_revision: Callable = Callable()
 ## Injected by main (goal 003 P3 — real terrain feeds the shared pure modules):
 ##   terrain_type_at    : Callable(world: Vector3) -> int   (TerrainRules/overlay TerrainType at a point)
 ##   walls_provider     : Callable() -> Array               (world-space [Vector2 a, Vector2 b] wall segments, metres)
@@ -3080,7 +3083,7 @@ func _current_round() -> int:
 func capture_board() -> Dictionary:
 	return BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
 		_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
-		terrain_type_at, int(ai_slot))
+		terrain_type_at, int(ai_slot), los_env_key())
 
 
 ## End-of-game referee via `NmlCore.mission_winner` across all scoring modes (`escort`, `extract`,
@@ -3103,7 +3106,7 @@ func end_verdict(owners: Array, alive1: int, alive2: int) -> String:
 		args["table_d_in"] = table_in.y
 		var st := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
 			_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
-			terrain_type_at, 0)
+			terrain_type_at, 0, los_env_key())
 		if not _core_header_done and bool(core.set_game_header(AiActRecorder._header_line(st, terrain_type_at))):
 			_core_header_done = true
 		if _core_header_done:
@@ -3676,7 +3679,7 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	var _prof_cap_t0 := PhaseTimer.start()
 	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
 		_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
-		terrain_type_at, int(ai_slot))
+		terrain_type_at, int(ai_slot), los_env_key())
 	PhaseTimer.mark("capture", _prof_cap_t0)
 	if act_wall_enabled():
 		_phase_mark("capture", _ph_cap)
@@ -4561,6 +4564,41 @@ func caster_cast_target(unit: GameUnit, from_73_only := false) -> int:
 	return int(caster_casting_net(unit, int(conduit.get("mod", 0)))["target"])
 
 
+func _apply_core_cast_payment(member: GameUnit, cost: int, threshold: int, spell_name: String,
+		boost: int, boost_sources: Array, interference: int, interference_sources: Array) -> String:
+	var payers: Dictionary = {}
+	var order: Array[GameUnit] = [member]
+	for src in boost_sources + interference_sources:
+		var su := (src as Dictionary)["unit"] as GameUnit
+		if su != null and not order.has(su):
+			order.append(su)
+	var tokens: Array = []
+	for u in order:
+		payers[u.unit_id] = u
+		tokens.append([u.unit_id, int(u.casts_current)])
+	var boost_rows: Array = []
+	for src in boost_sources:
+		boost_rows.append([((src as Dictionary)["unit"] as GameUnit).unit_id, int((src as Dictionary)["tokens"])])
+	var interference_rows: Array = []
+	for src in interference_sources:
+		interference_rows.append([((src as Dictionary)["unit"] as GameUnit).unit_id, int((src as Dictionary)["tokens"])])
+	var answer: Dictionary = AiEv.core.cast_payment({
+		"cost": cost, "spell": spell_name, "caster": member.unit_id,
+		"threshold": threshold, "boost": boost, "boost_sources": boost_rows,
+		"interference": interference, "interference_sources": interference_rows,
+		"tokens": tokens, "rules_epoch": AiActRecorder.rules_epoch})
+	if not bool(answer.get("ok", false)):
+		return str(answer.get("why", "payment refused"))
+	for row in answer.get("debits", []):
+		var pair := row as Array
+		var payer := payers.get(str(pair[0])) as GameUnit
+		if payer == null:
+			return "%s is not a payer of this cast" % str(pair[0])
+		payer.spend_caster_points(int(pair[1]))
+		_broadcast_casts(payer)
+	return ""
+
+
 ## The one cast attempt of a single caster member: D3+X over the faction's BOOK-ORDERED spell list,
 ## cycle to the first valid spell (official); target + token economy filled by EV. Returns {} when
 ## the caster holds (no valid spell / no spell data), with the decision recorded either way.
@@ -4714,15 +4752,19 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 				epool += int((h as Dictionary)["tokens"])
 			interference = AiSpell.plan_interference(chosen_ev, epool, boost, priced_target)
 			interference_sources = _draw_aura_tokens(enemy_helpers, interference)
-	# — SPEND (the attempt's cost is paid before the roll — v3.5.1; one try per spell): the caster's
-	#   threshold, the helpers' boost tokens, the enemy's interference tokens. —
+	# — SPEND (GF 3.6.1 pp. 1-2 Caster(X): the attempt's cost is paid before the roll, boost and
+	#   interference in listed order): the rules core rules on the payment and names the debits;
+	#   this caller only applies them to the units and broadcasts each payer. —
 	var tokens_before := member.casts_current
-	member.spend_caster_points(threshold)
-	_broadcast_casts(member)
-	for src in boost_sources + interference_sources:
-		var su := (src as Dictionary)["unit"] as GameUnit
-		su.spend_caster_points(int((src as Dictionary)["tokens"]))
-		_broadcast_casts(su)
+	var refusal := _apply_core_cast_payment(member, threshold, threshold, str(chosen.get("name", "")),
+		boost, boost_sources, interference, interference_sources)
+	if not refusal.is_empty():
+		record_decision({"kind": "cast_skip", "unit": member.get_name(),
+			"rule": "GF 3.6.1 pp. 1-2 Caster(X): the rules core refuses this cast payment",
+			"candidates": candidates_rec, "chosen": "hold tokens", "why": refusal,
+			"data": {"d3": d3, "caster_x": caster_x, "tokens": tokens}})
+		hold_out.append("cast payment refused: %s" % refusal)
+		return {}
 	var p_cast := AiSpell.cast_success_chance(boost, interference, priced_target)
 	var target_names: Array = []
 	for t in chosen_targets:
@@ -5337,8 +5379,7 @@ static func sight_row(model: ModelInstance) -> PackedFloat64Array:
 static func sight_axes_mm(model: ModelInstance) -> Vector2:
 	if model == null or model.unit == null or model.unit.unit_properties == null:
 		return Vector2.ZERO
-	var tough: int = int(model.properties.get("tough", 0)) if model.properties else 0
-	var props: Dictionary = OPRArmyManager.effective_base_props(model.unit.unit_properties, tough)
+	var props := OPRArmyManager.model_base_props(model.unit.unit_properties, model)
 	if not props.get("base_is_oval", false):
 		return Vector2.ZERO
 	return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32)))
@@ -5808,6 +5849,16 @@ static func combined_total(unit: GameUnit) -> int:
 			if h is GameUnit:
 				n += (h as GameUnit).models.size()
 	return n
+
+
+## What _has_los reads outside the units, as BattleSim.capture's line-of-sight cache key: both wired checkers (as ids,
+## never the Callables - the key lives in a static) and the terrain revision. null without a wired terrain revision =
+## no cache, every snapshot asks again.
+func los_env_key() -> Variant:
+	if not sight_revision.is_valid():
+		return null
+	return [unit_los_checker.get_object_id(), unit_los_checker.hash(), los_checker.get_object_id(), los_checker.hash(),
+		sight_revision.call()]
 
 
 ## Line of sight between two units via the injected checker (main wires terrain LOS); no checker = clear.

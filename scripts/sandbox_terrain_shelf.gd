@@ -152,7 +152,7 @@ func _fill_biome_options() -> void:
 	var keep: int = _biome_option.get_selected_id() if _biome_option.selected >= 0 else 0
 	_biome_option.clear()
 	for i in BIOMES.size():
-		var biome: Variant = TableTheme.BIOME_PREFIX.find_key(BIOMES[i]["prefix"])
+		var biome: Variant = ObjectManager.BIOME_PREFIX.find_key(BIOMES[i]["prefix"])
 		if biome == null or GameSystem.offers("biome", str(biome), system):
 			_biome_option.add_item(BIOMES[i]["label"], i)
 	var at := _biome_option.get_item_index(keep)

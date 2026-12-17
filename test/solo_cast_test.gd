@@ -5,8 +5,8 @@ extends GdUnitTestSuite
 ## illegal cast), the deterministic token economy (boost from OTHER friendly casters in 18" LoS;
 ## auto-interference by the defending AI in native both-AI mode), decision records, and a both-AI
 ## arena smoke where a Caster faction actually casts. Uses the REAL committed spell maps
-## (aofs / high_elves — the design-doc reference faction; the skirmish map keeps the 3.5 export, rules 3.6
-## re-exported only the gf and aof maps, so these pick-order pins keep their book).
+## (aofs / high_elves — the design-doc reference faction; all four 3.6.1 maps follow the books,
+## so these pick-order pins keep their book).
 
 const IN2M := 0.0254
 
@@ -63,14 +63,15 @@ func _seed_for_d3(solo: SoloController, want: int) -> void:
 	fail("no seed in 1..63 rolls a D3 of %d" % want)
 
 
-# === The official D3+X pick over the real committed list (aof/high_elves, book order:
-#     Eagle-Eyed Focus(1) · Arcane Blast(1) · Magical Surge(2) · High Tempest(2) ·
-#     Path to Glory(3) · Magic Arrows(3)) ===
+# === The official D3+X pick over the real committed list (aofs/high_elves, 3.6.1 book order:
+#     Path to Glory(1) · Arcane Blast(1) · Eagle-Eyed Focus(2) · High Tempest(2) ·
+#     Magical Surge(3) · Magic Arrows(3)) ===
 
 func test_official_d3x_pick_is_deterministic_and_legal() -> void:
-	# Caster(2) with 2 tokens, one enemy squad ~8" away: EEF/AB (enemy 18"), Magical Surge (friendly
-	# self) and High Tempest (enemy 9") are valid; the 3-token spells are NOT (tokens). The plan must
-	# take the FIRST valid spell of the D3+2 cycle — never an unaffordable or out-of-range one.
+	# Caster(2) with 2 tokens, one enemy squad ~8" away: Path to Glory (friendly self 12"), Arcane
+	# Blast and Eagle-Eyed Focus (enemy 18") and High Tempest (enemy 9") are valid; the 3-token spells
+	# are NOT (tokens). The plan must take the FIRST valid spell of the D3+2 cycle — never an
+	# unaffordable or out-of-range one.
 	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(2)", "Hero", "Tough(3)"])
 	caster.initialize_caster_points()   # casts_per_round = 2, casts_current = 2
 	var enemy := _unit(1, [Vector3(8.0 * IN2M, 0, 0)], "Spears")
@@ -79,8 +80,8 @@ func test_official_d3x_pick_is_deterministic_and_legal() -> void:
 	var plan := solo._plan_member_cast(caster, caster)
 	assert_bool(plan.is_empty()).is_false()
 	# Replicate the official cycle on the known list to derive the expected pick.
-	var names := ["Eagle-Eyed Focus", "Arcane Blast", "Magical Surge", "High Tempest",
-		"Path to Glory", "Magic Arrows"]
+	var names := ["Path to Glory", "Arcane Blast", "Eagle-Eyed Focus", "High Tempest",
+		"Magical Surge", "Magic Arrows"]
 	var valid := [true, true, true, true, false, false]   # 3-token spells unaffordable
 	var expected := ""
 	for idx in AiSpell.official_pick_order(6, d3, 2):
@@ -117,10 +118,10 @@ func test_same_seed_same_cast_plan() -> void:
 
 
 func test_no_valid_spell_holds_tokens() -> void:
-	# 1 token, the only enemy far out of every spell range: the 1-token enemy spells have no target,
-	# the friendly spells cost 2+ — official: "or else don't cast anything". Tokens stay, a
-	# cast_skip record explains why.
-	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(1)"])
+	# 1 token, a book with no friendly spell (3.6.1 aofs/dwarves: its 1-token spells are enemy-only,
+	# max range 18") and the only enemy 30" out: no valid spell — official: "or else don't cast
+	# anything". Tokens stay, a cast_skip record explains why.
+	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(1)"], "aofs", "dwarves")
 	caster.initialize_caster_points()
 	var enemy := _unit(1, [Vector3(30.0 * IN2M, 0, 0)], "FarSpears")
 	var solo := _controller([caster, enemy])
@@ -131,14 +132,14 @@ func test_no_valid_spell_holds_tokens() -> void:
 
 
 func test_an_unpriced_cast_still_happens_and_still_buys_its_coin_flip_token() -> void:
-	# The D5 audit case, on a real board: the only enemy sits 25" away — out of reach of every
-	# damage/debuff spell — so the cycle's only valid picks are the two friendly buffs, whose
-	# effects this EV chain cannot price (0.0). The cast must STILL happen (a 0.0 here means
-	# "not modelled", not "worthless") — and it must still buy the one token that lifts it off the
-	# 4+, which is exactly what the audit found it failing to do.
-	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(3)"])
+	# The D5 audit case, on a real board: the only enemy sits 30" away — out of reach of every
+	# enemy spell (max 24") — so the cycle's only valid picks are the two friendly buffs of 3.6.1
+	# aofs/chivalrous_kingdoms, whose effects this EV chain cannot price (0.0). The cast must STILL
+	# happen (a 0.0 here means "not modelled", not "worthless") — and it must still buy the one
+	# token that lifts it off the 4+, which is exactly what the audit found it failing to do.
+	var caster := _unit(2, [Vector3(0, 0, 0)], "Mage", ["Caster(3)"], "aofs", "chivalrous_kingdoms")
 	caster.initialize_caster_points()
-	var enemy := _unit(1, [Vector3(25.0 * IN2M, 0, 0)], "FarSpears")
+	var enemy := _unit(1, [Vector3(30.0 * IN2M, 0, 0)], "FarSpears")
 	var helper := _unit(2, [Vector3(2.0 * IN2M, 0, 0)], "Adept", ["Caster(2)"])
 	helper.initialize_caster_points()
 	var solo := _controller([caster, enemy, helper])
@@ -534,3 +535,153 @@ func test_a_two_target_spell_keeps_both_fresh_targets() -> void:
 	var report := solo.execute_intent({"unit": caster, "action": AiDecision.Action.HOLD}, {"rule_notes": []})
 	assert_str(report.casts[0].name).is_equal("Holy Rage")
 	assert_array(report.casts[0].targets).contains_exactly_in_any_order([a, b])
+
+
+
+
+func _payment_board(caster_x := 2) -> Array:
+	var caster := _unit(2, [Vector3.ZERO], "Mage", ["Caster(%d)" % caster_x])
+	caster.initialize_caster_points()
+	var helper := _unit(2, [Vector3(2.0 * IN2M, 0, 0)], "Acolyte", ["Caster(3)"])
+	helper.initialize_caster_points()
+	var witch := _unit(1, [Vector3(6.0 * IN2M, 0, 0)], "Witch", ["Caster(2)"])
+	witch.initialize_caster_points()
+	var enemy := _unit(1, [Vector3(8.0 * IN2M, 0, 0), Vector3(8.0 * IN2M, 0, 0.05),
+		Vector3(8.0 * IN2M, 0, 0.10)], "Spears")
+	return [caster, helper, witch, enemy]
+func _payment_request(plan: Dictionary, member: GameUnit, units: Array, before: Dictionary,
+		cost: int, threshold: int) -> Dictionary:
+	var sources := func(key: String) -> Array:
+		var out := []
+		for s in plan.get(key, []):
+			out.append([(s["unit"] as GameUnit).unit_id, int(s["tokens"])])
+		return out
+	return {"cost": cost, "spell": str(plan.get("name", "")), "caster": member.unit_id,
+		"threshold": threshold, "boost": int(plan.get("boost", 0)), "boost_sources": sources.call("boost_sources"),
+		"interference": int(plan.get("interference", 0)), "interference_sources": sources.call("interference_sources"),
+		"tokens": units.map(func(u: GameUnit) -> Array: return [u.unit_id, int(before.get(u.unit_id, 0))])}
+func _live_payment(plan: Dictionary, member: GameUnit) -> Array:
+	var n := int(plan.get("threshold", 0))
+	var out := [[member.unit_id, n]] if n > 0 else []
+	for key in ["boost_sources", "interference_sources"]:
+		for s in plan.get(key, []):
+			out.append([(s["unit"] as GameUnit).unit_id, int(s["tokens"])])
+	return out
+func test_caster_payment_matches_the_live_plan_in_order_and_keeps_pick_and_d3() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var before := {}
+	for u: GameUnit in units:
+		before[u.unit_id] = u.casts_current
+	var plan := solo._plan_member_cast(caster, caster)
+	assert_str(str(plan.get("name", ""))).is_equal("High Tempest")
+	assert_array(_live_payment(plan, caster)).is_equal([["Mage", 2], ["Acolyte", 2], ["Witch", 2]])
+	assert_int((units[1] as GameUnit).casts_current).is_equal(1)
+	var rec := _last_record(solo, "cast")
+	assert_int(int((rec.get("data", {}) as Dictionary).get("d3", 0))).is_equal(2)
+	var answer: Dictionary = AiEv.core.cast_payment(_payment_request(plan, caster, units, before, 2, 2))
+	assert_bool(bool(answer.get("ok", false))).override_failure_message(str(answer)).is_true()
+	assert_array(answer.get("debits", [])).is_equal([["Mage", 2], ["Acolyte", 2], ["Witch", 2]])
+	assert_str(str(_last_record(solo, "cast").get("chosen", ""))).is_equal("High Tempest")
+func test_caster_payment_keeps_a_caster_that_pays_threshold_and_own_boost() -> void:
+	var board := _payment_board(3)
+	var caster := board[0] as GameUnit
+	var units := [caster, board[3]]
+	var solo := _controller(units)
+	_seed_for_d3(solo, 1)
+	var plan := solo._plan_member_cast(caster, caster)
+	assert_str(str(plan.get("name", ""))).is_equal("High Tempest")
+	assert_array(_live_payment(plan, caster)).is_equal([["Mage", 2], ["Mage", 1]])
+	var answer: Dictionary = AiEv.core.cast_payment(
+		_payment_request(plan, caster, units, {"Mage": 3, "Spears": 0}, 2, 2))
+	assert_bool(bool(answer.get("ok", false))).override_failure_message(str(answer)).is_true()
+	assert_array(answer.get("debits", [])).is_equal([["Mage", 2], ["Mage", 1]])
+func test_caster_payment_refuses_over_budget_interference_and_a_free_attempt() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var plan := solo._plan_member_cast(caster, caster)
+	var req := _payment_request(plan, caster, units, {"Mage": 2, "Acolyte": 3, "Witch": 2, "Spears": 0}, 2, 2)
+	for pair in req.tokens:
+		if str(pair[0]) == "Witch":
+			pair[1] = 1
+	var over: Dictionary = AiEv.core.cast_payment(req)
+	assert_bool(bool(over.get("ok", true))).is_false()
+	assert_array(over.get("debits", [])).is_empty()
+	assert_str(str(over.get("why", ""))).contains("Witch holds 1 token(s) but High Tempest asks 2 of it")
+	var free_plan := plan.duplicate()
+	free_plan.merge({"boost": 0, "boost_sources": [], "interference": 0, "interference_sources": []}, true)
+	const PENDING_EPOCH_CAST_UNDERPAID := 160
+	var attempt := _payment_request(free_plan, caster, units, {"Mage": 2, "Spears": 0}, 2, 0)
+	attempt.rules_epoch = PENDING_EPOCH_CAST_UNDERPAID - 1
+	var earlier: Dictionary = AiEv.core.cast_payment(attempt)
+	assert_bool(bool(earlier.get("ok", false))).is_true()
+	assert_array(earlier.get("debits", [])).is_empty()
+	attempt.rules_epoch = PENDING_EPOCH_CAST_UNDERPAID
+	var free: Dictionary = AiEv.core.cast_payment(attempt)
+	assert_bool(bool(free.get("ok", true))).is_false()
+	assert_str(str(free.get("why", ""))).contains("High Tempest costs 2 token(s) but the plan asks 0")
+
+class PaymentProbe extends NmlCore:
+	var answer: Dictionary = {}
+	var requests: Array = []
+	@warning_ignore("native_method_override")
+	func cast_payment(request):
+		requests.append(request.duplicate(true))
+		return answer
+func test_caller_asks_the_core_and_applies_its_payment_debits() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var probe := PaymentProbe.new()
+	probe.answer = {"ok": true, "debits": [["Mage", 2], ["Acolyte", 1], ["Witch", 1]], "why": ""}
+	var real := AiEv.core
+	AiEv.core = probe
+	var plan := solo._plan_member_cast(caster, caster)
+	AiEv.core = real
+	assert_str(str(plan.get("name", ""))).is_equal("High Tempest")
+	assert_array(probe.requests).has_size(1)
+	if probe.requests.is_empty():
+		return
+	var req: Dictionary = probe.requests[0]
+	assert_int(int(req.get("cost", 0))).is_equal(2)
+	assert_str(str(req.get("spell", ""))).is_equal("High Tempest")
+	assert_str(str(req.get("caster", ""))).is_equal("Mage")
+	assert_int(int(req.get("threshold", 0))).is_equal(2)
+	assert_int(int(req.get("boost", 0))).is_equal(2)
+	assert_array(req.get("boost_sources", [])).is_equal([["Acolyte", 2]])
+	assert_int(int(req.get("interference", 0))).is_equal(2)
+	assert_array(req.get("interference_sources", [])).is_equal([["Witch", 2]])
+	assert_array(req.get("tokens", [])).is_equal([["Mage", 2], ["Acolyte", 3], ["Witch", 2]])
+	assert_int(int(req.get("rules_epoch", 0))).is_equal(AiActRecorder.rules_epoch)
+	assert_int(caster.casts_current).is_zero()
+	assert_int((units[1] as GameUnit).casts_current).is_equal(2)
+	assert_int((units[2] as GameUnit).casts_current).is_equal(1)
+func test_caller_holds_tokens_when_the_core_refuses_the_payment() -> void:
+	var units := _payment_board()
+	var caster := units[0] as GameUnit
+	var solo := _controller(units)
+	solo.auto_interference = true
+	_seed_for_d3(solo, 2)
+	var probe := PaymentProbe.new()
+	probe.answer = {"ok": false, "debits": [], "why": "Witch holds 1 token(s) but High Tempest asks 2 of it"}
+	var real := AiEv.core
+	AiEv.core = probe
+	var hold: Array = []
+	var plan := solo._plan_member_cast(caster, caster, hold)
+	AiEv.core = real
+	assert_bool(plan.is_empty()).is_true()
+	assert_array(probe.requests).has_size(1)
+	assert_int(caster.casts_current).is_equal(2)
+	assert_int((units[1] as GameUnit).casts_current).is_equal(3)
+	assert_int((units[2] as GameUnit).casts_current).is_equal(2)
+	assert_array(hold).is_equal(["cast payment refused: Witch holds 1 token(s) but High Tempest asks 2 of it"])
+	var rec := _last_record(solo, "cast_skip")
+	assert_str(str(rec.get("why", ""))).is_equal("Witch holds 1 token(s) but High Tempest asks 2 of it")

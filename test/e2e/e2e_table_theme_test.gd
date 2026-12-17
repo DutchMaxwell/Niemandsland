@@ -1,71 +1,82 @@
 extends GdUnitTestSuite
-## The one-click Ruined Borderland table on the real scenes/main.tscn (5.2b-1): main.apply_table_theme lays the theme
-## out as ONE undo step on the table's history; refused on painted grid terrain (D9), on a table of another size
-## (D11) and once the game is being played. No model downloads in the test (empty model manifest).
+## The ready-made table is gone: no layout picker or map editor entry offers it, and a saved setup or pending
+## table naming it falls back to the auto-generated layout with one log line.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const SETUP_KEY := "niemandsland/pending_table_setup"
+const LAYOUT_KEY := "niemandsland/pending_table_layout"
+const HARNESS_KEY := "niemandsland/harness_mode"
+const REMOVED_LOG := "The Ruined Borderland table was removed; an auto-generated table is used instead."
+const MAX_FRAMES := 900
 
-var _runner: GdUnitSceneRunner
-var _main: Node
-var _root_before: Array
+
+class LineLogger extends Logger:
+	var lines: PackedStringArray = PackedStringArray()
+
+	func _log_message(message: String, _error: bool) -> void:
+		lines.append(message.strip_edges())
+
+
+var _roots: Array
+var _prev: Dictionary = {}
 
 
 func before_test() -> void:
-	E2EBoot.arm_harness_mode()
-	_root_before = E2EBoot.root_children(get_tree())
-	_runner = scene_runner(E2EBoot.MAIN_SCENE)
-	_main = _runner.scene()
-	await _runner.simulate_frames(4)
-	_main.object_manager.solid_models_library().apply_manifest_text("{}")
-	_main.table.setup_table(Vector2(6, 4))
-	_main.terrain_overlay.grid_cells.clear()
+	for key: String in [SETUP_KEY, LAYOUT_KEY, HARNESS_KEY]:
+		_prev[key] = ProjectSettings.get_setting(key, null)
+	ProjectSettings.set_setting(HARNESS_KEY, false)
+	ProjectSettings.set_setting(SETUP_KEY, {"size": Vector2(6, 4), "biome": "urban_ruins"})
+	_roots = E2EBoot.root_children(get_tree())
 
 
 func after_test() -> void:
-	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
-	_main = null
-	_runner = null
+	for key: String in _prev:
+		ProjectSettings.set_setting(key, _prev[key])
+	E2EBoot.free_stray_root_nodes(get_tree(), _roots)
 
 
-func _live() -> int:
-	return ObjectManager.sandbox_pieces(_main.get_tree()).filter(func(n: Node) -> bool:
-		return not bool(n.get_meta("deleted", false))).size()
+func _boot() -> Node:
+	var runner := scene_runner(E2EBoot.MAIN_SCENE)
+	var main: Node = runner.scene()
+	var frames := 0
+	while not main.get_node("UI").visible and frames < MAX_FRAMES:
+		await runner.simulate_frames(10, 100)
+		frames += 10
+	return main
 
 
-func test_the_theme_lays_out_and_one_undo_takes_it_back() -> void:
-	var biome_before: String = _main.table.biome
-	assert_bool(_main.apply_table_theme("ruined_borderland")).is_true()
-	assert_int(_live()).is_equal(14)
-	assert_str(_main.table.biome).is_equal(biome_before)   # S8.1: the theme keeps the table's biome
-	assert_int(TablePaths.of(_main.table).paths.size()).is_equal(3)   # the worn paths (D14)
-	assert_int(TablePaths.of(_main.table).get_child_count()).is_greater(0)
-	_main.undo_manager.undo()
-	assert_int(_live()).is_equal(0)
-	assert_str(_main.table.biome).is_equal(biome_before)
-	assert_int(TablePaths.of(_main.table).paths.size()).is_equal(0)   # the table had none before
+func test_no_layout_picker_or_editor_entry_offers_the_removed_table() -> void:
+	var layout: SetupLayout = auto_free(SetupLayout.new())
+	add_child(layout)
+	layout.set_table(Vector2(6, 4), "gf")
+	assert_bool(layout.offers("theme")).override_failure_message("SetupLayout still offers the removed way").is_false()
+	assert_bool(layout.choose("theme")).override_failure_message("SetupLayout still chooses the removed way").is_false()
+	var step: Control = auto_free((load("res://scripts/setup_layout_step.gd") as GDScript).new())
+	step.size = Vector2(1920, 1080)
+	add_child(step)
+	step.call("setup", layout, ["Grimdark Future", "Urban ruins", "72 × 48 in", "Two players, one screen"])
+	assert_object(step.find_child("Way_theme", true, false)).override_failure_message("a layout card still stands").is_null()
+	var offered: Array = step.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text) \
+		+ step.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	assert_bool(offered.any(func(t: String) -> bool: return t.contains("Ruined Borderland"))) \
+		.override_failure_message("a layout card still names it: %s" % [offered]).is_false()
+	var editor: Control = auto_free((load("res://scenes/map_layout.tscn") as PackedScene).instantiate())
+	add_child(editor)
+	assert_object(editor.find_child("ThemeBorderlandBtn", true, false)).override_failure_message("the editor still has the entry").is_null()
+	var texts: Array = editor.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text) \
+		+ editor.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	assert_bool(texts.any(func(t: String) -> bool: return t.contains("Ruined Borderland"))) \
+		.override_failure_message("the editor still names it").is_false()
 
 
-func test_refused_on_painted_grid_terrain_on_another_size_and_in_play() -> void:
-	_main.terrain_overlay.grid_cells[Vector2i(2, 2)] = TerrainRules.TerrainType.RUINS
-	assert_bool(_main.apply_table_theme("ruined_borderland")).is_false()   # D9
-	_main.terrain_overlay.grid_cells.clear()
-	_main.table.setup_table(Vector2(4, 4))
-	assert_bool(_main.apply_table_theme("ruined_borderland")).is_false()   # D11
-	_main.table.setup_table(Vector2(6, 4))
-	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	assert_bool(_main.apply_table_theme("ruined_borderland")).is_false()   # in play
-	assert_int(_live()).is_equal(0)
-
-
-## D15 (a): a second click on a table that still shows the theme unchanged does nothing (no 14 more hidden pieces,
-## no second undo step); once the theme was undone or the table changed, a click lays it out again.
-func test_reapplying_an_unchanged_themed_table_is_a_no_op() -> void:
-	assert_bool(_main.apply_table_theme("ruined_borderland")).is_true()
-	var children: int = _main.object_manager.get_child_count()
-	assert_bool(_main.apply_table_theme("ruined_borderland")).is_false()
-	assert_int(_main.object_manager.get_child_count()).is_equal(children)
-	assert_int(_live()).is_equal(14)
-	_main.undo_manager.undo()
-	assert_int(_live()).is_equal(0)
-	assert_bool(_main.apply_table_theme("ruined_borderland")).is_true()   # undone: the table changed
-	assert_int(_live()).is_equal(14)
+func test_a_saved_setup_naming_it_falls_back_to_auto_generated_with_one_log_line() -> void:
+	ProjectSettings.set_setting(LAYOUT_KEY, {"theme": "ruined_borderland"})
+	var logger := LineLogger.new()
+	OS.add_logger(logger)
+	var main := await _boot()
+	OS.remove_logger(logger)
+	var matches: Array = Array(logger.lines).filter(func(l: String) -> bool: return l == REMOVED_LOG)
+	assert_int(matches.size()).override_failure_message("log lines:\n%s" % ["\n".join(logger.lines)]).is_equal(1)
+	assert_int(main.map_layout_editor.placed_pieces.size()).override_failure_message("the auto-generated table is empty").is_greater(0)
+	assert_int(main.map_layout_editor.grid_cells.size()).is_greater(0)
+	assert_object(ProjectSettings.get_setting(LAYOUT_KEY, null)).override_failure_message("not cleared").is_null()

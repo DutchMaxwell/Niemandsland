@@ -16,6 +16,7 @@ var _watchers: Dictionary = {}
 var _clearance: ImageTexture
 var _rubble_material: ShaderMaterial
 var _weather_material: ShaderMaterial
+var _weather_material_face_uv2: ShaderMaterial   # the same band on a batched ruin wall (face UV in UV2)
 var _marks: Array[Vector4] = []
 var revision := 0
 var _surface_check := 0.0
@@ -30,6 +31,8 @@ func build(presentation: Node3D,main: Node,size: Vector2) -> void:
 	_rubble_material.set_shader_parameter("earth_tex",presentation._ground.get_shader_parameter("earth_tex"))
 	_weather_material = ShaderMaterial.new()
 	_weather_material.shader = preload("res://shaders/visual/reference_urban_weather.gdshader")
+	_weather_material_face_uv2 = _weather_material.duplicate()
+	_weather_material_face_uv2.set_shader_parameter("face_uv2",true)
 	_timer = Timer.new()
 	_timer.one_shot = true
 	_timer.wait_time = REFRESH_DELAY
@@ -56,6 +59,7 @@ func rebuild_now() -> void:
 	_blockers.clear()
 	_walls.clear()
 	_marks.clear()
+	_keepout = _main.get_node("Table").get_meta("scatter_keepout", Rect2()) if _main.has_node("Table") else Rect2()   # (clear_footprint keeps the rubble off a generated board)
 	var overlay: Node3D = _main.terrain_overlay
 	var roots: Array[Node3D] = [overlay]
 	var monitored: Array[Node3D] = [overlay]
@@ -104,7 +108,7 @@ func rebuild_now() -> void:
 			observer.free()
 			_watchers.erase(id)
 	_clearance = _clearance_texture()
-	for material in [_rubble_material,_weather_material]:
+	for material in [_rubble_material,_weather_material,_weather_material_face_uv2]:
 		material.set_shader_parameter("urban_board_size",_board_size)
 		material.set_shader_parameter("clearance_mask",_clearance)
 		material.set_shader_parameter("clearance_enabled",true)
@@ -193,7 +197,7 @@ func _add_weather(source: Node,rig: Node3D,inverse_owner: Transform3D) -> void:
 		surface.set_meta("urban_cosmetic",true)
 		surface.mesh = source.mesh
 		surface.transform = inverse_owner*source.global_transform
-		surface.material_override = _weather_material
+		surface.material_override = _weather_material_face_uv2 if source.mesh.has_meta(RuinShellBatch.FACE_UV2_META) else _weather_material
 		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rig.add_child(surface)
 	for child in source.get_children():

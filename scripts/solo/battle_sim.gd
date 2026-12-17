@@ -264,10 +264,67 @@ static func _model_kit(m: ModelInstance) -> Dictionary:
 		"wounds_max": int(m.wounds_max)}
 
 
+## Line-of-sight answers kept across snapshots: one decision takes 4-16 snapshots, mostly of an unchanged board, and
+## the opposing-pair matrix was most of its time. A board's answers are reused only under a key holding everything the
+## sight check reads (_los_key); the oldest board goes first. Pure cache: an answer is never recomputed differently.
+const LOS_CACHE_BOARDS := 8   # boards kept (count)
+static var _los_cache := {}
+
+
+## Stamps each unit's opposing-pair `los` matrix, from the cache when `key` (null = no cache) was seen before.
+static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> void:
+	var cached: Variant = _los_cache.get(key) if key != null else null
+	var fresh := {}
+	for k in units:
+		var su: Dictionary = units[k]
+		if cached is Dictionary:
+			su["los"] = ((cached as Dictionary)[k] as Dictionary).duplicate()
+			continue
+		var matrix := {}
+		if not su.get("dormant", false):   # a sleeper neither sees nor is probed
+			for ok in units:
+				var other: Dictionary = units[ok]
+				if not other.get("dormant", false) and int(other["player"]) != int(su["player"]):
+					matrix[ok] = bool(los_of.call(su["unit"], other["unit"]))
+		su["los"] = matrix
+		fresh[k] = matrix.duplicate()
+	if key == null or cached is Dictionary:
+		return
+	if _los_cache.size() >= LOS_CACHE_BOARDS:
+		_los_cache.erase(_los_cache.keys()[0])
+	_los_cache[key] = fresh
+
+
+## The cache key of one board: the checker itself, the caller's environment (the wired checkers and the terrain
+## revision), the rules epoch and EVERY unit - not only a pair's two - because other units' bases block sight
+## (GF/AoF v3.5.1 p.5): its reserve state, joins, Aircraft flag and per standing model the node, place, facing and
+## base. Compared by value (a Dictionary key), so two different boards never share answers. Plain values only: a
+## Callable kept in a static outlives its script at shutdown and corrupts the heap (`los_env` holds ids, no Callables).
+static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -> Array:
+	var board: Array = [los_of.get_object_id(), los_of.get_method(), los_of.hash(), los_env, AiActRecorder.rules_epoch,
+		army.get_instance_id()]
+	for uid in army.game_units:
+		var u: GameUnit = army.game_units[uid]
+		var host: Variant = u.get_attached_to()
+		var heroes: Array = []
+		for h in u.get_attached_heroes():
+			heroes.append(h.get_instance_id() if h != null else 0)
+		var models: Array = []
+		for m in u.get_alive_models():
+			var node: Node3D = (m as ModelInstance).node
+			if node != null and is_instance_valid(node):
+				models.append_array([node.get_instance_id(), node.global_position, node.global_rotation.y,
+					SoloController.model_base_radius_m(m), SoloController.sight_axes_mm(m)])
+		board.append([uid, u.get_instance_id(), SoloController.unit_in_reserve(u),
+			(host as GameUnit).get_instance_id() if host is GameUnit else 0, heroes, SoloController.is_aircraft(u), models])
+	return board
+
+
 static func capture(army: OPRArmyManager, objectives_provider: Callable = Callable(),
 		objective_owner_of: Callable = Callable(), round_no: int = 1,
 		rounds_total: int = 4, cover_of: Callable = Callable(),
-		los_of: Callable = Callable(), terrain_at: Callable = Callable(), viewer: int = 0) -> Dictionary:
+		los_of: Callable = Callable(), terrain_at: Callable = Callable(), viewer: int = 0,
+		los_env: Variant = null) -> Dictionary:
 	var units := {}
 	for uid in army.game_units:
 		var u: GameUnit = army.game_units[uid]
@@ -389,19 +446,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		(units[by_sel[key]]["attached"] as Array).append(k)
 	_stamp_hero_aura(units)
 	if los_of.is_valid():
-		for k in units:
-			var su: Dictionary = units[k]
-			var matrix := {}
-			if su.get("dormant", false):
-				su["los"] = matrix   # a sleeper neither sees nor is probed
-				continue
-			for ok in units:
-				var other: Dictionary = units[ok]
-				if other.get("dormant", false):
-					continue
-				if int(other["player"]) != int(su["player"]):
-					matrix[ok] = bool(los_of.call(su["unit"], other["unit"]))
-			su["los"] = matrix
+		_stamp_los(units, los_of, null if los_env == null else _los_key(army, los_of, los_env))
 	var objectives: Array = []
 	if objectives_provider.is_valid():
 		var objs: Variant = objectives_provider.call()

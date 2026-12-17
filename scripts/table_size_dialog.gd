@@ -184,6 +184,7 @@ func _build_ui() -> void:
 	background.add_child(_margin)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UiMotion.give_lift_room(_scroll)   # the cards and buttons start and end on the scroll's edge
 	_margin.add_child(_scroll)
 	_page = VBoxContainer.new()
 	_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -571,6 +572,7 @@ func _show_state(state: String) -> void:
 		return
 	var values := [_summary.System.text, "" if _no_biome_step() else _summary.Biome.text, _summary.Size.text]   # "": no row
 	_step04 = SetupLayoutStep.new() if state == "layout" else SetupOpponentStep.new()
+	_step04.mouse_filter = Control.MOUSE_FILTER_IGNORE   # the page covers the header: let the way back through
 	_step04.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	get_child(0).add_child(_step04)
 	_step04.connect("create_requested", _confirm)
@@ -882,6 +884,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_on_close()
 		get_viewport().set_input_as_handled()
 	elif visible and event is InputEventKey and event.pressed and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
+		if get_viewport().gui_get_focus_owner() is BaseButton:
+			return   # the focused button takes Enter itself (the way back among them)
 		_confirm()   # creates only when the choice is valid
 		get_viewport().set_input_as_handled()
 
@@ -898,8 +902,8 @@ func _layout(refill := true) -> void:
 	_header.vertical = area.x < 560
 	_title_row.vertical = area.x < 760
 	_footer.vertical = narrow
-	for side in ["left","right"]:
-		_margin.add_theme_constant_override("margin_"+side,padding)
+	for side in ["left","right"]:   # the scroll's lift room (UiMotion.give_lift_room) is part of the padding
+		_margin.add_theme_constant_override("margin_"+side,padding-UiMotion.LIFT_ROOM_X)
 	for side in ["top","bottom"]:
 		_margin.add_theme_constant_override("margin_"+side,20 if compact else 36)
 	_page.add_theme_constant_override("separation",8 if compact else 24)

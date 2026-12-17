@@ -2945,6 +2945,17 @@ impl NmlCore {
         d
     }
 
+    /// Indirect only. The table supplies the final declaration and its legacy movement read.
+    #[func]
+    fn indirect_hold(&self, declared: i64, effective_held: bool, rules_epoch: i64) -> bool {
+        nml_core::unit::indirect_hold(declared, rules_epoch as u32).unwrap_or(effective_held)
+    }
+
+    #[func]
+    fn indirect_uses_declaration(&self, rules_epoch: i64) -> bool {
+        nml_core::acts::rule_on(rules_epoch as u32, nml_core::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD)
+    }
+
     /// Solo Hold instruction on the ordered OPRWeapon objects, before any planner replacement.
     #[func]
     fn solo_hold_instruction(&self, weapons: Variant, reach_in: i64, distance_in: f64, indirect_enabled: bool,
@@ -3088,12 +3099,12 @@ impl NmlCore {
         d
     }
 
-    /// Are the current movers required to Regroup? Same base rows as unit_coherency, but
-    /// the activation's horizontal check uses neither the display's elevation links nor slack.
+    /// Are the current movers required to Regroup? Same base rows and standing heights as unit_coherency, no slack;
+    /// the core reads the elevation links from its elevation epoch only (the table plane below it).
     #[func]
     fn regroup_required(&self, query_json: GString, system: GString, rules_epoch: i64, regiment: bool) -> bool {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
-        let bases = coherency_bases(&q, false);
+        let bases = coherency_bases(&q, true);
         nml_core::coherency::regroup_required(&bases, &system.to_string(), u32::try_from(rules_epoch).unwrap_or(0), regiment)
     }
 
@@ -3527,6 +3538,19 @@ impl NmlCore {
     #[func]
     fn boardgen_layout_themed(&self, seed: i64, theme: GString) -> VarDictionary {
         plain::variant_of(&boardcall::layout_value_themed(seed, &theme.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
+    /// [`boardgen_layout_themed`] as generator `version` made it (the number in a board code, 1 ..= the current one); another
+    /// version gives the current board and the problem "unknown generator version".
+    #[func]
+    fn boardgen_layout_versioned(&self, seed: i64, theme: GString, version: i64) -> VarDictionary {
+        plain::variant_of(&boardcall::layout_value_versioned(seed, &theme.to_string(), version)).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
+    /// [`boardgen_tiers`] as generator `version` made it; its `version` names that version.
+    #[func]
+    fn boardgen_tiers_versioned(&self, seed: i64, theme: GString, version: i64) -> VarDictionary {
+        plain::variant_of(&boardcall::tiers_value_versioned(seed, &theme.to_string(), version)).try_to::<VarDictionary>().unwrap_or_default()
     }
 
     /// Plan step 27-pre P1: the ledges the core plays on for the board of `seed` / `theme` (as
@@ -3969,11 +3993,18 @@ impl NmlCore {
 
     /// Accepted VIP point or nil on cancel, with the defender's default choice. Coordinates in inches.
     #[func]
-    fn vip_setup(&self, defender: i64, start: Vector2, edge: i64, picked: Variant) -> VarDictionary {
+    fn vip_setup(&self, defender: i64, start: Vector2, edge: i64, picked: Variant, board: Vector2) -> VarDictionary {
         let point = |p: Vector2| (p.x as f64, p.y as f64);
-        let setup = nml_core::mission::vip_setup(defender, point(start), edge, picked.try_to::<Vector2>().ok().map(point));
+        let setup = nml_core::mission::vip_setup(defender, point(start), edge, picked.try_to::<Vector2>().ok().map(point), point(board));
         let pos = Vector2::new(setup.pos.0 as f32, setup.pos.1 as f32);
         vdict! { "pos" => pos, "deploy_edge" => setup.deploy_edge, "owner" => setup.owner, "radius_in" => setup.radius_in }
+    }
+
+    #[func]
+    fn vip_walk(&self, pos: Vector3, edge: i64, board: Vector2) -> Vector3 {
+        let [x, y, z] = nml_core::mission::vip_walk(
+            [pos.x as f64, pos.y as f64, pos.z as f64], edge, [board.x as f64, board.y as f64]);
+        Vector3::new(x as f32, y as f32, z as f32)
     }
 
     /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
@@ -4297,6 +4328,39 @@ impl NmlCore {
     fn spell_plan_interference(&self, effect_value: f64, available: i64, boost: i64, base_target: Variant) -> i64 {
         let base_target = cast_base(&base_target);
         nml_core::spell::plan_interference(effect_value, available, boost, nml_core::spell::CAST_BASE_TARGET - base_target)
+    }
+
+    /// GF 3.6.1 pp. 1–2 Caster(X): the ordered cast payment (`spell::cast_payment`) from the spell's actual
+    /// `cost`, `threshold` and boost/interference payers at the requested or header epoch; answers `{"ok", "debits", "why"}`.
+    #[func]
+    fn cast_payment(&self, request: VarDictionary) -> VarDictionary {
+        let reply = |ok: bool, debits: Vec<(String, i64)>, why: String| {
+            let mut out = VarDictionary::new();
+            out.set("ok", ok);
+            out.set("debits", &debits.into_iter().map(|(k, n)| {
+                let mut pair = VarArray::new();
+                pair.push(&GString::from(&k));
+                pair.push(n);
+                pair.to_variant()
+            }).collect::<VarArray>());
+            out.set("why", &GString::from(&why));
+            out
+        };
+        let num = |k: &str| request.get(k).map_or(0, |v| plain::int(&v));
+        let (Some(tokens), Some(bs), Some(ins)) = (
+            actcall::payers_of(request.get("tokens")),
+            actcall::payers_of(request.get("boost_sources")),
+            actcall::payers_of(request.get("interference_sources")),
+        ) else { return reply(false, Vec::new(), "tokens/sources is not a payer list".into()) };
+        let caster = plain::text(&request.get("caster").unwrap_or_default());
+        let rules_epoch = request.get("rules_epoch").map_or_else(
+            || self.header.as_ref().map_or(nml_core::acts::CURRENT_RULES_EPOCH, |h| h.knobs.rules_epoch),
+            |v| u32::try_from(plain::int(&v)).unwrap_or(0));
+        match nml_core::spell::cast_payment(num("cost"), &caster, num("threshold"), num("boost"), &bs,
+            num("interference"), &ins, rules_epoch, |key| tokens.iter().find(|(k, _)| k == key).map(|(_, n)| *n)) {
+            Ok(debits) => reply(true, debits, String::new()),
+            Err(err) => reply(false, Vec::new(), err.message(&plain::text(&request.get("spell").unwrap_or_default()), str::to_string)),
+        }
     }
 
     // ------------------------------------------------------------ combat primitives --

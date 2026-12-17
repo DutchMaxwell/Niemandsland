@@ -73,7 +73,7 @@ fn texts_of(v: Option<Variant>) -> Option<Vec<String>> {
 }
 
 /// A cast's payers, `[[unit key, tokens]..]` in spend order: absent = none, any other shape is not understood.
-fn payers_of(v: Option<Variant>) -> Option<Vec<(String, i64)>> {
+pub(crate) fn payers_of(v: Option<Variant>) -> Option<Vec<(String, i64)>> {
     v.map_or(Some(Vec::new()), |v| list_of(&v)?.iter().map(|p| match list_of(p)?.as_slice() { [k, n] => Some((k.try_to::<GString>().ok()?.to_string(), plain::int(n))), _ => None }).collect())
 }
 

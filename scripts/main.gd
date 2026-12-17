@@ -198,6 +198,7 @@ var _net_join_url_input: LineEdit = null
 
 # In-game chat + roster (built at runtime; visible only during a session).
 var _chat_panel: PanelContainer = null
+var _chat_dock: ChatDock = null   # keeps the chat beside the side menu (#5096)
 var _chat_log_scroll: ScrollContainer = null
 var _chat_log_vbox: VBoxContainer = null
 var _chat_input: LineEdit = null
@@ -500,7 +501,8 @@ var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed de
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
 var _roll_off_button: Button = null   # a hand-placed online table's "Roll off" (the guided solo flow has its own on the strip)
-var _roll_off: DeploymentRollOff = null   # the online roll-off's wire half, built on first use (_roll_off_wire)
+var _roll_off: DeploymentRollOffFlow = null   # the online roll-off's wire half, built on first use (_roll_off_wire)
+var _roll_off_table: DeploymentRollOffTable = null   # this table's die display/log/apply half of the roll-off
 
 # Player Presence System
 var _remote_cursors: Dictionary = {}  # peer_id -> RemoteCursor node
@@ -866,9 +868,6 @@ func _ready() -> void:
 	map_layout_editor.layout_updated.connect(_on_map_layout_updated)
 	map_layout_editor.deployment_type_changed.connect(_on_deployment_type_changed)
 	map_layout_editor.objectives_changed.connect(_on_objectives_changed)
-	map_layout_editor.theme_requested.connect(func(theme_id: String) -> void:
-		if apply_table_theme(theme_id):
-			map_layout_editor._on_close_pressed())   # close the editor so the laid-out table shows
 	map_layout_editor.system_requested.connect(func(id: String) -> void:
 		set_table_system(id, "the map editor")
 		_update_system_chip())   # a refusal puts the row back on the real system
@@ -1460,6 +1459,7 @@ func _solo_ensure_playing_phase() -> void:
 			and "game_phase" in opr_army_manager and int(opr_army_manager.game_phase) == 0:
 		_solo_log_scout_deployment()
 		opr_army_manager.start_game()
+		sync_scout_phase_overlay()
 		_solo_run_redeployment()
 		if not solo_ai_slots.is_empty():   # G4R6 R22: round 1's Growth sweep; the core names its moment (EPOCH_136)
 			if SoloController.opening_growth_after_arrivals():
@@ -2632,7 +2632,7 @@ func _solo_relic_drop_timeout(gen: int) -> void:
 
 ## D10a: round start of a mission with a mobile (VIP) marker. While the DEFENDER controls it, it
 ## moves up to 12": a human defender clicks the point (the relic-drop click flow, 12" reach), the AI
-## and a skipped prompt take R10a (the rules core's `vip_walk_z`). The attacker holding it = no move.
+## and a skipped prompt take R10a (the rules core's `vip_walk`). The attacker holding it = no move.
 func _solo_mobile_marker_round_start() -> void:
 	if terrain_overlay == null or not SoloController.mission_roles.has("defender"):
 		return
@@ -2648,8 +2648,7 @@ func _solo_mobile_marker_round_start() -> void:
 				bool(mk.get("destroyed", false)), edge, int(owners[i]), attacker)):
 			continue   # the rules core names the markers that walk (mission::marker_walks)
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
-		var depth_in: float = table.table_size.y * 12.0
-		var to := Vector3(from.x, from.y, float(ClassDB.instantiate("NmlCore").call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
+		var to: Vector3 = CoreActivation.rules_core().vip_walk(from, edge, table.table_size * 12.0)
 		var entry := {"move": true, "index": i, "default": to, "centre": from, "radius": 0.0,
 			"placer": "P%d" % defender}
 		if human_moves:
@@ -2931,7 +2930,7 @@ func _solo_vip_setup() -> void:
 	var defender := int(SoloController.mission_roles.get("defender", 0))
 	if solo_controller != null and defender == solo_controller.human_slot and not _solo_batch \
 			and not _solo_both_ai and map_layout_editor != null:
-		# Maintainer choice B: the Map Tool shades both 6" edge bands, ONE click picks the spot.
+		# Maintainer choice B: the Map Tool shades all four 6" edge bands, ONE click picks the spot.
 		_solo_vip_pick = {"spot": null}
 		_on_map_layout_pressed()
 		map_layout_editor.begin_vip_pick()
@@ -2944,7 +2943,7 @@ func _solo_vip_setup() -> void:
 func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked)
+	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked, table.table_size * 12.0)
 	var pos: Vector2 = setup.pos
 	SoloController.mission_markers = SoloController.marker_metadata(spec)
 	for mk in SoloController.mission_markers:
@@ -2952,8 +2951,9 @@ func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	terrain_overlay.update_objectives([Vector3(pos.x, 0.0, pos.y) * SoloController.INCHES_TO_METERS], [setup.owner])
 	_solo_sync_relic_map()
 	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, setup.radius_in))
+	var gaps: Vector2 = table.table_size * 6.0 - pos.abs()
 	_log_rule_event(BattleLog.Category.GENERAL, MissionCatalog.vip_text("set") % [
-		_solo_player_label(setup.owner), table.table_size.y * 6.0 - absf(pos.y)], true)
+		_solo_player_label(setup.owner), minf(gaps.x, gaps.y)], true)
 
 
 ## The human defender's click: the spot is taken, the Map Tool closes, and the close handler applies it.
@@ -3881,6 +3881,8 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# already judges real heights here — and keeps the per-model reading NML-967 insisted on.
 		solo_controller.unit_los_checker = func(s: GameUnit, t: GameUnit) -> bool:
 			return _solo_sighted_count(s, t, SOLO_LOS_UNBOUNDED_RANGE_IN) > 0
+		solo_controller.sight_revision = func() -> Array:   # the AI's snapshots reuse sight answers until this moves
+			return [terrain_overlay.get_instance_id(), terrain_overlay.sight_revision()] if terrain_overlay != null else []
 		# Real terrain / walls / objectives feed the shared pure modules (decide_solo, MovementPlanner,
 		# TerrainRules) — goal 003 P3. Each is a graceful no-op when the overlay is absent.
 		# (The overlay already reads the free shelf pieces: wired at game start, NML-001.)
@@ -4035,8 +4037,8 @@ func _on_solo_deploy_pressed() -> void:
 		"Roll off", _solo_deploy_roll_off)
 
 
-## The player pressed "Roll off": both dice land in the tray, the result goes to the battle log, and the winner
-## picks a side as before. The core rolls on the stream it seeds from seed + 7 (same dice) and names the winner.
+## The player pressed "Roll off": their die lands in the tray and logs; after a short beat NACHTMAHR's die lands
+## and logs too, then the core's winner of that pair decides. A tie asks for another press and rolls the next pair.
 func _solo_deploy_roll_off() -> void:
 	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff":
 		return   # a second press, or no guided deployment waiting
@@ -4044,35 +4046,34 @@ func _solo_deploy_roll_off() -> void:
 	_solo_deploy_ui_hide()
 	var seed_value := int(_solo_deploy_fsm["seed"])
 	var r := DeploymentRollOff.from_seed(seed_value + 7)
-	var you_roll: int = r["a"]
-	var ai_roll: int = r["b"]
-	var winner_is_ai := int(r["winner"]) == 2   # "b" is NACHTMAHR's die
-	await _roll_off_show(you_roll, ai_roll, r["ties"], "you", "NACHTMAHR")
+	var p := DeploymentRollOffTable.outcome(r["pairs"], int(r["winner"]), int(_solo_deploy_fsm.get("roll_off_attempt", 0)))
+	var you_roll := int(p["a"])
+	var ai_roll := int(p["b"])
+	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: you roll a %d." % you_roll, false)
+	_roll_off_show_faces([you_roll], "Roll-off: you roll a %d" % you_roll)
+	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: NACHTMAHR rolls a %d." % ai_roll, true)
+	_roll_off_show_faces([you_roll, ai_roll], "Roll-off: you %d — NACHTMAHR %d%s" % [you_roll, ai_roll, " (tie, roll again)" if bool(p["tie"]) else ""])
+	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	if bool(p["tie"]):
+		_solo_deploy_fsm["roll_off_attempt"] = int(p["attempt"]) + 1
+		_solo_deploy_fsm["phase"] = "rolloff"
+		_solo_deploy_ui_show("Tie %d:%d — both roll again. Roll higher to choose a table edge. %s" % [you_roll, ai_roll, _solo_deploy_first_hint()], "Roll again", _solo_deploy_roll_off)
+		return
+	var winner_is_ai := int(p["winner"]) == 2   # "b" is NACHTMAHR's die
 	_solo_deploy_fsm["phase"] = "side"
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.GENERAL,
-			"Deployment roll-off: you %d — NACHTMAHR %d. The winner chooses a table edge. %s (%s) [seed %d]" % [
-			you_roll, ai_roll, _solo_deploy_first_hint("They deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
+	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", you_roll, ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
 	if winner_is_ai:
-		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural
-		# setup; objectives sit centre-line, so the edges are near-symmetric).
-		# NACHTMAHR won: it leaves the player his own drawn zone and takes the opposite one.
+		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural setup).
 		var ai_neg_z := not _solo_human_zone_is_neg_z()
 		if _solo_mission_has_roles():
 			_solo_roles_set(solo_controller.ai_slot, SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)))
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"NACHTMAHR wins %d:%d — it takes the far edge. %s" % [ai_roll, you_roll,
-				_solo_deploy_first_hint("NACHTMAHR deploys first.")], true)
 		await _solo_deploy_begin_side(ai_neg_z)
 	elif _solo_mission_has_roles():
-		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll],
-			"Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll),
-			"Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
+		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll], "Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll), "Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
 	else:
 		_solo_deploy_side_prompt(you_roll, ai_roll)
-
 
 ## NML-1010 D2a: the human roll-off winner picked a role; the zone choice follows as usual.
 func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int) -> void:
@@ -4968,9 +4969,9 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 	if stage == "scout" and str(f.get("phase", "main")) == "main":   # adapter: the core began the Scout stage
 		f["phase"] = "scout"
 		f["human_out"] = false   # adapter: an "I am out" holds for one stage (the core's rule)
+		sync_scout_phase_overlay()
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			battle_log.log_event(BattleLog.Category.GENERAL, "SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	if stage == "done":
 		return true
 	if ai_named:   # adapter: the named side's turn
@@ -5196,7 +5197,10 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
 		return
-	if bool(report.get("moved", false)) and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
+	var held := not bool(report.get("moved", false))
+	var indirect_held := CoreActivation.indirect_hold(int(report.get("action", -1)), held)
+	var granted := CoreActivation.indirect_uses_declaration() and CoreActivation.indirect_granted(unit, null)
+	if not indirect_held and not granted and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
 			and not CoreActivation.indirect_waives(unit, false, true):
 		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
@@ -5207,7 +5211,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	for shot in shots:
 		var overlay: int = AiTargeting.weapon_overlay((shot["profile"] as Dictionary).get("rules", []))
 		var tgt: GameUnit = _solo_pick_overlay_target(shot["member"], overlay, float(shot["reach"]), shot["profile"] as Dictionary,
-			not bool(report.get("moved", false)))
+			held, indirect_held, granted)
 		if tgt == null:
 			continue
 		if unshootable.has(tgt.unit_id):
@@ -5436,12 +5440,12 @@ func _solo_log_limited_spent(notices: Dictionary) -> void:
 ## pairs they cleared), the bearer-gated attack report (NML-1025) and the living bearers. From EPOCH_73_V36
 ## the volley reads it ONCE per shot before the first die (all weapons fire together); before, per shot.
 func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Dictionary, target: GameUnit,
-		granted_indirect: bool, moved: bool = false) -> Dictionary:
+		granted_indirect: bool, indirect_held: bool = true) -> Dictionary:
 	var pairs: Array = []
 	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
 	var indirect := bool(profile.get("indirect", false))
 	# Skip gathering the chain's live profiles when the core cannot use the native waiver.
-	var waiver := CoreActivation.indirect_waives(member, not moved, true) if indirect else false
+	var waiver := CoreActivation.indirect_waives(member, indirect_held, true) if indirect else false
 	var waive_los := bool(CoreActivation.rules_core().profile_waives_sight(
 		indirect, waiver, granted_indirect, CoreActivation.indirect_granted(null, target)))
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
@@ -6157,7 +6161,7 @@ func _solo_refresh_caster_markers() -> void:
 ## target is valid when at least one of the shooting member's models has range + LOS to one of its
 ## models); attached heroes are never separate targets (they are part of their host unit). Null when
 ## nothing is valid.
-func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: float, profile: Dictionary = {}, held: bool = true) -> GameUnit:
+func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: float, profile: Dictionary, held: bool, indirect_held: bool, granted := false) -> GameUnit:
 	if opr_army_manager == null or solo_controller == null:
 		return null
 	var from := solo_controller.unit_centre(attacker)
@@ -6178,7 +6182,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# or shrouded unit next to it may not be.
 		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
-				and CoreActivation.indirect_waives(attacker, held, true)) or CoreActivation.indirect_granted(null, hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
+				and CoreActivation.indirect_waives(attacker, indirect_held, true)) or granted or CoreActivation.indirect_granted(null, hu)) <= 0:
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
 		var dist := MoveIntent.distance_inches(from, solo_controller.unit_centre(hu))
 		var holder: GameUnit = CoreActivation.chain_holder(hu)   # G4-T2: cover and Armor(X) read the member holding the models
@@ -9177,7 +9181,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 				"Auto: %s's charge falls short (%.1f\")" % [unit.get_name(), gap_in], true)
 		await _solo_complete_human_attack(unit)
 	elif bool(report.get("can_shoot", false)):
-		await _run_human_attack(unit, target, false, true)
+		await _run_human_attack(unit, target, false, true, verb)
 	# Automodus 1.8d/1.8f: a point move has no target, so the unit picks its shot now (after an Advance always,
 	# after a Rush with Quick Shot); the pick completes the activation.
 	elif point == null or not _solo_open_shot_pick(unit, verb):
@@ -9195,7 +9199,7 @@ func _solo_preview_for(unit: GameUnit, verb: int, target: GameUnit, point: Varia
 	var probe := func(report: Dictionary) -> Array:
 		var pairs: Array = []
 		if bool(report.get("can_shoot", false)):
-			_solo_volley_sighted(unit, target, pairs)
+			_solo_volley_sighted(unit, target, pairs, false, null, verb)
 		return pairs.map(func(p: Array) -> Dictionary: return {"from": p[0], "to": p[1]})
 	return solo_controller.preview_intent(intent, probe)
 
@@ -10124,8 +10128,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 		hold = hold or bool(shot.get("hold_lost", false))
 	if reach >= 0.0 and dist > reach:
 		return "out of range (%.1f\" edge to edge > %d\"%s)" % [dist, int(reach), (" — " + cut) if cut != "" else ""]
-	return "no model has line of sight" + (" (Indirect needs Hold: the unit moved this round)" if hold else "") \
-		+ _solo_los_refusal_detail(attacker, target)
+	var reason := " (Indirect needs a declared Hold)" if CoreActivation.indirect_uses_declaration() else " (Indirect needs Hold: the unit moved this round)"
+	return "no model has line of sight" + (reason if hold else "") + _solo_los_refusal_detail(attacker, target)
 
 
 ## #205 — WHO blocks (community: a rules-correct refusal read as a bug because nothing named
@@ -10361,7 +10365,8 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 		return _solo_combined_alive(attacker) if legal.has(hovered) else 0
 	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
 	return _solo_sighted_count(attacker, hovered, rng_in,
-		CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true))
+		_solo_volley_indirect(attacker, hovered, int(_solo_target_mode.get("auto_verb", -1))) \
+			if CoreActivation.indirect_uses_declaration() else CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true))
 
 
 ## Resolve the player's declared attack — the mirror of the AI flow: your groups (unit + heroes, own
@@ -10526,7 +10531,7 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 	return starts
 
 
-func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false) -> void:
+func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, declared := -1) -> void:
 	if attacker == null or target == null or dice_roller_control == null:
 		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
@@ -10538,7 +10543,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if melee:
 		handled = await CoreActivation.human_charge(self, attacker, target, auto)
 	else:
-		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto)
+		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto, declared)
 	var outcome: Dictionary = CoreActivation.rules_core().human_attack_outcome(
 		melee, handled, CoreActivation.last_target == target)
 	if outcome.hold_charge:
@@ -10712,16 +10717,19 @@ func drag_line_to(unit: GameUnit, enemy: GameUnit, cache: Dictionary) -> Variant
 ## line. `pairs_out` collects each counted model's [shooter_pos, target_pos] (the landing preview's lines).
 ## Step 2.3a (the drag lines' yes/no): `first_hit` and shared `blockers` pass through to _solo_sighted_count.
 func _solo_volley_sighted(attacker: GameUnit, target: GameUnit, pairs_out = null, first_hit := false,
-		blockers = null) -> int:
+		blockers = null, declared := -1) -> int:
 	return _solo_sighted_count(attacker, target, AiArchetype.max_range_inches(_solo_all_weapons(attacker)),
-		_solo_volley_indirect(attacker, target), pairs_out, first_hit, blockers)
+		_solo_volley_indirect(attacker, target, declared), pairs_out, first_hit, blockers)
 
 
 ## The volley's Indirect waiver (#182): an Indirect gun the unit may fire blind, or the target's
 ## Indirect Mark — the sight test goes, the range gate stays.
-func _solo_volley_indirect(attacker: GameUnit, target: GameUnit) -> bool:
-	return CoreActivation.indirect_waives(attacker, _solo_unit_held(attacker), true) \
-		or CoreActivation.indirect_granted(null, target)   # wave 6 — the Indirect Mark's once-grant
+func _solo_volley_indirect(attacker: GameUnit, target: GameUnit, declared := -1) -> bool:
+	if declared < 0 and object_manager != null and CoreActivation.indirect_uses_declaration():
+		declared = CoreActivation.human_shot_mode(self, attacker)
+	var held := CoreActivation.indirect_hold(declared, _solo_unit_held(attacker))
+	return CoreActivation.indirect_waives(attacker, held, true) \
+		or CoreActivation.indirect_granted(attacker if CoreActivation.indirect_uses_declaration() else null, target)   # wave 6 — the Indirect Mark's once-grant
 
 
 ## Mark a unit (and its attached heroes — they fought too) Fatigued after its first melee this round
@@ -11832,58 +11840,6 @@ func _capture_bug_report() -> void:
 		_show_toast("📸 Bug report saved to your Desktop: %s" % path.get_file())
 
 
-var _theme_action: TableTheme.ThemeAction = null   # the last theme laid out on this table
-
-
-## One-click table theme (S5, maintainer 05.10.: an entry in the map editor). Refused on a table of another size
-## (lead D11; the editor greys the entry out too), on painted grid terrain (D9) and once the game is being played;
-## otherwise the theme replaces the free pieces, sets the biome and the evening light, reaches the other table and is
-## ONE step on the table's undo history.
-func apply_table_theme(theme_id: String) -> bool:
-	var theme := TableTheme.load_theme(theme_id)
-	if theme == null:
-		return false
-	if not theme.fits(table.table_size):
-		_show_toast("%s needs a %d x %d ft table" % [theme.label, int(theme.table_feet.x), int(theme.table_feet.y)])
-		return false
-	var in_the_way := theme.models_in_the_way(get_tree())
-	if in_the_way > 0:   # lead D16: never move models, their positions are rules
-		_show_toast("%d %s where the theme would place terrain - clear %s first" % [in_the_way,
-			"model stands" if in_the_way == 1 else "models stand", "it" if in_the_way == 1 else "them"])
-		return false
-	if terrain_overlay != null and terrain_overlay.grid_cells.values().any(func(v: Variant) -> bool: return int(v) != 0):
-		_show_toast("Clear the grid terrain first, then apply %s" % theme.label)
-		return false
-	if _theme_action != null and _theme_action.is_current(object_manager):   # D15 a: no 14 more hidden pieces
-		_show_toast("%s is already laid out" % theme.label)
-		return false
-	var action := theme.apply(object_manager, {
-		"started": func() -> bool:
-			return opr_army_manager != null and int(opr_army_manager.game_phase) == OPRArmyManager.GamePhase.PLAYING,
-		"biome_get": func() -> String: return table.biome,
-		"biome_set": func(b: String) -> void: table.set_biome(b),
-		"mood_get": func() -> String: return str(atmosphere_controller.get_current_atmosphere()),
-		"mood_set": func(m: String) -> void: atmosphere_controller.choose_atmosphere(m),
-		"relayout": _redress_table_layout,
-		"paths_get": func() -> Array: return TablePaths.of(table).paths,   # the worn paths (D14)
-		"paths_set": func(p: Array) -> void: TablePaths.of(table).set_paths(p),
-		"net": network_manager})
-	if action == null:
-		_show_toast("Table themes can only be applied before the game starts")
-		return false
-	action.peer_id = network_manager.get_my_peer_id() if network_manager else 0
-	_theme_action = action
-	if undo_manager != null:
-		undo_manager.push(action)
-	_show_toast("%s laid out - Ctrl+Z puts the old table back" % theme.label)
-	return true
-
-
-func _redress_table_layout() -> void:
-	if _table_biome_presenter != null:
-		_table_biome_presenter.request_rebuild("layout")
-
-
 ## Brief, non-blocking on-screen message that auto-fades (there was no toast system before).
 func _show_toast(text: String) -> void:
 	_drag_advice_unit = null
@@ -12319,6 +12275,10 @@ func _on_clear_all() -> void:
 
 func _do_clear_all() -> void:
 	object_manager.clear_all_objects()
+	_solo_deploy_fsm = {}
+	if terrain_overlay != null:
+		terrain_overlay.clear_scout_phase_overlay()
+	sync_scout_phase_overlay()
 	_clear_dice_log()
 	_solo_game_finished = false
 	_update_round_button()  # clear_all_objects() resets the round to 1
@@ -12808,6 +12768,8 @@ func _on_hamburger_pressed() -> void:
 			left_panel_scroll.visible = true
 		var seconds := 0.2 * (1.0 - left_panel_scroll.modulate.a)
 		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 1.0, seconds)
+		if _chat_dock != null:
+			_chat_dock.slide(_menu_fade, true, seconds)
 		_menu_fade.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
 		hamburger_button.text = "×"   # U+00D7: Inter (the UI font) has no U+2715 — it drew a hex box
 	else:
@@ -12816,6 +12778,8 @@ func _on_hamburger_pressed() -> void:
 		# for 0.15 s — a click on the closing menu went through to the table.
 		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15 * left_panel_scroll.modulate.a)
+		if _chat_dock != null:
+			_chat_dock.slide(_menu_fade, false, 0.15 * left_panel_scroll.modulate.a)
 		_menu_fade.tween_callback(func(): left_panel_scroll.visible = false)
 		hamburger_button.text = "☰"
 
@@ -13095,7 +13059,7 @@ func _update_movement_cap_display() -> void:
 	_refresh_movement_cap_row()
 
 
-## One-core P3 step 31 (O1/O2, O18 (a)): one selected move-path unit that is not activated has no Off on its selector, and
+## Except for Indirect shooters who can declare Hold, one unactivated move-path unit has no Off on its selector, and
 ## an Off selector becomes Advance (a Rush or Charge picked after the Start stays). Every other selection, and the flag
 ## off: Off shown, nothing changed (today's row). Runs on every selection change, from the display update and from
 ## CoreActivation's open and close (the row cannot decide at build time: the AI seat exists only after _ready). The display
@@ -13107,7 +13071,7 @@ func _refresh_movement_cap_row(_selected: Array = []) -> void:
 	_refreshing_cap_row = true
 	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
 	var on_path: bool = units.size() == 1 and not (units[0] as GameUnit).is_activated \
-		and CoreActivation.on_move_path(self, units[0])
+		and CoreActivation.on_move_path(self, units[0]) and not CoreActivation.can_select_hold(units[0])
 	(off as Button).visible = not on_path
 	if on_path and object_manager._movement_cap == ObjectManager.MovementCap.OFF:
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
@@ -14610,14 +14574,12 @@ func _build_chat_panel() -> void:
 	_chat_panel = PanelContainer.new()
 	_chat_panel.name = "ChatPanel"
 	HouseStyle.apply(_chat_panel)   # the house window (maintainer D98 = a); no corner brackets
-	# Docked bottom, just right of the LeftPanelScroll column and
-	# left of the bottom-right DiceRollerPanel, so it overlaps neither.
+	# Docked bottom-left; ChatDock slides it right of the LeftPanelScroll column while the menu is open
+	# and keeps it left of the bottom-right DiceRollerPanel, so it overlaps neither.
 	_chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_chat_panel.anchor_top = 1.0
 	_chat_panel.anchor_bottom = 1.0
-	_chat_panel.offset_left = left_panel_scroll.offset_right + 10
-	_chat_panel.offset_top = -310
-	_chat_panel.offset_right = _chat_panel.offset_left + 340
+	_chat_panel.offset_top = -310   # left and right: ChatDock
 	_chat_panel.offset_bottom = -10
 	_chat_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_chat_panel.visible = false
@@ -14655,6 +14617,7 @@ func _build_chat_panel() -> void:
 	vbox.add_child(_chat_input)
 
 	$UI/HUD.add_child(_chat_panel)
+	_chat_dock = ChatDock.new(_chat_panel, left_panel_scroll, _dice_panel)
 
 
 ## Show/hide the chat panel and refresh the roster on a session transition.
@@ -15532,6 +15495,7 @@ func _on_load_completed(object_count: int) -> void:
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	var reply := _solo_loaded_reply(restart, restart_id)
@@ -15688,7 +15652,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_correct_activated(self, payload, _from_peer)   # step 52: a correction, never a new activation
 	elif type == "vfx_cue" and payload is Dictionary:
 		_vfx_draw(payload, _from_peer)
-	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_RESULT:
+	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
+			or type == DeploymentRollOff.CMD_RESULT:
 		_roll_off_wire().on_command(type, payload, _from_peer)
 	elif type == "session_ended":
 		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
@@ -15933,6 +15898,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	save_manager._deserialize_game_state(state.get("game_state", {}))
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 
 	# Restore marker visualizations (fatigue, shaken, wounds) + AoF:R regiment trays.
@@ -17652,6 +17618,42 @@ func _deployment_gate_refuses_start() -> bool:
 	return true
 
 
+## Issue #4645 (Part 1/2): sync the Scout deployment phase overlay from the existing rules-core legality queries.
+## Active only during DEPLOYMENT in the Scout stage: shows the player's own zone extended by NmlCore.scout_band's
+## band_in plus red base-edge exclusion rings (gap_in) around on-table non-Scout enemy units; clears at phase end.
+func sync_scout_phase_overlay() -> void:
+	if terrain_overlay == null or not terrain_overlay.has_method("show_scout_phase_overlay"):
+		return
+	var in_deploy := opr_army_manager != null and int(opr_army_manager.game_phase) == OPRArmyManager.GamePhase.DEPLOYMENT
+	var is_scout_stage := str(_solo_deploy_fsm.get("phase", "")) == "scout"
+	if not in_deploy or not is_scout_stage or opr_army_manager == null:
+		terrain_overlay.clear_scout_phase_overlay()
+		return
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var sb: Dictionary = core.call("scout_band", AiActRecorder.rules_epoch)
+	var band_in := float(sb.get("band_in", 9.0))
+	var gap_in := float(sb.get("gap_in", 9.0))
+	var own_neg_z := _solo_human_zone_is_neg_z()
+	var human_slot: int = solo_controller.human_slot if solo_controller != null else 1
+	var enemy_slot: int = 3 - human_slot
+	var trect := _table_rect()
+	var enemy_shapes: Array = []
+	if gap_in > 0.0:
+		for e in opr_army_manager.get_game_units_for_player(enemy_slot):
+			var eu := e as GameUnit
+			if eu == null or eu.get_alive_count() <= 0 or _unit_is_off_table(eu, trect):
+				continue
+			if bool(eu.unit_properties.get("ambush_reserve", false)) or bool(eu.unit_properties.get("mission_reserve", false)):
+				continue
+			if bool(core.call("deploy_scout", BattleSim._unit_profile(eu))):
+				continue
+			for m in eu.get_alive_models():
+				var shape := SeparationChecker.shape_for_model(m as ModelInstance)
+				if shape != null:
+					enemy_shapes.append(shape)
+	terrain_overlay.show_scout_phase_overlay(own_neg_z, band_in, gap_in, enemy_shapes)
+
+
 ## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
 ## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
@@ -17808,8 +17810,10 @@ func _on_game_phase_changed(phase: int) -> void:
 	_deploy_first_slot = 0
 	if _roll_off != null:
 		_roll_off.reset()   # a new deployment rolls off again
+		_roll_off_table.reset()
 	_sync_move_trails_deployment()
 	_update_round_button()
+	sync_scout_phase_overlay()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
 		_drag_refusal_logged.clear()   # a new game logs its first drag refusals again
 		_log_aura_grants()   # AIG-G2: the import expansion's silent grants surface at battle start
@@ -17991,70 +17995,88 @@ func _update_game_phase_ui() -> void:
 
 
 ## The "Roll off" button of a hand-placed table (online and hot-seat; book p.6: the players roll off, the winner deploys
-## first): offered in deployment until the roll-off is done, then it names the winner. Off the network this table is
-## the host and rolls itself. The guided solo deployment rolls off on its own strip instead.
+## first): offered in deployment until the roll-off is done, then it names the winner. Each player rolls their own
+## die in turn; on the shared hot-seat screen the button names whose press comes next. The guided solo deployment
+## rolls off on its own strip instead.
 func _update_roll_off_button(playing: bool) -> void:
 	var in_mp: bool = network_manager != null and network_manager.is_multiplayer_active()
 	var hotseat: bool = not in_mp and solo_ai_slots.is_empty() and not _tutorial_mode
 	_roll_off_button.visible = (in_mp or hotseat) and not playing
 	var res: Dictionary = _roll_off.result if _roll_off != null else {}
-	_roll_off_button.disabled = not res.is_empty()
-	_roll_off_button.text = "Roll off" if res.is_empty() else "Roll-off: P%d won" % int(res["winner"])
+	if not res.is_empty():
+		_roll_off_button.disabled = true
+		_roll_off_button.text = "Roll-off: P%d won" % int(res["winner"])
+		return
+	var next_side: int = _roll_off.next_side() if _roll_off != null else 1
+	var own: int = _roll_off_my_slot()
+	var can_press: bool = own == 0 or next_side == 0 or own == next_side
+	_roll_off_button.disabled = not can_press
+	var rolled: bool = _roll_off != null and not _roll_off.shown.is_empty()
+	if not can_press:
+		_roll_off_button.text = "Waiting for Player %d" % next_side
+	elif own == 0 and rolled:
+		_roll_off_button.text = "Player %d: Roll" % next_side
+	elif rolled:
+		_roll_off_button.text = "Roll again"
+	else:
+		_roll_off_button.text = "Roll off"
 
 
-## A player pressed "Roll off" (the button, or the two-instance harness as a player would): the host rolls through the
-## rules core, a guest asks the host.
+## A player pressed "Roll off" (the button, or the two-instance harness as a player would): the host rolls the next
+## die through the rules core, a guest asks the host for its own die.
 func press_roll_off() -> void:
 	_roll_off_wire().press()
+	_update_game_phase_ui()
 
 
-## The roll-off result this table applied, {} before the roll: {"p1", "p2", "ties", "winner"}.
+## The roll-off result this table applied, {} before the deciding pair: {"p1", "p2", "ties", "winner"}.
 func roll_off_result() -> Dictionary:
 	return _roll_off.result.duplicate(true) if _roll_off != null else {}
 
 
-## The online roll-off's wire half (DeploymentRollOff): the host rolls, every table applies the one result.
-func _roll_off_wire() -> DeploymentRollOff:
+## This table's side in the roll-off: 1 or 2 online, 0 on the shared hot-seat screen (one button for both players).
+func _roll_off_my_slot() -> int:
+	return DeploymentRollOffTable.my_slot(network_manager)
+
+
+## This table's side of the roll-off: the die display/log/apply callbacks wired to main's tray, log and phase UI.
+func _roll_off_table_view() -> DeploymentRollOffTable:
+	if _roll_off_table == null:
+		_roll_off_table = DeploymentRollOffTable.new(
+			_turn_is_host, _roll_off_show_faces,
+			func(text: String, is_ai: bool) -> void:
+				_log_rule_event(BattleLog.Category.GENERAL, text, is_ai),
+			func() -> String: return OPRApiClient.rules_cite(_solo_rules_system()),
+			func(side: int) -> void: _deploy_first_slot = side,
+			_update_game_phase_ui)
+	return _roll_off_table
+
+
+## The online roll-off's wire half (DeploymentRollOff): the host draws every die from the core and sends each one
+## as it is rolled, then the final result; every table shows and logs them in the same order.
+func _roll_off_wire() -> DeploymentRollOffFlow:
 	if _roll_off == null:
-		_roll_off = DeploymentRollOff.new(
+		var view := _roll_off_table_view()
+		_roll_off = DeploymentRollOffFlow.new(
 			func(type: String, payload: Dictionary, to: int) -> bool:
 				return network_manager != null and network_manager.is_multiplayer_active() \
 					and network_manager.send_command(type, payload, to),
-			_turn_is_host, _roll_off_apply)
+			_turn_is_host, view.result_applied, view.die_rolled, _roll_off_my_slot)
 	return _roll_off
 
 
-## One table applies the roll-off result: both dice in the tray, the winner deploys first (the order warning of a
-## hand-placed table counts from it). The host writes the one battle-log line; it reaches the guests over the log sync.
-func _roll_off_apply(res: Dictionary) -> void:
-	_deploy_first_slot = int(res["winner"])
-	if _turn_is_host():
-		_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: P1 %d — P2 %d. P%d wins: it picks a table edge and deploys first (%s)" % [
-			int(res["p1"]), int(res["p2"]), _deploy_first_slot, OPRApiClient.rules_cite(_solo_rules_system())])
-	_update_game_phase_ui()
-	await _roll_off_show(int(res["p1"]), int(res["p2"]), res.get("ties", []), "P1", "P2")
-
-
-## Both roll-off dice in the real dice tray: each tied pair first, then the deciding pair. The faces are shown, not
-## re-rolled, so every table shows the same dice; the tray neither logs nor broadcasts them as a roll of its own.
-func _roll_off_show(a: int, b: int, ties: Array, name_a: String, name_b: String) -> void:
+## Roll-off dice in the real tray: the faces are shown, not re-rolled, so every table shows the same dice; the
+## tray neither logs nor broadcasts them as a roll of its own.
+func _roll_off_show_faces(faces: Array, purpose: String) -> void:
 	if dice_roller_control == null:
 		return
-	var pairs: Array = ties.duplicate()
-	pairs.append([a, b])
-	for i in pairs.size():
-		var pair: Array = pairs[i]
-		var purpose := "Roll-off: %s %d — %s %d%s" % [name_a, int(pair[0]), name_b, int(pair[1]),
-			" (tie, roll again)" if i < pairs.size() - 1 else ""]
-		_set_roll_purpose(purpose)
-		_is_showing_remote_roll = true
-		_remote_roll_context = {DiceRules.CTX_PURPOSE: purpose}
-		_is_mirroring_dice = true
-		_update_dice_set(2)
-		dice_roller_control.show_faces([int(pair[0]), int(pair[1])])
-		_is_mirroring_dice = false
-		await _solo_pace_hold(SoloController.Pace.RESOLVE)
-
+	_set_roll_purpose(purpose)
+	_is_showing_remote_roll = true
+	_remote_roll_context = {DiceRules.CTX_PURPOSE: purpose}
+	_is_mirroring_dice = true
+	_update_dice_set(faces.size())
+	dice_roller_control.show_faces(faces)
+	_is_mirroring_dice = false
 
 ## ============================================================================
 ## Atmospheric Effects
@@ -18178,9 +18200,7 @@ func apply_generated_board(record: Dictionary) -> bool:
 func _lay_generated_board(record: Dictionary) -> bool:
 	if _board_look != null and is_instance_valid(_board_look):
 		_board_look.queue_free()
-	var core := ClassDB.instantiate("NmlCore") as Object
-	var layout: Dictionary = core.call("boardgen_layout_of", str(record.get("layout", ""))) if bool(record.get("from_layout", false)) \
-		else core.call("boardgen_layout_themed", int(record["seed"]), str(record["theme"]))
+	var layout := GeneratedBoard.layout(record)
 	if not layout.has("cells"):   # a carried text that is no layout
 		_board_look = null
 		_board_record = {}

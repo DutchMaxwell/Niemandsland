@@ -479,6 +479,9 @@ static func _spawn_side(main: Node, spec: Variant, seat: int, x_in: float) -> Ga
 ## the charger on its route starts, the core's own charge). The table half is the frozen record (`frozen_half`): the table's AI melee
 ## is gone (one-core-melee M1). `att_spec` and `foe_spec` are either `load_list` entries (spawned at 0" and `gap_in`) or `Callable` factories.
 static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_n: int, opts := {}) -> Dictionary:
+	var epoch_was := AiActRecorder.rules_epoch
+	if opts.has("core_epoch"):
+		AiActRecorder.rules_epoch = int(opts["core_epoch"])
 	var att := _spawn_side(main, att_spec, SEAT_SHOOTER, 0.0)
 	var foe := _spawn_side(main, foe_spec, SEAT_TARGET, float(opts.get("gap_in", CHARGE_GAP_IN)))
 	# "extra_spec": a Callable returning more units (a nearer enemy for the closest-target legs), on both halves' boards.
@@ -546,6 +549,7 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 				ledger_entries.remove_at(i)
 	free_units(main, [att, foe] + extra)
 	await main.get_tree().process_frame
+	AiActRecorder.rules_epoch = epoch_was
 	return out
 
 
@@ -838,14 +842,18 @@ static func _primitive_of(system: String, faction: String, n: String) -> String:
 
 
 ## Plan E (step 4a): one AI charge compared door-vs-table (`table` = the frozen `_run_ai_melee` record by `opts["key"]`, `core` = the door). "dpar1"
-## is the same pair read by `compare_charge_dpar1` (meaningful only with a dice tap, `dump_dir`; else its verdict is INSTRUMENT).
+## is the same pair read by `compare_charge_dpar1` (meaningful only with a dice tap, `dump_dir`; else its verdict is INSTRUMENT). The core half runs
+## at `FROZEN_EPOCH` (the epoch the table half was captured at) unless `opts["core_epoch"]` names another.
 static func charge(main: Node, att: Variant, foe: Variant, seed_n: int, opts := {}) -> Dictionary:
 	var table := frozen_half(str(opts.get("key", "")))
 	if table.is_empty():
 		push_error("RosterSweep.charge: no frozen table half for key '%s'" % opts.get("key", ""))
 		table = {"att": [], "foe": [], "wounds": [-1, -1], "alive": [-1, -1], "shaken": [], "fatigued": [], "rng": 0, "lines": ["NO FROZEN HALF"],
 			"rolls": [], "core": 0, "refusals": [], "deny": [], "labels": {}, "names": ["?", "?"], "illegal": [], "tapped": false}
-	var core := await _charge_half(main, att, foe, seed_n, opts)
+	var run_opts: Dictionary = (opts as Dictionary).duplicate()
+	if not run_opts.has("core_epoch"):
+		run_opts["core_epoch"] = FROZEN_EPOCH
+	var core := await _charge_half(main, att, foe, seed_n, run_opts)
 	var cmp := compare_charge(table, core)
 	return {"table": table, "core": core, "taken": int(core["core"]) == 1 and int(table["core"]) == 0,
 		"refusals": core["refusals"], "deny": core["deny"], "labels": core["labels"], "names": core["names"],
@@ -858,6 +866,7 @@ static func charge(main: Node, att: Variant, foe: Variant, seed_n: int, opts := 
 ## commit, NML_FREEZE_CHARGE=<file>; one `var_to_str` line [key, half] each, so positions and the RNG state stay exact). A key the
 ## record lacks is an error, never a live table half.
 const FROZEN_PATH := "res://test/fixtures/one_core/charge_table_halves_114.txt"
+const FROZEN_EPOCH := 114
 static var _frozen: Dictionary = {}
 static var _frozen_read := false
 

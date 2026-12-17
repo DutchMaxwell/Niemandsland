@@ -136,3 +136,20 @@ func phase_zone_violation(gu: GameUnit) -> String:
 ## Choose the edge relative to the colours currently on the table.
 func pick_side(swap: bool) -> void:
 	await _main._solo_deploy_pick_side(swap)
+
+
+## Seed the local host's roll-off (the hotseat/online host draws from it) when the wire supports it.
+func seed_roll_off(seed_value: int) -> bool:
+	var wire: Variant = _main._roll_off_wire()
+	if wire == null or not wire.has_method("seed_with"):
+		return false
+	wire.call("seed_with", seed_value)
+	return true
+
+
+## The dice the wire has revealed so far (empty before the first press).
+func roll_off_shown() -> Array:
+	if _main._roll_off == null:
+		return []
+	var v: Variant = _main._roll_off.get("shown")
+	return v if v is Array else []

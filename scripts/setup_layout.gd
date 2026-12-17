@@ -8,9 +8,8 @@ signal changed
 
 const DEFAULT_WAY := "empty"
 const FILE := "user://pending_layout.json"
-const LABELS := {"empty": "Empty table", "generated": "Auto-generated", "theme": "Ruined Borderland",
+const LABELS := {"empty": "Empty table", "generated": "Auto-generated",
 	"file": "Loaded layout", "edited": "Edited layout", "board": "Generated board"}
-const THEME_ID := "ruined_borderland"
 const CHECK := "✓"
 const CROSS := "✗"
 
@@ -20,6 +19,13 @@ var note := ""   # one line under the way cards: why a layout was dropped
 var board := {}   # GEN-5: the generated board's record on way "board" (GeneratedBoard), else {}
 var system := ""   # the setup's game system (set_table)
 var biome := ""   # the table's biome: the setup's pick, or the system's own (GameSystem.board_biome)
+## The setup's render of the table (the rail picture's): the editor lays a generated board's render under its zones and
+## objectives once it is ready.
+var renderer: TablePreviewRender:
+	set(value):
+		renderer = value
+		if renderer != null:
+			renderer.rendered.connect(_on_rendered)
 const NO_DRAW := "No generated board could be drawn. Try again."
 
 
@@ -28,9 +34,6 @@ func _init() -> void:
 	editor.visible = false
 	add_child(editor)
 	editor.layout_closed.connect(_on_editor_closed)
-	editor.theme_requested.connect(func(_id: String) -> void:
-		editor.hide()
-		choose("theme"))
 
 
 ## Today's layout editor, full-window over the setup with whatever the chosen way laid out; its system row stays
@@ -41,6 +44,7 @@ func open_editor(mode := "") -> void:
 	if way == "board" and mode.is_empty():
 		return
 	editor.board_underlay = GeneratedBoard.tiers(board) if way == "board" else {}   # the board under its zones and objectives
+	editor.board_render = _board_render()   # its render once ready; the schematic until then
 	editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	editor.show()
 	if mode == "deployment":
@@ -51,22 +55,22 @@ func open_editor(mode := "") -> void:
 
 
 func _on_editor_closed() -> void:
-	if way not in ["theme", "board"]:   # zones and objectives placed on a generated board keep the board
+	if way != "board":   # zones and objectives placed on a generated board keep the board
 		way = "edited"
 	changed.emit()
 
 
-## The setup's table size and game system; a generated layout is laid out again for a new size, a loaded or
-## edited one falls back to the default way with its note.
+## The setup's table size and game system; a generated layout is laid out again for a new size or system (the same
+## size and system, as a unit switch hands over, keep it), a loaded or edited one falls back to the default way with
+## its note.
 func set_table(size_feet: Vector2, system_id: String) -> void:
 	var resized: bool = editor.table_size_feet != size_feet
+	var same_table := not resized and system_id == system
 	system = system_id
 	editor.set_table_size(size_feet)
 	editor.set_game_system(system_id, "Chosen in step 01")
-	if way in ["generated", "theme"] and not offers(way):
-		way = DEFAULT_WAY   # Firefight / Skirmish: their board is the generated layout, the ready-made table is battle scale
-	elif way == "theme" and not TableTheme.load_theme(THEME_ID).fits(size_feet):
-		way = DEFAULT_WAY   # the ready-made table needs 6 x 4 ft; the step-04 row says so by its new name
+	if way == "generated" and not offers(way):
+		way = DEFAULT_WAY   # Firefight / Skirmish: their board is the generated layout
 	elif way == "board" and not board_offered():
 		way = DEFAULT_WAY
 		board = {}
@@ -78,18 +82,16 @@ func set_table(size_feet: Vector2, system_id: String) -> void:
 	elif way in ["file", "edited"] and resized:   # the editor's set_table_size has just wiped its map
 		way = DEFAULT_WAY
 		note = "The layout was made for another table size."
-	if way == "generated":
+	if way == "generated" and not same_table:
 		generate()
 	else:
 		changed.emit()
 
 
-## Chooses a way; the ready-made table is refused off 6 x 4 ft, a generated board off 4 x 4 ft or for a system
+## Chooses a way; a generated board is refused off 4 x 4 ft or for a system
 ## without one (false). A generated board starts with a fresh record and Front Line deployment.
 func choose(new_way: String) -> bool:
 	if not offers(new_way):
-		return false
-	if new_way == "theme" and not TableTheme.load_theme(THEME_ID).fits(editor.table_size_feet):
 		return false
 	if new_way == "board":
 		var fresh := GeneratedBoard.random(GameSystem.generated_boards(system)[0]) if board_offered() else {}
@@ -113,13 +115,11 @@ func choose(new_way: String) -> bool:
 
 
 ## Whether the setup's system offers a way at all: a system with a generated board (Firefight, Skirmish) lays that
-## board as its generated layout (no editor layout), and the ready-made table is offered at battle scale only.
+## board as its generated layout (no editor layout).
 func offers(a_way: String) -> bool:
 	if a_way == "generated":
 		return GameSystem.generated_boards(system).is_empty()
-	if a_way == "theme":
-		return GameSystem.offers("theme", THEME_ID, system)
-	return true
+	return a_way in ["empty", "file", "board"]
 
 
 ## True when the setup's table is 4 x 4 ft and its system is offered a generated board.
@@ -136,7 +136,7 @@ func use_code(text: String) -> String:
 			else "That board was " + str(parsed["reason"]) + "."
 	if not board_offered() or str(parsed["id"]) not in GameSystem.generated_boards(system):
 		return "That board is not offered for this game system and table."
-	var record := GeneratedBoard.resolve(str(parsed["id"]), int(parsed["seed"]))
+	var record := GeneratedBoard.resolve(str(parsed["id"]), int(parsed["seed"]), null, int(parsed["version"]))
 	if int(record.get("seed", -1)) != int(parsed["seed"]):
 		return "This game cannot lay that board."
 	board = record
@@ -187,6 +187,17 @@ func generate() -> void:
 	changed.emit()
 
 
+## A generated board's render for the editor's underlay (asked for when missing), null on every other way or before it
+## is built.
+func _board_render() -> Texture2D:
+	return renderer.picture(preview_spec()) if way == "board" and is_instance_valid(renderer) else null
+
+
+func _on_rendered(_key: String) -> void:
+	if editor.visible:
+		editor.board_render = _board_render()
+
+
 ## What the setup preview renders (TablePreviewRender): the chosen way's table as plain data.
 func preview_spec() -> Dictionary:
 	return {"way": way, "feet": editor.table_size_feet, "biome": biome, "system": system, "cells": editor.grid_cells,
@@ -216,9 +227,6 @@ func facts() -> Dictionary:
 
 ## Create table: the empty way hands over {}, every other way the editor's own file of the layout.
 func commit() -> void:
-	if way == "theme":
-		PendingLayout.store({"theme": THEME_ID})
-		return
 	if way == "empty" and editor.deployment_type == 0 and editor.mission_objectives.is_empty():
 		PendingLayout.store({})
 		return

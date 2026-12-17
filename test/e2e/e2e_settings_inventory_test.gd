@@ -367,12 +367,7 @@ func test_graphics_audio_and_gameplay_hold_their_controls() -> void:
 		assert_bool(_panel._page("Audio").is_ancestor_of(_panel.volume_sliders[bus])).override_failure_message("%s volume is not on Audio" % bus).is_true()
 
 
-func test_ui_scale_and_stage_beat_sliders_reach_graphics_settings_and_are_put_back() -> void:
-	var scale_slider := _label("UI Scale").get_parent().get_parent().get_child(1) as HSlider
-	var before_scale: float = GraphicsSettings.ui_scale
-	scale_slider.value = before_scale + 0.1 if before_scale + 0.1 <= scale_slider.max_value else before_scale - 0.1
-	assert_float(GraphicsSettings.ui_scale).is_equal_approx(scale_slider.value, 0.01)
-	scale_slider.value = before_scale
+func test_the_stage_beat_slider_reaches_graphics_settings_and_is_put_back() -> void:
 	var beat_label: Label = null
 	for n: Node in _panel.find_children("*", "Label", true, false):
 		if (n as Label).text.begins_with("Stage beat:"):
@@ -787,3 +782,127 @@ func test_the_quality_segments_are_one_control() -> void:
 	var chosen := row.get_children().filter(func(b: Node) -> bool: return HouseStyle.is_selected(b as Button))
 	assert_int(chosen.size()).is_equal(1)
 	_panel.set_modal(false)
+
+
+## #5085: the UI Scale slider previews; only Apply sets and saves, and the "Keep this scale?" card reverts unless kept.
+func _scale_slider() -> HSlider:
+	return _label("UI Scale").get_parent().get_parent().get_child(1) as HSlider
+
+
+func _saved_scale() -> float:
+	var config := ConfigFile.new()
+	config.load("user://graphics_settings.cfg")
+	return float(config.get_value("graphics", "ui_scale", 1.0))
+
+
+func _other_scale(slider: HSlider) -> float:
+	var before: float = GraphicsSettings.ui_scale
+	return before + 0.25 if before + 0.25 <= slider.max_value else before - 0.25
+
+
+func _escape() -> void:
+	var esc := InputEventAction.new()
+	esc.action = &"ui_cancel"
+	esc.pressed = true
+	get_viewport().push_input(esc)
+
+
+func _assert_scale(expected: float, where: String) -> void:
+	assert_float(get_tree().root.content_scale_factor).override_failure_message("%s: live scale %.2f" % [where,
+		get_tree().root.content_scale_factor]).is_equal_approx(expected, 0.001)
+	assert_float(_saved_scale()).override_failure_message("%s: saved scale %.2f" % [where, _saved_scale()]) \
+		.is_equal_approx(expected, 0.001)
+
+
+func test_moving_the_ui_scale_slider_applies_nothing_until_apply() -> void:
+	var slider := _scale_slider()
+	var before: float = GraphicsSettings.ui_scale
+	GraphicsSettings.apply_ui_scale(before)   # the saved value matches the live one before the test
+	var other := _other_scale(slider)
+	slider.value = other
+	_assert_scale(before, "slider moved")
+	assert_object(_label("Apply UI scale %.2fx?" % other)).override_failure_message("no Apply question").is_not_null()
+	var apply := _button("Apply")
+	assert_object(apply).override_failure_message("no Apply button").is_not_null()
+	if apply == null:
+		return
+	apply.pressed.emit()
+	_assert_scale(other, "applied")
+	assert_object(_button("Keep")).override_failure_message("no Keep this scale card").is_not_null()
+	_button("Keep").pressed.emit()
+	_assert_scale(other, "kept")
+	GraphicsSettings.apply_ui_scale(before)
+	slider.set_value_no_signal(before)
+
+
+func test_cancel_and_escape_put_the_ui_scale_slider_back() -> void:
+	var slider := _scale_slider()
+	var before: float = GraphicsSettings.ui_scale
+	GraphicsSettings.apply_ui_scale(before)
+	slider.value = _other_scale(slider)
+	var cancel := _button("Cancel")
+	assert_object(cancel).override_failure_message("no Cancel button").is_not_null()
+	if cancel != null:
+		cancel.pressed.emit()
+	_assert_scale(before, "cancelled")
+	assert_float(slider.value).is_equal_approx(before, 0.001)
+	_panel.show()
+	slider.value = _other_scale(slider)
+	_escape()
+	_assert_scale(before, "escaped")
+	assert_float(slider.value).override_failure_message("Escape left the slider moved").is_equal_approx(before, 0.001)
+	assert_bool(_panel.visible).override_failure_message("Escape closed Settings instead of the question").is_true()
+	GraphicsSettings.apply_ui_scale(before)
+	slider.set_value_no_signal(before)
+
+
+func test_an_applied_ui_scale_reverts_unless_kept() -> void:
+	var slider := _scale_slider()
+	var before: float = GraphicsSettings.ui_scale
+	GraphicsSettings.apply_ui_scale(before)
+	var confirm: Node = _panel.find_child("UiScaleConfirm", true, false)
+	assert_object(confirm).override_failure_message("no UiScaleConfirm").is_not_null()
+	if confirm == null:
+		GraphicsSettings.apply_ui_scale(before)
+		slider.set_value_no_signal(before)
+		return
+	confirm.set("keep_seconds", 0.2)   # the shipped 10 s, shortened for the test
+	slider.value = _other_scale(slider)
+	_button("Apply").pressed.emit()
+	await get_tree().create_timer(0.5).timeout
+	_assert_scale(before, "countdown ran out")
+	assert_float(slider.value).is_equal_approx(before, 0.001)
+	confirm.set("keep_seconds", 60.0)
+	slider.value = _other_scale(slider)
+	_button("Apply").pressed.emit()
+	_escape()
+	_assert_scale(before, "Escape on the keep card")
+	slider.value = _other_scale(slider)
+	_button("Apply").pressed.emit()
+	_button("Revert").pressed.emit()
+	_assert_scale(before, "Revert")
+	assert_float(slider.value).is_equal_approx(before, 0.001)
+	GraphicsSettings.apply_ui_scale(before)
+	slider.set_value_no_signal(before)
+
+
+func test_the_menus_ui_scale_row_keeps_its_question() -> void:
+	_panel.set_modal(true)
+	var page: Node = _panel._page("Display")
+	var slider: HSlider = null
+	for n: Node in page.find_children("*", "HSlider", true, false):
+		if n.get_meta("setting", "") == "ui_scale":
+			slider = n as HSlider
+	assert_object(slider).is_not_null()
+	var before: float = GraphicsSettings.ui_scale
+	slider.value = _other_scale(slider)
+	var apply := _button("Apply")
+	assert_bool(apply != null and page.is_ancestor_of(apply) and apply.is_visible_in_tree()) \
+		.override_failure_message("the Apply question is not on the Display page's UI Scale row").is_true()
+	_assert_scale(before, "menu slider moved")
+	if _button("Cancel") != null:
+		_button("Cancel").pressed.emit()
+	else:
+		slider.set_value_no_signal(before)
+		GraphicsSettings.apply_ui_scale(before)
+	assert_float(slider.value).is_equal_approx(before, 0.001)

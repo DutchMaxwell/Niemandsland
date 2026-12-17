@@ -381,17 +381,21 @@ pub(crate) fn marker_point_in(state: &State, i: usize) -> Option<([f64; 2], f64)
     Some(([p[0] / IN2M, p[2] / IN2M], 0.0))
 }
 
-/// Attack & Defend VIP verdict: a marker within 6" of the edge OPPOSITE the
-/// one the defender deployed on (`deploy_edge` = the z sign of that edge,
-/// +1/-1) means the defender wins, otherwise the attacker. No roles = draw.
-pub fn escort_winner(state: &State, deploy_edge: i64, table_d_in: f64) -> &'static str {
+/// Table coordinates are [x, z]. Keep the original +/-1 for the z edges in saved games.
+pub(crate) fn vip_axis(edge: i64) -> usize {
+    if matches!(edge, -2 | 2) { 0 } else { 1 }
+}
+
+/// The defender wins within 6" of the edge opposite the starting edge. No roles = draw.
+pub fn escort_winner(state: &State, deploy_edge: i64, span_in: f64) -> &'static str {
+    let axis = vip_axis(deploy_edge);
     let att = state.attacker;
     if (att != 1 && att != 2) || deploy_edge == 0 {
         return "draw";
     }
     let target = -(deploy_edge.signum() as f64);
     let home = (0..state.markers_meta.len()).filter_map(|i| marker_point_in(state, i)).any(
-        |(p, r)| table_d_in / 2.0 - target * p[1] - r <= 6.0 + CONTROL_EPS,
+        |(p, r)| span_in / 2.0 - target * p[axis] - r <= 6.0 + CONTROL_EPS,
     );
     if home { if att == 1 { "p2" } else { "p1" } } else if att == 1 { "p1" } else { "p2" }
 }
@@ -414,7 +418,7 @@ pub fn extract_winner(state: &State, table_w_in: f64, table_d_in: f64) -> &'stat
 /// for every other id, which keeps its own referee.
 pub fn role_winner(scoring: &str, state: &State, deploy_edge: i64, table_w_in: f64, table_d_in: f64) -> Option<&'static str> {
     match scoring {
-        "escort" => Some(escort_winner(state, deploy_edge, table_d_in)),
+        "escort" => Some(escort_winner(state, deploy_edge, [table_w_in, table_d_in][vip_axis(deploy_edge)])),
         "extract" => Some(extract_winner(state, table_w_in, table_d_in)),
         _ => None,
     }
@@ -429,16 +433,25 @@ pub struct VipSetup {
 
 /// VIP Escort (GF Advanced Rules v3.6.0 p.26): the defender deploys within 12" of the marker.
 /// The Map Tool has already checked the band. On cancel keep the AI's chosen edge and point.
-/// A picked point on the centre line retains the table's negative-edge tie break.
-pub fn vip_setup(defender: i64, start: (f64, f64), edge: i64, picked: Option<(f64, f64)>) -> VipSetup {
-    let deploy_edge = picked.map_or(edge, |(_, z)| if z > 0.0 { 1 } else { -1 });
+/// In overlapping corner bands the nearer edge wins. A tie keeps the legacy z edge.
+pub fn vip_setup(defender: i64, start: (f64, f64), edge: i64, picked: Option<(f64, f64)>, board: (f64, f64)) -> VipSetup {
+    let deploy_edge = picked.map_or(edge, |(x, z)| {
+        if board.0 / 2.0 - x.abs() + CONTROL_EPS < board.1 / 2.0 - z.abs() {
+            if x > 0.0 { 2 } else { -2 }
+        } else if z > 0.0 { 1 } else { -1 }
+    });
     VipSetup { pos: picked.unwrap_or(start), deploy_edge, owner: defender, radius_in: 12.0 }
 }
 
-/// D10b (R10a): the z a VIP marker walks to — straight toward the edge OPPOSITE
-/// `deploy_edge` (its z sign), up to 12", stopping 6" short of that edge; x is
-/// untouched. A marker already inside the 6" stays. The table asks it through
-/// the `vip_walk_z` door.
+/// Walk only along the starting axis, up to 12" per round. World position in metres, board in inches.
+pub fn vip_walk(mut pos: [f64; 3], deploy_edge: i64, board: [f64; 2]) -> [f64; 3] {
+    let axis = vip_axis(deploy_edge);
+    let coord = 2 * axis;
+    pos[coord] = vip_walk_z(pos[coord] / IN2M, deploy_edge, board[axis]) * IN2M;
+    pos
+}
+
+/// Signed progress on the selected axis, stopping 6" from the opposite edge.
 pub fn vip_walk_z(z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
     let dir = -(deploy_edge.signum() as f64);
     let to_stop = (depth_in / 2.0 - 6.0) * dir - z_in;
@@ -463,8 +476,8 @@ pub fn apply_marker_move(state: &mut State, table_d_in: f64) {
         if !marker_walks(mk.mobile, mk.destroyed, mk.deploy_edge, state.objectives[i].owner, att) {
             continue;
         }
-        let z_in = state.objectives[i].pos[2] / IN2M;
-        state.objectives[i].pos[2] = vip_walk_z(z_in, mk.deploy_edge, table_d_in) * IN2M;
+        let board = [state.book(0).default_board_in[0], table_d_in];
+        state.objectives[i].pos = vip_walk(state.objectives[i].pos, mk.deploy_edge, board);
     }
 }
 

@@ -52,6 +52,15 @@ func _wait_index(target: int) -> bool:
 	return false
 
 
+func _wait_panel_hidden(timeout_ms: int = 2000) -> bool:
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	while Time.get_ticks_msec() < deadline:
+		if not _main.left_panel_scroll.visible:
+			return true
+		await get_tree().process_frame
+	return not _main.left_panel_scroll.visible
+
+
 func _move_unit_to(unit: GameUnit, spot: Vector3) -> void:
 	var nodes: Array[Node3D] = []
 	var centre := Vector3.ZERO
@@ -77,8 +86,7 @@ func _import_practice_army() -> void:
 func test_s03_four_state_steps_complete_and_persist(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	await _import_practice_army()
-	await get_tree().create_timer(0.25).timeout
-	assert_bool(_main.left_panel_scroll.visible).override_failure_message("Practice import left the tray covered").is_false()
+	assert_bool(await _wait_panel_hidden()).override_failure_message("Practice import left the tray covered").is_true()
 	for unit in _main.opr_army_manager.get_game_units_for_player(1):
 		_move_unit_to(unit, Vector3(0.0, 0.0, -18.0 * 0.0254))
 	assert_bool(await _wait_index(3)).is_true()

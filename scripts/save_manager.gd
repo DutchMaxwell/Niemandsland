@@ -802,7 +802,11 @@ func _deserialize_object(data: Dictionary) -> bool:
 				# its bigger base on the remote/save side (no schema change — tough is already synced).
 				var model_tough := 0
 				if model_idx < game_unit.models.size():
-					model_tough = int(game_unit.models[model_idx].properties.get("tough", 0))
+					var model: ModelInstance = game_unit.models[model_idx]
+					if model.properties.has("item_base"):
+						props = OPRArmyManager.model_base_props(props, model)
+					else:
+						model_tough = int(model.properties.get("tough", 0))
 				# Heartbeat tick right before a possibly first-time synchronous GLTF parse.
 				if is_inside_tree():
 					await get_tree().process_frame

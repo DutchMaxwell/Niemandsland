@@ -8,7 +8,8 @@ use crate::terrain::{CellParams, PlainTerrain, TierGrid, CONTAINER, DANGEROUS, F
 use super::levels::LotKind;
 use super::{Layout, Theme, LEVEL_IN};
 
-pub const GENERATOR_VERSION: u32 = 1;
+/// 2 (town square plan): a town's square piece is a seeded pick off the middle instead of the fixed centre fountain.
+pub const GENERATOR_VERSION: u32 = 2;
 /// Height of a tall scenery tower (`LotKind::Tower`) to the core, inches: above every eye on a board (9 in + 1.25 in), so nobody sees over it.
 pub const TOWER_IN: f64 = 12.0;
 /// Height of an intact house to the core, inches (sight plan S2, G1 of 04.08.: terrain is a volume of its real height): the drawn roof ridge. From the ground and a
@@ -76,7 +77,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::boardgen::{generate, generate_themed, Symmetry};
+    use crate::boardgen::{generate, generate_themed, generate_versioned, Symmetry};
     use crate::terrain::{Terrain, NONE};
 
     fn ground(x: usize, z: usize) -> [f32; 3] {
@@ -220,7 +221,8 @@ mod tests {
     #[test]
     fn the_hash_pins_seed_42_version_1_and_sees_one_level() {
         let p = to_plain(&generate(42, Symmetry::Point180));
-        assert_eq!(GENERATOR_VERSION, 1);
+        assert_eq!(GENERATOR_VERSION, 2);
+        assert_eq!(board_hash(&p), board_hash(&to_plain(&generate_versioned(42, Symmetry::Point180, Theme::Deepworks, 1))), "version 2 leaves the Deepworks board as it was");
         assert_eq!(format!("{:016x}", board_hash(&p)), PINNED_SEED_42, "the generator or the plain mapping changed: bump GENERATOR_VERSION and re-pin");
         let again: PlainTerrain = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(board_hash(&again), board_hash(&p), "a board that went through JSON keeps its hash");
@@ -234,7 +236,9 @@ mod tests {
     fn the_town_hash_pins_seed_42_and_a_class_change_moves_it() {
         let l = generate_themed(42, Symmetry::Point180, Theme::RuinTown);
         let p = to_plain(&l);
-        assert_eq!(format!("{:016x}", board_hash(&p)), PINNED_TOWN_42, "the town generator or its class mapping changed: re-pin on purpose");
+        assert_eq!(format!("{:016x}", board_hash(&p)), PINNED_TOWN_42_V2, "the town generator or its class mapping changed: re-pin on purpose");
+        let old = to_plain(&generate_versioned(42, Symmetry::Point180, Theme::RuinTown, 1));
+        assert_eq!(format!("{:016x}", board_hash(&old)), PINNED_TOWN_42, "the board code RT-1-42 must lay the board it always laid: never re-pin");
         let mut moved = p.clone();
         moved.cells.pop();
         assert_ne!(board_hash(&moved), board_hash(&p), "a changed class must change the hash");
@@ -244,11 +248,20 @@ mod tests {
     /// boards. One row per theme per version pins the FNV fold of the board hashes of seeds 0..16; a change that moves
     /// any of those boards without bumping GENERATOR_VERSION fails here. A bump ADDS rows for the new version; the rows
     /// of an older version stay as they are (they name what that version made) - never re-pin one.
-    const VERSION_PINS: &[(u32, Theme, &str)] = &[(1, Theme::Deepworks, "759d9b6b3cb2147d"), (1, Theme::RuinTown, "ba7b7fd02dea30e5")];
+    const VERSION_PINS: &[(u32, Theme, &str)] = &[(1, Theme::Deepworks, "759d9b6b3cb2147d"), (1, Theme::RuinTown, "ba7b7fd02dea30e5"),
+        (2, Theme::Deepworks, "759d9b6b3cb2147d"), (2, Theme::RuinTown, "d734972124f9bdec")];
 
-    fn boards_fold(theme: Theme) -> String {
-        let bytes: Vec<u8> = (0..16).flat_map(|s| board_hash(&to_plain(&generate_themed(s, Symmetry::Point180, theme))).to_le_bytes()).collect();
+    fn boards_fold(theme: Theme) -> String { boards_fold_at(theme, GENERATOR_VERSION) }
+
+    fn boards_fold_at(theme: Theme, version: u32) -> String {
+        let bytes: Vec<u8> = (0..16).flat_map(|s| board_hash(&to_plain(&generate_versioned(s, Symmetry::Point180, theme, version))).to_le_bytes()).collect();
         format!("{:016x}", fnv1a64(&bytes))
+    }
+
+    /// Every row of every version still holds: an older version's board codes lay the boards they always laid.
+    #[test]
+    fn every_older_version_still_makes_its_pinned_boards() {
+        for &(version, theme, pin) in VERSION_PINS { assert_eq!(boards_fold_at(theme, version), pin, "{theme:?} at version {version} moved"); }
     }
 
     #[test]
@@ -269,6 +282,8 @@ mod tests {
     // re-pinned 22.11. (sight plan S2, e0da3e93e0e428d0 -> fae627164db9c408): a house is its ridge (4.5 in) high in level_in
     // re-pinned 25.11. (look plan D-R2 = C, fae627164db9c408 -> 25f0f5d83c862cfe): intact 90 %, raised minimum 10 %, at least 8 houses
     // re-pinned 26.11. (look plan round 4, D-R16 = b, 25f0f5d83c862cfe -> acda780062931af3): raised minimum 4 %, 3 infill pairs
+    // version 1, the board code RT-1-42: frozen (town square plan); PINNED_TOWN_42_V2 is the version-2 board of the seed.
     const PINNED_TOWN_42: &str = "acda780062931af3";
+    const PINNED_TOWN_42_V2: &str = "2372b74e20a083f5";
     const PINNED_SEED_42: &str = "cbcd64fada596527";
 }

@@ -186,6 +186,13 @@ var board_underlay: Dictionary = {}:
 		board_underlay = value
 		if grid_container:
 			grid_container.queue_redraw()
+## That board's rendered top-down picture (the setup's TablePreviewRender) once it is ready; null = the schematic of
+## `board_underlay` stays as the placeholder. Drawn only, under the grid, zones and objectives.
+var board_render: Texture2D = null:
+	set(value):
+		board_render = value
+		if grid_container:
+			grid_container.queue_redraw()
 
 # Mission objectives - positions stored in 1" coordinates (Vector2 for precision)
 var mission_objectives: Array[Vector2] = []  # Positions in inches
@@ -196,8 +203,8 @@ var relic_drop_radius_in := 0.0
 var relic_drop_reach_in := 1.0
 signal relic_drop_chosen(world_pos: Vector3)
 signal relic_drop_refused
-## D14.4 (VIP Escort, maintainer choice B): the human defender's ONE click inside either 6" edge band
-## (top + bottom) sets the VIP's starting spot; its z sign is the deploy edge.
+## D14.4 (VIP Escort, maintainer choice B): the human defender's ONE click inside any 6" edge band
+## sets the starting spot. The rules core records the nearest edge.
 var vip_pick_active := false
 const VIP_BAND_IN := 6.0
 signal vip_spot_chosen(spot_in: Vector2)   # table-centred inches
@@ -209,8 +216,6 @@ signal marker_pick_refused
 
 # Signal to notify terrain_overlay of objectives changes
 signal objectives_changed(objectives: Array)
-## One-click table theme (S5, maintainer d7b: an entry right under "Auto-Generate Layout"); main lays it out.
-signal theme_requested(theme_id: String)
 ## The player picked another game system in the editor's "Game system" row; Main decides (it refuses while a list is on the table).
 signal system_requested(system_id: String)
 
@@ -270,7 +275,7 @@ func _ready() -> void:
 		symmetry_check.toggled.connect(_on_symmetry_toggled)
 	if autogen_button:
 		autogen_button.pressed.connect(_on_autogen_pressed)
-		_setup_theme_entry()
+		visibility_changed.connect(_refresh_terrain_labels)
 	if deployment_check:
 		deployment_check.toggled.connect(_on_deployment_toggled)
 	# File dialogs are Windows (they do not inherit this root's theme): give them the house look too
@@ -401,7 +406,6 @@ func _setup_tabs() -> void:
 	into.call(gelaende, left_panel.get_node_or_null("RotationSlider"))
 	into.call(gelaende, left_panel.get_node_or_null("SymmetryCheck"))
 	into.call(gelaende, left_panel.get_node_or_null("AutoGenButton"))
-	into.call(gelaende, left_panel.get_node_or_null("ThemeBorderlandBtn"))   # the one-click theme, right under it
 	into.call(gelaende, left_panel.get_node_or_null("StatsLabel"))
 	into.call(gelaende, left_panel.get_node_or_null("RecommendationsLabel"))
 	_build_stats_card(gelaende)
@@ -1253,31 +1257,6 @@ func _clear_terrain() -> void:
 	_update_modular_status()
 
 
-const THEME_ID := "ruined_borderland"
-var _theme_entry: Button = null
-
-
-func _setup_theme_entry() -> void:
-	_theme_entry = Button.new()
-	_theme_entry.name = "ThemeBorderlandBtn"
-	_theme_entry.text = "Ruined Borderland"
-	_theme_entry.custom_minimum_size = Vector2(0, HouseStyle.H_ACTION)
-	_theme_entry.pressed.connect(func() -> void: theme_requested.emit(THEME_ID))
-	autogen_button.add_sibling(_theme_entry)
-	visibility_changed.connect(_refresh_theme_entry)
-	visibility_changed.connect(_refresh_terrain_labels)
-	_refresh_theme_entry()
-
-
-## Greyed out on a table of another size (lead D11); main refuses there too.
-func _refresh_theme_entry() -> void:
-	var theme := TableTheme.load_theme(THEME_ID)
-	var fits := theme != null and theme.fits(table_size_feet)
-	_theme_entry.disabled = not fits
-	_theme_entry.tooltip_text = "One click: grassland, evening light and a whole table - Ctrl+Z takes it back" \
-		if fits else "Needs a %d x %d ft table" % [int(theme.table_feet.x), int(theme.table_feet.y)] if theme else ""
-
-
 func _on_autogen_pressed() -> void:
 	_push_undo()
 	_generate_terrain_layout()
@@ -1479,6 +1458,7 @@ func set_table_size(size_feet: Vector2) -> void:
 		if not mission_objectives.is_empty():
 			push_warning("Table size changed - clearing mission objectives (coordinates are now invalid)")
 			mission_objectives.clear()
+			_update_objectives_status()
 
 	grid_container.queue_redraw()
 	_update_stats()
@@ -2336,16 +2316,18 @@ func _get_valid_cell_range() -> Rect2i:
 	var grid_dims = _calculate_grid_dimensions()
 	var half_grid = Vector2(grid_dims.x / 2.0, grid_dims.y / 2.0)
 
-	# Table size in cells (at 0° rotation)
-	var table_cells_x = int(table_size_feet.x * 12.0 / GRID_SIZE_INCHES)
-	var table_cells_y = int(table_size_feet.y * 12.0 / GRID_SIZE_INCHES)
+	# Whole cells on each side of the table centre (at 0° rotation). The same count on both sides keeps the range
+	# centred on the table, so its centre is the table centre and a mirror about it is a half turn about the table.
+	# A table that is not a whole number of 6" (a centimetre size such as 180 x 120 cm) leaves a strip narrower than
+	# one cell at both edges. The 0.0001" tolerance absorbs float error in a whole-inch size given in feet.
+	var side_cells_x := floori(table_size_feet.x * 6.0 / GRID_SIZE_INCHES + 0.0001)
+	var side_cells_y := floori(table_size_feet.y * 6.0 / GRID_SIZE_INCHES + 0.0001)
 
-	# For 0° rotation, valid cells are centered in the grid
 	# No margin - we want terrain at all valid table positions including edges
-	var min_x = int(half_grid.x) - int(table_cells_x / 2)
-	var max_x = int(half_grid.x) + int((table_cells_x + 1) / 2) - 1  # Handle odd cell counts
-	var min_y = int(half_grid.y) - int(table_cells_y / 2)
-	var max_y = int(half_grid.y) + int((table_cells_y + 1) / 2) - 1
+	var min_x = int(half_grid.x) - side_cells_x
+	var max_x = int(half_grid.x) + side_cells_x - 1
+	var min_y = int(half_grid.y) - side_cells_y
+	var max_y = int(half_grid.y) + side_cells_y - 1
 
 	# Clamp to grid bounds
 	min_x = max(0, min_x)
@@ -2542,6 +2524,7 @@ func load_layout(file_path: String) -> bool:
 	if data.has("mission_objectives"):
 		for obj in data.mission_objectives:
 			mission_objectives.append(Vector2(float(obj.x), float(obj.y)))
+	_update_objectives_status()
 
 	# Update visibility toggle based on deployment type
 	if deployment_type > 0:
@@ -2903,24 +2886,29 @@ func vip_table_spot(inch_pos: Vector2) -> Vector2:
 	return (inch_pos - centre).rotated(deg_to_rad(grid_rotation_degrees))
 
 
-## The two 6" bands along the table's z edges, as editor-frame polygons (for the shading).
+## Draw the entire perimeter in table coordinates. Shade the corners only once.
 func vip_band_polygons() -> Array:
-	var half_w := table_size_feet.x * 6.0
-	var half_d := table_size_feet.y * 6.0
+	var half := table_size_feet * 6.0
+	var inner := half - Vector2.ONE * VIP_BAND_IN
 	var out: Array = []
-	for z in [[-half_d, -half_d + VIP_BAND_IN], [half_d - VIP_BAND_IN, half_d]]:
+	for band: Rect2 in [
+		Rect2(-half.x, -half.y, 2.0 * half.x, VIP_BAND_IN),
+		Rect2(-half.x, inner.y, 2.0 * half.x, VIP_BAND_IN),
+		Rect2(-half.x, -inner.y, VIP_BAND_IN, 2.0 * inner.y),
+		Rect2(inner.x, -inner.y, VIP_BAND_IN, 2.0 * inner.y),
+	]:
 		var poly := PackedVector2Array()
-		for corner in [Vector2(-half_w, z[0]), Vector2(half_w, z[0]), Vector2(half_w, z[1]), Vector2(-half_w, z[1])]:
+		for corner in [band.position, Vector2(band.end.x, band.position.y), band.end, Vector2(band.position.x, band.end.y)]:
 			poly.append(_relic_world_to_inch(Vector3(corner.x, 0.0, corner.y) * 0.0254))
 		out.append(poly)
 	return out
 
 
-## A click inside either band picks the spot; anything else is refused (the spot must also lie on the table).
 func try_vip_pick(inch_pos: Vector2) -> bool:
 	var spot := vip_table_spot(inch_pos)
-	var half_d := table_size_feet.y * 6.0
-	if not vip_pick_active or not _is_valid_inch_pos(inch_pos) or absf(spot.y) < half_d - VIP_BAND_IN - 0.001:
+	var gaps := table_size_feet * 6.0 - spot.abs()
+	var nearest := minf(gaps.x, gaps.y)
+	if not vip_pick_active or not _is_valid_inch_pos(inch_pos) or nearest < -0.001 or nearest > VIP_BAND_IN + 0.001:
 		vip_pick_refused.emit()
 		return false
 	vip_spot_chosen.emit(spot)
@@ -3031,6 +3019,7 @@ func set_objectives_from_table_inches(table_inches: Array) -> void:
 	mission_objectives.clear()
 	for p in table_inches:
 		mission_objectives.append((p as Vector2).rotated(unrotate) + center)
+	_update_objectives_status()
 
 
 # ============================================================================

@@ -165,10 +165,7 @@ func _build_board(spec: Dictionary, is_current: Callable) -> bool:
 static func board_layout(record: Dictionary) -> Dictionary:
 	if not record.has("seed") or not record.has("theme"):
 		return {}
-	var core := ClassDB.instantiate("NmlCore") as Object
-	if bool(record.get("from_layout", false)):
-		return core.call("boardgen_layout_of", str(record.get("layout", "")))
-	return core.call("boardgen_layout_themed", int(record["seed"]), str(record["theme"]))
+	return GeneratedBoard.layout(record)
 
 
 ## The stage's fixed nodes for a table of `feet` in `biome_id`: the scene contract, the camera at its final size.

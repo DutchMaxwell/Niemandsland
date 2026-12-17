@@ -99,7 +99,7 @@ func test_the_stage_parses_its_tree_models_off_the_main_thread() -> void:
 func test_board_preview_does_not_repeat_the_startup_check() -> void:
 	var source := FileAccess.get_file_as_string(SCRIPT)
 	var body := source.get_slice("static func board_layout(", 1).get_slice("\nfunc ", 0)
-	assert_str(body).contains('instantiate("NmlCore")')
+	assert_str(body).contains("GeneratedBoard.layout(")   # its own core lookup (generated_board_test guards it)
 	assert_bool(body.contains('class_exists("NmlCore")')).is_false()
 
 

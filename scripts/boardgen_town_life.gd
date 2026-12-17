@@ -1,13 +1,16 @@
 class_name BoardgenTownLife
 extends Node3D
-## SOMETHING STILL MOVES, QUIETLY (style bible 14): the lanterns and embers flicker +-6 % (smooth noise 2-7 Hz, a phase per light from the board seed), thin
+## SOMETHING STILL MOVES, QUIETLY (style bible 14): the street lamps glow slowly (+-8 %, 0.13 and 0.31 Hz) and the embers flicker +-6 % (smooth noise 2-7 Hz), a phase per light from the board seed; thin
 ## smoke rises from the chimneys of the intact houses and from the burnt yards (one ray-marched volume per source, at most MAX_SMOKE, no shadow, above the roofs), a few crows sit
 ## on the merlons and rats run along the wall feet (tiny, dull, no collider, no shadow, never on standing room the core gives as cover: a crow sits on a merlon, a rat in the 0.75 in strip).
 ## Nothing here blocks or occludes a model. Off on Low and below; under the reduce-motion setting it stands still. `pinned` (the capture and the gate set it) freezes the clock at t = 0, so a
 ## still is reproducible.
 
 const INCHES_TO_METERS := 0.0254
-const FLICKER := 0.06
+const FLICKER := 0.06   # embers: +-6 %, three sines between 2 and 7 Hz
+## Street lamps glow slowly instead (maintainer 16.12.: they flickered too fast): +-8 %, two sines inside 0.1-0.5 Hz.
+const GLOW := 0.08
+const GLOW_HZ := [0.13, 0.31]
 const MAX_SMOKE := 6
 const CROWS := 8
 const RATS := 4
@@ -19,7 +22,7 @@ const PLUME_DRIFT := 0.3
 const PLUME_STEPS := [16, 24]
 const PLUME_SHADER := preload("res://shaders/town_smoke_plume.gdshader")
 
-var _lights: Array = []   # [light, base energy, phase]
+var _lights: Array = []   # [light, base energy, phase, ember]
 var _rats: MultiMeshInstance3D = null
 var _rat_paths: Array = []   # [from (m), to (m), phase]
 var _t := 0.0
@@ -36,7 +39,7 @@ func build(layout: Dictionary, board: Node) -> void:
 		if nm.begins_with("Lantern") or nm.begins_with("Ember"):
 			if nm.begins_with("Ember"):
 				(n as Light3D).light_energy *= 0.35   # embers glow LOW inside the heaps (lead 21.11.): a dull red, not a lamp
-			_lights.append([n, (n as Light3D).light_energy, rng.randf() * 100.0])
+			_lights.append([n, (n as Light3D).light_energy, rng.randf() * 100.0, nm.begins_with("Ember")])
 	var town_kit := board.get_node_or_null("TownKit") as BoardgenTownKit   # the A8 crows and rats when they are cached (else the plain stand-ins)
 	var kit: BoardgenKit = town_kit.kit if town_kit != null else null
 	_add_smoke(layout, rng)
@@ -92,15 +95,23 @@ static func crow_perches(layout: Dictionary) -> Array[Vector3]:
 	return out
 
 
-## +-FLICKER on every lantern and ember: three slow sines between 2 and 7 Hz, a phase per light (t = 0: the base energy exactly).
+## Every lantern and ember at time t (s): its base energy times energy_factor.
 func _set_lights(t: float) -> void:
 	for l: Array in _lights:
 		var light: Light3D = l[0]
 		if not is_instance_valid(light):
 			continue
-		var ph: float = l[2]
-		var n := 0.5 * sin(TAU * 2.1 * t + ph) + 0.3 * sin(TAU * 4.3 * t + ph * 1.7) + 0.2 * sin(TAU * 6.8 * t + ph * 2.3)
-		light.light_energy = float(l[1]) * (1.0 + FLICKER * (n if t > 0.0 else 0.0))
+		light.light_energy = float(l[1]) * energy_factor(t, float(l[2]), bool(l[3]))
+
+
+## A light's energy factor at time t (s) with phase ph: a street lamp glows slowly (+-GLOW, two sines at GLOW_HZ), an ember flickers
+## (+-FLICKER, three sines between 2 and 7 Hz); t = 0 is the base energy exactly (a pinned still).
+static func energy_factor(t: float, ph: float, ember: bool) -> float:
+	if t <= 0.0:
+		return 1.0
+	if ember:
+		return 1.0 + FLICKER * (0.5 * sin(TAU * 2.1 * t + ph) + 0.3 * sin(TAU * 4.3 * t + ph * 1.7) + 0.2 * sin(TAU * 6.8 * t + ph * 2.3))
+	return 1.0 + GLOW * (0.6 * sin(TAU * float(GLOW_HZ[0]) * t + ph) + 0.4 * sin(TAU * float(GLOW_HZ[1]) * t + ph * 1.7))
 
 
 func _add_smoke(layout: Dictionary, rng: RandomNumberGenerator) -> void:

@@ -10,7 +10,7 @@ is created, and the table arrives with that terrain. The picture on the rail is 
 
 ### Requirement: The layout row and page
 The setup's first state SHALL show the row "05  Lay out the table" with the chosen way's name ("Empty table",
-"Auto-generated", "Ruined Borderland", "Loaded layout", "Edited layout", "Generated board") and "Change", which opens
+"Auto-generated", "Loaded layout", "Edited layout", "Generated board") and "Change", which opens
 the layout page: steps 01-04 folded into 52 px rows with their values and "Change", then the heading "05  Lay out the
 table" with "Terrain can still be moved at the table." at its right.
 
@@ -20,22 +20,13 @@ table" with "Terrain can still be moved at the table." at its right.
 
 ### Requirement: The ways
 The page SHALL show the ways as cards in one row, the chosen one with the lighter fill and the 2 px gold rim: "Empty
-table", "Auto-Generate Layout", "Ruined Borderland" and "Load a layout". A game system with a generated board SHALL
+table", "Auto-Generate Layout" and "Load a layout". A game system with a generated board SHALL
 show its board card ("This game's own battlefield: <board>. Generate again until you like it.", "NEEDS 4 × 4 FT") in
 place of the generated layout. The default way SHALL be "Empty table".
 
 #### Scenario: A system with a generated board
 - **WHEN** step 01 picks Grimdark Future: Firefight
 - **THEN** the layout cards offer the Tiefwerk board in place of "Auto-Generate Layout"
-
-### Requirement: The ready-made table
-"Ruined Borderland" SHALL read "A ready-made table: <mood>, <n> pieces." (from the theme file) with the foot line
-"NEEDS 6 × 4 FT" and SHALL be disabled on any other size; if it was chosen and the size changes, the choice falls
-back to the default way.
-
-#### Scenario: Wrong size
-- **WHEN** the table size is 4 × 4 ft
-- **THEN** the "Ruined Borderland" card is disabled
 
 ### Requirement: Loading a layout file
 "Load a layout" SHALL open a file dialog ("Load Terrain Layout", `*.json`). A file made for another table size SHALL be
@@ -45,6 +36,14 @@ table size SHALL drop a loaded or edited layout with "The layout was made for an
 #### Scenario: Layout for another size
 - **WHEN** the table is 6 × 4 ft and the player loads a layout saved for 4 × 4 ft
 - **THEN** the way stays as it was and "This layout is for a 4 × 4 ft table." shows under the cards
+
+### Requirement: A removed ready-made table falls back
+A saved setup or pending layout that names a table theme the game no longer ships SHALL load the auto-generated
+layout instead and write one line to the log saying the table was removed.
+
+#### Scenario: Old pending table
+- **WHEN** a pending layout names a removed ready-made table
+- **THEN** the table arrives with an auto-generated layout and one log line says the table was removed
 
 ### Requirement: Generator tools
 A tools card SHALL offer "Generate again" (enabled for a generated layout or board only; also the key G when no text
@@ -58,7 +57,7 @@ of table size SHALL clear a generated layout and generate again.
 ### Requirement: The layout editor from the setup
 "Edit in the layout editor" SHALL open the layout editor over the setup with what the chosen way laid out (not on a
 generated board); its Close returns to step 05 and the way reads "Edited layout". The editor's game-system row is
-locked ("Chosen in step 01"); its own "Ruined Borderland" entry chooses that way and closes.
+locked ("Chosen in step 01").
 
 #### Scenario: Edit and return
 - **WHEN** the player edits a generated layout in the editor and closes it
@@ -84,10 +83,9 @@ table" (56 px, Enter cap).
 - **THEN** the line "At least 25% table coverage (<x>%)" shows in the warn colour with a cross
 
 ### Requirement: The table arrives laid out
-"Create table" SHALL work in every state and create the table with the way the row names: an empty table, the theme
-(one undo step, with the toast "Ruined Borderland laid out - Ctrl+Z puts the old table back"), or the layout with its
-zones and objectives, applied as a player's own "load, then close" in the editor. A loaded game and a join SHALL never
-apply a pending layout.
+"Create table" SHALL work in every state and create the table with the way the row names: an empty table, or the
+layout with its zones and objectives, applied as a player's own "load, then close" in the editor. A loaded game and a
+join SHALL never apply a pending layout.
 
 #### Scenario: Create with a generated layout
 - **WHEN** the player creates the table with a generated layout and two objectives

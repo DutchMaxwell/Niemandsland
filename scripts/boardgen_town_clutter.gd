@@ -26,6 +26,7 @@ const FENCE_STYLES := [["fence_wattle", "fence_wattle_gap", "fence_wattle_corner
 const FENCE_CORNER_YAW := [-PI * 0.5, PI, PI * 0.5, 0.0]
 const FOUNTAIN_MODULES := ["fountain_basin", "fountain_column", "fountain_leaves"]
 const STATUE_MODULES := ["statue_plinth", "statue_stump"]
+const MONUMENT_MODULES := ["statue_plinth", "rubble_heap_a", "rubble_heap_b"]   # a collapsed monument: a bare plinth among fallen masonry
 
 
 static func _item(yaw: float, at_in: Vector3) -> Dictionary:
@@ -496,7 +497,7 @@ static func _ivy(layout: Dictionary, out: Dictionary) -> void:
 			_add(out, "ivy_strand_a" if BoardgenTownDressing._hash(i, half, 95 + side) < 0.5 else "ivy_strand_b", _item(atan2(float(d.x), float(d.y)), Vector3(pos.x, 0.0, pos.y)))
 
 
-## The landmarks of the town (R-L9 looks): the centre FOUNTAIN (basin, column with a broken bowl, leaves) on the market square, a STATUE (plinth and a broken stump, no figure) on a 1 x 1 post, a pool of
+## The landmarks of the town (R-L9 looks): the FOUNTAIN (basin, column with a broken bowl, leaves) on the market square (its centre at generator version 1), a collapsed MONUMENT (bare plinth, fallen masonry) there, a STATUE (plinth and a broken stump, no figure) on a 1 x 1 post, a pool of
 ## 2 x 2 cells as a pond with a stone KERB round it (3 in runs, +z over the water), a smaller pool as a WELL (ring and winch frame). Each stays inside its footprint; the core's class and collider
 ## of the landmark are untouched (the solid fountain / statue boxes keep their colliders, the kit only draws them).
 static func _landmarks(layout: Dictionary, out: Dictionary) -> void:
@@ -515,6 +516,11 @@ static func _landmarks(layout: Dictionary, out: Dictionary) -> void:
 			"Crane":
 				for m in STATUE_MODULES:
 					_add(out, m, _item(float(lm["turn"]) * PI * 0.5, Vector3(centre.x, 0.0 if m == "statue_plinth" else 1.57, centre.y)))
+			"Monument":   # the town square's collapsed monument, inside its 2 x 2 footprint, turned with the landmark
+				var turn := float(lm["turn"]) * PI * 0.5
+				for k in MONUMENT_MODULES.size():
+					var at: Vector2 = centre + [Vector2(-0.9, -0.9), Vector2(1.1, 1.0), Vector2(1.1, -1.1)][k].rotated(-turn)
+					_add(out, MONUMENT_MODULES[k], _item(turn + 0.9 * k, Vector3(at.x, 0.0, at.y)))
 			"Sump":   # a stone kerb round every pool, the well's too (lead 21.11.: the water ended in a hard rectangular edge)
 				for ix in int(lm["w"]):   # north and south edges
 					_add(out, "pool_kerb", _item(0.0, Vector3(lo.x + (ix + 0.5) * cell_in, 0.0, lo.y)))

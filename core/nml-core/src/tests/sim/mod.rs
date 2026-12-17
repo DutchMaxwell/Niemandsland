@@ -1752,6 +1752,7 @@
 mod aircraft;
 mod shroud_sight_live;
 mod skirmish_buff_targets;
+mod closest_base_utility;
 mod ap_def_record;
 mod ap_def_reads;
 mod band_parts;
@@ -1805,6 +1806,7 @@ mod feat_speed;
 mod feat_takedown_shot;
 mod fall_regroup;
 mod fatigue_debuff;
+mod fatigued_impact_ev;
 mod fold_gate_fixture;
 mod great_banner;
 mod growth_bonus_score;
@@ -1897,6 +1899,7 @@ mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
 mod retreating_strike;
+mod closest_base_reach;
     mod reply_speed;
     mod screened_melee;
 

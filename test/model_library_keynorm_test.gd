@@ -37,3 +37,86 @@ func test_has_model_matches_unit_name_with_apostrophe() -> void:
 	lib.apply_manifest_text(
 		'{"base_url":"https://x/","models":{"some_faction/foobar baz":{"url":"a.glb","sha256":"a"}}}')
 	assert_bool(lib.has_model("some_faction", "Foo'bar Baz")).is_true()
+
+
+func test_plural_lookup_works_in_both_directions_with_punctuation() -> void:
+	var lib = auto_free(ModelLibraryScript.new())
+	lib.apply_manifest_text(JSON.stringify({"models": {
+		"vale/moon-oxer": {"fit_scale": 1.5},
+		"vale/Kai’lis": {"fit_scale": 2.0},
+	}}))
+	assert_bool(lib.has_model("vale", "Moon Oxers")).is_true()
+	assert_float(lib.fit_scale("vale", "moon_oxers")).is_equal(1.5)
+	assert_float(lib.fit_scale("vale", "KAI'LI")).is_equal(2.0)
+
+
+func test_irregular_plurals_keep_the_requested_variant() -> void:
+	var lib = auto_free(ModelLibraryScript.new())
+	lib.apply_manifest_text(JSON.stringify({"models": {
+		"vale/mist sentries": {}, "vale/ash foxes": {}, "vale/frost wolves": {},
+		"vale/fen watchmen#bow": {"fit_scale": 1.3},
+	}}))
+	assert_bool(lib.has_model("vale", "Mist Sentry")).is_true()
+	assert_bool(lib.has_model("vale", "Ash Fox")).is_true()
+	assert_bool(lib.has_model("vale", "Frost Wolf")).is_true()
+	assert_float(lib.fit_scale("vale", "Fen Watchman#bow")).is_equal(1.3)
+	assert_bool(lib.has_model("vale", "Fen Watchman#bows")).is_false()
+	assert_bool(lib.has_model("vale", "Fen Watchman")).is_false()
+
+
+func test_plural_lookup_never_substitutes_a_different_unit_or_faction() -> void:
+	var lib = auto_free(ModelLibraryScript.new())
+	lib.apply_manifest_text(JSON.stringify({"models": {
+		"vale/moon oxers": {}, "vale/moon oxer scouts": {}, "hill/moon oxer guards": {},
+	}}))
+	assert_bool(lib.has_model("vale", "Moon Oxer Guard")).is_false()
+	assert_bool(lib.has_model("vale", "Moon Boxer")).is_false()
+	assert_bool(lib.has_model("vale", "Oxer")).is_false()
+
+
+func test_exact_names_win_and_refresh_discards_old_matches() -> void:
+	var lib = auto_free(ModelLibraryScript.new())
+	lib.apply_manifest_text(JSON.stringify({"models": {
+		"vale/rook": {"fit_scale": 1.1}, "vale/rooks": {"fit_scale": 1.2},
+		"vale/rooks#bow": {}, "vale/embers": {},
+	}}))
+	assert_float(lib.fit_scale("vale", "Rook")).is_equal(1.1)
+	assert_float(lib.fit_scale("vale", "Rooks")).is_equal(1.2)
+	assert_bool(lib.has_model("vale", "Rook#bow")).is_false()
+	assert_bool(lib.has_model("vale", "Ember")).is_true()
+	lib.apply_manifest_text('{"models":{}}')
+	assert_bool(lib.has_model("vale", "Ember")).is_false()
+
+
+func test_missing_variant_uses_the_only_family_default() -> void:
+	var lib = auto_free(ModelLibraryScript.new())
+	lib.apply_manifest_text(JSON.stringify({"models": {
+		"vale/mist sentries#dual": {"fit_scale": 1.4},
+		"vale/mist sentries#bow": {"fit_scale": 1.2},
+		"vale/mist sentries#hammer+wings": {},
+		"hill/mist sentries#hammer": {},
+	}}))
+	lib._label_slug = {"pike": "pike", "bow": "bow"}
+	var manager = auto_free(OPRArmyManager.new())
+	manager.model_library = lib
+	var unit := {"name": "Mist Sentry"}
+	var selected: String = manager._spawn_model_name(unit, [["Pike"]], 0, "vale", "")
+	assert_str(selected).is_empty()
+	assert_bool(lib.has_model("vale", "Mist Sentry#pike")).is_false()
+	assert_float(lib.fit_scale("vale", unit.name)).is_equal(1.4)
+	assert_str(manager._spawn_model_name(unit, [["Bow"]], 0, "vale", "")).is_equal("Mist Sentry#bow")
+	assert_float(lib.fit_scale("vale", "Mist Sentry#bow")).is_equal(1.2)
+
+
+func test_family_default_requires_one_unit_and_one_candidate() -> void:
+	var lib = auto_free(ModelLibraryScript.new())
+	lib.apply_manifest_text(JSON.stringify({"models": {
+		"vale/rook#dual": {}, "vale/rook#hammer": {},
+		"vale/ember#hammer": {}, "vale/embers#bow": {},
+		"vale/ox": {"fit_scale": 1.1}, "vale/ox#dual": {"fit_scale": 1.5},
+	}}))
+	assert_bool(lib.has_model("vale", "Rook")).is_false()
+	assert_bool(lib.has_model("vale", "Ember")).is_false()
+	assert_float(lib.fit_scale("vale", "Ox")).is_equal(1.1)
+	lib.apply_manifest_text('{"models":{"vale/rook#hammer":{}}}')
+	assert_bool(lib.has_model("vale", "Rook")).is_true()

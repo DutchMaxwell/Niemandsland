@@ -44,8 +44,7 @@ of deployment type, custom zones or objectives changes the picture without a new
 
 ### Requirement: Every way and system
 Editor layouts and the generated boards (Tiefwerk and the ruined town) SHALL be rendered; a generated board is built
-off the main thread. The ready-made table "Ruined Borderland" keeps its own picture. Units, the table frame and
-anything beyond the table edge SHALL NOT be in the render.
+off the main thread. Units, the table frame and anything beyond the table edge SHALL NOT be in the render.
 
 #### Scenario: Firefight board
 - **WHEN** step 01 picks Grimdark Future: Firefight and the board card is chosen
