@@ -141,7 +141,7 @@ func test_a_joined_hero_without_the_rule_blocks_second_wind(timeout := 120000) -
 	var carrier := _carrier(1, "Missionary", P1_LINE)
 	_join_hero(carrier, false)
 	_register(2, "Grenzer", P2_LINE)
-	await _main._solo_run_both_ai_round(1)
+	await RoundHarness.run_both_ai_round(_main, 1)
 	assert_int(_count_activations("Missionary")) \
 		.override_failure_message("a joined hero without the rule still granted Second Wind: %s\n%s" % [str(_acted), _log_text()]) \
 		.is_equal(1)
@@ -155,7 +155,7 @@ func test_a_joined_hero_with_the_rule_keeps_second_wind(timeout := 120000) -> vo
 	var carrier := _carrier(1, "Missionary", P1_LINE)
 	_join_hero(carrier, true)
 	_register(2, "Grenzer", P2_LINE)
-	await _main._solo_run_both_ai_round(1)
+	await RoundHarness.run_both_ai_round(_main, 1)
 	assert_int(_count_activations("Missionary")) \
 		.override_failure_message("a joined hero with the rule lost Second Wind: %s\n%s" % [str(_acted), _log_text()]) \
 		.is_equal(2)

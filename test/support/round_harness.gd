@@ -53,6 +53,11 @@ static func run_both_ai(main: Node, first_opener := 1) -> void:
 	await main._solo_run_both_ai_game(first_opener)
 
 
+## One round of the both-AI driver; returns the side that acted last (next round's opener).
+static func run_both_ai_round(main: Node, opener: int) -> int:
+	return await main._solo_run_both_ai_round(opener)
+
+
 static func core_header_done(main: Node) -> bool:
 	return main.solo_controller != null and bool(main.solo_controller._core_header_done)
 
