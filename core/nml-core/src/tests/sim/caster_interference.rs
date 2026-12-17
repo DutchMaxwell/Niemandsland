@@ -263,3 +263,26 @@ use crate::rules::{Spell, SpellModifier};
         cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST - 1), None);
         assert_eq!(st.casts[3], 2, "older records keep the 18.5\" centre: {:?}", st.casts);
     }
+
+    /// GF v3.6.1 Spell Accumulator: only "Casters from other friendly units within 12\"" spend a battery's tokens. From
+    /// `PENDING_EPOCH_SPELL_LENDER_UNITS` an enemy battery 9" from the caster with no caster of its own side keeps its
+    /// tokens; an enemy caster 3" from it and 12" from the casting model spends them against the cast. The epoch below
+    /// let the battery oppose alone.
+    #[test]
+    fn an_enemy_battery_opposes_only_through_a_caster_of_its_side_from_epoch_165() {
+        use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+        let board = |relay: bool| {
+            let (st, mut statics) = caster_and_foe();
+            statics[3] = UnitStatic { name: "battery".into(), spell_accumulator: true, casts_per_round: 2, ..def4() };
+            if relay {
+                statics[2] = UnitStatic { name: "relay".into(), is_caster: true, ..def4() };
+            }
+            (st, statics)
+        };
+        for (relay, e, left) in [(false, LEND, 2), (false, LEND - 1, 0), (true, LEND, 0)] {
+            let (mut st, statics) = board(relay);
+            let los = vec![true; st.units()];
+            cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+            assert_eq!(st.casts[3], left, "relay {relay}, epoch {e}: {:?}", st.cast_events);
+        }
+    }
