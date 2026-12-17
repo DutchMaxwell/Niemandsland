@@ -15239,6 +15239,12 @@ fn resolve_with(
                     let mut att = ctx_of(us, &next, si);
                     // SHO-06e: the volley's own action decides the Artillery shooter's Hold.
                     att.held = !moved;
+                    if rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) {
+                        let profiles = folded_slice(&us.shoot, &sc);
+                        let fire_in = sc.keep.iter().map(|&pi| profiles[pi].range as f64).fold(0.0, f64::max);
+                        att.target_closest = closest_valid_target(&next, si, ti, seams.rules_epoch,
+                            |e| valid_shot_target(&next, si, e, fire_in));
+                    }
                     let mut def = ctx_of(ut, &next, ti);
                     // FAB-A5 (`EPOCH_79_EV_MOVED_ROUND`, `def.moved_round` against `def.round`): the target's own move stamp.
                     if rule_on(seams.rules_epoch, EPOCH_79_EV_MOVED_ROUND) {
@@ -16019,6 +16025,9 @@ fn resolve_with(
                 }
                 let tu_before = wounds_left(&next, ti);
                 let su_before = wounds_left(&next, si);
+                // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
+                let charge_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
+                    && closest_valid_target(state, si, ti, seams.rules_epoch, |e| valid_charge_target(state, statics, si, e));
                 // D1-B5a: with `dice="table"` the whole melee is resolved on the
                 // tray instead, phase by phase in the table's own order. The
                 // loser's morale test began as the expected-value outcome the EV
@@ -16040,9 +16049,6 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
-                    let charge_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                        && closest_valid_target(state, si, ti, seams.rules_epoch, |e| valid_charge_target(state, statics, si, e));
                     if let Some(li) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu) {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
@@ -16090,7 +16096,9 @@ fn resolve_with(
                     let (ev, phantom_on_tu) = {
                         let us = &statics[pi_s];
                         let ut = &statics[next.roster.profile[ti]];
-                        let att = ctx_of_melee(us, &next, si, seams.rules_epoch);
+                        let mut att = ctx_of_melee(us, &next, si, seams.rules_epoch);
+                        att.target_closest = charge_closest;
+                        att.resolution_cond_ap = seams.cond_ap_dice || rule_on(seams.rules_epoch, 1);
                         let def = with_cond_ap_state(ctx_of(ut, &next, ti), statics, &next, ti, seams);
                         // NML-1132: the charger's strike phase is the host's melee set
                         // PLUS every alive attached hero's, the way the table builds it.

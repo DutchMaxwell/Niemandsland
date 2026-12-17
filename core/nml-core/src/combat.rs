@@ -1003,8 +1003,10 @@ pub fn profile_ev(
     // inert in BOTH twins — the table's own EV path has them inert as well.
     // `def.defense` is the RAW context Defense, not the ladder above.
     let mut ap = p.ap + versatile_ap;
+    let resolution_charging = charging && att.resolution_cond_ap;
+    let cap = CondApTarget { attacker_closest: att.target_closest, ..CondApTarget::of(def, p.range as f64) };
     for c in &p.cond_ap {
-        ap += conditional_ap_bonus_vs(c, &CondApTarget::of(def, p.range as f64), false, dist_in, melee);
+        ap += conditional_ap_bonus_vs(c, &cap, resolution_charging, dist_in, melee);
     }
     // SHO-10: a re-roll entry may name the target condition that opens its window;
     // "" on every shipped entry, so every old EV answer stays put.
