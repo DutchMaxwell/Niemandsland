@@ -12,6 +12,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const EbrFacade := preload("res://test/support/ebr_facade.gd")
 const INCH := 0.0254
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "human_defense_force", "rules": []}
@@ -55,7 +56,7 @@ func _door(caster_rules: Array, friend_rules: Array, x_in: float, y_in: float, i
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
-	_main._solo_log_ebr_spell_exclusion(caster, SPELL, 6.0, [friend] if in_cands else [])
+	EbrFacade.log_spell_exclusion(_main, caster, SPELL, 6.0, [friend] if in_cands else [])
 	_main.battle_log.entry_added.disconnect(tap)
 	for u in [caster, friend, foe]:
 		_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
