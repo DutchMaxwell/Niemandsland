@@ -362,6 +362,218 @@ static func _token_overlap(name_part: String, want_tokens: PackedStringArray) ->
 	return count
 
 
+# === Mount/carrier alias & unambiguous mounted-model resolution ===
+
+## Explicit per-faction mount aliases: canonical_folder -> { normalized_mount_name -> model_name }.
+## Consulted before fuzzy matching when a faction's mounted sculpt uses a different noun than the
+## upgrade name. Only entries whose target resolves in the loaded manifest are returned.
+const MOUNT_ALIASES: Dictionary = {
+	"ratmen_clans": {
+		"mecha raptor": "mecha beast riders",
+	},
+}
+
+## Whole-token mount-noun synonym sets for unambiguous same-faction fallback matching.
+const _MOUNT_SYNONYM_TOKENS: Dictionary = {
+	"bike": ["bike", "bikes", "biker", "bikers", "jetbike", "jetbikes", "jetbiker", "jetbikers", "trike", "trikes"],
+	"jetbike": ["bike", "bikes", "biker", "bikers", "jetbike", "jetbikes", "jetbiker", "jetbikers", "trike", "trikes"],
+	"quadbike": ["bike", "bikes", "biker", "bikers", "jetbike", "jetbikes", "jetbiker", "jetbikers", "trike", "trikes"],
+	"hoverbike": ["bike", "bikes", "biker", "bikers", "jetbike", "jetbikes", "jetbiker", "jetbikers", "trike", "trikes"],
+	"trike": ["bike", "bikes", "biker", "bikers", "jetbike", "jetbikes", "jetbiker", "jetbikers", "trike", "trikes"],
+	"horse": ["horse", "horses", "steed", "steeds", "cavalry", "horseman", "horsemen"],
+	"steed": ["steed", "steeds", "horse", "horses", "cavalry", "horseman", "horsemen"],
+	"disc": ["disc", "discs", "disk", "disks"],
+	"disk": ["disk", "disks", "disc", "discs"],
+	"snail": ["snail", "snails", "slug", "slugs"],
+}
+const _RIDER_UNIT_TOKENS: Array[String] = ["rider", "riders", "cavalry", "horseman", "horsemen"]
+const _BIKE_UNIT_TOKENS: Array[String] = [
+	"bike", "bikes", "biker", "bikers", "jetbike", "jetbikes", "jetbiker", "jetbikers", "trike", "trikes",
+]
+const _MOUNT_GENERIC_MODIFIERS: Array[String] = [
+	"combat", "assault", "heavy", "light", "great", "giant", "royal", "war",
+	"blood", "plague", "change", "lust", "havoc", "dark", "holy", "iron",
+	"steel", "cyber", "cyborg", "flying", "hover", "airdrop", "alert", "of", "the",
+	"ancient", "elder", "elite", "veteran", "vanguard", "shadow", "master",
+]
+
+## Runtime/test per-faction mount alias overrides: canonical_folder -> { norm_mount -> norm_target }.
+var _mount_aliases: Dictionary = {}
+
+
+## Registers an explicit per-faction mount alias (consulted before fuzzy matching).
+func set_mount_alias(faction: String, mount_name: String, target_model: String) -> void:
+	var folder: String = canonical_folder(faction)
+	var norm_mount: String = _normalize_unit(mount_name)
+	var norm_target: String = _normalize_unit(target_model)
+	if folder.is_empty() or norm_mount.is_empty():
+		return
+	if not _mount_aliases.has(folder):
+		_mount_aliases[folder] = {}
+	(_mount_aliases[folder] as Dictionary)[norm_mount] = norm_target
+
+
+## Resolves a detected mount/carrier upgrade to a mounted model in the same faction:
+## 1. Explicit per-faction mount alias (only if the target exists in the loaded manifest).
+## 2. Existing keyword fuzzy match (preserves every current match).
+## 3. Unambiguous same-faction mounted-model match (normalized/compound mount nouns, mount-noun
+##    synonyms, and head-noun / `<creature> mount` rider matches). Ties stay "" (keep foot model).
+func resolve_mount_model(faction: String, mount_name: String, keywords: Array = []) -> String:
+	var folder: String = canonical_folder(faction)
+	var norm_mount: String = _normalize_unit(mount_name)
+	if folder.is_empty() or norm_mount.is_empty():
+		return ""
+	var aliased: String = _lookup_mount_alias(folder, norm_mount)
+	if not aliased.is_empty():
+		return aliased
+	if not keywords.is_empty():
+		var fuzzy: String = find_faction_model_matching(faction, keywords, mount_name)
+		if not fuzzy.is_empty():
+			return fuzzy
+	return _find_unambiguous_mount_model(folder, norm_mount)
+
+
+func _lookup_mount_alias(folder: String, norm_mount: String) -> String:
+	var target: String = str((_mount_aliases.get(folder, {}) as Dictionary).get(norm_mount, ""))
+	if target.is_empty():
+		target = str((MOUNT_ALIASES.get(folder, {}) as Dictionary).get(norm_mount, ""))
+	if target.is_empty():
+		return ""
+	var prefix: String = folder + "/"
+	var resolved_key: String = _lookup_key(folder, target)
+	if _models.has(resolved_key) and resolved_key.begins_with(prefix):
+		return resolved_key.substr(prefix.length())
+	return ""
+
+
+func _find_unambiguous_mount_model(folder: String, norm_mount: String) -> String:
+	var tokens: PackedStringArray = _name_tokens(norm_mount)
+	if tokens.is_empty():
+		return ""
+	var prefix: String = folder + "/"
+	var base_models: Array[String] = []
+	for key in _models:
+		var k: String = str(key)
+		if not k.begins_with(prefix):
+			continue
+		var name_part: String = k.substr(prefix.length())
+		if not name_part.contains("#"):
+			base_models.append(name_part)
+	if base_models.is_empty():
+		return ""
+
+	# 1. Normalized/compound mount nouns and exact whole-token mount synonyms.
+	var syn_tokens: Dictionary = {}
+	var is_bike_mount: bool = false
+	for t: String in tokens:
+		if t.contains("bike") or t == "trike":
+			is_bike_mount = true
+		if _MOUNT_SYNONYM_TOKENS.has(t):
+			for s: String in _MOUNT_SYNONYM_TOKENS[t]:
+				syn_tokens[s] = true
+		elif t.ends_with("bike"):
+			for s: String in _MOUNT_SYNONYM_TOKENS["bike"]:
+				syn_tokens[s] = true
+		elif t.ends_with("horse"):
+			for s: String in _MOUNT_SYNONYM_TOKENS["horse"]:
+				syn_tokens[s] = true
+		elif t.ends_with("steed"):
+			for s: String in _MOUNT_SYNONYM_TOKENS["steed"]:
+				syn_tokens[s] = true
+	if not syn_tokens.is_empty():
+		var best: String = ""
+		var best_ov: int = -1
+		var best_hits: int = -1
+		var tied: bool = false
+		for m: String in base_models:
+			var mtoks: PackedStringArray = _name_tokens(m)
+			if not is_bike_mount and _has_any_token(mtoks, _BIKE_UNIT_TOKENS):
+				continue
+			var hits: int = 0
+			for mt: String in mtoks:
+				if syn_tokens.has(mt):
+					hits += 1
+			if hits == 0:
+				continue
+			var ov: int = _token_overlap(m, tokens)
+			if best.is_empty() or ov > best_ov or (ov == best_ov and hits > best_hits):
+				best = m
+				best_ov = ov
+				best_hits = hits
+				tied = false
+			elif ov == best_ov and hits == best_hits:
+				tied = true
+		if not best.is_empty():
+			return "" if tied else best
+
+	# Collect faction mounted/rider models for head-noun and `<creature> mount` matching.
+	var rider_models: Array[String] = []
+	for m: String in base_models:
+		if _has_any_token(_name_tokens(m), _RIDER_UNIT_TOKENS):
+			rider_models.append(m)
+	if rider_models.is_empty():
+		return ""
+
+	var head: String = tokens[tokens.size() - 1]
+	# 2. Head noun matches a whole token of a unique faction rider/cavalry model.
+	if head.length() >= MIN_MATCH_KEYWORD_LEN and head != "mount" and not (head in _MOUNT_GENERIC_MODIFIERS):
+		var best_r: String = ""
+		var best_r_ov: int = -1
+		var tied_r: bool = false
+		for m: String in rider_models:
+			var mtoks: PackedStringArray = _name_tokens(m)
+			if not (head in mtoks):
+				continue
+			var ov: int = _token_overlap(m, tokens)
+			if best_r.is_empty() or ov > best_r_ov:
+				best_r = m
+				best_r_ov = ov
+				tied_r = false
+			elif ov == best_r_ov:
+				tied_r = true
+		if not best_r.is_empty():
+			return "" if tied_r else best_r
+
+	# 3. Generic `<creature> mount` matches a unique non-bike faction rider model by creature token.
+	if head == "mount" and tokens.size() >= 2:
+		var mods: Array[String] = []
+		for idx in range(tokens.size() - 1):
+			var t: String = tokens[idx]
+			if t.length() >= MIN_MATCH_KEYWORD_LEN and not (t in _MOUNT_GENERIC_MODIFIERS) and not _MOUNT_SYNONYM_TOKENS.has(t):
+				mods.append(t)
+		if not mods.is_empty():
+			var best_m: String = ""
+			var best_m_ov: int = -1
+			var tied_m: bool = false
+			for m: String in rider_models:
+				var mtoks: PackedStringArray = _name_tokens(m)
+				if _has_any_token(mtoks, _BIKE_UNIT_TOKENS):
+					continue
+				var ov: int = 0
+				for mod: String in mods:
+					if mod in mtoks:
+						ov += 1
+				if ov == 0:
+					continue
+				if best_m.is_empty() or ov > best_m_ov:
+					best_m = m
+					best_m_ov = ov
+					tied_m = false
+				elif ov == best_m_ov:
+					tied_m = true
+			if not best_m.is_empty():
+				return "" if tied_m else best_m
+
+	return ""
+
+
+static func _has_any_token(tokens: PackedStringArray, pool: Array) -> bool:
+	for t: String in tokens:
+		if t in pool:
+			return true
+	return false
+
+
 ## Ensures the unit's model is cached (downloads if needed). Awaitable. Returns path or "".
 func ensure_model(faction: String, unit_name: String) -> String:
 	var entry: Dictionary = _entry(faction, unit_name)
