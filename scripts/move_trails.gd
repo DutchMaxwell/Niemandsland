@@ -180,13 +180,14 @@ func end_live() -> void:
 ## drops (main) AND for received MP trails (network_manager) — drop_id travels with the
 ## message so both sides fade identically.
 func commit_trail(owner: int, unit_key: String, unit_name: String, model_id: int,
-		points: PackedVector2Array, radius_m: float, round_num: int, drop_id: int) -> void:
+		points: PackedVector2Array, radius_m: float, round_num: int, drop_id: int,
+		climb_in: float = 0.0) -> void:
 	if points.size() < 2 or radius_m <= 0.0:
 		return
 	# Activation bookkeeping + the ledger record run UNCONDITIONALLY (proof always survives).
 	for ended in ledger.note_commit(owner, unit_key, drop_id):
 		fade_unit(ended)
-	var entry := ledger.record(owner, unit_key, unit_name, model_id, points, round_num, drop_id)
+	var entry := ledger.record(owner, unit_key, unit_name, model_id, points, round_num, drop_id, climb_in)
 	# DEPLOYMENT = record-only: no chalk is built, so nothing pops in when play begins.
 	# (The preference-off case still builds hidden, so toggling on reveals the activation.)
 	if _deployment_active:

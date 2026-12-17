@@ -1226,6 +1226,12 @@ pub const PENDING_EPOCH_ELEVATION_COHERENCY: u32 = 162;
 /// (`host` + attached heroes) rather than per unit index. Earlier epochs keep the per-unit check.
 pub const PENDING_EPOCH_JOINED_ENGAGED: u32 = 163;
 
+/// GF/AoF Advanced Rulebook v3.6.0 p.11 Climbable Terrain: freely placed solid pieces, placed container boxes without
+/// wall segments, climbable painted container cells without wall segments, and walkable floor slabs up to 3" tall join
+/// the core's climbable ledges in the move door and move planner, and a climb leaving zero movement past an edge stops
+/// `LEDGE_STOP_IN` short of it. Earlier recordings keep the existing walls-and-ladders ledge set.
+pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

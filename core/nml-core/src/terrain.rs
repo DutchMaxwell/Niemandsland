@@ -103,9 +103,31 @@ pub struct SlabDrop { pub s: f64, pub dy_in: f64, pub at: [f64; 2], pub dir: [f6
 
 /// Whether the slab's footprint (its yawed rectangle, world XZ metres) holds the point; a border point is inside.
 fn slab_holds(sl: &Slab, p: [f64; 2]) -> bool {
-    let (dx, dz, (s, c)) = (p[0] - sl.c[0], p[1] - sl.c[1], sl.yaw.sin_cos());
-    // the same local frame as sight.rs `BoxFoot::local`, so a floor's footprint is the one sight reads
-    (dx * c - dz * s).abs() <= sl.he[0] + 1e-9 && (dx * s + dz * c).abs() <= sl.he[1] + 1e-9
+    obb_holds_m(sl.c, sl.he, sl.yaw, p)
+}
+
+fn obb_holds_m(c: [f64; 2], he: [f64; 2], yaw: f64, p: [f64; 2]) -> bool {
+    let (dx, dz, (s, cs)) = (p[0] - c[0], p[1] - c[1], yaw.sin_cos());
+    (dx * cs - dz * s).abs() <= he[0] + 1e-9 && (dx * s + dz * cs).abs() <= he[1] + 1e-9
+}
+
+fn obb_edges_m(c: [f64; 2], he: [f64; 2], yaw: f64) -> [([f64; 2], [f64; 2]); 4] {
+    let ((s, cs), k) = (yaw.sin_cos(), [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)]);
+    let p = k.map(|(i, j)| [c[0] + i * cs * he[0] + j * s * he[1], c[1] - i * s * he[0] + j * cs * he[1]]);
+    [(p[0], p[1]), (p[1], p[2]), (p[2], p[3]), (p[3], p[0])]
+}
+
+fn seg_hit_t(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<f64> {
+    let (r, s, qp) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]], [c[0] - a[0], c[1] - a[1]]);
+    let den = r[0] * s[1] - r[1] * s[0];
+    let (t, u) = if den.abs() > 1e-12 { ((qp[0] * s[1] - qp[1] * s[0]) / den, (qp[0] * r[1] - qp[1] * r[0]) / den) } else { return None };
+    ((-1e-9..=1.0 + 1e-9).contains(&t) && (-1e-9..=1.0 + 1e-9).contains(&u)).then(|| t.clamp(0.0, 1.0))
+}
+
+fn point_on_seg_m(p: [f64; 2], a: [f64; 2], b: [f64; 2], tol: f64) -> Option<f64> {
+    let (ab, l2) = ([b[0] - a[0], b[1] - a[1]], (b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2));
+    let tc = if l2 > 1e-12 { (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    ((p[0] - a[0] - ab[0] * tc).hypot(p[1] - a[1] - ab[1] * tc) <= tol).then_some(tc)
 }
 
 /// One floor slab of a free ruin - a thin SOLID box from `y0` to `y1` (metres), `yaw` as in `Obb`.
@@ -515,6 +537,74 @@ impl Terrain {
     pub fn tier_walls_in(&self) -> Vec<WallSeg> {
         let cliffs = self.tier_edges.iter().filter(|e| e.kind == crate::mv::tier::TierKind::Cliff);
         cliffs.map(|e| self.tier_seg_in(e)).collect()
+    }
+
+    /// GF/AoF v3.6.0 p.11 Climbable Terrain (`PENDING_EPOCH_CLIMB_LEDGES` and live table drag/range queries):
+    /// climbable ledges and >3" impassable slab walls in WORLD METRES that `walls_and_ledges()` alone does not
+    /// carry — placed `containers` without matching wall segments, climbable painted `CONTAINER` cells without
+    /// matching wall segments, freely placed solid pieces (`SandboxSolidProp`, `sandbox` with `kind == CONTAINER`),
+    /// and walkable multi-storey ruin floor slabs (`sandbox[*].slabs`, clipped against sibling/upper slabs so
+    /// interior L-corner seams never charge a climb). Steps <= 1" (`CLIMB_FREE_IN`) are free; steps in (1", 3"]
+    /// are climbable ledges; steps > 3" are returned as impassable slab walls.
+    pub fn extra_ledges_world_m(&self) -> (Vec<crate::mv::cost::Ledge>, Vec<WallSeg>) {
+        use crate::mv::cost::{Ledge, CLIMB_FREE_IN, LEDGE_CLIMB_MAX_IN};
+        if self.absent || self.in2m <= 0.0 { return (Vec::new(), Vec::new()); }
+        let (mut ledges, mut walls) = (Vec::<Ledge>::new(), Vec::<WallSeg>::new());
+        let cov = |a: [f64; 2], b: [f64; 2], sa: [f64; 2], sb: [f64; 2]| point_on_seg_m(a, sa, sb, 0.005).is_some() && point_on_seg_m(b, sa, sb, 0.005).is_some();
+        let cov32 = |a: [f64; 2], b: [f64; 2], s: &WallSeg| cov(a, b, [f64::from(s[0][0]), f64::from(s[0][1])], [f64::from(s[1][0]), f64::from(s[1][1])]);
+        let mut push_ledge = |a: [f64; 2], b: [f64; 2], dy_in: f64| {
+            if !self.walls_world.iter().any(|w| cov32(a, b, w))
+                && !self.tier_edges.iter().any(|e| cov(a, b, [e.a[0] * self.in2m, e.a[1] * self.in2m], [e.b[0] * self.in2m, e.b[1] * self.in2m]))
+                && !ledges.iter().any(|l| cov32(a, b, &[l.a, l.b])) {
+                ledges.push(Ledge { a: [a[0] as f32, a[1] as f32], b: [b[0] as f32, b[1] as f32], dy_in });
+            }
+        };
+        for (c, he, yaw) in self.containers.iter().map(|b| (b.c, b.he, b.yaw)).chain(self.sandbox.iter().filter(|s| s.kind == CONTAINER).map(|s| (s.c, s.he, s.yaw))) {
+            for (a, e) in obb_edges_m(c, he, yaw) { push_ledge(a, e, CONTAINER_HEIGHT_IN); }
+        }
+        if self.cell_m > 0.0 {
+            let (sy, cy) = self.grid_yaw().sin_cos();
+            let tw = |gx: f64, gz: f64| { let (lx, lz) = ((gx - self.half_grid) * self.cell_m, (gz - self.half_grid) * self.cell_m); [lx * cy - lz * sy, lx * sy + lz * cy] };
+            let cont: std::collections::BTreeSet<(i64, i64)> = self.cells.iter().filter_map(|(&(cx, cz), &k)| {
+                let mid = tw(cx as f64 + 0.5, cz as f64 + 0.5);
+                (k == CONTAINER && !self.solid_at(mid[0] / self.in2m, mid[1] / self.in2m)
+                    && self.tier_in_at(mid[0] / self.in2m, mid[1] / self.in2m) < CONTAINER_HEIGHT_IN - CLIMB_FREE_IN - 1e-4
+                    && !self.containers.iter().any(|b| obb_holds_m(b.c, b.he, b.yaw, mid))).then_some((cx, cz))
+            }).collect();
+            for &(cx, cz) in &cont {
+                let (x, z) = (cx as f64, cz as f64);
+                for (nb, p0, p1) in [((cx + 1, cz), (x + 1.0, z), (x + 1.0, z + 1.0)), ((cx - 1, cz), (x, z), (x, z + 1.0)),
+                    ((cx, cz + 1), (x, z + 1.0), (x + 1.0, z + 1.0)), ((cx, cz - 1), (x, z), (x + 1.0, z))] {
+                    if !cont.contains(&nb) { push_ledge(tw(p0.0, p0.1), tw(p1.0, p1.1), CONTAINER_HEIGHT_IN); }
+                }
+            }
+        }
+        let slabs: Vec<&Slab> = self.sandbox.iter().flat_map(|s| s.slabs.iter()).collect();
+        let edges: Vec<_> = slabs.iter().map(|sl| obb_edges_m(sl.c, sl.he, sl.yaw)).collect();
+        let surf = |q: [f64; 2]| slabs.iter().filter(|sl| slab_holds(sl, q)).map(|sl| sl.y1).fold(self.tier_in_at(q[0] / self.in2m, q[1] / self.in2m) * self.in2m, f64::max);
+        for (si, sl) in slabs.iter().enumerate() {
+            for &(a, b) in &edges[si] {
+                let (dx, dz, len) = (b[0] - a[0], b[1] - a[1], (b[0] - a[0]).hypot(b[1] - a[1]));
+                if len <= 1e-6 { continue; }
+                let mut n = [-dz / len, dx / len];
+                if n[0] * ((a[0] + b[0]) * 0.5 - sl.c[0]) + n[1] * ((a[1] + b[1]) * 0.5 - sl.c[1]) < 0.0 { n = [-n[0], -n[1]]; }
+                let mut ts: Vec<f64> = vec![0.0, 1.0];
+                for &(oa, ob) in edges.iter().enumerate().filter(|&(oi, _)| oi != si).flat_map(|(_, oe)| oe.iter()) {
+                    ts.extend(seg_hit_t(a, b, oa, ob).into_iter().chain(point_on_seg_m(oa, a, b, 1e-4)).filter(|&t| t > 1e-5 && t < 1.0 - 1e-5));
+                }
+                ts.sort_by(f64::total_cmp); ts.dedup_by(|x, y| (*x - *y).abs() < 1e-5);
+                for w in ts.windows(2).filter(|w| w[1] - w[0] > 1e-5) {
+                    let (p0, p1) = ([a[0] + dx * w[0], a[1] + dz * w[0]], [a[0] + dx * w[1], a[1] + dz * w[1]]);
+                    let mid = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
+                    let (h_in, h_out) = (surf([mid[0] - n[0] * 0.002, mid[1] - n[1] * 0.002]).max(sl.y1), surf([mid[0] + n[0] * 0.002, mid[1] + n[1] * 0.002]));
+                    let dy_in = (h_in - h_out) / self.in2m;
+                    if (h_in - sl.y1).abs() > SLAB_STAND_TOL_M || dy_in <= CLIMB_FREE_IN + 1e-6 { continue; }
+                    if dy_in <= LEDGE_CLIMB_MAX_IN + 1e-3 { push_ledge(p0, p1, dy_in.min(LEDGE_CLIMB_MAX_IN)); }
+                    else if !walls.iter().any(|w| cov32(p0, p1, w)) { walls.push([[p0[0] as f32, p0[1] as f32], [p1[0] as f32, p1[1] as f32]]); }
+                }
+            }
+        }
+        (ledges, walls)
     }
 
     /// L-RF1 F6 - the outline of the solid cells only (every border between a `solid_cells` cell and one that is not),
@@ -1621,5 +1711,78 @@ mod slab_drop_tests {
         // Model radii apply from 76 while pre-76 uses the unit's fallback radius on model 0.
         assert!(!grounded_in_terrain_at_epoch(&[wide_pt], &[0.030], r_std, 1.0, EPOCH_76_MOVE_FIXES - 1, sampler));
         assert!(grounded_in_terrain_at_epoch(&[wide_pt], &[0.030], r_std, 1.0, EPOCH_76_MOVE_FIXES, sampler));
+    }
+
+    #[test]
+    fn extra_ledges_world_m_covers_slabs_solids_containers_and_avoids_seams_or_duplicates() {
+        let cp = CellParams {
+            table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: I,
+        };
+        // 1. Hand-built 2" slab yields 4 climbable ledges of dy_in = 2.0 and 0 walls.
+        let step2 = Slab { c: [7.0 * I, 0.0], he: [4.0 * I, 4.0 * I], yaw: 0.0, y0: 0.0, y1: 2.0 * I };
+        let t2 = Terrain::build(&PlainTerrain {
+            cell_params: cp.clone(),
+            sandbox: vec![Obb { c: step2.c, he: step2.he, yaw: 0.0, kind: RUINS, slabs: vec![step2] }],
+            ..Default::default()
+        });
+        let (ledges, walls) = t2.extra_ledges_world_m();
+        assert_eq!(ledges.len(), 4);
+        assert!(walls.is_empty());
+        assert!(ledges.iter().all(|l| (l.dy_in - 2.0).abs() < 1e-6));
+
+        // 2. <=1" step is free (0 ledges, 0 walls); 4" slab is an impassable wall (0 ledges, 4 walls).
+        let step1 = Slab { c: [0.0, 0.0], he: [2.0 * I, 2.0 * I], yaw: 0.0, y0: 0.0, y1: 1.0 * I };
+        let t1 = Terrain::build(&PlainTerrain {
+            cell_params: cp.clone(),
+            sandbox: vec![Obb { c: step1.c, he: step1.he, yaw: 0.0, kind: RUINS, slabs: vec![step1] }],
+            ..Default::default()
+        });
+        assert_eq!(t1.extra_ledges_world_m(), (vec![], vec![]));
+
+        let step4 = Slab { c: [0.0, 0.0], he: [2.0 * I, 2.0 * I], yaw: 0.0, y0: 0.0, y1: 4.0 * I };
+        let t4 = Terrain::build(&PlainTerrain {
+            cell_params: cp.clone(),
+            sandbox: vec![Obb { c: step4.c, he: step4.he, yaw: 0.0, kind: RUINS, slabs: vec![step4] }],
+            ..Default::default()
+        });
+        let (l4, w4) = t4.extra_ledges_world_m();
+        assert!(l4.is_empty());
+        assert_eq!(w4.len(), 4);
+
+        // 3. Overlapping L-shaped 3" slabs have zero interior seam where both slabs meet.
+        let arm_a = Slab { c: [0.0, 0.0], he: [3.0 * I, 1.0 * I], yaw: 0.0, y0: 0.0, y1: 3.0 * I };
+        let arm_b = Slab { c: [2.0 * I, 2.0 * I], he: [1.0 * I, 3.0 * I], yaw: 0.0, y0: 0.0, y1: 3.0 * I };
+        let tl = Terrain::build(&PlainTerrain {
+            cell_params: cp.clone(),
+            sandbox: vec![Obb { c: [0.0, 0.0], he: [4.0 * I, 4.0 * I], yaw: 0.0, kind: RUINS, slabs: vec![arm_a, arm_b] }],
+            ..Default::default()
+        });
+        let (ll, wl) = tl.extra_ledges_world_m();
+        assert!(wl.is_empty());
+        // Walking inside the L from (0, 0) to (2, 0) to (2, 3) crosses 0 ledges.
+        let inner = crate::mv::cost::ledge_cost([0.0, 0.0], [(2.0 * I) as f32, 0.0], &ll)
+            + crate::mv::cost::ledge_cost([(2.0 * I) as f32, 0.0], [(2.0 * I) as f32, (3.0 * I) as f32], &ll);
+        assert_eq!(inner, 0.0, "L-corner interior seam must not charge a climb");
+        // Walking onto arm_a from outside pays exactly 3.0".
+        let enter = crate::mv::cost::ledge_cost([(-5.0 * I) as f32, 0.0], [0.0, 0.0], &ll);
+        assert!((enter - 3.0).abs() < 1e-6);
+
+        // 4. SandboxSolidProp (CONTAINER, 2.5") emits 4 climbable ledges; existing walls_world are not duplicated.
+        let solid = Obb { c: [5.0 * I, 0.0], he: [3.0 * I, 1.5 * I], yaw: 0.0, kind: CONTAINER, slabs: vec![] };
+        let ts = Terrain::build(&PlainTerrain { cell_params: cp.clone(), sandbox: vec![solid], ..Default::default() });
+        let (ls, ws) = ts.extra_ledges_world_m();
+        assert_eq!(ls.len(), 4);
+        assert!(ws.is_empty());
+        assert!(ls.iter().all(|l| (l.dy_in - CONTAINER_HEIGHT_IN).abs() < 1e-6));
+
+        let box_edges = obb_edges_m([0.0, 0.0], [3.0 * I, 1.5 * I], 0.0);
+        let wall_segs: Vec<[[f64; 2]; 2]> = box_edges.iter().map(|(a, b)| [*a, *b]).collect();
+        let dup = Terrain::build(&PlainTerrain {
+            cell_params: cp,
+            walls: wall_segs,
+            containers: vec![ContainerObb { c: [0.0, 0.0], he: [3.0 * I, 1.5 * I], yaw: 0.0 }],
+            ..Default::default()
+        });
+        assert!(dup.extra_ledges_world_m().0.is_empty(), "containers already in walls_world must not duplicate");
     }
 }
