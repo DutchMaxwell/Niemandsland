@@ -428,12 +428,12 @@ func test_no_mount_carrier_resolution_unaffected() -> void:
 	assert_str(m._resolve_carrier_model("Royal Champion", labels[0], "mummified_undead", "")).is_equal("")
 
 
-# ===== _apply_manifest_base_overrides: manifest base_mm > API bases > derived (QA r5) =====
+# ===== _apply_manifest_base_overrides: book bases > manifest base_mm > derived =====
 
 const _BASE_OVERRIDE_LIB: String = """{
 	"version": 1, "base_url": "",
 	"models": {
-		"mummified_undead/skeleton giant": {"url": "a.glb", "sha256": "a", "size": 1, "base_mm": {"round": 80}},
+		"mummified_undead/fixture walker": {"url": "a.glb", "sha256": "a", "size": 1, "base_mm": {"round": 80}},
 		"mummified_undead/royal snake idol": {"url": "b.glb", "sha256": "b", "size": 1, "base_mm": {"round": "90x52"}},
 		"mummified_undead/skeleton warriors": {"url": "c.glb", "sha256": "c", "size": 1}
 	}
@@ -456,16 +456,14 @@ func _unit_with_round_base(unit_name: String, mm: int, from_tough: bool) -> OPRA
 	return u
 
 
-func test_manifest_base_override_wins_over_api_base() -> void:
+func test_manifest_base_override_respects_book_base() -> void:
 	var m := _mgr_with_variant_lib(_BASE_OVERRIDE_LIB)
 	var army := _override_army()
-	# AF API said 60 round (the Great-Scorpion shape); the maintainer override says 80.
-	var giant := _unit_with_round_base("Skeleton Giant", 60, false)
-	army.units = [giant]
+	var api: OPRApiClient = auto_free(OPRApiClient.new())
+	var walker := api._parse_tts_unit({"name": "Fixture Walker", "bases": {"round": "60"}})
+	army.units = [walker]
 	m._apply_manifest_base_overrides(army)
-	assert_int(giant.base_size_round).is_equal(80)
-	assert_bool(giant.base_is_oval).is_false()
-	assert_bool(giant.base_from_tough).is_false()  # explicit choice, not derived
+	assert_int(walker.base_size_round).is_equal(60)
 
 
 func test_manifest_base_override_wins_over_derived_and_supports_oval() -> void:

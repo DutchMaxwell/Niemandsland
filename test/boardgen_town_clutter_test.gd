@@ -148,6 +148,18 @@ func test_the_landmark_modules_stand_inside_their_footprints() -> void:
 	assert_float(plan["statue_stump"][0]["xf"].origin.y).is_equal_approx(1.57 * 0.0254, 0.0001)   # on top of the plinth
 
 
+## Town square plan: a collapsed monument (a bare plinth and two rubble heaps) stands inside its 2 x 2 footprint at every turn.
+func test_the_monument_modules_stand_inside_their_footprint() -> void:
+	for turn in 4:
+		var layout := _town()
+		layout["landmarks"] = [{"kind": "Monument", "x": 6, "z": 5, "w": 2, "h": 2, "turn": turn, "terrain": 2, "solid": true}]
+		var plan := BoardgenTownClutter.plan(layout)
+		var foot := Rect2(Vector2(6, 5) * 3.0 - Vector2(24.0, 24.0), Vector2(6.0, 6.0))
+		for m: String in BoardgenTownClutter.MONUMENT_MODULES:
+			var items: Array = plan.get(m, []).filter(func(i: Dictionary) -> bool: return foot.grow(0.001).has_point(Vector2(i["xf"].origin.x, i["xf"].origin.z) / 0.0254))
+			assert_int(items.size()).override_failure_message("turn %d: `%s` in the footprint" % [turn, m]).is_equal(1)
+
+
 ## The pond kerb is tinted down through the kit's own per-module instance colour (not a shader hack): a pale run read as a dashed white line round the water from above.
 func test_the_pool_kerb_is_a_weathered_stone_tint_not_a_white_run() -> void:
 	var tint: Color = BoardgenTownKit.MODULE_TINT["pool_kerb"]

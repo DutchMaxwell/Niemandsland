@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## The deployment roll-off as a player-triggered step (maintainer 03.12.): the roll keeps the solo flow's draw order,
-## online the host rolls once for both players and every table applies that one result, a second press is ignored.
+## online each player presses for their own die while the host draws every number once and every table applies the same result.
 
 
 ## Two tables joined by a wire: frames sent by one are delivered to the other, as the relay's command channel does.
@@ -10,17 +10,30 @@ class Table extends RefCounted:
 	var other: Table
 	var sent: Array = []
 	var applied: Array = []
-	var wire: DeploymentRollOff
+	var wire: DeploymentRollOffFlow
 
 	func _init(p: int) -> void:
 		peer = p
 		host = p == 1
-		wire = DeploymentRollOff.new(_send, func() -> bool: return host, func(r: Dictionary) -> void: applied.append(r))
+		wire = DeploymentRollOffFlow.new(_send, func() -> bool: return host, func(r: Dictionary) -> void: applied.append(r))
 
 	func _send(type: String, payload: Dictionary, to: int) -> bool:
 		sent.append({"t": type, "to": to})
 		if other != null and (to == 0 or to == other.peer):
 			other.wire.on_command(type, JSON.parse_string(JSON.stringify(payload)), peer)   # the wire carries JSON
+		return true
+
+
+## A live net stub that offers only the active test and host flag (no slot method).
+class NoSlotNet extends Node:
+	var is_host: bool = true
+	func is_multiplayer_active() -> bool:
+		return true
+
+
+## The real manager out of the tree: `multiplayer` is null there.
+class OutOfTreeNet extends "res://scripts/network_manager.gd":
+	func is_multiplayer_active() -> bool:
 		return true
 
 
@@ -69,12 +82,16 @@ func test_a_guest_press_asks_the_host_and_both_tables_apply_one_result() -> void
 	var t := _pair()
 	var h: Table = t[0]
 	var g: Table = t[1]
+	h.wire.seed_with(7)
+	h.wire.press()
 	g.wire.press()
 	assert_array(g.sent).is_equal([{"t": DeploymentRollOff.CMD_REQUEST, "to": 1}])
 	assert_int(h.applied.size()).is_equal(1)
 	assert_int(g.applied.size()).is_equal(1)
 	for k: String in ["p1", "p2", "winner"]:
 		assert_int(int(g.applied[0][k])).override_failure_message(k).is_equal(int(h.applied[0][k]))
+	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_DIE).size()).is_equal(2)
+	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_RESULT).size()).is_equal(1)
 	var res: Dictionary = h.applied[0]
 	assert_int(int(res["winner"])).is_equal(1 if int(res["p1"]) > int(res["p2"]) else 2)
 
@@ -83,11 +100,16 @@ func test_a_second_press_on_either_table_is_ignored() -> void:
 	var t := _pair()
 	var h: Table = t[0]
 	var g: Table = t[1]
+	h.wire.seed_with(9)
 	h.wire.press()
 	h.wire.press()
+	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_RESULT).size()).is_equal(0)
 	g.wire.press()
 	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_RESULT).size()).is_equal(1)
-	assert_int(g.sent.size()).override_failure_message("a guest asked after the result").is_equal(0)
+	var sends_before := g.sent.size()
+	h.wire.press()
+	g.wire.press()
+	assert_int(g.sent.size()).override_failure_message("a guest asked after the result").is_equal(sends_before)
 	assert_int(h.applied.size()).is_equal(1)
 	assert_int(g.applied.size()).is_equal(1)
 
@@ -112,10 +134,16 @@ func test_only_the_host_may_send_a_result() -> void:
 
 
 func test_a_new_deployment_rolls_off_again() -> void:
-	var h: Table = _pair()[0]
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	h.wire.seed_with(7)
 	h.wire.press()
+	g.wire.press()
 	h.wire.reset()
+	g.wire.reset()
 	h.wire.press()
+	g.wire.press()
 	assert_int(h.applied.size()).is_equal(2)
 
 
@@ -193,3 +221,158 @@ func test_roll_off_stream_null_rng_fails_closed() -> void:
 	var result: Dictionary = core.call("roll_off_stream", null)
 	assert_bool(result.is_empty()).is_true()
 	assert_str(str(core.call("last_error"))).contains("null")
+
+
+# === Per-die roll-off: each player presses for their own single die, in turn ======================
+
+func _shown(t: Table) -> Array:
+	var v: Variant = t.wire.get("shown")
+	return v if v is Array else []
+
+
+func _seed_host(h: Table, seed_value: int) -> bool:
+	if not h.wire.has_method("seed_with"):
+		return false
+	h.wire.call("seed_with", seed_value)
+	return true
+
+
+func _find_seed(want_tie: bool) -> int:
+	for s in range(1, 500):
+		var r := DeploymentRollOff.from_seed(s)
+		if ((r["ties"] as Array).size() > 0) == want_tie:
+			return s
+	return -1
+
+
+func _pairs_of(r: Dictionary) -> Array:
+	var pairs: Array = (r["ties"] as Array).duplicate(true)
+	pairs.append([int(r["a"]), int(r["b"])])
+	return pairs
+
+
+func test_host_reveals_one_die_per_press_in_seeded_order_and_the_guest_sees_each_die() -> void:
+	var seed_value := _find_seed(false)
+	var want: Dictionary = DeploymentRollOff.from_seed(seed_value)
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	if not _seed_host(h, seed_value):
+		fail("DeploymentRollOff has no per-die host step")
+		return
+	h.wire.press()
+	assert_array(_shown(h)).override_failure_message("host did not reveal player 1's die first").is_equal(
+		[{"side": 1, "die": int(want["a"])}])
+	assert_bool(h.wire.result.is_empty()).override_failure_message("one press finished the roll-off").is_true()
+	assert_array(_shown(g)).override_failure_message("the guest did not receive player 1's die").is_equal(
+		[{"side": 1, "die": int(want["a"])}])
+	assert_bool(g.wire.result.is_empty()).override_failure_message("the guest finished the roll-off on one die").is_true()
+	assert_int(h.applied.size()).is_equal(0)
+	var sent_after_one := h.sent.size()
+	h.wire.press()   # the host pressed again out of turn
+	assert_int(h.sent.size()).override_failure_message("an out-of-turn press rolled a die").is_equal(sent_after_one)
+	g.wire.press()   # now player 2 presses their own die
+	assert_array(_shown(h)).override_failure_message("host did not reveal player 2's die on the guest's press").is_equal(
+		[{"side": 1, "die": int(want["a"])}, {"side": 2, "die": int(want["b"])}])
+	assert_array(_shown(g)).override_failure_message("guest did not see player 2's die").is_equal(_shown(h))
+	assert_int(h.applied.size()).is_equal(1)
+	assert_int(g.applied.size()).is_equal(1)
+	var res: Dictionary = h.wire.result
+	assert_int(int(res.get("p1", 0))).override_failure_message("p1").is_equal(int(want["a"]))
+	assert_int(int(res.get("p2", 0))).override_failure_message("p2").is_equal(int(want["b"]))
+	assert_int(int(res.get("winner", 0))).override_failure_message("winner").is_equal(int(want["winner"]))
+	assert_array(res.get("ties", [])).override_failure_message("ties").is_equal(want["ties"])
+	assert_int(int(res["winner"])).is_equal(1 if int(want["a"]) > int(want["b"]) else 2)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	assert_int(int(res["winner"])).is_equal(int(core.call("roll_off_winner", int(want["a"]), int(want["b"]))))
+
+
+func test_a_tie_rolls_both_again_in_turn_with_the_cores_seeded_values() -> void:
+	var seed_value := _find_seed(true)
+	assert_int(seed_value).override_failure_message("no seed below 500 ties").is_greater(0)
+	var want: Dictionary = DeploymentRollOff.from_seed(seed_value)
+	var pairs := _pairs_of(want)
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	if not _seed_host(h, seed_value):
+		fail("DeploymentRollOff has no per-die host step")
+		return
+	var shown_want: Array = []
+	var core: Object = ClassDB.instantiate("NmlCore")
+	for i in pairs.size():
+		var pair: Array = pairs[i]
+		h.wire.press()
+		shown_want.append({"side": 1, "die": int(pair[0])})
+		assert_array(_shown(h)).override_failure_message("pair %d: player 1 die" % i).is_equal(shown_want)
+		g.wire.press()
+		shown_want.append({"side": 2, "die": int(pair[1])})
+		assert_array(_shown(h)).override_failure_message("pair %d: player 2 die" % i).is_equal(shown_want)
+		assert_array(_shown(g)).override_failure_message("pair %d: guest dice" % i).is_equal(shown_want)
+		var winner := int(core.call("roll_off_winner", int(pair[0]), int(pair[1])))
+		if i < pairs.size() - 1:
+			assert_bool(h.wire.result.is_empty()).override_failure_message(
+				"pair %d tied: the roll-off finished early" % i).is_true()
+		else:
+			assert_int(h.applied.size()).is_equal(1)
+			assert_int(int(h.wire.result["p1"])).is_equal(int(pair[0]))
+			assert_int(int(h.wire.result["p2"])).is_equal(int(pair[1]))
+			assert_int(int(h.wire.result["winner"])).is_equal(winner if winner != 0 else 1)
+			assert_array(h.wire.result["ties"]).is_equal(want["ties"])
+	assert_int(winner_of_last(pairs)).is_not_equal(0)
+
+
+func winner_of_last(pairs: Array) -> int:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var last: Array = pairs.back()
+	return int(core.call("roll_off_winner", int(last[0]), int(last[1])))
+
+
+func test_a_guest_that_gets_an_unknown_command_does_not_hang_and_still_applies_the_result() -> void:
+	var seed_value := _find_seed(false)
+	var want: Dictionary = DeploymentRollOff.from_seed(seed_value)
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	if not _seed_host(h, seed_value):
+		fail("DeploymentRollOff has no per-die host step")
+		return
+	h.wire.press()
+	g.wire.on_command("roll_off_from_a_newer_guest", {"x": 1}, 1)
+	g.wire.on_command("roll_off_something_unknown", {}, 2)
+	assert_bool(g.wire.result.is_empty()).override_failure_message("an unknown command applied a result").is_true()
+	g.wire.press()
+	assert_int(g.applied.size()).is_equal(1)
+	assert_int(int(g.wire.result["p1"])).is_equal(int(want["a"]))
+	assert_int(int(g.wire.result["p2"])).is_equal(int(want["b"]))
+	assert_int(int(g.wire.result["winner"])).is_equal(int(want["winner"]))
+
+
+## Solo ties on the core's last pair (its 100-pair cap) take the core's fallback winner, as online does.
+func test_solo_last_pair_tie_uses_the_cores_fallback_winner() -> void:
+	var one := {"pairs": [[4, 4]], "winner": 2}
+	var capped := DeploymentRollOffTable.outcome(one["pairs"], int(one["winner"]), 0)
+	assert_bool(capped["tie"]).override_failure_message("a tie on the last pair asked for another roll").is_false()
+	assert_int(int(capped["winner"])).override_failure_message("not the core fallback winner").is_equal(2)
+	var more := {"pairs": [[4, 4], [5, 3]], "winner": 1}
+	var tied := DeploymentRollOffTable.outcome(more["pairs"], int(more["winner"]), 0)
+	assert_bool(tied["tie"]).is_true()
+	assert_int(int(tied["winner"])).is_equal(0)
+	assert_int(int(tied["attempt"])).is_equal(0)
+	var last: Dictionary = DeploymentRollOffTable.outcome(more["pairs"], int(more["winner"]), 99)
+	assert_bool(last["tie"]).is_false()
+	assert_int(int(last["winner"])).is_equal(1)
+	assert_int(int(last["attempt"])).is_equal(1)
+
+
+## The slot lookup is defensive: a FakeNet without `get_my_player_slot` and an out-of-tree manager (null
+## `multiplayer`) both name a side without a script error.
+func test_the_slot_lookup_survives_a_net_stub_without_the_slot_method() -> void:
+	var stub := NoSlotNet.new()
+	assert_int(DeploymentRollOffTable.my_slot(stub)).is_equal(1)
+	stub.free()
+	var real := OutOfTreeNet.new()
+	assert_int(real.get_my_player_slot()).override_failure_message("get_my_player_slot on a null multiplayer").is_equal(0)
+	var slot: int = DeploymentRollOffTable.my_slot(real)
+	assert_bool(slot == 1 or slot == 2).override_failure_message("slot %d" % slot).is_true()
+	real.free()

@@ -158,9 +158,6 @@
         "deploy_dead"
       ],
       "adapters": {
-        "scripts/deployment_roll_off.gd:on_command": "relays the roll-off between host and guest; the dice come from the core door roll_off",
-        "scripts/deployment_roll_off.gd:press": "relays the roll-off between host and guest; the dice come from the core door roll_off",
-        "scripts/deployment_roll_off.gd:reset": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/hud/arrival_card.gd:_draw_ring": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:_init": "HUD arrival card: shows the current step, decides nothing",
         "scripts/main.gd:_deployment_gate_refuses_start": "applies the answer of the core door deploy_start_refusal (asked in _units_still_on_tray): refuses the start while the core names units, words the toast and log line",
@@ -339,8 +336,6 @@
         "scripts/solo/solo_controller.gd:_ambush_redeploy_query": "packs the unit's profile, its living heroes' rules and its state flags for the core doors may_ambush_redeploy and ambush_redeploy_return_round; decides nothing",
         "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": "applies the answer of the core door ambush_redeploy_return_round: the spent use, the reserve flag and the return round (synced), the AI arrival list, the decision record; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_refusal": "asks the core door reinforcement_refusal and words its reason for the battle log and the toast; decides nothing",
-        "scripts/deployment_roll_off.gd:_host_roll": "the online/hotseat host's roll: hands a fresh minted seed to the core door roll_off_seeded (through from_seed) and relays the core's dice and winner to every table; decides nothing",
-        "scripts/deployment_roll_off.gd:_init": "wires the command channel, the host test and the apply Callables of the roll-off relay; decides nothing",
         "scripts/deployment_roll_off.gd:_pairs": "reshapes the core door's flat dice list into pairs; decides nothing",
         "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
         "scripts/deployment_roll_off.gd:_valid": "the online guest's check of the host's wire result: asks the core door roll_off_winner for the two dice and accepts the result only when its winner is the core's; decides nothing",

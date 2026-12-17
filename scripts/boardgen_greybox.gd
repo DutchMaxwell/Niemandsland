@@ -238,7 +238,7 @@ static func _town_landmarks(layout: Dictionary, origin: Vector2) -> Array[Dictio
 				var solid := _box(lo, hi, 0.0, SOLID_IN, "stone", true)
 				solid["collider_only"] = true
 				boxes.append_array([solid] + _fountain((lo + hi) * 0.5))
-			"Crane":
+			"Crane", "Monument":   # a statue plinth; a collapsed monument (town square plan) kit off
 				boxes.append(_box(lo, hi, 0.0, SOLID_IN, "stone", true))
 			"Sump":
 				boxes.append(_box(lo, hi, 0.0, POOL_IN, "hazard", false))

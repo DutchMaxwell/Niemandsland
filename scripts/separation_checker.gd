@@ -261,21 +261,16 @@ static func shape_for_model(model: ModelInstance) -> BaseShape:
 	if game_unit == null or game_unit.unit_properties == null:
 		return BaseShape.make_round(center, DEFAULT_BASE_RADIUS_M)
 
-	var props: Dictionary = game_unit.unit_properties
-	var model_tough: int = int(model.properties.get("tough", 1)) if model.properties else 1
-
+	var props := OPRArmyManager.model_base_props(game_unit.unit_properties, model)
 	if props.get("base_is_oval", false):
-		var width_mm: int = int(props.get("base_width_mm", DEFAULT_BASE_MM))
-		var depth_mm: int = int(props.get("base_depth_mm", DEFAULT_BASE_MM))
-		var unit_long: int = maxi(width_mm, depth_mm)
-		var scale: float = float(OPRArmyManager.model_base_long_mm(unit_long, model_tough)) / float(maxi(1, unit_long))
-		var semi_x: float = (width_mm / 2.0) * MM_TO_METERS * scale
-		var semi_z: float = (depth_mm / 2.0) * MM_TO_METERS * scale
+		var width_mm: float = float(props.get("base_width_mm", DEFAULT_BASE_MM))
+		var depth_mm: float = float(props.get("base_depth_mm", DEFAULT_BASE_MM))
+		var semi_x: float = (width_mm / 2.0) * MM_TO_METERS
+		var semi_z: float = (depth_mm / 2.0) * MM_TO_METERS
 		return BaseShape.make_oval(center, yaw, semi_x, semi_z)
 
 	var base_mm: int = int(props.get("base_size_round", DEFAULT_BASE_MM))
-	var scale_round: float = float(OPRArmyManager.model_base_long_mm(base_mm, model_tough)) / float(maxi(1, base_mm))
-	var radius: float = (base_mm / 2.0) * MM_TO_METERS * scale_round
+	var radius: float = (base_mm / 2.0) * MM_TO_METERS
 	return BaseShape.make_round(center, radius)
 
 

@@ -5,14 +5,16 @@ extends GdUnitTestSuite
 ## and states old -> new in its commit; a dressing change must not touch a pin. Run with NO NML_RUINTOWN_* variable set.
 ## Re-pinned 25.11. (look plan D-R2 = C: intact 90 %, raised minimum 10 %, at least 8 houses; solids 89 -> 77, 75 -> 73).
 ## Re-pinned 26.11. (look plan round 4, D-R16 = b: raised minimum 4 %, 3 infill pairs; solids 77 -> 69, 73 -> 73).
+## Re-pinned 16.12. (town square plan, generator version 2: the square's landmark is a seeded pick off the middle; solids 69 -> 68,
+## 73 -> 72; layout 41 c10ea4e9.. -> 55bce417.., 25 a4c209c5.. -> f8fb3e95..; colliders 41 7b0a1346.. -> 592de690.., 25 795ed50d.. -> a6f6756f..).
 
 const Census := preload("res://tools/boardgen/truth_census.gd")
 const IN := 0.0254
 const PINS := {
-	41: {"layout": "c10ea4e9607b1a6afe07e8a52eb5dc887ac62dc70ea591ddb8a27db940164a0c", "solids": 69,
-		"colliders": "7b0a1346e847eac72719e7b6937077c500882ae3173fe89d3c58d1153f5b5ac4"},
-	25: {"layout": "a4c209c543d95746e6648d3d66bcd9e6a8af05d7ee2c8d6cdbc0eac4055fd274", "solids": 73,
-		"colliders": "795ed50d195802f1297cd7b2d7ba4ee0b0cd955a176fa99d9bcd1b8514778542"},
+	41: {"layout": "55bce4177a70075a281eda11c4d4c51b2a62120836050addfbaf7b600e0acf4e", "solids": 68,
+		"colliders": "592de69044487052d8bae7aea8c77b7a4f457b570f6e0008085888f01bf1e2f9"},
+	25: {"layout": "f8fb3e951146b52b621ca6e688948f2ef0011936dfdad7db6b5b77d7818ad01f", "solids": 72,
+		"colliders": "a6f6756fbbdf7215284e00203c6040efe38a51ce5d63662800b3592e5c133225"},
 }
 const BUILT_SEEDS := 20   # seeds 1..20 are built whole
 

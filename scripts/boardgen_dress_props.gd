@@ -3,12 +3,22 @@ extends DressPlanner
 ## The props planner of the ruin-town dressing (SPEC_RUINTOWN_DRESSING step 30): one lamp visual at
 ## every lantern point of BoardgenTownDressing (a bracket on the nearest raised or solid face within
 ## LAMP_REACH_IN of the point, else a post at the point, the R1 exception), the fountain on the
-## solid TankCluster and the statue plinth on the solid Crane. Placements only: the lantern lights,
+## solid TankCluster, the statue plinth on the solid Crane and the collapsed monument (a plinth among fallen
+## masonry, MONUMENT_PIECES) on the solid Monument, each inside its footprint. Placements only: the lantern lights,
 ## the landmark boxes and their colliders stay where they are. A PumpHouse has no module: its rim
 ## boxes belong to this class and are not drawn while the class is dressed.
 
 const MODULES: Array[String] = [
-	"dr_lamp_bracket", "dr_lamp_post", "dr_fountain", "dr_statue_plinth"
+	"dr_lamp_bracket", "dr_lamp_post", "dr_fountain", "dr_statue_plinth", "dr_yard_rubble_a"
+]
+## The collapsed monument (town square plan) on its 2 x 2 footprint: [module, offset from the footprint centre (inches,
+## turned with the landmark), yaw]. Every piece stays inside the footprint (the plinth reaches 2.3 in, the heaps 2.6 in
+## of the 3 in half width).
+const MONUMENT_PIECES := [
+	["dr_statue_plinth", Vector2(-0.9, -0.9), 0.3],
+	["dr_yard_rubble_a", Vector2(1.2, 1.1), 0.7],
+	["dr_yard_rubble_a", Vector2(1.3, -1.2), 2.1],
+	["dr_yard_rubble_a", Vector2(-1.2, 1.3), 4.0],
 ]
 const LAMP_REACH_IN := 0.75
 # the bracket's origin height; its glass sits at the 2.55 in light, nothing below CLEAR
@@ -40,6 +50,13 @@ func plan(context: DressContext) -> Array[DressPlacement]:
 				out.append(
 					DressPlacement.new("dr_statue_plinth", _at_landmark(context, lm, yaw), "props")
 				)
+			"Monument":
+				var turn := float(lm["turn"]) * PI * 0.5
+				for piece: Array in MONUMENT_PIECES:
+					var at := _at_landmark(context, lm, turn + float(piece[2]))
+					var shift := (piece[1] as Vector2).rotated(-turn) * Units.INCHES_TO_METERS
+					at.origin += Vector3(shift.x, 0.0, shift.y)
+					out.append(DressPlacement.new(str(piece[0]), at, "props"))
 	return out
 
 
