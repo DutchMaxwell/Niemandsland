@@ -3881,6 +3881,8 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# already judges real heights here — and keeps the per-model reading NML-967 insisted on.
 		solo_controller.unit_los_checker = func(s: GameUnit, t: GameUnit) -> bool:
 			return _solo_sighted_count(s, t, SOLO_LOS_UNBOUNDED_RANGE_IN) > 0
+		solo_controller.sight_revision = func() -> Array:   # the AI's snapshots reuse sight answers until this moves
+			return [terrain_overlay.get_instance_id(), terrain_overlay.sight_revision()] if terrain_overlay != null else []
 		# Real terrain / walls / objectives feed the shared pure modules (decide_solo, MovementPlanner,
 		# TerrainRules) — goal 003 P3. Each is a graceful no-op when the overlay is absent.
 		# (The overlay already reads the free shelf pieces: wired at game start, NML-001.)

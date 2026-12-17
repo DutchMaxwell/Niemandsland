@@ -446,6 +446,9 @@ var los_checker: Callable = Callable()
 ## (field-test finding 6: a shooter with a clear per-model line, but a blocked centre-to-centre line, was
 ## wrongly held from firing; finding 2 is the reverse — a blocked line must never fire).
 var unit_los_checker: Callable = Callable()
+## Injected by main: Callable() -> Variant, the board's terrain revision as the sight check reads it. Wired, it lets
+## BattleSim.capture reuse line-of-sight answers across snapshots (los_env_key); unwired (tests, tools) = no reuse.
+var sight_revision: Callable = Callable()
 ## Injected by main (goal 003 P3 — real terrain feeds the shared pure modules):
 ##   terrain_type_at    : Callable(world: Vector3) -> int   (TerrainRules/overlay TerrainType at a point)
 ##   walls_provider     : Callable() -> Array               (world-space [Vector2 a, Vector2 b] wall segments, metres)
@@ -3080,7 +3083,7 @@ func _current_round() -> int:
 func capture_board() -> Dictionary:
 	return BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
 		_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
-		terrain_type_at, int(ai_slot))
+		terrain_type_at, int(ai_slot), los_env_key())
 
 
 ## End-of-game referee via `NmlCore.mission_winner` across all scoring modes (`escort`, `extract`,
@@ -3103,7 +3106,7 @@ func end_verdict(owners: Array, alive1: int, alive2: int) -> String:
 		args["table_d_in"] = table_in.y
 		var st := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
 			_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
-			terrain_type_at, 0)
+			terrain_type_at, 0, los_env_key())
 		if not _core_header_done and bool(core.set_game_header(AiActRecorder._header_line(st, terrain_type_at))):
 			_core_header_done = true
 		if _core_header_done:
@@ -3676,7 +3679,7 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	var _prof_cap_t0 := PhaseTimer.start()
 	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
 		_current_round(), maxi(game_rounds, _current_round()), CoreActivation.unit_in_cover.bind(self), _has_los,
-		terrain_type_at, int(ai_slot))
+		terrain_type_at, int(ai_slot), los_env_key())
 	PhaseTimer.mark("capture", _prof_cap_t0)
 	if act_wall_enabled():
 		_phase_mark("capture", _ph_cap)
@@ -5808,6 +5811,16 @@ static func combined_total(unit: GameUnit) -> int:
 			if h is GameUnit:
 				n += (h as GameUnit).models.size()
 	return n
+
+
+## What _has_los reads outside the units, as BattleSim.capture's line-of-sight cache key: both wired checkers (as ids,
+## never the Callables - the key lives in a static) and the terrain revision. null without a wired terrain revision =
+## no cache, every snapshot asks again.
+func los_env_key() -> Variant:
+	if not sight_revision.is_valid():
+		return null
+	return [unit_los_checker.get_object_id(), unit_los_checker.hash(), los_checker.get_object_id(), los_checker.hash(),
+		sight_revision.call()]
 
 
 ## Line of sight between two units via the injected checker (main wires terrain LOS); no checker = clear.
