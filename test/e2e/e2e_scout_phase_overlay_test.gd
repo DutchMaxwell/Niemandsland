@@ -286,3 +286,83 @@ func test_scout_phase_overlay_without_a_core_band_reports_and_draws_nothing(time
 	AiEv.core = real
 	await _t.runner.simulate_frames(2)
 	assert_array(ov.scout_overlay_meshes).override_failure_message("no band of the table's own numbers").is_empty()
+
+
+func _select(gu: GameUnit) -> void:
+	var nodes: Array[Node3D] = []
+	for m in gu.get_alive_models():
+		nodes.append((m as ModelInstance).node)
+	_t.main.object_manager.select_objects(nodes)
+
+
+## Two humans at one screen: no AI seat, no solo deployment guide.
+func _hotseat() -> void:
+	_t.main.solo_ai_slots = {}
+	_t.main._solo_deploy_fsm = {}
+
+
+func test_hotseat_seat_two_selects_its_scouts_and_sees_its_band(timeout := 120000) -> void:
+	var ov: Node3D = _t.main.terrain_overlay
+	var grunts := _t.unit("gff", 1, "Grunts", 1, 1, 0.0, -14.0)
+	_set_round_base_mm(grunts, 32)
+	var p1_scouts := _t.unit("gff", 1, "P1Scouts", 1, 1, 8.0, -10.0, {}, ["Scout"])
+	var p2_scouts := _t.unit("gff", 2, "P2Scouts", 1, 1, 0.0, 30.0, {}, ["Scout"])
+	_t.main._solo_deploy_fsm = {}
+	_select(p2_scouts)
+	await _t.runner.simulate_frames(2)
+	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("a solo table keeps its own Scout stage").is_false()
+
+	_hotseat()
+	_select(p2_scouts)
+	await _t.runner.simulate_frames(2)
+	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("seat 2's Scout selected").is_true()
+	var state: Dictionary = ov.scout_phase_overlay_state()
+	assert_bool(bool(state.get("own_neg_z", true))).override_failure_message("seat 2's zone").is_false()
+	var z_ext := _mesh_z_extents(ov.scout_overlay_meshes, "ScoutZoneFill")
+	assert_float(z_ext.x).override_failure_message("12\" + 9\" from seat 2's edge reaches +3\"").is_equal_approx(3.0 * INCH, 0.002)
+	assert_float(z_ext.y).is_equal_approx(24.0 * INCH, 0.002)
+	assert_int((state.get("exclusion_shapes", []) as Array).size()) \
+		.override_failure_message("a contour around seat 1's Grunts only, not its Scouts").is_equal(1)
+
+	_select(grunts)
+	await _t.runner.simulate_frames(2)
+	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("no Scout selected").is_false()
+	_select(p1_scouts)
+	await _t.runner.simulate_frames(2)
+	assert_bool(bool(ov.scout_phase_overlay_state().get("own_neg_z", false))).override_failure_message("seat 1's band").is_true()
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await _t.runner.simulate_frames(2)
+	assert_bool(ov.is_scout_phase_overlay_active()).override_failure_message("gone when deployment ends").is_false()
+
+
+## A real NetworkManager with only the transport swapped out, this machine on `slot`.
+func _online_as(slot: int) -> Node:
+	var src := GDScript.new()
+	src.source_code = "extends \"res://scripts/network_manager.gd\"\n" \
+		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+		+ "func get_my_player_slot() -> int:\n\treturn %d\n" % slot \
+		+ "func _remote_call(_m: String, _a: Array, _t: int = 0) -> void:\n\tpass\n" \
+		+ "func send_command(_type: String, _payload: Variant = {}, _peer: int = 0) -> bool:\n\treturn true\n"
+	assert_int(src.reload()).is_equal(OK)
+	var net: Node = src.new()
+	net.army_manager = _t.main.opr_army_manager
+	return net
+
+
+func test_online_only_the_scouts_owner_sees_the_band(timeout := 120000) -> void:
+	var ov: Node3D = _t.main.terrain_overlay
+	var host_scouts := _t.unit("gff", 1, "HostScouts", 1, 1, 0.0, -30.0, {}, ["Scout"])
+	var guest_scouts := _t.unit("gff", 2, "GuestScouts", 1, 1, 0.0, 30.0, {}, ["Scout"])
+	_hotseat()
+	var real_net: Node = _t.main.network_manager
+	for case: Array in [[1, host_scouts, true], [2, host_scouts, false], [2, guest_scouts, true]]:
+		var net := _online_as(int(case[0]))
+		_t.main.network_manager = net
+		_select(case[1])
+		await _t.runner.simulate_frames(2)
+		assert_bool(ov.is_scout_phase_overlay_active()) \
+			.override_failure_message("slot %d selects %s" % [case[0], (case[1] as GameUnit).get_name()]).is_equal(case[2])
+		_t.main.object_manager._deselect_all()
+		_t.main.network_manager = real_net
+		net.free()
+	assert_bool(ov.is_scout_phase_overlay_active()).is_false()
