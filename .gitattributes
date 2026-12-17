@@ -1,0 +1,3 @@
+# The census manifest merges row by row through tools/census_merge.py once a clone sets the driver up (see its
+# docstring); without that setup git falls back to its normal text merge.
+tools/table_census.json merge=census-rows

@@ -5130,7 +5130,7 @@ func _solo_human_strafing(moves: Array) -> void:
 			if not CoreActivation.table_struck(unit as GameUnit):
 				continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
 			CoreActivation.note_commit(self, unit as GameUnit, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
-		await _solo_apply_strafing(unit as GameUnit, legs[unit])
+		await _solo_apply_strafing(unit as GameUnit, legs[unit], CoreActivation.strafe_receipt(unit as GameUnit) if CoreActivation.table_struck(unit as GameUnit) else {})
 
 
 func _run_ai_shooting(report: Dictionary) -> void:
@@ -7507,7 +7507,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if target == null or target.get_alive_models().size() < 2:
 		return ""
 	var pick: Dictionary = await _solo_prompt_takedown_model(target, "Takedown",
-		SoloController.attacker_pick_target(target))
+		CoreActivation.attacker_pick_target(target))
 	var picked := pick.get("unit") as GameUnit
 	var idx := int(pick.get("index", -1))
 	if picked == null or idx < 0 or idx >= picked.models.size():
