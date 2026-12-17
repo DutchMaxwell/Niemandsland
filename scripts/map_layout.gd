@@ -1479,6 +1479,7 @@ func set_table_size(size_feet: Vector2) -> void:
 		if not mission_objectives.is_empty():
 			push_warning("Table size changed - clearing mission objectives (coordinates are now invalid)")
 			mission_objectives.clear()
+			_update_objectives_status()
 
 	grid_container.queue_redraw()
 	_update_stats()
@@ -2544,6 +2545,7 @@ func load_layout(file_path: String) -> bool:
 	if data.has("mission_objectives"):
 		for obj in data.mission_objectives:
 			mission_objectives.append(Vector2(float(obj.x), float(obj.y)))
+	_update_objectives_status()
 
 	# Update visibility toggle based on deployment type
 	if deployment_type > 0:
@@ -3038,6 +3040,7 @@ func set_objectives_from_table_inches(table_inches: Array) -> void:
 	mission_objectives.clear()
 	for p in table_inches:
 		mission_objectives.append((p as Vector2).rotated(unrotate) + center)
+	_update_objectives_status()
 
 
 # ============================================================================
