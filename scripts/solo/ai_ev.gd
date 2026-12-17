@@ -155,8 +155,7 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		return NEUTRAL_DEFENDER.duplicate()
 	# From EPOCH_73_V36 the Banner family share is the table's own read (`valiant_bonus` names its
 	# Valiant part); below 73 the estimate keeps the plain Banner-only number main priced before.
-	# The unit's defence, evasion, Brace, Parry, wound-ignore, Aircraft, Valiant and Morale(X) facts are the core's
-	# (unit::table_unit_facts).
+	# The unit's defence, evasion, Brace, Parry, wound-ignore, Aircraft, Valiant and Morale(X) facts: unit::table_unit_facts.
 	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
 	var morale_bonus := 0
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
