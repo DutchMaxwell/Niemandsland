@@ -28,8 +28,12 @@ class SpellCoreProbe extends RefCounted:
 		_hit("spell_bridge_flag")
 		return bridge_answer
 
+	func spell_ev_grant_facet(_grant: String) -> String:
+		_hit("spell_ev_grant_facet")
+		return bridge_answer
 
-const DOORS := ["spell_facets", "spell_effective_ap", "spell_bane_window", "spell_bridge_flag"]
+
+const DOORS := ["spell_facets", "spell_effective_ap", "spell_bane_window", "spell_bridge_flag", "spell_ev_grant_facet"]
 
 
 func _core_has_doors() -> bool:
@@ -81,15 +85,17 @@ func test_ai_spell_asks_the_rules_core_for_its_rule_facts() -> void:
 	var ap := AiSpell.effective_ap({"ap": 1}, {"defense": 4})
 	var window := AiSpell.bane_window({"bane": false}, {"defense": 4})
 	probe.bridge_answer = "shred"
+	var bridged := AiSpell.bridge_flag_for("A Rule The Core Maps")
 	var priced := AiSpell.grant_facet("A Rule The Core Maps")
-	probe.bridge_answer = "unstoppable"
-	var unpriced := AiSpell.grant_facet("Unstoppable")
 	AiEv.core = real
+	var unpriced := AiSpell.grant_facet("Unstoppable")
 	assert_dict(facets).override_failure_message("AiSpell.spell_facets ignored the planted core").is_equal({"ap": 41})
 	assert_int(ap).override_failure_message("AiSpell.effective_ap ignored the planted core").is_equal(42)
 	assert_dict(window).override_failure_message("AiSpell.bane_window ignored the planted core") \
 		.is_equal({"bane": true, "from": 3})
+	assert_str(bridged).override_failure_message("AiSpell.bridge_flag_for ignored the planted core flag").is_equal("shred")
 	assert_str(priced).override_failure_message("AiSpell.grant_facet ignored the planted core flag").is_equal("shred")
 	# The estimate's own choice: a flag the table bridges but the estimate does not price stays "".
 	assert_str(unpriced).is_equal("")
-	assert_int(int(probe.calls.get("spell_bridge_flag", 0))).is_equal(2)
+	assert_int(int(probe.calls.get("spell_bridge_flag", 0))).is_equal(1)
+	assert_int(int(probe.calls.get("spell_ev_grant_facet", 0))).is_equal(1)
