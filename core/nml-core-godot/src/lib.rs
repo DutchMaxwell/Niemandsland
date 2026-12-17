@@ -3161,6 +3161,16 @@ impl NmlCore {
         PackedFloat64Array::from(&[gap, height][..])
     }
 
+    /// The nearest base pair of two units, flat (`nml_core::combat::nearest_contact_pair`, GF/AoF Core Rules v3.6.1 p.1
+    /// Melee: a charge closes it). Rows as [`Self::melee_gap`]. Answers `[gap_in, i, j]`: the edge-to-edge gap and the row
+    /// index of each base of the pair; `[INF, -1, -1]` when either side has no row.
+    #[func]
+    fn nearest_contact_pair(&self, a: PackedFloat64Array, b: PackedFloat64Array) -> PackedFloat64Array {
+        let (gap, i, j) = nml_core::combat::nearest_contact_pair(&contact_bases(&a), &contact_bases(&b), None)
+            .map_or((f64::INFINITY, -1.0, -1.0), |(g, i, j)| (g, i as f64, j as f64));
+        PackedFloat64Array::from(&[gap, i, j][..])
+    }
+
     /// Who Can Strike (`nml_core::combat::striking_bases`, GF/AoF Core Rules v3.6.1 p.1 Melee): how many `striker` bases
     /// lie within the epoch's strike reach (across and up) of any `enemy` base, edge to edge. Rows as [`Self::melee_gap`];
     /// no enemy row: every striker row counts. The table's strike count and the AI's "can it strike" read this.
@@ -4130,9 +4140,9 @@ impl NmlCore {
         self.deploy_call("arrival_window", || deploycall::window(&row_json.to_string(), round))
     }
 
-    /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
+    /// The AI side's deployment partitions and draws after the fill (`deployment::deploy_partitions`).
     /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
-    /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.
+    /// "scouts", "reserved", "state"}`; empty dictionary + `last_error()` on a malformed query.
     #[func]
     fn deploy_order(&mut self, state: i64, units_json: GString) -> VarDictionary {
         self.deploy_call("deploy_order", || deploycall::order(state, &units_json.to_string()))
@@ -4391,6 +4401,13 @@ impl NmlCore {
     fn spell_refreshed(&self, rec: VarDictionary, held: VarArray, rules_epoch: i64) -> bool {
         let records: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
         nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
+    }
+
+    /// Whether `rec` already matches an unspent record the target holds (`mods::spell_already_active`).
+    #[func]
+    fn spell_already_active(&self, rec: VarDictionary, held: VarArray, rules_epoch: i64) -> bool {
+        let records: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::spell_already_active(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
     }
 
     /// The copies of `requested` (table records built from `step_activation`'s `beat_buffs_left`) still to land on a
@@ -4710,6 +4727,17 @@ impl NmlCore {
         nml_core::combat::effective_attacks(base_attacks, alive, max_models)
     }
 
+    /// How many living models' kits carry `weapon_name` (`sim::alive_bearers_of`); -1 when no loadout data.
+    #[func]
+    fn combat_alive_bearers_of(
+        &self, weapon_name: GString, attacks_per_copy: i64, has_loadout: bool,
+        alive_names: PackedStringArray, alive_attacks: PackedInt64Array,
+    ) -> i64 {
+        let owned: Vec<String> = alive_names.as_slice().iter().map(GString::to_string).collect();
+        let pairs: Vec<(&str, i64)> = owned.iter().zip(alive_attacks.as_slice()).map(|(n, &a)| (n.as_str(), a)).collect();
+        nml_core::sim::alive_bearers_of(&weapon_name.to_string(), attacks_per_copy, has_loadout, &pairs)
+    }
+
     // The AI estimate's to-hit side and reach, asked of the core the same way.
 
     /// A to-hit target under a net roll modifier, bounded to 2..6 (`combat::modified_hit_target`); `roll_mod` 0 reads a
@@ -4794,6 +4822,13 @@ impl NmlCore {
     #[func]
     fn profile_waives_sight(&self, indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
         nml_core::sim::profile_waives_sight(indirect, waiver, own_grant, target_grant)
+    }
+
+    /// The nearest living-model gap from a point in inches (`geom::nearest_model_gap_in`), INF when no positions.
+    #[func]
+    fn nearest_model_gap_in(&self, positions: PackedVector3Array, point: Vector3) -> f64 {
+        let ps: Vec<[f64; 3]> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
+        nml_core::geom::nearest_model_gap_in(&ps, [point.x as f64, point.y as f64, point.z as f64])
     }
 
     /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).

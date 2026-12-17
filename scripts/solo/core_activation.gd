@@ -121,6 +121,37 @@ static func trails_cross_bases(trails: Array, models: Array) -> bool:
 	return bool(rules_core().legs_cross_discs(trails, discs))
 
 
+## The bearer count of `weapon_name` in `member`'s LIVING models' kits, the rules core's answer
+## (`NmlCore.combat_alive_bearers_of` over `sim::alive_bearers_of`; GF/AoF 3.6.1 Shooting p.1: a dead bearer
+## carries no gun); -1 when the unit carries no per-model loadout at all. Packs the kits, decides nothing.
+static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
+	var has_loadout := false
+	var names := PackedStringArray()
+	var attacks := PackedInt64Array()
+	for m in (member.models if member != null else []):
+		var mi := m as ModelInstance
+		if mi == null:
+			continue
+		var weapons: Array = mi.properties.get("weapons", [])
+		if weapons.is_empty():
+			continue
+		has_loadout = true
+		if not mi.is_alive:
+			continue
+		for w in weapons:
+			var w_name := ""
+			var w_attacks := 0
+			if w is Dictionary:
+				w_name = str((w as Dictionary).get("name", ""))
+				w_attacks = int((w as Dictionary).get("attacks", 0))
+			elif "name" in w:
+				w_name = str(w.name)
+				w_attacks = int(w.attacks) if "attacks" in w else 0
+			names.append(w_name)
+			attacks.append(w_attacks)
+	return int(rules_core().combat_alive_bearers_of(weapon_name, attacks_per_copy, has_loadout, names, attacks))
+
+
 ## The nearest base-edge gap between two units, the rules core's measure (`NmlCore.melee_gap`,
 ## nml_core::combat::contact_gap_in; GF/AoF Advanced Rulebook v3.6.0 p.5: closest model to closest model, base to base):
 ## each side's living models with its joined heroes', through the measuring tool's shapes. `in_reach` counts only the
@@ -149,11 +180,57 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
 
 
+## The nearest living-model gap (inches) from `unit` to a world position, the rules core's measure
+## (`NmlCore.nearest_model_gap_in` over `geom::nearest_model_gap_in`; GF/AoF 3.6.1 p.2 range from the firing
+## models, objectives within 3"): horizontal table-plane distance to the nearest living model, INF when empty.
+## Packs the positions, decides nothing.
+static func nearest_model_gap_in(unit: GameUnit, pos: Vector3) -> float:
+	var points: Array = SoloController.alive_positions(unit) if unit != null else []
+	return float(rules_core().nearest_model_gap_in(PackedVector3Array(points), pos))
+
+
+## True when `target` already carries an unspent record identical to `fields` (`NmlCore.spell_already_active`
+## over `mods::spell_already_active`; GF/AoF 3.6.1 p.2 Caster "on 4+ resolve the spell's effect"; the same
+## spell does not stack from epoch 95): a repeat has no benefit. Packs the records, decides nothing.
+static func spell_already_active(target: GameUnit, fields: Dictionary) -> bool:
+	var held: Array = target.unit_properties.get("spell_records", []) if target != null else []
+	return bool(rules_core().spell_already_active(fields, held, AiActRecorder.rules_epoch))
+
+
 ## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
 ## living bases (host plus joined heroes, with pre-drag `start_xz` applied) and forwards `centre_in` and `rules_epoch`.
 static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
 	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}), centre_in,
 		AiActRecorder.rules_epoch))
+
+
+## The nearest charger-model / target-model pair, the rules core's answer (`NmlCore.nearest_contact_pair` over
+## `combat::nearest_contact_pair`; GF/AoF Core Rules v3.6.1 p.1 Melee, a charge closes it; Advanced v3.6.0 p.5, closest
+## model to closest model, base to base): {"gap": edge-to-edge inches (INF = no pair), "dir": the normalised table-plane
+## (x, z) direction from the charger's base centre toward the target's (ZERO when degenerate)}. Packs, decides nothing.
+static func nearest_pair(charger: GameUnit, target: GameUnit) -> Dictionary:
+	var a := _contact_rows(charger, {})
+	var b := _contact_rows(target, {})
+	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b)
+	var i := int(r[1]) * 8
+	var j := int(r[2]) * 8
+	if i < 0 or j < 0:
+		return {"gap": INF, "dir": Vector2.ZERO}
+	var dir := Vector2(b[j] - a[i], b[j + 2] - a[i + 2])
+	return {"gap": r[0], "dir": dir.normalized() if dir.length() >= 0.00001 else Vector2.ZERO}
+
+
+## Is `unit` in coherency now, the rules core's answer (`NmlCore.unit_coherency` over `coherency::unit_report`; GF/AoF
+## Core Rules v3.6.1 p.1 Movement, GF Advanced v3.6.0 p.12 3" across a different elevation): the moving chain (own
+## models plus joined heroes, with a node) packed as the coherency report packs it, the book's chain, no slack.
+static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	if bases.size() <= 1:
+		return true
+	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0}
+	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
 
 
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over

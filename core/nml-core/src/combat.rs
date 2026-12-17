@@ -459,16 +459,25 @@ pub struct ContactBase {
 /// (`geom::footprint_gap_m`, an overlap reads negative); the first strictly nearer pair wins. No pair: `(INFINITY, 0.0)`.
 /// The table's former `SoloController.nearest_melee_pair_info`, pair for pair.
 pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<f64>) -> (f64, f64) {
-    let mut out = (f64::INFINITY, 0.0);
-    for pa in a {
-        for pb in b {
+    nearest_contact_pair(a, b, vertical_in)
+        .map_or((f64::INFINITY, 0.0), |(gap, i, j)| (gap, (a[i].at[1] - b[j].at[1]).abs() / crate::IN2M))
+}
+
+/// The pair [`contact_gap_in`] measures: `(gap_in, i, j)` with `a[i]` and `b[j]` the nearest bases, edge to edge (the
+/// first strictly nearer pair wins); `None` when no pair counts. GF/AoF Core Rules v3.6.1 p.1 Melee: "Charging models
+/// must move into base contact with targets, or as close as possible" - the charge closes this pair. The table's former
+/// `SoloController.nearest_charge_vector` loop, pair for pair (`NmlCore.nearest_contact_pair`).
+pub fn nearest_contact_pair(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<f64>) -> Option<(f64, usize, usize)> {
+    let mut out: Option<(f64, usize, usize)> = None;
+    for (i, pa) in a.iter().enumerate() {
+        for (j, pb) in b.iter().enumerate() {
             if vertical_in.is_some_and(|v| !within_melee_height(pa.at[1], pb.at[1], v)) {
                 continue;
             }
             let gap = crate::geom::footprint_gap_m(crate::geom::to_f32(pa.at), pa.foot, crate::geom::to_f32(pb.at), pb.foot)
                 / crate::IN2M;
-            if gap < out.0 {
-                out = (gap, (pa.at[1] - pb.at[1]).abs() / crate::IN2M);
+            if gap < out.map_or(f64::INFINITY, |o| o.0) {
+                out = Some((gap, i, j));
             }
         }
     }
@@ -1452,6 +1461,21 @@ mod contact_gap_tests {
         let (gap, height) = contact_gap_in(&a, &b, None);
         assert!((gap - (4.0 - 2.0 * R / crate::IN2M)).abs() < 1e-5, "{gap}");
         assert_eq!(height, 0.0);
+    }
+
+    /// Core Rules v3.6.1 p.1 (the charge closes the nearest pair): the pair is named by index, the first strictly
+    /// nearer one wins on a tie, and its gap is the gap `contact_gap_in` reads; no pair: None.
+    #[test]
+    fn the_nearest_pair_names_the_bases_the_gap_measures() {
+        let a = [base(0.0, 0.0, 0.0), base(10.0, 0.0, 0.0)];
+        let b = [base(30.0, 0.0, 0.0), base(14.0, 0.0, 0.0), base(14.0, 0.0, 0.0)];
+        let (gap, i, j) = nearest_contact_pair(&a, &b, None).expect("a pair");
+        assert_eq!((i, j), (1, 1), "the nearer duplicate is the first one");
+        assert_eq!(gap, contact_gap_in(&a, &b, None).0);
+        let up = [base(2.0, 3.5, 0.0)];
+        assert_eq!(nearest_contact_pair(&a, &up, Some(3.0)), None, "above the vertical reach");
+        assert_eq!(nearest_contact_pair(&a, &up, None).map(|p| (p.1, p.2)), Some((0, 0)));
+        assert_eq!(nearest_contact_pair(&[], &b, None), None);
     }
 
     /// p.9: with the vertical reach only the pairs within it count; a unit with none in reach reads INFINITY, and the

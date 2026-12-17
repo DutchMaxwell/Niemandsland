@@ -3411,12 +3411,10 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 	return out
 
 
-## Nearest alive-model distance (inches) from `unit` to a world position.
+## Nearest alive-model distance (inches) from `unit` to a world position, the rules core's answer
+## (`CoreActivation.nearest_model_gap_in` over `NmlCore.nearest_model_gap_in`); this adapter decides nothing.
 func _nearest_model_gap_to_in(unit: GameUnit, pos: Vector3) -> float:
-	var best := INF
-	for p in alive_positions(unit):
-		best = minf(best, MoveIntent.distance_inches(p as Vector3, pos))
-	return best
+	return CoreActivation.nearest_model_gap_in(unit, pos)
 
 
 ## OBJECTIVE FIRING ANCHOR: a stop INSIDE the marker's seize ring (2" of 3" — a measuring margin) that
@@ -4686,16 +4684,9 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
+## The rules core answers the check (`CoreActivation.spell_already_active` over `NmlCore.spell_already_active`).
 static func _already_active(cand: GameUnit, fields: Dictionary) -> bool:
-	for record: Dictionary in cand.unit_properties.get("spell_records", []):
-		if bool(record.get("used", false)):
-			continue
-		var active := record.duplicate()
-		active.erase("granted_to")
-		active.erase("used")
-		if active == fields:
-			return true
-	return false
+	return CoreActivation.spell_already_active(cand, fields)
 
 
 func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded: bool, unchanged: Array[String]) -> Array:
@@ -6586,36 +6577,10 @@ static func effective_attacks(base_attacks: int, alive: int, max_models: int) ->
 ## p.9) — a weapon whose bearer died must die with it, which the unit-wide alive/max ratio scaling
 ## cannot express. Returns -1 when the unit carries NO per-model loadout data at all (older saves,
 ## ad-hoc units) so the caller falls back to ratio scaling instead of silently zeroing the volley.
-## `attacks_per_copy` >= 0 counts only copies of THAT profile (same name AND same per-weapon attacks —
-## P1: two same-name profiles each counted every bearer); an item without an attacks value still
-## matches by name, so thin per-model data never silences a volley.
+## The rules core answers the count (`CoreActivation.alive_bearers_of` over `NmlCore.combat_alive_bearers_of`);
+## this stays the forwarding adapter its callers read and decides nothing.
 static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
-	if member == null or weapon_name.is_empty():
-		return -1
-	var any_loadout := false
-	var copies := 0
-	for m in member.models:
-		var mi := m as ModelInstance
-		if mi == null:
-			continue
-		var weapons: Array = mi.properties.get("weapons", [])
-		if weapons.is_empty():
-			continue
-		any_loadout = true
-		if not mi.is_alive:
-			continue
-		for w in weapons:
-			var w_name := ""
-			var w_attacks := 0
-			if w is Dictionary:
-				w_name = str((w as Dictionary).get("name", ""))
-				w_attacks = int((w as Dictionary).get("attacks", 0))
-			elif "name" in w:
-				w_name = str(w.name)
-				w_attacks = int(w.attacks) if "attacks" in w else 0
-			if w_name == weapon_name and (attacks_per_copy < 0 or w_attacks <= 0 or w_attacks == attacks_per_copy):
-				copies += 1
-	return copies if any_loadout else -1
+	return CoreActivation.alive_bearers_of(member, weapon_name, attacks_per_copy)
 
 
 ## The alternating-activation pump's next step (pure state machine — goal 003 P2 + the auto-tail fix).
@@ -7207,14 +7172,10 @@ func claim_marker(pos: Vector3) -> void:
 	_marker_runners[key] = int(_marker_runners.get(key, 0)) + 1
 
 
-## AUDIT/DEV probe (coherency batch): is `unit`'s CURRENT on-table configuration in coherency?
-## Read by the arena's per-activation dump so ladders can count violations (target: zero).
+## AUDIT/DEV probe (coherency batch): is `unit`'s CURRENT on-table configuration in coherency? The rules core's answer
+## (`CoreActivation.unit_coherent`). Read by the arena's per-activation dump so ladders can count violations (target: zero).
 func unit_coherent_now(unit: GameUnit) -> bool:
-	var ms := _moving_models(unit)
-	if ms.size() <= 1:
-		return true
-	var max_chain: float = RulesRegistry.book_chain_in(unit)
-	return _config_coherent_world(ms, _positions_of(ms), max_chain)
+	return CoreActivation.unit_coherent(self, unit)
 
 
 # === Geometry helpers (pure where possible) ===
@@ -7253,30 +7214,11 @@ func _note_nearest_model_reach(report: Dictionary, unit: GameUnit, target: GameU
 		unit.get_name(), target.get_name(), shoot_reach_gap_in(unit, target, centre), centre], true)   # explains an otherwise-impossible shot — travels
 
 
-## The nearest charger-model / enemy-model pair, as the base-to-base gap (inches) to close and the world
-## table-plane direction (normalised Vector2 x,z) from the charger's nearest model toward the enemy's. Uses
-## the shared SeparationChecker shapes — the ONE base-contact truth behind both the charge move (finding 3)
-## and the snap. gap == INF / dir == ZERO when either side has no live shapes (degenerate).
+## The nearest charger-model / enemy-model pair, as the base-to-base gap (inches) to close and the world table-plane
+## direction (normalised Vector2 x,z) from the charger's nearest model toward the enemy's: the rules core's answer
+## (`CoreActivation.nearest_pair`). gap == INF / dir == ZERO when either side has no live bases (degenerate).
 func nearest_charge_vector(charger: GameUnit, target: GameUnit) -> Dictionary:
-	var best_gap := INF
-	var best_dir := Vector2.ZERO
-	var enemy_shapes: Array = []
-	for em in _moving_models(target):
-		var es := SeparationChecker.shape_for_model(em as ModelInstance)
-		if es != null:
-			enemy_shapes.append(es)
-	for cm in _moving_models(charger):
-		var cs := SeparationChecker.shape_for_model(cm as ModelInstance)
-		if cs == null:
-			continue
-		for es in enemy_shapes:
-			var gap: float = SeparationChecker.edge_distance(cs, es)
-			if gap < best_gap:
-				best_gap = gap
-				best_dir = ((es as SeparationChecker.BaseShape).center - (cs as SeparationChecker.BaseShape).center)
-	if best_dir.length() < 0.00001:
-		return {"gap": best_gap, "dir": Vector2.ZERO}
-	return {"gap": best_gap, "dir": best_dir.normalized()}
+	return CoreActivation.nearest_pair(charger, target)
 
 
 ## Charge the unit into base contact (field-test finding 3 + charge-reach fix): the former "move toward the
@@ -7637,32 +7579,28 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		all_units.append(side[i])
 	if all_units.is_empty():
 		return 0
-	var flags: Array = []
-	# Both-AI games share ONE controller: a side's (re-)begin may only reset
-	# ITS OWN reserve. The unconditional clear() silently deleted the FIRST
-	# deployer's Ambush units from every both-AI game (they stayed hidden and
-	# non-activatable forever) — the campaign's whole "opener seat penalty"
-	# was largely this missing unit, not game structure (NML-1002).
+	# Ask the rules core for the side's Ambush reserve partition, Scout/main queues and sections before mutating
+	# host bookkeeping so a core refusal fails closed without dirtying reserves or recorded side shapes.
+	var rows: Array = []
+	for u: GameUnit in all_units:
+		rows.append([unit_has_scout(u), bool(reserve_claim_of(u)["reserve"])])
+	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
+	if drawn.is_empty():
+		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
+		return 0
+	# Both-AI games share ONE controller: keep the OTHER side's reserves, zones and catalog shapes (NML-1002/1003).
 	var kept_reserve: Array = []
 	for u0 in ambush_reserve:
 		var gu0 := u0 as GameUnit
 		if gu0 != null and int(gu0.unit_properties.get("player_id", 0)) != ai_slot:
 			kept_reserve.append(gu0)
+		elif gu0 != null:
+			gu0.unit_properties["ambush_reserve"] = false
 	ambush_reserve = kept_reserve
-	for i in range(all_units.size()):
-		var u: GameUnit = all_units[i]
-		# Infiltrate (Bug 26) "counts as having Ambush" → same reserve/round-2 arrival as Ambush, only its
-		# arrival ring is 3" not 9" (handled per-unit at arrival via arrival_rings_of).
-		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
-		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
-		# its transport's reserve and arrives inside it (the core's drop list never holds it).
-		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"])
-		flags.append({"id": i, "scout": unit_has_scout(u), "ambush": is_ambush})
-		if is_ambush:
-			u.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
-			ambush_reserve.append(u)
-	# NML-1003 (audit): same both-AI shape as NML-1002 — clear only OUR side's
-	# zone records (Re-Deployment carriers of the FIRST deployer kept theirs).
+	for rid in drawn.get("reserved", PackedInt64Array()):
+		var ru: GameUnit = all_units[int(rid)]
+		ru.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
+		ambush_reserve.append(ru)
 	var kept_zones := {}
 	for zk in _deploy_zone_of:
 		var zu := zk as GameUnit
@@ -7675,17 +7613,6 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_shapes[zk] = _deploy_zone_shapes_of[zk]
 	_deploy_zone_shapes_of = kept_shapes
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
-	# B9 Scout (GF v3.5.1, PDF-verified): scouts deploy in their OWN phase after all other units
-	# ("After all other units are deployed … fully within 12\" of their deployment zone") — so they
-	# get a SEPARATE queue the caller drains via deploy_next_scout() once the main phase is done.
-	# The side's draws (groups, sections, placement order) come from the rules core on the same stream.
-	var rows: Array = []
-	for f in flags:
-		rows.append([bool((f as Dictionary)["scout"]), bool((f as Dictionary)["ambush"])])
-	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
-	if drawn.is_empty():
-		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
-		return 0
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):
@@ -7717,7 +7644,7 @@ static func _deploy_side_rows(am: OPRArmyManager, side: Array) -> String:
 ## The units of `side` the Scout stage holds back (the core's `deploy_side_units` "scouts_aside"), in list order;
 ## [] (pushed) when the core refuses.
 func scouts_set_aside(side: Array) -> Array:
-	var core: Object = ClassDB.instantiate("NmlCore")
+	var core: Object = CoreActivation.rules_core()
 	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(army_manager, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
@@ -7728,7 +7655,7 @@ func scouts_set_aside(side: Array) -> Array:
 ## The units of `side` that deploy in the main stage and count for the turn order (the core's `deploy_side_units`
 ## "main"), in list order; [] (pushed) when the core refuses. Static: hotseat asks it without a solo controller.
 static func main_stage_units(am: OPRArmyManager, side: Array) -> Array:
-	var core: Object = ClassDB.instantiate("NmlCore")
+	var core: Object = CoreActivation.rules_core()
 	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(am, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
@@ -8931,7 +8858,7 @@ static func set_aside_ambush(am: OPRArmyManager, units: Array, deployed: Callabl
 		rows.append([false, false, false, 0, false, false, false, false] if gu == null else [gu.get_alive_count() > 0,
 			gu.has_method("is_attached") and gu.is_attached(), am.transport_of(gu) != null, am.transport_capacity(gu),
 			unit_has_scout(gu), unit_in_reserve(gu), bool(reserve_claim_of(gu)["reserve"]), bool(deployed.call(gu))])
-	var core: Object = ClassDB.instantiate("NmlCore")
+	var core: Object = CoreActivation.rules_core()
 	var picked: Dictionary = core.call("deploy_side_units", JSON.stringify(rows))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
@@ -8961,9 +8888,7 @@ static func reserve_claim_of(gu: GameUnit) -> Dictionary:
 ## The same claim for a bare profile dictionary (special_rules, item_grants, game_system, faction_folder): the tray
 ## stages units before any GameUnit exists.
 static func reserve_claim_of_profile(profile: Dictionary) -> Dictionary:
-	if _claim_core == null:
-		_claim_core = ClassDB.instantiate("NmlCore")
-	return _claim_core.reserve_claim(profile, AiActRecorder.rules_epoch)
+	return CoreActivation.rules_core().call("reserve_claim", profile, AiActRecorder.rules_epoch) as Dictionary
 
 
 ## D7 (M6) — whether `gu` may use Ambush Re-Deployment now, asked of the rules core (`NmlCore.may_ambush_redeploy`):
@@ -8995,9 +8920,7 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 static func unit_has_scout(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
-	if _claim_core == null:
-		_claim_core = ClassDB.instantiate("NmlCore")
-	return bool(_claim_core.deploy_scout(BattleSim._unit_profile(gu)))
+	return bool(CoreActivation.rules_core().call("deploy_scout", BattleSim._unit_profile(gu)))
 
 
 ## The Vanguard family test for the 3.6 gap (UX-14): the same registry gate the placement reads.

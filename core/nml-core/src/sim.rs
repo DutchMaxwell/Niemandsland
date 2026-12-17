@@ -8388,11 +8388,21 @@ pub struct ScaledAttacksReport {
     pub bearers: i64,
 }
 
+/// The table's `SoloController.alive_bearers_of` rule answer: how many entries naming `weapon_name` the LIVING
+/// models' kits hold (duplicates count), or by `attacks_per_copy` when >= 0 (an entry without attacks still
+/// matches by name); -1 when no kit data exists or the name is empty. GF/AoF 3.6.1 Shooting p.1: a dead bearer
+/// carries no gun. Shared with `count_living_bearers` (the scaled-attacks report).
+pub fn alive_bearers_of(weapon_name: &str, attacks_per_copy: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> i64 {
+    if !has_loadout || weapon_name.is_empty() { return -1; }
+    alive_weapons.iter().filter(|&&(n, a)| n == weapon_name
+        && (attacks_per_copy < 0 || a <= 0 || a == attacks_per_copy)).count() as i64
+}
+
 /// Living copies matching `(weapon_name, per_copy)` across living models; `None` when loadout is absent or name empty.
 pub fn count_living_bearers(weapon_name: &str, attacks: i64, count: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> Option<i64> {
     if !has_loadout || weapon_name.is_empty() { return None; }
     let per_copy = (attacks / count.max(1)).max(0);
-    Some(alive_weapons.iter().filter(|&&(n, a)| n == weapon_name && (a <= 0 || a == per_copy)).count() as i64)
+    Some(alive_bearers_of(weapon_name, per_copy, has_loadout, alive_weapons))
 }
 
 /// Per-profile attack scaling + explicit silence cause (`SoloController.scaled_attacks_report`, `bearer_scaled_attacks`).
@@ -16694,6 +16704,21 @@ mod d6a_tests {
             bearer_scaled_attacks_report(0, 3, 3, 2, None),
             ScaledAttacksReport { bearers: -1, attacks: 0, silence: VolleySilence::NoAttacks }
         );
+    }
+
+    #[test]
+    fn alive_bearers_of_keeps_name_only_filtered_and_missing_kits() {
+        let alive = [("Bash", 2), ("Bash", 1), ("Bash", 0)];
+        assert_eq!(alive_bearers_of("Bash", -1, true, &alive), 3, "name only counts every copy");
+        assert_eq!(alive_bearers_of("Bash", 2, true, &alive), 2, "zero attacks matches any profile");
+        assert_eq!(alive_bearers_of("Bash", 1, true, &alive), 2);
+        assert_eq!(alive_bearers_of("Rifle", -1, true, &alive), 0, "no living bearer of another weapon");
+        assert_eq!(alive_bearers_of("Bash", -1, true, &[]), 0);
+        assert_eq!(alive_bearers_of("Bash", -1, false, &[]), -1, "no kit data is -1, not zero");
+        assert_eq!(alive_bearers_of("", -1, true, &alive), -1);
+        // The scaled report's per-copy read shares this answer.
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &alive), Some(2));
+        assert_eq!(count_living_bearers("Bash", 2, 1, false, &[]), None);
     }
 }
 
