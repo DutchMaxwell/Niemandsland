@@ -9,6 +9,9 @@ extends GdUnitTestSuite
 const Clip := preload("res://test/support/menu_border_clip.gd")
 const KNOWN := "res://test/fixtures/menu_border_clip_known.txt"
 const AREA := "menu"
+## The load page lists the test's own saves, as many as the autosave keeps: the player's save folder never decides
+## what the audit measures.
+const SAVES := "user://menu_border_clip_saves"
 
 class MenuTransitionProbe extends "res://scripts/startup_menu.gd":
 	func _transition_to_game() -> void:
@@ -74,10 +77,19 @@ func _menu_pages(scale: float, found: Dictionary) -> void:
 		_audit("page %s" % menu.view.page_open.get_class(), menu, found)
 		menu.view.close_page()
 		await _wait(0.2)
-	menu._on_load_battle_pressed()
+	DirAccess.make_dir_recursive_absolute(SAVES)
+	for slot in AutosaveController.SLOTS:
+		# The facts a real save shows (system, round, biome, size): a row's height depends on them.
+		var save := {"game_state": {"game_system": "gf", "current_round": slot + 1},
+				"table": {"biome": TableSizeDialog.BIOMES.keys()[0], "size_feet": [6, 4]}}
+		FileAccess.open(SAVES.path_join("autosave_%d.nml" % (slot + 1)), FileAccess.WRITE).store_string(JSON.stringify(save))
+	menu._on_load_battle_pressed(SAVES)
 	await _wait(0.4)
 	_audit("load", menu, found)
 	menu._save_browser.close()
+	for file in DirAccess.get_files_at(SAVES):
+		DirAccess.remove_absolute(SAVES.path_join(file))
+	DirAccess.remove_absolute(SAVES)
 	menu.start_battle_btn.pressed.emit()
 	await _wait(0.6)
 	_audit("setup", menu, found)

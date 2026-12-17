@@ -3874,16 +3874,12 @@ static func _post_melee_refused(main, gu: GameUnit, pm: Dictionary) -> bool:
 	for i in range(mini(int(pm["mark"]), entries.size()), entries.size()):
 		if str(entries[i]["unit"]) == gu.unit_id:
 			var id := int(entries[i]["model"])
-			walked[id] = float(walked.get(id, 0.0)) + float(entries[i].get("inches", length_in.call(entries[i]["points"])))
+			walked[id] = float(walked.get(id, 0.0)) + float(length_in.call(entries[i]["points"]))
 	var now: Dictionary = main.object_manager.drag_paths()
 	var x := 0.0
 	for m in gu.get_alive_models():
 		var id := int(m.node.get_meta("network_id", 0))
-		var live_in := 0.0
-		if now.has(id):
-			live_in = main.object_manager.priced_walk_inches(now[id], m.node) \
-					if main.object_manager.has_method("priced_walk_inches") else float(length_in.call(now[id]))
-		var w: float = float(walked.get(id, 0.0)) + live_in
+		var w: float = float(walked.get(id, 0.0)) + (float(length_in.call(now[id])) if now.has(id) else 0.0)
 		if w == 0.0 and (pm["from"] as Dictionary).has(id):
 			w = (pm["from"][id] as Vector2).distance_to(Vector2(m.node.global_position.x, m.node.global_position.z)) * METERS_TO_INCHES
 		x = maxf(x, w)

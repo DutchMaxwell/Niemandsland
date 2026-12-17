@@ -86,7 +86,7 @@ func test_travel_label_plain_with_no_climb() -> void:
 
 
 func test_travel_label_names_the_climb() -> void:
-	assert_str(ObjectManagerScript.travel_label(7.3, 2.5)).is_equal("7.3\" (incl. 2.5\" climb)")
+	assert_str(ObjectManagerScript.travel_label(7.3, 2.5)).is_equal("7.3\" (+2.5\" climb)")
 
 
 # ===== _surface_y_under with an explicit top_y (heights B1-d, D2a floor picking) =====

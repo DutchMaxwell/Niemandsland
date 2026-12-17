@@ -86,21 +86,16 @@ pub struct Ledge {
     pub dy_in: f64,
 }
 
-/// GF Advanced Rules v3.6.0 p.11: short terrain up to 1" tall may be ignored for movement.
-pub const CLIMB_FREE_IN: f64 = 1.0;
 /// GF p.11: pieces over 3" tall are impassable — such ledges stay walls.
 pub const LEDGE_CLIMB_MAX_IN: f64 = 3.0;
 /// A model that cannot pay a climb halts this far short of the ledge.
 pub const LEDGE_STOP_IN: f64 = 0.05;
 
+/// `MovementPlanner.ledge_crossings` — `[t along a→b, dy_in]` per crossed ledge, sorted by `t`. The hit
+/// point is Godot's `Geometry2D.segment_intersects_segment`, ported in f32 (no hit for parallels).
 pub fn ledge_crossings(a: V2, b: V2, ledges: &[Ledge]) -> Vec<(f64, f64)> {
-    ledge_crossings_indexed(a, b, ledges).into_iter().map(|(t, dy, _)| (t, dy)).collect()
-}
-
-/// Like [`ledge_crossings`], also returning each crossed ledge's index in `ledges`.
-pub fn ledge_crossings_indexed(a: V2, b: V2, ledges: &[Ledge]) -> Vec<(f64, f64, usize)> {
-    let mut out: Vec<(f64, f64, usize)> = Vec::new();
-    for (li, l) in ledges.iter().enumerate() {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for l in ledges {
         let bv = [b[0] - a[0], b[1] - a[1]];
         let ablen = bv[0] * bv[0] + bv[1] * bv[1];
         if ablen <= 0.0 {
@@ -124,22 +119,10 @@ pub fn ledge_crossings_indexed(a: V2, b: V2, ledges: &[Ledge]) -> Vec<(f64, f64,
             continue;
         }
         let hit = [a[0] + bv[0] * abpos, a[1] + bv[1] * abpos];
-        out.push((distance_to(a, hit) / distance_to(a, b).max(EPS), l.dy_in, li));
+        out.push((distance_to(a, hit) / distance_to(a, b).max(EPS), l.dy_in));
     }
     out.sort_by(|x, y| x.0.total_cmp(&y.0));
     out
-}
-
-pub fn polyline_ledge_cost_dedup(points: &[V2], ledges: &[Ledge]) -> (f64, f64) {
-    let (mut total, mut max_s, mut prev) = (0.0, 0.0f64, Vec::<usize>::new());
-    for w in points.windows(2).filter(|w| !ledges.is_empty() && distance_to(w[0], w[1]) > EPS) {
-        let mut next = Vec::new();
-        for (t, dy, li) in ledge_crossings_indexed(w[0], w[1], ledges).into_iter().filter(|&(t, _, li)| !(t <= 1e-4 && prev.contains(&li))) {
-            total += dy; max_s = max_s.max(dy); if t >= 1.0 - 1e-4 { next.push(li); }
-        }
-        prev = next;
-    }
-    (total, max_s)
 }
 
 /// `MovementPlanner.ledge_cost` — the climb inches the straight leg a→b pays.
@@ -152,41 +135,33 @@ pub fn ledge_cost(a: V2, b: V2, ledges: &[Ledge]) -> f64 {
 /// short of a ledge it can no longer pay. `ledges` share the points' frame; `climb_scale` turns `dy_in` into the points'
 /// length unit (1.0 for inches). A polyline that crosses no ledge trims exactly like `trim_polyline`.
 pub fn trim_polyline_priced(points: &[V2], max_len: f64, ledges: &[Ledge], climb_scale: f64) -> Vec<V2> {
-    trim_polyline_priced_inner(points, max_len, ledges, climb_scale, false)
-}
-
-/// Like [`trim_polyline_priced`], except a ledge crossing leaving zero movement past its edge also halts
-/// `LEDGE_STOP_IN` short of the ledge (GF p.11) and shared-vertex hits across consecutive legs are deduplicated.
-pub fn trim_polyline_priced_strict(points: &[V2], max_len: f64, ledges: &[Ledge], climb_scale: f64) -> Vec<V2> {
-    trim_polyline_priced_inner(points, max_len, ledges, climb_scale, true)
-}
-
-fn trim_polyline_priced_inner(points: &[V2], max_len: f64, ledges: &[Ledge], climb_scale: f64, strict: bool) -> Vec<V2> {
     if ledges.is_empty() || points.len() <= 1 || max_len <= 0.0 {
         return trim_polyline(points, max_len);
     }
-    let (mut out, mut spent, mut prev_end) = (vec![points[0]], 0.0f64, Vec::<usize>::new());
+    let mut out = vec![points[0]];
+    let mut spent = 0.0f64;
     for i in 1..points.len() {
         let leg = distance_to(points[i - 1], points[i]);
         if leg <= EPS {
             continue;
         }
-        let crossings: Vec<_> = ledge_crossings_indexed(points[i - 1], points[i], ledges).into_iter()
-            .filter(|&(t, _, li)| !(strict && t <= 1e-4 && prev_end.contains(&li))).collect();
-        let (mut paid, mut stop_t, mut blocked) = (0.0f64, (max_len - spent) / leg, false);
-        for &(t, dy, _) in &crossings {
+        let crossings = ledge_crossings(points[i - 1], points[i], ledges);
+        let climb: f64 = crossings.iter().map(|c| c.1 * climb_scale).sum();
+        if spent + leg + climb <= max_len + EPS {
+            out.push(points[i]);
+            spent += leg + climb;
+            continue;
+        }
+        let mut paid = 0.0f64;
+        let mut stop_t = (max_len - spent) / leg;
+        for &(t, dy) in &crossings {
             let dy = dy * climb_scale;
-            if if strict { t * leg + paid + dy >= max_len - spent - EPS } else { t * leg + paid + dy > max_len - spent + EPS } {
+            if t * leg + paid + dy > max_len - spent + EPS {
                 stop_t = ((max_len - spent - paid) / leg).min(t - LEDGE_STOP_IN * climb_scale / leg);
-                blocked = true; break;
+                break;
             }
             paid += dy;
             stop_t = (max_len - spent - paid) / leg;
-        }
-        if !blocked && spent + leg + paid <= max_len + EPS {
-            out.push(points[i]); spent += leg + paid;
-            prev_end = crossings.iter().filter(|&&(t, _, _)| t >= 1.0 - 1e-4).map(|&(_, _, li)| li).collect();
-            continue;
         }
         if stop_t > EPS {
             out.push(lerp(points[i - 1], points[i], stop_t.min(1.0)));
@@ -659,29 +634,5 @@ impl CostMemo {
     /// The terrain half of `cspace_blocked` over the memo.
     pub fn cspace_tail(&mut self, a: V2, b: V2, grid: &Grid, opts: &StepOpts) -> bool {
         cspace_tail_core(a, b, grid, &mut |p| self.cost(p, grid, opts))
-    }
-}
-
-#[cfg(test)]
-mod climb_trim_tests {
-    use super::*;
-
-    #[test]
-    fn strict_trim_leaves_exact_remaining_distance_and_stops_short_on_zero_clearance() {
-        let step_at = |x: f32, dy: f64| vec![Ledge { a: [x, -5.0], b: [x, 5.0], dy_in: dy }];
-        // 3" flat + 2" climb -> 1" left -> trims at x = 4.0".
-        let cut = trim_polyline_priced_strict(&[[0.0, 0.0], [6.0, 0.0]], 6.0, &step_at(3.0, 2.0), 1.0);
-        assert!((f64::from(cut.last().unwrap()[0]) - 4.0).abs() < 1e-4, "{cut:?}");
-
-        // 4" flat + 2" climb == 6" budget (0" left past edge) -> stops LEDGE_STOP_IN short (3.95").
-        let tie = trim_polyline_priced_strict(&[[0.0, 0.0], [5.5, 0.0]], 6.0, &step_at(4.0, 2.0), 1.0);
-        assert!((f64::from(tie.last().unwrap()[0]) - (4.0 - LEDGE_STOP_IN)).abs() < 1e-4, "{tie:?}");
-
-        // Multi-segment polyline with an interior vertex directly on the ledge only charges the climb once.
-        let poly = [[0.0, 0.0], [3.0, 0.0], [3.5, 0.0]];
-        let (climb, max_step) = polyline_ledge_cost_dedup(&poly, &step_at(3.0, 2.0));
-        assert!((climb - 2.0).abs() < 1e-6 && (max_step - 2.0).abs() < 1e-6);
-        let cut_poly = trim_polyline_priced_strict(&[[0.0, 0.0], [3.0, 0.0], [5.5, 0.0]], 6.0, &step_at(3.0, 2.0), 1.0);
-        assert!((f64::from(cut_poly.last().unwrap()[0]) - 4.0).abs() < 1e-4, "{cut_poly:?}");
     }
 }

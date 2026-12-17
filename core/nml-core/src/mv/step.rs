@@ -27,13 +27,9 @@ use crate::state::State;
 use crate::terrain::{self, Terrain};
 use crate::IN2M;
 use crate::acts::{rule_on, EPOCH_133_REGROUP_BEST_EFFORT, EPOCH_6_TABLE_RULES, EPOCH_74_CLIMB_COST, EPOCH_8_PLANNER_MENU, EPOCH_73_V36, EPOCH_77_CHARGE_CAP,
-    EPOCH_78_FLIER_CUT, EPOCH_87_WALKED_DANGEROUS, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER, EPOCH_94_PARITY_BATCH, PENDING_EPOCH_CLIMB_LEDGES};
+    EPOCH_78_FLIER_CUT, EPOCH_87_WALKED_DANGEROUS, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER, EPOCH_94_PARITY_BATCH};
 
-use super::cost::{
-    ledge_cost, ledge_crossings_indexed, polyline_ledge_cost_dedup, trim_polyline_priced,
-    trim_polyline_priced_strict, CellSet, Grid, Ledge, Wall, Zone, CLIMB_FREE_IN, LEDGE_CLIMB_MAX_IN, LEDGE_STOP_IN,
-};
-use super::tier::{tier_crossings, TierKind};
+use super::cost::{ledge_cost, trim_polyline_priced, CellSet, Grid, Ledge, Wall, Zone};
 use super::entry::plan_unit_step_call;
 use super::geom2::{self as g2, V2};
 use super::io::{CallOpts, MoveCall};
@@ -635,11 +631,6 @@ pub(crate) fn walls_and_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -
         walls.extend(t.tier_walls_in());
         ledges.extend(t.tier_ledges_in().into_iter().map(|(s, dy_in)| Ledge { a: s[0], b: s[1], dy_in }));
     }
-    if rule_on(rules_epoch, PENDING_EPOCH_CLIMB_LEDGES) {
-        let (extra_ledges, extra_walls) = t.extra_ledges_world_m();
-        walls.extend(extra_walls.into_iter().map(|w| [t.to_inch([w[0][0], 0.0, w[0][1]]), t.to_inch([w[1][0], 0.0, w[1][1]])]));
-        ledges.extend(extra_ledges.into_iter().map(|l| Ledge { a: t.to_inch([l.a[0], 0.0, l.a[1]]), b: t.to_inch([l.b[0], 0.0, l.b[1]]), dy_in: l.dy_in }));
-    }
     (walls, ledges)
 }
 
@@ -662,129 +653,6 @@ pub(crate) fn trail_walk_in(trail: &[[f64; 2]], ledges_w: &[Ledge]) -> (f64, f64
     (walked, trail.windows(2).map(climb).sum())
 }
 
-pub(crate) fn trail_walk_in_epoch(trail: &[[f64; 2]], ledges_w: &[Ledge], rules_epoch: u32) -> (f64, f64) {
-    if !rule_on(rules_epoch, PENDING_EPOCH_CLIMB_LEDGES) { return trail_walk_in(trail, ledges_w); }
-    let flat: f64 = trail.windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]) / IN2M).sum();
-    let pts: Vec<V2> = trail.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
-    let (climb, _) = polyline_ledge_cost_dedup(&pts, ledges_w);
-    (flat + climb, climb)
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PathWalk { pub flat_in: f64, pub climb_in: f64, pub total_in: f64, pub max_step_in: f64, pub blocked_reason: String }
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TrimmedPath { pub points: Vec<V2>, pub walk: PathWalk, pub capped: bool }
-
-pub fn table_world_ledges(t: &Terrain, flying: bool, rules_epoch: u32) -> Vec<Ledge> {
-    if flying || !rule_on(rules_epoch, EPOCH_74_CLIMB_COST) { vec![] } else { world_ledges_of(t, false, rules_epoch.max(PENDING_EPOCH_CLIMB_LEDGES)) }
-}
-
-#[derive(Clone, Debug)]
-enum SegEvKind { Priced(f64), Blocked(String, f64) }
-
-struct TableClimbCtx<'a> { t: &'a Terrain, ledges_w: Vec<Ledge>, extra_w: Vec<Ledge>, flying: bool, skirmish: bool, ui_epoch: u32 }
-
-impl<'a> TableClimbCtx<'a> {
-    fn new(t: &'a Terrain, flying: bool, skirmish: bool, rules_epoch: u32) -> Self {
-        let (ui_epoch, on) = (rules_epoch.max(PENDING_EPOCH_CLIMB_LEDGES), !flying && rule_on(rules_epoch, EPOCH_74_CLIMB_COST));
-        let extra_w = if on { t.extra_ledges_world_m().1.into_iter().map(|w| Ledge { a: w[0], b: w[1], dy_in: 0.0 }).collect() } else { vec![] };
-        Self { t, ledges_w: if on { world_ledges_of(t, false, ui_epoch) } else { vec![] }, extra_w, flying, skirmish, ui_epoch }
-    }
-
-    fn events(&self, a: V2, b: V2, prev_end: &[usize]) -> Vec<(f64, SegEvKind, Option<usize>)> {
-        let (t, leg, m) = (self.t, g2::distance_to(a, b), self.t.in2m());
-        if self.flying || leg <= super::EPS { return Vec::new(); }
-        let mut ev: Vec<_> = ledge_crossings_indexed(a, b, &self.ledges_w).into_iter()
-            .filter(|&(ht, _, li)| !(ht <= 1e-4 && prev_end.contains(&li)))
-            .map(|(ht, dy, li)| (ht, SegEvKind::Priced(dy), Some(li))).collect();
-        if !t.tier_edges().is_empty() && m > 0.0 {
-            let (ai, bi) = ([f64::from(a[0]) / m, f64::from(a[1]) / m], [f64::from(b[0]) / m, f64::from(b[1]) / m]);
-            let hits = tier_crossings(ai, bi, t.tier_edges());
-            let mut push_cliff = |ct: f64, dy: f64, down: bool| {
-                if self.skirmish && down && dy <= LEDGE_CLIMB_MAX_IN + 1e-3 { ev.push((ct, SegEvKind::Priced(dy), None)); }
-                else if !(self.skirmish && down && dy <= 6.0 + 1e-3) {
-                    ev.push((ct, SegEvKind::Blocked(if self.skirmish && down { format!("{dy:.1}\" step — over 6\", impassable") } else { "cliff: no ladder here".into() }, dy), None));
-                }
-            };
-            for c in hits.iter().filter(|c| c.kind == TierKind::Cliff) { push_cliff(c.t, c.dy_in, c.down); }
-            let (la, lb) = (t.tier_in_at(ai[0], ai[1]), t.tier_in_at(bi[0], bi[1]));
-            if hits.is_empty() && (la - lb).abs() > CLIMB_FREE_IN + 1e-6 { push_cliff(0.5, (la - lb).abs(), la > lb); }
-        }
-        let eps = (0.004 / leg).min(0.25);
-        for (ht, _, _) in ledge_crossings_indexed(a, b, &self.extra_w) {
-            let (p0, p1) = (g2::lerp(a, b, (ht - eps).max(0.0)), g2::lerp(a, b, (ht + eps).min(1.0)));
-            let (y0, y1) = (crate::sight::surface_y_m(t, [f64::from(p0[0]), f64::from(p0[1])], self.ui_epoch),
-                crate::sight::surface_y_m(t, [f64::from(p1[0]), f64::from(p1[1])], self.ui_epoch));
-            let dy = (y1 - y0).abs() / IN2M;
-            if dy > LEDGE_CLIMB_MAX_IN + 1e-3 && !(self.skirmish && y1 < y0 - 1e-4 && dy <= 6.0 + 1e-3) {
-                ev.push((ht, SegEvKind::Blocked(format!("{dy:.1}\" step — over 3\", impassable"), dy), None));
-            }
-        }
-        ev.sort_by(|x, y| x.0.total_cmp(&y.0));
-        ev
-    }
-
-    fn trim_path(&self, pts: &[V2], max_len_m: f64, strict: bool) -> TrimmedPath {
-        if pts.is_empty() { return TrimmedPath::default(); }
-        if pts.len() == 1 || max_len_m <= 0.0 { return TrimmedPath { points: vec![pts[0]], walk: PathWalk::default(), capped: pts.len() > 1 }; }
-        let (mut out, mut spent_m, mut flat_m, mut climb_in, mut max_step_in) = (vec![pts[0]], 0.0, 0.0, 0.0, 0.0f64);
-        let (mut blocked_reason, mut capped, mut prev_end) = (String::new(), false, Vec::<usize>::new());
-        for w in pts.windows(2) {
-            let (a, b, leg) = (w[0], w[1], g2::distance_to(w[0], w[1]));
-            if leg <= super::EPS { continue; }
-            let evs = self.events(a, b, &prev_end);
-            let (mut paid_m, mut stop_t, mut leg_cap, mut leg_msg, mut leg_dy) = (0.0, (max_len_m - spent_m) / leg, false, String::new(), 0.0f64);
-            for (et, kind, _) in &evs {
-                if *et > stop_t + 1e-7 { break; }
-                match kind {
-                    SegEvKind::Blocked(msg, dy) if strict => { stop_t = stop_t.min(*et - LEDGE_STOP_IN * IN2M / leg); leg_cap = true; leg_msg = msg.clone(); leg_dy = *dy; break; }
-                    SegEvKind::Priced(dy) => {
-                        let dy_m = dy * IN2M;
-                        if max_len_m.is_finite() && *et * leg + paid_m + dy_m >= max_len_m - spent_m - super::EPS {
-                            stop_t = ((max_len_m - spent_m - paid_m) / leg).min(*et - LEDGE_STOP_IN * IN2M / leg); leg_cap = true; break;
-                        }
-                        paid_m += dy_m; stop_t = (max_len_m - spent_m - paid_m) / leg;
-                    }
-                    _ => {}
-                }
-            }
-            let (full, ct, mut next_end) = (!leg_cap && stop_t >= 1.0 - 1e-9, stop_t.clamp(0.0, 1.0), Vec::new());
-            if full || ct > super::EPS {
-                let mut seg_climb = 0.0;
-                for (et, kind, li) in evs.iter().filter(|(et, _, _)| *et <= if full { 1.0 } else { ct } + 1e-7) {
-                    match kind {
-                        SegEvKind::Priced(dy) => { seg_climb += *dy; max_step_in = max_step_in.max(*dy); if full && *et >= 1.0 - 1e-4 { next_end.extend(*li); } }
-                        SegEvKind::Blocked(msg, dy) if !strict => { max_step_in = max_step_in.max(*dy); if blocked_reason.is_empty() { blocked_reason = msg.clone(); } }
-                        _ => {}
-                    }
-                }
-                let f = if full { 1.0 } else { ct };
-                out.push(if full { b } else { g2::lerp(a, b, ct) });
-                flat_m += leg * f; climb_in += seg_climb; spent_m += leg * f + seg_climb * IN2M;
-            }
-            if !full { capped = true; if !leg_msg.is_empty() { blocked_reason = leg_msg; max_step_in = max_step_in.max(leg_dy); } break; }
-            prev_end = next_end;
-        }
-        let flat_in = flat_m / IN2M;
-        TrimmedPath { points: out, walk: PathWalk { flat_in, climb_in, total_in: flat_in + climb_in, max_step_in, blocked_reason }, capped }
-    }
-}
-
-pub fn table_trim_path(t: &Terrain, pts: &[V2], max_len_m: f64, flying: bool, skirmish: bool, strict: bool, rules_epoch: u32) -> TrimmedPath {
-    TableClimbCtx::new(t, flying, skirmish, rules_epoch).trim_path(pts, max_len_m, strict)
-}
-
-pub fn table_range_radii(t: &Terrain, origin: V2, max_len_m: f64, segments: usize, flying: bool, skirmish: bool, rules_epoch: u32) -> Vec<f64> {
-    if segments == 0 || max_len_m <= 0.0 { return vec![0.0; segments]; }
-    let ctx = TableClimbCtx::new(t, flying, skirmish, rules_epoch);
-    (0..segments).map(|i| {
-        let a = std::f64::consts::TAU * (i as f64) / (segments as f64);
-        ctx.trim_path(&[origin, [origin[0] + (a.cos() * max_len_m) as f32, origin[1] + (a.sin() * max_len_m) as f32]], max_len_m, true)
-            .points.last().map_or(0.0, |p| g2::distance_to(origin, *p))
-    }).collect()
-}
-
 /// One-core P3: the landing of a move the player placed, from its walked paths (`trails`: world XZ metres, the
 /// unit's own models in order; `state` already holds the placed ends), so the Dangerous test reads the routes.
 pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Vec<[f64; 2]>], budget_in: f64, hero_attach: bool, rules_epoch: u32) -> Landing {
@@ -794,7 +662,7 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
     let none = Vec::new();
     // `movers` is host first, then each joined hero (`movers_of`), the order a chain placement sends its trails in.
     let trail = |i: usize| trails.get(i).unwrap_or(&none);
-    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| trail_walk_in_epoch(trail(i), &ledges_w, rules_epoch)).collect();
+    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| trail_walk_in(trail(i), &ledges_w)).collect();
     let inch: Vec<Vec<V2>> = (0..movers.len()).map(|i| trail(i).iter().map(|p| t.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect()).collect();
     Landing {
         sidestep_spent: false,
@@ -1042,11 +910,7 @@ fn trim_to_band(&self, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
         if Self::priced_len_m(&world, &ledges_w) <= budget_m + OVERLAP_EPS_M {
             return None;
         }
-        let cut = if rule_on(self.rules_epoch, PENDING_EPOCH_CLIMB_LEDGES) {
-            trim_polyline_priced_strict(&world, budget_m, &ledges_w, IN2M)
-        } else {
-            trim_polyline_priced(&world, budget_m, &ledges_w, IN2M)
-        };
+        let cut = trim_polyline_priced(&world, budget_m, &ledges_w, IN2M);
         // Nearest inch-grid representation of each trimmed world point. The
         // add-then-divide planner input conversion would round twice here.
         *leg = cut.iter().map(|p| [
@@ -3890,47 +3754,6 @@ pub(crate) mod tests {
         let r_diff = rules.charge_reach(&st, &diff, 0, 1, 12.0, true).unwrap();
         assert!(!r_diff.reaches && (r_diff.band_in_used - 6.0).abs() < 1e-6);
         assert_eq!(r_diff.reaches, rules.charge_reaches_contact(&st, &diff, 0, 1, 12.0, true));
-    }
-
-    #[test]
-    fn table_climb_helpers_price_hand_built_steps_and_stop_short_at_zero_clearance() {
-        let cp = CellParams { table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
-        let step_at = |x_in: f64| {
-            let sl = terrain::Slab { c: [(x_in + 4.0) * IN2M, 0.0], he: [4.0 * IN2M, 4.0 * IN2M], yaw: 0.0, y0: 0.0, y1: 2.0 * IN2M };
-            Terrain::build(&PlainTerrain {
-                cell_params: cp.clone(),
-                sandbox: vec![Obb { c: sl.c, he: sl.he, yaw: 0.0, kind: terrain::RUINS, slabs: vec![sl] }],
-                ..Default::default()
-            })
-        };
-        let t3 = step_at(3.0);
-        // Live epoch (145) table UI sees hand-built slab ledges immediately.
-        let live = crate::acts::CURRENT_RULES_EPOCH;
-        let mid = table_trim_path(&t3, &[[0.0, 0.0], [(3.5 * IN2M) as f32, 0.0]], 6.0 * IN2M, false, false, true, live);
-        assert!(!mid.capped);
-        assert!((mid.walk.flat_in - 3.5).abs() < 1e-3 && (mid.walk.climb_in - 2.0).abs() < 1e-3 && (mid.walk.total_in - 5.5).abs() < 1e-3);
-
-        let past = table_trim_path(&t3, &[[0.0, 0.0], [(5.5 * IN2M) as f32, 0.0]], 6.0 * IN2M, false, false, true, live);
-        assert!(past.capped);
-        assert!((f64::from(past.points.last().unwrap()[0]) / IN2M - 4.0).abs() < 1e-3);
-        assert!((past.walk.total_in - 6.0).abs() < 1e-3);
-
-        // Drawn range along +x (index 0) is 4.0", along -x (index 4) is 6.0".
-        let radii = table_range_radii(&t3, [0.0, 0.0], 6.0 * IN2M, 8, false, false, live);
-        assert!((radii[0] / IN2M - 4.0).abs() < 1e-3, "toward step: {}", radii[0] / IN2M);
-        assert!((radii[4] / IN2M - 6.0).abs() < 1e-3, "open ground: {}", radii[4] / IN2M);
-
-        // Flying ignores the step.
-        let fly = table_trim_path(&t3, &[[0.0, 0.0], [(5.5 * IN2M) as f32, 0.0]], 6.0 * IN2M, true, false, true, live);
-        assert!(!fly.capped && fly.walk.climb_in == 0.0 && (fly.walk.total_in - 5.5).abs() < 1e-3);
-
-        // 4" lead-in to a 2" step stops LEDGE_STOP_IN short (3.95").
-        let t4 = step_at(4.0);
-        let tie = table_trim_path(&t4, &[[0.0, 0.0], [(5.5 * IN2M) as f32, 0.0]], 6.0 * IN2M, false, false, true, live);
-        assert!(tie.capped);
-        assert!((f64::from(tie.points.last().unwrap()[0]) / IN2M - (4.0 - LEDGE_STOP_IN)).abs() < 1e-3);
-        let r4 = table_range_radii(&t4, [0.0, 0.0], 6.0 * IN2M, 8, false, false, live);
-        assert!((r4[0] / IN2M - (4.0 - LEDGE_STOP_IN)).abs() < 1e-3);
     }
 }
 

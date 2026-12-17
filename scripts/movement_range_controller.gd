@@ -21,7 +21,7 @@ const NEUTRAL_COLOR: Color = Color(0.6, 0.6, 0.65)
 const DEFAULT_BASE_RADIUS_M: float = 0.016  # 32 mm base
 
 const RING_Y: float = 0.004
-const RING_SEGMENTS: int = 96
+const RING_SEGMENTS: int = 48
 const RING_BAND_M: float = 0.004  # 4 mm visible band
 const ADVANCE_ALPHA: float = 0.85
 const RUSH_ALPHA: float = 0.4     # outer band dimmer so the two read apart
@@ -281,37 +281,40 @@ func _terrain_sampler() -> Callable:
 
 func _build_indicator(model_node: Node3D) -> void:
 	var props := _props_of(model_node)
-	var unit := _game_unit_of(model_node)
-	var bands := _with_human_move_rules(_activation_bands(model_node, props), unit)
+	var bands := _with_human_move_rules(_activation_bands(model_node, props), _game_unit_of(model_node))
 	var base_color := color_for_props(props)
-	var main := get_parent()
-	var spent := float(main.object_manager.spent_move_inches(model_node, unit)) if main != null and main.get("object_manager") != null else 0.0
+
 	var root := Node3D.new()
 	root.name = ROOT_NODE_NAME
+	# Draw the charge and rush bands before the advance band.
 	var separate_charge := int(bands["charge"]) != int(bands["rush"])
 	if separate_charge:
-		_add_band(root, props, maxf(0.0, float(bands["charge"]) - spent), base_color, RUSH_ALPHA, "Charge", model_node)
-	_add_band(root, props, maxf(0.0, float(bands["rush"]) - spent), base_color, RUSH_ALPHA, "Rush" if separate_charge else "Rush/Charge", model_node)
-	_add_band(root, props, maxf(0.0, float(bands["advance"]) - spent), base_color, ADVANCE_ALPHA, "Advance", model_node)
+		_add_band(root, props, int(bands["charge"]), base_color, RUSH_ALPHA, "Charge")
+	_add_band(root, props, int(bands["rush"]), base_color, RUSH_ALPHA, "Rush" if separate_charge else "Rush/Charge")
+	_add_band(root, props, int(bands["advance"]), base_color, ADVANCE_ALPHA, "Advance")
+	# World-anchor the rings at the model's CURRENT spot instead of parenting them to the model,
+	# so they stay put while the player drags the mini toward a band edge to judge its reach.
 	add_child(root)
 	root.global_position = model_node.global_position
 	_active[model_node] = root
+	# Drop the orphaned indicator if its model is freed (e.g. table clear) while still shown.
 	var on_exit := _on_model_gone.bind(model_node)
 	if not model_node.tree_exiting.is_connected(on_exit):
 		model_node.tree_exiting.connect(on_exit, CONNECT_ONE_SHOT)
 
 
-func _add_band(root: Node3D, props: Dictionary, dist_inches: float, base_color: Color, alpha: float, tag: String, model_node: Node3D = null) -> void:
-	var base_r := base_radius_for_props(props)
-	var outer := base_r + maxf(0.0, dist_inches) * INCHES_TO_METERS
-	var ov: Object = _terrain_at.get_object() if _terrain_at.is_valid() else null
-	var u := _game_unit_of(model_node) if model_node != null else null
-	var radii: PackedFloat64Array = ov.sight().range_radii(Vector2(model_node.global_position.x, model_node.global_position.z), dist_inches * INCHES_TO_METERS, RING_SEGMENTS, u != null and (u.has_special_rule("Flying") or u.has_special_rule("Aircraft")), u != null and RulesRegistry.is_skirmish(u)) if model_node != null and dist_inches > 0.0 and ov != null and ov.has_method("sight") and ClassDB.class_exists("NmlSight") else PackedFloat64Array()
+func _add_band(root: Node3D, props: Dictionary, dist_inches: int, base_color: Color,
+		alpha: float, tag: String) -> void:
+	var outer := band_radius_for_props(props, dist_inches)
+	var inner := maxf(0.001, outer - RING_BAND_M)
+	var color := base_color.lightened(0.2)
+	color.a = alpha
+
 	var ring := MeshInstance3D.new()
 	ring.name = "%sRing" % tag.replace("/", "")
-	ring.mesh = make_flat_ring_mesh(maxf(0.001, outer - RING_BAND_M), outer, RING_SEGMENTS, radii, base_r)
+	ring.mesh = make_flat_ring_mesh(inner, outer, RING_SEGMENTS)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(base_color.lightened(0.2), alpha)
+	mat.albedo_color = color
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.no_depth_test = true
@@ -319,9 +322,10 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: float, base_color: 
 	ring.material_override = mat
 	ring.position = Vector3(0, RING_Y, 0)
 	root.add_child(ring)
+
 	var label := Label3D.new()
 	label.name = "%sLabel" % tag.replace("/", "")
-	label.text = ("%s %d\"" % [tag, int(roundf(dist_inches))]) if absf(dist_inches - roundf(dist_inches)) < 0.05 else ("%s %.1f\"" % [tag, dist_inches])
+	label.text = "%s %d\"" % [tag, dist_inches]
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.pixel_size = LABEL_PIXEL_SIZE
@@ -329,7 +333,7 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: float, base_color: 
 	label.modulate = Color.WHITE
 	label.outline_modulate = Color.BLACK
 	label.outline_size = LABEL_OUTLINE
-	label.position = Vector3(0, RING_Y + 0.02, base_r + float(radii[radii.size() / 4]) if radii.size() >= 4 else outer)
+	label.position = Vector3(0, RING_Y + 0.02, outer)
 	root.add_child(label)
 
 
@@ -422,22 +426,17 @@ static func _has_aura_rule(rules: Array) -> bool:
 	return false
 
 
-## Flat ring (annulus) mesh in the XZ plane between inner and outer radius (or per-ray `radii`
-## from `base_r` when non-empty, for terrain-priced movement contours).
-static func make_flat_ring_mesh(inner: float, outer: float, segments: int,
-		radii: PackedFloat64Array = PackedFloat64Array(), base_r: float = 0.0, band_m: float = RING_BAND_M) -> ArrayMesh:
+## Flat ring (annulus) mesh in the XZ plane between inner and outer radius.
+static func make_flat_ring_mesh(inner: float, outer: float, segments: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := radii.size() if not radii.is_empty() else segments
-	for i in range(n):
-		var a0 := TAU * i / n
-		var a1 := TAU * (i + 1) / n
-		var o0 := base_r + float(radii[i]) if not radii.is_empty() else outer
-		var o1 := base_r + float(radii[(i + 1) % n]) if not radii.is_empty() else outer
-		var ci0 := Vector3(cos(a0) * (maxf(0.001, o0 - band_m) if not radii.is_empty() else inner), 0, sin(a0) * (maxf(0.001, o0 - band_m) if not radii.is_empty() else inner))
-		var co0 := Vector3(cos(a0) * o0, 0, sin(a0) * o0)
-		var ci1 := Vector3(cos(a1) * (maxf(0.001, o1 - band_m) if not radii.is_empty() else inner), 0, sin(a1) * (maxf(0.001, o1 - band_m) if not radii.is_empty() else inner))
-		var co1 := Vector3(cos(a1) * o1, 0, sin(a1) * o1)
+	for i in range(segments):
+		var a0 := TAU * i / segments
+		var a1 := TAU * (i + 1) / segments
+		var ci0 := Vector3(cos(a0) * inner, 0, sin(a0) * inner)
+		var co0 := Vector3(cos(a0) * outer, 0, sin(a0) * outer)
+		var ci1 := Vector3(cos(a1) * inner, 0, sin(a1) * inner)
+		var co1 := Vector3(cos(a1) * outer, 0, sin(a1) * outer)
 		for v in [co0, ci0, ci1, co0, ci1, co1]:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(v)
