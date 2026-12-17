@@ -186,6 +186,13 @@ var board_underlay: Dictionary = {}:
 		board_underlay = value
 		if grid_container:
 			grid_container.queue_redraw()
+## That board's rendered top-down picture (the setup's TablePreviewRender) once it is ready; null = the schematic of
+## `board_underlay` stays as the placeholder. Drawn only, under the grid, zones and objectives.
+var board_render: Texture2D = null:
+	set(value):
+		board_render = value
+		if grid_container:
+			grid_container.queue_redraw()
 
 # Mission objectives - positions stored in 1" coordinates (Vector2 for precision)
 var mission_objectives: Array[Vector2] = []  # Positions in inches

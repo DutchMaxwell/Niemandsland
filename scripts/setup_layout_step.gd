@@ -267,6 +267,7 @@ func _build_rail(values: Array) -> void:
 	renderer.name = "PreviewRender"
 	add_child(renderer)
 	picture.use_renderer(renderer)
+	_layout.renderer = renderer   # the same render under the editor's zones and objectives on a generated board
 	box.add_child(picture)
 	_legend = HBoxContainer.new()
 	_legend.add_theme_constant_override(&"separation", 18)

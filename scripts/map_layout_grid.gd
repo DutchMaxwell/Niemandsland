@@ -9,6 +9,7 @@ var map_layout: Control = null  # Reference to parent MapLayout
 ## (ObjectManager.SandboxPropKind: 0=RUIN, 1=FOREST, 2=HAZARD_CLUSTER, 3=BLOCKER).
 # Grid chrome: house-style tokens by name (terrain-type fills are data and stay in map_layout.gd)
 const GRID_BACKGROUND := HouseStyle.SHEET_FILL
+const RENDER_DIM := Color(GRID_BACKGROUND, 0.3)   # over a board's render: the zones and objectives stay readable on it
 const CELL_BORDER := Color(HouseStyle.LINE, 0.5)
 const RUIN_INSET_LINE := HouseStyle.ACCENT
 const GRID_LINE := Color(HouseStyle.MUTED, 0.3)
@@ -29,6 +30,8 @@ const SANDBOX_FILL_COLORS := {
 	3: Color(0.6, 0.4, 0.2, 0.45),     # solid (CONTAINER rules) — map_layout.gd's container brown
 }
 const SANDBOX_BORDER_COLOR := Color(HouseStyle.INK, 0.85)
+
+var drawn_render := {}   # the board render the last draw showed: {rect (on screen), region (texture pixels)}; {} = none (tests)
 
 func _ready() -> void:
 	# Find MapLayout parent
@@ -319,12 +322,31 @@ func board_underlay_shapes(grid_rect: Rect2) -> Array:
 	return shapes
 
 
+## The board's render on the table rect `grid_rect`, cut to the container like the table background, and a light dim
+## over it so zones and objectives stay readable. Records what it drew in `drawn_render`.
+func _draw_board_render(render: Texture2D, grid_rect: Rect2) -> void:
+	var shown := grid_rect.intersection(Rect2(Vector2.ZERO, size))
+	if not shown.has_area():
+		return
+	var texture_size := Vector2(render.get_size())
+	var region := Rect2((shown.position - grid_rect.position) / grid_rect.size * texture_size,
+		shown.size / grid_rect.size * texture_size)
+	draw_texture_rect_region(render, shown, region)
+	draw_rect(shown, RENDER_DIM)
+	drawn_render = {"rect": shown, "region": region}
+
+
 ## The rects of board_underlay_shapes (tests).
 func board_underlay_rects(grid_rect: Rect2) -> Array:
 	return board_underlay_shapes(grid_rect).map(func(s: Array) -> Rect2: return s[0])
 
 
 func _draw_board_underlay(grid_rect: Rect2) -> void:
+	drawn_render = {}
+	var render: Texture2D = map_layout.board_render if map_layout and not map_layout.board_underlay.is_empty() else null
+	if render != null:
+		_draw_board_render(render, grid_rect)
+		return
 	for shape: Array in board_underlay_shapes(grid_rect):
 		draw_rect(shape[0], shape[1])
 	if map_layout and not map_layout.board_underlay.is_empty():

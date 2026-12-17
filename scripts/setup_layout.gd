@@ -19,6 +19,13 @@ var note := ""   # one line under the way cards: why a layout was dropped
 var board := {}   # GEN-5: the generated board's record on way "board" (GeneratedBoard), else {}
 var system := ""   # the setup's game system (set_table)
 var biome := ""   # the table's biome: the setup's pick, or the system's own (GameSystem.board_biome)
+## The setup's render of the table (the rail picture's): the editor lays a generated board's render under its zones and
+## objectives once it is ready.
+var renderer: TablePreviewRender:
+	set(value):
+		renderer = value
+		if renderer != null:
+			renderer.rendered.connect(_on_rendered)
 const NO_DRAW := "No generated board could be drawn. Try again."
 
 
@@ -37,6 +44,7 @@ func open_editor(mode := "") -> void:
 	if way == "board" and mode.is_empty():
 		return
 	editor.board_underlay = GeneratedBoard.tiers(board) if way == "board" else {}   # the board under its zones and objectives
+	editor.board_render = _board_render()   # its render once ready; the schematic until then
 	editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	editor.show()
 	if mode == "deployment":
@@ -177,6 +185,17 @@ func generate() -> void:
 		return
 	editor._on_autogen_pressed()
 	changed.emit()
+
+
+## A generated board's render for the editor's underlay (asked for when missing), null on every other way or before it
+## is built.
+func _board_render() -> Texture2D:
+	return renderer.picture(preview_spec()) if way == "board" and is_instance_valid(renderer) else null
+
+
+func _on_rendered(_key: String) -> void:
+	if editor.visible:
+		editor.board_render = _board_render()
 
 
 ## What the setup preview renders (TablePreviewRender): the chosen way's table as plain data.
