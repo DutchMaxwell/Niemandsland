@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, NmlCore, the selector, the drag machine, the card. Constructed: plain units (10 rifles vs 5), a
 ## spare unit of the shooter's side so the round does not turn after a volley.
 
+const DropLanding := preload("res://test/support/drop_landing.gd")
 const INCH := 0.0254
 const ACTIVATED := "Rifles has already been activated this round."   # maintainer answer 14.11. (step 40b), verbatim
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -129,6 +130,7 @@ func _drag(dx_in: float) -> void:
 	await _runner.simulate_frames(1)
 	om._stop_dragging()
 	await _runner.simulate_frames(3)
+	await DropLanding.landed(get_tree(), _att.models.map(func(m: ModelInstance) -> Node3D: return m.node))
 	await get_tree().create_timer(0.3).timeout
 
 

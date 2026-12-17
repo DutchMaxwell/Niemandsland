@@ -1866,6 +1866,7 @@ pub(crate) mod volley_landings;
 mod dangerous_landing;
 mod door_morale_lines;
 mod edition361_closest_valid;
+mod expected_cond_ap;
 mod edition361_valiant;
 mod edition361_immobile;
 mod edition361_shrouding;

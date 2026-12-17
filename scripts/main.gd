@@ -17603,13 +17603,12 @@ func sync_scout_phase_overlay() -> void:
 		return
 	var in_deploy := opr_army_manager != null and int(opr_army_manager.game_phase) == OPRArmyManager.GamePhase.DEPLOYMENT
 	var is_scout_stage := str(_solo_deploy_fsm.get("phase", "")) == "scout"
-	if not in_deploy or not is_scout_stage or opr_army_manager == null:
+	var sb := CoreActivation.scout_band() if in_deploy and is_scout_stage else {}   # {} = no band: reported, nothing drawn
+	if sb.is_empty() or opr_army_manager == null:
 		terrain_overlay.clear_scout_phase_overlay()
 		return
-	var core: Object = ClassDB.instantiate("NmlCore")
-	var sb: Dictionary = core.call("scout_band", AiActRecorder.rules_epoch)
-	var band_in := float(sb.get("band_in", 9.0))
-	var gap_in := float(sb.get("gap_in", 9.0))
+	var band_in := float(sb["band_in"])
+	var gap_in := float(sb["gap_in"])
 	var own_neg_z := _solo_human_zone_is_neg_z()
 	var human_slot: int = solo_controller.human_slot if solo_controller != null else 1
 	var enemy_slot: int = 3 - human_slot
@@ -17622,7 +17621,7 @@ func sync_scout_phase_overlay() -> void:
 				continue
 			if bool(eu.unit_properties.get("ambush_reserve", false)) or bool(eu.unit_properties.get("mission_reserve", false)):
 				continue
-			if bool(core.call("deploy_scout", BattleSim._unit_profile(eu))):
+			if bool(CoreActivation.rules_core().call("deploy_scout", BattleSim._unit_profile(eu))):
 				continue
 			for m in eu.get_alive_models():
 				var shape := SeparationChecker.shape_for_model(m as ModelInstance)

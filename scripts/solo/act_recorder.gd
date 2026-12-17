@@ -236,7 +236,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Martial Prowess keeps the starting army allowance from EPOCH_147_MARTIAL_PROWESS_START.
 ## A joined Unstoppable when Shooting Aura covers its host without a range pick from EPOCH_148_JOINED_SHOOTING_AURA.
 ## A Quick Shot carrier's human Rush may declare a shot from EPOCH_149_HUMAN_QUICK_SHOT.
-static var rules_epoch: int = 149
+## Martial Prowess and Inquisitorial Agent check every living joined hero from EPOCH_150_MARTIAL_PROWESS_MEMBERS.
+static var rules_epoch: int = 150
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are

@@ -279,6 +279,34 @@ func test_batch_mode_never_accepts_one_or_two_hand_placed_markers() -> void:
 	assert_int(_secret_kinds().count("trap")).is_equal(1)
 
 
+## A visible zone question that ignores clicks reads as broken: on an untouched table the human defender gets the
+## rules core's seeded markers and the relic / trap picker, and the zone question stays hidden until the picker closes;
+## then it shows and answers.
+func test_the_zone_question_waits_until_the_secrets_are_hidden() -> void:
+	SoloHarness.instant(_main, false)
+	_main.terrain_overlay.update_objectives([])   # untouched: no hand-placed marker
+	_roll.set_solo_fsm({"phase": "side", "seed": 1, "objectives": [], "w": 72.0 * 0.0254, "d": 48.0 * 0.0254})
+	_roll.choose_solo_role("defender", 6, 2)
+	await _runner.simulate_frames(2)
+	var editor: Control = _main.map_layout_editor
+	assert_bool(editor.visible and editor.marker_pick_active) \
+		.override_failure_message("the seeded markers go straight to the relic / trap picker").is_true()
+	assert_int(_main.terrain_overlay.get_objectives().size()).is_greater_equal(3)
+	var strip := _roll.strip_button()
+	assert_bool(strip != null and strip.is_visible_in_tree()) \
+		.override_failure_message("the zone question must not show while the picker is open").is_false()
+	_click_marker(editor, 0)
+	_click_marker(editor, 1)
+	await _runner.simulate_frames(4)
+	assert_bool(editor.visible).is_false()
+	assert_int(_secret_kinds().count("relic")).is_equal(1)
+	assert_bool(_roll.strip_button().is_visible_in_tree()).override_failure_message("the zone question follows").is_true()
+	assert_str(_roll.strip_button().text).is_equal("Keep my zone")
+	_roll.press_strip()
+	await _runner.simulate_frames(4)
+	assert_str(_roll.solo_phase()).override_failure_message("the zone answer is taken").is_not_equal("side")
+
+
 func test_ai_roll_off_win_waits_for_human_defender_markers_and_secrets() -> void:
 	# Seed 3: D3+2 rolls 3; roll-off is 4 vs 5 so NACHTMAHR wins and picks Attacker (human defends).
 	SoloHarness.instant(_main, false)

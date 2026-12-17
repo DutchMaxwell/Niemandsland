@@ -4,11 +4,11 @@
 //! dictionaries. These functions are pure: the caller supplies the live table lookup, so probe books and
 //! system/faction aliases stay the table's own (`RulesRegistry.lookup`).
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::acts::{rule_on, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::combat::{cond_met, CondApTarget};
-use crate::rules::{primitive_rows, Entry};
+use crate::rules::{base_rule_name, primitive_rows, Entry};
 use crate::unit::{facet_applies, CondAp};
 
 /// The unit facts the table's estimate stamp reads. `printed` keeps the raw lines (Ferocious is an exact
@@ -55,6 +55,10 @@ impl Fields {
 
     fn bool(&self, key: &str, default: bool) -> bool {
         self.get(key).map_or(default, gd_bool)
+    }
+
+    fn int(&self, key: &str, default: i64) -> i64 {
+        self.get(key).map_or(default, gd_int)
     }
 
     pub fn bool_value(&self, key: &str, default: bool) -> bool {
@@ -121,6 +125,10 @@ fn gd_text(v: &Value) -> String {
         Value::Array(_) | Value::Object(_) => serde_json::to_string(v).unwrap_or_default(),
     }
 }
+fn entry_text(e: &Entry, key: &str, default: &str) -> String {
+    e.params.get(key).map_or_else(|| default.to_string(), gd_text)
+}
+
 fn rows(
     unit: &EstimateUnit,
     primitive: &str,
@@ -229,4 +237,104 @@ pub fn takedown_rule_for_profile(
                 )
         })
         .map_or_else(String::new, |(name, _, _)| name)
+}
+
+
+/// AI-G2 (`EPOCH_73_V36`): a weapon rule the map resolves to the Bane primitive (Smash, Reap,
+/// Decimate) re-rolls Defense 6s like printed Bane, under its entry's own condition, and cuts
+/// Regeneration only when the entry prints `bypass_regen`. A profile that already banes keeps its
+/// own ungated window.
+pub fn stamp_weapon_bane_alias(
+    p: &mut Fields,
+    rules_epoch: u32,
+    lookup: &mut dyn FnMut(&str) -> Option<Entry>,
+) {
+    if p.bool("bane", false) {
+        return;
+    }
+    let range = p.int("range", 0);
+    for r in p.strings("rules") {
+        let n = base_rule_name(&r);
+        let Some(e) = lookup(&n) else {
+            continue;
+        };
+        if e.primitive.as_deref() != Some("Bane")
+            || !e.param_b("reroll_save_sixes")
+            || n.starts_with("Bane")
+            || n.ends_with("Aura")
+            || !facet_applies(
+                e.param_b("melee_only"),
+                e.param_b("shooting_only"),
+                range,
+            )
+        {
+            continue;
+        }
+        p.set("bane", Value::Bool(true));
+        let bypass = p.bool("bypass_regen", false) || e.param_b("bypass_regen");
+        p.set("bypass_regen", Value::Bool(bypass));
+        p.set("bane_alias", Value::String(n.clone()));
+        if e.params.get("condition").is_some() {
+            let mut m = Map::new();
+            m.insert(
+                "condition".to_string(),
+                Value::String(entry_text(&e, "condition", "")),
+            );
+            m.insert("threshold".to_string(), Value::from(e.param_i("threshold", 0)));
+            p.set("bane_condition", Value::Object(m));
+        }
+        let low = e
+            .param_i("reroll_save_low", 0)
+            .max(e.param_i("reroll_save_from", 0));
+        if low > 1 {
+            p.set("bane_low", Value::from(low));
+            p.set("bane_over_in", Value::from(over_in_gate(&e.params, rules_epoch)));
+        }
+        return;
+    }
+}
+
+/// AI-08a (`EPOCH_73_V36`): a weapon rule read through its map entry, not its 3.5 name; the
+/// profile keeps the rule's name for the log line, a unit's cover-only rule too.
+pub fn stamp_map_cover_regen(
+    unit: &EstimateUnit,
+    p: &mut Fields,
+    lookup: &mut dyn FnMut(&str) -> Option<Entry>,
+) {
+    let range = p.int("range", 0);
+    for r in p.strings("rules") {
+        let n = base_rule_name(&r);
+        let Some(e) = lookup(&n) else {
+            continue;
+        };
+        let on = facet_applies(
+            e.param_b("melee_only"),
+            e.param_b("shooting_only"),
+            range,
+        );
+        let prim = if on { e.primitive.as_deref().unwrap_or("") } else { "" };
+        if prim == "Indirect"
+            && n != "Indirect"
+            && range > 0
+            && e.param_b("cover_only")
+            && e.param_b("ignores_cover")
+        {
+            p.set("ignores_cover", Value::Bool(true));
+            p.set("cover_rule", Value::String(n));
+        } else if prim == "Lacerate"
+            && !n.starts_with("Lacerate")
+            && e.param_b("bypass_regen")
+        {
+            p.set("bypass_regen", Value::Bool(true));
+            p.set("regen_bypass_rule", Value::String(n));
+        }
+    }
+    if p.text("cover_rule", "").is_empty() && p.bool("ignores_cover", false) && range > 0 {
+        for (name, _, e) in rows(unit, "Indirect", lookup) {
+            if name != "Indirect" && e.param_b("cover_only") && e.param_b("ignores_cover") {
+                p.set("cover_rule", Value::String(name));
+                break;
+            }
+        }
+    }
 }
