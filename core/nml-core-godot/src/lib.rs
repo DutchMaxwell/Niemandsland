@@ -3581,6 +3581,81 @@ impl NmlCore {
         GString::from(nml_core::mission::secret_pick(relic, index))
     }
 
+    /// Rounded AI target points for both Attack & Defend roles (`mission::points_advice`).
+    #[func]
+    fn points_advice(&self, factor: f64, human_points: i64) -> VarDictionary {
+        let adv = nml_core::mission::points_advice(factor, human_points);
+        vdict! { "ai_defends" => adv.ai_defends, "ai_attacks" => adv.ai_attacks }
+    }
+
+    /// Attacker and defender slots from the roll-off winner's role pick (`mission::roles_assign`).
+    #[func]
+    fn roles_assign(&self, winner_slot: i64, other_slot: i64, winner_role: GString) -> VarDictionary {
+        let roles = nml_core::mission::roles_assign(winner_slot, other_slot, &winner_role.to_string());
+        vdict! { "attacker" => roles.attacker, "defender" => roles.defender }
+    }
+
+    /// Ordered per-marker metadata from a mission's marker specification (`mission::marker_metadata`).
+    #[func]
+    fn marker_metadata(&self, spec: VarDictionary) -> VarArray {
+        let count = match spec.get("count") {
+            None => nml_core::mission::MarkerCount::Default,
+            Some(v) if v.get_type() == godot::builtin::VariantType::INT =>
+                nml_core::mission::MarkerCount::Fixed(v.try_to::<i64>().unwrap_or(0)),
+            Some(v) if v.get_type() == godot::builtin::VariantType::FLOAT => {
+                let f = v.try_to::<f64>().unwrap_or(0.0);
+                nml_core::mission::MarkerCount::Fixed(if f.is_finite() { f as i64 } else { 0 })
+            }
+            Some(_) => nml_core::mission::MarkerCount::Unsized,
+        };
+        let flag = |k: &str| spec.get(k).is_some_and(|v| plain::flag(&v));
+        let drop_in = spec.get("drop_in").map(|v| {
+            v.try_to::<GString>()
+                .ok()
+                .and_then(|s| s.to_string().parse::<f64>().ok())
+                .unwrap_or_else(|| plain::num(&v))
+        });
+        let parsed = nml_core::mission::MarkerSpec {
+            count,
+            owned: flag("owned"),
+            destructible: flag("destructible"),
+            carry: flag("carry"),
+            drop_in,
+            carry_by: spec.get("carry_by").map(|v| plain::text(&v)).unwrap_or_default(),
+            secret: flag("secret"),
+            mobile: flag("mobile"),
+            deploy_edge: spec.get("deploy_edge").map(|v| plain::int(&v)).unwrap_or(0),
+        };
+        nml_core::mission::marker_metadata(&parsed).into_iter().map(|m| {
+            let mut d = VarDictionary::new();
+            if let Some(o) = m.owned {
+                d.set("owned_by", o.owned_by);
+                d.set("destructible", o.destructible);
+                d.set("destroyed", o.destroyed);
+                d.set("destroyed_seq", o.destroyed_seq);
+            }
+            if let Some(c) = m.carry {
+                d.set("carry", true);
+                d.set("carried_by", "");
+                if let Some(reach) = c.drop_in {
+                    d.set("drop_in", reach);
+                }
+                if c.attacker_only {
+                    d.set("attacker_only", true);
+                }
+            }
+            if m.secret {
+                d.set("secret", "");
+                d.set("revealed", false);
+            }
+            if let Some(edge) = m.mobile_deploy_edge {
+                d.set("mobile", true);
+                d.set("deploy_edge", edge);
+            }
+            d.to_variant()
+        }).collect()
+    }
+
     /// One sparse update per assigned objective, in marker order.
     #[func]
     fn secret_setup(&self, count: i64, defaults: PackedStringArray, relic: i64, trap: i64) -> VarArray {

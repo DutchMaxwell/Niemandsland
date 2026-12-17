@@ -153,3 +153,23 @@ func roll_off_shown() -> Array:
 		return []
 	var v: Variant = _main._roll_off.get("shown")
 	return v if v is Array else []
+
+
+func points_advice_text() -> String:
+	return _main._solo_points_advice_text()
+
+
+func apply_mission(layout_seed: int = 0) -> void:
+	_main._solo_apply_mission_if_chosen(layout_seed)
+
+
+func set_solo_roles(winner_slot: int, winner_role: String) -> void:
+	_main._solo_roles_set(winner_slot, winner_role)
+
+
+func assign_secret_markers() -> void:
+	_main._solo_secret_markers_assign()
+
+
+func apply_vip(start: Dictionary, picked: Variant = null) -> void:
+	_main._solo_vip_apply(start, picked)

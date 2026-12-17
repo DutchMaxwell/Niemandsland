@@ -562,3 +562,118 @@ pub fn apply_reveal_step(
     }
     (events, rolls)
 }
+
+/// Target AI army points for both roles of an asymmetric Attack & Defend mission
+/// (GF/AoF Advanced Rulebook v3.6.0 p. 26: The Raid, Smash & Grab, The Rescue grant
+/// the attacker +25% points over the defender).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PointsAdvice {
+    pub ai_defends: i64,
+    pub ai_attacks: i64,
+}
+
+/// Rounded AI army target points for both roles from the mission's attacker points factor
+/// and the human list's points. Non-positive or non-finite inputs yield `(0, 0)`.
+pub fn points_advice(factor: f64, human_points: i64) -> PointsAdvice {
+    if !factor.is_finite() || factor <= 0.0 || human_points <= 0 {
+        return PointsAdvice { ai_defends: 0, ai_attacks: 0 };
+    }
+    let pts = human_points as f64;
+    PointsAdvice {
+        ai_defends: (pts / factor).round() as i64,
+        ai_attacks: (pts * factor).round() as i64,
+    }
+}
+
+/// Assigned attacker and defender slots for an Attack & Defend mission
+/// (GF/AoF Advanced Rulebook v3.6.0 p. 24: the deployment roll-off winner picks
+/// attacker or defender, and the opponent takes the other role).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MissionRoles {
+    pub attacker: i64,
+    pub defender: i64,
+}
+
+pub fn roles_assign(winner_slot: i64, other_slot: i64, winner_role: &str) -> MissionRoles {
+    if winner_role == "attacker" {
+        MissionRoles { attacker: winner_slot, defender: other_slot }
+    } else {
+        MissionRoles { attacker: other_slot, defender: winner_slot }
+    }
+}
+
+/// Marker count from a mission's marker specification. Missing `"count"` defaults to 2;
+/// non-numeric dice terms (such as `"d3+2"`) remain unsized until markers are placed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MarkerCount {
+    #[default]
+    Default,
+    Fixed(i64),
+    Unsized,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MarkerSpec {
+    pub count: MarkerCount,
+    pub owned: bool,
+    pub destructible: bool,
+    pub carry: bool,
+    pub drop_in: Option<f64>,
+    pub carry_by: String,
+    pub secret: bool,
+    pub mobile: bool,
+    pub deploy_edge: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnedMeta {
+    pub owned_by: i64,
+    pub destructible: bool,
+    pub destroyed: bool,
+    pub destroyed_seq: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CarryMeta {
+    pub drop_in: Option<f64>,
+    pub attacker_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkerMeta {
+    pub owned: Option<OwnedMeta>,
+    pub carry: Option<CarryMeta>,
+    pub secret: bool,
+    pub mobile_deploy_edge: Option<i64>,
+}
+
+/// GF/AoF Advanced Rulebook v3.6.0 pp. 24-26 (Extra Missions): initial per-marker metadata
+/// in marker order from a mission's marker specification. Plain objective missions and
+/// unsized dice-term counts return an empty list.
+pub fn marker_metadata(spec: &MarkerSpec) -> Vec<MarkerMeta> {
+    if !spec.owned && !spec.carry && !spec.mobile && !spec.secret {
+        return Vec::new();
+    }
+    let count = match spec.count {
+        MarkerCount::Default => 2,
+        MarkerCount::Fixed(n) => n.max(0) as usize,
+        MarkerCount::Unsized => 0,
+    };
+    let attacker_only = spec.carry_by == "attacker";
+    (0..count)
+        .map(|i| MarkerMeta {
+            owned: spec.owned.then_some(OwnedMeta {
+                owned_by: (i + 1) as i64,
+                destructible: spec.destructible,
+                destroyed: false,
+                destroyed_seq: 0,
+            }),
+            carry: spec.carry.then_some(CarryMeta {
+                drop_in: spec.drop_in,
+                attacker_only,
+            }),
+            secret: spec.secret,
+            mobile_deploy_edge: spec.mobile.then_some(spec.deploy_edge),
+        })
+        .collect()
+}

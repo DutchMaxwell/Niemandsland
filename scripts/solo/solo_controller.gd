@@ -41,50 +41,19 @@ static func roles_ai_pick(mission: Dictionary) -> String:
 	return "attacker" if float(mission.get("attacker_points_factor", 1.0)) > 1.0 else "defender"
 
 
-## R6a advice: the AI list size for both roles from the human list's points. The AI defends against
-## a human attacker with points / factor, and attacks a human defender with points * factor.
+## Advice for the AI list size in both Attack & Defend roles, decided by the rules core.
 static func points_advice(factor: float, human_points: int) -> Dictionary:
-	return {"ai_defends": int(round(human_points / factor)), "ai_attacks": int(round(human_points * factor))}
+	return CoreActivation.rules_core().points_advice(factor, human_points)
 
 
-## The two slots by role, from the roll-off winner's pick.
+## The two slots by role, from the roll-off winner's pick, decided by the rules core.
 static func roles_assign(winner_slot: int, other_slot: int, winner_role: String) -> Dictionary:
-	if winner_role == "attacker":
-		return {"attacker": winner_slot, "defender": other_slot}
-	return {"attacker": other_slot, "defender": winner_slot}
+	return CoreActivation.rules_core().roles_assign(winner_slot, other_slot, winner_role)
 
 
+## Initial per-marker metadata in marker order from a mission's marker specification, decided by the rules core.
 static func marker_metadata(spec: Dictionary) -> Array:
-	var owned := bool(spec.get("owned", false))
-	var carry := bool(spec.get("carry", false))
-	var mobile := bool(spec.get("mobile", false))
-	var secret := bool(spec.get("secret", false))
-	if not owned and not carry and not mobile and not secret:
-		return []
-	var markers: Array = []
-	# A dice-term count ("d3+2") is NOT a number here: String.to_int would strip the letters and read
-	# 32. Its markers are sized once they are on the table (main._solo_secret_markers_assign).
-	var raw_count: Variant = spec.get("count", 2)
-	for i in range(int(raw_count) if raw_count is int or raw_count is float else 0):
-		var marker: Dictionary = {}
-		if owned:
-			marker = {"owned_by": i + 1, "destructible": bool(spec.get("destructible", false)),
-				"destroyed": false, "destroyed_seq": 0}
-		if carry:
-			marker["carry"] = true
-			marker["carried_by"] = ""
-			if spec.has("drop_in"):   # D14.5: this mission's relic drops this far (inches) past the carrier
-				marker["drop_in"] = float(spec["drop_in"])
-			if str(spec.get("carry_by", "")) == "attacker":   # D14.5d: only attacking units carry it
-				marker["attacker_only"] = true
-		if secret:
-			marker["secret"] = ""
-			marker["revealed"] = false
-		if mobile:
-			marker["mobile"] = true
-			marker["deploy_edge"] = int(spec.get("deploy_edge", 0))
-		markers.append(marker)
-	return markers
+	return CoreActivation.rules_core().marker_metadata(spec)
 
 
 ## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
