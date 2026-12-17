@@ -139,8 +139,9 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 ## `roll_off` a `roller` that compares dice itself.
 func test_no_table_code_draws_roll_off_dice() -> void:
 	var roll_off_file := _source("res://scripts/deployment_roll_off.gd")
+	var flow_file := _source("res://scripts/deployment_roll_off_flow.gd")
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func from_seed(", ".call(\"roll_off_seeded\""],
-			["res://scripts/deployment_roll_off.gd", "func _host_roll(", "from_seed("],
+			["res://scripts/deployment_roll_off_flow.gd", "func _host_roll(", "from_seed("],
 			["res://scripts/main.gd", "func _solo_deploy_roll_off(", "DeploymentRollOff.from_seed("],
 			["res://scripts/solo/solo_controller.gd", "func roll_off(", ".call(\"roll_off_stream\", _rng)"]]:
 		var body := _span(_source(site[0]), site[1])
@@ -153,10 +154,11 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 			.override_failure_message("%s compares the dice instead of reading the core's winner" % site[1]).is_false()
 		assert_bool(body.contains("roller.call(") or body.contains("roller: Callable")) \
 			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
-	assert_bool(roll_off_file.contains("RandomNumberGenerator.new()") or roll_off_file.contains("randomize()")) \
-		.override_failure_message("deployment_roll_off.gd holds a generator of its own").is_false()
-	assert_bool(roll_off_file.contains("func core_roll(")) \
-		.override_failure_message("deployment_roll_off.gd must not keep core_roll; the core binding owns stream advancement").is_false()
+	assert_bool(roll_off_file.contains("RandomNumberGenerator.new()") or roll_off_file.contains("randomize()") \
+			or flow_file.contains("RandomNumberGenerator.new()") or flow_file.contains("randomize()")) \
+		.override_failure_message("the roll-off files hold a generator of their own").is_false()
+	assert_bool(roll_off_file.contains("func core_roll(") or flow_file.contains("func core_roll(")) \
+		.override_failure_message("the roll-off files must not keep core_roll; the core binding owns stream advancement").is_false()
 	var sc_roll := _span(_source("res://scripts/solo/solo_controller.gd"), "func roll_off(")
 	assert_bool(sc_roll.contains(".state =") or sc_roll.contains("class_exists(") or sc_roll.contains("== null")) \
 		.override_failure_message("SoloController.roll_off must not advance rng.state or keep an absent-core branch").is_false()

@@ -352,7 +352,7 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		else:
 			_main.network_manager.broadcast_table_settings({"game_system": system})
 	elif action == "roll_off":
-		# one-core-deploy/roll-off: a player presses "Roll off" (the guest asks the host, the host rolls through the core).
+		# one-core-deploy/roll-off: a player presses for their own die (the guest asks the host; the host draws from the core).
 		_main.press_roll_off()
 	elif action == "lay_board":
 		# GEN-12: the host lays a generated board (Tiefwerk) on a 4 x 4 ft table through the release door; `plant` gives the
@@ -1133,6 +1133,12 @@ func opr_round() -> int:
 func _snapshot() -> Dictionary:
 	if not is_instance_valid(_main):
 		return {"role": _role, "failed": _failed, "failure": _failure, "left_state": _left}
+	var roll_off: Variant = _main.get("_roll_off") if _main != null else null
+	var roll_off_shown: Array = []
+	if roll_off != null:
+		var shown: Variant = roll_off.get("shown")
+		if shown is Array:
+			roll_off_shown = (shown as Array).duplicate(true)
 	if _host_left_at == 0.0 and _main.get_children().any(
 			func(c: Node) -> bool: return c is PromptCard and (c as PromptCard).title == "Host left"):
 		_host_left_at = Time.get_unix_time_from_system()
@@ -1151,6 +1157,7 @@ func _snapshot() -> Dictionary:
 		"rules": int(_main.opr_army_manager.rules_automation) if _main != null else -1,
 		"game_system": str(_main.opr_army_manager.table_system) if _main != null else "",
 		"roll_off": _main.roll_off_result() if _main != null else {},
+		"roll_off_shown": roll_off_shown,
 		"turn": int(_main.call("_hotseat_side_on_turn")) \
 			if _main != null and _main.has_method("_hotseat_side_on_turn") else -1,
 		"last_refusal": _last_refusal,

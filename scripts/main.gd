@@ -501,7 +501,8 @@ var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed de
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
 var _roll_off_button: Button = null   # a hand-placed online table's "Roll off" (the guided solo flow has its own on the strip)
-var _roll_off: DeploymentRollOff = null   # the online roll-off's wire half, built on first use (_roll_off_wire)
+var _roll_off: DeploymentRollOffFlow = null   # the online roll-off's wire half, built on first use (_roll_off_wire)
+var _roll_off_table: DeploymentRollOffTable = null   # this table's die display/log/apply half of the roll-off
 
 # Player Presence System
 var _remote_cursors: Dictionary = {}  # peer_id -> RemoteCursor node
@@ -4036,8 +4037,8 @@ func _on_solo_deploy_pressed() -> void:
 		"Roll off", _solo_deploy_roll_off)
 
 
-## The player pressed "Roll off": both dice land in the tray, the result goes to the battle log, and the winner
-## picks a side as before. The core rolls on the stream it seeds from seed + 7 (same dice) and names the winner.
+## The player pressed "Roll off": their die lands in the tray and logs; after a short beat NACHTMAHR's die lands
+## and logs too, then the core's winner of that pair decides. A tie asks for another press and rolls the next pair.
 func _solo_deploy_roll_off() -> void:
 	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff":
 		return   # a second press, or no guided deployment waiting
@@ -4045,35 +4046,34 @@ func _solo_deploy_roll_off() -> void:
 	_solo_deploy_ui_hide()
 	var seed_value := int(_solo_deploy_fsm["seed"])
 	var r := DeploymentRollOff.from_seed(seed_value + 7)
-	var you_roll: int = r["a"]
-	var ai_roll: int = r["b"]
-	var winner_is_ai := int(r["winner"]) == 2   # "b" is NACHTMAHR's die
-	await _roll_off_show(you_roll, ai_roll, r["ties"], "you", "NACHTMAHR")
+	var p := DeploymentRollOffTable.outcome(r["pairs"], int(r["winner"]), int(_solo_deploy_fsm.get("roll_off_attempt", 0)))
+	var you_roll := int(p["a"])
+	var ai_roll := int(p["b"])
+	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: you roll a %d." % you_roll, false)
+	_roll_off_show_faces([you_roll], "Roll-off: you roll a %d" % you_roll)
+	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: NACHTMAHR rolls a %d." % ai_roll, true)
+	_roll_off_show_faces([you_roll, ai_roll], "Roll-off: you %d — NACHTMAHR %d%s" % [you_roll, ai_roll, " (tie, roll again)" if bool(p["tie"]) else ""])
+	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	if bool(p["tie"]):
+		_solo_deploy_fsm["roll_off_attempt"] = int(p["attempt"]) + 1
+		_solo_deploy_fsm["phase"] = "rolloff"
+		_solo_deploy_ui_show("Tie %d:%d — both roll again. Roll higher to choose a table edge. %s" % [you_roll, ai_roll, _solo_deploy_first_hint()], "Roll again", _solo_deploy_roll_off)
+		return
+	var winner_is_ai := int(p["winner"]) == 2   # "b" is NACHTMAHR's die
 	_solo_deploy_fsm["phase"] = "side"
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.GENERAL,
-			"Deployment roll-off: you %d — NACHTMAHR %d. The winner chooses a table edge. %s (%s) [seed %d]" % [
-			you_roll, ai_roll, _solo_deploy_first_hint("They deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
+	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", you_roll, ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
 	if winner_is_ai:
-		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural
-		# setup; objectives sit centre-line, so the edges are near-symmetric).
-		# NACHTMAHR won: it leaves the player his own drawn zone and takes the opposite one.
+		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural setup).
 		var ai_neg_z := not _solo_human_zone_is_neg_z()
 		if _solo_mission_has_roles():
 			_solo_roles_set(solo_controller.ai_slot, SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)))
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"NACHTMAHR wins %d:%d — it takes the far edge. %s" % [ai_roll, you_roll,
-				_solo_deploy_first_hint("NACHTMAHR deploys first.")], true)
 		await _solo_deploy_begin_side(ai_neg_z)
 	elif _solo_mission_has_roles():
-		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll],
-			"Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll),
-			"Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
+		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll], "Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll), "Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
 	else:
 		_solo_deploy_side_prompt(you_roll, ai_roll)
-
 
 ## NML-1010 D2a: the human roll-off winner picked a role; the zone choice follows as usual.
 func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int) -> void:
@@ -15652,7 +15652,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_correct_activated(self, payload, _from_peer)   # step 52: a correction, never a new activation
 	elif type == "vfx_cue" and payload is Dictionary:
 		_vfx_draw(payload, _from_peer)
-	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_RESULT:
+	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
+			or type == DeploymentRollOff.CMD_RESULT:
 		_roll_off_wire().on_command(type, payload, _from_peer)
 	elif type == "session_ended":
 		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
@@ -17809,6 +17810,7 @@ func _on_game_phase_changed(phase: int) -> void:
 	_deploy_first_slot = 0
 	if _roll_off != null:
 		_roll_off.reset()   # a new deployment rolls off again
+		_roll_off_table.reset()
 	_sync_move_trails_deployment()
 	_update_round_button()
 	sync_scout_phase_overlay()
@@ -17993,70 +17995,88 @@ func _update_game_phase_ui() -> void:
 
 
 ## The "Roll off" button of a hand-placed table (online and hot-seat; book p.6: the players roll off, the winner deploys
-## first): offered in deployment until the roll-off is done, then it names the winner. Off the network this table is
-## the host and rolls itself. The guided solo deployment rolls off on its own strip instead.
+## first): offered in deployment until the roll-off is done, then it names the winner. Each player rolls their own
+## die in turn; on the shared hot-seat screen the button names whose press comes next. The guided solo deployment
+## rolls off on its own strip instead.
 func _update_roll_off_button(playing: bool) -> void:
 	var in_mp: bool = network_manager != null and network_manager.is_multiplayer_active()
 	var hotseat: bool = not in_mp and solo_ai_slots.is_empty() and not _tutorial_mode
 	_roll_off_button.visible = (in_mp or hotseat) and not playing
 	var res: Dictionary = _roll_off.result if _roll_off != null else {}
-	_roll_off_button.disabled = not res.is_empty()
-	_roll_off_button.text = "Roll off" if res.is_empty() else "Roll-off: P%d won" % int(res["winner"])
+	if not res.is_empty():
+		_roll_off_button.disabled = true
+		_roll_off_button.text = "Roll-off: P%d won" % int(res["winner"])
+		return
+	var next_side: int = _roll_off.next_side() if _roll_off != null else 1
+	var own: int = _roll_off_my_slot()
+	var can_press: bool = own == 0 or next_side == 0 or own == next_side
+	_roll_off_button.disabled = not can_press
+	var rolled: bool = _roll_off != null and not _roll_off.shown.is_empty()
+	if not can_press:
+		_roll_off_button.text = "Waiting for Player %d" % next_side
+	elif own == 0 and rolled:
+		_roll_off_button.text = "Player %d: Roll" % next_side
+	elif rolled:
+		_roll_off_button.text = "Roll again"
+	else:
+		_roll_off_button.text = "Roll off"
 
 
-## A player pressed "Roll off" (the button, or the two-instance harness as a player would): the host rolls through the
-## rules core, a guest asks the host.
+## A player pressed "Roll off" (the button, or the two-instance harness as a player would): the host rolls the next
+## die through the rules core, a guest asks the host for its own die.
 func press_roll_off() -> void:
 	_roll_off_wire().press()
+	_update_game_phase_ui()
 
 
-## The roll-off result this table applied, {} before the roll: {"p1", "p2", "ties", "winner"}.
+## The roll-off result this table applied, {} before the deciding pair: {"p1", "p2", "ties", "winner"}.
 func roll_off_result() -> Dictionary:
 	return _roll_off.result.duplicate(true) if _roll_off != null else {}
 
 
-## The online roll-off's wire half (DeploymentRollOff): the host rolls, every table applies the one result.
-func _roll_off_wire() -> DeploymentRollOff:
+## This table's side in the roll-off: 1 or 2 online, 0 on the shared hot-seat screen (one button for both players).
+func _roll_off_my_slot() -> int:
+	return DeploymentRollOffTable.my_slot(network_manager)
+
+
+## This table's side of the roll-off: the die display/log/apply callbacks wired to main's tray, log and phase UI.
+func _roll_off_table_view() -> DeploymentRollOffTable:
+	if _roll_off_table == null:
+		_roll_off_table = DeploymentRollOffTable.new(
+			_turn_is_host, _roll_off_show_faces,
+			func(text: String, is_ai: bool) -> void:
+				_log_rule_event(BattleLog.Category.GENERAL, text, is_ai),
+			func() -> String: return OPRApiClient.rules_cite(_solo_rules_system()),
+			func(side: int) -> void: _deploy_first_slot = side,
+			_update_game_phase_ui)
+	return _roll_off_table
+
+
+## The online roll-off's wire half (DeploymentRollOff): the host draws every die from the core and sends each one
+## as it is rolled, then the final result; every table shows and logs them in the same order.
+func _roll_off_wire() -> DeploymentRollOffFlow:
 	if _roll_off == null:
-		_roll_off = DeploymentRollOff.new(
+		var view := _roll_off_table_view()
+		_roll_off = DeploymentRollOffFlow.new(
 			func(type: String, payload: Dictionary, to: int) -> bool:
 				return network_manager != null and network_manager.is_multiplayer_active() \
 					and network_manager.send_command(type, payload, to),
-			_turn_is_host, _roll_off_apply)
+			_turn_is_host, view.result_applied, view.die_rolled, _roll_off_my_slot)
 	return _roll_off
 
 
-## One table applies the roll-off result: both dice in the tray, the winner deploys first (the order warning of a
-## hand-placed table counts from it). The host writes the one battle-log line; it reaches the guests over the log sync.
-func _roll_off_apply(res: Dictionary) -> void:
-	_deploy_first_slot = int(res["winner"])
-	if _turn_is_host():
-		_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: P1 %d — P2 %d. P%d wins: it picks a table edge and deploys first (%s)" % [
-			int(res["p1"]), int(res["p2"]), _deploy_first_slot, OPRApiClient.rules_cite(_solo_rules_system())])
-	_update_game_phase_ui()
-	await _roll_off_show(int(res["p1"]), int(res["p2"]), res.get("ties", []), "P1", "P2")
-
-
-## Both roll-off dice in the real dice tray: each tied pair first, then the deciding pair. The faces are shown, not
-## re-rolled, so every table shows the same dice; the tray neither logs nor broadcasts them as a roll of its own.
-func _roll_off_show(a: int, b: int, ties: Array, name_a: String, name_b: String) -> void:
+## Roll-off dice in the real tray: the faces are shown, not re-rolled, so every table shows the same dice; the
+## tray neither logs nor broadcasts them as a roll of its own.
+func _roll_off_show_faces(faces: Array, purpose: String) -> void:
 	if dice_roller_control == null:
 		return
-	var pairs: Array = ties.duplicate()
-	pairs.append([a, b])
-	for i in pairs.size():
-		var pair: Array = pairs[i]
-		var purpose := "Roll-off: %s %d — %s %d%s" % [name_a, int(pair[0]), name_b, int(pair[1]),
-			" (tie, roll again)" if i < pairs.size() - 1 else ""]
-		_set_roll_purpose(purpose)
-		_is_showing_remote_roll = true
-		_remote_roll_context = {DiceRules.CTX_PURPOSE: purpose}
-		_is_mirroring_dice = true
-		_update_dice_set(2)
-		dice_roller_control.show_faces([int(pair[0]), int(pair[1])])
-		_is_mirroring_dice = false
-		await _solo_pace_hold(SoloController.Pace.RESOLVE)
-
+	_set_roll_purpose(purpose)
+	_is_showing_remote_roll = true
+	_remote_roll_context = {DiceRules.CTX_PURPOSE: purpose}
+	_is_mirroring_dice = true
+	_update_dice_set(faces.size())
+	dice_roller_control.show_faces(faces)
+	_is_mirroring_dice = false
 
 ## ============================================================================
 ## Atmospheric Effects
