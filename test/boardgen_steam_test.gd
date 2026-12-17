@@ -140,6 +140,9 @@ func test_the_plume_is_the_town_smoke_shader_on_steam_parameters_lit_by_the_boar
 	var smoke_lit: Vector3 = _default(src, "smoke_lit")
 	assert_float(BoardgenSteam.STEAM["smoke_lit"].get_luminance()).is_greater(Color(smoke_lit.x, smoke_lit.y, smoke_lit.z).get_luminance())
 	assert_float(BoardgenSteam.STEAM["top_fade"].y).is_less((_default(src, "top_fade") as Vector2).y)
+	# the plume's widest reach (the shader cuts its ragged edge at 1.3 radii) plus its lean stays inside the box: no outline cut by the box
+	assert_float(BoardgenSteam.PLUME_LEAN + BoardgenSteam.STEAM["widen"].y * 1.3).is_less_equal(0.5)
+	assert_bool(src.contains("if (r >= 1.3)")).is_true()
 	var lamps: PackedVector3Array = mat.get_shader_parameter("lamps")
 	assert_int(lamps.size()).is_equal(BoardgenSteam.LAMP_SLOTS)
 	assert_int(int(mat.get_shader_parameter("lamp_count"))).is_greater(0)   # the board has lamps

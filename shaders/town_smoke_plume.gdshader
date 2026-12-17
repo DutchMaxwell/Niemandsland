@@ -17,6 +17,8 @@ uniform float rise = 0.12;   // box heights per second the puffs climb
 uniform int steps : hint_range(4, 64) = 24;
 uniform vec2 widen = vec2(0.07, 0.42);   // the plume's radius at its foot and at the top, in box widths
 uniform vec2 top_fade = vec2(0.25, 0.95);   // box heights where the top starts to thin out and where it is gone
+uniform vec2 puff_edge = vec2(0.34, 0.78);   // noise values where a puff starts and is full: a lower start leaves fewer holes
+uniform vec3 noise_scale = vec3(3.0, 4.0, 3.0);   // noise cells per box width / height / depth: a taller box keeps round puffs
 uniform int lamp_count : hint_range(0, 8) = 0;   // lamps near the plume (the Tiefwerk wall lamps); the town's smoke has none
 uniform vec3 lamps[8];   // world metres
 uniform vec3 lamp_glow : source_color = vec3(1.0, 0.6, 0.25);
@@ -51,11 +53,11 @@ float plume(vec3 u, vec3 seed) {
 	if (r >= 1.3) {
 		return 0.0;
 	}
-	vec3 q = vec3(u.x * 3.0, (h - clock * rise) * 4.0, u.z * 3.0) + seed;
+	vec3 q = vec3(u.x, h - clock * rise, u.z) * noise_scale + seed;
 	float n = vnoise(q) * 0.55 + vnoise(q * 2.3 + 7.3) * 0.30 + vnoise(q * 5.1 + 3.1) * 0.15;
 	float column = 1.0 - smoothstep(0.2, 1.0, r + (n - 0.5) * 0.6);   // ragged edges, not a tube
 	float fade = smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(top_fade.x, top_fade.y, h));
-	return density * column * smoothstep(0.34, 0.78, n) * fade;
+	return density * column * smoothstep(puff_edge.x, puff_edge.y, n) * fade;
 }
 
 void fragment() {

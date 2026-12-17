@@ -13,12 +13,15 @@ const VENT_Y_IN := 1.7   # the hood's mid-height over the floor
 const HOOD_IN := Vector3(1.0, 0.6, 0.3)   # width, height, depth off the wall
 const PROP_CLEAR_IN := 1.4
 ## The steam volume's box (inches; x / z wide, y tall), its foot at the grille: it leans PLUME_LEAN of its width out from the wall at the top.
-const PLUME_IN := Vector3(3.6, 6.0, 3.6)
-const PLUME_LEAN := 0.35
-## Steam, not smoke (shader units: widen in box widths, top_fade in box heights, density per metre, rise in box heights per second): a pale,
-## column from a narrow foot at the grille that is gone by 3/4 of the box, rising about twice as fast as the town's smoke.
-const STEAM := {"widen": Vector2(0.12, 0.5), "top_fade": Vector2(0.2, 0.75), "density": 160.0, "rise": 0.25,
-	"smoke_lit": Color(0.86, 0.88, 0.90), "smoke_shade": Color(0.50, 0.53, 0.56)}
+## The plume's widest reach (lean + top radius with its ragged edge) stays inside the box, so the box never cuts a hard outline into it.
+const PLUME_IN := Vector3(5.0, 9.0, 5.0)
+const PLUME_LEAN := 0.12
+const FOOT_OFF_IN := 0.5   # the plume's foot in front of the hood's face
+## Steam, not smoke (shader units: widen in box widths, top_fade in box heights, density per metre, rise in box heights per second,
+## noise_scale in cells per box width / height, puff_edge in noise values): a soft grey-white column from a narrow foot at the grille that widens as it rises and is
+## gone before the top of the box, about 9 in up; its puffs climb about 1 in per second; the lamps tint it only a little.
+const STEAM := {"widen": Vector2(0.05, 0.28), "top_fade": Vector2(0.2, 0.9), "density": 80.0, "rise": 0.12, "noise_scale": Vector3(5.0, 9.0, 5.0), "puff_edge": Vector2(0.26, 0.82),
+	"smoke_lit": Color(0.84, 0.86, 0.88), "smoke_shade": Color(0.46, 0.48, 0.51), "lamp_glow": Color(0.22, 0.17, 0.12)}
 const SLATS := 3
 const LAMP_SLOTS := 8
 const STEEL := Color(0.20, 0.21, 0.23)
@@ -95,7 +98,7 @@ func build(layout: Dictionary) -> void:
 			var y := VENT_Y_IN + (0.0 if k < 2 else (k - 3) * HOOD_IN.y * 0.2)
 			hoods.set_instance_transform(i * parts + k, Transform3D(basis * Basis.from_scale(size * INCHES_TO_METERS), Vector3(p.x, y, p.y) * INCHES_TO_METERS))
 			hoods.set_instance_color(i * parts + k, STEEL if k == 0 else SLIT if k == 1 else SLAT)
-		var foot: Vector2 = v["at"] - Vector2(d) * (HOOD_IN.z + 0.3)
+		var foot: Vector2 = v["at"] - Vector2(d) * (HOOD_IN.z + FOOT_OFF_IN)
 		var plume := MeshInstance3D.new()
 		plume.name = "Plume%d" % i
 		plume.mesh = box
