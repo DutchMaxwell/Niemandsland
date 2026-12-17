@@ -1779,7 +1779,7 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 			# Fit the model to its base (footprint cap against scale-creep). A MOUNT scales by its rider
 			# (the named `body` node) like infantry but grounds on the mount's own feet (see _compute_model_fit).
 			var aabb = _get_model_aabb(glb_instance)
-			var tough = _get_tough_value(unit)
+			var tough := visual_tough(_get_tough_value(unit), unit.game_system)
 			var entry_fit_scale: float = model_library.fit_scale(faction_folder, glb_name) if model_library != null else 1.0
 			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale)
 			var final_scale = fit.scale
@@ -1965,7 +1965,7 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 		var glb_instance = _instantiate_model(model_path)
 		if glb_instance:
 			var aabb = _get_model_aabb(glb_instance)
-			var tough = _get_tough_value_from_rules(props.get("special_rules", []))
+			var tough := visual_tough(_get_tough_value_from_rules(props.get("special_rules", [])), str(props.get("game_system", "")))
 			var entry_fit_scale: float = model_library.fit_scale(faction_folder, glb_name) if model_library != null else 1.0
 			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale)
 			var final_scale = fit.scale
@@ -2757,6 +2757,28 @@ func _find_mount_glb_name(mount_name: String, faction_folder: String) -> String:
 ## Returns 0 if no Tough rule found
 func _get_tough_value(unit: OPRApiClient.OPRUnit) -> int:
 	return _get_tough_value_from_rules(unit.special_rules)
+
+
+## The skirmish game systems whose Tough ratings are three times their parent system's (Grimdark Future: Firefight
+## over Grimdark Future, Age of Fantasy: Skirmish over Age of Fantasy).
+const SKIRMISH_SYSTEMS: Array[String] = ["gff", "aofs"]
+## Skirmish Tough = 3 x the parent's Tough, and Tough(3) for a parent model without Tough. Source: the 3.6.1 army books,
+## every unit present in both a skirmish book and its parent book (448 of 448: skirmish 3 / 9 / 18 = parent 0 / 3 / 6).
+const SKIRMISH_TOUGH_RATIO := 3
+
+
+## The Tough a model's VISUAL size grows with: the same sculpt must have the same size in every game system, so a
+## skirmish rating is converted back to its parent system's rating. Gameplay Tough is untouched. A skirmish rating
+## outside that conversion gets no Tough growth (warned). Other systems keep their own rating.
+static func visual_tough(tough: int, system: String) -> int:
+	if not SKIRMISH_SYSTEMS.has(system.strip_edges().to_lower()):
+		return tough
+	if tough <= SKIRMISH_TOUGH_RATIO:
+		return 0
+	if tough % SKIRMISH_TOUGH_RATIO != 0:
+		push_warning("OPRArmyManager.visual_tough: skirmish Tough(%d) has no parent rating; drawn without Tough growth" % tough)
+		return 0
+	return tough / SKIRMISH_TOUGH_RATIO
 
 
 ## Calculate model scale based on Tough value
