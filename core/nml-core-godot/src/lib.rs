@@ -5083,16 +5083,20 @@ impl NmlCore {
                 alive: d.get("alive").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 in_reserve: d.get("in_reserve").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 attached: d.get("attached").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
+                supported: d.get("supported").and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false),
                 centre_xz: [c.x as f64, c.z as f64],
                 discs: flat.as_slice().as_chunks::<3>().0.to_vec(),
             }
         }).collect();
+        let receipt = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
+            u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows);
         let mut out = VarDictionary::new();
-        if let Some(pick) = nml_core::sim::strafing_pick(strafe_round, current_round, &plain_weapons,
-                u32::try_from(rules_epoch).unwrap_or(0), [unit_centre.x as f64, unit_centre.z as f64], &legs, &enemy_rows) {
-            out.set("ok", true); out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
-            out.set("strafe_round", pick.strafe_round);
-        } else { out.set("ok", false); }
+        out.set("ok", receipt.pick.is_some());
+        out.set("spent_round", receipt.spent_round);
+        if let Some(pick) = receipt.pick {
+            out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
+            out.set("strafe_round", pick.strafe_round); out.set("unsupported_target", pick.unsupported_target);
+        }
         out
     }
 
