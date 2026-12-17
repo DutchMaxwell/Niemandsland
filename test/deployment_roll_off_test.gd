@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## The deployment roll-off as a player-triggered step (maintainer 03.12.): the roll keeps the solo flow's draw order,
-## online the host rolls once for both players and every table applies that one result, a second press is ignored.
+## online each player presses for their own die while the host draws every number once and every table applies the same result.
 
 
 ## Two tables joined by a wire: frames sent by one are delivered to the other, as the relay's command channel does.
@@ -69,12 +69,16 @@ func test_a_guest_press_asks_the_host_and_both_tables_apply_one_result() -> void
 	var t := _pair()
 	var h: Table = t[0]
 	var g: Table = t[1]
+	h.wire.seed_with(7)
+	h.wire.press()
 	g.wire.press()
 	assert_array(g.sent).is_equal([{"t": DeploymentRollOff.CMD_REQUEST, "to": 1}])
 	assert_int(h.applied.size()).is_equal(1)
 	assert_int(g.applied.size()).is_equal(1)
 	for k: String in ["p1", "p2", "winner"]:
 		assert_int(int(g.applied[0][k])).override_failure_message(k).is_equal(int(h.applied[0][k]))
+	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_DIE).size()).is_equal(2)
+	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_RESULT).size()).is_equal(1)
 	var res: Dictionary = h.applied[0]
 	assert_int(int(res["winner"])).is_equal(1 if int(res["p1"]) > int(res["p2"]) else 2)
 
@@ -83,11 +87,16 @@ func test_a_second_press_on_either_table_is_ignored() -> void:
 	var t := _pair()
 	var h: Table = t[0]
 	var g: Table = t[1]
+	h.wire.seed_with(9)
 	h.wire.press()
 	h.wire.press()
+	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_RESULT).size()).is_equal(0)
 	g.wire.press()
 	assert_int(h.sent.filter(func(f: Dictionary) -> bool: return f["t"] == DeploymentRollOff.CMD_RESULT).size()).is_equal(1)
-	assert_int(g.sent.size()).override_failure_message("a guest asked after the result").is_equal(0)
+	var sends_before := g.sent.size()
+	h.wire.press()
+	g.wire.press()
+	assert_int(g.sent.size()).override_failure_message("a guest asked after the result").is_equal(sends_before)
 	assert_int(h.applied.size()).is_equal(1)
 	assert_int(g.applied.size()).is_equal(1)
 
@@ -112,10 +121,16 @@ func test_only_the_host_may_send_a_result() -> void:
 
 
 func test_a_new_deployment_rolls_off_again() -> void:
-	var h: Table = _pair()[0]
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	h.wire.seed_with(7)
 	h.wire.press()
+	g.wire.press()
 	h.wire.reset()
+	g.wire.reset()
 	h.wire.press()
+	g.wire.press()
 	assert_int(h.applied.size()).is_equal(2)
 
 
@@ -250,8 +265,10 @@ func test_host_reveals_one_die_per_press_in_seeded_order_and_the_guest_sees_each
 	assert_int(h.applied.size()).is_equal(1)
 	assert_int(g.applied.size()).is_equal(1)
 	var res: Dictionary = h.wire.result
-	for k: String in ["p1", "p2", "winner", "ties"]:
-		assert_str(str(res.get(k))).override_failure_message(k).is_equal(str(want.get(k)))
+	assert_int(int(res.get("p1", 0))).override_failure_message("p1").is_equal(int(want["a"]))
+	assert_int(int(res.get("p2", 0))).override_failure_message("p2").is_equal(int(want["b"]))
+	assert_int(int(res.get("winner", 0))).override_failure_message("winner").is_equal(int(want["winner"]))
+	assert_array(res.get("ties", [])).override_failure_message("ties").is_equal(want["ties"])
 	assert_int(int(res["winner"])).is_equal(1 if int(want["a"]) > int(want["b"]) else 2)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	assert_int(int(res["winner"])).is_equal(int(core.call("roll_off_winner", int(want["a"]), int(want["b"]))))
@@ -315,4 +332,4 @@ func test_a_guest_that_gets_an_unknown_command_does_not_hang_and_still_applies_t
 	assert_int(g.applied.size()).is_equal(1)
 	assert_int(int(g.wire.result["p1"])).is_equal(int(want["a"]))
 	assert_int(int(g.wire.result["p2"])).is_equal(int(want["b"]))
-	assert_str(str(g.wire.result["winner"])).is_equal(str(want["winner"]))
+	assert_int(int(g.wire.result["winner"])).is_equal(int(want["winner"]))

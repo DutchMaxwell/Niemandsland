@@ -573,7 +573,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 ]
 ## Main-owned command types (forwarded via command_received) that only the host may send:
 ## main._rpc_sync_game_state is @rpc("authority") and rebuilds the receiver's whole table.
-const HOST_ONLY_COMMAND_TYPES: PackedStringArray = ["sync_game_state", "roll_off_result"]
+const HOST_ONLY_COMMAND_TYPES: PackedStringArray = ["sync_game_state", "roll_off_result", "roll_off_die"]
 
 
 ## Validate one "rpc" frame: the handler must be allow-listed, and host-only handlers must come
