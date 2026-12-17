@@ -232,6 +232,32 @@ use super::*;
         }
     }
 
+    /// Release pin: from epoch 147 a game keeps the starting Martial Prowess allowance, so a casualty
+    /// does not shrink it (GF v3.6.1 army books, Martial Prowess). Epoch 146 replays the living count.
+    #[test]
+    fn martial_prowess_start_is_live_from_epoch_147_and_living_count_at_146() {
+        use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_147_MARTIAL_PROWESS_START};
+        // Four carriers started; one is dead and one use is already spent.
+        let second_use = |rules_epoch: u32| {
+            let ledger = serde_json::from_str(r#"{"second_wind_start":4,"second_wind_uses":1,"second_wind_used":true}"#).unwrap();
+            let (mut st, mut statics) = buff_line();
+            st.player.fill(0);
+            st.attached_to = Rc::new(vec![None; 4]);
+            st.activated.fill(true);
+            st.alive = vec![1, 1, 1, 0];
+            for s in &mut statics { s.second_wind_active = true; }
+            crate::io::fold_ledger(&mut st, 0, &ledger, rules_epoch, 1, false, -1);
+            if st.second_wind_uses == 0 { spend_second_wind(&mut st, 0); }
+            second_wind_candidate(&statics, &st, 0, rules_epoch)
+        };
+        assert!(crate::sim::tracks_second_wind_start(CURRENT_RULES_EPOCH), "a fresh game records the starting count");
+        assert!(crate::sim::tracks_second_wind_start(EPOCH_147_MARTIAL_PROWESS_START));
+        assert!(!crate::sim::tracks_second_wind_start(EPOCH_147_MARTIAL_PROWESS_START - 1));
+        assert_eq!(second_use(EPOCH_147_MARTIAL_PROWESS_START - 1), None, "146: three living carriers allow one use");
+        assert_eq!(second_use(EPOCH_147_MARTIAL_PROWESS_START), Some(1), "147: four starting carriers allow two uses");
+        assert_eq!(second_use(CURRENT_RULES_EPOCH), Some(1), "the live epoch keeps the starting allowance");
+    }
+
     #[test]
     fn second_wind_counts_spent_and_unactivated_carriers_but_never_offers_them() {
         let mut pool = SecondWindPool::default();
