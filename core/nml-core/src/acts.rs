@@ -1170,8 +1170,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
-/// Hit & Run requires a weapon to fire or a melee to take place. Older records keep the declared action.
-pub const PENDING_EPOCH_HIT_AND_RUN_ATTACK: u32 = 151;
 
 /// Aircraft add 30 inches to Advance, or fly only those 30 when Shaken. Older recordings keep the ordinary allowance.
 pub const PENDING_EPOCH_AIRCRAFT_ADVANCE: u32 = 152;
@@ -1274,7 +1272,12 @@ pub const EPOCH_149_HUMAN_QUICK_SHOT: u32 = 149;
 /// Inquisitorial Agent alike): from 150 every living joined hero must carry the rule too, checked at setup and again
 /// at use. Earlier recordings ignore the joined heroes' rules.
 pub const EPOCH_150_MARTIAL_PROWESS_MEMBERS: u32 = 150;
-pub const CURRENT_RULES_EPOCH: u32 = 150;
+
+/// GF/AoF v3.6.1 army books, Hit & Run, Hit & Run Shooter, Hit & Run Fighter and Harassing ("after shooting" or "being in
+/// melee"): from 151 the step needs a weapon that fired (an all-miss volley counts) or a melee that took place; without
+/// one the unit stays put and the log names why. Earlier recordings step on the declared action alone.
+pub const EPOCH_151_HIT_AND_RUN_ATTACK: u32 = 151;
+pub const CURRENT_RULES_EPOCH: u32 = 151;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
