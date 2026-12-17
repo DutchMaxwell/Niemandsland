@@ -170,8 +170,22 @@ pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
 /// except the live grant recipients and the spent flag.
 fn same_spell_record(want: &serde_json::Map<String, serde_json::Value>, old: &serde_json::Map<String, serde_json::Value>) -> bool {
     let mechanical = |key: &str| key != "used" && key != "granted_to";
-    want.iter().all(|(k, v)| !mechanical(k) || old.get(k) == Some(v))
+    want.iter().all(|(k, v)| !mechanical(k) || old.get(k).is_some_and(|o| same_value(o, v)))
         && old.keys().all(|k| !mechanical(k) || want.contains_key(k))
+}
+
+/// Record values agree with numbers compared by value: a save writes JSON, and a
+/// reloaded whole number comes back as a float (1 -> 1.0) while a fresh cast says 1.
+fn same_value(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y || x.as_f64().is_some_and(|f| Some(f) == y.as_f64()),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_value(p, q)),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
+        }
+        _ => a == b,
+    }
 }
 
 /// A repeated spell keeps the original effect from epoch 95. Compare the

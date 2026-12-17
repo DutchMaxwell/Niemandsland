@@ -322,3 +322,18 @@ fn the_spell_net_counts_the_same_effect_once() {
     speed.0.rush_in = 4;
     assert_eq!(table_net(&[speed.clone(), speed]), TableNet { advance: 2, rush: 4, ..Default::default() });
 }
+
+#[test]
+fn spell_refresh_matches_a_reloaded_record_by_numeric_value() {
+    use serde_json::json;
+    // A save round trip turns 1 into 1.0; the identical recast still refreshes (bug: it stacked).
+    let rec = json!({"spell": "Mark", "hit_mod": 1, "def_mod": 0, "extra": {"n": [2]}});
+    let loaded = [json!({"spell": "Mark", "hit_mod": 1.0, "def_mod": 0.0, "extra": {"n": [2.0]}, "granted_to": []})];
+    assert!(!spell_refreshed(&rec, &loaded, 94));
+    assert!(spell_refreshed(&rec, &loaded, 95));
+    let mut changed = rec.clone();
+    changed["hit_mod"] = json!(1.5);
+    assert!(!spell_refreshed(&changed, &loaded, 95));
+    changed["hit_mod"] = json!("1");
+    assert!(!spell_refreshed(&changed, &loaded, 95));
+}
