@@ -86,6 +86,13 @@ func test_old_recordings_keep_the_step_on_permission_alone() -> void:
 	await _spent(150)
 
 
+## Release pin: the live recorder epoch ships the attack requirement of Hit & Run (rules epoch 151).
+func test_the_live_epoch_needs_an_attack_for_harassing() -> void:
+	assert_int(_epoch_was).override_failure_message("the live recorder epoch %d predates the attack requirement" % _epoch_was) \
+		.is_greater_equal(151)
+	await _spent(_epoch_was)
+
+
 func _spent(epoch: int) -> void:
 	AiActRecorder.rules_epoch = epoch
 	CoreSlice.path_override = ""
@@ -112,10 +119,10 @@ func _spent(epoch: int) -> void:
 	assert_array(notes).contains(["Att: no volley — no ready ranged weapon"])
 	_free(units)
 	await get_tree().process_frame
-	assert_float(absf(step - (0.0 if epoch == 151 else 3.0))).is_less(0.01)
-	assert_int(stamp).is_equal(-1 if epoch == 151 else 1)
+	assert_float(absf(step - (0.0 if epoch >= 151 else 3.0))).is_less(0.01)
+	assert_int(stamp).is_equal(-1 if epoch >= 151 else 1)
 	assert_int(notes.count("Harassing: Att stays put - no weapon fired")).override_failure_message(
-		str(notes)).is_equal(1 if epoch == 151 else 0)
+		str(notes)).is_equal(1 if epoch >= 151 else 0)
 
 
 func _positions(gu: GameUnit) -> Array:

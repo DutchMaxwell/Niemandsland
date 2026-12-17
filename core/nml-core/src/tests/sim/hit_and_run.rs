@@ -25,6 +25,25 @@ use super::*;
         assert_eq!(report.log.iter().filter(|l| l.contains("Hit & Run: a stays put - no weapon fired")).count(), 1);
     }
 
+    /// Release pin: a Hit & Run carrier that fired no weapon steps at 150, stays put at 151 and at the live epoch.
+    #[test]
+    fn hit_and_run_needs_an_attack_from_epoch_151_and_steps_at_150() {
+        let (st, mut statics) = buff_line();
+        statics[0].hit_and_run_active = true;
+        statics[1].hit_and_run_active = true;
+        statics[0].shoot.clear();
+        let stepped = |rules_epoch| {
+            let (end, _) = resolve_stochastic_tray_on_board(
+                &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+                Seams { rules_epoch, ..Seams::default() }, &mut crate::rng::GodotRng::new(0), &mut Tray::supplied(vec![vec![1, 1]]),
+            ).unwrap();
+            end.hit_and_run_round[0] == st.round
+        };
+        assert!(stepped(150), "recordings through 150 step on the rule alone");
+        assert!(!stepped(151), "from 151 the step needs a weapon fired");
+        assert!(!stepped(CURRENT_RULES_EPOCH), "the live epoch needs an attack");
+    }
+
     // ------------------------------------------------- BLOCK B5: Hit & Run ---
 
     /// T19 door: `hit_and_run_step` reports exactly the step `tray_hit_and_run` takes on the same clone (the unit's end
