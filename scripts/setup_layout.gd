@@ -136,7 +136,7 @@ func use_code(text: String) -> String:
 			else "That board was " + str(parsed["reason"]) + "."
 	if not board_offered() or str(parsed["id"]) not in GameSystem.generated_boards(system):
 		return "That board is not offered for this game system and table."
-	var record := GeneratedBoard.resolve(str(parsed["id"]), int(parsed["seed"]))
+	var record := GeneratedBoard.resolve(str(parsed["id"]), int(parsed["seed"]), null, int(parsed["version"]))
 	if int(record.get("seed", -1)) != int(parsed["seed"]):
 		return "This game cannot lay that board."
 	board = record
