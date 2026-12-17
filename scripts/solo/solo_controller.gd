@@ -5713,20 +5713,6 @@ func _on_army_phase_changed(phase: int) -> void:
 		face_army_at_enemy()
 
 
-## BaseShapes for the moving models re-centred at the config positions `cfg` (world). The shape kind /
-## extents / yaw come from each live model (round exact, oval/rect circumscribed); only the centre is
-## overridden to the planned XZ, so the overlap + coherency math runs on the REAL base footprints.
-func _moving_shapes_at(models: Array, cfg: Array) -> Array:
-	var out: Array = []
-	for i in range(models.size()):
-		var sh := SeparationChecker.shape_for_model(models[i] as ModelInstance)
-		if sh == null:
-			sh = SeparationChecker.BaseShape.make_round(Vector2.ZERO, SeparationChecker.DEFAULT_BASE_RADIUS_M)
-		sh.center = Vector2((cfg[i] as Vector3).x, (cfg[i] as Vector3).z)
-		out.append(sh)
-	return out
-
-
 var _rest_walls_cache: Array = []
 var _rest_walls_frame: int = -1
 
@@ -5739,41 +5725,6 @@ func _rest_walls() -> Array:
 		_rest_walls_frame = f
 		_rest_walls_cache = walls_provider.call() if walls_provider.is_valid() else []
 	return _rest_walls_cache
-
-
-## OPR coherency of a config (GF/AoF v3.5.1 p.7), measured on REAL base geometry exactly as the audit's
-## CoherencyChecker does: models LINK when their bases are within COHERENCY_DISTANCE (1") edge-to-edge, the
-## link graph must be a SINGLE connected chain, and the widest edge-to-edge spread must be ≤ `max_chain`
-## (9", or 6" Skirmish). A unit of ≤1 model is trivially coherent.
-func _config_coherent_world(models: Array, cfg: Array, max_chain: float) -> bool:
-	var n := models.size()
-	if n <= 1:
-		return true
-	var shapes := _moving_shapes_at(models, cfg)
-	# Single connected 1"-link component (BFS).
-	var visited: Array[bool] = []
-	visited.resize(n)
-	visited.fill(false)
-	var queue: Array = [0]
-	visited[0] = true
-	var seen := 1
-	while not queue.is_empty():
-		var cur: int = queue.pop_back()
-		for other in range(n):
-			if visited[other]:
-				continue
-			if SeparationChecker.edge_distance(shapes[cur], shapes[other]) <= CoherencyChecker.COHERENCY_DISTANCE_INCHES:
-				visited[other] = true
-				seen += 1
-				queue.append(other)
-	if seen < n:
-		return false
-	# Widest edge-to-edge spread within max_chain.
-	for i in range(n):
-		for j in range(i + 1, n):
-			if SeparationChecker.edge_distance(shapes[i], shapes[j]) > max_chain:
-				return false
-	return true
 
 
 ## The log line of a Dangerous test asks once whether `unit`'s last move took it only for Unstable ruins (and forgets it).
