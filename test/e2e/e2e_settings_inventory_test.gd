@@ -906,3 +906,39 @@ func test_the_menus_ui_scale_row_keeps_its_question() -> void:
 		slider.set_value_no_signal(before)
 		GraphicsSettings.apply_ui_scale(before)
 	assert_float(slider.value).is_equal_approx(before, 0.001)
+
+
+## #5085 task 1.2: moving the slider fades a ghost of the new layout in over the live UI. Making it lays the UI out at
+## the new scale for one frame and undoes it in the same step, so the live and the saved scale stay; Cancel and Apply
+## fade it out. Headless draws nothing, so the picture itself is proved by stills at 0.8x and 2.0x.
+func test_the_ui_scale_ghost_follows_the_slider_and_leaves_the_live_scale() -> void:
+	var slider := _scale_slider()
+	var before: float = GraphicsSettings.ui_scale
+	GraphicsSettings.apply_ui_scale(before)
+	var ghost: Node = _panel.find_child("UiScaleGhost", true, false)
+	assert_object(ghost).override_failure_message("no ghost layer in the UI Scale flow").is_not_null()
+	if ghost == null:
+		return
+	var root := get_tree().root
+	var seen: Array[float] = []
+	var tap := func() -> void: seen.append(root.content_scale_factor)
+	root.size_changed.connect(tap)
+	var other := _other_scale(slider)
+	slider.value = other
+	_assert_scale(before, "slider moved")
+	await get_tree().create_timer(0.3).timeout
+	root.size_changed.disconnect(tap)
+	assert_array(seen).override_failure_message("the ghost never laid the UI out at %.2f: %s" % [other, seen]) \
+		.contains([other])
+	_assert_scale(before, "ghost made")
+	assert_bool(ghost.call("showing")).override_failure_message("the ghost does not show").is_true()
+	_button("Cancel").pressed.emit()
+	assert_bool(ghost.call("showing")).override_failure_message("Cancel left the ghost").is_false()
+	slider.value = other
+	_button("Apply").pressed.emit()
+	assert_bool(ghost.call("showing")).override_failure_message("Apply left the ghost").is_false()
+	_button("Keep").pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	_assert_scale(other, "applied and kept")
+	GraphicsSettings.apply_ui_scale(before)
+	slider.set_value_no_signal(before)
