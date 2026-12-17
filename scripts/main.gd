@@ -198,6 +198,7 @@ var _net_join_url_input: LineEdit = null
 
 # In-game chat + roster (built at runtime; visible only during a session).
 var _chat_panel: PanelContainer = null
+var _chat_dock: ChatDock = null   # keeps the chat beside the side menu (#5096)
 var _chat_log_scroll: ScrollContainer = null
 var _chat_log_vbox: VBoxContainer = null
 var _chat_input: LineEdit = null
@@ -12762,6 +12763,8 @@ func _on_hamburger_pressed() -> void:
 			left_panel_scroll.visible = true
 		var seconds := 0.2 * (1.0 - left_panel_scroll.modulate.a)
 		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 1.0, seconds)
+		if _chat_dock != null:
+			_chat_dock.slide(_menu_fade, true, seconds)
 		_menu_fade.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
 		hamburger_button.text = "×"   # U+00D7: Inter (the UI font) has no U+2715 — it drew a hex box
 	else:
@@ -12770,6 +12773,8 @@ func _on_hamburger_pressed() -> void:
 		# for 0.15 s — a click on the closing menu went through to the table.
 		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15 * left_panel_scroll.modulate.a)
+		if _chat_dock != null:
+			_chat_dock.slide(_menu_fade, false, 0.15 * left_panel_scroll.modulate.a)
 		_menu_fade.tween_callback(func(): left_panel_scroll.visible = false)
 		hamburger_button.text = "☰"
 
@@ -14564,14 +14569,12 @@ func _build_chat_panel() -> void:
 	_chat_panel = PanelContainer.new()
 	_chat_panel.name = "ChatPanel"
 	HouseStyle.apply(_chat_panel)   # the house window (maintainer D98 = a); no corner brackets
-	# Docked bottom, just right of the LeftPanelScroll column and
-	# left of the bottom-right DiceRollerPanel, so it overlaps neither.
+	# Docked bottom-left; ChatDock slides it right of the LeftPanelScroll column while the menu is open
+	# and keeps it left of the bottom-right DiceRollerPanel, so it overlaps neither.
 	_chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_chat_panel.anchor_top = 1.0
 	_chat_panel.anchor_bottom = 1.0
-	_chat_panel.offset_left = left_panel_scroll.offset_right + 10
-	_chat_panel.offset_top = -310
-	_chat_panel.offset_right = _chat_panel.offset_left + 340
+	_chat_panel.offset_top = -310   # left and right: ChatDock
 	_chat_panel.offset_bottom = -10
 	_chat_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_chat_panel.visible = false
@@ -14609,6 +14612,7 @@ func _build_chat_panel() -> void:
 	vbox.add_child(_chat_input)
 
 	$UI/HUD.add_child(_chat_panel)
+	_chat_dock = ChatDock.new(_chat_panel, left_panel_scroll, _dice_panel)
 
 
 ## Show/hide the chat panel and refresh the roster on a session transition.
