@@ -42,6 +42,31 @@ func test_manual_strike_lands_the_returned_stamp_instead_of_sampling_the_round_a
 	_cleanup_units([att, foe])
 
 
+func test_replaying_an_absent_session_strafing_receipt_does_not_spend_or_log_twice() -> void:
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Ranger", "models": 1, "x_in": 0.0}), STRAFE_GUN)
+	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Target", "models": 1, "x_in": 3.0}), RIFLE)
+	var saved := CoreActivation._roll_core
+	var probe := StampProbe.new()
+	probe.answer["strafe_round"] = 7
+	CoreActivation._roll_core = probe
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	var counted := int((CoreActivation.legacy.get("ai_strafe", {}) as Dictionary).get("_all", 0))
+	var trails := [[Vector3.ZERO, Vector3(6.0 * INCH, 0.0, 0.0)]]
+	assert_bool(CoreActivation.session_open(att.unit_id)).is_false()
+	await StrafeFacade.apply_strafing(_main, att, trails)
+	await StrafeFacade.apply_strafing(_main, att, trails)
+	_main.battle_log.entry_added.disconnect(tap)
+	CoreActivation._roll_core = saved
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("passes over Target")).size()) \
+		.override_failure_message("a replayed receipt logged the strike twice: %s" % str(lines)).is_equal(1)
+	assert_int(int((CoreActivation.legacy.get("ai_strafe", {}) as Dictionary).get("_all", 0)) - counted) \
+		.override_failure_message("a replayed receipt counted the handoff twice").is_equal(1)
+	assert_int(int(att.unit_properties.get("strafe_round", -1))).is_equal(7)
+	_cleanup_units([att, foe])
+
+
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
