@@ -377,9 +377,9 @@ func _one_seed(board_seed: int, preset := 2) -> void:
 		await _still(tag, "street")
 		stand.free()
 	# one close-up per landmark kind the seed has
-	var names := {"TankCluster": "fountain", "Crane": "statue", "Sump": "pool", "PumpHouse": "hall"}
-	var zooms := {"TankCluster": 0.32, "Crane": 0.22, "Sump": 0.30, "PumpHouse": 0.34}
-	var pitches := {"TankCluster": -34.0, "Crane": -32.0, "Sump": -55.0, "PumpHouse": -34.0}
+	var names := {"TankCluster": "fountain", "Crane": "statue", "Sump": "pool", "PumpHouse": "hall", "Monument": "monument"}
+	var zooms := {"TankCluster": 0.32, "Crane": 0.22, "Sump": 0.30, "PumpHouse": 0.34, "Monument": 0.32}
+	var pitches := {"TankCluster": -34.0, "Crane": -32.0, "Sump": -55.0, "PumpHouse": -34.0, "Monument": -34.0}
 	var done := {}
 	for lm: Dictionary in layout["landmarks"]:
 		var kind: String = lm["kind"]
@@ -848,7 +848,7 @@ func _ascii(layout: Dictionary) -> String:
 				ch = "R"
 			row += ch
 		rows.append(row)
-	var marks := {"TankCluster": "F", "Crane": "S", "Sump": "P", "PumpHouse": "H"}
+	var marks := {"TankCluster": "F", "Crane": "S", "Sump": "P", "PumpHouse": "H", "Monument": "M"}
 	for lm: Dictionary in layout["landmarks"]:
 		for dz in int(lm["h"]):
 			for dx in int(lm["w"]):
