@@ -1776,7 +1776,7 @@ func _create_objective_token(pos: Vector3, number: int, fill_color: Color, borde
 	label_3d.outline_size = 8
 	label_3d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label_3d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label_3d.no_depth_test = true  # Always visible
+	label_3d.no_depth_test = false  # terrain hides the number like the token; the lift keeps it off the token top
 	label_3d.shaded = false
 	container.add_child(label_3d)
 
