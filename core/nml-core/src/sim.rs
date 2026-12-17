@@ -7704,7 +7704,7 @@ fn shoot_bearers_rescale(us: &UnitStatic, state: &State, unit: usize, rules_epoc
 fn drop_spent_limited(profiles: &[ShootProfile], used: &[String], sc: &mut Scratch) {
     let mut i = 0;
     while i < sc.keep.len() {
-        if profiles[sc.keep[i]].limited && used.iter().any(|n| n == &profiles[sc.keep[i]].name) {
+        if crate::limited::is_spent(profiles[sc.keep[i]].limited, used, &profiles[sc.keep[i]].name) {
             sc.keep.remove(i);
             sc.attacks.remove(i);
         } else {
@@ -7723,7 +7723,7 @@ pub(crate) fn ev_melee_set<'a>(
     used: &[String],
     rules_epoch: u32,
 ) -> (Cow<'a, [ShootProfile]>, Cow<'a, [i64]>) {
-    let spent = |p: &ShootProfile| p.limited && used.iter().any(|n| n == &p.name);
+    let spent = |p: &ShootProfile| crate::limited::is_spent(p.limited, used, &p.name);
     if !rule_on(rules_epoch, EPOCH_73_V36) || !profiles.iter().any(spent) {
         return (Cow::Borrowed(profiles), Cow::Borrowed(attacks));
     }
@@ -7740,8 +7740,11 @@ pub(crate) fn ev_melee_set<'a>(
 fn mark_spent_limited(profiles: &[ShootProfile], keep: &[usize], ledger: &mut Rc<Vec<Vec<String>>>, unit: usize) {
     for &i in keep {
         let p = &profiles[i];
-        if p.limited && !ledger[unit].iter().any(|n| n == &p.name) {
-            Rc::make_mut(ledger)[unit].push(p.name.clone());
+        if !p.limited {
+            continue;
+        }
+        if let Some(after) = crate::limited::spend(&ledger[unit], &p.name) {
+            Rc::make_mut(ledger)[unit] = after;
         }
     }
 }
@@ -7916,7 +7919,7 @@ pub fn member_profiles_of(
             // spent SHOOTING profile stays in the folded list (the reach rescale indexes it) but
             // is never kept, so it is priced no more than it is rolled.
             let spent = rule_on(seams.rules_epoch, EPOCH_73_V36)
-                && p.limited && state.limited_used[mi].iter().any(|n| n == &p.name);
+                && crate::limited::is_spent(p.limited, &state.limited_used[mi], &p.name);
             if melee && spent {
                 continue;
             }
