@@ -44,6 +44,7 @@ mod arrivecall;
 mod deploycall;
 mod sightcall;
 mod spellcall;
+mod chargeevcall;
 mod plain;
 mod brain_transport;
 mod brain;

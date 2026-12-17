@@ -902,32 +902,8 @@ static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 ## failed morale sticks — GF/AoF v3.5.1 p.13; an advisory heuristic, tie-breaks only).
 static func charge_score(our_profiles: Array, us: Dictionary, their_profiles: Array, them: Dictionary,
 		charge_dist_in: float = 0.0) -> float:
-	var dealt := melee_ev(our_profiles, us, them, true, charge_dist_in)
-	# Counter strikes first (p.13): first-order attacker attrition = counter wounds / our wound pool.
-	# Rules 3.6 (`EPOCH_73_V36`): only a defender that will actually strike back Counters first —
-	# `ctx_for` stamps the policy (fresh, not Fatigued/Shaken, a usable melee weapon). A hand-built
-	# context without the key counts no Counter first; below the wave the old unconditional read stays.
-	var counter_first := 0.0
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-			or bool(them.get("counter_strikes_first", false)):
-		for p in their_profiles:
-			var profile := p as Dictionary
-			if int(profile.get("range", 0)) <= 0 and bool(profile.get("counter", false)):
-				counter_first += profile_ev(profile, them, us, 0.0, false)
-	var pool := maxf(1.0, float(int(us.get("models", 1))) * float(maxi(int(us.get("tough", 1)), 1)))
-	dealt *= clampf(1.0 - counter_first / pool, 0.0, 1.0)
-	var taken := melee_ev(their_profiles, them, us, false)
-	var risk_weight: float = 0.5 if bool(us.get("fearless", false)) else 1.0
-	# Banner (wave 5): +1 to morale test rolls shaves 1/6 off the chance a failed test sticks, so the
-	# wounds-taken weight relaxes by morale_bonus/6 — an advisory heuristic, tie-breaks only (the same
-	# discipline as the Fearless half-weight above). MOR-09 Valiant: inside the 6" charge band only the
-	# Valiant-family share drops; a plain Banner keeps its +1. Negative distance = unknown.
-	var morale_bonus := int(us.get("morale_bonus", 0))
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and charge_dist_in >= 0.0 and charge_dist_in <= core.combat_charge_gate_in(AiActRecorder.rules_epoch):
-		morale_bonus -= mini(int(us.get("valiant_bonus", 0)), morale_bonus)
-	risk_weight *= maxf(0.0, 1.0 - float(morale_bonus) * SIX_P)
-	return dealt - taken * risk_weight
+	return float(core.ai_charge_score(our_profiles, us, their_profiles, them, charge_dist_in,
+		AiActRecorder.rules_epoch))
 
 
 # ===== The archetype "better than" (Solo & Co-Op v3.5.0 p.1 "Unit Types") =====
@@ -940,15 +916,4 @@ static func charge_score(our_profiles: Array, us: Dictionary, their_profiles: Ar
 ## AiArchetype.classify heuristic (its fairness oracle stays byte-identical); this metric is the real
 ## game's, per the planner-opts opt-in discipline.
 static func classify(weapons: Array, unit_ctx: Dictionary) -> int:
-	var ranged: Array = AiShooting.profiles_in_range(weapons, 0.0)
-	var melee: Array = AiShooting.melee_profiles(weapons)
-	if ranged.is_empty():
-		return AiArchetype.Type.MELEE
-	if melee.is_empty():
-		return AiArchetype.Type.SHOOTING
-	var ranged_total := 0.0
-	for p in ranged:
-		var profile := p as Dictionary
-		ranged_total += profile_ev(profile, unit_ctx, NEUTRAL_DEFENDER, float(int(profile.get("range", 0))), false)
-	var melee_total := melee_ev(melee, unit_ctx, NEUTRAL_DEFENDER, true)
-	return AiArchetype.Type.HYBRID if melee_total > ranged_total else AiArchetype.Type.SHOOTING
+	return int(core.ai_classify(weapons, unit_ctx, AiActRecorder.rules_epoch))

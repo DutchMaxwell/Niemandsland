@@ -1053,6 +1053,7 @@ mod bloodthirsty_fighter;
 mod boost_aura_tail;
 mod boost_base_pins;
 mod boostbases2;
+mod charge_ev;
 mod condap;
 mod counter_facts;
 mod counter_models;
