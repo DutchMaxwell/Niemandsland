@@ -916,6 +916,13 @@ static func _carries_reanimation_chain(unit: GameUnit) -> bool:
 		RulesRegistry.has_primitive(system, RulesRegistry.faction_of_unit(unit), "Reanimation"))
 
 
+## Whether the activation start still owes a Reanimation roll this round (GF/AoF 3.6.1 p. 1 Activation: one activation
+## per unit per round; p. 2 Reanimation): the rules core's answer (`NmlCore.reanimation_round_open`) over the unit's
+## `reanimated_round` stamp and the army manager's round. A missing stamp is -1.
+static func reanimation_round_open(reanimated_round: int, current_round: int) -> bool:
+	return bool(rules_core().reanimation_round_open(reanimated_round, current_round))
+
+
 ## one-core-reanimation (2.3): probe `reanimation:<unit>` for a human-owned activation start outside online rooms.
 static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	if not choice_enabled("reanimation") or unit == null or main._solo_is_ai_unit(unit):
@@ -1813,7 +1820,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	if unit == null or main.opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return {"acted": false}
 	var cur_round: int = main.opr_army_manager.current_round
-	if int(unit.unit_properties.get("reanimated_round", -1)) == cur_round:
+	if not reanimation_round_open(int(unit.unit_properties.get("reanimated_round", -1)), cur_round):
 		return {"acted": false}
 	if not _carries_reanimation_chain(unit):
 		return {"acted": false}

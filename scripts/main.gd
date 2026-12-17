@@ -9218,7 +9218,11 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	unit = _solo_combat_unit(unit)   # X1: a joined caster hero casts as part of its host unit
 	if unit == null or _solo_is_ai_unit(unit):
 		return
-	if unit.is_activated:
+	# Rules 3.6.1 p. 1: one activation per unit per round — the core's activation-order answer (same as solo_begin_targeting).
+	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
+	var activation_refusal: String = CoreActivation.rules_core().targeting_refusal(
+			unit.is_activated, unit_owner_slot(unit.unit_properties), turn)
+	if activation_refusal == "activated":
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"%s has already activated this round — one activation per unit (%s)" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])

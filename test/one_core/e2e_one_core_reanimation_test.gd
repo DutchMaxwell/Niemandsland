@@ -420,6 +420,15 @@ class RefuseStart:
 		return false
 
 
+class RoundProbe extends NmlCore:
+	var round_open := true
+	var asks: Array = []
+	@warning_ignore("native_method_override")
+	func reanimation_round_open(reanimated_round, current_round):
+		asks.append([reanimated_round, current_round])
+		return round_open
+
+
 func test_a_core_refusal_removes_the_human_start_probe() -> void:
 	var built := _make_reanim_unit({"player": 1, "dead": 1})
 	var unit: GameUnit = built["unit"]
@@ -717,6 +726,33 @@ func _start_answer(u: GameUnit) -> Dictionary:
 		core.release(int(r.handle))
 	assert_str(r.step).is_equal("done")
 	return r
+
+
+func test_the_reanimation_start_veto_asks_the_core_round_gate() -> void:
+	var unit: GameUnit = _make_reanim_unit({"player": 1, "dead": 1}).unit
+	_main.opr_army_manager.current_round = 2
+	_seed_faces([6])
+	var real := AiEv.core
+	var probe := RoundProbe.new()
+	AiEv.core = probe
+	unit.unit_properties["reanimated_round"] = 2
+	probe.round_open = true
+	var allowed: Dictionary = await CoreActivation.run_start(_main, unit)
+	AiEv.core = real
+	assert_array(probe.asks).is_equal([[2, 2]])
+	assert_bool(bool(allowed.get("acted", false))).override_failure_message(
+		"the local reanimated_round veto ignored the core's open answer").is_true()
+	unit.unit_properties.erase("reanimated_round")
+	probe.asks.clear()
+	probe.round_open = false
+	AiEv.core = probe
+	var refused: Dictionary = await CoreActivation.run_start(_main, unit)
+	AiEv.core = real
+	assert_array(probe.asks).is_equal([[-1, 2]])
+	assert_bool(bool(refused.get("acted", true))).override_failure_message(
+		"the local stamp let a refused Reanimation start run").is_false()
+	assert_bool(unit.unit_properties.has("reanimated_round")).override_failure_message(
+		"a refused start stamped the unit").is_false()
 
 
 func test_a_shaken_start_blocks_only_this_round_even_after_recovery() -> void:
