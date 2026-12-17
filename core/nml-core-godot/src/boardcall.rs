@@ -1,7 +1,7 @@
 //! `NmlCore.boardgen_layout`: the seeded 48 x 48 in heightfield board (`nml_core::boardgen`) as plain data.
 //! Pure Rust (a `serde_json::Value`), so `cargo test` covers it without an engine; `lib.rs` only converts the
 //! value to a `VarDictionary`.
-use nml_core::boardgen::{self, Layout, Symmetry, Theme, CELL_IN, LEVEL_IN};
+use nml_core::boardgen::{self, plain::GENERATOR_VERSION, Layout, Symmetry, Theme, CELL_IN, LEVEL_IN};
 use serde_json::{json, Value};
 
 /// The layout's own JSON plus what a reader should not recompute: `level_in` (inches for level 0/1/2/3), `problems`
@@ -16,10 +16,19 @@ fn theme_of(id: &str) -> Option<Theme> {
 
 /// [`layout_value`] for a theme. A town layout names itself (`theme`: "RuinTown"); a Deepworks layout carries no `theme` key, so it is
 /// byte-identical to the one before themes. An unknown theme id gives the Deepworks board and an extra `problems` entry.
-pub fn layout_value_themed(seed: i64, theme: &str) -> Value {
-    let known = theme_of(theme);
-    layout_value_of(&boardgen::generate_themed(seed, Symmetry::Point180, known.unwrap_or_default()), known.is_none())
+pub fn layout_value_themed(seed: i64, theme: &str) -> Value { layout_value_versioned(seed, theme, i64::from(GENERATOR_VERSION)) }
+
+/// [`layout_value_themed`] as generator `version` (1 ..= `GENERATOR_VERSION`, the number in a board code) made it. A version
+/// outside that range gives the current board and the extra problem "unknown generator version".
+pub fn layout_value_versioned(seed: i64, theme: &str, version: i64) -> Value {
+    let (known, v) = (theme_of(theme), version_of(version));
+    let mut out = layout_value_of(&boardgen::generate_versioned(seed, Symmetry::Point180, known.unwrap_or_default(), v.unwrap_or(GENERATOR_VERSION)), known.is_none());
+    if v.is_none() { out["problems"].as_array_mut().expect("problems").push(json!("unknown generator version")); }
+    out
 }
+
+/// A generator version this build can make, or None.
+fn version_of(version: i64) -> Option<u32> { u32::try_from(version).ok().filter(|v| (1..=GENERATOR_VERSION).contains(v)) }
 
 /// [`layout_value_themed`] of a layout already in hand; `unknown` adds the "unknown theme" problem.
 fn layout_value_of(layout: &Layout, unknown: bool) -> Value {
@@ -44,9 +53,16 @@ fn layout_value_of(layout: &Layout, unknown: bool) -> Value {
 /// GEN-2: it also names the board - `cells` (`to_plain`'s cover classes in the overlay's grid), `version`
 /// (`GENERATOR_VERSION`), `digest` (16 hex of `board_hash`, what a save and an MP peer compare) and the layout's `problems`
 /// (empty = accepted; an unknown theme adds "unknown theme"), so the table can re-roll a rejected seed.
-pub fn tiers_value_themed(seed: i64, theme: &str) -> Value {
-    let known = theme_of(theme);
-    tiers_value_of(&boardgen::generate_themed(seed, Symmetry::Point180, known.unwrap_or_default()), known.is_none())
+pub fn tiers_value_themed(seed: i64, theme: &str) -> Value { tiers_value_versioned(seed, theme, i64::from(GENERATOR_VERSION)) }
+
+/// [`tiers_value_themed`] as generator `version` made it; `version` names that version. Outside 1 ..= `GENERATOR_VERSION`:
+/// the current board, `version` the current one, and the extra problem "unknown generator version".
+pub fn tiers_value_versioned(seed: i64, theme: &str, version: i64) -> Value {
+    let (known, v) = (theme_of(theme), version_of(version));
+    let mut out = tiers_value_of(&boardgen::generate_versioned(seed, Symmetry::Point180, known.unwrap_or_default(), v.unwrap_or(GENERATOR_VERSION)), known.is_none());
+    out["version"] = json!(v.unwrap_or(GENERATOR_VERSION));
+    if v.is_none() { out["problems"].as_array_mut().expect("problems").push(json!("unknown generator version")); }
+    out
 }
 
 /// [`tiers_value_themed`] of a layout already in hand; `unknown` adds the "unknown theme" problem.
@@ -110,7 +126,7 @@ mod tests {
             assert_eq!(v["problems"], layout_value_themed(seed, theme)["problems"]);
         }
         assert_eq!(tiers_value_themed(42, "")["digest"], json!("cbcd64fada596527"), "PINNED_SEED_42 of plain.rs");
-        assert_eq!(tiers_value_themed(42, "ruintown")["digest"], json!("acda780062931af3"), "PINNED_TOWN_42 of plain.rs");
+        assert_eq!(tiers_value_themed(42, "ruintown")["digest"], json!("2372b74e20a083f5"), "PINNED_TOWN_42_V2 of plain.rs");
         assert_eq!(tiers_value_themed(42, "castle")["problems"], json!(["unknown theme"]));
     }
 
@@ -125,6 +141,20 @@ mod tests {
         }
         assert_eq!(tiers_value_from_json("{}")["problems"], json!(["not a layout"]));
         assert_eq!(layout_value_from_json("not json")["problems"], json!(["not a layout"]));
+    }
+
+    /// Town square plan: a board code's version picks the board - RT-1-42 lays the version-1 board (its frozen digest),
+    /// the current version the current board; a version this build does not make says so.
+    #[test]
+    fn a_version_names_its_board() {
+        let old = tiers_value_versioned(42, "ruintown", 1);
+        assert_eq!((old["version"].clone(), old["digest"].clone()), (json!(1), json!("acda780062931af3")), "PINNED_TOWN_42 of plain.rs");
+        assert_eq!(layout_value_versioned(42, "ruintown", i64::from(GENERATOR_VERSION)), layout_value_themed(42, "ruintown"));
+        assert_eq!(tiers_value_versioned(42, "", 1)["digest"], tiers_value_themed(42, "")["digest"], "the Deepworks board is the same at both versions");
+        for v in [0, i64::from(GENERATOR_VERSION) + 1] {
+            assert_eq!(tiers_value_versioned(42, "ruintown", v)["problems"], json!(["unknown generator version"]), "version {v}");
+            assert_eq!(layout_value_versioned(42, "ruintown", v)["problems"], json!(["unknown generator version"]), "version {v}");
+        }
     }
 
     #[test]

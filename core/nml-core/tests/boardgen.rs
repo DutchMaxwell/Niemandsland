@@ -1,7 +1,7 @@
 //! `nml_core::boardgen` (heightfield stage): determinism, budgets, reachability, mirror symmetry, 48 x 48 in.
 //! The reachability and ascent checks are written here from scratch, not taken from the module.
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use nml_core::boardgen::{budget, generate, generate_themed, ConnectorKind, Landmark, LandmarkKind, Layout, Symmetry, Theme, BOARD_IN, DEPLOY_DEPTH_CELLS, GRID, HIGH_PERMILLE, RAISED_PERMILLE};
+use nml_core::boardgen::{budget, generate, generate_themed, generate_versioned, landmarks::on_square, ConnectorKind, Landmark, LandmarkKind, Layout, Symmetry, Theme, BOARD_IN, DEPLOY_DEPTH_CELLS, GRID, HIGH_PERMILLE, RAISED_PERMILLE};
 
 /// Two cells as (x, z) pairs: one sight line.
 type CellPair = ((usize, usize), (usize, usize));
@@ -17,10 +17,10 @@ fn nbrs(i: usize) -> Vec<usize> {
     v
 }
 
-/// The cells a tank cluster or a crane base fills: nobody walks there.
+/// The cells a tank cluster, a crane base or a collapsed monument fills: nobody walks there.
 fn solid(l: &Layout) -> Vec<bool> {
     let mut s = vec![false; GRID * GRID];
-    for lm in l.landmarks.iter().filter(|lm| matches!(lm.kind, LandmarkKind::TankCluster | LandmarkKind::Crane)) {
+    for lm in l.landmarks.iter().filter(|lm| matches!(lm.kind, LandmarkKind::TankCluster | LandmarkKind::Crane | LandmarkKind::Monument)) {
         for z in lm.z..lm.z + lm.h { for x in lm.x..lm.x + lm.w { s[z * GRID + x] = true; } }
     }
     for c in l.cells.iter().filter(|c| matches!(c.lot_kind, nml_core::boardgen::LotKind::Roofed | nml_core::boardgen::LotKind::Tower)) { s[c.z * GRID + c.x] = true; }   // intact houses, tall towers
@@ -378,6 +378,7 @@ fn each_landmark_maps_to_a_terrain_class_the_core_already_has() {
     assert!(is_dangerous(LandmarkKind::Sump.terrain_class()));
     assert_eq!(LandmarkKind::PumpHouse.terrain_class(), NONE);
     assert!(LandmarkKind::TankCluster.is_solid() && LandmarkKind::Crane.is_solid() && !LandmarkKind::Sump.is_solid() && !LandmarkKind::PumpHouse.is_solid());
+    assert!(LandmarkKind::Monument.is_solid() && LandmarkKind::Monument.terrain_class() == LandmarkKind::TankCluster.terrain_class(), "a collapsed monument is solid like the fountain");
 }
 
 #[test]
@@ -435,7 +436,8 @@ fn town_budgets_hold_over_200_seeds() {
         assert!((r.0..=r.1).contains(&l.raised()), "seed {seed} {sym:?}: raised {} outside {r:?}", l.raised());
         assert!((h.0..=h.1).contains(&l.high()), "seed {seed} {sym:?}: high {} outside {h:?}", l.high());
         assert_eq!(l.towers(), 4, "seed {seed} {sym:?}: the town has exactly one pair of slender 2 x 1 towers");
-        assert!((b.landmark_pieces.0..=b.landmark_pieces.1).contains(&l.landmarks.len()));
+        let square = l.landmarks.iter().filter(|lm| on_square(lm, &b)).count();
+        assert!((b.landmark_pieces.0..=b.landmark_pieces.1).contains(&(l.landmarks.len() - square)) && square <= 2, "seed {seed}: {} pieces, {square} on the square", l.landmarks.len());
         assert!(l.cells.iter().all(|c| c.level < 2 || c.deploy == 0), "level 2 or 3 in a band");
         assert!(l.max_drop_in() <= 9, "seed {seed}: sheer drop {} in", l.max_drop_in());
     }
@@ -465,7 +467,7 @@ struct Census {
     ground: [f64; 5],                     // level-0 cells: street, hazard, yard (Terrace rest), other lot ground, empty ground
     ladders: f64, towers: f64, tower_blob: usize,
     band_blocked: f64, edge_lanes: f64, longest_lane_in: f64,
-    kinds: [f64; 4],                      // boards carrying a TankCluster / Crane / Sump / PumpHouse
+    kinds: [f64; 5],                      // boards carrying a TankCluster / Crane / Sump / PumpHouse (the fifth slot: a Monument's index)
     dangerous_cells: f64, solid_cells: f64,
     pieces: f64, sight_pieces: f64, dangerous_pieces: f64,   // lots + landmark pieces; those with a raised cell or a solid; Hazard lots + pools
 }
@@ -652,10 +654,11 @@ fn a_town_has_a_four_wide_six_deep_market_square_in_the_middle_and_the_deepworks
     assert!(deep_squares < 60, "the Deepworks board has no reserved square ({deep_squares} of 300 have street there by chance)");
 }
 
+/// Generator version 1 (every RT-1 board code): the fountain stands alone on the four middle cells.
 #[test]
-fn every_town_has_a_fountain_in_the_middle_and_a_statue_pool_and_hall_as_mirrored_pairs() {
+fn every_version_1_town_has_a_fountain_in_the_middle_and_a_statue_pool_and_hall_as_mirrored_pairs() {
     for seed in 1..=300 {
-        let l = generate_themed(seed, Symmetry::Point180, Theme::RuinTown);
+        let l = generate_versioned(seed, Symmetry::Point180, Theme::RuinTown, 1);
         assert!(l.problems().is_empty(), "seed {seed}: {:?}", l.problems());
         let of = |k: LandmarkKind| l.landmarks.iter().filter(move |lm| lm.kind == k).collect::<Vec<_>>();
         let fountain = of(LandmarkKind::TankCluster);
@@ -668,6 +671,48 @@ fn every_town_has_a_fountain_in_the_middle_and_a_statue_pool_and_hall_as_mirrore
             assert_eq!((a.x + b.x + a.w, a.z + b.z + a.h, a.w, a.h), (GRID, GRID, b.w, b.h), "seed {seed}: the {k:?} pair is not a half turn");
         }
     }
+}
+
+/// The version-1 town boards, layout JSON and all (seeds 0..64), pinned on main before version 2 existed: an RT-1 board
+/// code must lay the board it always laid. Never re-pin.
+#[test]
+fn version_1_town_layouts_stay_byte_identical() {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for seed in 0..64 { for b in generate_versioned(seed, Symmetry::Point180, Theme::RuinTown, 1).to_json().bytes() { h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } }
+    assert_eq!(format!("{h:016x}"), "7fb31e68dcc0de55", "a version-1 town board moved");
+}
+
+/// Town square plan (generator version 2): the four middle cells stay open street; the square holds a fountain, a statue,
+/// a collapsed monument or nothing, picked per seed, as a half-turn pair of one kind off the middle; the other landmarks
+/// are the three pairs as before. Every pick turns up.
+#[test]
+fn a_new_town_square_keeps_its_middle_free_and_picks_its_piece_per_seed() {
+    let b = Theme::RuinTown.budgets();
+    let (mut picks, mut seeds_of) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
+    for seed in 1..=200 {
+        let l = generate_themed(seed, Symmetry::Point180, Theme::RuinTown);
+        assert!(l.problems().is_empty(), "seed {seed}: {:?}", l.problems());
+        let middle = [(7, 7), (8, 7), (7, 8), (8, 8)];
+        assert!(middle.iter().all(|&(x, z)| l.cell(x, z).street && l.cell(x, z).level == 0 && !solid(&l)[z * GRID + x]), "seed {seed}: the middle is not open street\n{}", l.to_ascii());
+        assert!(l.landmarks.iter().all(|lm| footprint(lm).iter().all(|i| !middle.contains(&(i % GRID, i / GRID)))), "seed {seed}: a landmark on the middle");
+        let square: Vec<&Landmark> = l.landmarks.iter().filter(|lm| on_square(lm, &b)).collect();
+        match square.as_slice() {
+            [] => { *picks.entry("none").or_insert(0) += 1; if seeds_of.get("none").is_none_or(|v: &Vec<i64>| v.len() < 3) { seeds_of.entry("none").or_insert_with(Vec::new).push(seed); } }
+            [a, t] => {
+                assert_eq!((a.kind, a.w, a.h), (t.kind, t.w, t.h), "seed {seed}: the square pair is not one kind");
+                assert_eq!((a.x + t.x + a.w, a.z + t.z + a.h), (GRID, GRID), "seed {seed}: the square pair is not a half turn");
+                assert!(matches!(a.kind, LandmarkKind::TankCluster | LandmarkKind::Crane | LandmarkKind::Monument), "seed {seed}: {:?} on the square", a.kind);
+                let name = match a.kind { LandmarkKind::TankCluster => "fountain", LandmarkKind::Crane => "statue", _ => "monument" };
+                *picks.entry(name).or_insert(0) += 1;
+                if seeds_of.get(name).is_none_or(|v: &Vec<i64>| v.len() < 3) { seeds_of.entry(name).or_insert_with(Vec::new).push(seed); }
+            }
+            other => panic!("seed {seed}: {} pieces on the square", other.len()),
+        }
+        assert!(l.landmarks.iter().filter(|lm| !on_square(lm, &b)).all(|lm| !matches!(lm.kind, LandmarkKind::TankCluster | LandmarkKind::Monument)), "seed {seed}: a square kind off the square");
+        assert_eq!(l.landmarks.len() - square.len(), 6, "seed {seed}: the statue, pool and hall pairs");
+    }
+    eprintln!("square picks over 200 town boards: {picks:?}, first seeds {seeds_of:?}");
+    assert!(picks.len() == 4 && picks.values().all(|&n| n >= 20), "every pick turns up: {picks:?}");
 }
 
 #[test]

@@ -3540,6 +3540,19 @@ impl NmlCore {
         plain::variant_of(&boardcall::layout_value_themed(seed, &theme.to_string())).try_to::<VarDictionary>().unwrap_or_default()
     }
 
+    /// [`boardgen_layout_themed`] as generator `version` made it (the number in a board code, 1 ..= the current one); another
+    /// version gives the current board and the problem "unknown generator version".
+    #[func]
+    fn boardgen_layout_versioned(&self, seed: i64, theme: GString, version: i64) -> VarDictionary {
+        plain::variant_of(&boardcall::layout_value_versioned(seed, &theme.to_string(), version)).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
+    /// [`boardgen_tiers`] as generator `version` made it; its `version` names that version.
+    #[func]
+    fn boardgen_tiers_versioned(&self, seed: i64, theme: GString, version: i64) -> VarDictionary {
+        plain::variant_of(&boardcall::tiers_value_versioned(seed, &theme.to_string(), version)).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
     /// Plan step 27-pre P1: the ledges the core plays on for the board of `seed` / `theme` (as
     /// [`boardgen_layout_themed`] names it): `{"tiers": {nx, nz, cell_in, level_in, ladders, stairs}, "solid_cells": [..]}`,
     /// `boardgen::plain::to_plain`'s, for the table's terrain line; GEN-2: also `cells` (cover classes), `version`, `digest`

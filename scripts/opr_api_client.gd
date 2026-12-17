@@ -294,6 +294,8 @@ class OPRUnit:
 	## vehicle/monster. Its base IS the intended footprint, so the model fits it exactly (no overhang),
 	## unlike a small infantry round base where organic minis may spill over.
 	var base_from_tough: bool = false
+	## Stock wounds covered by the book base. Zero means no usable recommendation.
+	var base_stock_tough: int = 0
 	## A mount/vehicle upgrade (e.g. a Combat Bike) brings its OWN base + model. When present:
 	## mount_base = [is_oval, width_mm, depth_mm] (overrides the foot base on the carrier model) and
 	## mount_name is the upgrade name (used to fuzzy-pick a faction mount/bike GLB).
@@ -302,6 +304,15 @@ class OPRUnit:
 	## Game system this unit was imported for (gf/gff/aof/aofs/aofr). Drives
 	## regiment mode downstream; carried so it survives into GameUnit.unit_properties.
 	var game_system: String = ""
+
+	## Natural base dimensions (mm) shared by the unit and individual equipment carriers.
+	func base_properties() -> Dictionary:
+		return {
+			"base_size_round": base_size_round, "base_size_square": base_size_square,
+			"base_is_oval": base_is_oval, "base_is_square": base_is_square,
+			"base_width_mm": base_width_mm, "base_depth_mm": base_depth_mm,
+			"base_from_tough": base_from_tough, "base_stock_tough": base_stock_tough,
+		}
 
 	## An INDEPENDENT copy of this profile — every field, with the arrays/dictionaries/weapons deep
 	## copied, so mutating the copy (dropping a special rule, shrinking size) never reaches back into
@@ -334,6 +345,7 @@ class OPRUnit:
 		u.base_width_mm = base_width_mm
 		u.base_depth_mm = base_depth_mm
 		u.base_from_tough = base_from_tough
+		u.base_stock_tough = base_stock_tough
 		u.mount_base = mount_base.duplicate(true)
 		u.mount_name = mount_name
 		u.game_system = game_system
@@ -1018,6 +1030,7 @@ static func _apply_base_recommendation(unit: OPRUnit, bases: Variant, is_regimen
 	if _is_usable_base_value(round_size):
 		# Parse base size including oval format like "60x35"
 		var parsed = _parse_base_size(round_size, 32)
+		unit.base_is_square = false
 		unit.base_is_oval = parsed[0]
 		unit.base_width_mm = clampi(parsed[1], 20, 150)
 		unit.base_depth_mm = clampi(parsed[2], 20, 150)
@@ -1106,6 +1119,11 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 			if not rule_str.is_empty():
 				unit.special_rules.append(rule_str)
 
+	# Remember stock Tough before an unbased mount can raise it.
+	if had_base_recommendation:
+		unit.base_stock_tough = EquipmentDistributor._parse_tough_rating(unit.special_rules)
+	var has_item_base := false
+
 	# Parse the loadout. Weapons (attacks > 0) become unit.weapons. Non-weapon items
 	# (ArmyBookItem) are tools/upgrades: when only a SUBSET of the unit's models carry
 	# one (count < size, e.g. "Synaptic Relay" on one model) keep it as structured
@@ -1146,32 +1164,27 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 			unit.weapons.append(gw)
 			unit.special_rules.erase(gw.name)
 
-		# A mount/vehicle upgrade (Combat Bike, Steed, ...) carries its OWN base + model. For a single-
-		# model unit — the ~universal mount case (a mounted hero) — REPLACE the unit base with the
-		# mount's, so it drives the model fit AND persists everywhere (save/load + MP) via the unit's
-		# base properties. mount_name drives a faction mount-GLB pick at spawn. (Multi-model mounts are
-		# vanishingly rare in OPR and not modelled here.)
+		# Unit-wide mounts replace the foot base. Limited items carry their own dimensions
+		# through the same distribution as their weapons and wounds.
 		var item_bases = item.get("bases", null)
+		var carrier_base: Dictionary = {}
 		if item_bases is Dictionary and not item_bases.is_empty():
-			# Only mount/vehicle upgrades carry a base entry -> record the name for the GLB pick.
 			unit.mount_name = item_name
-			if _is_usable_base_value(item_bases.get("round", "")):
-				# A real base (Combat Bike 60x35): for a single-model unit replace the foot base.
-				var pb := _parse_base_size(item_bases.get("round", ""), 32)
-				unit.mount_base = [bool(pb[0]), int(pb[1]), int(pb[2])]
-				if unit.size <= 1:
-					unit.base_is_oval = bool(pb[0])
-					unit.base_is_square = false
-					unit.base_width_mm = int(pb[1])
-					unit.base_depth_mm = int(pb[2])
-					unit.base_size_round = maxi(int(pb[1]), int(pb[2]))
-			# else: a base-less monster mount (round:"none") sizes from its (large) Tough below.
+			var target: OPRUnit = OPRUnit.new() if per_model else unit
+			if _apply_base_recommendation(target, item_bases, is_regiments):
+				unit.mount_base = [target.base_is_oval, target.base_width_mm, target.base_depth_mm]
+				if per_model:
+					carrier_base = target.base_properties()
+				else:
+					has_item_base = true
 
 		if per_model:
 			# Carried by a subset → pin to specific model(s) and show on the base ring.
 			# Carry the item's granted rules ON the entry so the EquipmentDistributor can
 			# apply a per-model stat (Tough) to only the carrier model (see below).
 			var equipment_entry := {"name": item_name, "count": item_count, "rules": granted}
+			if not carrier_base.is_empty():
+				equipment_entry["item_base"] = carrier_base
 			# Bundle factions: the item's weapons ride on the SAME carrier (a weapon team's gun).
 			var item_weapons: Array = _item_weapon_profiles(item) if bundles else []
 			if not item_weapons.is_empty():
@@ -1215,7 +1228,9 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 		_apply_weapon_replacement_bundles(unit, selected_rules)
 
 	# No base recommendation from Army Forge → estimate from Tough (vehicles/monsters).
-	if not had_base_recommendation:
+	if has_item_base:
+		unit.base_stock_tough = EquipmentDistributor._parse_tough_rating(unit.special_rules)
+	elif not had_base_recommendation:
 		_apply_tough_base_fallback(unit)
 
 	return unit
@@ -1939,7 +1954,9 @@ func _parse_unit_from_list(list_unit: Dictionary, book_data: Dictionary, game_sy
 	# round '60') — apply them exactly like the TTS path does. Only when the book gives no usable
 	# value does the Tough-derived fallback size the base. (This path used to SKIP the book bases and
 	# always derive, shrinking API-based units to the default/derived base.)
-	if not _apply_base_recommendation(unit, unit_def.get("bases", {}), game_system_abbrev == "aofr"):
+	if _apply_base_recommendation(unit, unit_def.get("bases", {}), game_system_abbrev == "aofr"):
+		unit.base_stock_tough = EquipmentDistributor._parse_tough_rating(unit.special_rules)
+	else:
 		_apply_tough_base_fallback(unit)
 
 	return unit

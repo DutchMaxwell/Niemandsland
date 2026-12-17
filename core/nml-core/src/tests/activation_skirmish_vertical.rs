@@ -420,3 +420,50 @@ fn a_big_game_model_steps_off_a_ruin_floor_freely() {
     }
     assert_eq!(moves, 2 * 19 * 2 * 4);
 }
+
+/// #5099 (`PENDING_EPOCH_CLIMB_LEDGES`): hand-built sandbox slabs and solids join `world_ledges_of` only from
+/// epoch 164 on; below 164 `check_move` is byte-identical, at 164 a 2" step after 3" flat leaves 1" remaining,
+/// and a skirmish 3" slab drop is priced ONCE (never double-charged by `cliff_drop_in` + `world_ledges_of`).
+#[test]
+fn pending_epoch_climb_ledges_pins_both_legs_and_avoids_double_charging_skirmish_slab_drop() {
+    let i = INCHES_TO_METERS;
+    let e_old = crate::acts::PENDING_EPOCH_CLIMB_LEDGES - 1;
+    let e_new = crate::acts::PENDING_EPOCH_CLIMB_LEDGES;
+    let cp = crate::terrain::CellParams {
+        table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: i,
+    };
+
+    // 1. Hand-built 2" step starting at x = 3": 4.0" flat + 2.0" climb = 6.0" ok; 4.5" flat + 2.0" climb = 6.5" refused at 164, accepted at 163.
+    let slab2 = crate::terrain::Slab { c: [7.0 * i, 0.0], he: [4.0 * i, 4.0 * i], yaw: 0.0, y0: 0.0, y1: 2.0 * i };
+    let board2 = Terrain::build(&crate::terrain::PlainTerrain {
+        cell_params: cp.clone(),
+        sandbox: vec![crate::terrain::Obb { c: slab2.c, he: slab2.he, yaw: 0.0, kind: 1, slabs: vec![slab2] }],
+        ..Default::default()
+    });
+    let (mut st, statics, _) = ledge(0.0, "gf", &[]);
+    st.positions[0][0] = [0.0, 0.0, 0.0];
+    let legal = Drop { mode: ADVANCE, placed: vec![[4.0 * i, 2.0 * i, 0.0]], ..Default::default() };
+    let over = Drop { mode: ADVANCE, placed: vec![[4.5 * i, 2.0 * i, 0.0]], ..Default::default() };
+    let check_at = |t: &Terrain, s: &State, d: &Drop, ep: u32| {
+        check_move(&statics, s, 0, Seams { rules_epoch: ep, tray_exact: true, ..Seams::default() }, t, d, true)
+    };
+    assert!(ok(&check_at(&board2, &st, &legal, e_new)), "3\" flat + 2\" climb + 1\" move is legal at 164");
+    assert!(!ok(&check_at(&board2, &st, &over, e_new)), "4.5\" flat + 2\" climb = 6.5\" must be refused at 164");
+    assert!(ok(&check_at(&board2, &st, &over, e_old)), "below 164 hand-built slab keeps legacy acceptance");
+
+    // 2. Skirmish model stepping off a 3" slab: 2.5" flat + 3.0" drop = 5.5" (<= 6") MUST be accepted once, not double-charged to 8.5".
+    let slab3 = crate::terrain::Slab { c: [0.0, 0.0], he: [1.0 * i, 4.0 * i], yaw: 0.0, y0: 0.0, y1: 3.0 * i };
+    let board3 = Terrain::build(&crate::terrain::PlainTerrain {
+        cell_params: cp,
+        sandbox: vec![crate::terrain::Obb { c: slab3.c, he: slab3.he, yaw: 0.0, kind: 1, slabs: vec![slab3] }],
+        ..Default::default()
+    });
+    let (mut gff, gff_statics, _) = ledge(3.0, "gff", &[]);
+    gff.positions[0][0] = [0.0, 3.0 * i, 0.0];
+    let drop_ok = Drop { mode: ADVANCE, placed: vec![[2.5 * i, 0.0, 0.0]], ..Default::default() };
+    let drop_over = Drop { mode: ADVANCE, placed: vec![[3.5 * i, 0.0, 0.0]], ..Default::default() };
+    let r_ok = check_move(&gff_statics, &gff, 0, Seams { rules_epoch: e_new, tray_exact: true, ..Seams::default() }, &board3, &drop_ok, true);
+    let r_over = check_move(&gff_statics, &gff, 0, Seams { rules_epoch: e_new, tray_exact: true, ..Seams::default() }, &board3, &drop_over, true);
+    assert!(ok(&r_ok), "2.5\" flat + 3.0\" slab drop = 5.5\" must not be double-charged: {r_ok:?}");
+    assert!(!ok(&r_over), "3.5\" flat + 3.0\" slab drop = 6.5\" must be refused: {r_over:?}");
+}

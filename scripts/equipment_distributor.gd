@@ -140,7 +140,7 @@ static func build_loadout(opr_unit: Variant) -> Array:
 			"count": equip_item.get("count", 1),
 			"specialRules": equip_item.get("rules", [])
 		}
-		for field in ["weapons", "replacement_slot", "replacement_target", "bundle_only"]:
+		for field in ["item_base", "weapons", "replacement_slot", "replacement_target", "bundle_only"]:
 			if equip_item.has(field):
 				entry[field] = equip_item[field].duplicate(true) if equip_item[field] is Array else equip_item[field]
 		loadout.append(entry)
@@ -150,7 +150,8 @@ static func build_loadout(opr_unit: Variant) -> Array:
 ## Returns the final per-model Tough(X) for EVERY model index (index i = model i), replicating
 ## distribute()'s universal/limited cursor walk exactly. Lets the spawner pick a per-model base
 ## BEFORE the GameUnit (and thus model.properties["tough"]) exists. Keep in sync with distribute().
-static func per_model_toughs(unit_size: int, loadout: Array, special_rules: Array) -> Array:
+## item_bases receives any explicit base keyed by the same zero-based carrier index.
+static func per_model_toughs(unit_size: int, loadout: Array, special_rules: Array, item_bases: Dictionary = {}) -> Array:
 	var base_tough := _parse_tough_rating(special_rules)
 	var toughs: Array = []
 	for _i in range(maxi(0, unit_size)):
@@ -171,6 +172,8 @@ static func per_model_toughs(unit_size: int, loadout: Array, special_rules: Arra
 	# SAME slot-grouped assignment distribute() uses, so the model that gets a weapon-team item's
 	# elevated Tough (→ enlarged base) is the SAME model that gets the special weapon (→ its ring).
 	for a in _assign_limited_to_models(limited, unit_size):
+		if a["item"] is Dictionary and a["item"].has("item_base"):
+			item_bases[a["model"]] = a["item"]["item_base"]
 		var it := _parse_tough_rating(_item_special_rules(a["item"]))
 		toughs[a["model"]] = maxi(toughs[a["model"]], it)
 	return toughs
@@ -234,6 +237,8 @@ const BASE_WOUNDS: int = 1
 ## model's extra wounds must NOT spill onto the base squad models. Never lowers a model
 ## below its current (base) value; only the carrier of the item is elevated.
 static func _apply_item_tough_to_model(model: ModelInstance, item: Variant) -> void:
+	if item is Dictionary and item.has("item_base"):
+		model.properties["item_base"] = item["item_base"]
 	var item_tough: int = _parse_tough_rating(_item_special_rules(item))
 	if item_tough <= model.wounds_max:
 		return
@@ -400,20 +405,15 @@ static func create_from_opr_unit(opr_unit: Variant, nodes: Array[Node3D], player
 		# (Swift, Fast, …) even when it's granted indirectly (issue #79).
 		"rule_descriptions": _effective_rule_descriptions(opr_unit, rule_descriptions),
 		"item_grants": opr_unit.item_grants.duplicate(true),  # item -> granted rules (unit-card cascade)
-		"base_size_round": opr_unit.base_size_round,
-		"base_size_square": opr_unit.base_size_square,
-		"base_is_oval": opr_unit.base_is_oval,
-		"base_is_square": opr_unit.base_is_square,
-		"base_width_mm": opr_unit.base_width_mm,
-		"base_depth_mm": opr_unit.base_depth_mm,
 		"mount_name": opr_unit.mount_name,  # mount/vehicle upgrade -> re-fuzzy-match its GLB on load
-		"base_from_tough": opr_unit.base_from_tough,  # Tough-derived base -> fit model exactly (no overhang)
 		"game_system": opr_unit.game_system,
 		"regiment_mode": opr_unit.game_system == "aofr",
 		"player_id": player_id,
 		"attached_heroes": [],
 		"attached_to": null,
 	}
+
+	game_unit.unit_properties.merge(opr_unit.base_properties())
 
 	# Create ModelInstances for each node
 	for i in range(nodes.size()):

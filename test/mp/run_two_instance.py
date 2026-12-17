@@ -331,7 +331,7 @@ class Run:
         self.one_core = False  # one-core P3 step 54: the activation digest check, its mismatch and the correction
         self.dangerous_alloc = False  # dangerous terrain wound_alloc remote peer pick + peer-drop mid-prompt fallback
         self.game_system = False  # game-system switch step 5: the table's system is host-owned and reaches a late joiner
-        self.roll_off = False  # one-core-deploy/roll-off: the guest presses, the host rolls through the core, both show it
+        self.roll_off = False  # one-core-deploy/roll-off: each player presses for their own die, host draws from the core, both show it
         self.mission_reserves = False  # a roles mission online: the host rolls the mission reserves, the guest places a winner
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
@@ -1203,26 +1203,72 @@ class Run:
         print("[mp2] PASS game-system (host-owned, live push, late-joiner push)")
 
     def roll_off_scenario(self) -> None:
-        """one-core-deploy/roll-off: the guest presses "Roll off"; the host rolls through the rules core and sends the one
-        result; both tables show the same dice and the same winner, and a second press (the host's) changes nothing."""
-        self.command("guest", "roll_off")
-        states = self.wait_condition(
-            "both tables applied one roll-off",
-            lambda s: all(v.get("roll_off") for v in s.values()),
-            diagnostic=lambda s: "roll_off: " + repr({r: s[r].get("roll_off") for r in s}),
-        )
-        host, guest = states["host"]["roll_off"], states["guest"]["roll_off"]
-        keys = ("p1", "p2", "winner", "ties")
-        if any(host.get(k) != guest.get(k) for k in keys):
-            raise HarnessFailure(f"the tables hold different roll-offs: host {host}, guest {guest}")
-        if host["winner"] != (1 if host["p1"] > host["p2"] else 2) or host["p1"] == host["p2"]:
-            raise HarnessFailure(f"the roll-off names the wrong winner: {host}")
+        """one-core-deploy/roll-off: each player presses "Roll off" for their own single die in turn; the host draws
+        every number from the rules core and sends each die and the final result; both tables show the same dice and
+        winner, a tied pair asks both again, and a press after the result changes nothing."""
+        def shown(states: dict[str, dict], role: str) -> list:
+            return states[role].get("roll_off_shown", [])
+
+        def diag(states: dict[str, dict]) -> str:
+            return "shown/result: " + repr({
+                r: (shown(states, r), states[r].get("roll_off")) for r in ("host", "guest")})
+
+        host = guest = {}
+        for attempt in range(64):
+            before = 2 * attempt
+            self.command("host", "roll_off")
+            states = self.wait_condition(
+                f"both tables show P1's die of pair {attempt + 1}",
+                lambda s, n=before: all(
+                    len(shown(s, r)) == n + 1 and shown(s, r)[-1].get("side") == 1 for r in ("host", "guest")),
+                diagnostic=diag,
+            )
+            p1 = shown(states, "host")[-1]
+            if p1 != shown(states, "guest")[-1]:
+                raise HarnessFailure(f"P1's die differs across tables: {diag(states)}")
+            if states["host"].get("roll_off") or states["guest"].get("roll_off"):
+                raise HarnessFailure(f"one press finished the roll-off: {diag(states)}")
+            self.command("guest", "roll_off")
+            states = self.wait_condition(
+                f"both tables show P2's die of pair {attempt + 1}",
+                lambda s, n=before: all(
+                    len(shown(s, r)) == n + 2 and shown(s, r)[-1].get("side") == 2 for r in ("host", "guest")),
+                diagnostic=diag,
+            )
+            p2 = shown(states, "host")[-1]
+            if p2 != shown(states, "guest")[-1]:
+                raise HarnessFailure(f"P2's die differs across tables: {diag(states)}")
+            if int(p1.get("die", 0)) == int(p2.get("die", 0)):
+                if states["host"].get("roll_off") or states["guest"].get("roll_off"):
+                    raise HarnessFailure(f"a tied pair finished the roll-off: {diag(states)}")
+                continue
+            states = self.wait_condition(
+                "both tables applied one roll-off",
+                lambda s: all(v.get("roll_off") for v in s.values()),
+                diagnostic=diag,
+            )
+            host, guest = states["host"]["roll_off"], states["guest"]["roll_off"]
+            keys = ("p1", "p2", "winner", "ties")
+            if any(host.get(k) != guest.get(k) for k in keys):
+                raise HarnessFailure(f"the tables hold different roll-offs: host {host}, guest {guest}")
+            if host["p1"] != p1["die"] or host["p2"] != p2["die"]:
+                raise HarnessFailure(f"the result does not match the shown dice: {host} vs {p1}, {p2}")
+            if host["winner"] != (1 if host["p1"] > host["p2"] else 2) or host["p1"] == host["p2"]:
+                raise HarnessFailure(f"the roll-off names the wrong winner: {host}")
+            break
+        else:
+            raise HarnessFailure("the roll-off did not decide within 64 pairs")
+        before_states = self.states()
         self.command("host", "roll_off")
-        time.sleep(2.0)
+        self.command("guest", "roll_off")
+        time.sleep(0.5)
         again = self.states()
-        if any(again[r].get("roll_off") != states[r]["roll_off"] for r in ("host", "guest")):
-            raise HarnessFailure("a second press rolled again: " + repr({r: again[r].get("roll_off") for r in again}))
+        if any(again[r].get("roll_off") != before_states[r]["roll_off"]
+               or again[r].get("roll_off_shown") != before_states[r]["roll_off_shown"]
+               for r in ("host", "guest")):
+            raise HarnessFailure("a press after the result changed the roll-off: " + diag(again))
         print(f"[mp2] PASS roll-off (host P1 {host['p1']} - P2 {host['p2']}, P{host['winner']} on both tables)")
+
 
     def mission_reserves_scenario(self) -> None:
         """A roles mission online (GF v3.6.0 p.26, The Rescue: "At the beginning of each round after the first, the players
@@ -1784,7 +1830,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--roll-off-only",
         action="store_true",
-        help="Run only the roll-off scenario: the guest presses, the host rolls through the core, both tables agree.",
+        help="Run only the roll-off scenario: each player presses for their own die, host draws from the core, both agree.",
     )
     parser.add_argument(
         "--mission-reserves-only",

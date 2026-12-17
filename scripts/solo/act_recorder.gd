@@ -941,7 +941,7 @@ static func tiers_of_board(board: Dictionary) -> Dictionary:
 		return {}
 	var core := ClassDB.instantiate("NmlCore") as Object
 	var t: Dictionary = core.call("boardgen_tiers_of", str(board.get("layout", ""))) if bool(board.get("from_layout", false)) \
-		else core.call("boardgen_tiers", int(board["seed"]), str(board["theme"]))   # GEN-15: a board laid from its carried layout
+		else GeneratedBoard.tiers(board)   # GEN-15: a board laid from its carried layout; else its seed at its generator version
 	if not t.has("tiers"):
 		return {}
 	var out := {"tiers": t["tiers"], "solid_cells": t["solid_cells"]}
