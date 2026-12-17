@@ -381,8 +381,8 @@ pub fn snap_pick(residuals: &[f64], arcs: &[f64], band_in: f64) -> Option<usize>
     best
 }
 
-/// `SoloController._clamp_to_bounds` :8879, `half` in METRES.
-fn clamp_to_bounds(p: V3, half: [f64; 2]) -> V3 {
+/// `SoloController._clamp_to_bounds` :8879, `half` in METRES: a point kept 2 cm inside the table edge.
+pub fn clamp_to_bounds(p: V3, half: [f64; 2]) -> V3 {
     let cl = |v: f32, lim: f64| -> f32 { v.max(-(lim as f32)).min(lim as f32) };
     [cl(p[0], half[0] - BOUNDS_MARGIN_M), p[1], cl(p[2], half[1] - BOUNDS_MARGIN_M)]
 }

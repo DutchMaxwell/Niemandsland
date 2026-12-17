@@ -20,11 +20,11 @@ func after_test() -> void:
 
 func test_the_hold_only_rule_reads_the_exact_names() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1   # below 3.6 Artillery holds too
-	assert_str(SoloController.hold_only_rule(["Immobile"])).is_equal("Immobile")
-	assert_str(SoloController.hold_only_rule([" Artillery"])).is_equal("Artillery")
-	assert_str(SoloController.hold_only_rule(["Immobile (spell)"])).override_failure_message("a grant mark is the rule").is_equal("Immobile")
+	assert_str(_hold_rule(["Immobile"])).is_equal("Immobile")
+	assert_str(_hold_rule([" Artillery"])).is_equal("Artillery")
+	assert_str(_hold_rule(["Immobile (spell)"])).override_failure_message("a grant mark is the rule").is_equal("Immobile")
 	for label in ["Immobile Mark", "Immobile Aura", "Artillery Mark", "Artillery Aura"]:
-		assert_str(SoloController.hold_only_rule([label])).override_failure_message("%s only labels a grant" % label).is_empty()
+		assert_str(_hold_rule([label])).override_failure_message("%s only labels a grant" % label).is_empty()
 
 
 func _unit_with(rules: Array) -> GameUnit:
@@ -33,14 +33,8 @@ func _unit_with(rules: Array) -> GameUnit:
 	return gu
 
 
-## The entry's `hold_only` param decides only for a real bearer; a label carrier keeps the default.
-func test_the_hold_only_param_reads_the_exact_names() -> void:
-	RulesRegistry.reset_cache()
-	RulesRegistry._cache["gf"] = {"factions": {"testfac": {
-		"Immobile": {"primitive": "Immobile", "rated": false, "book_version": "3.5.3", "params": {"hold_only": false}},
-		"Artillery": {"primitive": "Artillery", "rated": false, "book_version": "3.5.3", "params": {"hold_only": false}}}}, "common": {}}
-	assert_bool(SoloController.hold_only_param(_unit_with(["Immobile"]))).override_failure_message("the bearer reads its entry").is_false()
-	assert_bool(SoloController.hold_only_param(_unit_with(["Artillery"]))).is_false()
-	for label in ["Immobile Mark", "Artillery Aura"]:
-		assert_bool(SoloController.hold_only_param(_unit_with([label]))).override_failure_message("%s is no bearer: the default stands" % label).is_true()
+## The hold-only limit is the core's (`NmlCore.action_gate`); its entry's `hold_only` param is read from the core's own
+## book data (every entry carries true).
+func _hold_rule(rules: Array) -> String:
+	return str(CoreActivation.action_gate(_unit_with(rules), AiDecision.Action.RUSH, false, true, true)["rule"])
 
