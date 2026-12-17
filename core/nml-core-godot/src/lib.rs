@@ -1524,6 +1524,22 @@ impl NmlCore {
             .collect()
     }
 
+    /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
+    /// (`nml_core::sim::ebr_relayed`), table order; empty for an unknown handle or unit.
+    #[func]
+    fn ebr_relayed(&mut self, h: i64, caster: GString) -> PackedStringArray {
+        self.last_error.clear();
+        let Some(i) = self.index(h) else { return PackedStringArray::new() };
+        let seams = self.seams_for_step();
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&ci) = state.roster.index.get(&caster.to_string()) else { return PackedStringArray::new() };
+        nml_core::sim::ebr_relayed(&slot.statics, state, ci, seams)
+            .iter()
+            .map(|&u| GString::from(state.key(u)))
+            .collect()
+    }
+
     /// The SHIPPED leaf evaluator: the game reads the packed model with
     /// FileAccess and hands the bytes over (an export has no file on disk).
     /// Validates now — a bad file returns false with the loader's reason in

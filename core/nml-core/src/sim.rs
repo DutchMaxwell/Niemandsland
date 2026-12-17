@@ -3296,6 +3296,25 @@ fn ebr_relay_has_hero(
     false
 }
 
+/// Extended Buff Range (Human Defense Force / Human Empire 3.6.1 army books):
+/// the friendly units `caster`'s unit relays the rule to, in roster order.
+/// The relay is the caster's own unit (a joined hero relays through its host,
+/// as in `utility_targets`); a target is every other living, deployed
+/// friendly unit that is not a joined hero and passes `ebr_relay_ok` (both
+/// ends carry the rule, the relay has its Hero, closest-base gap within the
+/// target's own `relay_range_in`; GF Advanced Rulebook v3.6.0 p.5 Measuring
+/// Distances, no height clause). The table's spell door asks this to say that
+/// the relay excludes spells (`NmlCore.ebr_relayed`).
+pub fn ebr_relayed(statics: &[UnitStatic], state: &State, caster: usize, seams: Seams) -> Vec<usize> {
+    let relay = if seams.hero_attach { state.attached_to[caster].unwrap_or(caster) } else { caster };
+    let own = state.player[relay];
+    (0..state.units())
+        .filter(|&u| u != relay && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
+        .filter(|&u| !(seams.hero_attach && state.attached_to[u].is_some()))
+        .filter(|&u| ebr_relay_ok(statics, state, relay, u, seams))
+        .collect()
+}
+
 /// `main._solo_consume_once_mods` :3823-3841 — one resolved exchange spends
 /// every `once` record that was AVAILABLE to it: the attacker's own hit mods
 /// and rule grants, the defender's attackers-beneficiary mods and grants.

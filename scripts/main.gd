@@ -19064,42 +19064,16 @@ func _on_remote_unit_created(game_unit: GameUnit, origin: String) -> void:
 
 # === Coverage wave (2026-07-23): the Utility-Buff family — "once per activation, before attacking" ===
 
-## Extended Buff Range: the BASE-EDGE gap from the relay unit to `target` when the relay clause is
-## satisfied, or -1 when it is not. Edge-measured on purpose — at 24" a centre reading is off by
-## most of a vehicle oval, and the house rule is that ruler and engine agree (24" link, then the
-## hero's own 12" pick is waived for this target).
-func _solo_ebr_relay_gap(relay: GameUnit, target: GameUnit) -> float:
-	if solo_controller == null or relay == null or target == null:
-		return -1.0
-	var params := SoloController.ebr_params_of(target)
-	if params.is_empty():
-		return -1.0   # the TARGET must carry the rule itself — it is "this unit" in the wording
-	var gap: float = CoreActivation.melee_gap_in(relay, target)
-	var ok := SoloController.ebr_relay_ok(true, SoloController.unit_carries_ebr(relay),
-		solo_controller.ebr_relay_has_hero(relay, float(params["hero_link_in"])),
-		gap, float(params["relay_range_in"]))
-	return gap if ok else -1.0
-
-
 ## Rules-must-log, spell half: Extended Buff Range explicitly does NOT extend spells ("except for
 ## spells"), so a friendly carrier sitting outside the spell's own range stays illegal. Said out
 ## loud at the cast door, because "the buff reached it but my spell will not" is exactly the
-## situation a player would otherwise read as a bug.
+## situation a player would otherwise read as a bug. Who the relay reaches is the rules core's answer.
 func _solo_log_ebr_spell_exclusion(caster: GameUnit, spell_name: String, range_in: float, cands: Array) -> void:
-	if battle_log == null or solo_controller == null or opr_army_manager == null or caster == null:
+	if battle_log == null or solo_controller == null or caster == null:
 		return
-	var relay: GameUnit = _solo_combat_unit(caster)
-	if not SoloController.unit_carries_ebr(relay):
-		return
-	var slot := int(caster.unit_properties.get("player_id", 0))
-	for u in opr_army_manager.get_game_units_for_player(slot):
-		var gu := u as GameUnit
-		if gu == null or gu == relay or gu.get_alive_count() == 0 or SoloController.unit_in_reserve(gu):
+	for gu in CoreActivation.ebr_relayed(solo_controller, caster):
+		if cands.has(gu):
 			continue
-		if cands.has(gu) or SoloController.ebr_params_of(gu).is_empty():
-			continue
-		if _solo_ebr_relay_gap(relay, gu) < 0.0:
-			continue   # the relay would not have applied anyway — nothing to explain
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%s: %s stays out of reach for %s — the relay excludes spells (%.0f\" unchanged)" % [
 				SoloController.RULE_EXTENDED_BUFF_RANGE, gu.get_name(), spell_name, range_in],

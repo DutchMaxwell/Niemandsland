@@ -187,6 +187,29 @@ static func shaken_spell_lenders(sc: SoloController, slot: int) -> Array:
 	return out
 
 
+## Extended Buff Range (Human Defense Force / Human Empire 3.6.1 army books): the friendly units `caster`'s unit relays the
+## rule to, the rules core's answer (`NmlCore.ebr_relayed`): both ends carry it, the relay has its Hero (in the unit, or
+## within 6" in the skirmish books), and the closest-base gap is within the target's 24" (GF/AoF Advanced Rulebook v3.6.0
+## p.5 Measuring Distances). Maps the keys back to the table's GameUnits, decides nothing. Table order.
+static func ebr_relayed(sc: SoloController, caster: GameUnit) -> Array:
+	var out: Array = []
+	if sc == null or sc.army_manager == null or caster == null:
+		return out
+	var core: Object = sc._core_node_ready()
+	if core == null:
+		return out
+	var h := capture_sc(sc)
+	if h == 0:
+		return out
+	var keys := PackedStringArray(core.ebr_relayed(h, caster.unit_id))
+	core.release(h)
+	for key in keys:
+		var u: GameUnit = sc.army_manager.get_game_unit_by_id(str(key))
+		if u != null:
+			out.append(u)
+	return out
+
+
 ## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
 ## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
