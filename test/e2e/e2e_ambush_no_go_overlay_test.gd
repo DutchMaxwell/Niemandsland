@@ -133,3 +133,25 @@ func test_one_redraw_against_a_large_army_is_timed(timeout := 180000) -> void:
 	print("AMBUSH NO-GO REDRAW: 100 enemy models, %.1f ms" % ms)
 	assert_int(_meshes().size()).is_greater(0)
 	AmbushNoGoOverlay.clear(_t.main.terrain_overlay)
+
+
+func test_the_ring_follows_the_selected_pool_unit(timeout := 120000) -> void:
+	var enemy := _round(_t.unit("gff", 2, "Raiders", 1, 1, 0.0, 6.0), 32)
+	var ambushers := _reserve(1, "Ambushers")
+	var infiltrators := _reserve(1, "Infiltrators", ["Infiltrate"])
+	var infiltrate_in := float(SoloController.arrival_rings_of(infiltrators)["ring_m"]) / INCH
+	assert_float(infiltrate_in).override_failure_message("the core must field Infiltrate's 3\"").is_equal_approx(3.0, 0.001)
+	await _open([ambushers, infiltrators])
+	assert_float(_reach_in(enemy)).override_failure_message("nothing selected: the pool's largest ring").is_equal_approx(9.0, 0.02)
+	var om = _t.main.object_manager
+	om.select_objects([(infiltrators.models[0] as ModelInstance).node])
+	await _t.runner.simulate_frames(2)
+	assert_float(_reach_in(enemy)).override_failure_message("the selected Infiltrate unit's ring").is_equal_approx(infiltrate_in, 0.02)
+	om._deselect_all()
+	await _t.runner.simulate_frames(2)
+	assert_float(_reach_in(enemy)).override_failure_message("deselected: back to the largest ring").is_equal_approx(9.0, 0.02)
+	Reserve.keep_waiting(_t.main)
+	await _t.runner.simulate_frames(4)
+	om.select_objects([(infiltrators.models[0] as ModelInstance).node])
+	await _t.runner.simulate_frames(2)
+	assert_array(_meshes()).override_failure_message("a selection after the prompt ended must draw nothing").is_empty()
