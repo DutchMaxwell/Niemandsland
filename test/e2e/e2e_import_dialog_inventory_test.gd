@@ -116,6 +116,79 @@ func test_load_army_without_a_link_says_so_and_touches_nothing() -> void:
 	assert_bool(_dlg.import_btn.disabled).is_true()
 
 
+class OfflineErrorClient extends OPRApiClient:
+	func import_from_share_link(link: String) -> OPRArmy:
+		var id := _extract_list_id(link)
+		if id.is_empty():
+			return await super.import_from_share_link(link)
+		if id == "truncated":
+			return await import_from_tts_json('{"gameSystem":"gf","units":[')
+		if id == "bad_row":
+			return await import_from_tts_json('{"units":[{"id":"u","name":"Squad","size":5},null]}')
+		if id == "valid":
+			return build_army_offline({
+				"name": "Recovered List",
+				"gameSystem": "gf",
+				"listPoints": 100,
+				"units": [{"id": "u", "name": "Squad", "size": 5, "quality": 4, "defense": 4, "cost": 100}],
+			})
+		return null
+
+
+func test_share_link_without_list_id_explains_missing_id_and_recovers_on_retry() -> void:
+	var client := OfflineErrorClient.new()
+	var failures: Array[String] = []
+	client.import_failed.connect(func(msg: String) -> void: failures.append(msg))
+	_dlg.add_child(client)
+	_dlg.api_client = client
+	for missing_link in [
+		"https://army-forge.onepagerules.com/share?name=Lost",
+		"https://army-forge.onepagerules.com/share?id=&name=Lost",
+		"https://army-forge.onepagerules.com/share",
+	]:
+		_dlg.share_link_input.text = missing_link
+		await _dlg._on_fetch_from_link()
+		assert_str(_dlg.link_status_label.text).is_equal("Error")
+		assert_bool(_dlg.import_btn.disabled).is_true()
+		assert_bool(_dlg.state_panel.visible).is_true()
+		assert_str(_dlg.state_panel._headline.text).is_equal("Load failed")
+		assert_str(_dlg.state_panel._detail.text).is_equal(
+			"This link has no army list ID - copy the full share link"
+		)
+	assert_int(failures.size()).is_equal(3)
+	_dlg.share_link_input.text = "valid"
+	_dlg.state_panel.action_pressed.emit()
+	await get_tree().process_frame
+	assert_bool(_dlg.import_btn.disabled).is_false()
+	assert_str(_dlg.link_status_label.text).is_equal("Loaded!")
+	assert_bool(_dlg.army_preview.visible).is_true()
+
+
+func test_truncated_reply_keeps_generic_retry_message_after_missing_id() -> void:
+	var client := OfflineErrorClient.new()
+	var failures: Array[String] = []
+	client.import_failed.connect(func(msg: String) -> void: failures.append(msg))
+	_dlg.add_child(client)
+	_dlg.api_client = client
+
+	_dlg.share_link_input.text = "https://army-forge.onepagerules.com/share?name=Lost"
+	await _dlg._on_fetch_from_link()
+	assert_str(_dlg.state_panel._detail.text).is_equal(
+		"This link has no army list ID - copy the full share link"
+	)
+
+	_dlg.share_link_input.text = "truncated"
+	await _dlg._on_fetch_from_link()
+	assert_str(_dlg.link_status_label.text).is_equal("Error")
+	assert_bool(_dlg.import_btn.disabled).is_true()
+	assert_str(_dlg.state_panel._detail.text).is_equal("Check the link and your internet connection.")
+	assert_str(failures[-1]).is_equal("Invalid API response format")
+
+	_dlg.share_link_input.text = "bad_row"
+	await _dlg._on_fetch_from_link()
+	assert_str(_dlg.state_panel._detail.text).contains("row 2")
+
+
 func test_import_army_emits_the_army_slot_and_ai_flag_then_hides_and_resets() -> void:
 	_dlg.show()
 	var army := _load_fake_army()

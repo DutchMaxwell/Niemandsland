@@ -138,8 +138,22 @@ func test_format_rating_strips_whole_float() -> void:
 func test_extract_list_id() -> void:
 	var c := _client()
 	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?id=abc123&name=Foo")).is_equal("abc123")
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?name=Foo&id=abc123")).is_equal("abc123")
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?id=abc123#top")).is_equal("abc123")
+	assert_str(c._extract_list_id("army-forge.onepagerules.com/share?id=abc123")).is_equal("abc123")
 	assert_str(c._extract_list_id("rawListId")).is_equal("rawListId")
 	assert_str(c._extract_list_id("  rawListId  ")).is_equal("rawListId")
+
+
+func test_extract_list_id_rejects_links_without_id() -> void:
+	var c := _client()
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?name=Lost")).is_empty()
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?id=&name=Lost")).is_empty()
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?id=")).is_empty()
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share")).is_empty()
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?list_id=abc123")).is_empty()
+	assert_str(c._extract_list_id("https://army-forge.onepagerules.com/share?id=#frag")).is_empty()
+	assert_str(c._extract_list_id("army-forge.onepagerules.com/share?name=Lost")).is_empty()
 
 
 # ===== _expand_game_system (instance) =====

@@ -9,12 +9,17 @@ signal loading_progress(message: String)
 
 ## OPR API base URL
 const API_BASE_URL = "https://army-forge.onepagerules.com/api"
+## Shown when a pasted share link lacks an army list ID query parameter.
+const MISSING_LIST_ID_ERROR := "This link has no army list ID - copy the full share link"
 
 ## HTTP request node for API calls
 var _http_request: HTTPRequest
 
 ## A malformed roster can be corrected in Army Forge. Retrying the connection won't fix it.
 var unit_list_error := ""
+
+## Player-facing reason for a local share-link rejection before any HTTP request.
+var link_error := ""
 
 ## Separate HTTP request node for army book fetches (to avoid conflicts)
 var _book_http_request: HTTPRequest
@@ -582,9 +587,11 @@ func import_from_tts_json(json_text: String) -> OPRArmy:
 ## Or just the list ID: XXX
 func import_from_share_link(share_link_or_id: String) -> OPRArmy:
 	unit_list_error = ""
+	link_error = ""
 	var list_id = _extract_list_id(share_link_or_id)
 	if list_id.is_empty():
-		import_failed.emit("Invalid share URL or list ID")
+		link_error = MISSING_LIST_ID_ERROR
+		import_failed.emit(link_error)
 		return null
 
 	loading_progress.emit("Loading army from Army Forge...")
@@ -617,17 +624,19 @@ func import_from_share_link(share_link_or_id: String) -> OPRArmy:
 func _extract_list_id(input: String) -> String:
 	input = input.strip_edges()
 
-	# If it's a URL, extract the id parameter
-	if input.begins_with("http"):
-		# Parse URL: https://army-forge.onepagerules.com/share?id=XXX&name=YYY
-		var id_start = input.find("id=")
-		if id_start < 0:
+	# If it's a URL, extract the id query parameter
+	if input.to_lower().begins_with("http") or "/" in input or "?" in input:
+		var query_start := input.find("?")
+		if query_start < 0:
 			return ""
-		id_start += 3  # Skip "id="
-		var id_end = input.find("&", id_start)
-		if id_end < 0:
-			id_end = input.length()
-		return input.substr(id_start, id_end - id_start)
+		var query := input.substr(query_start + 1)
+		var fragment := query.find("#")
+		if fragment >= 0:
+			query = query.substr(0, fragment)
+		for param in query.split("&"):
+			if param.begins_with("id="):
+				return param.substr(3).strip_edges()
+		return ""
 
 	# Otherwise assume it's a raw ID
 	return input
@@ -660,6 +669,7 @@ func _valid_unit_rows(rows: Variant) -> bool:
 ## may refine them, but never has to be reached for the registry key. Only
 ## rule_descriptions and spells still need the network.
 func build_army_offline(data: Dictionary) -> OPRArmy:
+	link_error = ""
 	var army = OPRArmy.new()
 
 	# Parse army info
@@ -780,6 +790,8 @@ static func _major_minor(version: String) -> String:
 
 ## Parse the TTS API response (contains full resolved unit data!)
 func _parse_tts_api_response(json_text: String) -> OPRArmy:
+	unit_list_error = ""
+	link_error = ""
 	var json = JSON.new()
 	var error = json.parse(json_text)
 
@@ -1594,6 +1606,8 @@ static func _rule_to_string(rule: Dictionary) -> String:
 
 ## Parse Army Forge JSON export (the real format)
 func _parse_army_forge_json(json_text: String, source_name: String = "") -> OPRArmy:
+	unit_list_error = ""
+	link_error = ""
 	var json = JSON.new()
 	var error = json.parse(json_text)
 
