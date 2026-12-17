@@ -5530,34 +5530,10 @@ static func morale_rating_of(unit: GameUnit) -> int:
 ## scripts/solo reads the DURABLE mirror (unit.unit_properties["spell_records"], main.gd:3530-3563)
 ## rather than main.gd's live _solo_spell_mods — BattleSim runs off a cloned board, no main.gd instance to ask.
 static func active_mod_net_of(unit: GameUnit) -> Dictionary:
-	var net := {"hit": 0, "def": 0, "morale": 0, "range_in": 0.0, "advance": 0.0, "rush": 0.0}
 	if unit == null:
-		return net
-	var records: Array = unit.unit_properties.get("spell_records", [])
-	if records.is_empty():
-		return net
-	# scope ("melee"/"shooting") splits some records and a capture-time snapshot doesn't know
-	# which attack type is coming, so each role is read for both and deduped — the same union
-	# main.gd:5514 uses to name what a defense mod WOULD have given either attack type.
-	var union := func(role: String) -> Array:
-		var seen: Array = []
-		for melee in [false, true]:
-			for rd in AiSpell.mods_for(records, role, melee):
-				if not seen.has(rd):
-					seen.append(rd)
-		return seen
-	for rd in union.call("attacker_own"):
-		net["hit"] += int((rd as Dictionary).get("hit_mod", 0))
-	for rd in union.call("defense"):
-		net["def"] += int((rd as Dictionary).get("def_mod", 0))
-	for rd in union.call("morale"):
-		net["morale"] += int((rd as Dictionary).get("morale_mod", 0))
-	for rd in union.call("range"):
-		net["range_in"] += float((rd as Dictionary).get("range_in", 0))
-	for rd in union.call("speed"):
-		net["advance"] += float((rd as Dictionary).get("advance_in", 0))
-		net["rush"] += float((rd as Dictionary).get("rush_in", 0))
-	return net
+		return {"hit": 0, "def": 0, "morale": 0, "range_in": 0.0, "advance": 0.0, "rush": 0.0}
+	# The net is the core's (`NmlCore.spell_net`): the same spell effect counts once (GF Advanced 3.6.0, Stacking Effects).
+	return CoreActivation.rules_core().spell_net(unit.unit_properties.get("spell_records", []))
 
 
 # ===== Aircraft (GF Advanced Rules v3.5.1; system-scoped via RulesRegistry — AI plausibility wave 1) =====

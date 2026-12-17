@@ -43,6 +43,7 @@ mod roundcall;
 mod arrivecall;
 mod deploycall;
 mod sightcall;
+mod spellcall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -4426,6 +4427,20 @@ impl NmlCore {
         out
     }
 
+    /// `SoloController.active_mod_net_of`: the net of a unit's live spell records (`mods::table_net`), the same effect
+    /// once. `{"hit", "def", "morale"}` as ints, `{"range_in", "advance", "rush"}` as inches; a non-dictionary entry is
+    /// skipped. The rule is the core's; this only converts.
+    #[func]
+    fn spell_net(&self, records: Variant) -> VarDictionary {
+        let recs: Vec<_> = plain::any_array(&records).iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok().map(|d| (plain::table_mod(&d), v)))
+            .filter_map(|(m, v)| mvcall::flat(&v).as_object().cloned().map(|o| (m, o)))
+            .collect();
+        let n = nml_core::mods::table_net(&recs);
+        vdict! { "hit" => n.hit, "def" => n.def, "morale" => n.morale, "range_in" => n.range_in as f64,
+            "advance" => n.advance as f64, "rush" => n.rush as f64 }
+    }
+
     /// Whether this human activation spends the chain's once-only speed records.
     #[func]
     fn spend_moved_speed_once(&self, current_round: i64, moved_round: i64) -> bool {
@@ -4488,6 +4503,28 @@ impl NmlCore {
     #[func]
     fn spell_bridge_flag(&self, grant: GString) -> GString {
         GString::from(nml_core::mods::bridge_flag(&grant.to_string()))
+    }
+
+    /// `AiSpell.spell_facets`: what a damage spell's weapon-rule tokens grant at `rules_epoch` (`spell::spell_facets`; GF
+    /// 3.6.1 p.2 AP(X), Bane, Blast(X), Deadly(X)), as the estimate's facet dictionary. Unknown tokens grant nothing.
+    #[func]
+    fn spell_facets(&self, weapon_rules: godot::builtin::AnyArray, rules_epoch: i64) -> VarDictionary {
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        spellcall::facets_dict(&nml_core::spell::spell_facets(&any_rule_names(&weapon_rules), epoch))
+    }
+
+    /// `AiSpell.effective_ap`: a spell's AP against this defender, its conditional tokens included (`spell::effective_ap`).
+    #[func]
+    fn spell_effective_ap(&self, facets: VarDictionary, def_ctx: VarDictionary) -> i64 {
+        nml_core::spell::effective_ap(&spellcall::facets_of(&facets), &spellcall::defender_of(&def_ctx))
+    }
+
+    /// `AiSpell.bane_window`: whether a spell has Bane against this defender and from which save roll its re-roll
+    /// starts, `{"bane", "from"}` (`spell::bane_window`; `from` 6 = sixes only).
+    #[func]
+    fn spell_bane_window(&self, facets: VarDictionary, def_ctx: VarDictionary) -> VarDictionary {
+        let (bane, from) = nml_core::spell::bane_window(&spellcall::facets_of(&facets), &spellcall::defender_of(&def_ctx));
+        vdict! { "bane" => bane, "from" => from }
     }
 
     /// `AiSpell.attacker_grants_from_target`: the rules a target's records hand its attackers (`mods::table_grants_vs`).
