@@ -93,7 +93,7 @@ func test_a_counter_unit_without_a_usable_melee_weapon_does_not_counter_first_at
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var u := _unit(2, ["Counter", "Limited"])
 	u.unit_properties["limited_used"] = ["Blade"]
-	assert_bool(SoloController.counter_strikes_first(u)).is_false()
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_first"])).is_false()
 
 
 ## CONTROL: below epoch 73 nothing changes — a spent Limited Counter weapon still Counters first.
@@ -101,7 +101,7 @@ func test_a_spent_limited_counter_unit_still_counters_first_at_epoch_72() -> voi
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var u := _unit(2, ["Counter", "Limited"])
 	u.unit_properties["limited_used"] = ["Blade"]
-	assert_bool(SoloController.counter_strikes_first(u)).is_true()
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_first"])).is_true()
 
 
 func test_the_ai_does_not_counter_a_defender_that_cannot_strike_back_at_epoch_73(timeout := 90000) -> void:
