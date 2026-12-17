@@ -32,6 +32,8 @@ const SANDBOX_FILL_COLORS := {
 const SANDBOX_BORDER_COLOR := Color(HouseStyle.INK, 0.85)
 
 var drawn_render := {}   # the board render the last draw showed: {rect (on screen), region (texture pixels)}; {} = none (tests)
+var drawn_zone_labels: Array[Dictionary] = []   # the deployment zone labels the last draw showed (tests)
+var _zone_label_plates: Dictionary = {}   # rim Color -> cached StyleBoxFlat plate
 
 func _ready() -> void:
 	# Find MapLayout parent
@@ -86,6 +88,7 @@ func _get_zoomed_grid_rect() -> Rect2:
 
 
 func _draw() -> void:
+	drawn_zone_labels.clear()
 	if not map_layout:
 		return
 
@@ -449,9 +452,8 @@ func _draw_deployment_zones(grid_rect: Rect2) -> void:
 		draw_rect(p2_rect, zone_border_p2, false, 2.0)
 
 		# Draw labels
-		var font = _font()
-		draw_string(font, p1_rect.position + Vector2(10, 20), "Player 1 (12\")", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, zone_border_p1)
-		draw_string(font, p2_rect.position + Vector2(10, 20), "Player 2 (12\")", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, zone_border_p2)
+		_draw_zone_label(p1_rect.position + ZONE_LABEL_INSET, "Player 1 (12\")", ZONE_LABEL_RIM_P1)
+		_draw_zone_label(p2_rect.position + ZONE_LABEL_INSET, "Player 2 (12\")", ZONE_LABEL_RIM_P2)
 
 	elif deploy_type == 2:  # CUSTOM - user-defined polygon zones
 		_draw_custom_zones(grid_rect, zone_color_p1, zone_color_p2, zone_border_p1, zone_border_p2)
@@ -530,14 +532,16 @@ func _draw_custom_zones(grid_rect: Rect2, zone_color_p1: Color, zone_color_p2: C
 		draw_circle(screen_pos, vertex_size, zone_border_p1)
 		if is_editing:
 			# Show vertex number
-			draw_string(_font(), screen_pos + Vector2(8, -4), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, zone_border_p1)
+			draw_string_outline(_font(), screen_pos + Vector2(8, -4), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, HouseStyle.OUTLINE)
+			draw_string(_font(), screen_pos + Vector2(8, -4), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ZONE_LABEL_INK)
 
 	# Player 2 vertices
 	for i in range(p2_verts.size()):
 		var screen_pos = inch_to_screen.call(p2_verts[i])
 		draw_circle(screen_pos, vertex_size, zone_border_p2)
 		if is_editing:
-			draw_string(_font(), screen_pos + Vector2(8, -4), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, zone_border_p2)
+			draw_string_outline(_font(), screen_pos + Vector2(8, -4), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, HouseStyle.OUTLINE)
+			draw_string(_font(), screen_pos + Vector2(8, -4), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ZONE_LABEL_INK)
 
 	# Draw lines connecting vertices while editing (even if < 3 vertices)
 	if is_editing:
@@ -554,13 +558,12 @@ func _draw_custom_zones(grid_rect: Rect2, zone_color_p1: Color, zone_color_p2: C
 				draw_line(start, end_pt, zone_border_p2, 1.5)
 
 	# Draw labels
-	var font = _font()
 	if p1_verts.size() > 0:
 		var first_pos = inch_to_screen.call(p1_verts[0])
-		draw_string(font, first_pos + Vector2(-40, -20), "P1", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, zone_border_p1)
+		_draw_zone_label(first_pos + Vector2(-40, -34), "P1", ZONE_LABEL_RIM_P1, 16)
 	if p2_verts.size() > 0:
 		var first_pos = inch_to_screen.call(p2_verts[0])
-		draw_string(font, first_pos + Vector2(-40, -20), "P2", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, zone_border_p2)
+		_draw_zone_label(first_pos + Vector2(-40, -34), "P2", ZONE_LABEL_RIM_P2, 16)
 
 
 func _draw_fine_grid(grid_rect: Rect2, pixels_per_inch_x: float, pixels_per_inch_y: float) -> void:
@@ -1157,6 +1160,15 @@ const ZONE_FILL_P1 := Color(HouseStyle.ACCENT, 0.25)
 const ZONE_FILL_P2 := Color(HouseStyle.DANGER, 0.25)
 const ZONE_EDGE_P1 := Color(HouseStyle.ACCENT, 0.6)
 const ZONE_EDGE_P2 := Color(HouseStyle.DANGER, 0.6)
+const ZONE_LABEL_INK := LABEL_INK
+const ZONE_LABEL_PLATE := HouseStyle.PANEL
+const ZONE_LABEL_RIM_P1 := Color(HouseStyle.ACCENT, 0.85)
+const ZONE_LABEL_RIM_P2 := Color(HouseStyle.DANGER, 0.85)
+const ZONE_LABEL_SIZE := 14
+const ZONE_LABEL_PAD_X := HouseStyle.PAD_PILL_X
+const ZONE_LABEL_PAD_Y := 3.0
+const ZONE_LABEL_ACCENT_WIDTH := 3
+const ZONE_LABEL_INSET := Vector2(8.0, 8.0)
 const SNAP_POINT := Color(HouseStyle.GOLD, 0.9)
 const SNAP_CORNER := HouseStyle.WARN
 const OBJECTIVE := HouseStyle.GOLD
@@ -1169,3 +1181,42 @@ const WALL_OUTLINE := Color(HouseStyle.ON_GOLD, 0.8)
 ## The house font for canvas text.
 func _font() -> Font:
 	return HouseStyle.theme().default_font
+
+
+## Cached dark house-style plate with a player-coloured left accent and rim for deployment labels.
+func _zone_label_plate(rim: Color) -> StyleBoxFlat:
+	if _zone_label_plates.has(rim):
+		return _zone_label_plates[rim]
+	var box := StyleBoxFlat.new()
+	box.bg_color = ZONE_LABEL_PLATE
+	box.border_color = rim
+	box.set_border_width_all(HouseStyle.BORDER)
+	box.border_width_left = ZONE_LABEL_ACCENT_WIDTH
+	box.set_corner_radius_all(HouseStyle.RADIUS_KEYCAP)
+	_zone_label_plates[rim] = box
+	return box
+
+
+## Draw a deployment-zone player label over a dark house-style plate so it reads as clearly as the size caption.
+func _draw_zone_label(top_left: Vector2, text: String, rim: Color, font_size: int = ZONE_LABEL_SIZE) -> void:
+	var font := _font()
+	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var ascent := font.get_ascent(font_size)
+	var text_h := ascent + font.get_descent(font_size)
+	var extra_left := float(ZONE_LABEL_ACCENT_WIDTH - HouseStyle.BORDER)
+	var plate_rect := Rect2(
+		top_left,
+		Vector2(text_size.x + float(ZONE_LABEL_PAD_X) * 2.0 + extra_left, text_h + ZONE_LABEL_PAD_Y * 2.0)
+	)
+	draw_style_box(_zone_label_plate(rim), plate_rect)
+	var baseline := Vector2(top_left.x + float(ZONE_LABEL_PAD_X) + extra_left, top_left.y + ZONE_LABEL_PAD_Y + ascent)
+	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ZONE_LABEL_INK)
+	drawn_zone_labels.append({
+		"text": text,
+		"rect": plate_rect,
+		"ink": ZONE_LABEL_INK,
+		"plate": ZONE_LABEL_PLATE,
+		"rim": rim,
+		"font": font,
+		"font_size": font_size,
+	})
