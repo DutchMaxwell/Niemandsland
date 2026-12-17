@@ -12,8 +12,6 @@ fn profile(
     faction: &str,
     specials: &[&str],
     weapons: Vec<Weapon>,
-    quality: i64,
-    defense: i64,
     tough: i64,
     wounds: i64,
 ) -> Profile {
@@ -21,8 +19,8 @@ fn profile(
         cost: 0,
         unit_id: name.into(),
         name: name.into(),
-        quality,
-        defense,
+        quality: 2,
+        defense: 4,
         tough,
         wounds_max: vec![wounds],
         model_count: 1,
@@ -88,12 +86,10 @@ fn melee_scene(epoch: u32) -> (State, Vec<UnitStatic>) {
         "blood_prime_brothers",
         &["Melee Slayer"],
         vec![Weapon { name: "Blade".into(), range: 0.0, attacks: 72, count: 1, ap: 0, rules: vec![] }],
-        2,
-        4,
         1,
         1,
     );
-    let target = profile("b", "blood_prime_brothers", &["Tough(3)"], vec![], 2, 4, 3, 100);
+    let target = profile("b", "blood_prime_brothers", &["Tough(3)"], vec![], 3, 100);
     scene(
         epoch,
         vec![att, target.clone(), target.clone(), target],
@@ -140,12 +136,10 @@ fn shoot_scene(epoch: u32) -> (State, Vec<UnitStatic>) {
         "havoc_brothers",
         &["Havocbound"],
         vec![Weapon { name: "Rifle".into(), range: 24.0, attacks: 72, count: 1, ap: 0, rules: vec![] }],
-        2,
-        4,
         1,
         1,
     );
-    let target = profile("b", "havoc_brothers", &[], vec![], 2, 4, 1, 100);
+    let target = profile("b", "havoc_brothers", &[], vec![], 1, 100);
     scene(
         epoch,
         vec![att, target.clone(), target.clone(), target],
