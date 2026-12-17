@@ -1,35 +1,22 @@
 class_name DeploymentRollOff
 extends RefCounted
-## The deployment roll-off as a visible, player-triggered step (core rules: each player rolls one die, the higher
-## die wins, tied dice roll again; the winner picks a table edge, deploys first and takes round 1's first turn).
-## Nothing is rolled until a player presses "Roll off". Online the HOST rolls for both players and sends the one
-## result to every table; a guest's press only asks the host; every press after the result is ignored.
+## The deployment roll-off's rules-core door: each player rolls one die, the higher die wins, tied dice roll again;
+## the winner picks a table edge, deploys first and takes round 1's first turn. The table hands a seed, never a
+## generator, and reads the core's dice and winner. The relay half lives in DeploymentRollOffFlow.
 
-const CMD_REQUEST := "request_roll_off"   # guest -> host: a player pressed "Roll off"
-const CMD_RESULT := "roll_off_result"     # host -> every guest: the one result
-
-## The applied result, empty until rolled: {"p1": int, "p2": int, "ties": [[p1, p2], ...], "winner": 1 or 2}.
-var result: Dictionary = {}
-
-var _send: Callable      # (type: String, payload: Dictionary, target_peer: int) -> bool, the command channel
-var _is_host: Callable   # () -> bool
-var _apply: Callable     # (result: Dictionary) -> void: this table shows the dice, logs, takes the deployment order
-
-
-func _init(send: Callable, is_host: Callable, apply: Callable) -> void:
-	_send = send
-	_is_host = is_host
-	_apply = apply
+const CMD_REQUEST := "request_roll_off"   # guest -> host: a player pressed to roll their own die
+const CMD_DIE := "roll_off_die"           # host -> every guest: one revealed die (side 1 or 2)
+const CMD_RESULT := "roll_off_result"     # host -> every guest: the final result (old guests ignore CMD_DIE)
 
 
 ## The roll-off on a stream the rules core seeds from `seed_value` (`NmlCore.roll_off_seeded`): the table hands a seed,
 ## never a generator, and the dice are the ones `rng.seed = seed_value` drew before. Returns {"a": first player's die,
-## "b": second player's die, "ties": the tied pairs rolled before, "winner": 1 or 2, the core's}.
+## "b": second player's die, "ties": the tied pairs rolled before, "winner": 1 or 2, the core's, "pairs": every pair}.
 static func from_seed(seed_value: int) -> Dictionary:
 	var r: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("roll_off_seeded", seed_value)
 	var pairs := _pairs(r["attempts"])
 	var last: Array = pairs.back()
-	return {"a": last[0], "b": last[1], "ties": pairs.slice(0, pairs.size() - 1), "winner": int(r["winner"])}
+	return {"a": last[0], "b": last[1], "ties": pairs.slice(0, pairs.size() - 1), "winner": int(r["winner"]), "pairs": pairs}
 
 
 ## A fresh roll-off seed per game for the online/hotseat host: the wall clock (sub-second) and the engine's
@@ -45,38 +32,6 @@ static func _pairs(flat: PackedInt64Array) -> Array:
 	for i in range(0, flat.size() - 1, 2):
 		pairs.append([int(flat[i]), int(flat[i + 1])])
 	return pairs
-
-
-## Either player pressed "Roll off". The host rolls; a guest asks the host once; after the result it does nothing.
-func press() -> void:
-	if not result.is_empty():
-		return
-	if _is_host.call():
-		_host_roll()
-	else:
-		_send.call(CMD_REQUEST, {}, 1)   # the host rolls once; a repeated request finds the result and is ignored
-
-
-## A command from the wire: a guest's request reaches the host, the host's result reaches every guest.
-func on_command(type: String, payload: Variant, from_peer: int) -> void:
-	if type == CMD_REQUEST and _is_host.call() and result.is_empty():
-		_host_roll()
-	elif type == CMD_RESULT and from_peer == 1 and result.is_empty() and payload is Dictionary and _valid(payload) \
-			and payload.get("ties") is Array:
-		result = (payload as Dictionary).duplicate(true)
-		_apply.call(result)
-
-
-## A new deployment (a cleared table) rolls off again.
-func reset() -> void:
-	result = {}
-
-
-func _host_roll() -> void:
-	var r := from_seed(mint_seed())
-	result = {"p1": r["a"], "p2": r["b"], "ties": r["ties"], "winner": r["winner"]}
-	_send.call(CMD_RESULT, result, 0)
-	_apply.call(result)
 
 
 ## The guest accepts the host's result only when its winner is the one the rules core names for those two dice

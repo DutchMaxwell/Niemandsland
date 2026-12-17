@@ -1606,8 +1606,7 @@ func _get_base_radius(unit: GameUnit, model_node: Node3D = null) -> float:
 	if unit and unit.unit_properties:
 		# Use the model's ACTUAL base when a model is given: a per-model Tough upgrade enlarges it
 		# (the mesh stays natural-sized), so tokens / equipment rings sit on the base you see.
-		var model_tough := MovementRangeController.model_tough_of(model_node) if model_node else 0
-		var props = OPRArmyManager.effective_base_props(unit.unit_properties, model_tough)
+		var props := OPRArmyManager.model_base_props(unit.unit_properties, UnitUtils.get_model_instance(model_node))
 		if props.get("base_is_oval", false) or props.get("base_is_square", false):
 			var w := float(props.get("base_width_mm", 0))
 			var d := float(props.get("base_depth_mm", 0))

@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 pub use connect::{Connector, ConnectorKind};
 pub use graph::{Artery, Lot, SectorGraph};
-pub use landmarks::{Landmark, LandmarkKind};
+pub use landmarks::{Landmark, LandmarkKind, Square};
 pub use levels::{Cell, LotKind};
 
 pub const BOARD_IN: [u32; 2] = [48, 48];
@@ -60,9 +60,9 @@ pub struct Budgets {
     pub plaza: (usize, usize),
     /// Whether the board has a city wall (two half-turn twins of a 6 in ridge with a gate, a breach, towers and a buttress each).
     pub wall: bool,
-    /// The landmark kinds drawn as mirrored pairs, how many pairs a board gets (inclusive), and whether the fountain (a `TankCluster`) stands alone
-    /// at the board centre, on the market square.
-    pub landmark_kinds: &'static [LandmarkKind], pub landmark_pairs: (usize, usize), pub centre_piece: bool,
+    /// The landmark kinds drawn as mirrored pairs, how many pairs a board gets (inclusive), and what the market square holds (the
+    /// current generator's; [`Theme::budgets_at`] gives an older version's).
+    pub landmark_kinds: &'static [LandmarkKind], pub landmark_pairs: (usize, usize), pub square: Square,
     /// Whether a pool may also be a 2 x 1 / 1 x 2 well yard (a garden plot is one).
     pub small_pools: bool,
     /// Share (percent) of the building lots that are intact, roofed houses (solid, no standing room on the roof) instead of ruined, walkable ones.
@@ -94,15 +94,20 @@ impl Theme {
             Self::Deepworks => Budgets { raised: RAISED_PERMILLE, high: HIGH_PERMILLE, lift: HIGH_PERMILLE, tower_pairs: TOWER_PAIRS, landmark_pieces: LANDMARK_PIECES,
                 lot_pool: &[LotKind::Block, LotKind::Terrace, LotKind::Deck, LotKind::Hazard],
                 lot_pairs: 9, lot_shapes: &[(3, 2), (2, 3), (2, 2)], lot_fill: &[(2, 2), (3, 2), (2, 3)], lot_first: &[], garden_area: 0, garden_min: 0, plaza: (0, 0), wall: false,
-                landmark_kinds: &[LandmarkKind::TankCluster, LandmarkKind::PumpHouse, LandmarkKind::Sump, LandmarkKind::Crane], landmark_pairs: (1, 2), centre_piece: false, small_pools: false, intact_percent: 0, lane_free: false, max_attempts: MAX_ATTEMPTS, tower_side: 1, tower_slender: false, rows: false, roof_run_max: 0, infill_pairs: 0, intact_min: 0, tall_towers: (0, 0) },
+                landmark_kinds: &[LandmarkKind::TankCluster, LandmarkKind::PumpHouse, LandmarkKind::Sump, LandmarkKind::Crane], landmark_pairs: (1, 2), square: Square::None, small_pools: false, intact_percent: 0, lane_free: false, max_attempts: MAX_ATTEMPTS, tower_side: 1, tower_slender: false, rows: false, roof_run_max: 0, infill_pairs: 0, intact_min: 0, tall_towers: (0, 0) },
             // Town values: one tower pair, more terraces; the raised minimum is 10 % (roofs plan K2: fewer filler slabs grown on free earth; look plan D-R2 = C 25.11.:
             // 90 % of the building lots intact houses, at least 8 per board - more gables, fewer flat blocks). Look plan round 4, D-R16 = b
             // (maintainer 26.11.): the raised minimum 100 -> 40 permille and 3 infill pairs - the filler slabs grown on free earth go (14.25 -> 3.1 per board).
-            Self::RuinTown => Budgets { raised: (40, 460), high: (60, 200), lift: (30, 70), tower_pairs: (1, 1), landmark_pieces: (7, 7),
+            Self::RuinTown => Budgets { raised: (40, 460), high: (60, 200), lift: (30, 70), tower_pairs: (1, 1), landmark_pieces: (6, 6),
                 lot_pool: &[LotKind::Block, LotKind::Terrace, LotKind::Terrace, LotKind::Deck, LotKind::Hazard],
                 lot_pairs: 18, lot_shapes: &[(2, 2), (2, 2), (3, 2), (2, 3), (2, 1), (1, 2), (2, 1), (1, 2), (1, 1)], lot_fill: &[(2, 2), (3, 2), (2, 3), (2, 1), (1, 2)], lot_first: &[(2, 2)], garden_area: 1, garden_min: 4, plaza: (4, 6), wall: true,
-                landmark_kinds: &[LandmarkKind::PumpHouse, LandmarkKind::Sump, LandmarkKind::Crane], landmark_pairs: (3, 3), centre_piece: true, small_pools: true, intact_percent: 90, lane_free: true, max_attempts: 64, tower_side: 2, tower_slender: true, rows: true, roof_run_max: 2, infill_pairs: 3, intact_min: 8, tall_towers: (2, 2) },
+                landmark_kinds: &[LandmarkKind::PumpHouse, LandmarkKind::Sump, LandmarkKind::Crane], landmark_pairs: (3, 3), square: Square::Pick, small_pools: true, intact_percent: 90, lane_free: true, max_attempts: 64, tower_side: 2, tower_slender: true, rows: true, roof_run_max: 2, infill_pairs: 3, intact_min: 8, tall_towers: (2, 2) },
         }
+    }
+    /// [`Theme::budgets`] as generator `version` made them: before version 2 a town's square holds the fixed centre fountain.
+    pub fn budgets_at(self, version: u32) -> Budgets {
+        let b = self.budgets();
+        if version < 2 && b.square == Square::Pick { Budgets { square: Square::Centre, ..b } } else { b }
     }
     fn salt(self) -> i64 { if self.is_default() { 0 } else { TOWN_SALT } }
 }
@@ -180,7 +185,10 @@ impl Layout {
         if !(h.0..=h.1).contains(&self.high()) { p.push("level-2 area outside its budget"); }
         let per = if b.tower_slender { b.tower_side } else { b.tower_side.pow(2) };
         if !(2 * per * b.tower_pairs.0..=2 * per * b.tower_pairs.1).contains(&self.towers()) { p.push("level-3 area outside its budget"); }
-        if !(b.landmark_pieces.0..=b.landmark_pieces.1).contains(&self.landmarks.len()) { p.push("landmark count outside its budget"); }
+        // The pieces off the market square against the budget, at most a pair on it: a version-1 town always has exactly its one
+        // centre fountain there, so its boards are accepted exactly as when the whole count was checked.
+        let on_square = self.landmarks.iter().filter(|l| landmarks::on_square(l, &b)).count();
+        if !(b.landmark_pieces.0..=b.landmark_pieces.1).contains(&(self.landmarks.len() - on_square)) || on_square > 2 { p.push("landmark count outside its budget"); }
         if self.landmarks.iter().flat_map(Landmark::cells).any(|i| self.connectors.iter().any(|c| usize::from(c.low) == i || usize::from(c.high) == i)) { p.push("a landmark stands on a ladder foot"); }
         if self.lots.iter().filter(|l| l.kind == LotKind::Rough).count() < b.garden_min { p.push("too few garden plots"); }
         if self.lots.iter().filter(|l| l.kind == LotKind::Roofed).count() < b.intact_min { p.push("too few intact houses"); }
@@ -197,12 +205,15 @@ impl Layout {
 /// Falls back to the last attempt if none passes, so a caller must still check `problems()`.
 pub fn generate(seed: i64, symmetry: Symmetry) -> Layout { generate_themed(seed, symmetry, Theme::Deepworks) }
 
-/// [`generate`] for a theme: the same stages on the theme's budgets and its own seed streams.
-pub fn generate_themed(seed: i64, symmetry: Symmetry, theme: Theme) -> Layout {
+/// [`generate`] for a theme: the same stages on the theme's budgets and its own seed streams, at the current generator version.
+pub fn generate_themed(seed: i64, symmetry: Symmetry, theme: Theme) -> Layout { generate_versioned(seed, symmetry, theme, plain::GENERATOR_VERSION) }
+
+/// [`generate_themed`] as generator `version` made it (a board code names its version): version 1 keeps the town's centre fountain.
+pub fn generate_versioned(seed: i64, symmetry: Symmetry, theme: Theme, version: u32) -> Layout {
     let (mut last, b) = (None, theme.budgets());
     let steps = tower_steps(&b);
     for attempt in 0..b.max_attempts * steps.len() as u8 {
-        let layout = generate_attempt(seed, symmetry, theme, attempt);
+        let layout = generate_attempt_versioned(seed, symmetry, theme, attempt, version);
         let towered = steps[usize::from(attempt / b.max_attempts)].0 == 0 || layout.cells.iter().any(|c| c.lot_kind == LotKind::Tower);
         if towered && layout.problems().is_empty() { return layout; }
         last = Some(layout);
@@ -215,8 +226,11 @@ pub fn generate_themed(seed: i64, symmetry: Symmetry, theme: Theme) -> Layout {
 /// none; a theme without towers has one step. Sub-seed `attempt` belongs to step `attempt / max_attempts`, so (seed, attempt) still rebuilds the board.
 fn tower_steps(b: &Budgets) -> Vec<(usize, usize)> { if b.tall_towers.0 > 0 { vec![b.tall_towers, (1, 2), (0, 0)] } else { vec![(0, 0)] } }
 
-pub fn generate_attempt(seed: i64, symmetry: Symmetry, theme: Theme, attempt: u8) -> Layout {
-    let (b, salt) = (theme.budgets(), theme.salt());
+pub fn generate_attempt(seed: i64, symmetry: Symmetry, theme: Theme, attempt: u8) -> Layout { generate_attempt_versioned(seed, symmetry, theme, attempt, plain::GENERATOR_VERSION) }
+
+/// [`generate_attempt`] as generator `version` made it.
+pub fn generate_attempt_versioned(seed: i64, symmetry: Symmetry, theme: Theme, attempt: u8, version: u32) -> Layout {
+    let (b, salt) = (theme.budgets_at(version), theme.salt());
     let towers = tower_steps(&b)[usize::from(attempt / b.max_attempts).min(tower_steps(&b).len() - 1)];
     let b = Budgets { tall_towers: towers, ..b };
     let s = seed.wrapping_add(i64::from(attempt) * SUBSEED_STEP);

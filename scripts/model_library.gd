@@ -249,10 +249,8 @@ func fit_scale(faction: String, unit_name: String) -> float:
 
 
 ## Optional per-entry BASE override: the manifest entry's `base_mm` dict, shaped like the Army Forge
-## base spec ({"round": 80} / {"round": "90x52"} / {"square": ...}). It WINS over both the AF API
-## base recommendation and the Tough-derived fallback (precedence: manifest > API > derived) — a
-## deliberate maintainer choice where the AF spec reads wrong on the actual model (first user:
-## Skeleton Giant at 80mm round vs AF's 60). {} when absent/malformed.
+## base spec ({"round": 80} / {"round": "90x52"} / {"square": ...}) for units without
+## a usable book recommendation. Returns {} when absent or malformed.
 func base_override_mm(faction: String, unit_name: String) -> Dictionary:
 	var v: Variant = _entry(faction, unit_name).get("base_mm", {})
 	return v if v is Dictionary else {}

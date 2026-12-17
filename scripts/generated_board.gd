@@ -11,8 +11,9 @@ const REROLLS := 20
 
 
 ## The record of board `id` from `seed_value`: the first seed from it on whose board has no `problems` (at most
-## REROLLS steps on), or {} for an unknown id or when every try is rejected. `core` is for tests.
-static func resolve(id: String, seed_value: int, core: Object = null) -> Dictionary:
+## REROLLS steps on), or {} for an unknown id or when every try is rejected. `version` is the generator version the
+## board is made by (a board code's; -1 = the current one). `core` is for tests.
+static func resolve(id: String, seed_value: int, core: Object = null, version: int = -1) -> Dictionary:
 	if not THEMES.has(id):
 		return {}
 	if core == null:
@@ -20,7 +21,7 @@ static func resolve(id: String, seed_value: int, core: Object = null) -> Diction
 	var theme: String = THEMES[id][1]
 	for step in REROLLS + 1:
 		var s := seed_value + step
-		var t: Dictionary = core.call("boardgen_tiers", s, theme)
+		var t: Dictionary = _tiers_of(core, s, theme, version)
 		if t.has("digest") and (t.get("problems", []) as Array).is_empty():
 			return {"id": id, "theme": theme, "seed": s, "version": int(t["version"]), "digest": str(t["digest"])}
 	return {}
@@ -39,7 +40,8 @@ static func code(record: Dictionary) -> String:
 
 
 ## The `{id, seed, version}` a code names, or `{"reason": ..}` when it is not one this build can lay. `version` is the
-## build's GENERATOR_VERSION (-1 = ask the core); a code of another version is refused ("made by another version").
+## build's GENERATOR_VERSION (-1 = ask the core); every version from 1 to it is laid as that version made it, a newer
+## one is refused ("made by another version").
 static func parse(text: String, version: int = -1) -> Dictionary:
 	var parts := text.strip_edges().to_upper().split("-")
 	if parts.size() != 3 or not parts[1].is_valid_int() or not parts[2].is_valid_int():
@@ -52,16 +54,34 @@ static func parse(text: String, version: int = -1) -> Dictionary:
 		return {"reason": "not a board code"}
 	if version < 0:
 		version = _core_version()
-	if int(parts[1]) != version:
+	if int(parts[1]) < 1 or int(parts[1]) > version:
 		return {"reason": "made by another version of the game (board version %s, this game makes %d)" % [parts[1], version]}
-	return {"id": id, "seed": int(parts[2]), "version": version}
+	return {"id": id, "seed": int(parts[2]), "version": int(parts[1])}
 
 
 ## GEN-18: the core's plain board of `record` (`boardgen_tiers`: tiers, cells, solid cells), for its picture; {} without one.
 static func tiers(record: Dictionary) -> Dictionary:
 	if not record.has("seed"):
 		return {}
-	return (ClassDB.instantiate("NmlCore") as Object).call("boardgen_tiers", int(record["seed"]), str(record["theme"]))
+	return _tiers_of(ClassDB.instantiate("NmlCore") as Object, int(record["seed"]), str(record["theme"]), int(record.get("version", -1)))
+
+
+## The drawn layout of `record` (`boardgen_layout_*`): its carried layout JSON when `from_layout` (GEN-15), else its
+## seed's board as the record's generator version made it (none named: the current version).
+static func layout(record: Dictionary) -> Dictionary:
+	var core := ClassDB.instantiate("NmlCore") as Object
+	if bool(record.get("from_layout", false)):
+		return core.call("boardgen_layout_of", str(record.get("layout", "")))
+	if record.has("version"):
+		return core.call("boardgen_layout_versioned", int(record["seed"]), str(record["theme"]), int(record["version"]))
+	return core.call("boardgen_layout_themed", int(record["seed"]), str(record["theme"]))
+
+
+## The core's tiers of `seed` / `theme` as generator `version` made them (-1 = the current version).
+static func _tiers_of(core: Object, seed_value: int, theme: String, version: int) -> Dictionary:
+	if version < 0:
+		return core.call("boardgen_tiers", seed_value, theme)
+	return core.call("boardgen_tiers_versioned", seed_value, theme, version)
 
 
 static func _core_version() -> int:
@@ -69,14 +89,15 @@ static func _core_version() -> int:
 	return int(t.get("version", -1))
 
 
-## GEN-11: "" when `record` is this build's board of its seed (the same `version` and `digest`), else the reason,
-## naming both board codes. A record without a digest (the dev door's board) is not checked. `core` is for tests.
+## GEN-11: "" when `record` is this build's board of its seed at its version (the same `digest`), else the reason,
+## naming both board codes: a version this build does not make, or another board under the same code. A record without
+## a digest (the dev door's board) is not checked. `core` is for tests.
 static func verify(record: Dictionary, core: Object = null) -> String:
 	if not record.has("digest"):
 		return ""
 	if core == null:
 		core = ClassDB.instantiate("NmlCore") as Object
-	var t: Dictionary = core.call("boardgen_tiers", int(record["seed"]), str(record["theme"]))
+	var t: Dictionary = _tiers_of(core, int(record["seed"]), str(record["theme"]), int(record.get("version", -1)))
 	var mine := record.duplicate()
 	mine["version"] = int(t.get("version", -1))
 	if int(record.get("version", -1)) != int(mine["version"]):

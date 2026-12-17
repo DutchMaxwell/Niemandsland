@@ -345,7 +345,7 @@ func _props_of(model_node: Node3D) -> Dictionary:
 		return {}
 	# Anchor the bands to the model's ACTUAL base: a per-model Tough upgrade enlarges it (the mesh
 	# stays natural-sized, but the base — and so the measuring edge — grows).
-	var effective := OPRArmyManager.effective_base_props(game_unit.unit_properties, model_tough_of(model_node))
+	var effective := OPRArmyManager.model_base_props(game_unit.unit_properties, UnitUtils.get_model_instance(model_node))
 	# An unchanged base returns the unit's own dictionary. Keep the sampler and trace local to this query.
 	if is_same(effective, game_unit.unit_properties):
 		effective = effective.duplicate()
@@ -420,15 +420,6 @@ static func _has_aura_rule(rules: Array) -> bool:
 		if "aura" in str(r).to_lower():
 			return true
 	return false
-
-
-## The per-model Tough value (drives the enlarged base), 0 if none.
-static func model_tough_of(model_node: Node3D) -> int:
-	if model_node and model_node.has_meta("model_instance"):
-		var m = model_node.get_meta("model_instance")
-		if m is ModelInstance and m.properties != null:
-			return int(m.properties.get("tough", 0))
-	return 0
 
 
 ## Flat ring (annulus) mesh in the XZ plane between inner and outer radius (or per-ray `radii`

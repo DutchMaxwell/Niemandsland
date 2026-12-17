@@ -5,7 +5,7 @@ extends GdUnitTestSuite
 ## landmark colliders untouched, no honesty rule broken, and a town with the modules dresses the
 ## class (the greybox post + glowing cube stay the no-kit fallback).
 
-const SEEDS := [41, 25]
+const SEEDS := [41, 25, 1, 6]   # 1: a fountain pair on the square, 6: a collapsed monument pair (generator version 2)
 const IN := 0.0254
 const TOL_IN := 0.02
 
@@ -117,15 +117,29 @@ func test_fountain_and_plinth_sit_inside_their_solid_footprints() -> void:
 		var ctx := _ctx(layout)
 		var placed := BoardgenDressProps.new().plan(ctx)
 		for lm: Dictionary in layout["landmarks"]:
+			var foot := Rect2(
+				ctx.origin_in + Vector2(lm["x"], lm["z"]) * ctx.cell_in,
+				Vector2(lm["w"], lm["h"]) * ctx.cell_in
+			)
+			if lm["kind"] == "Monument":   # town square plan: every piece of the collapsed monument inside its footprint
+				var pieces := placed.filter(
+					func(p: DressPlacement) -> bool:
+						return (
+							BoardgenDressProps.MONUMENT_PIECES.any(func(q: Array) -> bool: return q[0] == p.module)
+							and foot.has_point(Vector2(p.transform.origin.x, p.transform.origin.z) / IN)
+						)
+				)
+				assert_int(pieces.size()).is_equal(BoardgenDressProps.MONUMENT_PIECES.size())
+				for p: DressPlacement in pieces:
+					assert_bool(foot.grow(TOL_IN).encloses(_rect(ctx, p))).override_failure_message(
+						"%s leaves the monument's footprint" % p.module).is_true()
+				seen["monument"] = true
+				continue
 			var module: String = {"TankCluster": "dr_fountain", "Crane": "dr_statue_plinth"}.get(
 				lm["kind"], ""
 			)
 			if module == "":
 				continue
-			var foot := Rect2(
-				ctx.origin_in + Vector2(lm["x"], lm["z"]) * ctx.cell_in,
-				Vector2(lm["w"], lm["h"]) * ctx.cell_in
-			)
 			var mine := placed.filter(
 				func(p: DressPlacement) -> bool:
 					return (
@@ -139,7 +153,7 @@ func test_fountain_and_plinth_sit_inside_their_solid_footprints() -> void:
 				assert_bool(foot.grow(TOL_IN).encloses(_rect(ctx, p))).is_true()
 				assert_float(p.transform.origin.y).is_equal_approx(0.0, 0.0001)
 				seen[module] = true
-	assert_bool(seen.has("dr_fountain") and seen.has("dr_statue_plinth")).is_true()
+	assert_bool(seen.has("dr_fountain") and seen.has("dr_statue_plinth") and seen.has("monument")).is_true()
 
 
 func test_the_solid_landmarks_keep_their_colliders() -> void:
