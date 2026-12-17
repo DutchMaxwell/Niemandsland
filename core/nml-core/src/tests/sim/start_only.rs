@@ -767,3 +767,12 @@ fn the_reanimation_start_candidate_uses_the_host_book_and_exact_table_names() {
         assert!(!reanimation_start_candidate(&[other.to_string()], false, true));
     }
 }
+
+#[test]
+fn the_reanimation_round_door_closes_only_for_a_stamp_of_this_round() {
+    use crate::activation::reanimation_round_open;
+    assert!(reanimation_round_open(-1, 2), "an unstamped unit may start");
+    assert!(reanimation_round_open(1, 2), "a stamp from an earlier round stays open");
+    assert!(!reanimation_round_open(2, 2), "a stamp of this round closes the second start");
+    assert!(reanimation_round_open(2, 3), "the next round opens again");
+}

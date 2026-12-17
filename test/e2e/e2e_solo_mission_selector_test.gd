@@ -73,6 +73,7 @@ func test_smash_and_grab_sizes_its_secret_markers_to_the_placed_objectives() -> 
 		Vector3(0, 0, 10 * 0.0254)])
 	SoloHarness.start(_main, [2], 1)
 	SoloHarness.instant(_main)   # no pick UI for the human defender: the AI rule hides trap and relic
+	preload("res://test/support/roll_off_facade.gd").new(_main).set_solo_fsm({"phase": "side", "seed": 2})   # D3+2 rolls 4
 	_main._solo_roles_set(2, "attacker")   # NACHTMAHR attacks, the human defends and keeps the 4 markers he placed
 	assert_int(SoloController.mission_markers.size()).is_equal(4)
 	var kinds := SoloController.mission_markers.map(func(m: Variant) -> String: return str((m as Dictionary)["secret"]))

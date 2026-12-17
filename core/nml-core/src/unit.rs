@@ -2121,6 +2121,25 @@ pub fn has_exact_rule(rules: &[String], rule: &str) -> bool {
     rules.iter().any(|r| base_rule_name(r) == rule)
 }
 
+/// Whether `rule` is on the host or any hero joined to it (`SoloController._chain_has_special_rule`): the host first,
+/// then each attached hero, living or dead - a plain printed-rule read, no item grants and no quantifier.
+pub fn table_chain_has_special_rule(host: &TableMember, heroes: &[TableMember], rule: &str) -> bool {
+    std::iter::once(host).chain(heroes).any(|m| has_special_rule(&m.p.special_rules, rule))
+}
+
+/// GF / AoF Core Rules 3.6.1 p.2 Flying: "May move through units and terrain..." - whether a Flying unit's route
+/// ignores the other units' spacing zones at `rules_epoch`. The table has read it from `EPOCH_75_TABLE_FIXES`; the
+/// core's own route (`mv::step::through_units`) keeps its `EPOCH_94_PARITY_BATCH` gate so older routes replay byte-identical.
+pub fn table_flies_through_units(rules: &[String], rules_epoch: u32) -> bool {
+    has_special_rule(rules, "Flying") && rule_on(rules_epoch, EPOCH_75_TABLE_FIXES)
+}
+
+/// Whether a once-per-game Shot Modifier / Piercing Assault entry is spent at `rules_epoch`: from `EPOCH_73_V36`,
+/// an entry with `uses_per_game > 0` whose latch stands (GF / AoF 3.6.1 p.2 Limited "May only be used once per game").
+pub fn shot_feat_spent(rules_epoch: u32, uses_per_game: i64, latched: bool) -> bool {
+    rule_on(rules_epoch, EPOCH_73_V36) && uses_per_game > 0 && latched
+}
+
 /// `AiEv.rule_on_all_models` ai_ev.gd:74-85 — the unit carries the rule AND
 /// every ALIVE attached hero carries it too.
 fn rule_on_all_models(p: &Profile, rule: &str) -> bool {
@@ -5920,6 +5939,21 @@ pub struct TeleportSpec {
 
 pub fn teleport_cap_in(rule: &str, rush: bool) -> f64 {
     if rule != "Teleport" || rush { 6.0 } else { 3.0 }
+}
+
+/// The bearer's teleport rule name (`SoloController.teleport_rule_name`, #782): "Teleport" when the printed Teleport
+/// rule is active in the unit's book, else the first other Teleport-primitive name it carries (printed or granted, e.g.
+/// Ethereal). "" = no teleport family name and the unit never repositions.
+pub fn teleport_rule_name(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> String {
+    reg.set_rules_epoch(rules_epoch);
+    if unit_rule_active(reg, p, "Teleport") {
+        return "Teleport".to_string();
+    }
+    let map = reg.rules_for(&p.game_system);
+    let rows = crate::rules::primitive_rows(&p.special_rules, &p.item_grants, "Teleport", |name| {
+        map.lookup(&p.faction_folder, name).map(|e| (e.primitive.clone().unwrap_or_default(), ()))
+    });
+    rows.into_iter().find(|(name, _, _)| name != "Teleport").map_or_else(String::new, |(name, _, _)| name)
 }
 
 /// The stamp (`crossing_attack_of` pattern): the FIRST Teleport-primitive name.

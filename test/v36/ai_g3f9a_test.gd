@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## Rules 3.6 wave, row AI-G3F9a: the arena capture's terrain stash for moves.json. Since the AI climbs
-## (SoloController.climb_on, epoch 70) a container edge is a ledge a model may climb over, but the stash only
+## (CoreActivation.climb_on, epoch 70) a container edge is a ledge a model may climb over, but the stash only
 ## exported it as a wall, so the offline wall audit flagged a legal climb onto a container as a clip through a
 ## wall. The stash now also exports every ledge as [[ax, az], [bx, bz], dy_in], snapped like the walls, while
 ## climbing is on; the walls themselves stay as they were (a ledge is still a wall for a move that does not

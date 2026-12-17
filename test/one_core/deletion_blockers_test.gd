@@ -384,10 +384,10 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 
 
 ## one-core-beats DROP: the table's pre-attack beat runners are deleted (the core resolves every beat; an unresolved one is held,
-## OD-B1). Surprise Attack's table burst went in DROP-1 (`CoreActivation.run_surprise` is its only door). Kept on purpose: the player's move-through strike
-## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1). The radial Spot asks the core for its candidates
-## and records the pick as the core's `spot_target:<bearer>` answer: its table roll `_solo_resolve_spot`, the table's candidate scan
-## and the dice count `precision_spot_dice_of` are gone.
+## OD-B1). Surprise Attack's table burst went in DROP-1 (`CoreActivation.run_surprise` is its only door). The player's move-through
+## strike moved to `CoreActivation.human_strafing` in S05. The radial Spot asks the core for its candidates and records the pick as
+## the core's `spot_target:<bearer>` answer: its table roll `_solo_resolve_spot`, the table's candidate scan and the dice count
+## `precision_spot_dice_of` are gone.
 ## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
@@ -397,8 +397,9 @@ func test_the_table_beat_runners_are_gone() -> void:
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
 			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack", "_solo_resolve_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
-	for name in ["_solo_human_strafing", "_solo_apply_strafing", "solo_begin_spot"]:
-		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	for name in ["_solo_human_strafing", "_solo_apply_strafing"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+	assert_bool(src.contains("\nfunc solo_begin_spot(")).override_failure_message("solo_begin_spot went without its step").is_true()
 	assert_bool(src.contains("_solo_place_spot_marker")).override_failure_message("_solo_place_spot_marker is back in main.gd").is_false()
 	var spot := _span(src, "func solo_begin_spot(") + _span(src, "func _solo_spot_click(")
 	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "[\"spotted_round\"] ="]:
@@ -412,20 +413,27 @@ func test_the_table_beat_runners_are_gone() -> void:
 		"the table's Spotter dice count is back").is_false()
 
 
-## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
-## player's drop), and eligibility + nearest-crossed-target selection ask the core (`CoreActivation.strafing_pick` /
-## `CoreActivation.human_strafe_drop_open`). RED: table crossing scan, sort or min-move check back in their bodies.
-func test_the_table_strafe_has_no_ai_arm() -> void:
-	var body := _span(_source(MAIN), "func _solo_apply_strafing(")
-	assert_str(body).override_failure_message("_solo_apply_strafing not found: the scan is blind").is_not_empty()
-	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot",
+## Strafing S05: the table's human Strafing path is gone and `CoreActivation.human_strafing` is its single resolver.
+## Eligibility + nearest-crossed-target selection ask the core (`human_strafe_drop_open` / `strafing_pick`), the denied branch
+## uses the core receipt, and the player's strike keeps the shared free-roll handoff. RED: either table function back, or a table
+## crossing scan, sort, min-move check or AI arm back in the resolver.
+func test_the_table_strafe_path_is_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_solo_human_strafing", "_solo_apply_strafing"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+	assert_bool(src.contains("CoreActivation.human_strafing(self, moves)")).override_failure_message(
+		"_on_units_dropped lost its core door").is_true()
+	var body := _span(_source(ACTIVATION), "static func human_strafing(")
+	assert_str(body).override_failure_message("CoreActivation.human_strafing not found: the scan is blind").is_not_empty()
+	for f in ["last_move_paths", "held_strike", "_solo_stamp_unit_shred(", "human_slot",
 			"trails_cross_unit_bases(", "sort_custom(", "AiShooting.strafing_profiles("]:
 		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI/rule arm is back: %s" % f).is_false()
-	assert_bool(body.contains("CoreActivation.strafing_pick(")).override_failure_message("the table strafe lost its core door").is_true()
-	assert_bool(body.contains("_solo_human_free_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
-	var drop := _span(_source(MAIN), "func _solo_human_strafing(")
-	assert_bool(drop.contains("CoreActivation.human_strafe_drop_open(")).override_failure_message("_solo_human_strafing lost its core drop gate").is_true()
-	assert_bool(drop.contains("<= 0.1")).override_failure_message("_solo_human_strafing keeps its own min-move threshold").is_false()
+	assert_bool(body.contains("human_strafe_drop_open(")).override_failure_message("the human strafe lost its core drop gate").is_true()
+	assert_bool(body.contains("strafing_pick(")).override_failure_message("the human strafe lost its core resolver").is_true()
+	assert_bool(body.contains("strafe_receipt(")).override_failure_message("the denied branch lost its core receipt").is_true()
+	assert_bool(body.contains("note_commit(")).override_failure_message("the denied branch lost its Cancel lock").is_true()
+	assert_bool(body.contains("_solo_hand_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
+	assert_bool(body.contains("<= 0.1")).override_failure_message("the human strafe keeps its own min-move threshold").is_false()
 
 
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
@@ -554,7 +562,7 @@ func test_the_auto_verbs_shot_goes_through_the_core() -> void:
 ## line (`held`, `held_strike`); a player's Fire! shot, split or strike the core refuses is a free dice roll. A call from inside another
 ## table resolver (the split calling the volley) is not a production caller: nothing calls the outer one. The Auto
 ## verbs' shot goes through the core too (its move reaches the core as the placement), so no caller is left.
-## RED: call `_run_human_shooting` for the Auto shot in `_run_human_attack`, or the AI resolver from `_solo_apply_strafing`.
+## RED: call `_run_human_shooting` for the Auto shot in `_run_human_attack`, or the AI resolver from `CoreActivation.human_strafing`.
 func test_no_production_caller_reaches_a_table_resolver() -> void:
 	var resolvers := ["_solo_resolve_ai_volley", "_run_human_shooting", "_run_human_attack_split"]
 	var calls: Array = []

@@ -13,6 +13,15 @@ var _main: Node
 var _root_before: Array
 
 
+class RefusalProbe extends NmlCore:
+	var refusal_answer := ""
+	var asks: Array = []
+	@warning_ignore("native_method_override")
+	func targeting_refusal(activated, owner, on_turn):
+		asks.append([activated, owner, on_turn])
+		return refusal_answer
+
+
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -159,6 +168,41 @@ func test_cast_spot_and_auto_without_a_start_are_refused() -> void:
 	assert_int(_lines("Marshal has no caster with spell tokens")).is_equal(1)
 	assert_int(_spot_lines()).is_equal(1)
 	assert_int(_lines("Activate Marshal first.")).is_equal(3)
+
+
+func test_cast_activation_veto_asks_the_core_and_keeps_its_line() -> void:
+	var u := _buffer()
+	CoreActivation.open_session(_main, u)
+	var spent_line := "%s has already activated this round — one activation per unit (%s)" % [
+		u.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(u))]
+	var real := AiEv.core
+	var probe := RefusalProbe.new()
+	AiEv.core = probe
+	probe.refusal_answer = ""
+	u.is_activated = true
+	await _main.solo_begin_cast(u)
+	AiEv.core = real
+	assert_int(_lines(spent_line)).override_failure_message(
+		"the local is_activated veto ignored the core answer").is_equal(0)
+	assert_int(_lines("Marshal has no caster with spell tokens")).override_failure_message(
+		"the core's open verdict did not reach the caster check").is_equal(1)
+	assert_array(probe.asks).has_size(1)
+	if not probe.asks.is_empty():
+		assert_bool(bool((probe.asks[0] as Array)[0])).override_failure_message(
+			"the core did not receive the unit's spent flag").is_true()
+	u.is_activated = false
+	probe.asks.clear()
+	probe.refusal_answer = "activated"
+	AiEv.core = probe
+	await _main.solo_begin_cast(u)
+	AiEv.core = real
+	assert_int(_lines(spent_line)).override_failure_message(
+		"the core's activated verdict did not log the cast veto line").is_equal(1)
+	assert_int(_lines("Marshal has no caster with spell tokens")).is_equal(1)
+	assert_array(probe.asks).has_size(1)
+	if not probe.asks.is_empty():
+		assert_bool(bool((probe.asks[0] as Array)[0])).override_failure_message(
+			"the core did not receive the unit's spent flag").is_false()
 
 
 func test_action_windows_open_after_start() -> void:
