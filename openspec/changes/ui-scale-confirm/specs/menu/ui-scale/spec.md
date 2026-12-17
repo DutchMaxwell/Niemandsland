@@ -1,0 +1,28 @@
+## ADDED Requirements
+
+### Requirement: The UI scale is previewed before it applies
+Moving the UI Scale slider (by mouse, keyboard or controller) SHALL NOT change the live UI scale or the saved
+value. While the slider's value differs from the live scale, a semi-transparent ghost of the screen at the
+slider's scale SHALL fade in over the live UI (about 0.4 s to about half opacity), follow the slider, and let input
+pass through; an inline question under the slider SHALL offer Apply and Cancel.
+
+#### Scenario: Dragging the slider
+- **WHEN** the player drags the UI Scale slider from 1.0x to 1.5x
+- **THEN** the live UI keeps scale 1.0x, the saved value stays 1.0, the ghost shows the screen at 1.5x and the question reads "Apply UI scale 1.50x?"
+
+#### Scenario: Cancel
+- **WHEN** the player presses Cancel or Escape while the question shows
+- **THEN** the ghost fades out, the slider returns to the live scale and nothing is saved
+
+### Requirement: An applied UI scale is kept only when confirmed
+Apply SHALL set and save the slider's scale and then show a "Keep this scale?" card with Keep and Revert and a
+10 s countdown. Keep SHALL end the card; Revert, Escape or the end of the countdown SHALL set and save the previous
+scale again and put the slider back.
+
+#### Scenario: The countdown runs out
+- **WHEN** the player applies 2.0x and does not answer the card for 10 s
+- **THEN** the UI returns to the previous scale, that scale is saved again and the slider shows it
+
+#### Scenario: Keep
+- **WHEN** the player applies 1.25x and presses Keep
+- **THEN** the card closes and the UI stays at 1.25x, saved
