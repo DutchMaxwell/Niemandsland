@@ -862,7 +862,8 @@ func _build_mixed_rows(page_name: String) -> void:
 		else:
 			continue   # the "DISPLAY:" heading and the old help lines go with the page's leftovers
 		var row := _as_row(control, row_name, str(HELP.get(row_name, "")))
-		var footer: Variant = n.get_meta("row_footer", null)
+		# has_meta first: get_meta with a null default counts as no default and logs an engine error.
+		var footer: Variant = n.get_meta("row_footer") if n.has_meta("row_footer") else null
 		if footer is Control:
 			(footer as Control).get_parent().remove_child(footer)
 			row.add_child(footer)
