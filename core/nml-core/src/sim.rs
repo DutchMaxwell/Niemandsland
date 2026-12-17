@@ -11419,10 +11419,11 @@ fn spell_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "spell", category: Category::Combat, side, text, detail: None });
 }
 
-fn spend_cast_tokens(state: &mut State, c: &CastInput) {
-    for (key, n) in std::iter::once((&c.caster, &c.threshold)).chain(c.boost_sources.iter().chain(&c.interference_sources).map(|(k, n)| (k, n))) {
+/// U50: apply the ordered debits `cast_payment` ruled for one accepted cast; the tray no longer re-derives the cost.
+fn pay_cast(state: &mut State, debits: &[(String, i64)]) {
+    for (key, n) in debits {
         if let Some(&i) = state.roster.index.get(key.as_str()) {
-            state.casts[i] = (state.casts[i] - (*n).max(0)).max(0);
+            state.casts[i] = (state.casts[i] - *n).max(0);
         }
     }
 }
@@ -11466,8 +11467,8 @@ fn casting_notes(statics: &[UnitStatic], state: &State, ci: usize, conduit_mod: 
 /// result (`AiSpell.cast_target`). `si` is the activating unit (the announce line names it). A hit of a damage spell lands its hits
 /// on each standing target in list order (`tray_spell_damage`, CC-6a); any other effect ends `Hit`, which the step API still refuses.
 #[allow(clippy::too_many_arguments)] // board `cover` joined the existing 7 tray-cast parameters for Demolish near-terrain
-pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c: &CastInput, cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> CastEnd {
-    spend_cast_tokens(state, c);
+pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c: &CastInput, debits: &[(String, i64)], cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> CastEnd {
+    pay_cast(state, debits);
     let ci = state.roster.index.get(c.caster.as_str()).copied().unwrap_or(si);
     let (side, caster) = (state.player[ci], statics[state.roster.profile[ci]].name.clone());
     let end = cast_ends(state, c);
@@ -14785,10 +14786,11 @@ fn resolve_with(
     // Activating unit wiped by Dangerous or by its own cast ends the activation here (main.gd:1290-1301); host dead + hero alive goes on.
     if let Some((tray, shot)) = dice.as_mut() {
         let casts = if fell { Vec::new() } else { tray.casts().to_vec() };
+        let cast_payments = if fell { Vec::new() } else { tray.cast_payments().to_vec() };
         if !casts.is_empty() {
             if !side_up(&next, si, seams) {
-                for c in casts {
-                    spend_cast_tokens(&mut next, &c);
+                for debits in &cast_payments {
+                    pay_cast(&mut next, debits);
                 }
                 return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }
@@ -14796,8 +14798,9 @@ fn resolve_with(
                 tray.say(|| LogLine { rule: "hero", category: Category::Combat, side: next.player[si], detail: None,
                     text: format!("{} is destroyed but its joined hero lives - the unit is not destroyed and goes on", statics[pi_s].name) });
             }
-            for c in casts {
-                if tray_cast(statics, &mut next, si, &c, cover, seams, tray, shot) == CastEnd::Hit {
+            for (k, c) in casts.into_iter().enumerate() {
+                let debits = cast_payments.get(k).map_or(&[][..], |p| p.as_slice());
+                if tray_cast(statics, &mut next, si, &c, debits, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
                     break;
                 }

@@ -164,6 +164,7 @@ fn a_target_shaken_by_a_damage_spell_may_be_pushed() {
         // cast 6, saves [1, 6, 6] (one model down: half strength), morale 1 (Shaken), push 5
         let mut tray = Tray::supplied(if cast_lands { vec![vec![6], vec![1, 6, 6], vec![1], vec![5]] } else { vec![vec![1]] });
         tray.offer_casts(vec![crate::activation::CastInput { seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], base: 2, threshold: 1, ..Default::default() }]);
+        tray.offer_cast_payments(vec![vec![("a".into(), 1)]]);
         tray.offer_push(Some(PushInput { target: "b".into(), model: 0, to: at(13.0, 0.0) }));
         resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), Seams { rules_epoch: e, tray_exact: true, ..Seams::default() }, &mut GodotRng::new(0), &mut tray).unwrap()
     };
@@ -228,6 +229,7 @@ fn a_landed_push_regroups_the_rest_of_the_unit() {
         // cast 6, saves [1, 1, 6] (two of four down: half strength), morale 1 (Shaken), push 5
         let mut tray = Tray::supplied(vec![vec![6], vec![1, 1, 6], vec![1], vec![5]]);
         tray.offer_casts(vec![crate::activation::CastInput { seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], base: 2, threshold: 1, ..Default::default() }]);
+        tray.offer_cast_payments(vec![vec![("a".into(), 1)]]);
         tray.offer_push(Some(PushInput { target: "b".into(), model: 0, to: at(14.0, 3.0) }));
         resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), Seams { rules_epoch: e, tray_exact: true, ..Seams::default() }, &mut GodotRng::new(0), &mut tray).unwrap()
     };
@@ -277,6 +279,7 @@ fn ledge_push_tray(strip: f64, to_x: f64, dice: Vec<Vec<u8>>) -> (State, ShootRe
     let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
     let mut tray = Tray::supplied(dice);
     tray.offer_casts(vec![crate::activation::CastInput { seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], base: 2, threshold: 1, ..Default::default() }]);
+    tray.offer_cast_payments(vec![vec![("a".into(), 1)]]);
     tray.offer_push(Some(PushInput { target: "b".into(), model: 0, to: at(to_x, 0.0, 0.0) }));
     let seams = Seams { rules_epoch: crate::acts::EPOCH_101_SKIRMISH_PUSH, tray_exact: true, ..Seams::default() };
     let (st, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &t, seams, &mut GodotRng::new(0), &mut tray).unwrap();
