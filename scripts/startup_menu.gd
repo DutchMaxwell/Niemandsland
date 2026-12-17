@@ -347,11 +347,12 @@ func _launch_scenario(chapter: Dictionary) -> void:
 	_transition_to_game()
 
 
-func _on_load_battle_pressed() -> void:
+## dir: the folder to list, the default save folder when empty.
+func _on_load_battle_pressed(dir := "") -> void:
 	_save_browser = SaveBrowser.new()
 	_save_browser.load_requested.connect(_on_save_chosen)
 	_save_browser.closed.connect(load_battle_btn.grab_focus)
-	_save_browser.open(self)
+	_save_browser.open(self, dir)
 
 
 ## A row's Load plays the commit beat on its button; a file picked through "Browse files…" loads at once.

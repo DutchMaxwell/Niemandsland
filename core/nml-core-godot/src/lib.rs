@@ -445,6 +445,25 @@ impl NmlCore {
         nml_core::sim::speed_feat_moves(action)
     }
 
+    /// GF/AoF 3.6.1 core rules p. 2 Limited (`limited::is_spent`): whether a weapon profile is spent,
+    /// read from the unit's ledger (`unit_properties["limited_used"]`, the names already fired).
+    #[func]
+    fn limited_spent(&self, limited: bool, ledger: PackedStringArray, weapon_name: GString) -> bool {
+        let used: Vec<String> = ledger.as_slice().iter().map(GString::to_string).collect();
+        nml_core::limited::is_spent(limited, &used, &weapon_name.to_string())
+    }
+
+    /// The unit's Limited ledger after `weapon_name` fired (`limited::spend`): appended once, in spend
+    /// order; an already spent weapon returns the ledger unchanged.
+    #[func]
+    fn limited_spend(&self, ledger: PackedStringArray, weapon_name: GString) -> PackedStringArray {
+        let used: Vec<String> = ledger.as_slice().iter().map(GString::to_string).collect();
+        match nml_core::limited::spend(&used, &weapon_name.to_string()) {
+            Some(after) => after.iter().map(GString::from).collect(),
+            None => ledger,
+        }
+    }
+
     /// Marker and carried-objective requests for one joined hero.
     #[func]
     fn joined_shaken(&self, host: bool, hero: bool) -> VarDictionary {
