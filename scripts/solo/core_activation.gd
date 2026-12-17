@@ -18,6 +18,15 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## WHETHER `unit` counts as held this round (GF/AoF 3.6.1 pp. 1-2 Shooting, Artillery "as long as they haven't moved
+## during this round"): the rules core's answer (`NmlCore.unit_held`) over the unit's `moved_round` stamp and the
+## army manager's round. No unit means held, the old default; a missing stamp is -1.
+static func unit_held(unit: GameUnit, round_no: int) -> bool:
+	if unit == null:
+		return true
+	return bool(rules_core().unit_held(int(unit.unit_properties.get("moved_round", -1)), round_no))
+
+
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
 static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
@@ -74,6 +83,37 @@ static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
 	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
 
 
+## The bearer count of `weapon_name` in `member`'s LIVING models' kits, the rules core's answer
+## (`NmlCore.combat_alive_bearers_of` over `sim::alive_bearers_of`; GF/AoF 3.6.1 Shooting p.1: a dead bearer
+## carries no gun); -1 when the unit carries no per-model loadout at all. Packs the kits, decides nothing.
+static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
+	var has_loadout := false
+	var names := PackedStringArray()
+	var attacks := PackedInt64Array()
+	for m in (member.models if member != null else []):
+		var mi := m as ModelInstance
+		if mi == null:
+			continue
+		var weapons: Array = mi.properties.get("weapons", [])
+		if weapons.is_empty():
+			continue
+		has_loadout = true
+		if not mi.is_alive:
+			continue
+		for w in weapons:
+			var w_name := ""
+			var w_attacks := 0
+			if w is Dictionary:
+				w_name = str((w as Dictionary).get("name", ""))
+				w_attacks = int((w as Dictionary).get("attacks", 0))
+			elif "name" in w:
+				w_name = str(w.name)
+				w_attacks = int(w.attacks) if "attacks" in w else 0
+			names.append(w_name)
+			attacks.append(w_attacks)
+	return int(rules_core().combat_alive_bearers_of(weapon_name, attacks_per_copy, has_loadout, names, attacks))
+
+
 ## The nearest base-edge gap between two units, the rules core's measure (`NmlCore.melee_gap`,
 ## nml_core::combat::contact_gap_in; GF/AoF Advanced Rulebook v3.6.0 p.5: closest model to closest model, base to base):
 ## each side's living models with its joined heroes', through the measuring tool's shapes. `in_reach` counts only the
@@ -102,11 +142,57 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
 
 
+## The nearest living-model gap (inches) from `unit` to a world position, the rules core's measure
+## (`NmlCore.nearest_model_gap_in` over `geom::nearest_model_gap_in`; GF/AoF 3.6.1 p.2 range from the firing
+## models, objectives within 3"): horizontal table-plane distance to the nearest living model, INF when empty.
+## Packs the positions, decides nothing.
+static func nearest_model_gap_in(unit: GameUnit, pos: Vector3) -> float:
+	var points: Array = SoloController.alive_positions(unit) if unit != null else []
+	return float(rules_core().nearest_model_gap_in(PackedVector3Array(points), pos))
+
+
+## True when `target` already carries an unspent record identical to `fields` (`NmlCore.spell_already_active`
+## over `mods::spell_already_active`; GF/AoF 3.6.1 p.2 Caster "on 4+ resolve the spell's effect"; the same
+## spell does not stack from epoch 95): a repeat has no benefit. Packs the records, decides nothing.
+static func spell_already_active(target: GameUnit, fields: Dictionary) -> bool:
+	var held: Array = target.unit_properties.get("spell_records", []) if target != null else []
+	return bool(rules_core().spell_already_active(fields, held, AiActRecorder.rules_epoch))
+
+
 ## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
 ## living bases (host plus joined heroes, with pre-drag `start_xz` applied) and forwards `centre_in` and `rules_epoch`.
 static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
 	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}), centre_in,
 		AiActRecorder.rules_epoch))
+
+
+## The nearest charger-model / target-model pair, the rules core's answer (`NmlCore.nearest_contact_pair` over
+## `combat::nearest_contact_pair`; GF/AoF Core Rules v3.6.1 p.1 Melee, a charge closes it; Advanced v3.6.0 p.5, closest
+## model to closest model, base to base): {"gap": edge-to-edge inches (INF = no pair), "dir": the normalised table-plane
+## (x, z) direction from the charger's base centre toward the target's (ZERO when degenerate)}. Packs, decides nothing.
+static func nearest_pair(charger: GameUnit, target: GameUnit) -> Dictionary:
+	var a := _contact_rows(charger, {})
+	var b := _contact_rows(target, {})
+	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b)
+	var i := int(r[1]) * 8
+	var j := int(r[2]) * 8
+	if i < 0 or j < 0:
+		return {"gap": INF, "dir": Vector2.ZERO}
+	var dir := Vector2(b[j] - a[i], b[j + 2] - a[i + 2])
+	return {"gap": r[0], "dir": dir.normalized() if dir.length() >= 0.00001 else Vector2.ZERO}
+
+
+## Is `unit` in coherency now, the rules core's answer (`NmlCore.unit_coherency` over `coherency::unit_report`; GF/AoF
+## Core Rules v3.6.1 p.1 Movement, GF Advanced v3.6.0 p.12 3" across a different elevation): the moving chain (own
+## models plus joined heroes, with a node) packed as the coherency report packs it, the book's chain, no slack.
+static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
+	var bases := []
+	for model in sc._moving_models(unit):
+		bases.append(CoherencyChecker._base_row(model))
+	if bases.size() <= 1:
+		return true
+	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0}
+	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
 
 
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
@@ -132,6 +218,27 @@ static func melee_vertical_reach(y_a_m: float, y_b_m: float) -> PackedFloat64Arr
 ## True when two world heights (metres) are within the epoch's vertical strike reach (the core's answer).
 static func within_melee_height(y_a_m: float, y_b_m: float) -> bool:
 	return bool(melee_vertical_reach(y_a_m, y_b_m)[1])
+
+
+## Who Can Strike, the rules core's answer (`NmlCore.melee_strikers` over `combat::striking_bases`; GF/AoF Core Rules
+## v3.6.1 p.1 Melee, the epoch's reach across and up): how many of `member`'s OWN living models stand within reach of
+## any living model of `enemy` or its joined heroes, base edge to base edge. Packs the bases, decides nothing.
+static func strikers(member: GameUnit, enemy: GameUnit) -> int:
+	return int(rules_core().melee_strikers(_contact_rows(member, {}, true), _contact_rows(enemy, {}),
+		AiActRecorder.rules_epoch))
+
+
+## Who Can Strike in centre space, the rules core's answer (`NmlCore.melee_strikers_centre` over
+## `combat::striking_models`): world positions in metres; an empty side keeps every striker. Packs, decides nothing.
+static func strikers_centre(striker_positions: Array, enemy_positions: Array) -> int:
+	var flat := func(points: Array) -> PackedFloat64Array:
+		var out := PackedFloat64Array()
+		for p in points:
+			var v := p as Vector3
+			out.append_array([v.x, v.y, v.z])
+		return out
+	return int(rules_core().melee_strikers_centre(flat.call(striker_positions), flat.call(enemy_positions),
+		AiActRecorder.rules_epoch))
 
 
 ## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
@@ -184,6 +291,29 @@ static func shaken_spell_lenders(sc: SoloController, slot: int) -> Array:
 		var u: GameUnit = sc.army_manager.get_game_unit_by_id(str(key))
 		if u != null:
 			out.append({"unit": u, "rule": "Spell Accumulator"})
+	return out
+
+
+## Extended Buff Range (Human Defense Force / Human Empire 3.6.1 army books): the friendly units `caster`'s unit relays the
+## rule to, the rules core's answer (`NmlCore.ebr_relayed`): both ends carry it, the relay has its Hero (in the unit, or
+## within 6" in the skirmish books), and the closest-base gap is within the target's 24" (GF/AoF Advanced Rulebook v3.6.0
+## p.5 Measuring Distances). Maps the keys back to the table's GameUnits, decides nothing. Table order.
+static func ebr_relayed(sc: SoloController, caster: GameUnit) -> Array:
+	var out: Array = []
+	if sc == null or sc.army_manager == null or caster == null:
+		return out
+	var core: Object = sc._core_node_ready()
+	if core == null:
+		return out
+	var h := capture_sc(sc)
+	if h == 0:
+		return out
+	var keys := PackedStringArray(core.ebr_relayed(h, caster.unit_id))
+	core.release(h)
+	for key in keys:
+		var u: GameUnit = sc.army_manager.get_game_unit_by_id(str(key))
+		if u != null:
+			out.append(u)
 	return out
 
 
@@ -4473,36 +4603,7 @@ static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
 	return _land_core_moves(main, charger, r, "charge close-in")
 
 
-## The defender's pile-in: from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN the core's (`NmlCore.pile_in`, the same close-in
-## with 3"), below it - or without a core - the table's own `SoloController.pile_in`. Returns the moves to glide.
-static func pile_in(main, defender: GameUnit, charger: GameUnit) -> Array:
-	var sc: SoloController = main.solo_controller
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN:
-		return sc.pile_in(defender, charger)
-	var h := capture(main)
-	if h == 0:
-		return sc.pile_in(defender, charger)
-	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.pile_in(h, defender.unit_id, charger.unit_id, AiActRecorder.rules_epoch)
-	core.release(h)
-	var moves := _land_core_moves(main, defender, r, "pile-in")
-	sc.face_nearest_enemy(defender, charger)
-	return moves
-
-
-## The pile-in contact spots, the rules core's answer (`NmlCore.charge_contact_slots` over
-## `mv::charge::charge_contact_slots`; GF/AoF Core Rules v3.6.1 p.1 Melee): one spot in base contact with a charger base
-## per mover, in mover order, no two overlapping. Inches: `mpos` Vector2 centres, `radii` per mover, `tgt_bases`
-## `[Vector2 centre, radius]`. Packs, decides nothing.
-static func charge_contact_slots(mpos: Array, radii: Array, tgt_bases: Array) -> Array:
-	var bases := PackedFloat64Array()
-	for tb in tgt_bases:
-		var c := tb[0] as Vector2
-		bases.append_array([c.x, c.y, float(tb[1])])
-	return Array(rules_core().charge_contact_slots(PackedVector2Array(mpos), PackedFloat64Array(radii), bases))
-
-
-## Land a close-in / pile-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
+## Land a close-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
 ## core moved gets its new spot (broadcast) and one glide entry {model, path, radius_m}.
 static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) -> Array:
 	if not bool(r.get("ok", false)):
@@ -4807,6 +4908,39 @@ static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	return unit != null and (bool(shoot_flags(unit)["quick_shot"]) or AiSpell.granted_rules_of(unit, target).has("Quick Shot"))
 
 
+## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
+## Counter, p.1 Shaken counts as Fatigued): `{"has_counter", "strikes_back", "strikes_first", "counter_models"}`
+## (`counter_models` is the pre-3.6 Impact cut, 0 from `EPOCH_73_V36`). No board. Reads the unit; decides nothing.
+static func counter_facts(unit: GameUnit) -> Dictionary:
+	if unit == null:
+		return {"has_counter": false, "strikes_back": false, "strikes_first": true, "counter_models": 0}
+	var view := _counter_member(unit)
+	view["fatigued"] = unit.is_fatigued
+	view["shaken"] = unit.is_shaken
+	var heroes: Array = []
+	for h in unit.get_attached_heroes():
+		if h is GameUnit:
+			heroes.append(_counter_member(h))
+	view["heroes"] = heroes
+	return _boardless_core().counter_facts(view, AiActRecorder.rules_epoch)
+
+
+## `counter_facts(unit)["counter_models"]`, the AI estimate's Impact-cut input.
+static func counter_models(unit: GameUnit) -> int:
+	return int(counter_facts(unit)["counter_models"])
+
+
+static func _counter_member(u: GameUnit) -> Dictionary:
+	var weapons: Array = []
+	if u.source_type == "opr" and u.source_data is OPRApiClient.OPRUnit:
+		for w in (u.source_data as OPRApiClient.OPRUnit).weapons:
+			weapons.append({"name": w.name, "range": w.range_value, "attacks": w.attacks, "count": w.count,
+				"rules": w.special_rules})
+	return {"alive": u.get_alive_count(), "special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
+		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
+
+
 static func _boardless_profile(unit: GameUnit) -> Dictionary:
 	return {"unit_id": unit.unit_id, "name": unit.get_name(),
 		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
@@ -4968,6 +5102,7 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 		units.append(eu)
 		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.unit_in_reserve(eu),
 			"attached": eu.has_method("is_attached") and eu.is_attached(),
+			"supported": is_plain_target_human(eu),
 			"centre": main.solo_controller.unit_centre(eu), "discs": discs})
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")
@@ -4977,7 +5112,8 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 	var idx := int(ans.get("target_index", -1)) if bool(ans.get("ok", false)) else -1
 	if idx < 0 or idx >= units.size() or not ans.get("strafe_round") is int:
 		return {}
-	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"]}
+	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"],
+		"unsupported_target": bool(ans.get("unsupported_target", false))}
 
 
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,

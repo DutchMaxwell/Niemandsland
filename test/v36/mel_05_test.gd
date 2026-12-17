@@ -128,24 +128,24 @@ func test_counter_strikes_first_is_unchanged_at_epoch_72() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var u := _unit(1, "Defender", 1.0, 2, ["Counter"], [], 4)
 	u.is_fatigued = true
-	assert_bool(SoloController.counter_strikes_first(u)).is_true()
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_first"])).is_true()
 
 
 func test_counter_strikes_first_is_false_for_a_fatigued_unit_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var u := _unit(1, "Defender", 1.0, 2, ["Counter"], [], 4)
 	u.is_fatigued = true
-	assert_bool(SoloController.counter_strikes_first(u)).is_false()
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_first"])).is_false()
 
 
 func test_counter_strikes_first_is_false_for_a_shaken_unit_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var u := _unit(1, "Defender", 1.0, 2, ["Counter"], [], 4)
 	u.is_shaken = true
-	assert_bool(SoloController.counter_strikes_first(u)).is_false()
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_first"])).is_false()
 
 
 func test_counter_strikes_first_stays_true_for_a_fresh_unit_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var u := _unit(1, "Defender", 1.0, 2, ["Counter"], [], 4)
-	assert_bool(SoloController.counter_strikes_first(u)).is_true()
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_first"])).is_true()

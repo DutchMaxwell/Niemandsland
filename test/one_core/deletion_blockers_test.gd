@@ -593,7 +593,22 @@ func test_the_tables_cast_resolution_is_gone() -> void:
 			"a cast row is still in BLOCKERS: %s" % b["name"]).is_false()
 
 
-# ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------
+## The table's pile-in is deleted: the defender's pile-in of every rules epoch is the core's (`MoveRules::pile_in_state`
+## inside the melee resolve: below EPOCH_113_CHARGE_CLOSE_IN the recorded slot pile-in, from it the book close-in with
+## 3"). No production code called the table copy or its door. RED: any of these back in the controller or the door file.
+const RETIRED_PILE_IN := ["func pile_in(", "_charge_contact_slots(", "_nearest_base_dist(", "_pile_spot_free(",
+	"PILE_IN_MAX_IN", "sc.pile_in("]
+
+
+func test_the_tables_pile_in_is_gone() -> void:
+	for path in [CONTROLLER, ACTIVATION]:
+		var code: Array = Array(_source(path).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+		for name in RETIRED_PILE_IN:
+			var hits: Array = code.filter(func(l: String) -> bool: return l.contains(name))
+			assert_array(hits).override_failure_message("%s still has %s: %s" % [path, name, hits]).is_empty()
+
+
+# ---- Rows held by behaviour (the pre-attack beats family, one-core-beats)----------------------------------------------------
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")

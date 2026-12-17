@@ -31,6 +31,44 @@ pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     d
 }
 
+/// `deployment::can_embark` over the caller's dictionary query: `{capacity, destroyed, same_unit, friendly,
+/// unit_riding, transport_riding, unit_spaces, used_spaces}`. Returns `{ok, code, need, free, capacity}` (plus
+/// `free_after` when `ok` is true).
+pub fn can_embark(query: &VarDictionary) -> VarDictionary {
+    let int = |k: &str| query.get(k).map_or(0, |v| crate::plain::int(&v));
+    let flag = |k: &str| query.get(k).is_some_and(|v| crate::plain::flag(&v));
+    let check = deployment::EmbarkCheck {
+        transport_capacity: int("capacity"),
+        transport_destroyed: flag("destroyed"),
+        same_unit: flag("same_unit"),
+        friendly: flag("friendly"),
+        unit_riding: flag("unit_riding"),
+        transport_riding: flag("transport_riding"),
+        unit_spaces: int("unit_spaces"),
+        transport_used_spaces: int("used_spaces"),
+    };
+    let free = check.transport_capacity - check.transport_used_spaces;
+    let mut d = VarDictionary::new();
+    match deployment::can_embark(&check) {
+        Ok(free_after) => {
+            d.set("ok", true);
+            d.set("code", "");
+            d.set("need", check.unit_spaces);
+            d.set("free", free);
+            d.set("free_after", free_after);
+            d.set("capacity", check.transport_capacity);
+        }
+        Err(why) => {
+            d.set("ok", false);
+            d.set("code", why.code());
+            d.set("need", check.unit_spaces);
+            d.set("free", free);
+            d.set("capacity", check.transport_capacity);
+        }
+    }
+    d
+}
+
 /// One `deploy_side_units` row: the six deployment columns, optionally followed by the Ambush set-aside pair
 /// `[ambush, deployed]` (absent = no reserve claim).
 #[derive(Deserialize)]
@@ -218,30 +256,19 @@ pub fn side_setup(query_json: &str) -> Result<VarDictionary, String> {
     Ok(d)
 }
 
-/// The side's draw phase after the fill (`split_into_groups`, `assign_sections`, `placement_order`) on the stream
-/// at `state`: `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list
-/// order. Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..] (unit indices in deploy order), "state"}`.
+/// The side's draw phase and partitions after the fill (`deployment::deploy_partitions`) on the stream at `state`:
+/// `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list order.
+/// Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..], "reserved": [..], "state"}`.
 pub fn order(state: i64, units_json: &str) -> Result<VarDictionary, String> {
     let units: Vec<(bool, bool)> = parse(units_json)?;
     let mut rng = stream(state);
-    let specs: Vec<UnitSpec> =
-        units.iter().map(|&(scout, ambush)| UnitSpec { scout, ambush, ..UnitSpec::default() }).collect();
-    let mut section_of = vec![0_i64; specs.len()];
-    if !specs.is_empty() {
-        let groups = deployment::split_into_groups(specs.len(), &mut rng);
-        let sections = deployment::assign_sections(groups.len(), &mut rng);
-        for (g, members) in groups.iter().enumerate() {
-            for &i in members {
-                section_of[i] = sections[g];
-            }
-        }
-    }
-    let order = if specs.is_empty() { Vec::new() } else { deployment::placement_order(&specs, &mut rng) };
-    let ids = |scout: bool| order.iter().filter(|&&i| specs[i].scout == scout).map(|&i| i as i64).collect::<PackedInt64Array>();
+    let parts = deployment::deploy_partitions(&units, &mut rng);
+    let ids = |v: &[usize]| v.iter().map(|&i| i as i64).collect::<PackedInt64Array>();
     let mut d = VarDictionary::new();
-    d.set("section_of", &section_of.into_iter().collect::<PackedInt64Array>());
-    d.set("main", &ids(false));
-    d.set("scouts", &ids(true));
+    d.set("section_of", &parts.section_of.into_iter().collect::<PackedInt64Array>());
+    d.set("main", &ids(&parts.main));
+    d.set("scouts", &ids(&parts.scouts));
+    d.set("reserved", &ids(&parts.reserved));
     d.set("state", rng.state_i64());
     Ok(d)
 }

@@ -240,6 +240,12 @@ pub fn edge_gap_in(
     best / IN2M
 }
 
+/// `_nearest_model_gap_to_in` — the horizontal distance in inches from `point` to the nearest of `positions`
+/// (a model centre, zero base radius), INFINITY when empty. `edge_gap_in` with no radii, same precision path.
+pub fn nearest_model_gap_in(positions: &[[f64; 3]], point: [f64; 3]) -> f64 {
+    edge_gap_in(positions, &[], &[point], &[], 0.0)
+}
+
 // ===== NML-1073 M5 D5-2b — base SHAPE, not just a radius =====
 
 /// `SeparationChecker.EPSILON_M` separation_checker.gd:87 — the near-zero guard
@@ -501,5 +507,23 @@ mod base_shape_tests {
             edge_gap_shaped_in(&pos_a, &ra, BaseShape::Round, &pos_b, &rb, BaseShape::Round, 0.016),
             edge_gap_in(&pos_a, &ra, &pos_b, &rb, 0.016)
         );
+    }
+}
+
+#[cfg(test)]
+mod nearest_model_gap_tests {
+    use super::*;
+
+    #[test]
+    fn nearest_model_gap_is_the_zero_radius_point_gap() {
+        let ps = [[0.0254, 0.5, 0.0], [0.0762, 0.0, 0.0]];
+        assert!((nearest_model_gap_in(&ps, [0.0, 0.0, 0.0]) - 1.0).abs() < 1e-6);
+        let point = [0.0, 0.0, 0.0254];
+        let diag = nearest_model_gap_in(&ps, point);
+        assert!((diag - std::f64::consts::SQRT_2).abs() < 1e-6, "{diag}");
+        assert_eq!(nearest_model_gap_in(&[], point), f64::INFINITY);
+        let a = edge_gap_in(&ps, &[], &[point], &[], 0.0);
+        assert_eq!(nearest_model_gap_in(&ps, point).to_bits(), a.to_bits());
+        assert!((nearest_model_gap_in(&[[0.0, 9.0, 0.0]], [0.0, 0.0, 0.0])).abs() < 1e-6, "height is ignored");
     }
 }

@@ -975,17 +975,6 @@ func test_forces_hold_for_immobile_only_at_epoch_73() -> void:
 	assert_bool(artillery).override_failure_message("rules 3.6: Artillery may move").is_false()
 
 
-func test_has_counter_from_weapon_or_unit_rule() -> void:
-	# Counter as a melee-weapon rule (the usual shape) or granted unit-wide; ranged Counter never counts
-	# (melee_profiles drops ranged weapons).
-	var counter_melee := AiShooting.melee_profiles([{"name": "Spear", "range_value": 0, "attacks": 1, "count": 5, "special_rules": ["Counter"]}])
-	var plain_melee := AiShooting.melee_profiles([{"name": "Fists", "range_value": 0, "attacks": 1, "count": 5, "special_rules": []}])
-	assert_bool(SoloController.has_counter(counter_melee, [])).is_true()
-	assert_bool(SoloController.has_counter(plain_melee, [])).is_false()
-	assert_bool(SoloController.has_counter(plain_melee, ["Counter"])).is_true()
-	assert_bool(SoloController.has_counter([], [])).is_false()
-
-
 func test_model_base_radius_falls_back_without_a_shape() -> void:
 	# A model with no live node yields no SeparationChecker shape → the module's shared 32 mm fallback
 	# (one radius truth between the proximity hint and the AI planner).
@@ -1908,36 +1897,6 @@ func test_aura_casters_counts_an_attached_hero_once() -> void:
 	assert_int(pool).is_equal(1)             # exactly the remaining tokens — no phantom double
 
 
-# === B4 (test game 1): slot-based pile-in — every legal model reaches ITS OWN contact point ===
-
-func test_pile_in_fans_all_models_onto_distinct_contact_slots() -> void:
-	# Three defenders hover ~1.1" off a single charger base. The old pile-in sent ALL of them at the
-	# same nearest point — the first arrival blocked the rest ("2 models pile in" where 3 could).
-	# Slot-based: each model gets its own arc point, so all three end in base contact.
-	var charger := _unit(2, [Vector3(0, 0, 0)])
-	charger.unit_id = "charger"
-	var defender := _unit(1, [Vector3(-0.02, 0, 0.06), Vector3(0, 0, 0.06), Vector3(0.02, 0, 0.06)])
-	defender.unit_id = "defender"
-	defender.unit_properties["special_rules"] = ["Flying"]   # skirts terrain walls (none injected here)
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {charger.unit_id: charger, defender.unit_id: defender}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	var moves: Array = solo.pile_in(defender, charger)
-	assert_int(moves.size()).is_equal(3)   # every non-contact model found a step
-	var eps_m := SeparationChecker.BASE_CONTACT_EPSILON_INCHES * 0.0254
-	var contacts := 0
-	for m in defender.models:
-		var mi := m as ModelInstance
-		var gap: float = Vector2(mi.node.global_position.x, mi.node.global_position.z).length() \
-			- SoloController.model_base_radius_m(mi) - SoloController.model_base_radius_m(charger.models[0])
-		if gap <= eps_m:
-			contacts += 1
-	assert_int(contacts).is_equal(3)       # a fan around the base, not a queue behind one spot
-
-
 # === Deployment wave: item-granted Ambush (B12), Scout band (B9), alternating deploy (B1) ===
 
 func test_unit_has_ambush_covers_item_granted_rule() -> void:
@@ -2428,96 +2387,6 @@ func _named(u: GameUnit, id: String) -> GameUnit:
 	u.unit_id = id
 	u.unit_properties["name"] = id
 	return u
-
-
-## The relay clause, one line at a time. Each clause is the ONLY thing that changes between the
-## green case and its red neighbour — so a resolver that stopped reading one of them fails here.
-func test_ebr_relay_needs_the_rule_on_both_sides_a_hero_and_the_link() -> void:
-	# green: target carries the rule, relay carries it and holds a Hero, 20" link inside 24"
-	assert_bool(SoloController.ebr_relay_ok(true, true, true, 20.0, 24.0)).is_true()
-	# rot 1 — the TARGET does not carry the rule ("If THIS UNIT is within 24\" of another friendly
-	# unit with this rule"): the waiver is not a general aura.
-	assert_bool(SoloController.ebr_relay_ok(false, true, true, 20.0, 24.0)).is_false()
-	# rot 2 — the relay unit does not carry the rule ("ANOTHER friendly unit WITH THIS RULE").
-	assert_bool(SoloController.ebr_relay_ok(true, false, true, 20.0, 24.0)).is_false()
-	# rot 3 — no living Hero in/near the relay unit ("that has a Hero in it").
-	assert_bool(SoloController.ebr_relay_ok(true, true, false, 20.0, 24.0)).is_false()
-	# rot 4 — over the link range; and the boundary is inclusive ("within 24\"").
-	assert_bool(SoloController.ebr_relay_ok(true, true, true, 24.01, 24.0)).is_false()
-	assert_bool(SoloController.ebr_relay_ok(true, true, true, 24.0, 24.0)).is_true()
-
-
-## "One living radio operator is enough" (maintainer ruling 1) — and when the last carrier dies the
-## unit stops relaying. Also proves the data gate: the rule only resolves for a book that fields it.
-func test_unit_carries_ebr_reads_the_live_chain_and_the_book() -> void:
-	var relay := _hdf(_unit(2, [Vector3.ZERO, Vector3(0.05, 0, 0)]), ["Extended Buff Range"])
-	assert_bool(SoloController.unit_carries_ebr(relay)).is_true()
-	# One dead model, one alive: the unit still carries it.
-	(relay.models[0] as ModelInstance).is_alive = false
-	assert_bool(SoloController.unit_carries_ebr(relay)).is_true()
-	# rot — the LAST carrier dies: the relay status goes with it.
-	(relay.models[1] as ModelInstance).is_alive = false
-	assert_bool(SoloController.unit_carries_ebr(relay)).is_false()
-	# rot — the same models in a book whose system does not field the rule resolve to nothing
-	# (system-scoped registry gate: gf fields it once in common since rules 3.6, aof only per book).
-	var other := _unit(2, [Vector3.ZERO])
-	other.unit_properties["game_system"] = "aof"
-	other.unit_properties["faction_folder"] = "ogres"
-	other.unit_properties["special_rules"] = ["Extended Buff Range"]
-	assert_bool(SoloController.unit_carries_ebr(other)).is_false()
-	# A JOINED hero carrying the rule makes its host a relay (the chain, not the host model list).
-	var host := _unit(2, [Vector3(0.2, 0, 0)])
-	host.unit_properties["game_system"] = "gf"
-	host.unit_properties["faction_folder"] = "human_defense_force"
-	assert_bool(SoloController.unit_carries_ebr(host)).is_false()
-	var hero := _hdf(_unit(2, [Vector3(0.21, 0, 0)]), ["Hero", "Extended Buff Range"])
-	host.unit_properties["attached_heroes"] = [hero]
-	assert_bool(SoloController.unit_carries_ebr(host)).is_true()
-
-
-## The shipped registry params, per system: GF/AoF/AoFR want the Hero IN the relay unit
-## (hero_link_in 0), the two skirmish books print "within 6\" of a friendly Hero" instead.
-func test_ebr_params_carry_the_skirmish_hero_link() -> void:
-	var gf := _hdf(_unit(2, [Vector3.ZERO]), ["Extended Buff Range"])
-	var p := SoloController.ebr_params_of(gf)
-	assert_float(float(p["relay_range_in"])).is_equal_approx(24.0, 0.001)
-	assert_float(float(p["pick_range_in"])).is_equal_approx(12.0, 0.001)
-	assert_float(float(p["hero_link_in"])).is_equal_approx(0.0, 0.001)
-	assert_bool(bool(p["excludes_spells"])).is_true()
-	var skirmish := _unit(2, [Vector3.ZERO])
-	skirmish.unit_properties["game_system"] = "gff"
-	skirmish.unit_properties["faction_folder"] = "human_defense_force"
-	skirmish.unit_properties["special_rules"] = ["Extended Buff Range"]
-	assert_float(float(SoloController.ebr_params_of(skirmish)["hero_link_in"])) \
-		.override_failure_message("the skirmish books link the Hero at 6\", not inside the unit") \
-		.is_equal_approx(6.0, 0.001)
-	# rot — a unit without the rule has no params at all (nothing to waive).
-	assert_bool(SoloController.ebr_params_of(_unit(2, [Vector3.ZERO])).is_empty()).is_true()
-
-
-## The hero clause on the live table: inside the unit (GF) vs within 6" of it (skirmish).
-func test_ebr_relay_has_hero_reads_the_unit_then_the_six_inch_link() -> void:
-	var m := 0.0254
-	var relay := _named(_hdf(_unit(2, [Vector3.ZERO]), ["Extended Buff Range"]), "Relay")
-	var hero := _named(_hdf(_unit(2, [Vector3(4.0 * m, 0, 0)]), ["Hero"]), "Commander")
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {relay.unit_id: relay, hero.unit_id: hero}
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	# GF wording (hero_link_in 0): a Hero standing 4" away is NOT "in" the unit.
-	assert_bool(solo.ebr_relay_has_hero(relay, 0.0)).is_false()
-	# Skirmish wording: the same Hero within 6" satisfies the clause.
-	assert_bool(solo.ebr_relay_has_hero(relay, 6.0)).is_true()
-	# rot — push him past 6" and the skirmish clause fails too.
-	(hero.models[0] as ModelInstance).node.global_position = Vector3(8.0 * m, 0, 0)
-	assert_bool(solo.ebr_relay_has_hero(relay, 6.0)).is_false()
-	# A hero JOINED to the relay satisfies the GF wording.
-	relay.unit_properties["attached_heroes"] = [hero]
-	assert_bool(solo.ebr_relay_has_hero(relay, 0.0)).is_true()
-	# rot — a DEAD hero never counts.
-	(hero.models[0] as ModelInstance).is_alive = false
-	assert_bool(solo.ebr_relay_has_hero(relay, 0.0)).is_false()
 
 
 ## Coordinate's three refusals, as pure logic: dead bearer, chain, empty range.

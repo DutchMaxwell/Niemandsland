@@ -184,3 +184,28 @@ use super::*;
         let next = run_ebr(&st, &statics, 7);
         assert!(next.buffs[2].is_empty(), "no radio on the relay: no relayed pick");
     }
+
+    /// The table's door (`NmlCore.ebr_relayed`): the friendly units the
+    /// caster's unit relays the rule to. "b" stands 16" away -- relayed; a
+    /// 5" height difference changes nothing (GF Advanced Rulebook v3.6.0 p.5
+    /// Measuring Distances: closest base to closest base, no height clause;
+    /// the melee strike reach of p.9 is not part of this 24" link). Each
+    /// refusal below is the one clause that changes from the green line.
+    #[test]
+    fn the_door_lists_the_relayed_units_and_ignores_height() {
+        let seams = Seams { rules_epoch: 7, ..Seams::default() };
+        let (st, statics) = ebr_line(7, true, true);
+        assert_eq!(ebr_relayed(&statics, &st, 0, seams), vec![2], "16\" flat: relayed");
+        let (mut st, statics) = ebr_line(7, true, true);
+        st.positions[2] = vec![[16.0 * IN2M, 5.0 * IN2M, 0.0]];
+        assert_eq!(ebr_relayed(&statics, &st, 0, seams), vec![2], "16\" away and 5\" higher: still relayed");
+        st.positions[2] = vec![[30.0 * IN2M, 5.0 * IN2M, 0.0]];
+        assert!(ebr_relayed(&statics, &st, 0, seams).is_empty(), "beyond 24\": no relay");
+        let (st, statics) = ebr_line(7, true, false);
+        assert!(ebr_relayed(&statics, &st, 0, seams).is_empty(), "the target lacks the rule");
+        let (st, statics) = ebr_line(7, false, true);
+        assert!(ebr_relayed(&statics, &st, 0, seams).is_empty(), "the relay lacks the rule");
+        let (st, mut statics) = ebr_line(7, true, true);
+        statics[0].is_hero = false;
+        assert!(ebr_relayed(&statics, &st, 0, seams).is_empty(), "no Hero in the relay unit");
+    }

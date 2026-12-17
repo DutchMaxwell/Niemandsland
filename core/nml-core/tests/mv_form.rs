@@ -365,9 +365,9 @@ fn a_single_base_target_can_be_ringed() {
     assert!(slots.iter().any(|s| s[1] > 10.0), "nobody went round: {slots:?}");
 }
 
-/// The pile-in reads these spots through `NmlCore.charge_contact_slots` (GF/AoF Core Rules v3.6.1 p.1 Melee:
-/// "defenders must do the same"): every spot is in base contact with SOME charger base, also when a crowd of
-/// defenders exhausts the fan of two bases and the late pickers take the fallback onto the edge-nearest base.
+/// The core's charge move aims each model at these spots (`mv::step`; GF/AoF Core Rules v3.6.1 p.1 Melee: "Charging
+/// models must move into base contact with targets"): every spot is in base contact with SOME target base, also when
+/// a crowd of models exhausts the fan of two bases and the late pickers take the fallback onto the edge-nearest base.
 #[test]
 fn every_spot_is_in_base_contact_even_past_the_fan() {
     let mpos: Vec<V2> = (0..14).map(|i| [4.0 + i as f32 * 0.9, 3.0 + (i % 3) as f32]).collect();
@@ -377,7 +377,7 @@ fn every_spot_is_in_base_contact_even_past_the_fan() {
     assert_eq!(slots.len(), mpos.len());
     for (i, s) in slots.iter().enumerate() {
         let on_a_circle = bases.iter().any(|b| (distance_to(*s, b.0) - (b.1 + radii[i])).abs() < 1e-5);
-        assert!(on_a_circle, "spot {i} {s:?} touches no charger base");
+        assert!(on_a_circle, "spot {i} {s:?} touches no target base");
     }
 }
 

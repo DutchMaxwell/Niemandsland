@@ -184,7 +184,7 @@ func _build_ui() -> void:
 	background.add_child(_margin)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	UiMotion.give_lift_room(_scroll)   # the cards and buttons start and end on the scroll's edge
+	UiMotion.give_lift_room(_scroll, true)   # the cards and buttons start and end on the scroll's edge
 	_margin.add_child(_scroll)
 	_page = VBoxContainer.new()
 	_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -899,13 +899,15 @@ func _layout(refill := true) -> void:
 	# The page is a centred column no wider than PAGE_ASPECT x the height (the 1080p page is 1768 px wide),
 	# so wide windows keep the 16:9 proportions of cards and preview instead of stretching them.
 	var padding := maxi(maxi(20,int(area.x*0.04)),int((area.x-area.y*PAGE_ASPECT)*0.5))
-	_header.vertical = area.x < 560
-	_title_row.vertical = area.x < 760
-	_footer.vertical = narrow
+	# menu/ui-scale-fit: a row also stacks where its parts do not fit side by side (a high UI scale makes the window small)
+	var room := area.x-2*padding
+	_header.vertical = area.x < 560 or MenuFit.stacks(_header,room)
+	_title_row.vertical = area.x < 760 or MenuFit.stacks(_title_row,room)
+	_footer.vertical = narrow or MenuFit.stacks(_footer,room)
 	for side in ["left","right"]:   # the scroll's lift room (UiMotion.give_lift_room) is part of the padding
 		_margin.add_theme_constant_override("margin_"+side,padding-UiMotion.LIFT_ROOM_X)
-	for side in ["top","bottom"]:
-		_margin.add_theme_constant_override("margin_"+side,20 if compact else 36)
+	for side in ["top","bottom"]:   # here too the lift room is part of the margin
+		_margin.add_theme_constant_override("margin_"+side,(20 if compact else 36)-UiMotion.LIFT_ROOM_Y)
 	_page.add_theme_constant_override("separation",8 if compact else 24)
 	_left.add_theme_constant_override("separation",11 if compact else 14)
 	_columns.vertical = narrow
@@ -921,7 +923,7 @@ func _layout(refill := true) -> void:
 		button.custom_minimum_size.y = 76 if compact else 106
 	for button in _system_buttons.values():
 		button.custom_minimum_size.y = 38 if compact else 64
-	_system_step.vertical = not compact   # below 800 px: the heading shares the cards' line ...
+	_system_step.vertical = not compact or MenuFit.stacks(_system_step,room)   # below 800 px: the heading shares the cards' line ...
 	_intro_line.visible = not compact     # ... and the intro's second line goes, so nothing scrolls at 720
 	if _opponent_key != null:   # row 04 names the opponent; the one-line summary has no room for it below 800 px
 		_opponent_key.visible = not compact
@@ -1083,11 +1085,14 @@ func _fill_height(usable: float, separation: int) -> void:
 			button.custom_minimum_size.y = SIX_PHOTO_H+SIX_BAND_H
 		_grow([_hero],_hero.size.x/RAIL_HERO_ASPECT,usable)   # the card's picture first, then the row takes the rest
 		_grow(buttons,(_grid.size.x-50)/6/SIX_MIN_ASPECT,usable)
+	# A card never gets lower than its picture strip and name band need (their nodes hang on anchors, so the card does
+	# not grow from them): in a narrow page the widest allowed shape would cut the name.
+	var content := 0.0 if _cards.is_empty() else _cards[0].custom_minimum_size.y+_card_names[0].custom_minimum_size.y
 	for columns: int in ([] if _six_biomes() else [2,3]):
 		_grid.columns = columns
 		var card_width := (_grid.size.x-10*(columns-1))/columns
 		for button in buttons:
-			button.custom_minimum_size.y = ceilf(card_width/CARD_MAX_ASPECT)
+			button.custom_minimum_size.y = maxf(ceilf(card_width/CARD_MAX_ASPECT),content)
 		if columns == 3 or _page.get_combined_minimum_size().y <= usable:
 			_grow(buttons,card_width/CARD_MIN_ASPECT,usable)
 			break

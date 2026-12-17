@@ -325,6 +325,49 @@ pub fn placement_order(specs: &[UnitSpec], rng: &mut GodotRng) -> Vec<usize> {
     normal
 }
 
+/// One side's deployment partitions and queue order after transport fill
+/// (GF/AoF Core Rules v3.6.1 p.2 Ambush & Scout; GF Advanced Rulebook v3.6.0 p.59-60 Solo AI Deployment):
+/// every own drop is assigned a table section (`section_of`, 1..=3) and partitioned into:
+/// - `reserved`: Ambush drops in roster order (Ambush takes precedence over Scout when a unit carries both);
+/// - `main`: non-Ambush, non-Scout drops in drawn deployment order;
+/// - `scouts`: non-Ambush Scout drops in drawn deployment order (deployed after all other units).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeployPartitions {
+    pub section_of: Vec<i64>,
+    pub main: Vec<usize>,
+    pub scouts: Vec<usize>,
+    pub reserved: Vec<usize>,
+}
+
+/// Partition a side's own drops (`(scout, ambush)` in roster order) into Ambush reserve, main queue and Scout queue,
+/// and draw each drop's deployment section and queue order on `rng` (groups -> sections -> placement order).
+pub fn deploy_partitions(units: &[(bool, bool)], rng: &mut GodotRng) -> DeployPartitions {
+    if units.is_empty() {
+        return DeployPartitions::default();
+    }
+    let specs: Vec<UnitSpec> =
+        units.iter().map(|&(scout, ambush)| UnitSpec { scout, ambush, ..UnitSpec::default() }).collect();
+    let mut section_of = vec![0_i64; specs.len()];
+    let groups = split_into_groups(specs.len(), rng);
+    let sections = assign_sections(groups.len(), rng);
+    for (g, members) in groups.iter().enumerate() {
+        for &i in members {
+            section_of[i] = sections[g];
+        }
+    }
+    let reserved: Vec<usize> = specs.iter().enumerate().filter(|(_, s)| s.ambush).map(|(i, _)| i).collect();
+    let mut main = Vec::new();
+    let mut scouts = Vec::new();
+    for i in placement_order(&specs, rng) {
+        if specs[i].scout {
+            scouts.push(i);
+        } else {
+            main.push(i);
+        }
+    }
+    DeployPartitions { section_of, main, scouts, reserved }
+}
+
 /// `deploy_begin`'s transport fill (solo_controller.gd:8957-8976). The caller
 /// passes capacities of alive, unattached, not-already-embarked units in
 /// game-unit list order. Each transport (capacity > 0, list order) loads random
@@ -375,6 +418,138 @@ pub fn passenger_exit(origin: [f32; 3], transport_r: f64, heading: f64, radii: &
         placed.push((p, r));
     }
     placed.into_iter().map(|(p, _)| p).collect()
+}
+
+/// Sentinel returned by [`model_embark_spaces`] and [`unit_embark_spaces`] when a model or unit may never embark.
+pub const UNTRANSPORTABLE: i64 = -1;
+
+fn rated_rule(rules: &[String], rule_name: &str) -> i64 {
+    for r in rules {
+        let s = r.trim();
+        let Some(rest) = s.strip_prefix(rule_name) else { continue };
+        let Some(after_open) = rest.trim_start().strip_prefix('(') else { continue };
+        let Some((inner, _)) = after_open.split_once(')') else { continue };
+        return inner.trim().parse::<i64>().unwrap_or(0).max(0);
+    }
+    0
+}
+
+/// GF Core Rules v3.6.1 p.2 Transport(X): cargo capacity X from a unit's own special rules; 0 when not a transport.
+pub fn transport_capacity_of_rules(rules: &[String]) -> i64 {
+    rated_rule(rules, "Transport")
+}
+
+/// GF Core Rules v3.6.1 p.2 Tough(X): Tough rating X from a unit member's own special rules; 0 when absent.
+pub fn transport_tough_of_rules(rules: &[String]) -> i64 {
+    rated_rule(rules, "Tough")
+}
+
+/// GF Core Rules v3.6.1 p.2 and GF Advanced Rulebook v3.6.0 p.15 Transport(X): spaces one model occupies inside a
+/// transport, or [`UNTRANSPORTABLE`] when it may never embark. Heroes up to Tough(6) occupy 1 space; regular models
+/// (Tough 0..=1) occupy 1 space; non-Heroes with Tough(2..=3) occupy 3 spaces; all higher Tough ratings cannot embark.
+pub fn model_embark_spaces(hero: bool, tough: i64) -> i64 {
+    let t = tough.max(0);
+    if hero {
+        if t <= 6 { 1 } else { UNTRANSPORTABLE }
+    } else if t > 3 {
+        UNTRANSPORTABLE
+    } else if t >= 2 {
+        3
+    } else {
+        1
+    }
+}
+
+/// GF Core Rules v3.6.1 p.2 and GF Advanced Rulebook v3.6.0 p.15 Transport(X): total spaces a unit's living models
+/// (host and joined Heroes) occupy, or [`UNTRANSPORTABLE`] if any model cannot embark (the unit embarks whole).
+pub fn unit_embark_spaces(models: &[(bool, i64)]) -> i64 {
+    let mut total = 0i64;
+    for &(hero, tough) in models {
+        let s = model_embark_spaces(hero, tough);
+        if s == UNTRANSPORTABLE {
+            return UNTRANSPORTABLE;
+        }
+        total += s;
+    }
+    total
+}
+
+/// GF Core Rules v3.6.1 p.2 Transport(X): whether a unit's models fit into `capacity` spaces with `used` already taken.
+pub fn transport_fits(models: &[(bool, i64)], capacity: i64, used: i64) -> bool {
+    let need = unit_embark_spaces(models);
+    need != UNTRANSPORTABLE && used + need <= capacity
+}
+
+/// State facts for the Transport(X) embark legality gate ([`can_embark`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EmbarkCheck {
+    pub transport_capacity: i64,
+    pub transport_destroyed: bool,
+    pub same_unit: bool,
+    pub friendly: bool,
+    pub unit_riding: bool,
+    pub transport_riding: bool,
+    pub unit_spaces: i64,
+    pub transport_used_spaces: i64,
+}
+
+/// Why [`can_embark`] refused an embark attempt, in gate priority order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmbarkRefusal {
+    NotATransport,
+    TransportDestroyed,
+    SelfEmbark,
+    EnemyTransport,
+    AlreadyEmbarked,
+    TransportEmbarked,
+    Untransportable,
+    NotEnoughSpace { need: i64, free: i64, capacity: i64 },
+}
+
+impl EmbarkRefusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotATransport => "not_a_transport",
+            Self::TransportDestroyed => "transport_destroyed",
+            Self::SelfEmbark => "self_embark",
+            Self::EnemyTransport => "enemy_transport",
+            Self::AlreadyEmbarked => "already_embarked",
+            Self::TransportEmbarked => "transport_embarked",
+            Self::Untransportable => "untransportable",
+            Self::NotEnoughSpace { .. } => "no_space",
+        }
+    }
+}
+
+/// GF Core Rules v3.6.1 p.2 Transport(X): embark legality gate for one candidate unit and transport.
+/// Returns `Ok(free_after)` (remaining spaces after embarking) or the first [`EmbarkRefusal`].
+pub fn can_embark(q: &EmbarkCheck) -> Result<i64, EmbarkRefusal> {
+    if q.transport_capacity <= 0 {
+        return Err(EmbarkRefusal::NotATransport);
+    }
+    if q.transport_destroyed {
+        return Err(EmbarkRefusal::TransportDestroyed);
+    }
+    if q.same_unit {
+        return Err(EmbarkRefusal::SelfEmbark);
+    }
+    if !q.friendly {
+        return Err(EmbarkRefusal::EnemyTransport);
+    }
+    if q.unit_riding {
+        return Err(EmbarkRefusal::AlreadyEmbarked);
+    }
+    if q.transport_riding {
+        return Err(EmbarkRefusal::TransportEmbarked);
+    }
+    if q.unit_spaces < 0 {
+        return Err(EmbarkRefusal::Untransportable);
+    }
+    let free = q.transport_capacity - q.transport_used_spaces;
+    if q.unit_spaces > free {
+        return Err(EmbarkRefusal::NotEnoughSpace { need: q.unit_spaces, free, capacity: q.transport_capacity });
+    }
+    Ok(free - q.unit_spaces)
 }
 
 /// `transport_fill` with the engine's space count (`can_embark`,
@@ -2070,24 +2245,14 @@ fn deploy_begin(specs: &[UnitSpec], zone: &Rect, seed_value: i64, rules_epoch: u
     if roster.is_empty() {
         return q; // deploy_begin's empty-roster early return (:8984)
     }
-    let groups = split_into_groups(roster.len(), &mut rng);
-    let sections = assign_sections(groups.len(), &mut rng);
-    for (g, members) in groups.iter().enumerate() {
-        for &j in members {
-            q.section_of[roster[j]] = sections[g];
-        }
+    let flags: Vec<(bool, bool)> = roster.iter().map(|&i| (specs[i].scout, specs[i].ambush)).collect();
+    let parts = deploy_partitions(&flags, &mut rng);
+    for (j, &s) in parts.section_of.iter().enumerate() {
+        q.section_of[roster[j]] = s;
     }
-    q.out.reserved = roster.iter().filter(|&&i| specs[i].ambush).map(|&i| specs[i].key.clone()).collect();
-    let deploying: Vec<UnitSpec> = roster.iter().map(|&i| specs[i].clone()).collect();
-    // placement_order already yields the normals then the scouts (:9036-9042
-    // splits it exactly so, :9195-9198 drains main-then-scout).
-    for i in placement_order(&deploying, &mut rng).into_iter().map(|j| roster[j]) {
-        if specs[i].scout {
-            q.scouts.push(i);
-        } else {
-            q.main.push(i);
-        }
-    }
+    q.out.reserved = parts.reserved.into_iter().map(|j| specs[roster[j]].key.clone()).collect();
+    q.main = parts.main.into_iter().map(|j| roster[j]).collect();
+    q.scouts = parts.scouts.into_iter().map(|j| roster[j]).collect();
     q
 }
 

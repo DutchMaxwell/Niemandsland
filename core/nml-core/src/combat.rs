@@ -459,20 +459,42 @@ pub struct ContactBase {
 /// (`geom::footprint_gap_m`, an overlap reads negative); the first strictly nearer pair wins. No pair: `(INFINITY, 0.0)`.
 /// The table's former `SoloController.nearest_melee_pair_info`, pair for pair.
 pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<f64>) -> (f64, f64) {
-    let mut out = (f64::INFINITY, 0.0);
-    for pa in a {
-        for pb in b {
+    nearest_contact_pair(a, b, vertical_in)
+        .map_or((f64::INFINITY, 0.0), |(gap, i, j)| (gap, (a[i].at[1] - b[j].at[1]).abs() / crate::IN2M))
+}
+
+/// The pair [`contact_gap_in`] measures: `(gap_in, i, j)` with `a[i]` and `b[j]` the nearest bases, edge to edge (the
+/// first strictly nearer pair wins); `None` when no pair counts. GF/AoF Core Rules v3.6.1 p.1 Melee: "Charging models
+/// must move into base contact with targets, or as close as possible" - the charge closes this pair. The table's former
+/// `SoloController.nearest_charge_vector` loop, pair for pair (`NmlCore.nearest_contact_pair`).
+pub fn nearest_contact_pair(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<f64>) -> Option<(f64, usize, usize)> {
+    let mut out: Option<(f64, usize, usize)> = None;
+    for (i, pa) in a.iter().enumerate() {
+        for (j, pb) in b.iter().enumerate() {
             if vertical_in.is_some_and(|v| !within_melee_height(pa.at[1], pb.at[1], v)) {
                 continue;
             }
             let gap = crate::geom::footprint_gap_m(crate::geom::to_f32(pa.at), pa.foot, crate::geom::to_f32(pb.at), pb.foot)
                 / crate::IN2M;
-            if gap < out.0 {
-                out = (gap, (pa.at[1] - pb.at[1]).abs() / crate::IN2M);
+            if gap < out.map_or(f64::INFINITY, |o| o.0) {
+                out = Some((gap, i, j));
             }
         }
     }
     out
+}
+
+/// Who Can Strike, base edge to base edge: how many of `striker`'s bases lie within the epoch's strike reach
+/// ([`melee_reach_in`]: across and up) of ANY `enemy` base. GF/AoF Core Rules v3.6.1 p.1 Melee: "Models within 3” of
+/// enemies must strike with all melee weapons"; 2” across and 4” up before `EPOCH_73_V36` (Advanced Rules v3.5.1 p.9).
+/// Each pair is [`contact_gap_in`]'s measure. No enemy base on hand: every striker base counts (the centre form's rule,
+/// [`striking_models`]). The table's former `SoloController.striking_models_for` count (`NmlCore.melee_strikers`).
+pub fn striking_bases(striker: &[ContactBase], enemy: &[ContactBase], rules_epoch: u32) -> i64 {
+    if enemy.is_empty() {
+        return striker.len() as i64;
+    }
+    let (reach_in, vertical_in) = melee_reach_in(rules_epoch);
+    striker.iter().filter(|s| contact_gap_in(std::slice::from_ref(*s), enemy, Some(vertical_in)).0 <= reach_in).count() as i64
 }
 
 /// D-GATE6 (rules 3.6, `EPOCH_73_V36`): pre-charge / nearest-model measure (`SoloController.charge_from_in`).
@@ -1441,6 +1463,21 @@ mod contact_gap_tests {
         assert_eq!(height, 0.0);
     }
 
+    /// Core Rules v3.6.1 p.1 (the charge closes the nearest pair): the pair is named by index, the first strictly
+    /// nearer one wins on a tie, and its gap is the gap `contact_gap_in` reads; no pair: None.
+    #[test]
+    fn the_nearest_pair_names_the_bases_the_gap_measures() {
+        let a = [base(0.0, 0.0, 0.0), base(10.0, 0.0, 0.0)];
+        let b = [base(30.0, 0.0, 0.0), base(14.0, 0.0, 0.0), base(14.0, 0.0, 0.0)];
+        let (gap, i, j) = nearest_contact_pair(&a, &b, None).expect("a pair");
+        assert_eq!((i, j), (1, 1), "the nearer duplicate is the first one");
+        assert_eq!(gap, contact_gap_in(&a, &b, None).0);
+        let up = [base(2.0, 3.5, 0.0)];
+        assert_eq!(nearest_contact_pair(&a, &up, Some(3.0)), None, "above the vertical reach");
+        assert_eq!(nearest_contact_pair(&a, &up, None).map(|p| (p.1, p.2)), Some((0, 0)));
+        assert_eq!(nearest_contact_pair(&[], &b, None), None);
+    }
+
     /// p.9: with the vertical reach only the pairs within it count; a unit with none in reach reads INFINITY, and the
     /// unfiltered read still names the nearest pair and its height (the height-blocked refusal).
     #[test]
@@ -1456,6 +1493,23 @@ mod contact_gap_tests {
         let near = [base(2.0, 3.5, 0.0), base(6.0, 0.0, 0.0)];
         let (gap, height) = contact_gap_in(&a, &near, Some(v36));
         assert!((gap - (6.0 - 2.0 * R / crate::IN2M)).abs() < 1e-5 && height == 0.0, "{gap} {height}");
+    }
+
+    /// Who Can Strike by base edge: a base 2.5" from the enemy strikes from `EPOCH_73_V36` (3" reach), not before
+    /// (2"); a base 3.5" up strikes before (4" up), not from it (3" up); no enemy base: every striker counts.
+    #[test]
+    fn striking_bases_count_the_bases_within_the_epochs_reach() {
+        let gap = 2.5 + 2.0 * R / crate::IN2M; // centre distance of a 2.5" edge gap
+        let enemy = [base(0.0, 0.0, 0.0)];
+        let line = [base(gap, 0.0, 0.0), base(gap + 10.0, 0.0, 0.0), base(0.0, 3.5, 0.0)];
+        let (v35, v36) = (crate::acts::EPOCH_73_V36 - 1, crate::acts::EPOCH_73_V36);
+        assert_eq!(striking_bases(&line[..1], &enemy, v35), 0, "2\" reach before 3.6");
+        assert_eq!(striking_bases(&line[..1], &enemy, v36), 1, "3\" reach from 3.6");
+        assert_eq!(striking_bases(&line[2..], &enemy, v35), 1, "4\" up before 3.6");
+        assert_eq!(striking_bases(&line[2..], &enemy, v36), 0, "3\" up from 3.6");
+        assert_eq!(striking_bases(&line, &enemy, crate::acts::CURRENT_RULES_EPOCH), 1);
+        assert_eq!(striking_bases(&line, &[], crate::acts::CURRENT_RULES_EPOCH), 3, "no enemy base: all strike");
+        assert_eq!(striking_bases(&[], &enemy, crate::acts::CURRENT_RULES_EPOCH), 0);
     }
 
     /// An oval measures its support along the centre line; an empty side reads INFINITY.

@@ -3037,3 +3037,219 @@ fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
     }
     assert!(serde_json::from_str::<deployment::SideSetupQuery>(r#"{"mission": "sabotage"}"#).is_err(), "fail closed");
 }
+
+/// GF Core Rules v3.6.1 p.2 Transport(X) / Tough(X): parse exact rule ratings and reject prefix collisions.
+#[test]
+fn transport_capacity_and_tough_parse_book_rules_and_reject_prefix_collisions() {
+    let s = |v: &[&str]| v.iter().map(|&r| r.to_string()).collect::<Vec<_>>();
+    assert_eq!(deployment::transport_capacity_of_rules(&s(&["Fear", "Transport(11)"])), 11);
+    assert_eq!(deployment::transport_capacity_of_rules(&s(&["Transport(6) (item)"])), 6);
+    assert_eq!(deployment::transport_capacity_of_rules(&s(&[" Transport (8) "])), 8);
+    assert_eq!(deployment::transport_capacity_of_rules(&s(&["Transport", "Fast"])), 0);
+    assert_eq!(deployment::transport_capacity_of_rules(&s(&["Transport(-3)"])), 0);
+    assert_eq!(deployment::transport_capacity_of_rules(&s(&["Transported(6)"])), 0);
+
+    assert_eq!(deployment::transport_tough_of_rules(&s(&["Tough(3)", "Fearless"])), 3);
+    assert_eq!(deployment::transport_tough_of_rules(&s(&["Tough(12)"])), 12);
+    assert_eq!(deployment::transport_tough_of_rules(&s(&[" Tough (6) "])), 6);
+    assert_eq!(deployment::transport_tough_of_rules(&s(&["Tough", "Hero"])), 0);
+    assert_eq!(deployment::transport_tough_of_rules(&s(&["Tough(-2)"])), 0);
+    assert_eq!(deployment::transport_tough_of_rules(&s(&["Toughness(3)"])), 0);
+}
+
+/// GF Core Rules v3.6.1 p.2 and GF Advanced Rulebook v3.6.0 p.15 Transport(X): per-model and joined-unit spaces.
+#[test]
+fn transport_model_and_unit_spaces_follow_the_361_book() {
+    assert_eq!(deployment::model_embark_spaces(false, 0), 1);
+    assert_eq!(deployment::model_embark_spaces(false, 1), 1);
+    assert_eq!(deployment::model_embark_spaces(false, 2), 3);
+    assert_eq!(deployment::model_embark_spaces(false, 3), 3);
+    assert_eq!(deployment::model_embark_spaces(false, 4), deployment::UNTRANSPORTABLE);
+    assert_eq!(deployment::model_embark_spaces(false, 5), deployment::UNTRANSPORTABLE);
+    assert_eq!(deployment::model_embark_spaces(false, 6), deployment::UNTRANSPORTABLE);
+    assert_eq!(deployment::model_embark_spaces(false, 12), deployment::UNTRANSPORTABLE);
+
+    assert_eq!(deployment::model_embark_spaces(true, 0), 1);
+    assert_eq!(deployment::model_embark_spaces(true, 3), 1);
+    assert_eq!(deployment::model_embark_spaces(true, 6), 1);
+    assert_eq!(deployment::model_embark_spaces(true, 7), deployment::UNTRANSPORTABLE);
+
+    // Book example (GF Advanced v3.6.0 p.15): 10 regular models + Tough(3) Hero = 11 spaces.
+    let mut book_squad = vec![(false, 0); 10];
+    book_squad.push((true, 3));
+    assert_eq!(deployment::unit_embark_spaces(&book_squad), 11);
+    assert!(deployment::transport_fits(&book_squad, 11, 0));
+    assert!(!deployment::transport_fits(&book_squad, 11, 1));
+    assert!(!deployment::transport_fits(&book_squad, 6, 0));
+
+    // One untransportable model keeps the whole unit out.
+    let mixed = [(false, 0), (false, 4)];
+    assert_eq!(deployment::unit_embark_spaces(&mixed), deployment::UNTRANSPORTABLE);
+    assert!(!deployment::transport_fits(&mixed, 99, 0));
+    assert_eq!(deployment::unit_embark_spaces(&[]), 0);
+}
+
+/// GF Core Rules v3.6.1 p.2 Transport(X): embark legality checks every refusal condition in order.
+#[test]
+fn transport_can_embark_checks_every_legality_gate_in_order() {
+    use deployment::{can_embark, EmbarkCheck, EmbarkRefusal};
+    let ok_base = EmbarkCheck {
+        transport_capacity: 11,
+        transport_destroyed: false,
+        same_unit: false,
+        friendly: true,
+        unit_riding: false,
+        transport_riding: false,
+        unit_spaces: 5,
+        transport_used_spaces: 6,
+    };
+    assert_eq!(can_embark(&ok_base), Ok(0));
+    assert_eq!(can_embark(&EmbarkCheck { transport_capacity: 0, ..ok_base }), Err(EmbarkRefusal::NotATransport));
+    assert_eq!(can_embark(&EmbarkCheck { transport_destroyed: true, ..ok_base }), Err(EmbarkRefusal::TransportDestroyed));
+    assert_eq!(can_embark(&EmbarkCheck { same_unit: true, ..ok_base }), Err(EmbarkRefusal::SelfEmbark));
+    assert_eq!(can_embark(&EmbarkCheck { friendly: false, ..ok_base }), Err(EmbarkRefusal::EnemyTransport));
+    assert_eq!(can_embark(&EmbarkCheck { unit_riding: true, ..ok_base }), Err(EmbarkRefusal::AlreadyEmbarked));
+    assert_eq!(can_embark(&EmbarkCheck { transport_riding: true, ..ok_base }), Err(EmbarkRefusal::TransportEmbarked));
+    assert_eq!(
+        can_embark(&EmbarkCheck { unit_spaces: deployment::UNTRANSPORTABLE, ..ok_base }),
+        Err(EmbarkRefusal::Untransportable)
+    );
+    assert_eq!(
+        can_embark(&EmbarkCheck { unit_spaces: 6, ..ok_base }),
+        Err(EmbarkRefusal::NotEnoughSpace { need: 6, free: 5, capacity: 11 })
+    );
+}
+
+/// Full transport fill order pipeline at deployment (GF 3.6.1 p.2, GF Advanced 3.6.0 p.15 & p.60):
+/// capacities, joined-hero spaces, list-order fill across multiple transports, embark gate, and remaining drops.
+#[test]
+fn transport_fill_order_preserves_capacities_joined_units_and_list_order() {
+    use deployment::{
+        can_embark, fill_candidates, own_drops, transport_capacity_of_rules, transport_fill_spaces,
+        unit_embark_spaces, EmbarkCheck, SideUnit,
+    };
+    let cap_11 = transport_capacity_of_rules(&["Transport(11)".into(), "Tough(6)".into()]);
+    let cap_6 = transport_capacity_of_rules(&["Transport(6)".into()]);
+    let mut joined_11_models = vec![(false, 0); 10];
+    joined_11_models.push((true, 3));
+    let need_joined = unit_embark_spaces(&joined_11_models);
+    let need_ogres = unit_embark_spaces(&[(false, 3), (false, 3)]);
+    let need_brute = unit_embark_spaces(&[(false, 4)]);
+    let need_hero7 = unit_embark_spaces(&[(true, 7)]);
+    assert_eq!((cap_11, cap_6, need_joined, need_ogres, need_brute, need_hero7), (11, 6, 11, 6, -1, -1));
+
+    // Side list order: 0=apc(11), 1=squad+hero(11), 2=attached_hero, 3=ogres(6), 4=brute(-1), 5=van(6), 6=hero7(-1), 7=dead.
+    let base_side = [
+        SideUnit { alive: true, capacity: cap_11, ..Default::default() },
+        SideUnit { alive: true, ..Default::default() },
+        SideUnit { alive: true, attached: true, ..Default::default() },
+        SideUnit { alive: true, ..Default::default() },
+        SideUnit { alive: true, ..Default::default() },
+        SideUnit { alive: true, capacity: cap_6, ..Default::default() },
+        SideUnit { alive: true, ..Default::default() },
+        SideUnit { alive: false, ..Default::default() },
+    ];
+    let raw_needs = [1, need_joined, 1, need_ogres, need_brute, 1, need_hero7, 0];
+    let cands = fill_candidates(&base_side);
+    assert_eq!(cands, vec![0, 1, 3, 4, 5, 6], "attached hero and destroyed unit never enter the fill");
+    let caps: Vec<i64> = cands.iter().map(|&i| base_side[i].capacity).collect();
+    let needs: Vec<i64> = cands.iter().map(|&i| raw_needs[i]).collect();
+
+    let mut both_filled_seen = false;
+    let mut ogres_in_apc_seen = false;
+    for seed in 1_i64..=20 {
+        let mut rng = GodotRng::new(seed);
+        let pairs = transport_fill_spaces(&caps, &needs, &mut rng);
+        let mut side = base_side;
+        let mut used = vec![0_i64; side.len()];
+        for (ti, ci) in pairs {
+            let tr = cands[ti];
+            let cargo = cands[ci];
+            let check = EmbarkCheck {
+                transport_capacity: side[tr].capacity,
+                transport_destroyed: !side[tr].alive,
+                same_unit: tr == cargo,
+                friendly: true,
+                unit_riding: side[cargo].riding,
+                transport_riding: side[tr].riding,
+                unit_spaces: raw_needs[cargo],
+                transport_used_spaces: used[tr],
+            };
+            assert!(can_embark(&check).is_ok(), "seed {seed}: fill pair ({tr},{cargo}) must satisfy can_embark");
+            side[cargo].riding = true;
+            used[tr] += raw_needs[cargo];
+        }
+        assert!(!side[4].riding && !side[6].riding, "seed {seed}: untransportable units never embark");
+        assert!(used[0] <= 11 && used[5] <= 6, "seed {seed}: capacities respected");
+        if side[1].riding && side[3].riding {
+            both_filled_seen = true;
+            assert_eq!((used[0], used[5]), (11, 6));
+        } else if side[3].riding && !side[1].riding {
+            ogres_in_apc_seen = true;
+            assert_eq!((used[0], used[5]), (6, 0));
+        }
+        let drops = own_drops(&side);
+        assert!(!drops.contains(&2) && !drops.contains(&7), "attached hero and dead never drop");
+        for (idx, u) in side.iter().enumerate() {
+            if u.riding {
+                assert!(!drops.contains(&idx), "seed {seed}: embarked cargo {idx} leaves drops");
+            }
+        }
+    }
+    assert!(both_filled_seen && ogres_in_apc_seen, "seeds must exercise both fill orders");
+}
+
+/// GF/AoF Core Rules v3.6.1 p.2 (Ambush & Scout) and GF Advanced Rulebook v3.6.0 p.59-60 (Solo AI Deployment):
+/// `deploy_partitions` assigns sections (1..=3) and partitions drops into `reserved` (Ambush in roster order;
+/// Ambush wins over Scout), `main` and `scouts` on the exact deploy RNG stream, matching all 100 pregame dumps.
+#[test]
+fn deploy_partitions_matches_stream_invariants_and_table_dumps() {
+    use nml_core::deployment::{assign_sections, deploy_partitions, placement_order, split_into_groups, DeployPartitions};
+
+    let mut empty_rng = GodotRng::new(99);
+    let before = empty_rng.state_i64();
+    assert_eq!(deploy_partitions(&[], &mut empty_rng), DeployPartitions::default());
+    assert_eq!(empty_rng.state_i64(), before, "empty roster must draw nothing");
+
+    // 0=normal, 1=scout, 2=ambush, 3=ambush+scout (Ambush wins), 4=normal, 5=scout
+    let flags = [(false, false), (true, false), (false, true), (true, true), (false, false), (true, false)];
+    let specs: Vec<UnitSpec> = flags.iter().map(|&(scout, ambush)| UnitSpec { scout, ambush, ..Default::default() }).collect();
+    for seed in 1_i64..=20 {
+        let mut ra = GodotRng::new(seed);
+        let parts = deploy_partitions(&flags, &mut ra);
+        let mut rb = GodotRng::new(seed);
+        let groups = split_into_groups(specs.len(), &mut rb);
+        let sections = assign_sections(groups.len(), &mut rb);
+        let mut want_sec = vec![0_i64; specs.len()];
+        for (g, members) in groups.iter().enumerate() {
+            for &i in members { want_sec[i] = sections[g]; }
+        }
+        let order = placement_order(&specs, &mut rb);
+        assert_eq!(parts.section_of, want_sec, "seed {seed}: sections");
+        assert_eq!(parts.reserved, vec![2, 3], "seed {seed}: Ambush+Scout must land in reserved in roster order");
+        assert_eq!(parts.main, order.iter().copied().filter(|&i| !specs[i].scout).collect::<Vec<_>>());
+        assert_eq!(parts.scouts, order.iter().copied().filter(|&i| specs[i].scout).collect::<Vec<_>>());
+        assert_eq!(ra.state_i64(), rb.state_i64(), "seed {seed}: RNG cursor");
+        let mut covered: Vec<usize> = parts.reserved.iter().chain(&parts.main).chain(&parts.scouts).copied().collect();
+        covered.sort_unstable();
+        assert_eq!(covered, vec![0, 1, 2, 3, 4, 5], "seed {seed}: disjoint complete partition");
+    }
+
+    let dumps: Vec<serde_json::Value> = serde_json::from_str(include_str!("fixtures/pregame_draw_phases.json")).expect("fixture");
+    assert!(dumps.len() >= 20);
+    for d in &dumps {
+        for slot in ["1", "2"] {
+            let sd = &d["sides"][slot];
+            let rows = sd["units"].as_array().unwrap();
+            let f: Vec<(bool, bool)> = rows.iter().map(|r| (r[1].as_bool().unwrap(), r[2].as_bool().unwrap())).collect();
+            let mut rng = GodotRng::new(sd["seed_value"].as_i64().unwrap());
+            let _ = deployment::transport_fill(&vec![0_i64; f.len()], &mut rng);
+            let parts = deploy_partitions(&f, &mut rng);
+            let want_res: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r[2].as_bool().unwrap()).map(|(i, _)| i).collect();
+            assert_eq!(parts.reserved, want_res);
+            let got: Vec<&str> = parts.main.iter().chain(&parts.scouts).map(|&i| rows[i][0].as_str().unwrap()).collect();
+            let want: Vec<&str> = sd["placement_order"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            assert_eq!(got, want);
+        }
+    }
+}
