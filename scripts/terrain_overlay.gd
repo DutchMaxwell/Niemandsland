@@ -76,6 +76,20 @@ enum DeploymentType {
 	STYLE = 3         # A DeploymentCatalog style (polygons + discs), see set_style_zones
 }
 
+## Front Line: each player's zone reaches this far in from their long table edge (inches; OPR free rules, Front Line).
+const FRONT_LINE_DEPTH_INCHES := 12.0
+## An objective is seized by a model within this distance (inches; OPR Solo & Co-Op v3.5.0 p.6); its ring shows it.
+const OBJECTIVE_SEIZE_RADIUS_INCHES := 3.0
+
+
+## The Front Line zones of a table of `table_feet` (feet) on the table plane, centred on the table, in metres: x along
+## the long edge, y along world Z. Player 1 first (the -Z edge), then player 2. Pure: the setup's picture draws these too.
+static func front_line_zone_rects(table_feet: Vector2) -> Array[Rect2]:
+	var size_m := table_feet * 12.0 * INCHES_TO_METERS
+	var depth_m := FRONT_LINE_DEPTH_INCHES * INCHES_TO_METERS
+	return [Rect2(-size_m.x / 2.0, -size_m.y / 2.0, size_m.x, depth_m),
+		Rect2(-size_m.x / 2.0, size_m.y / 2.0 - depth_m, size_m.x, depth_m)]
+
 # Terrain colors (matching map_layout.gd)
 const TERRAIN_COLORS := {
 	TerrainType.RUINS: Color(0.3, 0.5, 0.8, 0.4),      # Blue
@@ -691,13 +705,9 @@ func _update_deployment_zones() -> void:
 			return
 		draw_type = DeploymentType.FRONT_LINE
 
-	# Convert table size from feet to meters
-	var table_width_m = table_size_feet.x * 12.0 * INCHES_TO_METERS  # Long edge (X-axis)
-	var table_depth_m = table_size_feet.y * 12.0 * INCHES_TO_METERS  # Short edge (Z-axis)
-
 	match draw_type:
 		DeploymentType.FRONT_LINE:
-			_create_front_line_zones(table_width_m, table_depth_m)
+			_create_front_line_zones()
 		DeploymentType.CUSTOM:
 			_create_custom_polygon_zones()
 		DeploymentType.STYLE:
@@ -768,27 +778,19 @@ func _on_ground_lift_changed(lift_m: float) -> void:
 			(node as Node3D).set_meta(GROUND_LIFT_META, lift_m)
 
 
-## Create Front-line deployment zones (12" from long table edges)
-func _create_front_line_zones(table_width: float, table_depth: float) -> void:
-	var deployment_depth = 12.0 * INCHES_TO_METERS  # 12" deployment zone
-
-	# Player 1 zone (bottom, facing forward along +Z). Absolute world Y = DEPLOYMENT_ZONE_WORLD_Y
-	# (0.0006, just under the 3 mm base bodies); draw order vs bases/tokens is fixed by render_priority (issue #71).
-	var p1_position = Vector3(0, _zone_y(), -table_depth/2 + deployment_depth/2)
-	var p1_size = Vector2(table_width, deployment_depth)
-	var p1_mesh = _create_deployment_zone_mesh(p1_position, p1_size, _zone_color("player1"))
-	add_child(p1_mesh)
-	deployment_zone_meshes.append(p1_mesh)
-
-	# Player 2 zone (top, facing backward along -Z)
-	var p2_position = Vector3(0, _zone_y(), table_depth/2 - deployment_depth/2)
-	var p2_size = Vector2(table_width, deployment_depth)
-	var p2_mesh = _create_deployment_zone_mesh(p2_position, p2_size, _zone_color("player2"))
-	add_child(p2_mesh)
-	deployment_zone_meshes.append(p2_mesh)
-
-	p1_mesh.visible = deployment_zones_visible
-	p2_mesh.visible = deployment_zones_visible
+## Create the Front Line deployment zones (front_line_zone_rects): player 1 on the -Z edge, player 2 on the +Z edge.
+## Absolute world Y = DEPLOYMENT_ZONE_WORLD_Y (0.0006, just under the 3 mm base bodies); draw order vs bases/tokens is
+## fixed by render_priority (issue #71).
+func _create_front_line_zones() -> void:
+	var rects := front_line_zone_rects(table_size_feet)
+	for i in rects.size():
+		var rect: Rect2 = rects[i]
+		var centre := rect.get_center()
+		var mesh := _create_deployment_zone_mesh(Vector3(centre.x, _zone_y(), centre.y), rect.size,
+			_zone_color("player%d" % (i + 1)))
+		add_child(mesh)
+		deployment_zone_meshes.append(mesh)
+		mesh.visible = deployment_zones_visible
 
 
 # ==============================================================================
@@ -1674,7 +1676,7 @@ func _create_objective_marker(pos: Vector3, number: int, owner_id: int = 0) -> v
 	var ring_color = Color(objective_color.r, objective_color.g, objective_color.b, 0.25)
 
 	# Create 3" seize radius ring (flat disc)
-	var seize_radius_m = 3.0 * INCHES_TO_METERS
+	var seize_radius_m = OBJECTIVE_SEIZE_RADIUS_INCHES * INCHES_TO_METERS
 	var ring_mesh = _lay_on_ground(_create_seize_radius_ring(pos, seize_radius_m, ring_color))
 	add_child(ring_mesh)
 	objective_ring_meshes.append(ring_mesh)
