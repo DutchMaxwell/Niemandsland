@@ -111,6 +111,8 @@ const SCOUT_EXCLUSION_FILL_COLOR := Color(0.95, 0.16, 0.14, 0.22)
 const SCOUT_EXCLUSION_RIM_COLOR := Color(1.0, 0.22, 0.18, 0.95)
 const PHASE_OVERLAY_RIM_WIDTH_M := 0.22 * INCHES_TO_METERS
 const PHASE_OVERLAY_RIM_RISE_M := 0.0003
+const PLACEMENT_SCOUT_ZONE := &"scout_zone"   # the Scout band: the allowed area
+const PLACEMENT_SCOUT_GAP := &"scout_gap"     # the Scout gap around enemy units that are not Scouts: a no-go area
 const SCOUT_EXCLUSION_SEGMENTS := 48
 
 # ==============================================================================
@@ -307,7 +309,15 @@ const RUBBLE_TEXTURE_TILE_M := 0.085
 
 var overlay_meshes: Array[MeshInstance3D] = []
 var deployment_zone_meshes: Array[MeshInstance3D] = []
-var scout_overlay_meshes: Array[MeshInstance3D] = []
+## The placement overlay (deploy-zone-overlays): named layers drawn while a player places a unit, each layer the fill and
+## rim meshes of one area kind (allowed area, no-go area, waiver circle). StringName -> Array[MeshInstance3D].
+var _placement_layers: Dictionary = {}
+## The Scout phase overlay's two layers (its allowed area and its no-go area); its meshes, read-only.
+var scout_overlay_meshes: Array[MeshInstance3D]:
+	get:
+		var both := placement_layer_meshes(PLACEMENT_SCOUT_ZONE)
+		both.append_array(placement_layer_meshes(PLACEMENT_SCOUT_GAP))
+		return both
 var _scout_overlay_state: Dictionary = {"active": false}
 var _style_only_player := 0   # 0 = draw both players' zones of the style, else just that one
 var _style_zones: Dictionary = {}   # the catalog style drawn while DeploymentType.STYLE is current
@@ -3850,12 +3860,8 @@ func scout_phase_overlay_state() -> Dictionary:
 
 ## Remove all Scout phase overlay meshes and reset its active state.
 func clear_scout_phase_overlay() -> void:
-	for mesh in scout_overlay_meshes:
-		if is_instance_valid(mesh):
-			if mesh.get_parent() == self:
-				remove_child(mesh)
-			mesh.queue_free()
-	scout_overlay_meshes.clear()
+	clear_placement_layer(PLACEMENT_SCOUT_ZONE)
+	clear_placement_layer(PLACEMENT_SCOUT_GAP)
 	_scout_overlay_state = {"active": false}
 
 
@@ -3869,7 +3875,7 @@ func show_scout_phase_overlay(own_neg_z: bool, band_in: float, gap_in: float, en
 	var gap_m := maxf(0.0, gap_in) * INCHES_TO_METERS
 
 	var zone_geom := union_and_clip_polygons(_scout_extended_zone_polygons(own_neg_z, band_m, table_poly), table_poly)
-	_add_phase_overlay_layer(zone_geom, "ScoutZone", SCOUT_ZONE_FILL_COLOR, SCOUT_ZONE_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M, DEPLOYMENT_ZONE_RENDER_PRIORITY)
+	show_placement_layer(PLACEMENT_SCOUT_ZONE, zone_geom, "ScoutZone", SCOUT_ZONE_FILL_COLOR, SCOUT_ZONE_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M, DEPLOYMENT_ZONE_RENDER_PRIORITY)
 
 	var recorded_shapes: Array = []
 	var excl_contours: Array = []
@@ -3888,22 +3894,26 @@ func show_scout_phase_overlay(own_neg_z: bool, band_in: float, gap_in: float, en
 				"semi_x": shape.semi_x, "semi_z": shape.semi_z, "yaw": shape.yaw, "outer_radius": base_r + gap_m})
 
 	var excl_geom := union_and_clip_polygons(excl_contours, table_poly)
-	_add_phase_overlay_layer(excl_geom, "ScoutExcl", SCOUT_EXCLUSION_FILL_COLOR, SCOUT_EXCLUSION_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M * 2.0, SEIZE_RING_RENDER_PRIORITY)
+	show_placement_layer(PLACEMENT_SCOUT_GAP, excl_geom, "ScoutExcl", SCOUT_EXCLUSION_FILL_COLOR, SCOUT_EXCLUSION_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M * 2.0, SEIZE_RING_RENDER_PRIORITY)
 
 	_scout_overlay_state = {"active": true, "own_neg_z": own_neg_z, "band_in": band_in, "gap_in": gap_in,
 		"zone_polygons": zone_geom["fills"], "exclusion_shapes": recorded_shapes,
 		"exclusion_polygons": excl_geom["fills"], "_raw_shapes": kept_raw_shapes}
 
 
-func _add_phase_overlay_layer(geom: Dictionary, prefix: String, fill_color: Color, rim_color: Color,
+## Draw placement layer `layer` (replacing what it held): `geom` = {"fills", "rims"} polygons in world XZ metres
+## (`union_and_clip_polygons`), meshes named `<prefix>Fill_<i>` / `<prefix>Rim_<i>`.
+func show_placement_layer(layer: StringName, geom: Dictionary, prefix: String, fill_color: Color, rim_color: Color,
 		rim_rise_m: float, priority: int) -> void:
+	clear_placement_layer(layer)
+	var meshes: Array[MeshInstance3D] = []
 	var fills: Array = geom["fills"]
 	for i in fills.size():
 		var fill := _create_phase_overlay_fill(fills[i] as PackedVector2Array, fill_color, priority)
 		if fill != null:
 			fill.name = "%sFill_%d" % [prefix, i]
 			add_child(fill)
-			scout_overlay_meshes.append(fill)
+			meshes.append(fill)
 	var rims: Array = geom["rims"]
 	for i in rims.size():
 		var rim := _create_phase_overlay_rim(rims[i] as PackedVector2Array, rim_color,
@@ -3911,7 +3921,25 @@ func _add_phase_overlay_layer(geom: Dictionary, prefix: String, fill_color: Colo
 		if rim != null:
 			rim.name = "%sRim_%d" % [prefix, i]
 			add_child(rim)
-			scout_overlay_meshes.append(rim)
+			meshes.append(rim)
+	_placement_layers[layer] = meshes
+
+
+## Remove placement layer `layer`'s meshes at once (a redraw in the same frame must not see the old ones).
+func clear_placement_layer(layer: StringName) -> void:
+	for mesh in placement_layer_meshes(layer):
+		if is_instance_valid(mesh):
+			if mesh.get_parent() == self:
+				remove_child(mesh)
+			mesh.queue_free()
+	_placement_layers.erase(layer)
+
+
+## Placement layer `layer`'s meshes ([] when it is not drawn).
+func placement_layer_meshes(layer: StringName) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	out.assign(_placement_layers.get(layer, []))
+	return out
 
 
 ## Build the CCW world-XZ contour (metres) lying `gap_m` outside the BASE EDGE of `shape`
